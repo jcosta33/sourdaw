@@ -1,4 +1,5 @@
 import { warpedBeatAtSource, type WarpMap } from '#/utils/audioWarpMap';
+import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { type WaveformWarpState } from '../../views/ClipView/waveform/waveformModel';
@@ -51,7 +52,7 @@ const drawWaveformPlaceholder = (ctx: CanvasRenderingContext2D, width: number, h
         ctx.fillRect(barIndex * 3, middleY - barHeight, 2, barHeight * 2);
     }
     ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
     ctx.textAlign = 'center';
     ctx.fillText('Audio clip — drop an audio file to load waveform', width / 2, middleY - height * 0.35);
 };
@@ -117,7 +118,7 @@ const drawWaveformWarpMarkers = (ctx: CanvasRenderingContext2D, input: WaveformM
         ctx.lineTo(markerX, 8);
         ctx.closePath();
         ctx.fill();
-        ctx.font = '9px system-ui';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 9 });
         ctx.fillStyle = 'rgba(176, 128, 48, 0.7)';
         ctx.textAlign = 'center';
         ctx.fillText(marker.originalBeat.toFixed(1), markerX, input.height - 4);

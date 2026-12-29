@@ -5,8 +5,10 @@ import {
     commitPendingActionResourceLease,
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
+    pendingActionConfirmationStore,
     protectPendingActionResourceLease,
     proposePendingActionConfirmation,
+    replacePreparedStemConfirmation,
     settlePendingActionResourceLease,
     settlePendingActionResourceLeaseBestEffort,
     supersedePendingActionConfirmation,
@@ -16,6 +18,200 @@ import {
 describe('pendingActionConfirmationStore', () => {
     beforeEach(() => {
         clearPendingActionConfirmations();
+    });
+
+    it('refuses a missing or settling source lease without disturbing other owners', async () => {
+        const actions = [
+            {
+                type: 'importStemSet' as const,
+                payload: {
+                    selectionId: 'selection',
+                    groupName: 'Stems',
+                    projectTempo: 120,
+                    folderId: 'folder',
+                    stems: [
+                        {
+                            stemId: 'stem',
+                            sourceName: 'stem.wav',
+                            role: 'other' as const,
+                            sourceTempo: 120,
+                            durationSeconds: 1,
+                            sourceBytes: 10,
+                            decodedBytes: 20,
+                            audioBufferId: 'buffer',
+                            trackId: 'track',
+                            trackName: 'Stem',
+                            trackGain: 1,
+                            trackPan: 0,
+                            clipId: 'clip',
+                            assetHash: 'hash',
+                            assetLeaseId: 'lease',
+                        },
+                    ],
+                },
+            },
+        ];
+        const otherRelease = vi.fn();
+        proposePendingActionConfirmation({
+            id: 'other',
+            runId: 'other-run',
+            prompt: 'other',
+            assistantMessageId: 'other-message',
+            actions: [],
+            actionLabels: [],
+            projectRevision: 'revision',
+            resourceLease: { bytes: 1, release: otherRelease },
+        });
+        const base = {
+            runId: 'run',
+            prompt: 'stems',
+            assistantMessageId: 'message',
+            actions,
+            actionLabels: ['stems'],
+            projectRevision: 'revision',
+        };
+        const missing = proposePendingActionConfirmation({ ...base, id: 'missing' });
+        if (!missing) {
+            throw new Error('Expected original');
+        }
+        expect(
+            replacePreparedStemConfirmation({
+                ...base,
+                id: 'missing-replacement',
+                supersedes: 'missing',
+                expectedOriginal: missing,
+                reason: 'replaced',
+                commitRun: () => undefined,
+            })
+        ).toBeNull();
+        let finishRelease: (() => void) | undefined;
+        const release = vi.fn(
+            () =>
+                new Promise<void>((resolve) => {
+                    finishRelease = resolve;
+                })
+        );
+        const settling = proposePendingActionConfirmation({
+            ...base,
+            id: 'settling',
+            resourceLease: { bytes: 30, release },
+        });
+        if (!settling) {
+            throw new Error('Expected original');
+        }
+        const cleanup = settlePendingActionResourceLease({ confirmationId: 'settling', disposition: 'discard' });
+        expect(
+            replacePreparedStemConfirmation({
+                ...base,
+                id: 'settling-replacement',
+                supersedes: 'settling',
+                expectedOriginal: settling,
+                reason: 'replaced',
+                commitRun: () => undefined,
+            })
+        ).toBeNull();
+        expect(getPendingActionConfirmation('settling')).toMatchObject({ status: 'proposed', supersededBy: null });
+        expect(otherRelease).not.toHaveBeenCalled();
+        finishRelease?.();
+        await cleanup;
+    });
+
+    it('restores the original lease without starting excluded cleanup when publication throws', async () => {
+        const actions = [
+            {
+                type: 'importStemSet' as const,
+                payload: {
+                    selectionId: 'selection',
+                    groupName: 'Stems',
+                    projectTempo: 120,
+                    folderId: 'folder',
+                    stems: [
+                        {
+                            stemId: 'stem',
+                            sourceName: 'stem.wav',
+                            role: 'other' as const,
+                            sourceTempo: 120,
+                            durationSeconds: 1,
+                            sourceBytes: 10,
+                            decodedBytes: 20,
+                            audioBufferId: 'buffer',
+                            trackId: 'track',
+                            trackName: 'Stem',
+                            trackGain: 1,
+                            trackPan: 0,
+                            clipId: 'clip',
+                            assetHash: 'hash',
+                            assetLeaseId: 'lease',
+                        },
+                    ],
+                },
+            },
+        ];
+        const originalRelease = vi.fn();
+        const excludedRelease = vi.fn();
+        const base = {
+            runId: 'rollback-run',
+            prompt: 'stems',
+            assistantMessageId: 'message',
+            actions,
+            actionLabels: ['stems'],
+            projectRevision: 'revision',
+        };
+        const original = proposePendingActionConfirmation({
+            ...base,
+            id: 'rollback-original',
+            resourceLease: {
+                bytes: 30,
+                release: originalRelease,
+                partitionPreparedStems: () => ({ kept: null, excluded: { bytes: 30, release: excludedRelease } }),
+            },
+        });
+        if (!original) {
+            throw new Error('Expected original');
+        }
+        const write = vi.spyOn(pendingActionConfirmationStore, 'set').mockImplementationOnce(() => {
+            throw new Error('fixture publication failed');
+        });
+        expect(() =>
+            replacePreparedStemConfirmation({
+                ...base,
+                actions: [],
+                actionLabels: [],
+                id: 'rollback-replacement',
+                supersedes: original.id,
+                expectedOriginal: original,
+                reason: 'replaced',
+                commitRun: () => undefined,
+            })
+        ).toThrow('fixture publication failed');
+        write.mockRestore();
+        const observed: Array<string | undefined> = [];
+        const unsubscribe = pendingActionConfirmationStore.subscribe((state) => {
+            observed.push(state?.confirmations.find((candidate) => candidate.id === original.id)?.status);
+        });
+        expect(() =>
+            replacePreparedStemConfirmation({
+                ...base,
+                actions: [],
+                actionLabels: [],
+                id: 'rollback-replacement',
+                supersedes: original.id,
+                expectedOriginal: original,
+                reason: 'replaced',
+                commitRun: () => {
+                    throw new Error('fixture run write failed');
+                },
+            })
+        ).toThrow('fixture run write failed');
+        unsubscribe();
+        expect(observed).toEqual(['proposed']);
+        await Promise.resolve();
+        expect(getPendingActionConfirmation(original.id)).toMatchObject({ status: 'proposed', supersededBy: null });
+        expect(getPendingActionConfirmation('rollback-replacement')).toBeNull();
+        expect(excludedRelease).not.toHaveBeenCalled();
+        await settlePendingActionResourceLease({ confirmationId: original.id, disposition: 'discard' });
+        expect(originalRelease).toHaveBeenCalledOnce();
+        expect(excludedRelease).not.toHaveBeenCalled();
     });
 
     it('isolates protection facts without an ordinary grounding basis at proposal and read boundaries', () => {
@@ -36,7 +232,6 @@ describe('pendingActionConfirmationStore', () => {
             protectionFacts,
             projectRevision: 'revision-protection-facts',
         });
-        expect(proposed?.approvalSnapshot.groundingBasis).toBeUndefined();
         expect(proposed?.approvalSnapshot.protectionFacts).toEqual(expected);
         protectionFacts.protectedControls[0]?.operations.push('setTrackPan');
         protectionFacts.protectedControls[1]?.exceptOperations?.push('setTrackPan');

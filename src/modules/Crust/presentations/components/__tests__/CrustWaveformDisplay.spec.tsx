@@ -3,6 +3,8 @@ import type { ComponentProps } from 'react';
 import { render } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
 import { CrustWaveformDisplay } from '../CrustWaveformDisplay';
 
 type Draw = ComponentProps<typeof CrustWaveformDisplay>;
@@ -118,6 +120,26 @@ describe('CrustWaveformDisplay', () => {
         const { container } = render(<CrustWaveformDisplay {...props} />);
         return { ctx, container };
     }
+
+    it('reads its readout font from the app mono token on every frame', () => {
+        document.documentElement.style.setProperty('--font-mono', 'Made Up Mono');
+        resetResolvedTokenCache();
+        try {
+            const { ctx } = renderWithRecording({
+                grDb: -2,
+                inputDb: -3,
+                outputDb: -5,
+                lufsShortTerm: -12,
+                lufsTarget: null,
+                deltaListen: false,
+                scrollSpeed: 'fast',
+            });
+            expect(ctx.font).toContain('Made Up Mono');
+        } finally {
+            document.documentElement.style.removeProperty('--font-mono');
+            resetResolvedTokenCache();
+        }
+    });
 
     describe('canvas element attributes', () => {
         it('renders the canvas with role=img, the accessible label, and fixed backing size', () => {
@@ -304,7 +326,7 @@ describe('CrustWaveformDisplay', () => {
     });
 
     describe('peak GR labels', () => {
-        it('emits a peak-label fillText when gain reduction exceeds the 3dB threshold', () => {
+        it('draws the peak-label value when gain reduction exceeds the 3dB threshold', () => {
             const { ctx } = renderWithRecording({
                 grDb: -8,
                 inputDb: -3,
@@ -314,9 +336,12 @@ describe('CrustWaveformDisplay', () => {
                 deltaListen: false,
                 scrollSpeed: 'fast',
             });
-            // a label is pushed and drawn as fillText with the gr value (one decimal)
-            const label = ctx.calls.find((c) => c.method === 'fillText' && c.args[0] === (-8).toFixed(1));
-            expect(label).toBeTruthy();
+            // The label is drawn one glyph at a time (tabular digits) on its baseline at y=28, so the glyphs drawn
+            // on that line, in order, spell the gr value with one decimal.
+            const labelGlyphs = ctx.calls
+                .filter((c) => c.method === 'fillText' && c.args[2] === 28)
+                .map((c) => c.args[0]);
+            expect(labelGlyphs).toEqual(['-', '8', '.', '0']);
         });
 
         it('does not emit a peak label when gain reduction is below the threshold', () => {
@@ -329,8 +354,9 @@ describe('CrustWaveformDisplay', () => {
                 deltaListen: false,
                 scrollSpeed: 'fast',
             });
-            const label = ctx.calls.some((c) => c.method === 'fillText' && c.args[0] === (-2).toFixed(1));
-            expect(label).toBe(false);
+            // The label is drawn a glyph at a time, so nothing at all may be drawn on its baseline.
+            const labelGlyphs = ctx.calls.filter((c) => c.method === 'fillText' && c.args[2] === 28);
+            expect(labelGlyphs).toEqual([]);
         });
     });
 });

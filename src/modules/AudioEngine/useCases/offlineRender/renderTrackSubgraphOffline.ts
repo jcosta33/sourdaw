@@ -20,7 +20,6 @@ import { composeOfflineStripLevel } from './composeOfflineStripLevel';
 import { connectOfflineSubgraphRoutes } from './connectOfflineSubgraphRoutes';
 import { connectOfflineToasterPadRoutes } from './connectOfflineToasterPadRoutes';
 import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
-import { createOfflineAdjustmentBusChain, type OfflineAdjustmentBus } from './createOfflineAdjustmentBusChain';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createScheduleTally } from './createScheduleTally';
 import { cropAndReportRenderedBuffer } from './cropAndReportRenderedBuffer';
@@ -28,12 +27,13 @@ import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies
 import { EMPTY_MIDI_STATE } from './emptyOfflineMidiState';
 import { type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
 import { isTrackMutedWithVca } from './isTrackMutedWithVca';
-import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
+import { planSubgraphAdjustmentBuses } from './planSubgraphAdjustmentBuses';
 import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';
 import { projectStripTrack, type TargetMixerDisposition } from './projectStripTrack';
 import { readOfflineAdjustmentLayerSnapshot } from './readOfflineAdjustmentLayerSnapshot';
 import { renderInSegments } from './renderInSegments';
+import { renderNativeSubgraphOffline } from './renderNativeSubgraphOffline';
 import { resolveContributorVcaMultiplier } from './resolveContributorVcaMultiplier';
 import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderContext';
 import { resolveMuteHonoringTrackIds } from './resolveMuteHonoringTrackIds';
@@ -218,6 +218,41 @@ export async function renderTrackSubgraphOffline({
         baseFrameCount,
         onWarning,
     });
+    const projectTracks: readonly Track[] =
+        (source ? source.project.tracks?.tracks : trackStore.value?.tracks) ?? renderTracks;
+    // A track that qualifies for native Mixdown prints through the native
+    // engine first, carrying its loaded hosted plugins and their automation.
+    // Any gate decline, non-qualifying chain or native decline returns null
+    // here and takes the Web Audio graph below unchanged.
+    const nativeBuffer = await renderNativeSubgraphOffline({
+        targetTrackId,
+        renderTracks,
+        printTrackIds,
+        includeInserts,
+        includeAutomation,
+        includeSends,
+        targetMixer,
+        includeTargetVca,
+        cropPrintedLatency,
+        shiftFrames,
+        source,
+        capturedInput: captured,
+        latency,
+        renderContext,
+        baseFrameCount,
+        historyFrameCount,
+        outputFrameCount,
+        sampleRate,
+        projectTracks,
+        onProgress,
+        onWarning,
+        onScheduled,
+        onRenderedEdge,
+        abortSignal,
+    });
+    if (nativeBuffer) {
+        return nativeBuffer;
+    }
     const durationSeconds = baseDurationSeconds + shiftFrames / sampleRate;
     const offlineCtx = new OfflineAudioContext(TRACK_RENDER_CHANNEL_COUNT, baseFrameCount + shiftFrames, sampleRate);
     // The frame scheduler for this context. One instance per
@@ -240,8 +275,6 @@ export async function renderTrackSubgraphOffline({
     // contributor routed into a muted key source is silent here even though its
     // own mute is not the one that silenced it — the same answer the mixdown
     // reaches from the same computation.
-    const projectTracks: readonly Track[] =
-        (source ? source.project.tracks?.tracks : trackStore.value?.tracks) ?? renderTracks;
     const printedTrackIds = new Set([targetTrackId, ...printTrackIds]);
     const contributingTrackIds = resolvePrintReachability({
         tracks: renderTracks,
@@ -266,55 +299,22 @@ export async function renderTrackSubgraphOffline({
         onWarning,
     });
 
-    // One snapshot of the adjustment-layer stack, and each track's composition
-    // over the exact span this render covers. A freeze with `keepLive` mixer
-    // disposition is the exception below: its buffer replays through the live
-    // strip, which keeps applying the layers itself, so baking them would
-    // apply them twice — the same rule `projectStripTrack` applies to the
-    // fader and panner those layers compose onto.
+    // One snapshot of the adjustment-layer stack and per-track DSP buses over the render span.
     const adjustmentLayers = readAdjustmentLayers(captured);
     const allTrackIds = projectTracks.map((track) => track.id);
-    const compositionsByTrackId = new Map(
-        renderTracks.map((track) => [
-            track.id,
-            resolveTrackAdjustmentComposition({
-                layers: adjustmentLayers,
-                trackId: track.id,
-                allTrackIds,
-                spanStartBeat: renderStartBeat,
-                spanEndBeat: endBeat,
-            }),
-        ])
-    );
-    const trackReceivesAdjustmentLayers = (trackId: string): boolean =>
-        !(trackId === targetTrackId && targetMixer === 'keepLive');
-    const adjustmentBusesByTrackId = new Map<string, OfflineAdjustmentBus[]>();
-    let warnedMovingDsp = false;
-    for (const track of renderTracks) {
-        const composition = compositionsByTrackId.get(track.id);
-        if (!composition || composition.dsp.length === 0 || !trackReceivesAdjustmentLayers(track.id)) {
-            continue;
-        }
-        // A moving blend would need per-block crossfade writes through the
-        // live bus node's slewed API; until that exists, a steady layer is
-        // rendered and a moving one is skipped — loudly, never silently.
-        const steadyDsp = composition.dsp.filter((layer) => layer.constant);
-        if (steadyDsp.length !== composition.dsp.length) {
-            if (!warnedMovingDsp) {
-                warnedMovingDsp = true;
-                onWarning?.(
-                    'A DSP adjustment layer that fades across this bounce is skipped; only steady layers render offline.'
-                );
-            }
-        }
-        if (steadyDsp.length === 0) {
-            continue;
-        }
-        adjustmentBusesByTrackId.set(
-            track.id,
-            createOfflineAdjustmentBusChain({ context: offlineCtx, layers: steadyDsp })
-        );
-    }
+    const { compositionsByTrackId, adjustmentBusesByTrackId, trackReceivesAdjustmentLayers } =
+        planSubgraphAdjustmentBuses({
+            layers: adjustmentLayers,
+            renderTracks,
+            targetTrackId,
+            targetMixer,
+            includeAutomation,
+            spanStartBeat: renderStartBeat,
+            spanEndBeat: endBeat,
+            allTrackIds,
+            offlineCtx,
+            onWarning,
+        });
 
     const trackStripsById = new Map<string, OfflineTrackStrip>();
     const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>();

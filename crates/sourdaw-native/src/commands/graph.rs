@@ -160,7 +160,8 @@ use crate::commands::graph_refusals::{
 use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::{
     build_offline_instances, leaves_processing_on_drop, offline_note_store, InFlightRender,
-    OfflinePluginInstances, OfflinePluginSeams, ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING,
+    OfflinePluginInstances, OfflinePluginSeams, OfflineRenderError, OfflineRenderSessionHandle,
+    ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING,
 };
 use crate::host::native_bridge::{ControlVisit, SharedHostedPlugin};
 use crate::host::ui_thread::UiThread;
@@ -181,19 +182,19 @@ use daw_engine::plugin_slot::{
     MidiChannelMessage, MidiControlEvent, MidiNoteEvent, PITCH_BEND_MAX,
 };
 use daw_engine::scheduler::{
-    precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
-    GraphProgressSnapshot, GrinderModelUpdate, PluginCore, ScoringReading, ScoringTelemetry,
-    StockBitcrusherBody, StockDelayBody, StockEqBody, StockFilterBody, StockGainBody,
-    TIMELINE_CHAIN_SLOT_BUDGET,
+    precedence_first, BuiltinEffectType, FermenterReading, FermenterTelemetry,
+    GrandBoulePreviewEvent, GraphCommand, GraphProgressSnapshot, GrinderModelUpdate, PluginCore,
+    ScoringReading, ScoringTelemetry, StockBitcrusherBody, StockDelayBody, StockEqBody,
+    StockFilterBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry,
-    ClapAuxReturnRoute, ClapAuxReturnRoutes, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback,
-    ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam,
-    DeviceParamTarget, InitialStripGates, RampShape, RouteTarget, TimelineBus, TimelineClip,
-    TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca, AUTOMATION_QUEUE_CAPACITY,
-    DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
-    MAX_TIMELINE_VCAS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    ClapAuxReturnReadiness, ClapAuxReturnRoute, ClipFade, ClipPassScope, ClipPlacement,
+    ClipPlayback, ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind,
+    DeviceParam, DeviceParamTarget, InitialStripGates, RampShape, RouteTarget, TimelineBus,
+    TimelineClip, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca,
+    AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES,
+    MAX_TIMELINE_TRACKS, MAX_TIMELINE_VCAS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
 use daw_plugin_host::traits::Vst3LiveAudioPortId;
@@ -208,6 +209,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Weak;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+mod offline_session;
 
 /// Headroom the fader allows above unity, in decibels — the mirror of
 /// `FADER_HEADROOM_DB` in `src/utils/audioLevelLaw.ts`, the definition of
@@ -254,13 +257,26 @@ const PROJECT_PAN_SCALE: f32 = 50.0;
 /// collide in the scheduler's shared effect table.
 const FIRST_GRAPH_EFFECT_ID: usize = 2_000_000;
 
-/// The one refusal-free ceiling on an offline render: ten minutes at 48 kHz.
-/// A null test renders windows, not albums, and an unbounded frame count is an
-/// unbounded allocation. The sample pool applies the same ceiling per channel
-/// on registration for the same reason: `register_timeline_sample` copies the
+/// The largest frame count one *single-reply* offline render accepts: ten
+/// minutes at 48 kHz. `render_graph_offline` allocates its whole output in one
+/// reply, so this bounds that allocation. It is not a programme-length limit
+/// on an export: the sectioned render sessions pull the same programme in
+/// fixed-size sections with no ceiling but the frame-count type's own. The
+/// sample pool applies the same single-reply ceiling per channel on
+/// registration for the same reason: `register_timeline_sample` copies the
 /// material it accepts, so an unbounded payload is an unbounded allocation
 /// twice over.
 pub(super) const MAX_OFFLINE_RENDER_FRAMES: usize = 48_000 * 600;
+
+/// The frames one sectioned render pulls at most per reply: 2048 offline
+/// blocks of [`daw_engine::offline::OFFLINE_BLOCK_FRAMES`]. A whole multiple
+/// keeps every block boundary, and therefore the rendered output, identical
+/// to a one-shot render of the same programme.
+pub(crate) const OFFLINE_SECTION_FRAMES: usize = 1_048_576;
+const _: () = assert!(
+    OFFLINE_SECTION_FRAMES.is_multiple_of(daw_engine::offline::OFFLINE_BLOCK_FRAMES),
+    "a section must end on an offline block boundary"
+);
 
 /// The text a trimmed render starts with when its requested frames fit the
 /// ceiling but the master's compensation head rendered ahead of them does not.
@@ -480,6 +496,14 @@ pub enum GraphCommandPayload {
     DisconnectClapAuxReturn {
         bus_id: Option<String>,
         engine_incarnation: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DisconnectLiveClapAuxReturn {
+        bus_id: String,
+        engine_incarnation: String,
+        connected_batch: u64,
+        #[serde(flatten)]
+        extra: serde_json::Map<String, Value>,
     },
     #[serde(rename_all = "camelCase")]
     ConnectClapDetector {
@@ -1063,9 +1087,32 @@ pub struct ClapAuxSourcePayload {
 pub struct ClapDetectorTargetPayload {
     device_id: String,
     instance_id: String,
-    engine_plugin_id: usize,
+    engine_plugin_id: Option<usize>,
     engine_incarnation: String,
     port_id: u32,
+    project_endpoint: Option<ProjectClapDetectorEndpoint>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ProjectClapDetectorEndpoint {
+    track_id: String,
+    descriptor_id: String,
+    stopped_fence: u64,
+}
+
+fn project_clap_detector_target(
+    command: &GraphCommandPayload,
+) -> Option<&ClapDetectorTargetPayload> {
+    match command {
+        GraphCommandPayload::ConnectClapDetector { target, .. }
+        | GraphCommandPayload::DisconnectClapDetector { target }
+            if target.project_endpoint.is_some() =>
+        {
+            Some(target)
+        }
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -1091,18 +1138,6 @@ struct DetectorTarget {
     engine_plugin_id: usize,
     engine_incarnation: String,
     port: DetectorEndpointPort,
-}
-
-impl From<&ClapDetectorTargetPayload> for DetectorTarget {
-    fn from(target: &ClapDetectorTargetPayload) -> Self {
-        Self {
-            device_id: target.device_id.clone(),
-            instance_id: target.instance_id.clone(),
-            engine_plugin_id: target.engine_plugin_id,
-            engine_incarnation: target.engine_incarnation.clone(),
-            port: DetectorEndpointPort::Clap(target.port_id),
-        }
-    }
 }
 
 impl From<&Vst3DetectorTargetPayload> for DetectorTarget {
@@ -1870,6 +1905,13 @@ struct DeviceEntry {
     /// that registers the body moves it onto the ring and that is the last
     /// moment this thread holds it.
     scoring_telemetry: Option<Arc<ScoringTelemetry>>,
+    /// The meter and voice-count handle of the Fermenter body this device is,
+    /// and `None` for every other device.
+    ///
+    /// Carried for the same reason as [`Self::scoring_telemetry`]: the body is
+    /// moved onto the command ring at registration, so the registry keeps the
+    /// handle it can read while the audio thread writes it.
+    fermenter_telemetry: Option<Arc<FermenterTelemetry>>,
 }
 
 impl DeviceEntry {
@@ -2200,6 +2242,14 @@ fn prepare_native_grinders(
     Ok(receipts)
 }
 
+#[derive(Clone, Copy, Debug)]
+struct AdmittedClapAuxReturn {
+    route: ClapAuxReturnRoute,
+    connected_batch: u64,
+}
+
+type AdmittedClapAuxReturns = [Option<AdmittedClapAuxReturn>; 2];
+
 #[derive(Clone, Debug)]
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
@@ -2208,7 +2258,7 @@ pub struct GraphRegistry {
     input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
     detector_route: Option<AdmittedDetectorRoute>,
-    clap_aux_returns: ClapAuxReturnRoutes,
+    clap_aux_returns: AdmittedClapAuxReturns,
     track_count: usize,
     bus_count: usize,
     next_node_id: usize,
@@ -2378,6 +2428,26 @@ impl GraphRegistry {
             .collect()
     }
 
+    /// What every Fermenter body this registry holds last rendered, keyed by
+    /// the device id the app knows it by.
+    ///
+    /// Keyed for every such device the registry knows, on whatever strip and
+    /// carried or not — the same law [`Self::scoring_readings`] states: the
+    /// renderer decides which readings it may trust from its own carried set,
+    /// and a map that dropped the uncarried ones would leave a missing entry
+    /// meaning either "no such device" or "not yours to read".
+    pub(crate) fn fermenter_readings(&self) -> BTreeMap<String, FermenterReading> {
+        self.devices
+            .iter()
+            .filter_map(|(device_id, entry)| {
+                entry
+                    .fermenter_telemetry
+                    .as_ref()
+                    .map(|telemetry| (device_id.clone(), telemetry.snapshot()))
+            })
+            .collect()
+    }
+
     fn allocate_node_id(&mut self) -> usize {
         let id = self.next_node_id;
         self.next_node_id += 1;
@@ -2466,6 +2536,7 @@ impl GraphRegistry {
                 .clap_aux_returns
                 .iter()
                 .flatten()
+                .map(|edge| edge.route)
                 .filter(|route| route.source_track_id == next_native)
             {
                 stack.push(StripOutput::Bus(route.bus_id));
@@ -2532,7 +2603,7 @@ impl GraphRegistry {
 
     pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
         for route in &mut self.clap_aux_returns {
-            if route.is_some_and(|route| route.source_effect_id == effect_id) {
+            if route.is_some_and(|edge| edge.route.source_effect_id == effect_id) {
                 *route = None;
             }
         }
@@ -3605,15 +3676,12 @@ fn name_ordered_keys(values: &HashMap<String, f64>) -> Vec<&str> {
 /// addressed commands, so what a key resolves to differs; the record is read
 /// and the values are checked the same way either side, and one collector is
 /// what keeps that one fact. Keys are read in name order
-/// ([`name_ordered_keys`]) rather than the `HashMap`'s own draw: gluten's
-/// `vca_character` and `vca_type` both write the VCA's own `vca_k2`
-/// (`vca.rs:159-169`), and neither is named by
-/// `BuiltinEffectType::patch_precedence`, so this route has no law to bring
-/// one ahead of the other. Name order is also the descriptor's order for
-/// that pair (`GlutenDescriptor.ts` lists `vcaCharacter` before `vcaType`),
-/// so reading keys this way makes `vca_type`'s preset win here exactly as it
-/// does on the web host, which applies a device's record in descriptor
-/// order.
+/// ([`name_ordered_keys`]) rather than the `HashMap`'s own draw, and the
+/// body's precedence law ([`BuiltinEffectType::patch_precedence`]) then leads
+/// the names it defines. Gluten's `vca_type` and `vca_character` both write
+/// the VCA's own `vca_k2` (`vca.rs:159-169`); `vca_type` leads the
+/// name-ordered remainder, so the explicit Color the patch saves after it
+/// wins here as it does on the web host.
 fn resolved_param_writes<T>(
     device: &DevicePayload,
     resolve: impl Fn(&str) -> Result<T, GraphRefusal>,
@@ -4058,9 +4126,17 @@ enum HostedBindingLaw {
 pub(crate) struct HostedInstances {
     law: HostedBindingLaw,
     instances: HashMap<String, HostedInstance>,
+    project_clap_effect: Option<ProjectClapEffect>,
     engine_incarnation: Option<String>,
     /// Instance id → the first device that bound it. Offline only.
     bound: BTreeMap<String, String>,
+}
+
+/// Expected identity for the standalone saved-route edit being mapped.
+#[derive(Debug)]
+struct ProjectClapEffect {
+    engine_plugin_id: usize,
+    descriptor_id: String,
 }
 
 /// One instance a device may bind to: where it splices, the plugin's name for
@@ -4129,6 +4205,7 @@ impl HostedInstances {
                 .collect(),
             engine_incarnation: None,
             bound: BTreeMap::new(),
+            project_clap_effect: None,
         }
     }
 
@@ -4157,6 +4234,7 @@ impl HostedInstances {
                 })
                 .collect(),
             bound: BTreeMap::new(),
+            project_clap_effect: None,
         }
     }
 
@@ -4175,6 +4253,37 @@ impl HostedInstances {
             registry.engine_incarnation(),
             &engine_plugins,
         ))
+    }
+
+    fn clap_detector_target(
+        &self,
+        target: &ClapDetectorTargetPayload,
+        registry: &GraphRegistry,
+    ) -> Result<DetectorTarget, GraphRefusal> {
+        let engine_plugin_id = match (&target.project_endpoint, target.engine_plugin_id) {
+            (None, Some(effect_id)) => effect_id,
+            (Some(project), None) => {
+                let device = registry
+                    .devices
+                    .get(&target.device_id)
+                    .ok_or(GraphRefusal::DetectorEndpoint)?;
+                if device.strip_id != project.track_id {
+                    return Err(GraphRefusal::DetectorStale);
+                }
+                self.project_clap_effect
+                    .as_ref()
+                    .ok_or(GraphRefusal::DetectorStale)?
+                    .engine_plugin_id
+            }
+            _ => return Err(GraphRefusal::DetectorStale),
+        };
+        Ok(DetectorTarget {
+            device_id: target.device_id.clone(),
+            instance_id: target.instance_id.clone(),
+            engine_plugin_id,
+            engine_incarnation: target.engine_incarnation.clone(),
+            port: DetectorEndpointPort::Clap(target.port_id),
+        })
     }
 
     fn detector_runtime(
@@ -4205,6 +4314,11 @@ impl HostedInstances {
         match target.port {
             DetectorEndpointPort::Clap(port_id) => runtime
                 .try_with_control(Duration::from_millis(20), |plugin| {
+                    if self.project_clap_effect.as_ref().is_some_and(|effect| {
+                        plugin.clap_descriptor_id() != Some(effect.descriptor_id.as_str())
+                    }) {
+                        return Err(GraphRefusal::DetectorStale);
+                    }
                     let binding = plugin
                         .resolve_clap_detector_input(port_id)
                         .ok_or(GraphRefusal::DetectorPort)?;
@@ -4324,15 +4438,17 @@ const CRUMBS_DEVICE_TYPE: &str = "builtin-crumbs";
 /// body is — an instrument is a `Generator`, whose output the chain sums in,
 /// and everything else an `Effect` that processes the signal in place.
 ///
-/// `scoring_telemetry` is a tuner body's reading handle, carried out to the
-/// registry entry because the core it was cloned from is moved onto the
-/// command ring in this same function. Every other device carries `None`.
+/// `scoring_telemetry` and `fermenter_telemetry` are a Tuner body's reading
+/// handle and a Fermenter body's meter handle, carried out to the registry
+/// entry because the core they were cloned from is moved onto the command ring
+/// in this same function. Every other device carries `None`.
 #[derive(Clone, Debug)]
 struct MappedDevice {
     effect_id: usize,
     origin: DeviceOrigin,
     chain_kind: DeviceKind,
     scoring_telemetry: Option<Arc<ScoringTelemetry>>,
+    fermenter_telemetry: Option<Arc<FermenterTelemetry>>,
 }
 
 /// What mapping a device reads from the batch around it and what it extends:
@@ -4416,6 +4532,7 @@ fn map_device(
             origin: DeviceOrigin::Hosted,
             chain_kind,
             scoring_telemetry: None,
+            fermenter_telemetry: None,
         }));
     }
 
@@ -4478,6 +4595,7 @@ fn map_device(
             // (`run_device_chain`, `crates/daw-engine/src/timeline.rs:2954-2982`).
             chain_kind: DeviceKind::Generator,
             scoring_telemetry: None,
+            fermenter_telemetry: None,
         }));
     }
 
@@ -4603,6 +4721,7 @@ fn map_device(
             )
         }
         BuiltinEffectType::Bacteria => {
+            const LINEAR_CROSSOVER_REVISION: &str = "linearCrossoverRevision";
             // Validated above: at most `MAX_BACTERIA_MOD_ASSIGNMENTS` rows,
             // every amount finite. Absent reads as empty, the same "nothing
             // committed yet" reading `device.parameter_values` gets from a
@@ -4616,10 +4735,20 @@ fn map_device(
                         .collect()
                 })
                 .unwrap_or_default();
+            let revision = match device.parameter_values.get(LINEAR_CROSSOVER_REVISION) {
+                Some(&2.0) => daw_dsp::bacteria::crossover::LinearCrossoverRevision::Corrected,
+                _ => daw_dsp::bacteria::crossover::LinearCrossoverRevision::Legacy,
+            };
             resolved_param_writes(device, |key| builtin_named_parameter(key, &device.id)).map(
-                |patch| {
+                |mut patch| {
+                    patch.retain(|(name, _)| name.as_str() != Some(LINEAR_CROSSOVER_REVISION));
                     (
-                        PluginCore::bacteria_with_patch(sample_rate, &patch, &assignments),
+                        PluginCore::bacteria_with_patch_and_linear_revision(
+                            sample_rate,
+                            &patch,
+                            &assignments,
+                            revision,
+                        ),
                         Vec::new(),
                     )
                 },
@@ -4788,6 +4917,7 @@ fn map_device(
     // holds it: the registration below moves the body onto the ring, and
     // nothing control-side can reach into it afterwards.
     let scoring_telemetry = core.scoring_telemetry();
+    let fermenter_telemetry = core.fermenter_telemetry();
     ops.push(GraphCommand::AddDetachedEffect(
         effect_id,
         core,
@@ -4830,6 +4960,7 @@ fn map_device(
         origin: DeviceOrigin::Builtin(builtin),
         chain_kind: builtin_chain_kind(builtin),
         scoring_telemetry,
+        fermenter_telemetry,
     }))
 }
 
@@ -5138,6 +5269,7 @@ fn is_clap_aux_return_edit(command: &GraphCommandPayload) -> bool {
         command,
         GraphCommandPayload::ConnectClapAuxReturn { .. }
             | GraphCommandPayload::DisconnectClapAuxReturn { .. }
+            | GraphCommandPayload::DisconnectLiveClapAuxReturn { .. }
     )
 }
 
@@ -5391,7 +5523,7 @@ fn connect_clap_aux_return(
     source: &ClapAuxSourcePayload,
     registry: &GraphRegistry,
     hosted: &HostedInstances,
-) -> Result<ClapAuxReturnRoutes, GraphRefusal> {
+) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
     let track = registry
         .strips
         .get(source_track_id)
@@ -5441,18 +5573,19 @@ fn connect_clap_aux_return(
     let mut routes = registry.clap_aux_returns;
     let destination = routes
         .iter()
-        .position(|route| route.is_some_and(|route| route.bus_id == candidate.bus_id))
+        .position(|route| route.is_some_and(|edge| edge.route.bus_id == candidate.bus_id))
         .or_else(|| routes.iter().position(Option::is_none))
         .ok_or(GraphRefusal::ClapAuxCapacity)?;
     for route in routes
         .iter()
         .flatten()
+        .map(|edge| edge.route)
         .filter(|route| route.bus_id != candidate.bus_id)
     {
-        if !candidate.shares_instrument_with(*route) {
+        if !candidate.shares_instrument_with(route) {
             return Err(GraphRefusal::ClapAuxCommonInstrument);
         }
-        if !candidate.has_distinct_destination_and_port(*route) {
+        if !candidate.has_distinct_destination_and_port(route) {
             return Err(GraphRefusal::ClapAuxDuplicatePort);
         }
     }
@@ -5462,8 +5595,46 @@ fn connect_clap_aux_return(
             strip_id: source_track_id.to_owned(),
         });
     }
-    routes[destination] = Some(candidate);
+    routes[destination] = Some(AdmittedClapAuxReturn {
+        route: candidate,
+        connected_batch: registry.batches_sent + 1,
+    });
     Ok(routes)
+}
+
+fn set_clap_aux_returns(
+    registry: &mut GraphRegistry,
+    ops: &mut Vec<GraphCommand>,
+    routes: AdmittedClapAuxReturns,
+) {
+    registry.clap_aux_returns = routes;
+    ops.push(GraphCommand::SetClapAuxReturns(
+        routes.map(|slot| slot.map(|edge| edge.route)),
+    ));
+}
+
+fn resolve_live_clap_return(
+    registry: &GraphRegistry,
+    bus_id: &str,
+    engine_incarnation: &str,
+    connected_batch: u64,
+) -> Result<(usize, usize), GraphRefusal> {
+    if registry.engine_incarnation().as_deref() != Some(engine_incarnation) {
+        return Err(GraphRefusal::ClapAuxUnavailable);
+    }
+    let bus = registry
+        .bus_native_id(bus_id)
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    let slot = registry
+        .clap_aux_returns
+        .iter()
+        .position(|slot| {
+            slot.is_some_and(|edge| {
+                edge.route.bus_id == bus && edge.connected_batch == connected_batch
+            })
+        })
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    Ok((slot, bus))
 }
 
 fn connect_detector(
@@ -5667,6 +5838,7 @@ fn map_command(
                         strip_id: track_id.clone(),
                         origin: mapped.origin,
                         scoring_telemetry: mapped.scoring_telemetry,
+                        fermenter_telemetry: mapped.fermenter_telemetry,
                     },
                 );
                 built_device_ids.push(device.id.clone());
@@ -5805,6 +5977,7 @@ fn map_command(
                         strip_id: bus_id.clone(),
                         origin: mapped.origin,
                         scoring_telemetry: mapped.scoring_telemetry,
+                        fermenter_telemetry: mapped.fermenter_telemetry,
                     },
                 );
                 built_device_ids.push(device.id.clone());
@@ -5848,8 +6021,7 @@ fn map_command(
             }
             let routes =
                 connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
-            registry.clap_aux_returns = routes;
-            ops.push(GraphCommand::SetClapAuxReturns(routes));
+            set_clap_aux_returns(registry, ops, routes);
             Ok(())
         }
 
@@ -5870,7 +6042,7 @@ fn map_command(
                         return Ok(());
                     };
                     for route in &mut routes {
-                        if route.is_some_and(|route| route.bus_id == native_id) {
+                        if route.is_some_and(|edge| edge.route.bus_id == native_id) {
                             *route = None;
                         }
                     }
@@ -5878,8 +6050,27 @@ fn map_command(
                 (None, None) if routes.iter().flatten().count() <= 1 => routes = [None; 2],
                 _ => return Err(GraphRefusal::ClapAuxDisconnectScope),
             }
-            registry.clap_aux_returns = routes;
-            ops.push(GraphCommand::SetClapAuxReturns(routes));
+            set_clap_aux_returns(registry, ops, routes);
+            Ok(())
+        }
+
+        GraphCommandPayload::DisconnectLiveClapAuxReturn {
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+            extra,
+        } => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::ClapAuxOffline);
+            }
+            if !extra.is_empty() {
+                return Err(GraphRefusal::ClapAuxDisconnectScope);
+            }
+            let (slot, _) =
+                resolve_live_clap_return(registry, bus_id, engine_incarnation, *connected_batch)?;
+            let mut routes = registry.clap_aux_returns;
+            routes[slot] = None;
+            set_clap_aux_returns(registry, ops, routes);
             Ok(())
         }
 
@@ -5890,7 +6081,7 @@ fn map_command(
         } => connect_detector(
             source_strip_id,
             *source_channel,
-            target.into(),
+            hosted.clap_detector_target(target, registry)?,
             registry,
             hosted,
             ops,
@@ -5915,7 +6106,12 @@ fn map_command(
         }
 
         GraphCommandPayload::DisconnectClapDetector { target } => {
-            disconnect_detector(target.into(), registry, ops)
+            let saved_route = target.project_endpoint.is_some();
+            let target = hosted.clap_detector_target(target, registry)?;
+            if saved_route {
+                hosted.map_detector(&target)?;
+            }
+            disconnect_detector(target, registry, ops)
         }
 
         GraphCommandPayload::DisconnectVst3Detector { target } => {
@@ -6179,6 +6375,7 @@ fn map_command(
                     strip_id: track_id.clone(),
                     origin: mapped.origin,
                     scoring_telemetry: mapped.scoring_telemetry,
+                    fermenter_telemetry: mapped.fermenter_telemetry,
                 },
             );
             registry
@@ -7842,12 +8039,36 @@ pub(super) async fn apply_live_batch(
         Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
     };
 
+    let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
+    if project_clap_target.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
+        return result_json(&GraphApplyResultPayload::rejected(
+            GraphRefusal::ProjectClapDetectorStandalone.to_string(),
+        ));
+    }
+
     let has_aux_edit = batch.commands.iter().any(is_clap_aux_return_edit);
     if has_aux_edit && (batch.commands.len() != 1 || batch.replace_topology) {
         return result_json(&GraphApplyResultPayload::rejected(
             GraphRefusal::ClapAuxStandalone.to_string(),
         ));
     }
+
+    let rolling_aux = match batch.commands.first() {
+        Some(GraphCommandPayload::DisconnectLiveClapAuxReturn {
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+            extra,
+        }) => {
+            if !extra.is_empty() {
+                return result_json(&GraphApplyResultPayload::rejected(
+                    GraphRefusal::ClapAuxDisconnectScope.to_string(),
+                ));
+            }
+            Some((bus_id, engine_incarnation, *connected_batch))
+        }
+        _ => None,
+    };
 
     let vst3_setup = batch.commands.iter().find_map(|command| match command {
         GraphCommandPayload::ConnectVst3Detector { target, .. } => Some(target),
@@ -7965,7 +8186,7 @@ pub(super) async fn apply_live_batch(
         }
     }
 
-    if preview_count == 0 {
+    if preview_count == 0 && rolling_aux.is_none() {
         if let Err(failure) = start_into_empty_slot(&state.engine, daw_engine::EngineHandle::new) {
             return match failure {
                 SlotStartFailure::Lock(cause) => Err(GraphRefusal::LockPoisoned {
@@ -8011,6 +8232,10 @@ pub(super) async fn apply_live_batch(
             return result_json(&GraphApplyResultPayload::rejected(
                 "engine-not-running: Grand Boule preview needs its live engine".into(),
             ));
+        } else if rolling_aux.is_some() {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxUnavailable.to_string(),
+            ));
         }
         // `None` here falls through to the later `engine_guard` below, whose
         // "engine was released while this batch was admitted" refusal
@@ -8030,7 +8255,9 @@ pub(super) async fn apply_live_batch(
     // ahead of `working`'s clone below, so the batch fence that follows
     // inherits the count in the order the two fences take on the ring — the
     // registration first, then the batch it precedes.
-    let attached_crumbs_this_batch =
+    let attached_crumbs_this_batch = if rolling_aux.is_some() {
+        Vec::new()
+    } else {
         match crumbs::attach_dormant_crumbs(crumbs, &mut registry_guard, &state.engine) {
             Ok(report) => {
                 for (instance_id, reason) in report.refusals {
@@ -8044,15 +8271,20 @@ pub(super) async fn apply_live_batch(
                 eprintln!("[Crumbs] dormant instances could not be attached: {error}");
                 Vec::new()
             }
-        };
+        }
+    };
 
     // Read outside the engine lock, in the load path's order, and spent as both
     // the batch's reservation and the attach's limit.
-    let dormant_plugin_count = state
-        .plugins
-        .lock()
-        .map_err(|error| GraphRefusal::lock_poisoned("plugins", &error))?
-        .len();
+    let dormant_plugin_count = if rolling_aux.is_some() {
+        0
+    } else {
+        state
+            .plugins
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("plugins", &error))?
+            .len()
+    };
 
     // The instances a device may bind to, read here because this is the last
     // point before the batch is mapped. `attach_dormant_plugins` runs after the
@@ -8066,11 +8298,37 @@ pub(super) async fn apply_live_batch(
             .engine_plugins
             .lock()
             .map_err(|error| GraphRefusal::lock_poisoned("engine plugins", &error))?;
-        HostedInstances::snapshot(
+        let mut hosted = HostedInstances::snapshot(
             HostedBindingLaw::Engine,
             registry_guard.engine_incarnation(),
             &instances,
-        )
+        );
+        if let Some((target, endpoint)) = project_clap_target.and_then(|target| {
+            target
+                .project_endpoint
+                .as_ref()
+                .map(|endpoint| (target, endpoint))
+        }) {
+            let Some(instance) = instances.get(&target.instance_id) else {
+                return result_json(&GraphApplyResultPayload::rejected(
+                    GraphRefusal::DetectorEndpoint.to_string(),
+                ));
+            };
+            let entry = &instance.load_resolution.entry;
+            if entry.format != "clap"
+                || endpoint.descriptor_id.is_empty()
+                || entry.descriptor_id != endpoint.descriptor_id
+            {
+                return result_json(&GraphApplyResultPayload::rejected(
+                    GraphRefusal::DetectorStale.to_string(),
+                ));
+            }
+            hosted.project_clap_effect = Some(ProjectClapEffect {
+                engine_plugin_id: instance.engine_plugin_id,
+                descriptor_id: endpoint.descriptor_id.clone(),
+            });
+        }
+        hosted
     };
 
     // The Crumbs instances a device may be spliced onto, read here for the
@@ -8129,13 +8387,44 @@ pub(super) async fn apply_live_batch(
     let has_detector_edit = batch.commands.iter().any(is_detector_edit);
     if has_detector_edit {
         let position = engine.transport_position_snapshot();
-        if position.playing || position.batches_applied != baseline_fence {
+        if position.playing
+            || position.batches_applied != baseline_fence
+            || project_clap_target
+                .and_then(|target| target.project_endpoint.as_ref())
+                .is_some_and(|endpoint| endpoint.stopped_fence != baseline_fence)
+        {
             return result_json(&GraphApplyResultPayload::rejected(
                 GraphRefusal::DetectorRequiresStopped.to_string(),
             ));
         }
     }
-    if has_aux_edit {
+    if let Some((bus_id, engine_incarnation, connected_batch)) = rolling_aux {
+        let position = engine.transport_position_snapshot();
+        if !position.playing || position.batches_applied != baseline_fence {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxRequiresPlaying.to_string(),
+            ));
+        }
+        let bus = match resolve_live_clap_return(
+            &registry_guard,
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+        ) {
+            Ok((_, bus)) => bus,
+            Err(reason) => {
+                return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+            }
+        };
+        if !position
+            .clap_aux_return_readiness
+            .contains(&Some((bus, ClapAuxReturnReadiness::Ready)))
+        {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxUnavailable.to_string(),
+            ));
+        }
+    } else if has_aux_edit {
         let position = engine.transport_position_snapshot();
         if position.playing || position.batches_applied != baseline_fence {
             return result_json(&GraphApplyResultPayload::rejected(
@@ -8446,14 +8735,17 @@ pub(super) async fn apply_live_batch(
     // — the same number the ledger stamped every write in it with.
     let admitted_batch = working.batches_sent;
     drop(engine_guard);
-    let attached_plugins =
+    let attached_plugins = if rolling_aux.is_some() {
+        Vec::new()
+    } else {
         match crate::commands::plugins::attach_dormant_plugins(state, dormant_plugin_count) {
             Ok(attached) => attached,
             Err(error) => {
                 eprintln!("[Plugin] dormant instances could not be attached: {error}");
                 Vec::new()
             }
-        };
+        }
+    };
     let attached_plugins: Vec<AttachedPluginPayload> = attached_plugins
         .into_iter()
         .map(|attached| AttachedPluginPayload {
@@ -9011,9 +9303,44 @@ fn render_offline_ops(
     frames: usize,
     head: OfflineRenderHead,
     sample_rate: f32,
-    plugins: Option<&OfflinePluginInstances<'_>>,
-    render: &InFlightRender<'_>,
+    plugins: Option<&OfflinePluginInstances>,
+    render: &InFlightRender,
 ) -> Result<(Vec<f32>, Vec<f32>), GraphRefusal> {
+    let mut renderer = build_offline_renderer(ops, sample_rate, plugins)?;
+    let head_frames = settle_offline_head(&mut renderer, head);
+    let rendered_frames = frames + head_frames;
+    if rendered_frames > MAX_OFFLINE_RENDER_FRAMES {
+        return Err(GraphRefusal::OfflineHeadPastCeiling {
+            frames,
+            head_frames,
+        });
+    }
+
+    // This thread processes every block, so it is every instance's audio
+    // thread, and the one that leaves their processing state — taken before
+    // the first block so no way out of the loop can skip it.
+    let leaving_processing = leaves_processing_on_drop(plugins);
+    let rendered = renderer.render_controlled(rendered_frames, render.control());
+    drop(leaving_processing);
+    let Ok((mut left, mut right)) = rendered else {
+        return Err(GraphRefusal::OfflineRender(render.cancelled()));
+    };
+    left.drain(..head_frames);
+    right.drain(..head_frames);
+    let rendered = (left, right);
+    verify_offline_render(&renderer, plugins)?;
+    Ok(rendered)
+}
+
+/// Build the offline renderer over one mapped batch: the transport preamble,
+/// the offline instances the batch binds, and the batch's own commands. Shared
+/// by the one-shot render and the retained sectioned session, so both render
+/// the same graph with the same block-boundary behaviour.
+fn build_offline_renderer(
+    ops: Vec<GraphCommand>,
+    sample_rate: f32,
+    plugins: Option<&OfflinePluginInstances>,
+) -> Result<OfflineRenderer, GraphRefusal> {
     let plugin_commands = plugins.map_or(0, OfflinePluginInstances::command_count);
     // A render is playback by construction: the transport rolls from frame 0
     // unless the batch itself says otherwise (its own set-transport commands
@@ -9050,39 +9377,34 @@ fn render_offline_ops(
         }
         renderer.push(op).map_err(GraphRefusal::OfflineCommand)?;
     }
-    let head_frames = match head {
+    Ok(renderer)
+}
+
+/// Settle the mapped graph when the render trims the master's compensation
+/// head, and answer the head frames the session/one-shot must drop. The head
+/// is read once from the completely applied graph, before the first block.
+fn settle_offline_head(renderer: &mut OfflineRenderer, head: OfflineRenderHead) -> usize {
+    match head {
         OfflineRenderHead::EngineFrameZero => 0,
         OfflineRenderHead::MasterCompensationTrimmed => {
             renderer.settle_graph();
             renderer.master_summing_depth()
         }
-    };
-    let rendered_frames = frames + head_frames;
-    if rendered_frames > MAX_OFFLINE_RENDER_FRAMES {
-        return Err(GraphRefusal::OfflineHeadPastCeiling {
-            frames,
-            head_frames,
-        });
     }
+}
 
-    // This thread processes every block, so it is every instance's audio
-    // thread, and the one that leaves their processing state — taken before
-    // the first block so no way out of the loop can skip it.
-    let leaving_processing = leaves_processing_on_drop(plugins);
-    let rendered = renderer.render_controlled(rendered_frames, render.control());
-    drop(leaving_processing);
-    let Ok((mut left, mut right)) = rendered else {
-        return Err(GraphRefusal::OfflineRender(render.cancelled()));
-    };
-    left.drain(..head_frames);
-    right.drain(..head_frames);
-    let rendered = (left, right);
+/// Refuse a render the engine did not take whole, a plugin that missed or
+/// failed a block, or a note batch the graph dropped. Shared by the one-shot
+/// render and the sectioned session's finalisation.
+fn verify_offline_render(
+    renderer: &OfflineRenderer,
+    plugins: Option<&OfflinePluginInstances>,
+) -> Result<(), GraphRefusal> {
     if let Some(plugins) = plugins {
         plugins
             .ensure_every_block_processed()
             .map_err(GraphRefusal::OfflineRender)?;
     }
-
     // Belt and braces under refuse-don't-drop: `map_batch` refuses anything
     // the graph's fixed capacities could not take, so these counters stay
     // zero — but a nonzero counter means the engine dropped part of the
@@ -9113,7 +9435,7 @@ fn render_offline_ops(
             event_buffer_overflows: midi.scheduler_event_buffer_overflows,
         });
     }
-    Ok(rendered)
+    Ok(())
 }
 
 /// One offline render: map, apply, render — with no live engine involved.
@@ -9183,7 +9505,7 @@ pub async fn render_graph_offline(
     sample_rate: f64,
     render_id: Option<String>,
     prints_compensation_head: Option<bool>,
-    ui: &dyn UiThread,
+    ui: Arc<dyn UiThread>,
     state: &AppState,
 ) -> Result<Vec<u8>, String> {
     render_graph_offline_with(
@@ -9202,30 +9524,10 @@ pub async fn render_graph_offline(
     .map_err(|refusal| refusal.to_string())
 }
 
-/// What one offline render prints: how many frames, at which rate, and from
-/// which engine frame the answer starts.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct OfflineRenderRequest {
-    pub(crate) frames: u32,
-    pub(crate) sample_rate: f64,
-    pub(crate) head: OfflineRenderHead,
-}
-
-/// [`render_graph_offline`] over chosen plugin seams.
-pub(crate) async fn render_graph_offline_with(
-    batch: Value,
-    request: OfflineRenderRequest,
-    render_id: Option<String>,
-    ui: &dyn UiThread,
-    state: &AppState,
-    seams: &OfflinePluginSeams,
-) -> Result<Vec<u8>, GraphRefusal> {
-    let OfflineRenderRequest {
-        frames,
-        sample_rate,
-        head,
-    } = request;
-    let batch = parse_batch(batch)?;
+/// Parse and validate the parts of an offline request that are the same for a
+/// one-shot render and a sectioned session: the batch's live-only refusals and
+/// the export rate. The frame ceilings differ by entry point and stay there.
+fn validate_offline_batch(batch: &GraphBatchPayload, sample_rate: f64) -> Result<(), GraphRefusal> {
     if batch.commands.iter().any(|command| {
         matches!(
             command,
@@ -9245,6 +9547,53 @@ pub(crate) async fn render_graph_offline_with(
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
     }
+    Ok(())
+}
+
+/// Map one offline batch against the state's material stores under the shared
+/// lock order: timeline samples first, then levain banks.
+fn map_offline_batch_in_state(
+    batch: &GraphBatchPayload,
+    sample_rate: f32,
+    state: &AppState,
+    hosted: &mut HostedInstances,
+) -> Result<Vec<GraphCommand>, GraphRefusal> {
+    let samples = state
+        .timeline_samples
+        .lock()
+        .map_err(|error| GraphRefusal::lock_poisoned("timeline samples", &error))?;
+    let mut levain_banks = state
+        .levain_banks
+        .lock()
+        .map_err(|error| GraphRefusal::lock_poisoned("levain banks", &error))?;
+    map_offline_batch(batch, &samples, &mut levain_banks, sample_rate, hosted)
+}
+
+/// What one offline render prints: how many frames, at which rate, and from
+/// which engine frame the answer starts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OfflineRenderRequest {
+    pub(crate) frames: u32,
+    pub(crate) sample_rate: f64,
+    pub(crate) head: OfflineRenderHead,
+}
+
+/// [`render_graph_offline`] over chosen plugin seams.
+pub(crate) async fn render_graph_offline_with(
+    batch: Value,
+    request: OfflineRenderRequest,
+    render_id: Option<String>,
+    ui: Arc<dyn UiThread>,
+    state: &AppState,
+    seams: &OfflinePluginSeams,
+) -> Result<Vec<u8>, GraphRefusal> {
+    let OfflineRenderRequest {
+        frames,
+        sample_rate,
+        head,
+    } = request;
+    let batch = parse_batch(batch)?;
+    validate_offline_batch(&batch, sample_rate)?;
     let frames = frames as usize;
     if frames == 0 {
         return Err(GraphRefusal::OfflineFrameCountZero);
@@ -9268,23 +9617,7 @@ pub(crate) async fn render_graph_offline_with(
     // Lock order, here and in `apply_graph_commands` and `map_graph_batch`:
     // timeline samples first, then levain banks. All three sites take both, and
     // a site that took them the other way round would deadlock against these.
-    let ops = {
-        let samples = state
-            .timeline_samples
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("timeline samples", &error))?;
-        let mut levain_banks = state
-            .levain_banks
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("levain banks", &error))?;
-        map_offline_batch(
-            &batch,
-            &samples,
-            &mut levain_banks,
-            sample_rate as f32,
-            &mut hosted,
-        )?
-    };
+    let ops = map_offline_batch_in_state(&batch, sample_rate as f32, state, &mut hosted)?;
     // A render cancelled before it starts builds no plugin instance.
     if render.control().is_cancelled() {
         return Err(GraphRefusal::OfflineRender(render.cancelled()));
@@ -9314,6 +9647,230 @@ pub(crate) async fn render_graph_offline_with(
         bytes.extend_from_slice(&right[index].to_le_bytes());
     }
     Ok(bytes)
+}
+
+/// Begin a sectioned native offline render, retaining one renderer, scheduler
+/// and offline-plugin-instance set for the whole programme.
+///
+/// The programme is rendered in fixed [`OFFLINE_SECTION_FRAMES`] sections by
+/// a dedicated worker thread; [`next_graph_offline_section`] pulls each section
+/// in order. The render is admitted under the same
+/// [`MAX_OFFLINE_RENDERS_IN_FLIGHT`](crate::commands::offline_plugins::MAX_OFFLINE_RENDERS_IN_FLIGHT)
+/// registry and cancellation law as [`render_graph_offline`], and the head is
+/// settled and read once here, then consumed from the front of the programme
+/// in bounded pieces as sections are pulled.
+///
+/// The answer is `{ "frames": <requested output frames> }`. There is no
+/// programme-length ceiling but the u32 frame count the wire carries.
+pub async fn begin_graph_offline(
+    batch: Value,
+    frames: u32,
+    sample_rate: f64,
+    render_id: String,
+    prints_compensation_head: Option<bool>,
+    ui: Arc<dyn UiThread>,
+    state: &AppState,
+) -> Result<Value, String> {
+    begin_graph_offline_with(
+        batch,
+        OfflineRenderRequest {
+            frames,
+            sample_rate,
+            head: OfflineRenderHead::from_request(prints_compensation_head),
+        },
+        render_id,
+        ui,
+        state,
+        &OfflinePluginSeams::production(),
+    )
+    .await
+    .map_err(|refusal| refusal.to_string())
+}
+
+/// [`begin_graph_offline`] over chosen plugin seams.
+pub(crate) async fn begin_graph_offline_with(
+    batch: Value,
+    request: OfflineRenderRequest,
+    render_id: String,
+    ui: Arc<dyn UiThread>,
+    state: &AppState,
+    seams: &OfflinePluginSeams,
+) -> Result<Value, GraphRefusal> {
+    let OfflineRenderRequest {
+        frames,
+        sample_rate,
+        head,
+    } = request;
+    let batch = parse_batch(batch)?;
+    validate_offline_batch(&batch, sample_rate)?;
+    let frames = frames as usize;
+    if frames == 0 {
+        return Err(GraphRefusal::OfflineFrameCountZero);
+    }
+
+    let session_generation = state.session_generation();
+    let render = InFlightRender::begin(state, Some(render_id.clone()))
+        .map_err(GraphRefusal::OfflineRender)?;
+    // A replacement between admission and registration would bump the
+    // generation without seeing a session to cancel. Recheck it at each point
+    // this begin can yield, and finally under the registry lock that would
+    // register the session.
+    let replaced = |render: &InFlightRender| {
+        if state.session_generation() != session_generation {
+            render.control().cancel();
+            true
+        } else {
+            false
+        }
+    };
+    #[cfg(test)]
+    if let Some(after_admission) = &seams.after_admission {
+        after_admission();
+    }
+    let mut hosted = HostedInstances::offline(state)?;
+    let ops = map_offline_batch_in_state(&batch, sample_rate as f32, state, &mut hosted)?;
+    // A render cancelled before it starts — or one whose renderer was
+    // replaced while it mapped — builds no plugin instance.
+    if render.control().is_cancelled() || replaced(&render) {
+        return Err(GraphRefusal::OfflineRender(render.cancelled()));
+    }
+    #[cfg(test)]
+    if let Some(after_mapping) = &seams.after_mapping {
+        after_mapping(state);
+    }
+    let plugins = build_offline_instances(
+        &hosted.bound(),
+        sample_rate,
+        state,
+        Arc::clone(&ui),
+        seams,
+        &render,
+    )
+    .await
+    .map_err(GraphRefusal::OfflineRender)?;
+    let mut renderer = build_offline_renderer(ops, sample_rate as f32, Some(&plugins))?;
+    let head_frames = settle_offline_head(&mut renderer, head);
+    // The session may have been cancelled, or its renderer replaced, while it
+    // mapped or settled. The final lock-held check below closes the window
+    // after this one.
+    if render.control().is_cancelled() || replaced(&render) {
+        return Err(GraphRefusal::OfflineRender(render.cancelled()));
+    }
+    #[cfg(test)]
+    if let Some(after_settle) = &seams.after_settle {
+        after_settle(state);
+    }
+
+    let (handle, queued) = OfflineRenderSessionHandle::new(render.shared_control());
+    let handle = Arc::new(handle);
+    // Register and check cancellation under the same lock. A cancel that lands
+    // after the check above and before this registration would otherwise see
+    // no session to send a Cancel to, and the worker spawned after it would
+    // wait forever with only its control cancelled. Once the session is in the
+    // map, any later cancel finds it and queues the wake.
+    let cancelled_while_registering = {
+        let mut renders = state
+            .offline_renders
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("offline renders", &error))?;
+        if replaced(&render) {
+            true
+        } else {
+            renders.add_session(render_id.clone(), Arc::clone(&handle));
+            if render.control().is_cancelled() {
+                renders.remove_session(&render_id, &handle);
+                true
+            } else {
+                false
+            }
+        }
+    };
+    if cancelled_while_registering {
+        return Err(GraphRefusal::OfflineRender(render.cancelled()));
+    }
+    let session = offline_session::SectionedOfflineRender::new(
+        renderer,
+        plugins,
+        render,
+        frames,
+        head_frames,
+    );
+    match offline_session::spawn_sectioned_render(
+        session,
+        render_id.clone(),
+        Arc::clone(&handle),
+        queued,
+        Arc::clone(&state.offline_renders),
+    ) {
+        Ok(_worker) => Ok(serde_json::json!({ "frames": frames })),
+        Err(error) => {
+            let mut renders = state
+                .offline_renders
+                .lock()
+                .map_err(|poisoned| GraphRefusal::lock_poisoned("offline renders", &poisoned))?;
+            renders.remove_session(&render_id, &handle);
+            Err(GraphRefusal::OfflineRender(
+                OfflineRenderError::SessionStart {
+                    cause: error.to_string(),
+                },
+            ))
+        }
+    }
+}
+
+/// Pull the next bounded section of the sectioned render under `render_id`.
+///
+/// Answers interleaved stereo f32 little-endian bytes for the next section of
+/// the requested output, after the compensation head has been consumed, or an
+/// error when the programme is cancelled, refused or the id has no session.
+/// Sections are sequential: a second pull while one is rendering is refused
+/// with `offline-render-session-busy`. The session drops itself, its plugin
+/// instances and its admission slot after the last frame, on an error, or on
+/// [`cancel_graph_offline`](crate::commands::offline_plugins::cancel_graph_offline).
+pub async fn next_graph_offline_section(
+    render_id: String,
+    state: &AppState,
+) -> Result<Vec<u8>, String> {
+    next_graph_offline_section_with(&render_id, state)
+}
+
+fn next_graph_offline_section_with(render_id: &str, state: &AppState) -> Result<Vec<u8>, String> {
+    let handle = state
+        .offline_renders
+        .lock()
+        .map_err(OfflineRenderError::lock("offline renders"))
+        .map_err(|error| error.to_string())?
+        .session(render_id)
+        .ok_or_else(|| OfflineRenderError::SessionUnknown {
+            render_id: render_id.to_string(),
+        })
+        .map_err(|error| error.to_string())?;
+    handle
+        .begin_pull(render_id)
+        .map_err(|error| error.to_string())?;
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    if handle.request_pull(reply).is_err() {
+        handle.end_pull();
+        return Err(OfflineRenderError::SessionUnknown {
+            render_id: render_id.to_string(),
+        }
+        .to_string());
+    }
+    let outcome = answer.recv().map_err(|_| {
+        if handle.control().is_cancelled() {
+            OfflineRenderError::Cancelled {
+                render_id: Some(render_id.to_string()),
+                frames: handle.control().rendered_frames(),
+            }
+        } else {
+            OfflineRenderError::SessionUnknown {
+                render_id: render_id.to_string(),
+            }
+        }
+        .to_string()
+    });
+    handle.end_pull();
+    outcome?
 }
 
 #[cfg(test)]
@@ -11589,6 +12146,7 @@ mod tests {
                     strip_id: "t1".to_string(),
                     origin: DeviceOrigin::Builtin(BuiltinEffectType::Knead),
                     scoring_telemetry: None,
+                    fermenter_telemetry: None,
                 },
             );
         }
@@ -13423,7 +13981,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state
         ))
         .is_err());
@@ -15028,6 +15586,7 @@ mod tests {
                 strip_id: track_id.clone(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Knead),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
 
@@ -15128,6 +15687,7 @@ mod tests {
                 strip_id: track_id.clone(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Fermenter),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         let samples = TimelineSamplePool::default();
@@ -15229,6 +15789,7 @@ mod tests {
                 strip_id: track_id.clone(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::GrandBoule),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         let samples = TimelineSamplePool::default();
@@ -15325,6 +15886,7 @@ mod tests {
                 strip_id: track_id.to_string(),
                 origin: DeviceOrigin::Builtin(builtin),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         registry
@@ -15534,12 +16096,14 @@ mod tests {
         }
     }
 
-    /// A gluten batch routes `style`, `topology` and `amount` first, in that
-    /// order — `style` leads because the engine's style write also selects
-    /// the style's own topology, so the explicit `topology` behind it wins
-    /// (#4709) — whatever order the wire record draws — the same law
+    /// A gluten batch routes `style`, `topology`, `amount` and `vca_type`
+    /// first, in that order — `style` leads because the engine's style write
+    /// also selects the style's own topology, so the explicit `topology`
+    /// behind it wins (#4709), and `vca_type` leads the explicit
+    /// `vca_character` behind it so a Color turned after the type wins —
+    /// whatever order the wire record draws — the same law
     /// [`set_device_parameters_routes_a_fermenter_batch_through_active_layer_first`]
-    /// proves for the fermenter's own routing key, applied to gluten's three
+    /// proves for the fermenter's own routing key, applied to gluten's
     /// macros instead of one.
     #[test]
     fn set_device_parameters_routes_a_gluten_batch_macros_first() {
@@ -15553,14 +16117,18 @@ mod tests {
             "amount": 50.0,
             "style": 0.0,
             "topology": 0.0,
-            "ratio": 4.0
+            "ratio": 4.0,
+            "vca_character": 0.02,
+            "vca_type": 2.0
         });
         let expected = vec![
             gluten_write("style", 0.0),
             gluten_write("topology", 0.0),
             gluten_write("amount", 50.0),
+            gluten_write("vca_type", 2.0),
             gluten_write("ratio", 4.0),
             gluten_write("threshold", -18.0),
+            gluten_write("vca_character", 0.02),
         ];
 
         for draw in 0..DRAWS {
@@ -16020,6 +16588,7 @@ mod tests {
                 strip_id: track_id.to_string(),
                 origin: DeviceOrigin::Hosted,
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         registry
@@ -21259,6 +21828,69 @@ mod tests {
         );
     }
 
+    /// The registry keeps a meter handle for every Fermenter device it maps,
+    /// and for no other device.
+    ///
+    /// This is the seam the transport poll reads. Without an entry the panel
+    /// has nowhere to read the meter or voice count from at all, and an entry
+    /// for a body that publishes nothing would report a Fermenter on a strip
+    /// that carries none. A freshly mapped device reads silent because its
+    /// body has not rendered a block yet: what the map carries is what the
+    /// audio thread last published, never a value the mapper supplied for it.
+    #[test]
+    fn the_registry_holds_a_reading_handle_for_each_fermenter_device_and_no_other() {
+        let mut registry = GraphRegistry::default();
+        map_unbound_batch(
+            &batch(strip_with_device("d-ferm", "fermenter", json!({}))),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a fermenter device has a native body");
+
+        let readings = registry.fermenter_readings();
+        let reading = readings
+            .get("d-ferm")
+            .expect("the mapped fermenter device must hold a telemetry handle");
+        assert_eq!(reading.active_voices, 0);
+        assert_eq!(reading.peak_l, 0.0);
+        assert_eq!(reading.peak_r, 0.0);
+        assert!(reading.scope.iter().all(|sample| *sample == 0.0));
+        assert!(
+            registry.scoring_readings().is_empty(),
+            "a fermenter device published a tuner reading: {:?}",
+            registry.scoring_readings()
+        );
+
+        let mut gluten_only = GraphRegistry::default();
+        map_unbound_batch(
+            &batch(strip_with_device("d-glu", "gluten", json!({}))),
+            &mut gluten_only,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a gluten device has a native body");
+        assert!(
+            gluten_only.fermenter_readings().is_empty(),
+            "a strip carrying no fermenter published readings: {:?}",
+            gluten_only.fermenter_readings()
+        );
+
+        let mut tuner_only = GraphRegistry::default();
+        map_unbound_batch(
+            &batch(strip_with_device("d-tuner", "native-scoring", json!({}))),
+            &mut tuner_only,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a scoring device has a native body");
+        assert!(
+            tuner_only.fermenter_readings().is_empty(),
+            "a tuner device published fermenter readings: {:?}",
+            tuner_only.fermenter_readings()
+        );
+    }
+
     /// A contributing strip carrying one built-in device over `material`,
     /// rendered offline, built with `parameter_values` as its patch.
     ///
@@ -21423,19 +22055,15 @@ mod tests {
         );
     }
 
-    /// A gluten patch builds one compressor whatever order the record draws,
-    /// even for a pair `BuiltinEffectType::patch_precedence` names nothing
-    /// about.
+    /// A gluten patch plays the VCA Color the record saves whatever order the
+    /// record draws.
     ///
     /// `vca_character` and `vca_type` both write the VCA's own `vca_k2`
-    /// (`vca.rs:159-169`), and neither is one of `GLUTEN_MACRO_KEYS`'s three
-    /// names, so the precedence law has no say in which of the two lands
-    /// last. `resolved_param_writes` reads the record in name order
-    /// regardless, which is why every draw below renders the same samples,
-    /// and why the render matches `vca_type`'s preset rather than
-    /// `vca_character`'s own value: `vca_character` sorts before
-    /// `vca_type`, so the type preset is the one applied last, exactly as
-    /// `GlutenDescriptor.ts` orders the pair and the web host applies it.
+    /// (`vca.rs:159-169`). `vca_type` is one of `GLUTEN_MACRO_KEYS`, so the
+    /// precedence law lands it ahead of the explicit `vca_character` and the
+    /// Color turned after the type wins, as the web host's replay does;
+    /// `resolved_param_writes` reads the record in name order regardless,
+    /// which is why every draw below renders the same samples.
     #[test]
     fn a_gluten_patch_builds_one_compressor_whatever_order_the_record_draws() {
         const TOLERANCE: f32 = 1e-6;
@@ -21468,13 +22096,13 @@ mod tests {
         ));
 
         assert!(
-            (first - type_alone).abs() <= TOLERANCE,
-            "the type preset did not win over the character value: {first} vs {type_alone}"
+            (first - character_alone).abs() <= TOLERANCE,
+            "the explicit character did not win over the type preset: {first} vs {character_alone}"
         );
         assert!(
-            (first - character_alone).abs() > TOLERANCE,
-            "the character value alone settles at the same level as the type preset, so this \
-             spec cannot tell the two orders apart: {first} vs {character_alone}"
+            (first - type_alone).abs() > TOLERANCE,
+            "the type preset alone settles at the same level as the explicit character, so this \
+             spec cannot tell the two orders apart: {first} vs {type_alone}"
         );
     }
 
@@ -21949,6 +22577,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn bacteria_linear_revision_is_chosen_from_the_exact_raw_marker() {
+        let patch = |revision: Option<f64>| {
+            let mut values = json!({
+                "bandCount": 2.0,
+                "crossoverFreq1": 19726.0,
+                "crossoverMode": 1.0,
+                "globalRouting": 1.0,
+                "band0_solo": 1.0
+            });
+            if let Some(value) = revision {
+                values["linearCrossoverRevision"] = json!(value);
+            }
+            values
+        };
+        let legacy = render_bacteria_clip(patch(None));
+        let unknown = render_bacteria_clip(patch(Some(3.0)));
+        let rounds_to_two = render_bacteria_clip(patch(Some(2.00000001)));
+        let corrected = render_bacteria_clip(patch(Some(2.0)));
+        assert_eq!(legacy, unknown);
+        assert_eq!(legacy, rounds_to_two);
+        assert!(corrected.iter().any(|sample| sample.abs() > 0.01));
+        assert!(max_abs_difference(&legacy, &corrected) > 0.01);
+    }
+
     // ── Modulation-assignment table (#4685 slice 2) ─────────────────────────
 
     /// [`render_builtin_clip`] for a bacteria device that also carries a
@@ -22392,6 +23045,7 @@ mod tests {
                 strip_id: track_id.to_string(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Bacteria),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         registry
@@ -22539,6 +23193,7 @@ mod tests {
                 strip_id: "t1".to_string(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Gluten),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
 
@@ -24348,7 +25003,7 @@ mod tests {
             48000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         )
         .await
@@ -24393,7 +25048,7 @@ mod tests {
             48000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state
         )
         .await
@@ -24489,9 +25144,10 @@ mod tests {
             {"kind": "schedule-clip", "playback": {"trackId": "t1", "source": {"sourceId": "take", "materialVersion": "v2"},
                 "startTime": 4.0 / 48000.0, "sourceOffsetSeconds": 0, "durationSeconds": 4.0 / 48000.0, "playbackRate": 1, "gain": 1, "fade": {"microFadeSeconds": 0}}}
         ]});
-        let output = render_graph_offline(wire, 8, 48000.0, None, None, &NoWindowHost, &state)
-            .await
-            .unwrap();
+        let output =
+            render_graph_offline(wire, 8, 48000.0, None, None, Arc::new(NoWindowHost), &state)
+                .await
+                .unwrap();
         let first = f32::from_le_bytes(output[0..4].try_into().unwrap());
         let second = f32::from_le_bytes(output[32..36].try_into().unwrap());
         assert!(first > 0.0);
@@ -24980,7 +25636,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ));
         let err = rendered.expect_err("offline render must refuse set-transport-maps");
@@ -25114,7 +25770,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("base offline render");
@@ -25124,7 +25780,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("unity VCA offline render");
@@ -25176,7 +25832,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("scaled VCA offline render");
@@ -25213,7 +25869,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("muted VCA offline render");
@@ -25271,7 +25927,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("solo + vca-fader offline render");
@@ -25647,7 +26303,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("unassign from muted VCA offline render");
@@ -25688,7 +26344,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("strip-solo settled offline render");
@@ -25735,7 +26391,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("unsoloed-before-solo-strip offline render");
@@ -25769,7 +26425,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("unsoloed-before-solo-vca offline render");
@@ -25817,7 +26473,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("fed-to-solo-bus offline render");
@@ -25866,7 +26522,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("fed-to-vca-solo-bus offline render");
@@ -25902,7 +26558,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("late-assign muted VCA offline render");
@@ -25938,7 +26594,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("late set-vca-mute offline render");
@@ -25974,7 +26630,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("remove muted VCA in same batch offline render");
@@ -25983,6 +26639,433 @@ mod tests {
             (left[0] - 0.5).abs() < 1e-6,
             "strip whose muted VCA was removed in same batch must start open at full amplitude on frame 0, got {}",
             left[0]
+        );
+    }
+
+    // ── The sectioned native render ─────────────────────────────────────
+
+    use std::sync::atomic::AtomicUsize;
+
+    static SECTIONED_TEST_RENDER: AtomicUsize = AtomicUsize::new(0);
+
+    fn sectioned_test_render_id() -> String {
+        format!(
+            "sectioned-test-{}",
+            SECTIONED_TEST_RENDER.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
+    /// Render a batch through the retained sectioned session, pulling until
+    /// the requested output is whole. An empty section is progress while the
+    /// compensation head is still being consumed.
+    fn render_sectioned_bytes(
+        state: &AppState,
+        batch: Value,
+        frames: u32,
+        sample_rate: f64,
+        head: OfflineRenderHead,
+    ) -> Result<Vec<u8>, String> {
+        let render_id = sectioned_test_render_id();
+        block_on_test(async {
+            begin_graph_offline_with(
+                batch,
+                OfflineRenderRequest {
+                    frames,
+                    sample_rate,
+                    head,
+                },
+                render_id.clone(),
+                Arc::new(NoWindowHost) as Arc<dyn UiThread>,
+                state,
+                &OfflinePluginSeams::production(),
+            )
+            .await
+            .map_err(|refusal| refusal.to_string())?;
+
+            let expected = frames as usize * 2 * 4;
+            let mut bytes = Vec::with_capacity(expected);
+            while bytes.len() < expected {
+                match next_graph_offline_section(render_id.clone(), state).await {
+                    Ok(section) => bytes.extend_from_slice(&section),
+                    Err(refusal) => return Err(refusal),
+                }
+            }
+            Ok(bytes)
+        })
+    }
+
+    /// Compare two interleaved stereo prints by frame, naming the first
+    /// disagreement instead of dumping the whole programme.
+    fn assert_prints_equal(actual: &[u8], expected: &[u8], what: &str) {
+        assert_eq!(actual.len(), expected.len(), "{what}: lengths differ");
+        for (frame, (actual, expected)) in actual
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<8>().0.iter())
+            .enumerate()
+        {
+            if actual != expected {
+                let actual_left = f32::from_le_bytes([actual[0], actual[1], actual[2], actual[3]]);
+                let actual_right = f32::from_le_bytes([actual[4], actual[5], actual[6], actual[7]]);
+                let expected_left =
+                    f32::from_le_bytes([expected[0], expected[1], expected[2], expected[3]]);
+                let expected_right =
+                    f32::from_le_bytes([expected[4], expected[5], expected[6], expected[7]]);
+                panic!(
+                    "{what}: frame {frame} differs: sectioned {actual_left}/{actual_right}, \
+                     one-shot {expected_left}/{expected_right}"
+                );
+            }
+        }
+    }
+
+    /// A sample whose two channels vary every frame, so a section boundary
+    /// landing off by one frame shows in the comparison.
+    fn register_varying_sample(state: &AppState, source_id: &str, frames: usize) {
+        let mut bytes = Vec::with_capacity(frames * 2 * 4);
+        for frame in 0..frames {
+            let phase = (frame % 257) as f32 / 257.0;
+            let left = 0.25 + phase * 0.5;
+            let right = -(0.25 + phase * 0.25);
+            bytes.extend_from_slice(&left.to_le_bytes());
+            bytes.extend_from_slice(&right.to_le_bytes());
+        }
+        block_on_test(register_timeline_sample(
+            source_id.to_string(),
+            48_000.0,
+            2,
+            bytes,
+            state,
+        ))
+        .expect("register varying sample");
+    }
+
+    fn clip_of_frames(track_id: &str, clip_id: &str, source_id: &str, frames: usize) -> Value {
+        json!({
+            "kind": "schedule-clip",
+            "playback": {
+                "trackId": track_id,
+                "clipId": clip_id,
+                "source": { "kind": "sample", "sourceId": source_id },
+                "startTime": 0.0,
+                "sourceOffsetSeconds": 0.0,
+                "durationSeconds": frames as f64 / 48_000.0,
+                "gain": 1.0,
+                "playbackRate": 1.0,
+                "fade": { "microFadeSeconds": 0.0 }
+            }
+        })
+    }
+
+    /// A sustained clip crossing one section boundary and ending inside the
+    /// next section prints sample-for-sample what the one-shot render prints.
+    #[test]
+    fn a_sectioned_print_matches_the_one_shot_print_across_a_section_boundary() {
+        let state = AppState::default();
+        let frames = OFFLINE_SECTION_FRAMES + 777;
+        register_varying_sample(&state, "src-section-ramp", frames);
+        let batch_json = json!({
+            "schemaVersion": 1,
+            "commands": [
+                track_strip("t1"),
+                clip_of_frames("t1", "c1", "src-section-ramp", frames)
+            ]
+        });
+
+        let one_shot = block_on_test(render_graph_offline(
+            batch_json.clone(),
+            frames as u32,
+            48_000.0,
+            None,
+            None,
+            Arc::new(NoWindowHost),
+            &state,
+        ))
+        .expect("the one-shot print renders");
+
+        let sectioned = render_sectioned_bytes(
+            &state,
+            batch_json,
+            frames as u32,
+            48_000.0,
+            OfflineRenderHead::EngineFrameZero,
+        )
+        .expect("the sectioned print renders");
+
+        assert_eq!(sectioned.len(), frames * 2 * 4);
+        assert_prints_equal(
+            &sectioned,
+            &one_shot,
+            "the sectioned print must be the one-shot print, sample for sample",
+        );
+
+        let (left, _) = decode_interleaved_stereo(&sectioned);
+        assert!(
+            left[OFFLINE_SECTION_FRAMES] != 0.0,
+            "the clip sounds on the first frame after the section boundary"
+        );
+        assert!(
+            left[frames - 1] != 0.0,
+            "the clip sounds through its last frame"
+        );
+    }
+
+    /// A built-in effect with a tail: the clip ends inside the first section,
+    /// and the effect's tail rings across the boundary into the second. The
+    /// sectioned print must carry that ringing tail exactly like one-shot.
+    #[test]
+    fn a_sectioned_print_carries_a_builtin_effects_tail_across_the_boundary() {
+        let state = AppState::default();
+        let section_frames = OFFLINE_SECTION_FRAMES;
+        let frames = section_frames + 8_192;
+        let clip_frames = section_frames - 1_024;
+
+        let mut bytes = Vec::with_capacity(clip_frames * 2 * 4);
+        for frame in 0..clip_frames {
+            let sample = 0.5 * (2.0 * std::f32::consts::PI * 220.0 * frame as f32 / 48_000.0).sin();
+            bytes.extend_from_slice(&sample.to_le_bytes());
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        block_on_test(register_timeline_sample(
+            "src-sustained-tone".to_string(),
+            48_000.0,
+            2,
+            bytes,
+            &state,
+        ))
+        .expect("register sustained tone");
+
+        let mut commands = strip_with_device("d-oven", "dutch-oven", json!({}));
+        commands
+            .as_array_mut()
+            .expect("a strip with its device")
+            .push(clip_of_frames(
+                "t1",
+                "c1",
+                "src-sustained-tone",
+                clip_frames,
+            ));
+        let batch_json = json!({ "schemaVersion": 1, "commands": commands });
+
+        let one_shot = block_on_test(render_graph_offline(
+            batch_json.clone(),
+            frames as u32,
+            48_000.0,
+            None,
+            None,
+            Arc::new(NoWindowHost),
+            &state,
+        ))
+        .expect("the one-shot print renders");
+
+        let sectioned = render_sectioned_bytes(
+            &state,
+            batch_json,
+            frames as u32,
+            48_000.0,
+            OfflineRenderHead::EngineFrameZero,
+        )
+        .expect("the sectioned print renders");
+
+        assert_prints_equal(
+            &sectioned,
+            &one_shot,
+            "the sectioned print must be the one-shot print, sample for sample",
+        );
+        let (left, _) = decode_interleaved_stereo(&sectioned);
+        assert!(
+            left[..clip_frames].iter().any(|sample| *sample != 0.0),
+            "the tone reaches the effect"
+        );
+        assert!(
+            left[section_frames..].iter().any(|sample| *sample != 0.0),
+            "the effect's tail rings on past the section boundary"
+        );
+    }
+
+    /// A plugin that records the `num_samples` of every block handed to it.
+    struct BlockProbe {
+        blocks: Arc<Mutex<Vec<usize>>>,
+    }
+
+    impl daw_engine::plugin_slot::NativePlugin for BlockProbe {
+        fn process_audio(&mut self, _left: &mut [f32], _right: &mut [f32], num_samples: usize) {
+            self.blocks
+                .lock()
+                .expect("only the render thread writes")
+                .push(num_samples);
+        }
+
+        fn name(&self) -> &str {
+            "block-probe"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    /// Drive one renderer through `render_controlled_into` in the named calls
+    /// and answer the block sizes its plugin saw.
+    fn probe_block_sequence(total: usize, chunks: &[usize]) -> Vec<usize> {
+        let blocks = Arc::new(Mutex::new(Vec::new()));
+        let mut renderer = OfflineRenderer::new(48_000.0, 4);
+        renderer
+            .push(GraphCommand::AddPlugin(
+                3,
+                Box::new(BlockProbe {
+                    blocks: Arc::clone(&blocks),
+                }),
+                None,
+            ))
+            .expect("the probe fits");
+        renderer
+            .push(GraphCommand::SetTransportPlayback {
+                is_playing: true,
+                song_pos_seconds: 0.0,
+            })
+            .expect("the transport fits");
+
+        let control = daw_engine::offline::OfflineRenderControl::default();
+        let mut left = vec![0.0f32; total];
+        let mut right = vec![0.0f32; total];
+        let mut offset = 0;
+        for &chunk in chunks {
+            left[offset..offset + chunk].fill(0.0);
+            right[offset..offset + chunk].fill(0.0);
+            renderer
+                .render_controlled_into(
+                    &mut left[offset..offset + chunk],
+                    &mut right[offset..offset + chunk],
+                    &control,
+                )
+                .expect("the probe control is never cancelled");
+            offset += chunk;
+        }
+        assert_eq!(offset, total, "the chunks cover the programme");
+        let seen = blocks.lock().expect("the render returned").clone();
+        seen
+    }
+
+    /// The session's control seam, `render_controlled_into`, hands the graph
+    /// the same block grain in section-sized calls as in one whole-programme
+    /// call: every block is 512 frames, the final partial block is 265, and a
+    /// section boundary never splits or resumes a block.
+    #[test]
+    fn sectioned_control_calls_hand_the_graph_the_same_block_sequence_as_one_call() {
+        let total = OFFLINE_SECTION_FRAMES * 2 + 777;
+        let mut expected = vec![daw_engine::offline::OFFLINE_BLOCK_FRAMES; total / 512];
+        let final_partial = total % 512;
+        expected.push(final_partial);
+        assert_eq!(final_partial, 265, "the programme ends on a partial block");
+
+        let one_shot = probe_block_sequence(total, &[total]);
+        let sectioned = probe_block_sequence(
+            total,
+            &[
+                OFFLINE_SECTION_FRAMES,
+                OFFLINE_SECTION_FRAMES,
+                total - 2 * OFFLINE_SECTION_FRAMES,
+            ],
+        );
+
+        assert_eq!(one_shot, expected);
+        assert_eq!(sectioned, one_shot);
+    }
+
+    /// An automation write late in the second section lands identically in
+    /// the one-shot and sectioned prints: the sustained material keeps unity
+    /// through the first section, and the fader's step to 0.5 applies in the
+    /// second without the section boundary resetting or losing the lane.
+    #[test]
+    fn a_fader_step_crossing_a_section_boundary_lands_identically() {
+        let state = AppState::default();
+        let frames = OFFLINE_SECTION_FRAMES + 4_096;
+        let step_frame = OFFLINE_SECTION_FRAMES + 1_024;
+        let mut bytes = Vec::with_capacity(frames * 2 * 4);
+        for _ in 0..frames {
+            bytes.extend_from_slice(&1.0f32.to_le_bytes());
+            bytes.extend_from_slice(&0.5f32.to_le_bytes());
+        }
+        block_on_test(register_timeline_sample(
+            "src-section-fader".to_string(),
+            48_000.0,
+            2,
+            bytes,
+            &state,
+        ))
+        .expect("register the sustained stereo sample");
+        let batch_json = json!({
+            "schemaVersion": 1,
+            "commands": [
+                track_strip("t1"),
+                clip_of_frames("t1", "c1", "src-section-fader", frames),
+                {
+                    "kind": "write-parameter",
+                    "target": { "kind": "track-fader", "trackId": "t1" },
+                    "write": {
+                        "shape": "step",
+                        "value": 0.5,
+                        "time": step_frame as f64 / 48_000.0
+                    }
+                }
+            ]
+        });
+
+        let one_shot = block_on_test(render_graph_offline(
+            batch_json.clone(),
+            frames as u32,
+            48_000.0,
+            None,
+            None,
+            Arc::new(NoWindowHost),
+            &state,
+        ))
+        .expect("the one-shot print renders");
+        let sectioned = render_sectioned_bytes(
+            &state,
+            batch_json,
+            frames as u32,
+            48_000.0,
+            OfflineRenderHead::EngineFrameZero,
+        )
+        .expect("the sectioned print renders");
+
+        assert_prints_equal(
+            &sectioned,
+            &one_shot,
+            "the fader step must land identically through the section boundary",
+        );
+        let (left, right) = decode_interleaved_stereo(&sectioned);
+        assert_eq!(left[OFFLINE_SECTION_FRAMES], 1.0, "unity before the step");
+        assert_eq!(right[OFFLINE_SECTION_FRAMES], 0.5, "unity before the step");
+        assert_eq!(left[step_frame + 1_024], 0.5, "the step applied after it");
+        assert_eq!(right[step_frame + 1_024], 0.25, "the step applied after it");
+    }
+
+    /// A no-head request is the engine's frame zero and settles no
+    /// compensation head: the shipped one-shot path therefore renders exactly
+    /// its requested frames with no extra head span.
+    #[test]
+    fn a_no_head_request_is_engine_frame_zero_and_settles_no_head() {
+        assert_eq!(
+            OfflineRenderHead::from_request(None),
+            OfflineRenderHead::EngineFrameZero
+        );
+        assert_eq!(
+            OfflineRenderHead::from_request(Some(false)),
+            OfflineRenderHead::EngineFrameZero
+        );
+        let mut renderer = OfflineRenderer::new(48_000.0, 4);
+        assert_eq!(
+            settle_offline_head(&mut renderer, OfflineRenderHead::EngineFrameZero),
+            0,
+            "the engine-frame-zero arm renders no compensation head"
         );
     }
 }

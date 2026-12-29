@@ -12,6 +12,35 @@ import {
 // that declares its own contract would be testing nothing.
 
 describe('clampDeviceParameterValue', () => {
+    it('keeps the Bacteria creation revision internal and out of automation', () => {
+        const descriptor = BUILTIN_PLUGINS.find((plugin) => plugin.id === 'bacteria');
+        expect(descriptor?.internalParameterValues?.linearCrossoverRevision).toBe(2);
+        expect(descriptor?.parameters.some((parameter) => parameter.id === 'linearCrossoverRevision')).toBe(false);
+        expect(isDeviceParameterAutomatable({ deviceType: 'bacteria', paramId: 'linearCrossoverRevision' })).toBe(
+            false
+        );
+        expect(isDeviceParameterAutomatable({ deviceType: 'bacteria', paramId: 'mix' })).toBe(true);
+    });
+
+    it('keeps Proof Lookahead manually writable while refusing automation', () => {
+        const reason =
+            'Changing Proof Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        expect(isDeviceParameterAutomatable({ deviceType: 'proof', paramId: 'lim_lookahead' })).toBe(false);
+        expect(clampDeviceParameterValue({ deviceType: 'proof', paramId: 'lim_lookahead', value: 0.5 })).toBe(0.5);
+        expect(clampDeviceParameterValue({ deviceType: 'proof', paramId: 'lim_lookahead', value: 10 })).toBe(10);
+        expect(
+            BUILTIN_PLUGINS.find((plugin) => plugin.id === 'proof')?.parameters.find((p) => p.id === 'lim_lookahead')
+        ).toMatchObject({
+            type: 'float',
+            defaultValue: 5,
+            minValue: 0.5,
+            maxValue: 10,
+            automatable: false,
+            automationUnavailableReason: reason,
+        });
+        expect(isDeviceParameterAutomatable({ deviceType: 'proof', paramId: 'output_gain' })).toBe(true);
+    });
+
     it('keeps Crust True Peak manually writable while refusing automation', () => {
         const reason =
             'Changing Crust True Peak can change its processing latency, and Sourdaw cannot align this automation yet.';
@@ -46,14 +75,18 @@ describe('clampDeviceParameterValue', () => {
     });
 
     it('keeps Grinder latency-moving controls writable by hand but out of automation', () => {
-        const reason =
-            'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
-        for (const paramId of ['channel', 'engineMode']) {
+        const reasons = {
+            channel:
+                'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.',
+            engineMode:
+                'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.',
+        };
+        for (const paramId of ['channel', 'engineMode'] as const) {
             expect(isDeviceParameterAutomatable({ deviceType: 'grinder', paramId })).toBe(false);
             expect(clampDeviceParameterValue({ deviceType: 'grinder', paramId, value: 2 })).toBe(2);
             expect(
                 BUILTIN_PLUGINS.find((plugin) => plugin.id === 'grinder')?.parameters.find((p) => p.id === paramId)
-            ).toMatchObject({ automatable: false, automationUnavailableReason: reason });
+            ).toMatchObject({ automatable: false, automationUnavailableReason: reasons[paramId] });
         }
         expect(isDeviceParameterAutomatable({ deviceType: 'grinder', paramId: 'gain' })).toBe(true);
     });

@@ -7,7 +7,7 @@ export { playheadWrapCountRef } from './playheadWrapCountRef';
 export { soundedLoopSeamRef } from './soundedLoopSeamRef';
 export { tempoProjectRevisionStore } from './tempoProjectRevisionStore';
 
-export { captureGestureBeat, captureGestureClock } from './captureGestureBeat';
+export { captureBrowserClockAt, captureGestureBeat, captureGestureClock } from './captureGestureBeat';
 export { setGestureClockSource, type GestureClockSource } from './gestureClockSource';
 
 export type { TempoMapStoreState } from './tempoMapStore';

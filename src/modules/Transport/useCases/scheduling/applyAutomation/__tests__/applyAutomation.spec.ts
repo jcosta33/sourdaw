@@ -434,7 +434,36 @@ describe('applyAutomation', () => {
             applyAutomation(0);
 
             expect(getCompensationDelay).toHaveBeenCalledTimes(1);
-            expect(getCompensationDelay).toHaveBeenCalledWith('track-1');
+            expect(getCompensationDelay).toHaveBeenCalledWith('track-1', undefined, undefined, { livePass: true });
+        });
+
+        it('shares a maximum only within each tick while scheduling current delays', () => {
+            seedDeviceLane({ devices: [], laneParameterId: 'gain', duplicateOwner: true });
+            mutableAutomationStore.value.lanes.push({
+                id: 'lane-2',
+                trackId: 'track-2',
+                parameterId: 'pan',
+                minValue: 0,
+                points: [{ beat: 0, value: 0.75 }],
+            });
+            vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+            applyAutomation(0);
+            const firstCalls = vi.mocked(getCompensationDelay).mock.calls;
+            expect(firstCalls).toHaveLength(2);
+            expect(firstCalls[0]![3]).toBe(firstCalls[1]![3]);
+            const firstPass = firstCalls[0]![3];
+            expect(scheduleTrackGain).toHaveBeenCalledWith('track-1', 0.75, 5.25);
+            expect(scheduleTrackPan).toHaveBeenCalledWith('track-2', 37.5, 5.25);
+
+            vi.mocked(getCompensationDelay).mockClear();
+            vi.mocked(getCompensationDelay).mockReturnValue(0.5);
+            applyAutomation(0);
+            const secondCalls = vi.mocked(getCompensationDelay).mock.calls;
+            expect(secondCalls).toHaveLength(2);
+            expect(secondCalls[0]![3]).toBe(secondCalls[1]![3]);
+            expect(secondCalls[0]![3]).not.toBe(firstPass);
+            expect(scheduleTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, 5.5);
+            expect(scheduleTrackPan).toHaveBeenLastCalledWith('track-2', 37.5, 5.5);
         });
 
         it('writes the raw member gain to faderNode without folding VCA multiplier into the fader', () => {
@@ -1933,6 +1962,30 @@ describe('applyAutomation', () => {
             { beat: 16, value: 0.6 },
         ];
         const HELD_POINTS = [{ beat: 4, value: 0.9 }];
+
+        it('keeps a suppressed fader lane from restoring over the material fader when a device has gain', () => {
+            const devices = [{ id: 'crust-id', type: 'crust', parameterValues: { gain: 0 } }];
+            const lanes = [
+                { id: 'lane-ramp', parameterId: 'gain', points: RAMP_POINTS },
+                {
+                    id: 'lane-held',
+                    parameterId: 'gain',
+                    points: [
+                        { beat: 0, value: 0.9 },
+                        { beat: 16, value: 0.9 },
+                    ],
+                },
+                { id: 'device', parameterId: 'crust-id:gain', points: RAMP_POINTS },
+            ];
+            seedDuplicateTrackLanes(devices, lanes);
+            voiceLaneCurves({ 'lane-ramp': () => 0.2, 'lane-held': () => 0.9, device: () => 0.3 });
+            applyAutomation(0);
+            vi.mocked(scheduleTrackGain).mockClear();
+            seedDuplicateTrackLanes(devices, [lanes[0]!, { ...lanes[1]!, points: HELD_POINTS }, lanes[2]!]);
+            applyAutomation(1);
+            expect(vi.mocked(scheduleTrackGain).mock.calls.map((call) => call[1])).toEqual([0.2]);
+            expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'crust-id', 'gain', expect.any(Number));
+        });
 
         it('gain: voices the earlier material lane and never the later single-point lane', () => {
             seedDuplicateTrackLanes(

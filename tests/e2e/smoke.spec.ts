@@ -1280,8 +1280,15 @@ test.describe('Offline project smoke', () => {
                     async ({ encoded, rate, frame }) => {
                         const binary = atob(encoded);
                         const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-                        const context = new OfflineAudioContext(1, 1, rate);
-                        const decoded = await context.decodeAudioData(bytes.buffer);
+                        // Decode the saved bytes through the import path so the PCM comparison checks
+                        // the buffer that import produces.
+                        const { decodeAudioFileBuffer } = await import('/src/modules/AudioEngine/useCases/index.ts');
+                        const decoded = await decodeAudioFileBuffer(
+                            new File([bytes], 'saved-take.wav', { type: 'audio/wav' })
+                        );
+                        if (decoded.sampleRate !== rate) {
+                            throw new Error(`Decoded saved take at ${decoded.sampleRate} Hz, expected ${rate} Hz`);
+                        }
                         return Array.from(decoded.getChannelData(0).subarray(frame, frame + 8));
                     },
                     { encoded: original.toString('base64'), rate: sampleRate, frame }

@@ -78,6 +78,7 @@ export const REVIEW_TOOLING = new Set([
     'syncParentFailureAccounting',
     'syncParentFailureManifest',
     'syncParentLane',
+    'trustedLauncherBinding',
     'trustedGithubWriteBootstrap',
     'trackerIssueReconciliation',
 ]);

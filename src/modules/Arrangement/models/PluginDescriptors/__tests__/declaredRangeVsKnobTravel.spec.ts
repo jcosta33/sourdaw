@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -419,8 +420,21 @@ function readNumericBound(attribute: string | null, references: ImportedReferenc
  * one** candidate id, and a member expression whose base is not an imported
  * table (`patch.satDrive`, `preset.tpCeiling`) resolves to nothing at all, so a
  * local field can never be misread as a parameter id.
+ *
+ * ## The id may arrive through a panel action
+ *
+ * Grand Boule's panels bind writes as `onChange={panel.actions.setLidPosition}`;
+ * splitting the panel into sections moved the literal id out of the TSX and into
+ * the action's `paramId: 'lidPosition'` member. A whole-attribute action
+ * reference is followed into the panel's declared actions module and resolves
+ * only that explicit literal. Actions that name their parameter only in their
+ * own names (`setMasterGain`) stay unbound rather than guessed.
  */
-function readBoundParamId(expression: string | null, references: ImportedReferences): string | null {
+function readBoundParamId(
+    expression: string | null,
+    references: ImportedReferences,
+    actionParamIds: ReadonlyMap<string, string>
+): string | null {
     if (expression === null) {
         return null;
     }
@@ -433,6 +447,12 @@ function readBoundParamId(expression: string | null, references: ImportedReferen
     const memberAttribute = /^\{\s*([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\s*\}$/.exec(expression);
     if (memberAttribute !== null) {
         return references.tableMember(memberAttribute[1]!, memberAttribute[2]!);
+    }
+
+    // A handler reference into a panel action object, as a whole attribute value.
+    const actionAttribute = /^\{\s*[\w$.]*\.actions\.([A-Za-z_$][\w$]*)\s*\}$/.exec(expression);
+    if (actionAttribute !== null) {
+        return actionParamIds.get(actionAttribute[1]!) ?? null;
     }
 
     // A `set…Param…(` / `update…Param…(` / `on…Param…(` call, or Crumbs'
@@ -520,8 +540,8 @@ function readParenthesised(source: string, openIndex: number): string {
  * the order they are tried.
  *
  * **The variance is the finding.** There is no single place knob travel lives
- * and no single way a control names its parameter. Four spellings are in use
- * across eleven hand-written panels, and all four are load-bearing today:
+ * and no single way a control names its parameter. Five spellings are in use
+ * across eleven hand-written panels, and all five are load-bearing today:
  *
  *   - `param={GLUTEN_PARAM_IDS.threshold}`          Gluten (`GlutenPanel.tsx:910`) —
  *                                                  a table member since the constants
@@ -533,6 +553,10 @@ function readParenthesised(source: string, openIndex: number): string {
  *                                                  Crumbs, Crust, ProofChamber
  *                                                  (`CrustControlZone.tsx:298`) — Crust's
  *                                                  id is a table member too
+ *   - `onChange={panel.actions.setLidPosition}`    Grand Boule
+ *                                                  (`GrandBoulePanelSections.tsx:90`) —
+ *                                                  the id is the action's explicit
+ *                                                  `paramId` literal
  *
  * Recorded rather than normalised: normalising is a refactor of eleven panels,
  * and this census has to be able to run *before* that refactor rather than as
@@ -558,11 +582,26 @@ const BINDING_ATTRIBUTES = ['param', 'paramId', 'k', 'onChange'] as const;
  */
 type PanelBinding = {
     readonly presentationRoot: string;
+    /**
+     * Actions module whose `paramId` members name the writes its panels bind as
+     * `panel.actions.setX`. Only an explicit literal resolves.
+     */
+    readonly actionSource?: string;
+    /**
+     * Model table whose `knob(...)` rows render through one generic element and
+     * carry their bounds only in data, naming per-processor parameters rather
+     * than device descriptor parameters, so they remain unbound.
+     */
+    readonly unboundKnobTableSource?: string;
     readonly translation:
         | { readonly kind: 'identity' }
         | { readonly kind: 'table'; readonly source: string }
         | { readonly kind: 'proof'; readonly source: string; readonly panel: string };
 };
+
+// Rows of this table are rendered per-processor knobs whose ids are not device
+// descriptor parameters.
+const YEAST_PROCESSOR_KNOB_TABLE = 'src/modules/Yeast/models/ProcessorScalarControls.ts';
 
 const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     'builtin-crumbs': {
@@ -619,6 +658,7 @@ const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     },
     yeast: {
         presentationRoot: 'src/modules/Yeast/presentations',
+        unboundKnobTableSource: YEAST_PROCESSOR_KNOB_TABLE,
         translation: { kind: 'identity' },
     },
     crust: {
@@ -627,6 +667,7 @@ const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     },
     'grand-boule': {
         presentationRoot: 'src/modules/GrandBoule/presentations',
+        actionSource: 'src/modules/GrandBoule/presentations/views/grandBoulePanelActions.ts',
         translation: { kind: 'identity' },
     },
 };
@@ -649,34 +690,183 @@ function readTranslationSwitch(source: string): Map<string, string> {
     return new Map([...text.matchAll(arm)].map((match) => [match[1]!, match[2]!]));
 }
 
-/** Follow the panel's dedicated ceiling branch to the action's imported parameter id. */
+function readProofCeilingDispatch(text: string): string | null {
+    const source = ts.createSourceFile('ProofPanel.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    function directArrow(statements: readonly ts.Statement[], name: string): ts.ArrowFunction | undefined {
+        for (const statement of statements) {
+            if (!ts.isVariableStatement(statement)) {
+                continue;
+            }
+            for (const declaration of statement.declarationList.declarations) {
+                if (
+                    ts.isIdentifier(declaration.name) &&
+                    declaration.name.text === name &&
+                    declaration.initializer &&
+                    ts.isArrowFunction(declaration.initializer)
+                ) {
+                    return declaration.initializer;
+                }
+            }
+        }
+        return undefined;
+    }
+
+    const panel = directArrow(source.statements, 'ProofPanel');
+    if (!panel || !ts.isBlock(panel.body)) {
+        return null;
+    }
+    const handler = directArrow(panel.body.statements, 'handlePatchChange');
+    if (!handler || !ts.isBlock(handler.body)) {
+        return null;
+    }
+    function hasConnection(node: ts.Node): boolean {
+        if (
+            ts.isJsxAttribute(node) &&
+            ts.isJsxAttributes(node.parent) &&
+            (ts.isJsxSelfClosingElement(node.parent.parent) || ts.isJsxOpeningElement(node.parent.parent)) &&
+            node.parent.parent.tagName.getText(source) === 'ProofSectionContent' &&
+            node.name.getText(source) === 'onPatchChange' &&
+            node.initializer &&
+            ts.isJsxExpression(node.initializer) &&
+            node.initializer.expression?.getText(source) === 'handlePatchChange'
+        ) {
+            return true;
+        }
+        return ts.forEachChild(node, hasConnection) ?? false;
+    }
+    if (
+        !panel.body.statements.some(
+            (statement) =>
+                ts.isReturnStatement(statement) && statement.expression && hasConnection(statement.expression)
+        )
+    ) {
+        return null;
+    }
+    const settlement = handler.body.statements.find(
+        (statement) =>
+            ts.isExpressionStatement(statement) &&
+            ts.isCallExpression(statement.expression) &&
+            ts.isIdentifier(statement.expression.expression) &&
+            statement.expression.expression.text === 'afterCeilingSettlement'
+    );
+    if (!settlement || !ts.isExpressionStatement(settlement) || !ts.isCallExpression(settlement.expression)) {
+        return null;
+    }
+    const callback = settlement.expression.arguments[0];
+    if (!callback || !ts.isArrowFunction(callback) || !ts.isBlock(callback.body)) {
+        return null;
+    }
+    const branch = callback.body.statements.find(
+        (statement) =>
+            ts.isIfStatement(statement) && statement.expression.getText(source) === "edit.key === 'limCeiling'"
+    );
+    if (!branch || !ts.isIfStatement(branch) || !ts.isBlock(branch.thenStatement)) {
+        return null;
+    }
+    for (const statement of branch.thenStatement.statements) {
+        if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) {
+            continue;
+        }
+        const call = statement.expression;
+        if (
+            ts.isPropertyAccessExpression(call.expression) &&
+            ts.isIdentifier(call.expression.expression) &&
+            call.expression.name.text === 'change' &&
+            call.arguments[0]?.getText(source) === 'deviceId' &&
+            call.arguments[1]?.getText(source) === 'edit.value'
+        ) {
+            return call.expression.expression.text;
+        }
+    }
+    return null;
+}
+
+/** Follow the panel's ceiling dispatch to its owning action. */
 function readProofCeilingTranslation(panel: string): { key: string; parameterId: string } | null {
     const panelFile = join(REPO_ROOT, panel);
     const text = stripComments(readFileSync(panelFile, 'utf8'));
-    const branch = /if\s*\(edit\.key\s*===\s*'([\w-]+)'\)\s*\{/.exec(text);
-    const key = branch?.[1];
-    if (!branch || !key) {
+    const name = readProofCeilingDispatch(text);
+    if (!name) {
         return null;
     }
-    const body = readBraced(text, branch.index + branch[0].length - 1);
-    if (!/\bproofLimiterCeiling\.change\s*\(/.test(body)) {
-        return null;
-    }
-    const gestureFile = readImportedReferences(panelFile).importedFilePath('proofLimiterCeiling');
+    const gestureFile = readImportedReferences(panelFile).importedFilePath(name);
     if (gestureFile === null) {
         return null;
     }
-    const gesture = stripComments(readFileSync(gestureFile, 'utf8')).replaceAll(/\s+/g, ' ');
-    const action = /\bexecuteUserAppAction\( \{ type: 'setDeviceParameter', payload: \{ deviceId, paramId: (\w+),/.exec(
-        gesture
+    const gesture = stripComments(readFileSync(gestureFile, 'utf8'));
+    const flat = gesture.replaceAll(/\s+/g, ' ');
+    const binding = new RegExp(`export const ${name} = new ProofLimiterControl\\(\\s*'limCeiling',\\s*(\\w+),`).exec(
+        flat
     );
-    const parameter = action?.[1];
-    if (!parameter) {
+    const method = /private async commitParameter\s*\(/.exec(gesture);
+    if (!method) {
+        return null;
+    }
+    const commit = readBraced(gesture, gesture.indexOf('{', method.index)).replaceAll(/\s+/g, ' ');
+    const action =
+        /\bexecuteUserAppAction\( \{ type: 'setDeviceParameter', payload: \{ deviceId, paramId: this\.parameterId,/.test(
+            commit
+        );
+    const parameter = binding?.[1];
+    if (!action || !parameter || !/private readonly parameterId: string/.test(flat)) {
         return null;
     }
     const parameterId = readImportedReferences(gestureFile).string(parameter);
-    return parameterId === null ? null : { key, parameterId };
+    return parameterId === null ? null : { key: 'limCeiling', parameterId };
 }
+
+const proofPanelText = () =>
+    stripComments(readFileSync(join(REPO_ROOT, 'src/modules/Proof/presentations/views/ProofPanel.tsx'), 'utf8'));
+
+it('reads the actual ceiling dispatch', () => {
+    expect(readProofCeilingDispatch(proofPanelText())).toBe('proofLimiterCeiling');
+});
+
+it.each([
+    [
+        'inner guard',
+        (text: string) =>
+            text.replace('proofLimiterCeiling.change(', "if (edit.key === 'limLookahead') proofLimiterCeiling.change("),
+    ],
+    [
+        'outer guard',
+        (text: string) =>
+            text
+                .replace(
+                    "if (edit.key === 'limCeiling') {",
+                    "if (edit.key === 'limLookahead') { if (edit.key === 'limCeiling') {"
+                )
+                .replace("} else if (edit.key === 'limLookahead')", "} } else if (edit.key === 'limLookahead')"),
+    ],
+    [
+        'disconnected helper',
+        (text: string) =>
+            text.replace('proofLimiterCeiling.change(', 'const disconnected = () => proofLimiterCeiling.change('),
+    ],
+])('rejects a ceiling dispatch behind a %s', (_name, mutate) => {
+    const panel = proofPanelText();
+    const changed = mutate(panel);
+    expect(changed).not.toBe(panel);
+    expect(readProofCeilingDispatch(changed)).toBeNull();
+});
+
+it('rejects a disconnected same-name handler outside ProofPanel', () => {
+    const panel = proofPanelText();
+    const disconnectedPanel = panel.replace('const handlePatchChange:', 'const disconnectedPatchChange:');
+    const changed = `${disconnectedPanel}
+const handlePatchChange = (edit) => { afterCeilingSettlement(() => { if (edit.key === 'limCeiling') { proofLimiterCeiling.change(deviceId, edit.value); } }); };`;
+    expect(changed).not.toBe(panel);
+    expect(readProofCeilingDispatch(changed)).toBeNull();
+});
+
+it('rejects a handler connected only to an unrelated element', () => {
+    const panel = proofPanelText();
+    const changed = panel
+        .replace('<ProofSectionContent', '<div onPatchChange={handlePatchChange} /><ProofSectionContent')
+        .replace('onPatchChange={handlePatchChange}\n', 'onPatchChange={disconnectedPatchChange}\n');
+    expect(changed).not.toBe(panel);
+    expect(readProofCeilingDispatch(changed)).toBeNull();
+});
 
 // ── Leg 2: knob travel ─────────────────────────────────────────────────────
 
@@ -687,8 +877,36 @@ type KnobTravel = {
     readonly at: string;
 };
 
+/**
+ * The descriptor id each panel action names explicitly.
+ *
+ * Grand Boule's panels bind writes as `onChange={panel.actions.setX}`. The
+ * refactor that split the panel kept each write literal in the action module,
+ * inside a `paramId: '…'` object member. Reading only that member keeps the
+ * census's rule: an id is bound only where the source states it literally;
+ * actions that name their parameter only in their own names stay unbound. The
+ * action properties are flat arrows, so each body ends where the next begins.
+ */
+function readActionParamIds(source: string): ReadonlyMap<string, string> {
+    const text = stripComments(readFileSync(join(REPO_ROOT, source), 'utf8'));
+    const properties = [...text.matchAll(/^\s*([A-Za-z_$][\w$]*)\s*:\s*\(/gm)];
+    const ids = new Map<string, string>();
+    for (const [index, property] of properties.entries()) {
+        const end = properties[index + 1]?.index ?? text.length;
+        const body = text.slice(property.index, end);
+        const id = /\bparamId\s*:\s*['"]([\w-]+)['"]/.exec(body)?.[1];
+        if (id !== undefined) {
+            ids.set(property[1]!, id);
+        }
+    }
+    return ids;
+}
+
 /** Knob elements in one file that carry both numeric bounds and a literal id. */
-function readKnobsFromFile(file: string): {
+function readKnobsFromFile(
+    file: string,
+    actionParamIds: ReadonlyMap<string, string>
+): {
     bound: KnobTravel[];
     unbound: number;
 } {
@@ -706,7 +924,7 @@ function readKnobsFromFile(file: string): {
             if (min !== null && max !== null) {
                 let paramId: string | null = null;
                 for (const attribute of BINDING_ATTRIBUTES) {
-                    paramId = readBoundParamId(readAttribute(tag, attribute), references);
+                    paramId = readBoundParamId(readAttribute(tag, attribute), references, actionParamIds);
                     if (paramId !== null) {
                         break;
                     }
@@ -744,14 +962,26 @@ function buildPanelTranslator(binding: PanelBinding): (id: string) => string {
     return (id) => table.get(id) ?? id;
 }
 
+/**
+ * Counts the `knob(...)` rows of a model table whose bounds live only in data.
+ * They stay in the unbound census because a generic element renders them and
+ * their ids name per-processor parameters, not device descriptor parameters.
+ */
+function readUnboundKnobTableCount(source: string): number {
+    const text = stripComments(readFileSync(join(REPO_ROOT, source), 'utf8'));
+    return [...text.matchAll(/^[ \t]+knob\(\s*'/gm)].length;
+}
+
 function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTravel[]>; unbound: number } {
     const binding = PANEL_BINDINGS[deviceId]!;
     const translate = buildPanelTranslator(binding);
+    const actionParamIds =
+        binding.actionSource === undefined ? new Map<string, string>() : readActionParamIds(binding.actionSource);
 
     const byParam = new Map<string, KnobTravel[]>();
     let unbound = 0;
     for (const file of collectTsx(join(REPO_ROOT, binding.presentationRoot))) {
-        const read = readKnobsFromFile(file);
+        const read = readKnobsFromFile(file, actionParamIds);
         unbound += read.unbound;
         for (const knob of read.bound) {
             const id = translate(knob.paramId);
@@ -762,6 +992,9 @@ function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTr
             }
             existing.push({ ...knob, paramId: id });
         }
+    }
+    if (binding.unboundKnobTableSource !== undefined) {
+        unbound += readUnboundKnobTableCount(binding.unboundKnobTableSource);
     }
     return { byParam, unbound };
 }
@@ -1187,7 +1420,17 @@ const ENGINE_SPLITS: Readonly<Record<string, DeviceEngineSplit>> = {
         root: CHAMBER,
         selectorParamId: 'algorithm',
         alternatives: [
-            { engineId: 'plate', sources: [`${CHAMBER}/proof_chamber.rs`] },
+            {
+                engineId: 'plate',
+                sources: [
+                    `${CHAMBER}/proof_chamber/chamber.rs`,
+                    `${CHAMBER}/proof_chamber/mod.rs`,
+                    `${CHAMBER}/proof_chamber/primitives.rs`,
+                    `${CHAMBER}/proof_chamber/process.rs`,
+                    `${CHAMBER}/proof_chamber/shimmer.rs`,
+                    `${CHAMBER}/proof_chamber/tests.rs`,
+                ],
+            },
             { engineId: 'fdn', sources: [`${CHAMBER}/fdn.rs`] },
             { engineId: 'spring', sources: [`${CHAMBER}/spring.rs`] },
             { engineId: 'reverse', sources: [`${CHAMBER}/reverse.rs`] },
@@ -2097,14 +2340,14 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // scanner bound to exactly one knob with two numeric bounds. Two fewer
         // since #2076: the XY morph position is UI-resolved and no longer a
         // descriptor parameter with a knob. Retiring inert breakdown depth removes one more.
-        expect(CENSUS.compared.length).toBe(190);
-        expect(CENSUS.agree.length).toBe(189);
+        expect(CENSUS.compared.length).toBe(191);
+        expect(CENSUS.agree.length).toBe(190);
         expect(CENSUS.disagree.length).toBe(1);
         expect(CENSUS.ambiguous).toStrictEqual([]);
 
         // threeWay = the subset of `compared` that ALSO has a derivable engine
-        // clamp. 117 of 190 is the honest size of the three-way census; the
-        // other 73 are two-way only, for the shapes named in
+        // clamp. 117 of 191 is the honest size of the three-way census; the
+        // other 74 are two-way only, for the shapes named in
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
         //
@@ -2179,9 +2422,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             toaster: 4,
             // `setLevainParamWithAudio(deviceId, 'masterGain', value)`, same reason.
             levain: 1,
-            // The patch switch translates the gains. The ceiling gesture's
-            // action supplies its descriptor id separately.
-            proof: 3,
+            // The patch switch translates gains and Lookahead. The ceiling
+            // gesture supplies its descriptor id separately.
+            proof: 4,
 
             // ── The zeros. Each is a real gap with a real cause. ──────────────
             //
@@ -2193,9 +2436,11 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // compare; its panel renders 48 per-processor rack controls — see
             // `unboundKnobs`.
             yeast: 0,
-            // The lid knob binds its literal descriptor id. Grand Boule's older
-            // controls still encode ids in function names, so they remain named
-            // below rather than being guessed by the scanner.
+            // The lid knob's action states its descriptor id explicitly
+            // (`panel.actions.setLidPosition` → `paramId: 'lidPosition'`).
+            // Grand Boule's other controls still name their parameter only in
+            // their action/function names, so they remain named below rather
+            // than being guessed by the scanner.
             'grand-boule': 1,
         });
     });
@@ -2313,7 +2558,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // Asserted by identity, not count, because which ids these are is the
         // whole diagnostic value: `toaster`'s eight are pad-scoped writes that
         // share a spelling with no kit parameter, `levain`'s fifteen are
-        // engine-config values, and Proof's three snake_case entries are
+        // engine-config values, and Proof's remaining snake_case entries are
         // parameters the switch translates but the descriptor does not declare.
         expect(Object.fromEntries(CENSUS.strayBindings)).toStrictEqual({
             'builtin-crumbs': [],
@@ -2354,7 +2599,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'tubeBias',
             ],
             grinder: ['distance', 'positionX', 'positionY'],
-            proof: ['dynBands', 'excBands', 'imgBandWidth', 'img_mono_bass_freq', 'lim_lookahead', 'lim_release'],
+            proof: ['dynBands', 'excBands', 'imgBandWidth', 'img_mono_bass_freq', 'lim_release'],
         });
     });
 
@@ -2636,6 +2881,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'crossoverSlope',
                 'distortionMode',
                 'filterMode',
+                'globalRouting',
                 'lfo1Shape',
                 'lfo2Shape',
                 'macro1',
@@ -2683,7 +2929,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'truePeak',
             ],
             // Including a `masterGain` on a shipped `max={2}` knob — #1474's
-            // exact shape, uncovered, because the id is in the function name.
+            // exact shape, uncovered, because the id is only in the action name.
             'grand-boule': ['masterGain', 'micPosition', 'soundboardSend', 'sympatheticSend'],
         });
     });
@@ -2718,15 +2964,20 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             bacteria: 3,
             grinder: 0,
             proof: 10,
-            // Yeast's `ProcessorParams.tsx` renders one control per MIDI
-            // processor kind from a switch, and none of them names a descriptor
-            // parameter — the rack's per-processor params are not device
-            // parameters and the descriptor declares none (#4650). This is the
-            // largest single blind spot in the file and it is 48 controls wide.
+            // Yeast has two blind shapes (#4650): six inline knobs — five
+            // arpeggiator knobs in YeastPanel plus the groove amount — and 42
+            // table-driven per-processor knobs in ProcessorScalarControls, which
+            // render through a generic element and carry bounds only in data.
+            // None names a descriptor parameter, so this remains 48 unbound.
             yeast: 48,
             crust: 2,
             'grand-boule': 9,
         });
+
+        // The table rows render through one generic `<K>` and are pinned
+        // separately so a move between inline and table-driven controls cannot
+        // cancel out the 48 total.
+        expect(readUnboundKnobTableCount(YEAST_PROCESSOR_KNOB_TABLE)).toBe(42);
     });
 
     it('states the third leg’s coverage rather than implying it', () => {

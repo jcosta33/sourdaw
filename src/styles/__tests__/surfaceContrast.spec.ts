@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { CONTROL_FACES } from '../testing/controlSurfaces';
@@ -11,13 +14,15 @@ const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', '
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
 
-// A scrollbar thumb carries no text, the lamp line is a 10px mark under a label, and a switch's bulb is a
-// 4px dot with no label on it. controlContrast.spec measures the lamp and the bulb. The fader's cap carries
-// only its line, which the same spec measures, and its marks are 1px rules beside the slot. A select's
-// chevron is a 8x4px arrow drawn over the select's recess floor, not a backdrop for text.
+// A scrollbar thumb carries no text, a groove is a 2px divider, the lamp line is a 10px mark under a label,
+// and a switch's bulb is a 4px dot with no label on it. controlContrast.spec measures the lamp and the bulb.
+// The fader's cap carries only its line, which the same spec measures, and its marks are 1px rules beside
+// the slot. A select's chevron is a 8x4px arrow drawn over the select's recess floor, not a backdrop for text.
 const gradientsWithoutText = [
     'daw-scrollbar-thumb',
     'daw-select-chevron',
+    'daw-groove-x',
+    'daw-groove-y',
     'daw-lamp-line',
     'daw-bulb',
     'daw-fader-cap',
@@ -110,6 +115,15 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
     });
 });
 
+describe.each(THEMES)('%s device window marks', (theme) => {
+    it.each(['gluten', 'fermenter', 'toaster'])('keeps the %s mark at 3:1 or better on its sheet', (device) => {
+        const mark = readThemeToken(theme, `--color-device-${device}`);
+        for (const backdrop of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            expect(contrastRatio(mark, backdrop), `${device} on ${backdrop}`).toBeGreaterThanOrEqual(3);
+        }
+    });
+});
+
 // A dark outline is the only edge some controls have, so it must stay visible on every dark ground a control
 // sits on, the lightest raised one and the keys and slots too.
 const darkOutlineBackdrops = [
@@ -134,26 +148,27 @@ describe('dark outline contrast', () => {
 });
 
 describe('text weights', () => {
-    const weightTokens = [...darkDeclarations, ...lightDeclarations].filter(([name]) =>
-        name.startsWith('--font-weight-')
-    );
+    const weightTokens = [...darkDeclarations, ...lightDeclarations].filter(([name]) => name.startsWith('--weight-'));
 
-    it('overrides every heavier Tailwind weight', () => {
-        expect(weightTokens.map(([name]) => name)).toEqual(
-            ['normal', 'medium', 'semibold', 'bold', 'extrabold', 'black'].map((name) => `--font-weight-${name}`)
-        );
+    it('declares the three weights by on-screen size: 500 small, 400 medium, 300 large', () => {
+        expect(weightTokens).toEqual([
+            ['--weight-small', '500'],
+            ['--weight-medium', '400'],
+            ['--weight-large', '300'],
+        ]);
     });
 
-    it('declares no weight above 500', () => {
-        for (const [name, value] of weightTokens) {
-            expect(Number(value), name).toBeLessThanOrEqual(500);
-        }
+    it('removes the Tailwind font-weight utilities, so no class sets a weight', () => {
+        // The wildcard is a namespace reset, not a token value, so the parsed declarations never hold it.
+        const tokensCss = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+
+        expect(tokensCss).toContain('--font-weight-*: initial;');
     });
 
-    it('sets body text and bold elements from the weight tokens', () => {
-        expect(declarationsFor('body').get('font-weight')).toBe('var(--font-weight-normal)');
-        for (const element of ['b', 'strong']) {
-            expect(declarationsFor(element).get('font-weight'), element).toBe('var(--font-weight-semibold)');
+    it('sets body text from the small weight and lets bold elements inherit', () => {
+        expect(declarationsFor('body').get('font-weight')).toBe('var(--weight-small)');
+        for (const element of ['b', 'strong', 'th', 'optgroup']) {
+            expect(declarationsFor(element).get('font-weight'), element).toBe('inherit');
         }
     });
 });

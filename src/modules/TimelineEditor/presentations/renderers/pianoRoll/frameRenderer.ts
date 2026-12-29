@@ -1,5 +1,6 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { midiStore } from '#/modules/MIDI/stores';
+import { createAttachedCanvas } from '#/utils/UI/createAttachedCanvas';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
 import { drawPianoRollLasso } from '../../helpers/drawPianoRollLasso';
@@ -95,7 +96,7 @@ export type PianoRollRendererMirrorRefs = {
 };
 
 export type PianoRollRendererCacheRefs = {
-    gridCacheRef: PianoRollRef<OffscreenCanvas | null>;
+    gridCacheRef: PianoRollRef<HTMLCanvasElement | null>;
     gridCacheKeyRef: PianoRollRef<string>;
     gridWindowStartRef: PianoRollRef<number>;
 };
@@ -348,20 +349,21 @@ function rememberFrameState(
 function rebuildGridCache(state: PianoRollFrameState, snapshot: FrameSnapshot, dirty: FrameDirty): void {
     const cache = state.cache;
     const cached = cache.gridCacheRef.current;
-    let offscreen: OffscreenCanvas;
-    if (cached && cached.width === dirty.cacheDeviceWidth && cached.height === snapshot.targetH) {
-        offscreen = cached;
-    } else {
-        offscreen = new OffscreenCanvas(dirty.cacheDeviceWidth, snapshot.targetH);
+    const gridCanvas = cached ?? createAttachedCanvas();
+    // Held before anything can throw, so unmount always removes it.
+    cache.gridCacheRef.current = gridCanvas;
+    if (gridCanvas.width !== dirty.cacheDeviceWidth || gridCanvas.height !== snapshot.targetH) {
+        gridCanvas.width = dirty.cacheDeviceWidth;
+        gridCanvas.height = snapshot.targetH;
     }
-    const gCtx = offscreen.getContext('2d');
+    const gCtx = gridCanvas.getContext('2d');
     if (gCtx === null) {
         throw new TypeError('Piano roll grid canvas has no 2D context');
     }
     const windowStartPx = dirty.windowStartDevicePx / snapshot.dpr;
     const cacheWidth = dirty.cacheDeviceWidth / snapshot.dpr;
     // Opaque background over the whole cache, drawn before the content translate
-    // so a reused offscreen needs no clear.
+    // so a reused grid canvas needs no clear.
     gCtx.setTransform(snapshot.dpr, 0, 0, snapshot.dpr, 0, 0);
     drawBackground(gCtx, cacheWidth, snapshot.height);
     // From here the cache draws in content coordinates.
@@ -387,7 +389,6 @@ function rebuildGridCache(state: PianoRollFrameState, snapshot: FrameSnapshot, d
         rowHeight: snapshot.props.rowHeight,
     });
     gCtx.restore();
-    cache.gridCacheRef.current = offscreen;
     cache.gridCacheKeyRef.current = dirty.gridKey;
     cache.gridWindowStartRef.current = dirty.windowStartDevicePx;
 }

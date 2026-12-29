@@ -39,6 +39,7 @@ use crate::timeline::{
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
+use daw_dsp::bacteria::crossover::LinearCrossoverRevision;
 use daw_dsp::bacteria::engine::BacteriaEngine;
 use daw_dsp::crust::engine::CrustEngine;
 use daw_dsp::fermenter::{FermenterInstance, FERMENTER_BLOCK_FRAMES};
@@ -1488,9 +1489,10 @@ impl PluginCore {
     /// reason as [`Self::fermenter_with_patch`]: a bus compressor's patch is
     /// some forty-five of the compressor's own parameters per strip and the
     /// command ring is finite. The ordering law here is
-    /// [`GLUTEN_MACRO_KEYS`]: `style`, `topology` and `amount` each rewrite
-    /// other names the same patch may carry, so [`GlutenBody::load_patch`]
-    /// brings them to the front, in that order, through
+    /// [`GLUTEN_MACRO_KEYS`]: `style`, `topology`, `amount` and `vca_type`
+    /// each rewrite other names the same patch may carry, so
+    /// [`GlutenBody::load_patch`] brings them to the front, in that order,
+    /// through
     /// [`BuiltinEffectType::patch_precedence`] — the same mechanism
     /// [`FermenterBody::load_patch`] uses for its own routing key.
     pub fn gluten_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
@@ -1556,7 +1558,21 @@ impl PluginCore {
         patch: &[(BuiltinParamName, f32)],
         assignments: &[(u8, u16, f32)],
     ) -> Self {
-        let mut body = BacteriaBody::new(sample_rate);
+        Self::bacteria_with_patch_and_linear_revision(
+            sample_rate,
+            patch,
+            assignments,
+            LinearCrossoverRevision::Legacy,
+        )
+    }
+
+    pub fn bacteria_with_patch_and_linear_revision(
+        sample_rate: f32,
+        patch: &[(BuiltinParamName, f32)],
+        assignments: &[(u8, u16, f32)],
+        revision: LinearCrossoverRevision,
+    ) -> Self {
+        let mut body = BacteriaBody::with_linear_revision(sample_rate, revision);
         body.load_patch(patch);
         body.clear_mod_assignments();
         for &(source_id, target_param, amount) in assignments {
@@ -1769,6 +1785,40 @@ impl PluginCore {
             | Self::StockBitcrusher(_)
             | Self::StockModulation(_)
             | Self::Fermenter(_)
+            | Self::GrandBoule(_)
+            | Self::Gluten(_)
+            | Self::Crust(_)
+            | Self::Grinder(_)
+            | Self::Bacteria(_)
+            | Self::Proof(_)
+            | Self::DutchOven(_)
+            | Self::Toaster(_)
+            | Self::Levain(_)
+            | Self::Native(_) => None,
+        }
+    }
+
+    /// The meter and voice-count channel of the Fermenter this core is, or
+    /// `None` for every other core.
+    ///
+    /// The same seam [`PluginCore::scoring_telemetry`] is: a core is moved into
+    /// [`GraphCommand::AddDetachedEffect`] and crosses the ring, so the only
+    /// moment control-side code can take the handle is before that move. A
+    /// caller that took none can never reach the body again — the audio thread
+    /// owns it from then on — which is why this is asked at registration and
+    /// not from a later lookup.
+    pub fn fermenter_telemetry(&self) -> Option<Arc<FermenterTelemetry>> {
+        match self {
+            Self::Fermenter(body) => Some(body.telemetry()),
+            Self::Scoring(_)
+            | Self::Knead(_)
+            | Self::TransientShaper(_)
+            | Self::StockEq(_)
+            | Self::StockFilter(_)
+            | Self::StockGain(_)
+            | Self::StockDelay(_)
+            | Self::StockBitcrusher(_)
+            | Self::StockModulation(_)
             | Self::GrandBoule(_)
             | Self::Gluten(_)
             | Self::Crust(_)
@@ -2017,6 +2067,13 @@ const MIDI_CHANNELS: i16 = 16;
 /// instrument's, not a choice made here.
 pub struct FermenterBody {
     instance: FermenterInstance,
+    telemetry: Arc<FermenterTelemetry>,
+    /// The left-channel window being filled for the next publish.
+    telemetry_scope: [f32; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+    /// How many frames of that window have been written.
+    telemetry_filled: usize,
+    telemetry_peak_l: f32,
+    telemetry_peak_r: f32,
 }
 
 impl FermenterBody {
@@ -2026,7 +2083,42 @@ impl FermenterBody {
     fn new(sample_rate: f32) -> Self {
         Self {
             instance: FermenterInstance::new(sample_rate, FERMENTER_MAX_VOICES),
+            telemetry: Arc::new(FermenterTelemetry::default()),
+            telemetry_scope: [0.0; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+            telemetry_filled: 0,
+            telemetry_peak_l: 0.0,
+            telemetry_peak_r: 0.0,
         }
+    }
+
+    /// A second handle on this body's telemetry channel.
+    ///
+    /// Taken control-side before the body crosses the ring
+    /// ([`PluginCore::fermenter_telemetry`]), because afterwards the body
+    /// belongs to the audio thread and nothing on this side can reach it again.
+    fn telemetry(&self) -> Arc<FermenterTelemetry> {
+        Arc::clone(&self.telemetry)
+    }
+
+    /// End the window being accumulated and publish the silence a bypass
+    /// leaves at the instrument's output.
+    ///
+    /// Called on the audio thread from the command drain when a Fermenter
+    /// enters bypass. The body is skipped while bypassed, so without this its
+    /// last active window would remain on the meter for as long as the bypass
+    /// holds. Ending the window first keeps samples from before the bypass out
+    /// of the first window completed after it is lifted.
+    ///
+    /// The same body writes these atomics here and in [`Self::record_telemetry`],
+    /// both on the audio thread, so the single-writer invariant is unchanged.
+    /// Nothing here allocates: it clears fixed fields and publishes with a
+    /// bounded set of integer stores.
+    fn silence_telemetry(&mut self) {
+        self.telemetry_filled = 0;
+        self.telemetry_peak_l = 0.0;
+        self.telemetry_peak_r = 0.0;
+        let silence = [0.0; FERMENTER_TELEMETRY_SCOPE_FRAMES];
+        self.telemetry.publish(0, 0.0, 0.0, &silence);
     }
 
     /// Render this instrument's material for the block and sum it into the
@@ -2118,11 +2210,45 @@ impl FermenterBody {
         // buffer, sized and bounded exactly as the left one above, and nothing
         // mutates the instrument before this copy.
         let rendered_right = unsafe { std::slice::from_raw_parts(rendered_right, frames) };
+        self.record_telemetry(rendered_left, rendered_right);
         for (out, sample) in left.iter_mut().zip(rendered_left) {
             *out += *sample;
         }
         for (out, sample) in right.iter_mut().zip(rendered_right) {
             *out += *sample;
+        }
+    }
+
+    /// Feed one rendered run into the fixed telemetry window.
+    ///
+    /// The window is the instrument's own rendered signal, not the chain sum:
+    /// 128 consecutive left-channel samples with the largest absolute left and
+    /// right samples over the same frames. It spans runs and callbacks, so a
+    /// callback or a loop seam shorter than a window cannot change what a
+    /// window means. Each completed window publishes the instrument's own
+    /// sounding-voice count after that render; once the tail has ended and the
+    /// instrument renders zeros, the next completed window publishes zeros.
+    ///
+    /// Nothing here allocates: the window is a fixed array on the body and the
+    /// publish is a bounded set of integer stores.
+    fn record_telemetry(&mut self, rendered_left: &[f32], rendered_right: &[f32]) {
+        for (sample_l, sample_r) in rendered_left.iter().zip(rendered_right) {
+            self.telemetry_scope[self.telemetry_filled] = *sample_l;
+            self.telemetry_peak_l = self.telemetry_peak_l.max(sample_l.abs());
+            self.telemetry_peak_r = self.telemetry_peak_r.max(sample_r.abs());
+            self.telemetry_filled += 1;
+            if self.telemetry_filled == FERMENTER_TELEMETRY_SCOPE_FRAMES {
+                let active_voices = self.instance.active_voices();
+                self.telemetry.publish(
+                    active_voices,
+                    self.telemetry_peak_l,
+                    self.telemetry_peak_r,
+                    &self.telemetry_scope,
+                );
+                self.telemetry_filled = 0;
+                self.telemetry_peak_l = 0.0;
+                self.telemetry_peak_r = 0.0;
+            }
         }
     }
 
@@ -2889,18 +3015,21 @@ const GLUTEN_RUN_FRAMES: usize = 128;
 /// `style` loads a whole style onto the topology it implies (threshold, ratio,
 /// attack, release, knee, range, auto_release, mix, and the active topology
 /// itself); `topology` selects the active topology and rewrites no other name;
-/// `amount` writes threshold and ratio on every topology. `style` leads
-/// `topology` because its write also selects a topology: landing first, it
-/// lets an explicit `topology` entry behind it win, so the engine runs the
-/// topology the patch stores — reversed, every replay would resurrect the
-/// style's own topology and a stored `topology` could never disagree with it
-/// (#4709). `amount` stays last of the three so its threshold and ratio beat
-/// the style's. `devicePatchPrecedence.ts` names the same order for the web
-/// host, which replays a device's record through
-/// `orderDeviceParametersForReplay` (`NativeDspDeviceStrategy.ts`). Matching
-/// that order here is what lets the native body build the same
-/// compressor from the same record the worklet would.
-const GLUTEN_MACRO_KEYS: &[&str] = &["style", "topology", "amount"];
+/// `amount` writes threshold and ratio on every topology; `vca_type` presets
+/// `vca_character` to 0, 0.003 or 0.008. `style` leads `topology` because its
+/// write also selects a topology: landing first, it lets an explicit
+/// `topology` entry behind it win, so the engine runs the topology the patch
+/// stores — reversed, every replay would resurrect the style's own topology
+/// and a stored `topology` could never disagree with it (#4709). `amount`
+/// follows `topology` so its threshold and ratio beat the style's, and
+/// `vca_type` lands last of the four so an explicit `vca_character` behind it
+/// wins on every host (a Color turned after the type).
+/// `devicePatchPrecedence.ts` names the same order for the web host, which
+/// replays a device's record through `orderDeviceParametersForReplay`
+/// (`NativeDspDeviceStrategy.ts`). Matching that order here is what lets the
+/// native body build the same compressor from the same record the worklet
+/// would.
+const GLUTEN_MACRO_KEYS: &[&str] = &["style", "topology", "amount", "vca_type"];
 
 /// The Gluten bus compressor, hosted as a built-in effect body.
 ///
@@ -2975,7 +3104,7 @@ impl GlutenBody {
     ///
     /// [`GLUTEN_MACRO_KEYS`] land first, in that order, through
     /// [`BuiltinEffectType::patch_precedence`] and [`precedence_first`]: a
-    /// patch is an unordered record, and each of those three keys rewrites
+    /// patch is an unordered record, and each of those keys rewrites
     /// other names the same record may also carry — applied anywhere else,
     /// a macro could silently undo a more specific entry the record placed
     /// ahead of it by nothing more than an accident of draw order.
@@ -3541,9 +3670,14 @@ impl BacteriaBody {
     /// afterwards. Those are allocations the audio thread may not perform
     /// (ADR 0020), which is why the constructor runs here and the engine is
     /// handed across the ring already built.
+    #[cfg(test)]
     fn new(sample_rate: f32) -> Self {
+        Self::with_linear_revision(sample_rate, LinearCrossoverRevision::Legacy)
+    }
+
+    fn with_linear_revision(sample_rate: f32, revision: LinearCrossoverRevision) -> Self {
         Self {
-            engine: BacteriaEngine::new(sample_rate),
+            engine: BacteriaEngine::with_linear_revision(sample_rate, revision),
         }
     }
 
@@ -4586,11 +4720,11 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// The names that must land on a Levain before every other entry in its patch:
 /// none.
 ///
-/// Every other body's law exists because one of its names rewrites another the
-/// same record may carry. No arm of `LevainEngine::set_param`
-/// (`crates/daw-dsp/src/levain/engine.rs`) does that. Each one stores, clamps
-/// or scales the one field it names: `humanize` writes the humanizer's
-/// `amount` and none of the `humanize_*_max` config fields it scales
+/// No arm of `LevainEngine::set_param`
+/// (`crates/daw-dsp/src/levain/engine.rs`) makes one record name overwrite
+/// another's input. Each stores, clamps or scales the field it names, or
+/// re-derives derived state from an input it holds: `humanize` writes the
+/// humanizer's `amount` and none of the `humanize_*_max` config fields it scales
 /// (`Humanizer::set_amount`, `levain/humanize.rs`); `attack` and `release`
 /// each write their own half of the envelope scaling and then push the pair
 /// recomposed from both halves rather than from the half just written
@@ -4600,19 +4734,10 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// `mic_<n>_<name>` address reaches one field of one mic
 /// position.
 ///
-/// One pair does read across rather than write across: `vibrato_depth` derives
-/// the LFO's depth and rate from the `expression_vibrato_*` config fields three
-/// other names write (`VibratoLfo::set_depth_cc`, `levain/expression.rs`), so a
-/// record carrying both settles on whichever the reader draws first. Both patch
-/// routes already draw it the right way round and neither needs a law for it:
-/// the mapper reads a record's keys in name order (`name_ordered_keys`,
-/// `crates/sourdaw-native/src/commands/graph.rs`), which sorts every
-/// `expression_vibrato_*` name ahead of `vibrato_depth`, and the web host's
-/// patch projection carries those config names and leaves the macro to the
-/// panel (`projectLevainPatchToEngineParameters`,
-/// `src/modules/Levain/useCases/`). So a record builds the same device whatever
-/// order a `HashMap` draws it in, and [`precedence_first`] with this empty law
-/// is the identity over it.
+/// The `expression_vibrato_*` range names re-derive the active depth and rate
+/// from the depth control `vibrato_depth` and CC2 store
+/// (`VibratoLfo::apply_depth_control`, `levain/expression.rs`), so a record's
+/// range and control compose in whatever order they arrive.
 ///
 /// Kept as a law rather than special-cased at the call site so the record build
 /// stays one code path with the other bodies': a Levain name that does come to
@@ -5020,6 +5145,111 @@ impl ScoringTelemetry {
             note_index: self.note_index.load(Ordering::Relaxed),
             octave: self.octave.load(Ordering::Relaxed),
             midi_note: self.midi_note.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// The fixed number of frames one Fermenter telemetry window covers.
+pub const FERMENTER_TELEMETRY_SCOPE_FRAMES: usize = 128;
+
+/// One coherent-enough reading of what a Fermenter rendered, in plain numbers.
+///
+/// `active_voices` is the instrument's own sounding-voice count after the
+/// window rendered. `peak_l` and `peak_r` are the largest absolute instrument
+/// output sample in the same window, and `scope` is its 128 consecutive
+/// left-channel samples.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FermenterReading {
+    pub active_voices: u32,
+    pub peak_l: f32,
+    pub peak_r: f32,
+    pub scope: [f32; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+}
+
+impl Default for FermenterReading {
+    fn default() -> Self {
+        Self {
+            active_voices: 0,
+            peak_l: 0.0,
+            peak_r: 0.0,
+            scope: [0.0; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+        }
+    }
+}
+
+/// Where a Fermenter publishes what it just rendered, for a reader on another
+/// thread.
+///
+/// This is the real-time-to-control seam for a body whose meter and voice count
+/// the panel displays. One writer — a [`FermenterBody`] on the audio thread,
+/// after each complete 128-frame window it renders and when the command drain
+/// puts it into bypass — and any number of readers on the command thread
+/// ([`GraphRegistry::fermenter_readings`] in
+/// `crates/sourdaw-native/src/commands/graph.rs`). Atomics only: no lock a
+/// callback could be made to wait on, and no allocation, because a publish
+/// happens inside the render callback (ADR 0020).
+///
+/// A read may tear across fields — a voice count beside a peak from the
+/// previous window. That is accepted rather than fenced, for the reason
+/// [`ScoringTelemetry`] states: this is a meter and not project truth, the
+/// worst a torn read shows is one frame of a meter, and nothing downstream
+/// stores it or decides anything from it.
+///
+/// The `f32` fields travel as `f32::to_bits`, because the platform's atomics
+/// are integer-width: there is no `AtomicF32` in `core`, and a bit-pattern
+/// round trip is exact for every value the instrument can produce.
+#[derive(Debug)]
+pub struct FermenterTelemetry {
+    active_voices: AtomicU32,
+    peak_l: AtomicU32,
+    peak_r: AtomicU32,
+    scope: [AtomicU32; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+}
+
+impl Default for FermenterTelemetry {
+    fn default() -> Self {
+        Self {
+            active_voices: AtomicU32::new(0),
+            peak_l: AtomicU32::new(0),
+            peak_r: AtomicU32::new(0),
+            scope: std::array::from_fn(|_| AtomicU32::new(0)),
+        }
+    }
+}
+
+impl FermenterTelemetry {
+    /// Publish one completed window's reading.
+    ///
+    /// `Relaxed` throughout: the fields carry no ordering claim about one
+    /// another (see the struct doc on tearing), and there is no other memory
+    /// whose visibility this publish is meant to release.
+    ///
+    /// Real-time safe — a bounded number of integer stores, no allocation, no
+    /// lock.
+    pub fn publish(
+        &self,
+        active_voices: u32,
+        peak_l: f32,
+        peak_r: f32,
+        scope: &[f32; FERMENTER_TELEMETRY_SCOPE_FRAMES],
+    ) {
+        self.active_voices.store(active_voices, Ordering::Relaxed);
+        self.peak_l.store(peak_l.to_bits(), Ordering::Relaxed);
+        self.peak_r.store(peak_r.to_bits(), Ordering::Relaxed);
+        for (slot, sample) in self.scope.iter().zip(scope) {
+            slot.store(sample.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Read the window once, as one value.
+    pub fn snapshot(&self) -> FermenterReading {
+        FermenterReading {
+            active_voices: self.active_voices.load(Ordering::Relaxed),
+            peak_l: f32::from_bits(self.peak_l.load(Ordering::Relaxed)),
+            peak_r: f32::from_bits(self.peak_r.load(Ordering::Relaxed)),
+            scope: std::array::from_fn(|index| {
+                f32::from_bits(self.scope[index].load(Ordering::Relaxed))
+            }),
         }
     }
 }
@@ -7722,10 +7952,12 @@ impl AudioScheduler {
                         let was_bypassed = self.effects[slot].bypassed;
                         self.effects[slot].bypassed = bypassed;
                         if was_bypassed != bypassed {
-                            if let PluginCore::TransientShaper(body) =
-                                &mut self.effects[slot].instance
-                            {
-                                body.engine.reset();
+                            match &mut self.effects[slot].instance {
+                                PluginCore::TransientShaper(body) => body.engine.reset(),
+                                PluginCore::Fermenter(body) if bypassed => {
+                                    body.silence_telemetry();
+                                }
+                                _ => {}
                             }
                         }
                         // A body whose declared figure follows its own bypass
@@ -14500,6 +14732,62 @@ mod tests {
             );
         }
 
+        #[test]
+        fn corrected_bacteria_linear_reconfiguration_and_render_do_not_allocate() {
+            let patch = bacteria_guard_writes(&[("globalRouting", 1.0), ("bandCount", 1.0)]);
+            let writes = bacteria_guard_writes(&[
+                ("crossoverMode", 1.0),
+                ("bandCount", 2.0),
+                ("bandCount", 3.0),
+            ]);
+            let mut effect = ActiveEffect::detached(
+                9,
+                PluginCore::bacteria_with_patch_and_linear_revision(
+                    BACTERIA_GUARD_RATE,
+                    &patch,
+                    &[],
+                    LinearCrossoverRevision::Corrected,
+                ),
+            );
+            assert_eq!(effect.instance.declared_latency_frames(), Some(0));
+            let mut left = [0.25_f32; 512];
+            let mut right = [-0.125_f32; 512];
+            let mut latencies = [0; 2];
+            let mut first_output = [0.25_f32, -0.125_f32];
+            let mut applied = true;
+            let mut rendered_bacteria = true;
+            assert_no_alloc(|| {
+                applied &= apply_builtin_param(
+                    &mut effect.instance,
+                    DeviceParam::BuiltinNamed(writes[0].0),
+                    writes[0].1,
+                );
+                for (index, (name, value)) in writes[1..].iter().enumerate() {
+                    applied &= apply_builtin_param(
+                        &mut effect.instance,
+                        DeviceParam::BuiltinNamed(*name),
+                        *value,
+                    );
+                    effect.refresh_declared_latency();
+                    latencies[index] = effect.latency_frames;
+                    match &mut effect.instance {
+                        PluginCore::Bacteria(body) => body.process(&mut left, &mut right),
+                        _ => rendered_bacteria = false,
+                    }
+                    if index == 0 {
+                        first_output = [left[0], right[0]];
+                    }
+                }
+            });
+            assert!(applied);
+            assert!(rendered_bacteria);
+            assert_eq!(latencies, [63, 126]);
+            assert_ne!(first_output[0], 0.25);
+            assert_ne!(first_output[1], -0.125);
+            assert!(left.iter().chain(&right).all(|sample| sample.is_finite()));
+            assert!(left.iter().chain(&right).any(|sample| *sample != 0.0));
+        }
+
         /// The whole of what a `SetParam` drain does to a self-reporting body:
         /// the write, and the latency refresh that follows it. Both run on the
         /// callback, so neither may allocate.
@@ -14940,6 +15228,100 @@ mod tests {
                     .all(|sample| sample.is_finite()),
                 "a write left the chain producing non-finite samples"
             );
+        }
+
+        /// The Fermenter's telemetry publish rides the render callback: a
+        /// completed window writes its atomics after the instrument renders,
+        /// inside the same deadline. Drive a sounding note first, then guard a
+        /// callback long enough to complete windows and publish.
+        #[test]
+        fn fermenter_telemetry_publish_is_allocation_free_on_the_render_path() {
+            const EFFECT_ID: usize = 7;
+            const RATE: f32 = 48_000.0;
+            const BLOCK: usize = 256;
+
+            let (mut command_tx, command_rx) = RingBuffer::new(64);
+            let (retired_tx, _retired_rx) = RingBuffer::new(64);
+            let mut scheduler = AudioScheduler::new(command_rx, retired_tx, RATE);
+            let core = PluginCore::fermenter_with_patch(RATE, &[]);
+            let telemetry = core
+                .fermenter_telemetry()
+                .expect("a fermenter core publishes a telemetry channel");
+            let entry = ChainEntry {
+                effect_id: EFFECT_ID,
+                kind: DeviceKind::Generator,
+            };
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddDetachedEffect(
+                    EFFECT_ID,
+                    core,
+                    Some(MidiNoteStore::new()),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::InsertTrackDevice {
+                    track_id: 1,
+                    entry,
+                    index: 0,
+                    hold: entry.input_hold(),
+                })
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTransport(TransportState {
+                    is_playing: true,
+                    ..TransportState::default()
+                }))
+                .unwrap();
+            scheduler.update_graph();
+
+            let mut left = vec![0.0_f32; BLOCK];
+            let mut right = vec![0.0_f32; BLOCK];
+            command_tx
+                .push(GraphCommand::SendMidiNote(
+                    EFFECT_ID,
+                    MidiNoteEvent {
+                        note: 60,
+                        velocity: 100,
+                        channel: 0,
+                        is_note_on: true,
+                        probability_cutoff: crate::midi_fx::PROBABILITY_CUTOFF_RANGE,
+                        project_probability_seed: 0,
+                        clip_id_hash: 0,
+                        event_id_hash: 0,
+                        absolute_occurrence_index: 0,
+                        frame_offset: 0,
+                        articulation_id: None,
+                        message: MidiChannelMessage::Note,
+                    },
+                ))
+                .unwrap();
+            scheduler.update_graph();
+            scheduler.process_block(&mut left, &mut right, BLOCK);
+            assert!(
+                left.iter().any(|sample| *sample != 0.0),
+                "the Fermenter never sounded, so the guard would cover no render"
+            );
+            assert!(
+                telemetry.snapshot().active_voices > 0,
+                "the Fermenter never published a voice, so the guard would cover no telemetry"
+            );
+
+            left.fill(0.0);
+            right.fill(0.0);
+            assert_no_alloc(|| {
+                scheduler.process_block(&mut left, &mut right, BLOCK);
+            });
+
+            assert!(
+                left.iter().any(|sample| *sample != 0.0),
+                "the guarded callback rendered silence"
+            );
+            let reading = telemetry.snapshot();
+            assert!(reading.active_voices > 0);
+            assert!(reading.peak_l > 0.0);
         }
     }
 }
@@ -22975,6 +23357,28 @@ mod timeline_tests {
         }
     }
 
+    /// The same strip built through the door the mapper uses, keeping the
+    /// telemetry handle the core hands back before the body crosses the ring.
+    fn track_with_telemetry_fermenter(
+        harness: &mut Harness,
+        track_id: usize,
+        effect_id: usize,
+        patch: &[(BuiltinParamName, f32)],
+    ) -> Arc<FermenterTelemetry> {
+        let core = PluginCore::fermenter_with_patch(FERMENTER_RATE, patch);
+        let telemetry = core
+            .fermenter_telemetry()
+            .expect("a fermenter core publishes a telemetry channel");
+        harness.send(GraphCommand::AddTrack(TimelineTrack::new(track_id)));
+        harness.send(GraphCommand::AddDetachedEffect(
+            effect_id,
+            core,
+            Some(MidiNoteStore::new()),
+        ));
+        harness.send(insert_track_device(track_id, generator(effect_id), 0));
+        telemetry
+    }
+
     /// One of the instrument's own parameter names, as the mapper resolves it.
     fn fermenter_name(name: &str) -> BuiltinParamName {
         BuiltinParamName::parse(name).expect("the fixture spells a well-shaped parameter name")
@@ -23056,6 +23460,271 @@ mod timeline_tests {
                 .iter()
                 .any(|sample| *sample != 0.0),
             "the note never sounded in the block that renders its frame"
+        );
+    }
+
+    /// A live note reaches the Fermenter's meter and voice count through the
+    /// real scheduler render path, and the window it publishes is exactly the
+    /// instrument output of the last complete 128-frame window.
+    #[test]
+    fn a_live_fermenter_note_publishes_voices_peaks_and_the_scope_it_rendered() {
+        const EFFECT_ID: usize = 7;
+        const WINDOWS: usize = 2;
+        let patch = [(fermenter_name("reverb_mix"), 0.0)];
+
+        let mut harness = Harness::new(32);
+        let telemetry = track_with_telemetry_fermenter(&mut harness, 1, EFFECT_ID, &patch);
+        harness.playing();
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(60)));
+
+        let (rendered_left, _rendered_right) =
+            render_master(&mut harness, FERMENTER_BLOCK_FRAMES, WINDOWS);
+        assert!(
+            rendered_left.iter().any(|sample| *sample != 0.0),
+            "the instrument never sounded, so the telemetry below proves nothing"
+        );
+
+        let mut reference = FermenterInstance::new(FERMENTER_RATE, FERMENTER_MAX_VOICES);
+        reference.set_param("reverb_mix", 0.0);
+        let mut last_left = vec![0.0_f32; FERMENTER_BLOCK_FRAMES];
+        let mut last_right = vec![0.0_f32; FERMENTER_BLOCK_FRAMES];
+        for window in 0..WINDOWS {
+            if window == 0 {
+                assert!(
+                    reference.push_note_on(60, 100, 0, 0),
+                    "the reference instance refused the note"
+                );
+            }
+            let rendered_left = reference.process(FERMENTER_BLOCK_FRAMES as u32);
+            let rendered_right = reference.get_right_ptr();
+            // SAFETY: `process` has just rendered `FERMENTER_BLOCK_FRAMES`
+            // frames into the instance's own pair of buffers, which are
+            // exactly that long and are never resized.
+            let left = unsafe { std::slice::from_raw_parts(rendered_left, FERMENTER_BLOCK_FRAMES) };
+            // SAFETY: `rendered_right` names the separate right buffer of that
+            // pair, rendered and sized exactly as the left one above.
+            let right =
+                unsafe { std::slice::from_raw_parts(rendered_right, FERMENTER_BLOCK_FRAMES) };
+            last_left.copy_from_slice(left);
+            last_right.copy_from_slice(right);
+        }
+
+        let expected_voices = reference.active_voices();
+        let reading = telemetry.snapshot();
+        assert!(expected_voices > 0, "the reference note never held a voice");
+        assert_eq!(
+            reading.active_voices, expected_voices,
+            "the meter's voice count is not the instrument's own sounding-voice count"
+        );
+        let peak_l = last_left
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        let peak_r = last_right
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        assert_eq!(reading.peak_l, peak_l, "the left peak is not the window's");
+        assert_eq!(reading.peak_r, peak_r, "the right peak is not the window's");
+        assert_eq!(
+            reading.scope.to_vec(),
+            last_left,
+            "the scope is not the instrument's last 128 rendered left samples"
+        );
+    }
+
+    /// A released Fermenter note decays: once the voice and its tail have
+    /// ended the next window reports no voices and exactly zero peaks and
+    /// scope, so the panel can go dark instead of holding stale voices.
+    #[test]
+    fn a_released_fermenter_note_decays_to_zero_voices_and_silence() {
+        const EFFECT_ID: usize = 7;
+        const BLOCK: usize = 1024;
+        let patch = [
+            (fermenter_name("amp_release"), 0.01),
+            (fermenter_name("reverb_mix"), 0.0),
+        ];
+
+        let mut harness = Harness::new(32);
+        let telemetry = track_with_telemetry_fermenter(&mut harness, 1, EFFECT_ID, &patch);
+        harness.playing();
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(60)));
+        harness.render(FERMENTER_BLOCK_FRAMES);
+        let sounding = telemetry.snapshot();
+        assert!(
+            sounding.active_voices > 0,
+            "the note never held a voice, so the release below proves nothing"
+        );
+        assert!(sounding.peak_l > 0.0, "the note never produced a left peak");
+        assert!(
+            sounding.scope.iter().any(|sample| *sample != 0.0),
+            "the note never produced a scope"
+        );
+
+        let mut release = note_on(60);
+        release.is_note_on = false;
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, release));
+
+        let mut silent = None;
+        for _ in 0..200 {
+            harness.render(BLOCK);
+            let reading = telemetry.snapshot();
+            if reading.active_voices == 0
+                && reading.peak_l == 0.0
+                && reading.peak_r == 0.0
+                && reading.scope.iter().all(|sample| *sample == 0.0)
+            {
+                silent = Some(reading);
+                break;
+            }
+        }
+
+        assert!(
+            silent.is_some(),
+            "the released Fermenter never published a silent, zero-voice window"
+        );
+    }
+
+    /// A clip control's notes reach the same telemetry: a phrase scheduled
+    /// through `ScheduleMidiNotes` sounds a voice and peaks in the meter.
+    #[test]
+    fn a_scheduled_clip_fermenter_phrase_publishes_voices_and_peaks() {
+        const EFFECT_ID: usize = 7;
+        let patch = [(fermenter_name("reverb_mix"), 0.0)];
+
+        let mut harness = Harness::new(32);
+        let telemetry = track_with_telemetry_fermenter(&mut harness, 1, EFFECT_ID, &patch);
+        harness.playing();
+        harness.send(schedule_phrase(
+            EFFECT_ID,
+            &[(0, 60, true), (4096, 60, false)],
+        ));
+
+        harness.render(FERMENTER_BLOCK_FRAMES * 2);
+
+        let reading = telemetry.snapshot();
+        assert!(
+            reading.active_voices > 0,
+            "a scheduled clip note did not reach the voice count"
+        );
+        assert!(
+            reading.peak_l > 0.0,
+            "the scheduled note produced no left peak"
+        );
+        assert!(
+            reading.peak_r > 0.0,
+            "the scheduled note produced no right peak"
+        );
+        assert!(
+            reading.scope.iter().any(|sample| *sample != 0.0),
+            "the scheduled note produced no scope"
+        );
+    }
+
+    /// Two Fermenters on different strips publish their own readings: a note
+    /// on one does not light the other's meter or voice count.
+    #[test]
+    fn two_fermenter_devices_publish_independent_readings() {
+        const SOUNDING_ID: usize = 7;
+        const SILENT_ID: usize = 8;
+        let patch = [(fermenter_name("reverb_mix"), 0.0)];
+
+        let mut harness = Harness::new(32);
+        let sounding = track_with_telemetry_fermenter(&mut harness, 1, SOUNDING_ID, &patch);
+        let silent = track_with_telemetry_fermenter(&mut harness, 2, SILENT_ID, &patch);
+        harness.playing();
+        harness.send(GraphCommand::SendMidiNote(SOUNDING_ID, note_on(60)));
+
+        harness.render(FERMENTER_BLOCK_FRAMES * 2);
+
+        let sounding = sounding.snapshot();
+        let silent = silent.snapshot();
+        assert!(
+            sounding.active_voices > 0,
+            "the noted device never held a voice"
+        );
+        assert!(
+            sounding.peak_l > 0.0,
+            "the noted device never produced a peak"
+        );
+        assert_eq!(
+            silent.active_voices, 0,
+            "a silent Fermenter reported another device's voices"
+        );
+        assert_eq!(silent.peak_l, 0.0);
+        assert_eq!(silent.peak_r, 0.0);
+        assert!(
+            silent.scope.iter().all(|sample| *sample == 0.0),
+            "a silent Fermenter reported another device's scope"
+        );
+    }
+
+    /// A bypassed Fermenter publishes silence instead of holding the last
+    /// window it rendered. The clear also ends the window in progress, so the
+    /// first window published after bypass is lifted holds only samples from
+    /// after it.
+    #[test]
+    fn a_bypassed_fermenter_publishes_silence_and_resumes_with_a_fresh_window() {
+        const EFFECT_ID: usize = 7;
+        const HALF_WINDOW: usize = FERMENTER_TELEMETRY_SCOPE_FRAMES / 2;
+        let patch = [(fermenter_name("reverb_mix"), 0.0)];
+
+        let mut harness = Harness::new(32);
+        let telemetry = track_with_telemetry_fermenter(&mut harness, 1, EFFECT_ID, &patch);
+        harness.playing();
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(60)));
+
+        harness.render(FERMENTER_BLOCK_FRAMES);
+        let (partial_left, _partial_right) = harness.render(HALF_WINDOW);
+        assert!(
+            partial_left.iter().any(|sample| *sample != 0.0),
+            "the held note rendered no samples into the window bypass interrupts"
+        );
+        let sounding = telemetry.snapshot();
+        assert!(
+            sounding.active_voices > 0,
+            "the note never held a voice, so the bypass below proves nothing"
+        );
+        assert!(sounding.peak_l > 0.0, "the note never produced a left peak");
+        assert!(
+            sounding.scope.iter().any(|sample| *sample != 0.0),
+            "the note never produced a scope"
+        );
+
+        harness.send(GraphCommand::SetBypass(EFFECT_ID, true));
+        for block in 0..2 {
+            harness.render(FERMENTER_BLOCK_FRAMES);
+            assert_eq!(
+                telemetry.snapshot(),
+                FermenterReading::default(),
+                "bypassed block {block} still reported a reading from before the bypass"
+            );
+        }
+
+        harness.send(GraphCommand::SetBypass(EFFECT_ID, false));
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(64)));
+        harness.render(HALF_WINDOW);
+        assert_eq!(
+            telemetry.snapshot(),
+            FermenterReading::default(),
+            "the first window after bypass still carried samples from before it"
+        );
+
+        harness.render(FERMENTER_BLOCK_FRAMES);
+        let resumed = telemetry.snapshot();
+        assert!(
+            resumed.active_voices > 0,
+            "the fresh note did not hold a voice after the bypass"
+        );
+        assert!(
+            resumed.peak_l > 0.0,
+            "the fresh note published no left peak after the bypass"
+        );
+        assert!(
+            resumed.peak_r > 0.0,
+            "the fresh note published no right peak after the bypass"
+        );
+        assert!(
+            resumed.scope.iter().any(|sample| *sample != 0.0),
+            "the fresh note published no scope after the bypass"
         );
     }
 
@@ -25994,6 +26663,87 @@ mod timeline_tests {
         );
     }
 
+    #[test]
+    fn a_grand_boule_panel_panic_silences_only_the_addressed_piano() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 12;
+        const TARGET: usize = GRAND_BOULE_ID;
+        const PEER: usize = 8;
+        const TARGET_NOTE: u8 = 60;
+        const PEER_NOTE: u8 = 67;
+        const PANIC_CALLBACK: usize = 8;
+        const AFTER: std::ops::Range<usize> = PANIC_CALLBACK * CALLBACK..CALLBACKS * CALLBACK;
+
+        #[derive(Clone, Copy, PartialEq)]
+        enum Target {
+            Silent,
+            Sounding,
+            Panicked,
+        }
+
+        let render = |target: Target, released: bool| {
+            let mut harness = Harness::new(32);
+            track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, TARGET);
+            track_with_grand_boule(&mut harness, 2, PEER);
+            harness.playing();
+            harness.send(GraphCommand::SendMidiNote(PEER, note_on(PEER_NOTE)));
+            if target != Target::Silent {
+                harness.send(GraphCommand::SendMidiNote(TARGET, note_on(TARGET_NOTE)));
+            }
+            render_master_at_callback_heads(
+                &mut harness,
+                CALLBACK,
+                CALLBACKS,
+                |callback, harness| {
+                    if target != Target::Silent && callback == 1 {
+                        harness.send(GraphCommand::SendMidiControl(
+                            TARGET,
+                            MidiControlEvent {
+                                controller: CC_SUSTAIN,
+                                value: 127,
+                                channel: 0,
+                            },
+                        ));
+                    }
+                    if target != Target::Silent && released && callback == 2 {
+                        harness.send(GraphCommand::SendMidiNote(
+                            TARGET,
+                            grand_boule_release(TARGET_NOTE),
+                        ));
+                    }
+                    if target == Target::Panicked && callback == PANIC_CALLBACK {
+                        harness.send(GraphCommand::SendMidiControl(
+                            TARGET,
+                            MidiControlEvent {
+                                controller: CC_PANIC_ALL_SOUND_OFF,
+                                value: 0,
+                                channel: 0,
+                            },
+                        ));
+                    }
+                },
+            )
+        };
+
+        for released in [false, true] {
+            let peer = render(Target::Silent, released);
+            let sounding = render(Target::Sounding, released);
+            let panicked = render(Target::Panicked, released);
+
+            assert!(rms(&peer.0[AFTER]) > 0.0, "the peer must remain audible");
+            assert_ne!(
+                sounding.0[AFTER], peer.0[AFTER],
+                "the target must still sound without Panic"
+            );
+            let panicked_stereo = (&panicked.0[AFTER.clone()], &panicked.1[AFTER.clone()]);
+            let peer_stereo = (&peer.0[AFTER.clone()], &peer.1[AFTER.clone()]);
+            assert_eq!(
+                panicked_stereo, peer_stereo,
+                "Panic must silence only the target (released={released})"
+            );
+        }
+    }
+
     /// Sostenuto on its own captures the key that is sounding, and it is CC66
     /// that carries it.
     ///
@@ -26794,7 +27544,7 @@ mod timeline_tests {
     /// order [`GLUTEN_MACRO_KEYS`] names and the web host applies a
     /// device's record in.
     ///
-    /// The three macros come first, and each names a value that would
+    /// The macros come first, and each names a value that would
     /// otherwise land nowhere near the explicit entries behind it: `style`
     /// (Glue) and `amount` (50%) both write `threshold` and `ratio` far
     /// short of the direct entries' -30 dB / 8:1, so a body that fails to
@@ -26873,7 +27623,8 @@ mod timeline_tests {
     /// [`GLUTEN_PATCH`] crosses to the reference instance in precedence
     /// order and to the hosted body in the reverse of that order, so parity
     /// here only holds if the hosted body's [`GlutenBody::load_patch`]
-    /// brings `style`, `topology` and `amount` back to the front through
+    /// brings `style`, `topology`, `amount` and `vca_type` back to the front
+    /// through
     /// [`BuiltinEffectType::patch_precedence`]. Without that law, the
     /// reversed record would apply `style` after `amount` and after the
     /// patch's own `threshold`/`ratio` entries, and `style` rewrites both on

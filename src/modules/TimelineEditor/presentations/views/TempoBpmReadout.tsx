@@ -46,6 +46,8 @@ export const TempoBpmReadout = ({ time }: { time: TempoEditorState }): ReactElem
                     event.preventDefault();
                     surfaceRef.current?.focus();
                 }}
+                onKeyDownCapture={focusReturn.onContentKeyDownCapture}
+                onPointerDownCapture={focusReturn.onContentPointerDownCapture}
                 onCloseAutoFocus={focusReturn.onCloseAutoFocus}
                 onEscapeKeyDown={(event) => {
                     // An Escape that ends a composition belongs to the input method.

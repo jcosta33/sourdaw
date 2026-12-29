@@ -55,7 +55,7 @@ export const ProjectTab = (): ReactElement => {
                         <Button
                             variant="default"
                             size="sm"
-                            className="h-7 w-full gap-1.5 text-[10px]"
+                            className="h-7 w-full gap-1.5"
                             onClick={() => importSclFile()}
                         >
                             <FileUp className="size-3" />

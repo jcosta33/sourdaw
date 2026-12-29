@@ -1,5 +1,7 @@
 import { type RefObject, useEffect, useRef } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
+
 import { drawNotePropertyLane } from '../../../renderers/notePropertyLane/notePropertyLaneRenderer';
 
 import { type LaneNoteEntry, type MidiNote, type NoteCurvePoint } from './notePropertyLaneModel';
@@ -32,6 +34,7 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
     const containerRef = useRef<HTMLDivElement>(null);
     const optionsRef = useRef(options);
     const { scrollRef, laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label } = options;
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         optionsRef.current = {
@@ -61,7 +64,7 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
             getCurve,
             colorForClip,
         });
-    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef]);
+    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef, fontRevision]);
 
     // Invariant: `AutomationLane.tsx` mounts `<div ref={scrollRef}>` in the same
     // commit as this lane and never swaps the DOM node behind the same ref.

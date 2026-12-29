@@ -97,9 +97,12 @@ const GRINDER_PARAMS: readonly PluginParamDef[] = [
     { id: 'limiterThreshold', label: 'Limiter', min: -12, max: 0, default: -0.3, unit: 'dB', step: 0.1 },
 ];
 
-const GRINDER_LATENCY_CHANGING_PARAMETERS = new Set(['channel', 'engineMode']);
-const GRINDER_AUTOMATION_UNAVAILABLE_REASON =
-    'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
+const GRINDER_AUTOMATION_UNAVAILABLE_REASONS: Partial<Record<string, string>> = {
+    channel:
+        'Changing Grinder Channel can change preamp oversampling depth and processing latency. Sourdaw cannot align this automation yet.',
+    engineMode:
+        'Changing Grinder Engine Mode can bypass circuit stages and change processing latency. Sourdaw cannot align this automation yet.',
+};
 
 const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     id: 'grinder',
@@ -109,14 +112,24 @@ const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     category: 'effect',
     hasCustomUI: true,
     // The panel projects these coordinates from DEFAULT_PATCH until the first edit.
+    // The engine runs each pedal chain in these implicit positions when an order
+    // key is absent, so a write of that key can undo back to its absence.
     undeclaredParameterDefaults: {
         mic1PositionX: 0.3,
         mic1PositionY: 0.1,
         mic2PositionX: 0.6,
         mic2PositionY: 0.1,
+        preCompressorOrder: 0,
+        preOverdriveOrder: 1,
+        preDistortionOrder: 2,
+        preFuzzOrder: 3,
+        postCompressorOrder: 0,
+        postOverdriveOrder: 1,
+        postDistortionOrder: 2,
+        postFuzzOrder: 3,
     },
     parameters: GRINDER_PARAMS.map((param) => {
-        const latencyChangesWithParameter = GRINDER_LATENCY_CHANGING_PARAMETERS.has(param.id);
+        const automationUnavailableReason = GRINDER_AUTOMATION_UNAVAILABLE_REASONS[param.id];
         const parameter: DeviceParameter = {
             id: param.id,
             deviceId: 'grinder',
@@ -128,11 +141,11 @@ const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
             maxValue: param.max,
             unit: param.unit,
             scaling: param.scaling,
-            automatable: !latencyChangesWithParameter,
+            automatable: !automationUnavailableReason,
             hasAutomation: false,
         };
-        if (latencyChangesWithParameter) {
-            parameter.automationUnavailableReason = GRINDER_AUTOMATION_UNAVAILABLE_REASON;
+        if (automationUnavailableReason) {
+            parameter.automationUnavailableReason = automationUnavailableReason;
         }
         return parameter;
     }),

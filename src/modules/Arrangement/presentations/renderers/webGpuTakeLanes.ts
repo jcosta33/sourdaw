@@ -5,7 +5,7 @@ import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
 import { getRenderedTrackTops } from '../../models/TimelineTrackExtent';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
-import { WEBGPU_LABEL_FONT } from './clipLabel';
+import { CLIP_LABEL_FONT } from './clipLabel';
 import { type ClipLabelTexture } from './createClipLabelTextureCache';
 import { type TimelinePalette } from './timelinePalette';
 import {
@@ -66,7 +66,7 @@ function takeLabel(
         return null;
     }
     const fill = palette[TAKE_NAME_INK].css;
-    return { text: take.name, font: WEBGPU_LABEL_FONT, fill, xCssPx, baselineYCssPx, maxWidthCssPx };
+    return { text: take.name, font: CLIP_LABEL_FONT, fill, xCssPx, baselineYCssPx, maxWidthCssPx };
 }
 
 /** The take lanes whose track row is on the canvas, their takes and names placed. */

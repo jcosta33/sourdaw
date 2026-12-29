@@ -56,7 +56,7 @@ export const DawMenuDisabledRow = ({ icon, children, ...props }: DawMenuDisabled
         gap={2}
         aria-disabled="true"
         {...props}
-        className="relative min-h-[26px] cursor-not-allowed py-[5px] pl-[26px] pr-2 text-label-unavailable"
+        className="relative min-h-[26px] cursor-not-allowed py-[5px] pl-[26px] pr-2 text-label-unavailable forced-colors:text-[GrayText] forced-colors:[&_*]:text-[GrayText]"
     >
         {icon ? <span className={MENU_MARGIN_SLOT_CLASS_NAME}>{icon}</span> : null}
         <span className="text-caption leading-[16px]">{children}</span>
@@ -81,31 +81,42 @@ export const DawMenuButton = ({
     children,
     type = 'button',
     ...props
-}: DawMenuButtonProps): ReactElement => (
-    <Row
-        as="button"
-        type={type}
-        gap={2}
-        className={cn(
-            'w-full text-left transition-colors disabled:pointer-events-none',
-            MENU_ENTRY_CLASS_NAME,
-            tone === 'danger'
-                ? 'text-destructive hover:bg-destructive/10'
-                : 'text-popover-foreground hover:bg-accent hover:text-accent-foreground',
-            active ? 'bg-lit/10 font-medium text-lit' : '',
-            className
-        )}
-        {...props}
-    >
-        {leadingContent ? <span className={MENU_MARGIN_SLOT_CLASS_NAME}>{leadingContent}</span> : null}
-        <Row grow gap={2} className="min-w-0">
-            <span className="truncate">{children}</span>
+}: DawMenuButtonProps): ReactElement => {
+    // Icons and shortcuts may carry their own colour, so the disabled colour reaches their descendants too.
+    const unavailableClassName = props.disabled
+        ? 'text-label-unavailable [&_*]:text-label-unavailable forced-colors:text-[GrayText] forced-colors:[&_*]:text-[GrayText]'
+        : '';
+
+    return (
+        <Row
+            as="button"
+            type={type}
+            gap={2}
+            className={cn(
+                'w-full text-left transition-colors disabled:pointer-events-none',
+                MENU_ENTRY_CLASS_NAME,
+                tone === 'danger'
+                    ? 'text-destructive hover:bg-destructive/10'
+                    : 'text-popover-foreground hover:bg-accent hover:text-accent-foreground',
+                active ? 'bg-lit/10 daw-forced-on text-lit' : '',
+                className
+            )}
+            {...props}
+        >
+            {leadingContent ? (
+                <span className={cn(MENU_MARGIN_SLOT_CLASS_NAME, unavailableClassName)}>{leadingContent}</span>
+            ) : null}
+            <Row grow gap={2} className="min-w-0">
+                <span className="truncate">{children}</span>
+            </Row>
+            {(trailingContent ?? shortcut) ? (
+                <span className={cn('pl-4 text-caption text-text-tertiary', unavailableClassName)}>
+                    {trailingContent ?? shortcut}
+                </span>
+            ) : null}
         </Row>
-        {(trailingContent ?? shortcut) ? (
-            <span className="pl-4 text-caption text-text-tertiary">{trailingContent ?? shortcut}</span>
-        ) : null}
-    </Row>
-);
+    );
+};
 
 type DawMenuControlRowProps = {
     label: string;

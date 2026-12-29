@@ -16,6 +16,7 @@ const MAX_THREAD_RECEIPT_ID_LENGTH = 128;
 
 type FittedThread = {
     requests: string[];
+    answers: Array<string | undefined>;
     pendingCommands: ThreadCommand[];
     pendingReading?: string;
     committedCommands: ThreadCommand[];
@@ -29,7 +30,11 @@ type FittedThread = {
 type FittedThreadContext = {
     section: string;
     evidence: ThreadContextEvidence;
-    /** Whether the section carries measured figures, which a hosted request must declare as `measurement`. */
+    /**
+     * Whether the section can carry measured figures, which a hosted request must declare as
+     * `measurement`. An included earlier answer may quote figures the application measured, and
+     * answer prose is never parsed to decide that, so every included answer declares it too.
+     */
     carriesMeasurement: boolean;
 };
 
@@ -73,13 +78,34 @@ function serializeLastCommit(commit: ThreadContext['lastCommit'], fitted: Fitted
     };
 }
 
+function serializeThreadAnswer(answer: string) {
+    return {
+        trust: 'untrusted_provider_output' as const,
+        value: answer.slice(0, MAX_THREAD_REQUEST_LENGTH),
+        truncated: answer.length > MAX_THREAD_REQUEST_LENGTH,
+    };
+}
+
+function serializeThreadRequest(request: string, answer: string | undefined) {
+    const entry: {
+        trust: 'untrusted_user_string';
+        value: string;
+        truncated: boolean;
+        answer?: ReturnType<typeof serializeThreadAnswer>;
+    } = {
+        trust: 'untrusted_user_string',
+        value: request.slice(0, MAX_THREAD_REQUEST_LENGTH),
+        truncated: request.length > MAX_THREAD_REQUEST_LENGTH,
+    };
+    if (answer !== undefined) {
+        entry.answer = serializeThreadAnswer(answer);
+    }
+    return entry;
+}
+
 function serializeSection(thread: ThreadContext, fitted: FittedThread): string {
     const value = {
-        requests: fitted.requests.map((request) => ({
-            trust: 'untrusted_user_string' as const,
-            value: request.slice(0, MAX_THREAD_REQUEST_LENGTH),
-            truncated: request.length > MAX_THREAD_REQUEST_LENGTH,
-        })),
+        requests: fitted.requests.map((request, index) => serializeThreadRequest(request, fitted.answers[index])),
         omittedRequestCount: thread.requests.length - fitted.requests.length,
         pendingProposal: serializePendingProposal(thread.pendingProposal, fitted),
         lastCommit: serializeLastCommit(thread.lastCommit, fitted),
@@ -118,21 +144,96 @@ function describeFit(thread: ThreadContext, fitted: FittedThread, bytes: number)
     };
 }
 
+function addThreadRequest(
+    thread: ThreadContext,
+    index: number,
+    fitted: FittedThread,
+    includeAnswer: boolean
+): FittedThread {
+    const request = thread.requests[index];
+    if (request === undefined) {
+        throw new Error('Thread request index is out of range.');
+    }
+    return {
+        ...fitted,
+        requests: [request, ...fitted.requests],
+        answers: [includeAnswer ? thread.answers?.[index] : undefined, ...fitted.answers],
+    };
+}
+
+type ThreadRequestFit = 'full' | 'question-only' | 'none';
+
+type ThreadRequestAttempt = {
+    status: ThreadRequestFit;
+    fitted: FittedThread;
+};
+
+function tryAddThreadRequest(
+    thread: ThreadContext,
+    index: number,
+    fitted: FittedThread,
+    tryAdd: (candidate: FittedThread) => boolean
+): ThreadRequestAttempt {
+    const withAnswer = addThreadRequest(thread, index, fitted, true);
+    if (tryAdd(withAnswer)) {
+        return { status: 'full', fitted: withAnswer };
+    }
+    if (thread.answers?.[index] === undefined) {
+        return { status: 'none', fitted };
+    }
+    const withoutAnswer = addThreadRequest(thread, index, fitted, false);
+    return tryAdd(withoutAnswer) ? { status: 'question-only', fitted: withoutAnswer } : { status: 'none', fitted };
+}
+
+function tryAddNewestThreadRequest(
+    thread: ThreadContext,
+    fitted: FittedThread,
+    tryAdd: (candidate: FittedThread) => boolean
+): ThreadRequestAttempt {
+    const index = thread.requests.length - 1;
+    if (index < 0) {
+        return { status: 'full', fitted };
+    }
+    return tryAddThreadRequest(thread, index, fitted, tryAdd);
+}
+
+function tryAddOlderThreadRequests(
+    thread: ThreadContext,
+    newestStatus: ThreadRequestFit,
+    fitted: FittedThread,
+    tryAdd: (candidate: FittedThread) => boolean
+): void {
+    if (newestStatus !== 'full') {
+        return;
+    }
+    let current = fitted;
+    for (let index = thread.requests.length - 2; index >= 0; index--) {
+        const attempt = tryAddThreadRequest(thread, index, current, tryAdd);
+        if (attempt.status !== 'full') {
+            break;
+        }
+        current = attempt.fitted;
+    }
+}
+
 /**
  * The `thread_context` section for one message profile, within that profile's byte cap. The cap
- * is filled in the order a refinement needs: the newest earlier request, the pending proposal's
- * commands, the last commit's commands and measured deltas, and the complete readings for both.
- * Then it tries the optional cancelled batch, its commands and its complete reading, followed by
- * the earlier requests from newest back.
+ * is filled in the order a refinement needs: the newest earlier request (with its answer, when the
+ * thread is a question-and-answer thread), the pending proposal's commands, the last commit's
+ * commands and measured deltas, and the complete readings for both. Then it tries the optional
+ * cancelled batch, its commands and its complete reading, followed by the earlier requests from
+ * newest back, each with its answer.
  * A command whose arguments do not fit is kept by name and label alone, marked `argumentsOmitted`.
  * An entry that still does not fit is left out whole and counted. Later commands and deltas are
- * still tried, while requests stop at the first that does not fit. Pending proposal and last commit
- * ids and counts are always present, and their bounds keep them within either cap.
+ * still tried, while requests stop at the first that does not fit. A request whose answer does not
+ * fit is kept alone, and no older request is tried after it. Pending proposal and last commit ids
+ * and counts are always present, and their bounds keep them within either cap.
  */
 export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessageProfile): FittedThreadContext {
     const cap = THREAD_CONTEXT_MAX_BYTES[profile];
     let fitted: FittedThread = {
         requests: [],
+        answers: [],
         pendingCommands: [],
         committedCommands: [],
         measuredDeltas: [],
@@ -162,7 +263,8 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
         if (tryAdd(withCommand(command)) || command.arguments === undefined) {
             return;
         }
-        tryAdd(withCommand({ name: command.name, label: command.label, argumentsOmitted: true }));
+        const { name, label, commandId } = command;
+        tryAdd(withCommand({ name, label, commandId, argumentsOmitted: true }));
     };
     const tryAddCancelled = (): void => {
         if (thread.lastCancelled && tryAdd({ ...fitted, cancelled: true })) {
@@ -178,9 +280,7 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
             }
         }
     };
-    const newestFirstRequests = [...thread.requests].reverse();
-    const newestRequest = newestFirstRequests[0];
-    const requestsFit = newestRequest === undefined || tryAdd({ ...fitted, requests: [newestRequest] });
+    const newestAdded = tryAddNewestThreadRequest(thread, fitted, tryAdd).status;
     for (const command of thread.pendingProposal?.commands ?? []) {
         tryAddCommand(command, (entry) => ({ ...fitted, pendingCommands: [...fitted.pendingCommands, entry] }));
     }
@@ -192,17 +292,11 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
     }
     tryAddCurrentReadings();
     tryAddCancelled();
-    if (requestsFit) {
-        for (const request of newestFirstRequests.slice(1)) {
-            if (!tryAdd({ ...fitted, requests: [request, ...fitted.requests] })) {
-                break;
-            }
-        }
-    }
+    tryAddOlderThreadRequests(thread, newestAdded, fitted, tryAdd);
     const section = serializeSection(thread, fitted);
     return {
         section,
         evidence: describeFit(thread, fitted, byteLength(section)),
-        carriesMeasurement: fitted.measuredDeltas.length > 0,
+        carriesMeasurement: fitted.measuredDeltas.length > 0 || fitted.answers.some((answer) => answer !== undefined),
     };
 }

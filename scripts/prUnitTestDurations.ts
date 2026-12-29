@@ -22,9 +22,6 @@ export const prUnitTestDurationsMs: ReadonlyMap<string, number> = new Map([
     ['src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts', 25_000],
     ['src/modules/AiRuntime/useCases/__tests__/metricGoalPreviewRenders.spec.ts', 27_000],
     ['src/modules/AiRuntime/useCases/__tests__/multiBatchRun.spec.ts', 29_000],
-    ['src/modules/AiRuntime/useCases/__tests__/perceptualConstraints.spec.ts', 22_000],
-    ['src/modules/AiRuntime/useCases/__tests__/refinementValueBinding.spec.ts', 42_000],
-    ['src/modules/AiRuntime/useCases/__tests__/relativeToLastCommit.spec.ts', 106_000],
     ['src/modules/AiRuntime/useCases/__tests__/vibeRunInitialBaselines.spec.ts', 19_000],
     ['src/modules/AiRuntime/useCases/__tests__/vibeRunRealProject.spec.ts', 89_000],
     ['src/modules/AiRuntime/useCases/agentRequestOrchestration/__tests__/explainRouteTools.spec.ts', 18_000],
@@ -49,9 +46,5 @@ export const prUnitTestDurationsMs: ReadonlyMap<string, number> = new Map([
     [
         'src/modules/TimelineEditor/presentations/views/Inspector/layouts/__tests__/compressorCurveGestureUndo.integration.spec.tsx',
         17_000,
-    ],
-    [
-        'src/modules/Transport/useCases/playheadScheduler/__tests__/punchLoopCapturePlacement.integration.spec.ts',
-        16_000,
     ],
 ]);

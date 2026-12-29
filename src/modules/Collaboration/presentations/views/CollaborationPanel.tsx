@@ -270,7 +270,7 @@ export const CollaborationPanel = (): ReactElement | null => {
                                     value={answerString}
                                     onChange={(event) => setAnswerString(event.target.value)}
                                     placeholder="Paste answer here"
-                                    monospace
+                                    className="font-code"
                                 />
                                 <Button
                                     variant="default"
@@ -346,7 +346,7 @@ export const CollaborationPanel = (): ReactElement | null => {
                                 value={joinInvite}
                                 onChange={(event) => setJoinInvite(event.target.value)}
                                 placeholder="Paste invite"
-                                monospace
+                                className="font-code"
                             />
                             <Button
                                 variant="default"

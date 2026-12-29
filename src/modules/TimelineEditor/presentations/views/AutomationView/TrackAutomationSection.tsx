@@ -13,7 +13,7 @@ import { cn } from '#/utils/Styles/cn';
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type AutomationMode } from '../../../models/TrackViewTypes';
 import { addAutomationLaneWithBaseValue } from '../../helpers/addBuiltinAutomationLane';
-import { getAutomatableParams } from '../../helpers/automationViewHelpers';
+import { getAutomationParameterOptions } from '../../helpers/automationViewHelpers';
 
 import { AutomationAddLaneControl, AutomationModeControl } from './AutomationControls';
 import { AutomationLaneRow } from './AutomationLaneRow';
@@ -23,7 +23,7 @@ type TrackAutomationSectionProps = {
     trackName: string;
     trackColor: string;
     automationMode: AutomationMode;
-    devices: { type: string; name: string }[];
+    devices: Parameters<typeof getAutomationParameterOptions>[1];
     pixelsPerBeat: number;
     scrollX: number;
     containerWidth: number;
@@ -81,7 +81,7 @@ const LaneSparkline = ({
                     gap={1}
                     className="absolute top-0.5 left-1 z-10 rounded-micro bg-[color-mix(in_srgb,var(--color-surface-base)_60%,var(--color-surface-app))] px-0.5"
                 >
-                    <ChevronRight className="size-2.5 text-muted-foreground/50" />
+                    <ChevronRight className="size-2.5 text-muted-foreground" />
                     <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
                 </Row>
                 <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
@@ -107,7 +107,7 @@ export const TrackAutomationSection = ({
     const autoState = useStore<TrackAutomationState>(automationStore, { lanes: [] });
 
     const trackLanes = autoState.lanes.filter((length) => length.trackId === trackId && !length.clipId);
-    const availableParams = getAutomatableParams(trackId, devices);
+    const availableParams = getAutomationParameterOptions(trackId, devices);
     const unusedParams = availableParams.filter((param) => !trackLanes.some((lane) => lane.parameterId === param.id));
 
     const handleAddLane = (paramId: string, paramName: string) => {

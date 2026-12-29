@@ -2,6 +2,7 @@ import { cancelActiveAgentRuns } from '#/modules/AiRuntime/useCases';
 import {
     hydrateClipGainEnvelopes,
     hydrateClipWarpStates,
+    hydrateMixerSnapshots,
     resetArrangementStoresForProject,
     restoreAdjustmentLayerSnapshot,
 } from '#/modules/Arrangement/useCases';
@@ -50,7 +51,11 @@ function buildRoutingParticipant(): ProjectLifecycleParticipants[number] {
             restoreClapAuxReturnFromProject(null);
         },
         hydrateFromProjectData: (data) => {
-            setSidechainRoutes(data.sidechainRoutes ?? []);
+            if (data.clapDetectorRoute) {
+                setSidechainRoutes(data.sidechainRoutes ?? [], data.clapDetectorRoute);
+            } else {
+                setSidechainRoutes(data.sidechainRoutes ?? []);
+            }
             resetClapAuxReturnWitnesses();
             restoreClapAuxReturnFromProject(data.clapAuxReturn ?? null);
         },
@@ -148,6 +153,7 @@ function buildProductionParticipants(): ProjectLifecycleParticipants {
             hydrateFromProjectData: (data) => {
                 hydrateClipGainEnvelopes(data.gainEnvelopes);
                 hydrateClipWarpStates(data.warpStates);
+                hydrateMixerSnapshots(data.mixerSnapshots);
             },
         },
         {

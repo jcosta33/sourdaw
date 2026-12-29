@@ -58,8 +58,8 @@ or signed installers yet.
 
 ### Prerequisites
 
-- Node.js `>=26.13.1 <27` ([pinned version](./.node-version))
-- pnpm `12.18.0` ([package manifest](./package.json))
+- Node.js `>=26.15.1 <27` ([pinned version](./.node-version))
+- pnpm `12.31.0` ([package manifest](./package.json))
 - Rust `1.99.1` for desktop and native work ([toolchain](./rust-toolchain.toml))
 
 ### Browser app
@@ -104,3 +104,5 @@ The build stays on your machine. See the [release guide](./docs/release.md).
 Sourdaw-owned source is licensed under [Apache-2.0](./LICENSE). Dependencies,
 samples, model weights and other third-party material retain their own terms.
 See the [third-party notices](./public/legal/THIRD-PARTY-NOTICES.md).
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.

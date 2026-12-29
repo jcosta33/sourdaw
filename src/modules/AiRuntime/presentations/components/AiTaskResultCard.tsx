@@ -58,7 +58,7 @@ export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTas
                 <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="h-5 w-5 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/20 hover:text-destructive"
+                    className="h-5 w-5 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/20 hover:text-destructive"
                     onClick={() => onRemove(task.id)}
                     aria-label="Remove task result"
                 >

@@ -8,7 +8,7 @@ body:
       value: |
         Parent Spec must already be open. One-shot work is Bug or Feature. Secrets stay in the artifact workspace (`AGENTS.md`, Artifacts).
 
-        After create: attach as sub-issue of the Spec; add `priority:P*`.
+        After create: attach as sub-issue of the Spec. Task has no default descriptive label: file via `pnpm issue:file task ... --label <descriptive-label>`, or add a descriptive label and `priority:P*` before submitting in GitHub.
         The native issue status is Todo (`issue:file` sets it; choose Todo when filing in GitHub, whose UI defaults to Backlog).
 
   - type: input

@@ -154,8 +154,7 @@ function expectFrame(actual: number, expected: number, label: string): void {
 }
 
 function expectDecodedPcm16(actual: number, encoded: number, label: string): void {
-    // Chromium's WAV decoder maps positive full scale by 32767; the fixture is authenticated within one PCM16 LSB.
-    expect(Math.abs(actual - encoded / 32_768), label).toBeLessThanOrEqual(1 / 32_768);
+    expect(actual, label).toBe(encoded / 32_768);
 }
 
 function trackRow(page: Page): Locator {
@@ -1731,10 +1730,7 @@ test('retains stereo-only Strip Silence islands through menu export and saved Un
             return planes;
         }, source.audioBufferId!);
         for (const plane of decoded) {
-            expect(
-                plane.maxError,
-                'every decoded frame follows the literal independent stereo oracle'
-            ).toBeLessThanOrEqual(1 / 32_768);
+            expect(plane.maxError, 'every decoded frame follows the literal independent stereo oracle').toBe(0);
         }
         return decoded;
     };
@@ -2072,11 +2068,12 @@ async function renderPcmHash(page: Page, bufferId: string, startFrame = 0, frame
 async function expectedRenderHash(page: Page, reversed: boolean, frames = SAMPLE_RATE * 8) {
     return page.evaluate(
         async ({ reversed, frames, wav }) => {
-            // Authenticate every decoded frame against an independent genuine browser WAV decode.
-            // Chromium's signed PCM16 normalization is not a bitwise division by32768.
             const bytes = Uint8Array.from(atob(wav), (character) => character.charCodeAt(0));
-            const decoded = await new OfflineAudioContext(1, 1, 48_000).decodeAudioData(bytes.buffer);
-            const samples = decoded.getChannelData(0).slice(0, frames);
+            const view = new DataView(bytes.buffer);
+            const samples = Float32Array.from(
+                { length: frames },
+                (_, frame) => view.getInt16(44 + frame * 2, true) / 32_768
+            );
             if (reversed) {
                 samples.reverse();
             }

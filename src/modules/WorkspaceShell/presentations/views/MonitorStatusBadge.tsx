@@ -56,7 +56,7 @@ export const MonitorStatusBadge = (): ReactElement | null => {
     const ariaLabel = `Monitoring: ${label} active`;
 
     return (
-        <Row as="span" className="h-5 text-[var(--color-state-warning)]" aria-label={ariaLabel} title={ariaLabel}>
+        <Row as="span" className="h-4 text-[var(--color-state-warning)]" aria-label={ariaLabel} title={ariaLabel}>
             <span className="tabular-nums">{label}</span>
         </Row>
     );

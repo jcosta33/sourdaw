@@ -15,7 +15,7 @@ export const StatusBarKey = ({ className, ...props }: StatusBarKeyProps): ReactE
         size="xs"
         className={cn(
             // Its words are never cut off: the bar wraps instead. No key is wider than the bar.
-            '-mx-[7px] max-w-full text-text-tertiary focus-visible:ring-inset',
+            '-mx-[7px] h-4 max-w-full text-text-tertiary focus-visible:ring-inset',
             // Forced colours drop the ring, and their outline would stand outside a key that fills the bar.
             'focus-visible:daw-forced-focus',
             // The bar's narrow gap leaves no room for the full overhang without two keys overlapping.

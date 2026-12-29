@@ -35,6 +35,14 @@ export function noteEdgePixels(dpr: number): number {
     return Math.max(1, dpr / 2);
 }
 
+/**
+ * The ink of that edge. A muted clip's notes are dimmed too near its edge ink to part two that touch,
+ * so there the lane's ink reads as a gap.
+ */
+export function noteEdgeInk<Ink>(muted: boolean, edge: Ink, lane: Ink): Ink {
+    return muted ? lane : edge;
+}
+
 /** A looped clip's seams: `count` of them inside the clip, `step` beats apart from `firstBeat`. */
 type ClipSeams = Readonly<{ firstBeat: number; step: number; count: number }>;
 

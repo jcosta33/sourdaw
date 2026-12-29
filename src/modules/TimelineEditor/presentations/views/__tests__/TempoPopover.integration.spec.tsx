@@ -216,16 +216,19 @@ describe('Tempo popover dismissal', () => {
     });
 
     it('stays open for a pointer inside it and closes for one outside', async () => {
+        const listen = vi.spyOn(document, 'addEventListener');
         openTempo();
         const inside = screen.getByRole('region', { name: 'Tempo map editor' });
+        await waitFor(() => expect(listen).toHaveBeenCalledWith('pointerdown', expect.any(Function)));
+        listen.mockRestore();
 
-        // The pass that closes it proves the layer was listening when the inside press arrived.
-        await waitFor(() => {
+        await act(async () => {
             press(inside);
-            expect(popover()).toBeInTheDocument();
-            press(document.body);
-            expect(popover()).not.toBeInTheDocument();
         });
+        expect(popover()).toBeInTheDocument();
+
+        press(document.body);
+        await waitFor(() => expect(popover()).not.toBeInTheDocument());
     });
 
     it('leaves focus off the readout after a mouse open, so that Space reaches the transport', async () => {
@@ -240,6 +243,28 @@ describe('Tempo popover dismissal', () => {
         expect(trigger).not.toHaveFocus();
         expect(executeUserAppAction).toHaveBeenCalledTimes(1);
     });
+
+    it.each([
+        { then: 'nothing more', pressesInside: false, returns: true },
+        { then: 'a mouse press inside', pressesInside: true, returns: false },
+    ])(
+        'returns focus to the readout after a mouse open, a Tab and $then: $returns',
+        async ({ pressesInside, returns }) => {
+            const trigger = openTempo(BY_MOUSE);
+            const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+
+            fireEvent.keyDown(popover() ?? document.body, { key: 'Tab' });
+            if (pressesInside) {
+                fireEvent.pointerDown(field, { button: 0 });
+            }
+            fireEvent.keyDown(field, { key: 'Escape' });
+
+            await waitFor(() => {
+                expect(popover()).not.toBeInTheDocument();
+            });
+            await waitFor(() => expect(document.activeElement === trigger).toBe(returns));
+        }
+    );
 
     it('writes an open edit once when a press outside closes over the field', async () => {
         const trigger = openTempo();

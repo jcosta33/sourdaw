@@ -89,6 +89,15 @@ describe('AutomationModeControl', () => {
 
         expect(screen.getByText('Touch').closest('[role="menu"]')).not.toBeNull();
     });
+
+    it('draws the current mode as the chosen row', () => {
+        render(<AutomationModeControl {...defaultProps} />);
+        fireEvent.click(screen.getByLabelText('Automation mode: read'));
+
+        const chosen = screen.getByText('Touch').closest('[role="menu"]')?.firstElementChild;
+        expect(chosen?.className).toContain('bg-choice-fill daw-forced-on');
+        expect(screen.getByText('Touch').closest('button')?.className).not.toContain('bg-choice-fill');
+    });
 });
 
 describe('AutomationAddLaneControl', () => {
@@ -127,6 +136,29 @@ describe('AutomationAddLaneControl', () => {
         render(<AutomationAddLaneControl {...defaultProps} showAvailableCount />);
         expect(screen.getByText('2 available').closest('button')).toBeNull();
         expect(screen.getByRole('button', { name: 'Add Lane' })).toHaveAttribute('data-size', 'xs');
+    });
+
+    it.each([
+        {
+            params: [{ id: 'channel', name: 'Channel', unavailableReason: 'Latency changes' }],
+            count: '0 available',
+        },
+        {
+            params: [
+                { id: 'channel', name: 'Channel', unavailableReason: 'Latency changes' },
+                { id: 'gain', name: 'Gain' },
+            ],
+            count: '1 available',
+        },
+    ])('counts only selectable parameters for $count', ({ params, count }) => {
+        render(<AutomationAddLaneControl params={params} onAdd={defaultProps.onAdd} showAvailableCount />);
+
+        expect(screen.getByText(count)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+        const channel = screen.getByRole('button', { name: /Channel.*Unavailable: Latency changes/ });
+        expect(channel).toBeDisabled();
+        fireEvent.click(channel);
+        expect(defaultProps.onAdd).not.toHaveBeenCalled();
     });
 
     it('should call onAdd when parameter is selected', () => {

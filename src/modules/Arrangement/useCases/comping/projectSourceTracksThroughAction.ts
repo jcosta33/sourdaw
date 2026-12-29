@@ -2,7 +2,7 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type Track } from '../../models/Track';
-import { sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -203,6 +203,7 @@ const sourceTrackStepByActionType: {
     importMidiFile: keepTracks,
     normalizeClip: keepTracks,
     reverseClip: keepTracks,
+    setClipDenoiseAudio: keepTracks,
     restoreReversedClip: keepTracks,
     relinkClipAudioSources: keepTracks,
     glueClips: keepTracks,
@@ -271,6 +272,8 @@ const sourceTrackStepByActionType: {
     restoreClipLoopLength: keepTracks,
     createGrooveTemplate: keepTracks,
     renameGrooveTemplate: keepTracks,
+    editMixerSnapshot: keepTracks,
+    applyMixerSnapshot: keepTracks,
     restoreGrooveTemplateName: keepTracks,
     deleteGrooveTemplate: keepTracks,
     restoreDeletedGrooveTemplate: keepTracks,

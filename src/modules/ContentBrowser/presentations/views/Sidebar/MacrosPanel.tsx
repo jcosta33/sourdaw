@@ -169,7 +169,7 @@ export const MacrosPanel = (): ReactElement => {
                                     <Row
                                         align="stretch"
                                         gap={0.5}
-                                        className="opacity-0 group-hover:opacity-100 transition-opacity"
+                                        className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
                                     >
                                         <Button
                                             variant="bare"

@@ -84,7 +84,7 @@ export const PresetItem = ({
                             <span
                                 id={categoryId}
                                 className={cn(
-                                    'shrink-0 rounded px-1.5 py-[2px] text-[9px] font-semibold tracking-wide uppercase opacity-80',
+                                    'shrink-0 rounded px-1.5 py-[2px] text-[11px] font-semibold tracking-wide uppercase',
                                     CATEGORY_COLORS[preset.category] || 'bg-accent text-muted-foreground'
                                 )}
                             >
@@ -92,11 +92,11 @@ export const PresetItem = ({
                             </span>
                         ) : null}
                     </Row>
-                    <Row gap={1.5} className="min-w-0 opacity-60 group-hover:opacity-100 transition-opacity">
+                    <Row gap={1.5} className="min-w-0">
                         <TrackKindIcon id={kindId} kind={preset.trackKind} />
                         <span
                             id={chainId}
-                            className="text-[9px] text-muted-foreground group-hover:text-foreground/80 transition-colors truncate"
+                            className="text-[11px] text-muted-foreground group-hover:text-foreground transition-colors truncate"
                         >
                             {chain}
                         </span>

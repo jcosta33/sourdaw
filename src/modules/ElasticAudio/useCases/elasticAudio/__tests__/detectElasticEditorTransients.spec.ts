@@ -8,11 +8,9 @@ import { type HandlerExecutionResult } from '#/utils/handlerContract';
 
 const mocks = vi.hoisted(() => ({
     notify: vi.fn(),
-    markComplete: vi.fn(),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notify }));
-vi.mock('../markElasticDetectionComplete', () => ({ markElasticDetectionComplete: mocks.markComplete }));
 vi.mock('../captureElasticDetectionOwner', () => ({
     captureElasticDetectionOwner: (_source: unknown, _signal: unknown, clipId: string) => ({
         clipId,
@@ -60,13 +58,12 @@ describe('detectElasticEditorTransients', () => {
         clearHandlerRegistry();
     });
 
-    it('marks detection complete once the action committed', async () => {
+    it('resolves true once the action committed', async () => {
         await expect(detectElasticEditorTransients('clip-1', 0.5)).resolves.toBe(true);
-        expect(mocks.markComplete).toHaveBeenCalledTimes(1);
         expect(mocks.notify).not.toHaveBeenCalled();
     });
 
-    it('resolves false, tells the user why and does not mark completion when the project refuses the mutation', async () => {
+    it('resolves false and tells the user why when the project refuses the mutation', async () => {
         agentProjectRepairStateStore.set({
             audioGraphValid: false,
             detectedRevision: 'revision-1',
@@ -79,7 +76,6 @@ describe('detectElasticEditorTransients', () => {
 
         await expect(detectElasticEditorTransients('clip-1', 0.5)).resolves.toBe(false);
 
-        expect(mocks.markComplete).not.toHaveBeenCalled();
         expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
             'Project repair is required before project actions can execute',
             'warning'
@@ -94,7 +90,6 @@ describe('detectElasticEditorTransients', () => {
 
         await expect(detectElasticEditorTransients('clip-1', 0.5)).rejects.toThrow(reason);
         expect(mocks.notify).not.toHaveBeenCalled();
-        expect(mocks.markComplete).not.toHaveBeenCalled();
     });
 
     it('still rejects a failure that is not a refusal', async () => {

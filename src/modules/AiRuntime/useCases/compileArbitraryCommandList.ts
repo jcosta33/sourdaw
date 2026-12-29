@@ -242,7 +242,7 @@ export function compileArbitraryCommandList(input: CommandListCompilationInput):
             reason: 'Structured command list creative authority was admitted against a different project snapshot.',
         };
     }
-    if (!hasOnlyKeys(proposalArguments, ['list', 'plan']) || !isRecord(proposalArguments.list)) {
+    if (!hasOnlyKeys(proposalArguments, ['list', 'plan', 'constraints']) || !isRecord(proposalArguments.list)) {
         return {
             status: 'rejected',
             reason: 'Structured command list does not match the versioned application contract.',
@@ -263,6 +263,7 @@ export function compileArbitraryCommandList(input: CommandListCompilationInput):
         callCount: input.calls.length,
         proof: input.musicalReadProof,
         authority: input.creativeAuthority,
+        context: input.context,
         revision: input.revision,
     });
     if (midiEditAdmission.status === 'rejected') {

@@ -23,6 +23,7 @@ import {
     hintBarX,
     INLINE_BACKDROP_ALPHA,
     NAME_VEIL_FADE_CSS_PX,
+    noteEdgeInk,
     noteEdgePixels,
     PITCH_LINE_CSS_PX,
     shareUnderName,
@@ -148,8 +149,8 @@ function drawPitchGrid(pass: ClipPass, drawn: DrawnClip, frame: InlineMidiFrame,
 }
 
 function drawMidiNotes(pass: ClipPass, drawn: DrawnClip): void {
-    const { model, dpr, width, batch } = pass;
-    const { clip, box, ink, trackTop, trackHeight } = drawn;
+    const { model, palette, dpr, width, batch } = pass;
+    const { clip, box, ink, muted, trackTop, trackHeight } = drawn;
     const isInline = clip.isInlineEditing ?? false;
     const frame = resolveMidiClipFrame(isInline, box.from, box.to - box.from, trackTop, trackHeight, dpr);
     if (!isMidiFrameDrawable(frame, dpr)) {
@@ -172,6 +173,7 @@ function drawMidiNotes(pass: ClipPass, drawn: DrawnClip): void {
         return;
     }
     const style = { inline: true, pixelScale: dpr, visibleBeats };
+    const edgeInk = noteEdgeInk(muted, ink.edge, palette.lane);
     forEachMidiNoteRect(clip, frame, pitchWindow, style, (_note, { x, y, width: noteWidth, height: noteHeight }) => {
         if (x + noteWidth < 0 || x > width) {
             return;
@@ -186,7 +188,7 @@ function drawMidiNotes(pass: ClipPass, drawn: DrawnClip): void {
         // An edge on the left keeps two touching notes of one pitch apart.
         const noteEdge = noteEdgePixels(dpr);
         if (drawnWidth > noteEdge * 2) {
-            batch.ink(ink.edge.rgba);
+            batch.ink(edgeInk.rgba);
             batch.rect(x, y, x + noteEdge, y + drawnHeight);
         }
     });

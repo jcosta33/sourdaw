@@ -222,6 +222,7 @@ pub(crate) enum GraphRefusal {
     ClapAuxDuplicatePort,
     ClapAuxDisconnectScope,
     ClapAuxRequiresStopped,
+    ClapAuxRequiresPlaying,
     ClapAuxStandalone,
     ClapAuxOffline,
 
@@ -231,6 +232,7 @@ pub(crate) enum GraphRefusal {
     DetectorUnavailable,
     DetectorDuplicate,
     DetectorRequiresStopped,
+    ProjectClapDetectorStandalone,
     DetectorArrival,
     DetectorScheduledOnly,
     DetectorOfflinePort,
@@ -711,6 +713,7 @@ impl fmt::Display for GraphRefusal {
             Self::ClapAuxDisconnectScope => f.write_str("Disconnect a CLAP auxiliary return by Bus and current engine incarnation"),
             Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current mono or stereo output"),
             Self::ClapAuxRequiresStopped => f.write_str("CLAP auxiliary returns require a settled stopped transport"),
+            Self::ClapAuxRequiresPlaying => f.write_str("The native playback graph is still settling. Try disconnecting the CLAP return again."),
             Self::ClapAuxStandalone => f.write_str("A CLAP auxiliary return must be changed after the native topology has settled"),
             Self::ClapAuxOffline => f.write_str("Offline rendering does not support CLAP auxiliary returns"),
             Self::DetectorEndpoint => f.write_str("Hosted detector source, strip or live effect is absent"),
@@ -719,6 +722,7 @@ impl fmt::Display for GraphRefusal {
             Self::DetectorUnavailable => f.write_str("Hosted detector target could not be inspected on the control path"),
             Self::DetectorDuplicate => f.write_str("A hosted detector route is already connected"),
             Self::DetectorRequiresStopped => f.write_str("Hosted detector edits require a settled stopped transport"),
+            Self::ProjectClapDetectorStandalone => f.write_str("A saved CLAP detector edit requires a standalone stopped graph command"),
             Self::DetectorArrival => f.write_str("Hosted detector route cannot align this arrival path"),
             Self::DetectorScheduledOnly => {
                 f.write_str("Hosted detector routing requires scheduled inputs without capture monitoring")

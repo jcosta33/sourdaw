@@ -5,7 +5,7 @@ import { type TakeLane } from '../../models/TakeLane';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 import { decodeExactTakeLaneSnapshots, takeLaneStore } from '../../stores/takeLaneStore';
-import { decodeTrackSnapshot } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { preparedClipSplits } from '../clipEditing/preparedClipSplit';
 import { getTrackStoreState } from '../getTrackStoreState';
 
@@ -299,6 +299,7 @@ const projectTakeLaneOwnersByActionType: {
     importMidiFile: keepOwners,
     normalizeClip: keepOwners,
     reverseClip: keepOwners,
+    setClipDenoiseAudio: keepOwners,
     restoreReversedClip: keepOwners,
     relinkClipAudioSources: keepOwners,
     glueClips: keepOwners,
@@ -367,6 +368,8 @@ const projectTakeLaneOwnersByActionType: {
     restoreClipLoopLength: keepOwners,
     createGrooveTemplate: keepOwners,
     renameGrooveTemplate: keepOwners,
+    editMixerSnapshot: keepOwners,
+    applyMixerSnapshot: keepOwners,
     restoreGrooveTemplateName: keepOwners,
     deleteGrooveTemplate: keepOwners,
     restoreDeletedGrooveTemplate: keepOwners,

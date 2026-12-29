@@ -72,4 +72,18 @@ describe('BounceOptionsDialog', () => {
         expect(description).not.toHaveClass('tracking-tight');
         expect(footer).toHaveClass('px-6');
     });
+
+    it('announces the chosen destination as pressed, and moves that with a click', () => {
+        renderWithTooltip(<BounceOptionsDialog track={track} open onOpenChange={vi.fn()} onConfirm={vi.fn()} />);
+        const newTrack = screen.getByRole('button', { name: /^New Track/ });
+        const replace = screen.getByRole('button', { name: /^Replace/ });
+
+        expect(newTrack).toHaveAttribute('aria-pressed', 'true');
+        expect(replace).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(replace);
+
+        expect(newTrack).toHaveAttribute('aria-pressed', 'false');
+        expect(replace).toHaveAttribute('aria-pressed', 'true');
+    });
 });

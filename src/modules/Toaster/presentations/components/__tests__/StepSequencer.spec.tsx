@@ -133,6 +133,12 @@ describe('StepSequencer', () => {
         expect(onToggleStep).toHaveBeenCalledWith(0, 1);
     });
 
+    it('keeps a forced-colours foot on the ruler step being played only', () => {
+        renderSeq({ isPlaying: true, currentStep: 1 });
+        expect(screen.getByTestId('toaster-ruler-step-1')).toHaveClass('daw-forced-on');
+        expect(screen.getByTestId('toaster-ruler-step-2')).not.toHaveClass('daw-forced-on');
+    });
+
     it('should surface the Alt-drag velocity gesture as a discoverable hint and per-cell tooltip', () => {
         renderSeq();
         expect(screen.getByText(/alt-drag/i)).toBeTruthy();

@@ -265,7 +265,7 @@ function getCreatedObject(
     );
     const names = (getExecutableAppActionGroundingRules(actionType)?.valueRules ?? []).flatMap((rule) => {
         const value = argumentsRecord[rule.argument];
-        const namesObject = rule.kind === 'string-literal' || rule.kind === 'text-after-keyword-if-present';
+        const namesObject = rule.kind === 'string-literal';
         if (!namesObject || typeof value !== 'string' || value.trim().length === 0) {
             return [];
         }

@@ -430,6 +430,8 @@ describe('EffectsSection', () => {
             });
             expect(midRow).toHaveAttribute('data-active', 'true');
             expect(lowRow).not.toHaveAttribute('data-active');
+            expect(midRow).toHaveClass('daw-forced-on');
+            expect(lowRow).not.toHaveClass('daw-forced-on');
 
             act(() => {
                 eqProps.onActiveBandChange?.(null);

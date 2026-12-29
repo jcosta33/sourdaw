@@ -320,7 +320,7 @@ export const AiSection = (): ReactElement => {
                                         setConfigurationError(null);
                                     }}
                                     placeholder="Model identifier from your provider"
-                                    monospace
+                                    className="font-code"
                                     aria-label="Hosted AI model"
                                 />
                                 <p className="mt-1 text-caption leading-tight text-text-tertiary">
@@ -354,8 +354,7 @@ export const AiSection = (): ReactElement => {
                                 setConfigurationError(null);
                             }}
                             placeholder="Model ID from your provider account"
-                            monospace
-                            className="mb-1.5"
+                            className="font-code mb-1.5"
                             aria-label={`Custom ${getProviderLabel(provider)} model ID`}
                         />
                     ) : null}
@@ -446,8 +445,7 @@ export const AiSection = (): ReactElement => {
                                 setConfigurationError(null);
                             }}
                             placeholder="https://provider.example/v1"
-                            monospace
-                            className="mb-1.5"
+                            className="font-code mb-1.5"
                             aria-label="OpenAI-compatible base URL"
                         />
                     ) : null}
@@ -494,8 +492,7 @@ export const AiSection = (): ReactElement => {
                         autoComplete="new-password"
                         disabled={authentication === 'none'}
                         maxLength={MAX_API_KEY_BYTES}
-                        monospace
-                        className="mb-1.5"
+                        className="font-code mb-1.5"
                         aria-label="Hosted AI API key"
                     />
                     <Row align="stretch" justify="end">

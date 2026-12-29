@@ -3,8 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { playheadPositionRef, tempoMapStore, transportStore, type TransportState } from '#/modules/Transport/stores';
-import { resolveTempoFieldState } from '#/modules/Transport/useCases';
+import { resolveTempoFieldState, resolveTimeSignatureFieldState } from '#/modules/Transport/useCases';
 
+import {
+    type TimeSignatureControlState,
+    useTimeSignatureEditorState,
+    useTimeSignatureMapState,
+} from './useTimeSignatureEditorState';
 import { useTransportState } from './useTransportState';
 
 type TempoCurve = 'instant' | 'linear';
@@ -61,14 +66,7 @@ export type TempoEditorState = {
     tempoField: ReturnType<typeof resolveTempoFieldState>;
 
     // Time signature editing
-    editingTimeSig: boolean;
-    numValue: string;
-    denValue: string;
-    setNumValue: (v: string) => void;
-    setDenValue: (v: string) => void;
-    startTimeSigEdit: () => void;
-    commitTimeSig: () => void;
-    cancelTimeSigEdit: () => void;
+    timeSignatureControl: TimeSignatureControlState;
 
     // Tempo popover, which holds the tempo map
     mapOpen: boolean;
@@ -103,6 +101,7 @@ export type TempoEditorState = {
 export const useTempoEditorState = (): TempoEditorState => {
     const transport = useTransportState();
     const tempoMap = useTempoMapState();
+    const timeSignatureMap = useTimeSignatureMapState();
     const hasTransportState = useHasTransportState();
 
     const [livePlayheadBeat, setLivePlayheadBeat] = useState(0);
@@ -117,6 +116,12 @@ export const useTempoEditorState = (): TempoEditorState => {
         beat,
         defaultTempo: transport.tempo,
         hasTransportState,
+    });
+    const timeSignatureField = resolveTimeSignatureFieldState({
+        changes: timeSignatureMap.changes,
+        beat,
+        defaultNumerator: transport.timeSignatureNumerator,
+        defaultDenominator: transport.timeSignatureDenominator,
     });
 
     /**
@@ -139,12 +144,20 @@ export const useTempoEditorState = (): TempoEditorState => {
             return undefined;
         }
 
-        const resolveAt = (atBeat: number): ReturnType<typeof resolveTempoFieldState> => {
+        const resolveTempoAt = (atBeat: number): ReturnType<typeof resolveTempoFieldState> => {
             return resolveTempoFieldState({
                 changes: tempoMap.changes,
                 beat: atBeat,
                 defaultTempo: transport.tempo,
                 hasTransportState,
+            });
+        };
+        const resolveMeterAt = (atBeat: number): ReturnType<typeof resolveTimeSignatureFieldState> => {
+            return resolveTimeSignatureFieldState({
+                changes: timeSignatureMap.changes,
+                beat: atBeat,
+                defaultNumerator: transport.timeSignatureNumerator,
+                defaultDenominator: transport.timeSignatureDenominator,
             });
         };
 
@@ -154,13 +167,23 @@ export const useTempoEditorState = (): TempoEditorState => {
                 if (nextBeat === previousBeat) {
                     return previousBeat;
                 }
-                const previousField = resolveAt(previousBeat);
-                const nextField = resolveAt(nextBeat);
-                const readoutUnchanged =
+                const previousField = resolveTempoAt(previousBeat);
+                const nextField = resolveTempoAt(nextBeat);
+                const previousMeter = resolveMeterAt(previousBeat);
+                const nextMeter = resolveMeterAt(nextBeat);
+                const tempoUnchanged =
                     previousField.tempoChangeId === nextField.tempoChangeId &&
                     previousField.editable === nextField.editable &&
                     toDisplayedTempo(previousField.tempo) === toDisplayedTempo(nextField.tempo);
-                if (readoutUnchanged) {
+                const meterUnchanged =
+                    previousMeter.numerator === nextMeter.numerator &&
+                    previousMeter.denominator === nextMeter.denominator &&
+                    previousMeter.changeBeat === nextMeter.changeBeat &&
+                    previousMeter.editTarget === nextMeter.editTarget &&
+                    previousMeter.isMidBarEvent === nextMeter.isMidBarEvent &&
+                    previousMeter.differsFromBase === nextMeter.differsFromBase &&
+                    previousMeter.hasBeatZeroOverride === nextMeter.hasBeatZeroOverride;
+                if (tempoUnchanged && meterUnchanged) {
                     return previousBeat;
                 }
                 return nextBeat;
@@ -181,11 +204,25 @@ export const useTempoEditorState = (): TempoEditorState => {
         };
         frame = requestAnimationFrame(loop);
         return () => cancelAnimationFrame(frame);
-    }, [transport.isPlaying, transport.tempo, tempoMap.changes, hasTransportState]);
+    }, [
+        transport.isPlaying,
+        transport.tempo,
+        transport.timeSignatureNumerator,
+        transport.timeSignatureDenominator,
+        tempoMap.changes,
+        timeSignatureMap.changes,
+        hasTransportState,
+    ]);
 
-    const [editingTimeSig, setEditingTimeSig] = useState(false);
-    const [numValue, setNumValue] = useState('');
-    const [denValue, setDenValue] = useState('');
+    const timeSignatureControl = useTimeSignatureEditorState({
+        isPlaying: transport.isPlaying,
+        playheadPosition: transport.playheadPosition,
+        timeSignatureNumerator: transport.timeSignatureNumerator,
+        timeSignatureDenominator: transport.timeSignatureDenominator,
+        changes: timeSignatureMap.changes,
+        hasTransportState,
+        timeSignatureField,
+    });
     /**
      * Tap tempo averages the intervals between recent taps, so the train has to
      * describe one continuous intent. Editing the tempo map between taps changes
@@ -199,7 +236,6 @@ export const useTempoEditorState = (): TempoEditorState => {
     const [mapOpen, setMapOpen] = useState(false);
     // What an open edit was seeded with. Leaving it unchanged writes nothing, so that a value someone
     // else wrote in the meantime is not written back over.
-    const timeSigSeedRef = useRef<{ numerator: string; denominator: string } | null>(null);
     const openChangeRef = useRef<{ id: string; tempo: string } | null>(null);
     const [newBeat, setNewBeat] = useState('0');
     const [newTempo, setNewTempo] = useState('120');
@@ -264,45 +300,6 @@ export const useTempoEditorState = (): TempoEditorState => {
         }
         setNewBeat(String(Math.max(0, Math.round(playheadBeat * 100) / 100)));
         setMapOpen(true);
-    };
-
-    const startTimeSigEdit = (): void => {
-        const numerator = String(transport.timeSignatureNumerator);
-        const denominator = String(transport.timeSignatureDenominator);
-        setNumValue(numerator);
-        setDenValue(denominator);
-        timeSigSeedRef.current = { numerator, denominator };
-        setEditingTimeSig(true);
-    };
-
-    const cancelTimeSigEdit = (): void => {
-        timeSigSeedRef.current = null;
-        setEditingTimeSig(false);
-    };
-
-    const commitTimeSig = (): void => {
-        // Leaving the popover and leaving its last field can both report one edit, and a
-        // cancelled edit still blurs as it closes.
-        const seed = timeSigSeedRef.current;
-        if (seed === null) {
-            return;
-        }
-        if (numValue === seed.numerator && denValue === seed.denominator) {
-            cancelTimeSigEdit();
-            return;
-        }
-        const num = parseInt(numValue, 10);
-        const den = parseInt(denValue, 10);
-        // Mirrors `handleAddTempoChange`'s guard below: a bad `parseInt` (empty
-        // field, stray text) must not reach `executeAppAction` as NaN — the old
-        // `numerator < 1 || numerator > 32` range check silently passes NaN
-        // through since both comparisons are false against it.
-        if (isNaN(num) || isNaN(den) || num < 1 || num > 32) {
-            return;
-        }
-        timeSigSeedRef.current = null;
-        void executeUserAppAction({ type: 'setTimeSignature', payload: { numerator: num, denominator: den } });
-        setEditingTimeSig(false);
     };
 
     const handleAddTempoChange = (): void => {
@@ -419,14 +416,7 @@ export const useTempoEditorState = (): TempoEditorState => {
         transport,
         tempoMap,
         tempoField,
-        editingTimeSig,
-        numValue,
-        denValue,
-        setNumValue,
-        setDenValue,
-        startTimeSigEdit,
-        commitTimeSig,
-        cancelTimeSigEdit,
+        timeSignatureControl,
         mapOpen,
         setMapOpen: openTempoMapPanel,
         newBeat,

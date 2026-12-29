@@ -1,7 +1,7 @@
 import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Track } from '../models/Track';
-import { decodeTrackSnapshot } from '../stores/trackStore';
+import { decodeTrackSnapshot } from '../stores/trackSnapshotDecode';
 import { getTrackStoreState } from '../useCases/getTrackStoreState';
 
 import { planDefaultTrackName } from './planDefaultTrackName';
@@ -305,6 +305,7 @@ export const plannedTrackByActionType: {
     importMidiFile: noPlannedTrack,
     normalizeClip: noPlannedTrack,
     relinkClipAudioSources: noPlannedTrack,
+    setClipDenoiseAudio: noPlannedTrack,
     reverseClip: noPlannedTrack,
     restoreReversedClip: noPlannedTrack,
     glueClips: noPlannedTrack,
@@ -373,6 +374,8 @@ export const plannedTrackByActionType: {
     restoreClipLoopLength: noPlannedTrack,
     createGrooveTemplate: noPlannedTrack,
     renameGrooveTemplate: noPlannedTrack,
+    editMixerSnapshot: noPlannedTrack,
+    applyMixerSnapshot: noPlannedTrack,
     restoreGrooveTemplateName: noPlannedTrack,
     deleteGrooveTemplate: noPlannedTrack,
     restoreDeletedGrooveTemplate: noPlannedTrack,

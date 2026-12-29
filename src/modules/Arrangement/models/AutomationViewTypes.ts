@@ -1,6 +1,7 @@
 /**
  * Arrangement-local view shape of Automation's lane/point/curve models
- * (AGENTS.md §95 — model isolation). These are NOT re-exports.
+ * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * These are NOT re-exports.
  */
 
 export type AutomationCurveType = 'linear' | 'exponential' | 'step' | 's-curve' | 'stairs' | 'smooth' | 'bezier';

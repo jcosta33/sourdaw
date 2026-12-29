@@ -1,7 +1,7 @@
 /**
  * Canvas drawing hook for the PianoRoll editor.
  *
- * ## Architecture — AnimationScheduler + OffscreenCanvas grid cache
+ * ## Architecture — AnimationScheduler + cached grid canvas
  *
  * This hook previously called `draw()` inside a `useEffect`, which meant every
  * React re-render (triggered by `useStore` subscriptions on midiStore / trackStore)
@@ -15,11 +15,13 @@
  *    trackStore directly via reference equality checks. Skips the repaint when
  *    nothing has changed.
  *
- * 2. **OffscreenCanvas grid cache** — the static beat grid, ruler, and row
- *    backgrounds are drawn once to an OffscreenCanvas and bitblit-ted onto the
+ * 2. **Grid cache canvas** — the static beat grid, ruler, and row backgrounds
+ *    are drawn once to one hidden canvas per editor and bitblit-ted onto the
  *    main canvas every frame. The grid is only rebuilt when beat width, snap,
  *    scale, fold state, or canvas dimensions change — eliminating thousands of
- *    `moveTo`/`lineTo` path strokes per frame.
+ *    `moveTo`/`lineTo` path strokes per frame. The canvas is in the document so
+ *    the ruler's text weighs like page text (see `createAttachedCanvas`), and
+ *    is removed when the editor unmounts.
  *
  * 3. **Ref-based layout props** — all layout/config props are synchronously
  *    mirrored into refs each render so the rAF closure always reads the current
@@ -55,6 +57,7 @@
  */
 import { useRef, useEffect, useLayoutEffect } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { useThemeRevision } from '#/components/useThemeRevision';
 
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
@@ -141,8 +144,8 @@ type PianoRollRendererCache = {
     sentinels: PianoRollRendererSentinels;
 };
 
-function usePianoRollRendererCache(deps: RendererDeps): PianoRollRendererCache {
-    const gridCacheRef = useRef<OffscreenCanvas | null>(null);
+function usePianoRollRendererCache(deps: RendererDeps, fontRevision: number): PianoRollRendererCache {
+    const gridCacheRef = useRef<HTMLCanvasElement | null>(null);
     // String key of the layout params that were used to draw the cached grid.
     const gridCacheKeyRef = useRef('');
     // Left edge of the cached window, in whole device pixels of content space.
@@ -160,6 +163,23 @@ function usePianoRollRendererCache(deps: RendererDeps): PianoRollRendererCache {
     const prevLassoLengthRef = useRef(0);
     const prevGhostRef = useRef<boolean | null>(null);
     const prevScrollRef = useRef<number | null>(null);
+
+    // The grid canvas sits in the document, so it leaves with the editor. Not
+    // part of the draw loop's effect, which also reruns when a font arrives.
+    useEffect(() => {
+        return () => {
+            gridCacheRef.current?.remove();
+            gridCacheRef.current = null;
+            gridCacheKeyRef.current = '';
+        };
+    }, []);
+
+    // The cached grid draws bar numbers, so a font that arrived since it was built must rebuild it.
+    // Declared before the draw loop's effect, so the key is cleared by the time that one repaints.
+    useEffect(() => {
+        gridCacheKeyRef.current = '';
+    }, [fontRevision]);
+
     return {
         cache: { gridCacheRef, gridCacheKeyRef, gridWindowStartRef },
         sentinels: {
@@ -182,12 +202,15 @@ function usePianoRollRendererCache(deps: RendererDeps): PianoRollRendererCache {
 export const usePianoRollRenderer = (deps: RendererDeps): (() => void) => {
     const themeRevision = useThemeRevision();
     const mirror = usePianoRollRendererMirror(deps, themeRevision);
-    const { cache, sentinels } = usePianoRollRendererCache(deps);
+    const fontRevision = useFontRevision();
+    const { cache, sentinels } = usePianoRollRendererCache(deps, fontRevision);
     // ── Stable draw() ref — updated each rAF tick ───────────────────────
     const drawFnRef = useRef<() => void>(() => {});
     const frameState: PianoRollFrameState = { mirror, cache, sentinels };
 
     useEffect(() => {
+        invalidatePianoRollFrame(frameState);
+
         let rafId = 0;
 
         const tick = (): void => {
@@ -205,7 +228,7 @@ export const usePianoRollRenderer = (deps: RendererDeps): (() => void) => {
         rafId = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(rafId);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []); // Intentionally empty — all deps are read via refs inside the loop.
+    }, [fontRevision]); // Reruns only when a font arrives; all other deps are read via refs inside the loop.
 
     // eslint-disable-next-line react-hooks/refs -- returning stable draw() ref is intentional; value is set once in useEffect
     return drawFnRef.current;

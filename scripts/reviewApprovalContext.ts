@@ -19,7 +19,7 @@ import {
     reviewBundlePath,
     type ReviewBundleContext,
 } from './prepareReview.ts';
-import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
+import { assertReviewerModelAdmission, reviewerModelAdvisory, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import { readReviewPolicyMarker } from './reviewPolicyMarker.ts';
 import { prepareReviewDossierPublication } from './reviewPublicationBinding.ts';
 import {
@@ -87,7 +87,7 @@ export function prepareReviewerPolicyDossier(input: {
     let freshAdmission: ((base: string | undefined) => void) | undefined;
     if (!replaysRecordedPublication && input.general !== true) {
         freshAdmission = (base) => {
-            assertReviewerModelDiversity({
+            assertReviewerModelAdmission({
                 actorNodeId,
                 authorLabels: labels,
                 document,
@@ -104,6 +104,10 @@ export function prepareReviewerPolicyDossier(input: {
                     return undefined;
                 },
             });
+            const advisory = reviewerModelAdvisory(document, labels);
+            if (advisory !== undefined) {
+                port.log(advisory);
+            }
         };
     }
     prepareReviewDossierPublication({
@@ -113,6 +117,7 @@ export function prepareReviewerPolicyDossier(input: {
         bundle,
         document,
         port,
+        authorLabels: input.labels,
         freshAdmission,
         roundBundle: input.roundBundle,
         general: input.general,
@@ -358,9 +363,9 @@ export function readPublicationPullRequest(
 }
 
 /**
- * `gh pr view --json labels` answers [{name, description}]; the diversity check identifies the
- * authorship label by its `Authored by ` description fence, so both fields travel together. Absent
- * labels mean not-comparable, never fatal.
+ * `gh pr view --json labels` answers [{name, description}]; the reviewer-model admission check
+ * identifies the authorship label by its `Authored by ` description fence, so both fields travel
+ * together. Absent labels mean not-comparable, never fatal.
  */
 function readAuthorshipLabels(labels: unknown): AuthorshipLabel[] | undefined {
     if (!Array.isArray(labels)) {

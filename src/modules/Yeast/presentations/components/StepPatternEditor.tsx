@@ -190,7 +190,7 @@ export const StepPatternEditor = ({
                     return (
                         <div
                             key={index}
-                            className={`flex flex-col items-center gap-0.5 select-none ${isPlaying ? 'ring-1 ring-[var(--color-accent-peach)] rounded-sm' : ''}`}
+                            className={`flex flex-col items-center gap-0.5 select-none ${isPlaying ? 'daw-forced-on ring-1 ring-[var(--color-accent-peach)] rounded-sm' : ''}`}
                             style={{ width: STEP_WIDTH }}
                         >
                             {/* Which note of the held chord this step takes. */}
@@ -275,7 +275,7 @@ export const StepPatternEditor = ({
                                 type="button"
                                 aria-label={`Step ${index + 1} type`}
                                 title={`Step type: ${stepTypeEntry.label}`}
-                                className={`flex min-h-6 w-full items-center justify-center gap-0.5 rounded-sm border border-border/30 bg-surface-base/50 font-medium leading-none cursor-pointer hover:border-border/60 hover:text-foreground ${isPlaying ? 'text-[var(--color-accent-peach)] font-semibold' : 'text-muted-foreground'}`}
+                                className={`flex min-h-6 w-full items-center justify-center gap-0.5 rounded-sm border border-border/30 bg-surface-base/50 font-medium leading-none cursor-pointer hover:border-border/60 hover:text-foreground ${isPlaying ? 'text-[var(--color-accent-peach)]' : 'text-muted-foreground'}`}
                                 onClick={() => cycleStepType(index)}
                             >
                                 <span className="text-nano tabular-nums leading-none">{index + 1}</span>

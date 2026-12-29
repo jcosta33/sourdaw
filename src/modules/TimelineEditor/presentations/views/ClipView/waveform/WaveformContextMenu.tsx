@@ -143,7 +143,9 @@ const WaveformAiMenuActions = ({
                             notifyUser('Denoise unavailable — clip has no audio buffer', 'error');
                             return;
                         }
-                        void handleAiDenoiseClip(audioBufferId);
+                        void handleAiDenoiseClip(clipId).catch(() => {
+                            notifyUser('Audio denoise failed', 'error');
+                        });
                     })}
                 >
                     <span>AI Denoise</span>

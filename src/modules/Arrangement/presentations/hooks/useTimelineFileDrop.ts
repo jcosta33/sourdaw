@@ -6,7 +6,7 @@ import {
     getCachedAudioBuffer,
     openCachedAudioBufferHold,
 } from '#/modules/AudioEngine/useCases';
-import { getAssetTransfer } from '#/modules/Collaboration/useCases';
+import { getAssetTransfer, SharedAssetSizeError } from '#/modules/Collaboration/useCases';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
 import { LIBRARY_SAMPLE_MALFORMED_MESSAGE, placeLibrarySample } from '#/modules/ContentBrowser/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
@@ -155,16 +155,31 @@ export const useTimelineFileDrop = ({
             createdAudioTargetId = track.id;
             return { trackId: track.id, newTrack: track };
         };
+        let assetRefusalReported = false;
         const runCreationBatch = (
             actions: CreationBatchAction[],
-            groupLabel: string
+            groupLabel: string,
+            getAssetRefusal?: () => string | null
         ): Promise<CreationBatchResult | null> =>
             executeAppActionBatch(actions, {
                 groupId: `timeline-drop-${crypto.randomUUID()}`,
                 groupLabel,
                 source: 'manual',
                 requireCompensation: true,
-                shouldExecute: () => authority.isCurrent(),
+                shouldExecute: () => {
+                    if (!authority.isCurrent()) {
+                        return false;
+                    }
+                    const refusal = getAssetRefusal?.();
+                    if (refusal) {
+                        if (!assetRefusalReported) {
+                            notifyUser(refusal, 'error');
+                            assetRefusalReported = true;
+                        }
+                        return false;
+                    }
+                    return true;
+                },
             }).catch(() => null);
 
         // AI-rendered audio clips already have their AudioBuffer cached — just create
@@ -193,13 +208,22 @@ export const useTimelineFileDrop = ({
                 if (renderBuffer) {
                     try {
                         stagedAsset = await stageClipAudioAsset(renderBuffer, render.name);
-                    } catch {
+                    } catch (error) {
+                        if (!authority.isCurrent()) {
+                            return;
+                        }
                         notifyUser(
-                            `Could not place "${render.name}" — its audio could not be registered for sharing.`,
+                            error instanceof SharedAssetSizeError
+                                ? error.message
+                                : `Could not place "${render.name}" — its audio could not be registered for sharing.`,
                             'error'
                         );
                         return;
                     }
+                }
+                if (!authority.isCurrent()) {
+                    stagedAsset?.release();
+                    return;
                 }
                 const actions: CreationBatchAction[] = [];
                 if (newTrack) {
@@ -217,17 +241,24 @@ export const useTimelineFileDrop = ({
                         assetHash: stagedAsset?.hash,
                     },
                 });
-                const batchResult = await runCreationBatch(actions, `Drop render: ${render.name}`);
+                if (stagedAsset?.warning && authority.isCurrent()) {
+                    notifyUser(stagedAsset.warning, 'warning');
+                }
+                const batchResult = await runCreationBatch(
+                    actions,
+                    `Drop render: ${render.name}`,
+                    stagedAsset?.getRefusal
+                );
                 if (retainedCreation(batchResult)) {
                     if (stagedAsset) {
-                        getAssetTransfer()?.promoteStagedAsset(stagedAsset.leaseId);
+                        stagedAsset.promote();
                     }
                 } else if (stagedAsset) {
-                    getAssetTransfer()?.releaseStagedAsset(stagedAsset.leaseId);
+                    stagedAsset.release();
                 }
             } catch {
                 if (stagedAsset) {
-                    getAssetTransfer()?.releaseStagedAsset(stagedAsset.leaseId);
+                    stagedAsset.release();
                 }
                 notifyUser('Could not place the generated clip — the dropped item was malformed.', 'error');
             }
@@ -318,10 +349,11 @@ export const useTimelineFileDrop = ({
                 const assetTransfer = getAssetTransfer();
                 const hold = openCachedAudioBufferHold();
                 try {
-                    const { id: bufferId, buffer } = await decodeAudioFile(file, hold);
+                    const { id: bufferId, buffer } = await decodeAudioFile(file, hold, {
+                        shouldContinue: () => authority.isCurrent(),
+                    });
                     decoded = { id: bufferId, buffer };
                     if (!authority.isCurrent()) {
-                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
                     const model = buildTimelineRenderModel();
@@ -330,19 +362,11 @@ export const useTimelineFileDrop = ({
                     const stagedAsset = await assetTransfer?.stageLocalAsset(file, file.name);
                     stagedAssetLeaseId = stagedAsset?.leaseId;
                     if (!authority.isCurrent()) {
-                        if (stagedAsset) {
-                            assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
-                        }
-                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
 
                     const targetPlan = resolveAudioTarget(file.name.replace(/\.[^.]+$/, ''));
                     if (!targetPlan) {
-                        if (stagedAsset) {
-                            assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
-                        }
-                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
 
@@ -368,10 +392,6 @@ export const useTimelineFileDrop = ({
                     );
 
                     if (!retainedCreation(batchResult)) {
-                        if (stagedAsset) {
-                            assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
-                        }
-                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
                     committed = true;
@@ -381,19 +401,22 @@ export const useTimelineFileDrop = ({
 
                     currentBeat += durationBeats;
                 } catch {
-                    if (!committed) {
-                        if (stagedAssetLeaseId) {
-                            assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
-                        }
-                        if (decoded) {
-                            discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
-                        }
-                    }
                     if (authority.isCurrent()) {
                         notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
                     }
                 } finally {
-                    hold.release();
+                    try {
+                        if (!committed) {
+                            if (stagedAssetLeaseId) {
+                                assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
+                            }
+                            if (decoded) {
+                                discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
+                            }
+                        }
+                    } finally {
+                        hold.release();
+                    }
                 }
             }
         } finally {

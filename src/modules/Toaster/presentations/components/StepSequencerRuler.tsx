@@ -43,7 +43,7 @@ function getRulerStepClass({
     alternateBeat: boolean;
 }): string {
     if (isCurrent) {
-        return 'bg-[var(--color-accent-peach)] text-surface-raised font-bold';
+        return 'bg-[var(--color-accent-peach)] daw-forced-on text-surface-raised';
     }
     if (beatStart) {
         return 'border-t-2 border-t-[var(--color-accent-peach)] bg-surface-raised text-foreground font-bold';

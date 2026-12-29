@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactElement, useState } from 'react';
 import { Plus } from 'lucide-react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_ENTRY_CLASS_NAME, MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
@@ -21,6 +22,7 @@ export const AUTOMATION_MODE_OPTIONS: { value: AutomationMode; label: string }[]
 type AutomationParamOption = {
     id: string;
     name: string;
+    unavailableReason?: string;
 };
 
 // The dropdown owns Escape while open, so it does not also reach the window
@@ -120,7 +122,9 @@ export const AutomationModeControl = ({
                                     className={cn(
                                         MENU_ENTRY_CLASS_NAME,
                                         'flex w-full items-center text-left transition-colors hover:bg-accent/50',
-                                        automationMode === option.value ? 'font-medium' : ''
+                                        automationMode === option.value
+                                            ? cn('font-medium', PICK_ONE_ROW_CLASS_NAMES.selected)
+                                            : ''
                                     )}
                                     onClick={(event) => {
                                         event.stopPropagation();
@@ -167,6 +171,7 @@ export const AutomationAddLaneControl = ({
     className,
 }: AutomationAddLaneControlProps): ReactElement => {
     const [open, setOpen] = useState(false);
+    const availableCount = params.filter((param) => !param.unavailableReason).length;
 
     return (
         <div className={cn('relative flex items-center gap-2', className)}>
@@ -183,7 +188,7 @@ export const AutomationAddLaneControl = ({
                 Add Lane
             </Button>
             {showAvailableCount && params.length > 0 ? (
-                <span className="ml-auto text-[9px] text-muted-foreground">{params.length} available</span>
+                <span className="ml-auto text-[9px] text-muted-foreground">{availableCount} available</span>
             ) : null}
 
             {open ? (
@@ -208,6 +213,7 @@ export const AutomationAddLaneControl = ({
                                     size="bare"
                                     type="button"
                                     key={param.id}
+                                    disabled={Boolean(param.unavailableReason)}
                                     className={cn(
                                         MENU_ENTRY_CLASS_NAME,
                                         'flex w-full items-center text-left text-foreground transition-colors hover:bg-accent/50'
@@ -218,7 +224,14 @@ export const AutomationAddLaneControl = ({
                                     }}
                                 >
                                     <Plus className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'text-muted-foreground')} />
-                                    {param.name}
+                                    <span className="min-w-0 whitespace-normal">
+                                        {param.name}
+                                        {param.unavailableReason ? (
+                                            <span className="block text-[10px] text-muted-foreground">
+                                                Unavailable: {param.unavailableReason}
+                                            </span>
+                                        ) : null}
+                                    </span>
                                 </Button>
                             ))}
                             {params.length === 0 ? (

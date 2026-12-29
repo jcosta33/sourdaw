@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashBytesSha256 } from '#/infra/archive/contentHash';
 import { createCrc32 } from '#/infra/archive/crc32';
 import { createStreamingStoreZipWriter } from '#/infra/archive/createStreamingStoreZipWriter';
+import { branchStore } from '#/modules/CrdtDocument/stores';
+import { bytesToBase64 } from '#/utils/base64';
 
+import { branchListFixture } from '../../../../__tests__/branchListFixture';
 import { concatBundleChunks, readPortableBundleBlob } from '../../../../__tests__/portableBundleTestHelper';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
@@ -13,7 +16,7 @@ import { pendingProjectReplacements } from '../../pendingProjectReplacements';
 import { pickAndImportProjectFile } from '../pickAndImportProjectFile';
 
 import type { PortableProjectManifest } from '../../../../models/PortableProjectBundle';
-import type { HydratableProjectData } from '../../helpers/isHydratableProjectData';
+import type { HydratableProjectData, HydratableProjectTrack } from '../../helpers/isHydratableProjectData';
 import type { ProjectLoadTransaction } from '../../helpers/runProjectLoadTransaction';
 
 const transactionSentinel: ProjectLoadTransaction = {
@@ -151,6 +154,46 @@ function makeProjectData(name = 'My Song', extras?: Partial<HydratableProjectDat
     };
 }
 
+function makeAudioTrackWithAssetHash(assetHash: string): HydratableProjectTrack {
+    return {
+        id: 'track',
+        name: 'Audio',
+        kind: 'audio',
+        clips: [
+            {
+                id: 'clip',
+                trackId: 'track',
+                name: 'Take',
+                startBeat: 0,
+                endBeat: 4,
+                type: 'audio',
+                bufferId: 'pcm',
+                assetHash,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                gain: 1,
+                color: '#fff',
+                locked: false,
+                muted: false,
+            },
+        ],
+    };
+}
+
+function makeLegacyOriginalMediaFixture() {
+    const bytes = new Uint8Array([10, 20, 30, 40, 50]);
+    const hash = hashBytesSha256(bytes);
+    const projectData = makeProjectData('Legacy Original', {
+        arrangement: { tracks: [makeAudioTrackWithAssetHash(hash)] },
+    });
+    const originalMediaArchive = {
+        format: 'sourdaw-original-media-v1',
+        assets: [{ hash, bytes: bytesToBase64(bytes) }],
+        unavailable: [] as string[],
+    };
+    return { bytes, hash, projectData, originalMediaArchive };
+}
+
 function openSong(dirty: boolean) {
     return { name: 'Open Song', createdAt: 1, dirty, initialized: true, loading: false };
 }
@@ -195,6 +238,8 @@ async function rewriteManifest(
 describe('pickAndImportProjectFile', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        originalMedia.restore.mockReset();
+        originalMedia.activate.mockReset();
         projectOriginalMediaPort.configure({
             capture: async () => ({ media: new Map(), unavailable: [] }),
             restore: originalMedia.restore,
@@ -207,6 +252,7 @@ describe('pickAndImportProjectFile', () => {
         mocks.confirmUser.mockResolvedValue(false);
         mocks.projectStoreValue.value = null;
         projectLoadFailureStore.set(null);
+        branchStore.set(branchListFixture());
     });
 
     it('returns false without starting a transaction when no file is selected', async () => {
@@ -220,6 +266,23 @@ describe('pickAndImportProjectFile', () => {
         });
         expect(mocks.runProjectLoadTransaction).not.toHaveBeenCalled();
         expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+    });
+
+    it('asks about the other branches after a failed load and keeps them on Cancel', async () => {
+        mocks.projectStoreValue.value = openSong(false);
+        projectLoadFailureStore.set({ message: 'The project failed to open.', projectName: 'Open Song' });
+        branchStore.set(branchListFixture('Idea'));
+        mocks.pickFiles.mockResolvedValue([
+            new File([JSON.stringify({ version: 1, meta: { name: 'My Song' } })], 'song.sourdaw'),
+        ]);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(mocks.confirmUser).toHaveBeenCalledOnce();
+        expect(mocks.saveProject).not.toHaveBeenCalled();
+        expect(mocks.runProjectLoadTransaction).not.toHaveBeenCalled();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     it('returns false when the picker resolves an empty selection', async () => {
@@ -250,6 +313,42 @@ describe('pickAndImportProjectFile', () => {
             transaction: transactionSentinel,
         });
         expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('refuses malformed mixer snapshots before installing a portable project', async () => {
+        const openProject = openSong(false);
+        mocks.projectStoreValue.value = openProject;
+        const incoming = makeProjectData('Unreadable mixer snapshots', {
+            mixerSnapshots: {
+                snapshots: [
+                    {
+                        id: 'verse',
+                        name: 'Verse',
+                        createdAt: 1,
+                        channels: [{ trackId: 'track-1', gain: 0.5, pan: 0, muted: false }],
+                    },
+                ],
+            },
+        });
+        mocks.pickFiles.mockResolvedValue([await buildPortableSourdawFile(incoming)]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(mocks.runProjectLoadTransaction).toHaveBeenCalledOnce();
+        expect(transactionSentinel.abandon).toHaveBeenCalledOnce();
+        expect(transactionSentinel.activate).not.toHaveBeenCalled();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+        expect(mocks.projectStoreValue.value).toBe(openProject);
+        expect(projectLoadFailureStore.value).toBeNull();
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
+        expect(mocks.loggerError).toHaveBeenCalledWith(
+            expect.objectContaining({
+                cause: expect.objectContaining({
+                    message: 'Portable project snapshot identity does not match its manifest',
+                }),
+            })
+        );
     });
 
     it('restores embedded original media before publishing the imported project', async () => {
@@ -301,13 +400,307 @@ describe('pickAndImportProjectFile', () => {
         expect(originalMedia.activate).toHaveBeenCalledExactlyOnceWith(PROJECT_ID, [hash], expect.any(Function));
     });
 
-    it('rejects legacy flat-JSON files without a portable container', async () => {
-        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(makeProjectData('Legacy'))], 'legacy.sourdaw')]);
+    it('imports legacy flat-JSON files through applyImportedProjectData without original media restore', async () => {
+        const projectData = makeProjectData('Legacy');
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(projectData)], 'legacy.sourdaw')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(mocks.applyImportedProjectData).toHaveBeenCalledOnce();
+        expect(mocks.applyImportedProjectData).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: projectData,
+                outgoingProject: 'save-closed-takes',
+                shouldProceed: expect.any(Function),
+                transaction: transactionSentinel,
+            })
+        );
+        expect(originalMedia.restore).not.toHaveBeenCalled();
+        expect(originalMedia.activate).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Failed to read project file', 'error');
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Invalid project file format', 'error');
+        expect(transactionSentinel.abandon).not.toHaveBeenCalled();
+    });
+
+    it('passes legacy embedded audioBuffers to applyImportedProjectData with their clip bufferId', async () => {
+        const projectData = makeProjectData('Legacy Embedded Audio', {
+            arrangement: { tracks: [makeAudioTrackWithAssetHash('legacy-hash')] },
+            audioBuffers: {
+                pcm: { sampleRate: 48_000, numberOfChannels: 1, channelData: ['AACAPw=='] },
+            },
+        });
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(projectData)], 'legacy-embedded-audio.sourdaw')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(mocks.applyImportedProjectData).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: expect.objectContaining({
+                    arrangement: expect.objectContaining({
+                        tracks: [expect.objectContaining({ clips: [expect.objectContaining({ bufferId: 'pcm' })] })],
+                    }),
+                    audioBuffers: {
+                        pcm: { sampleRate: 48_000, numberOfChannels: 1, channelData: ['AACAPw=='] },
+                    },
+                }),
+            })
+        );
+    });
+
+    it('restores legacy originalMedia archive bytes before applying and activates them after commit', async () => {
+        const { bytes, hash, projectData, originalMediaArchive } = makeLegacyOriginalMediaFixture();
+        const payload = { ...projectData, originalMedia: originalMediaArchive };
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(payload)], 'legacy-originals.sourdaw')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(originalMedia.restore).toHaveBeenCalledExactlyOnceWith(
+            PROJECT_ID,
+            new Map([[hash, bytes]]),
+            expect.any(Function)
+        );
+        expect(mocks.applyImportedProjectData).toHaveBeenCalledOnce();
+        expect(mocks.applyImportedProjectData).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: expect.objectContaining({
+                    version: 2,
+                    meta: projectData.meta,
+                    arrangement: projectData.arrangement,
+                }),
+                outgoingProject: 'save-closed-takes',
+                shouldProceed: expect.any(Function),
+                transaction: transactionSentinel,
+            })
+        );
+        expect(originalMedia.activate).toHaveBeenCalledExactlyOnceWith(PROJECT_ID, [hash], expect.any(Function));
+        const applyOrder = mocks.applyImportedProjectData.mock.invocationCallOrder[0]!;
+        expect(originalMedia.restore.mock.invocationCallOrder[0]!).toBeLessThan(applyOrder);
+        expect(originalMedia.activate.mock.invocationCallOrder[0]!).toBeGreaterThan(applyOrder);
+        expect(transactionSentinel.abandon).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Failed to read project file', 'error');
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Invalid project file format', 'error');
+    });
+
+    it('imports a legacy originalMedia archive when one referenced hash is unavailable', async () => {
+        const availableBytes = new Uint8Array([10, 20, 30]);
+        const unavailableBytes = new Uint8Array([40, 50, 60]);
+        const availableHash = hashBytesSha256(availableBytes);
+        const unavailableHash = hashBytesSha256(unavailableBytes);
+        const projectData = makeProjectData('Legacy Partial Originals', {
+            arrangement: {
+                tracks: [
+                    makeAudioTrackWithAssetHash(availableHash),
+                    {
+                        ...makeAudioTrackWithAssetHash(unavailableHash),
+                        id: 'track-2',
+                        clips: [
+                            {
+                                ...makeAudioTrackWithAssetHash(unavailableHash).clips[0]!,
+                                id: 'clip-2',
+                                trackId: 'track-2',
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+        const payload = {
+            ...projectData,
+            originalMedia: {
+                format: 'sourdaw-original-media-v1',
+                assets: [{ hash: availableHash, bytes: bytesToBase64(availableBytes) }],
+                unavailable: [unavailableHash],
+            },
+        };
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(payload)], 'legacy-partial-originals.sourdaw')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(originalMedia.restore).toHaveBeenCalledExactlyOnceWith(
+            PROJECT_ID,
+            new Map([[availableHash, availableBytes]]),
+            expect.any(Function)
+        );
+        expect(originalMedia.activate).toHaveBeenCalledExactlyOnceWith(
+            PROJECT_ID,
+            [availableHash],
+            expect.any(Function)
+        );
+    });
+
+    it('restores a version-1 legacy archive under one minted canonical projectId shared by restore, apply, and activate', async () => {
+        const { bytes, hash, projectData, originalMediaArchive } = makeLegacyOriginalMediaFixture();
+        const payload = { ...projectData, version: 1, originalMedia: originalMediaArchive };
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(payload)], 'legacy-v1.sourdaw')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(originalMedia.restore).toHaveBeenCalledOnce();
+        const mintedProjectId: unknown = originalMedia.restore.mock.calls[0]?.[0];
+        expect(typeof mintedProjectId).toBe('string');
+        if (typeof mintedProjectId !== 'string') {
+            throw new TypeError('Expected restore to receive a string projectId');
+        }
+        expect(mintedProjectId).not.toBe(PROJECT_ID);
+        expect(mintedProjectId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        expect(originalMedia.restore).toHaveBeenCalledWith(
+            mintedProjectId,
+            new Map([[hash, bytes]]),
+            expect.any(Function)
+        );
+        const appliedInput = mocks.applyImportedProjectData.mock.calls[0]?.[0];
+        expect(appliedInput?.data).toEqual(
+            expect.objectContaining({
+                version: 2,
+                meta: expect.objectContaining({ projectId: mintedProjectId }),
+            })
+        );
+        expect(originalMedia.activate).toHaveBeenCalledExactlyOnceWith(mintedProjectId, [hash], expect.any(Function));
+        const applyOrder = mocks.applyImportedProjectData.mock.invocationCallOrder[0]!;
+        expect(originalMedia.restore.mock.invocationCallOrder[0]!).toBeLessThan(applyOrder);
+        expect(originalMedia.activate.mock.invocationCallOrder[0]!).toBeGreaterThan(applyOrder);
+        expect(transactionSentinel.abandon).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {
+            mismatchCase: 'extra archive hash not referenced by clips',
+            causeMessage: 'Project archive originals differ from its clip references',
+        },
+        {
+            mismatchCase: 'clip assetHash missing from archive assets and unavailable',
+            causeMessage: 'Project archive originals differ from its clip references',
+        },
+        {
+            mismatchCase: 'invalid originalMedia format',
+            causeMessage: 'Project original media archive is invalid',
+        },
+        {
+            mismatchCase: 'duplicate asset hash',
+            causeMessage: 'Project original media archive has an invalid entry',
+        },
+        {
+            mismatchCase: 'unavailable hash overlapping media key',
+            causeMessage: 'Project original media archive has an invalid unavailable hash',
+        },
+        {
+            mismatchCase: 'different hash with equal asset count',
+            causeMessage: 'Project archive originals differ from its clip references',
+        },
+    ])(
+        'rejects a legacy archive with $mismatchCase before restore or replacement',
+        async ({ mismatchCase, causeMessage }) => {
+            const { hash, projectData, originalMediaArchive } = makeLegacyOriginalMediaFixture();
+            const extraBytes = new Uint8Array([7, 8, 9]);
+            const extraHash = hashBytesSha256(extraBytes);
+            let originalMediaPayload: unknown;
+            switch (mismatchCase) {
+                case 'extra archive hash not referenced by clips':
+                    originalMediaPayload = {
+                        ...originalMediaArchive,
+                        assets: [...originalMediaArchive.assets, { hash: extraHash, bytes: bytesToBase64(extraBytes) }],
+                    };
+                    break;
+                case 'clip assetHash missing from archive assets and unavailable':
+                    originalMediaPayload = { ...originalMediaArchive, assets: [] };
+                    break;
+                case 'invalid originalMedia format':
+                    originalMediaPayload = { ...originalMediaArchive, format: 'sourdaw-original-media-v2' };
+                    break;
+                case 'duplicate asset hash':
+                    originalMediaPayload = {
+                        ...originalMediaArchive,
+                        assets: [originalMediaArchive.assets[0], originalMediaArchive.assets[0]],
+                    };
+                    break;
+                case 'unavailable hash overlapping media key':
+                    originalMediaPayload = { ...originalMediaArchive, unavailable: [hash] };
+                    break;
+                case 'different hash with equal asset count':
+                    originalMediaPayload = {
+                        ...originalMediaArchive,
+                        assets: [{ hash: extraHash, bytes: originalMediaArchive.assets[0]!.bytes }],
+                    };
+                    break;
+                default:
+                    throw new Error(`Unknown mismatch case: ${mismatchCase}`);
+            }
+            const openProject = openSong(false);
+            mocks.projectStoreValue.value = openProject;
+            mocks.pickFiles.mockResolvedValue([
+                new File([JSON.stringify({ ...projectData, originalMedia: originalMediaPayload })], 'mismatch.sourdaw'),
+            ]);
+
+            await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+            expect(originalMedia.restore).not.toHaveBeenCalled();
+            expect(originalMedia.activate).not.toHaveBeenCalled();
+            expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+            expect(transactionSentinel.abandon).toHaveBeenCalledOnce();
+            expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
+            expect(mocks.loggerError).toHaveBeenCalledOnce();
+            expect(mocks.loggerError).toHaveBeenCalledWith(
+                expect.objectContaining({ cause: expect.objectContaining({ message: causeMessage }) })
+            );
+        }
+    );
+
+    it('returns false without notifying or applying when legacy file text read finishes after withdrawal', async () => {
+        const projectData = makeProjectData('Legacy Withdrawn Text');
+        const file = new File([JSON.stringify(projectData)], 'legacy-withdrawn.sourdaw');
+        const read = Promise.withResolvers<string>();
+        vi.spyOn(file, 'text').mockReturnValue(read.promise);
+        mocks.pickFiles.mockResolvedValue([file]);
+
+        const importOperation = pickAndImportProjectFile();
+        try {
+            await vi.waitFor(() => expect(file.text).toHaveBeenCalledOnce());
+            pendingProjectReplacements.withdraw();
+        } finally {
+            read.resolve(JSON.stringify(projectData));
+        }
+
+        await expect(importOperation).resolves.toBe(false);
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+        expect(originalMedia.restore).not.toHaveBeenCalled();
+        expect(transactionSentinel.abandon).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('returns false without applying or activating when withdrawn during legacy originalMedia restore', async () => {
+        const { projectData, originalMediaArchive } = makeLegacyOriginalMediaFixture();
+        const payload = { ...projectData, originalMedia: originalMediaArchive };
+        mocks.pickFiles.mockResolvedValue([new File([JSON.stringify(payload)], 'legacy-withdrawn-restore.sourdaw')]);
+        originalMedia.restore.mockImplementationOnce(async () => {
+            pendingProjectReplacements.withdraw();
+        });
 
         await expect(pickAndImportProjectFile()).resolves.toBe(false);
 
+        expect(originalMedia.restore).toHaveBeenCalledOnce();
         expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
-        expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
+        expect(originalMedia.activate).not.toHaveBeenCalled();
+        expect(transactionSentinel.abandon).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('notifies invalid format without logging when legacy applyImportedProjectData rejects the data', async () => {
+        mocks.pickFiles.mockResolvedValue([
+            new File([JSON.stringify(makeProjectData('Legacy Rejected'))], 'legacy-rejected.sourdaw'),
+        ]);
+        mocks.applyImportedProjectData.mockResolvedValue(false);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(mocks.applyImportedProjectData).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Invalid project file format', 'error');
+        expect(mocks.loggerError).not.toHaveBeenCalled();
+        expect(transactionSentinel.abandon).not.toHaveBeenCalled();
     });
 
     it('refuses valid bundle bytes when the existing same-owner original is corrupt', async () => {
@@ -526,14 +919,38 @@ describe('pickAndImportProjectFile', () => {
         expect(mocks.notifyUser).not.toHaveBeenCalledWith('Invalid project file format', 'error');
     });
 
-    it('notifies, logs, and returns false when the file is not a valid portable bundle', async () => {
+    it('notifies, logs, and abandons when non-ZIP content is not valid JSON', async () => {
         mocks.pickFiles.mockResolvedValue([new File(['not-a-zip'], 'broken.sourdaw')]);
 
         await expect(pickAndImportProjectFile()).resolves.toBe(false);
 
         expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
         expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
-        expect(mocks.loggerError).toHaveBeenCalledWith(expect.objectContaining({ message: 'Import error' }));
+        expect(mocks.loggerError).toHaveBeenCalledOnce();
+        expect(mocks.loggerError).toHaveBeenCalledWith(
+            expect.objectContaining({ message: 'Import error', cause: expect.any(SyntaxError) })
+        );
+        expect(transactionSentinel.abandon).toHaveBeenCalledOnce();
+    });
+
+    it('routes PK-prefixed corrupt archives to the ZIP reader without falling back to legacy JSON', async () => {
+        const truncatedZipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x01]);
+        mocks.pickFiles.mockResolvedValue([new File([truncatedZipBytes], 'truncated.sourdaw')]);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
+        expect(transactionSentinel.abandon).toHaveBeenCalledOnce();
+        expect(mocks.loggerError).toHaveBeenCalledOnce();
+        const cause: unknown = mocks.loggerError.mock.calls[0]?.[0]?.cause;
+        expect(cause).toBeInstanceOf(Error);
+        expect(cause).not.toBeInstanceOf(SyntaxError);
+        expect(mocks.loggerError).toHaveBeenCalledWith(
+            expect.objectContaining({
+                cause: expect.objectContaining({ message: expect.stringMatching(/ZIP/i) }),
+            })
+        );
     });
 
     it('notifies and logs when reading the file slice rejects', async () => {

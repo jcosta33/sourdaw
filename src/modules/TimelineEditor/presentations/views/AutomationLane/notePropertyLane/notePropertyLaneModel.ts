@@ -138,22 +138,25 @@ export const buildLaneNotes = ({
     return entries;
 };
 
-/** The value of every note in a gesture's scope when it starts, keyed by note id. */
+/** The value of every stored note in a gesture's scope when it starts, keyed by view note id. */
 export const captureInitialValues = (
     entries: readonly LaneNoteEntry[],
     reader: NotePropertyReader,
-    storedId: (viewId: string) => string
+    takeProjections: ReadonlyMap<string, PianoRollTakeNotes> | undefined
 ): GestureStartValues =>
     new Map(
-        entries.map((entry) => [
-            entry.note.id,
-            {
-                clipId: entry.clipId,
-                storedId: storedId(entry.note.id),
-                value: reader.getValue(entry.note),
-                stored: isStored(reader, entry.note),
-            },
-        ])
+        entries.map((entry) => {
+            const storedNote = baseGapOwnerOf(takeProjections, entry.note.id)?.row ?? entry.note;
+            return [
+                entry.note.id,
+                {
+                    clipId: entry.clipId,
+                    storedId: storedNote.id,
+                    value: reader.getValue(storedNote),
+                    stored: isStored(reader, storedNote),
+                },
+            ];
+        })
     );
 
 /**

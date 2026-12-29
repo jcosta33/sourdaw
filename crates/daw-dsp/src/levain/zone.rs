@@ -605,6 +605,21 @@ impl ZoneMap {
         )
     }
 
+    /// Whether the map has any zone for this articulation on a loaded mic
+    /// position. A selected articulation can name a layer the bank does not
+    /// ship (the shipped Flutes bank declares only Sustain and Staccato), so
+    /// every note-on lookup for it is empty; the engine reads this to degrade
+    /// to a playable layer instead of leaving the note without a voice.
+    pub(super) fn has_articulation(&self, articulation: ArticulationId) -> bool {
+        let art = articulation as usize;
+        if art >= self.num_articulations {
+            return false;
+        }
+        self.zones
+            .iter()
+            .any(|zone| zone.articulation == articulation && (zone.mic as usize) < self.num_mics)
+    }
+
     #[inline]
     fn lookup_inner(
         &self,

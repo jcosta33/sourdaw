@@ -4,10 +4,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { takeLaneStore, type TakeLaneStoreState } from '#/modules/Arrangement/stores';
 import { startNoteExpression } from '#/modules/AudioEngine/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
+import { projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
+import { HIGH_RESOLUTION_MAX, MAX_MIDI_DATA_7BIT, PITCH_BEND_CENTER } from '#/utils/midiData';
 
 import { PressureLane } from '../AutomationLane/PressureLane';
 import { SlideLane } from '../AutomationLane/SlideLane';
@@ -23,7 +26,7 @@ const { toolbarPropsRef, trackState } = vi.hoisted(() => {
                     id: 'track-1',
                     kind: 'midi',
                     color: 'oklch(0.5 0.1 200)',
-                    clips: [{ id: 'clip-1', type: 'midi', startBeat: 0, endBeat: 16 }],
+                    clips: [{ id: 'clip-1', trackId: 'track-1', type: 'midi', startBeat: 0, endBeat: 16 }],
                     devices: [],
                 },
             ],
@@ -85,6 +88,7 @@ type Note = {
     pitchBend?: number;
     pressure?: number;
     slide?: number;
+    expression?: Partial<Record<Property, { offsetBeats: number; value: number }[]>>;
 };
 
 const makeNote = (id: string, startBeat: number): Note => ({
@@ -227,12 +231,14 @@ const release = (target: HTMLElement): void => {
 describe('note expression lane undo', () => {
     beforeEach(() => {
         clearUndoHistory();
+        takeLaneStore.set({ lanes: [] });
         toolbarPropsRef.current = null;
         vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 131));
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(300);
     });
 
     afterEach(() => {
+        takeLaneStore.set({ lanes: [] });
         vi.restoreAllMocks();
     });
 
@@ -369,5 +375,319 @@ describe('note expression lane undo', () => {
         await undoStep();
 
         expect(startUnderClipBend()).toBe(2000);
+    });
+});
+
+describe('note expression lane undo with a note partly covered by a take', () => {
+    const seedCoveringTake = (startBeat: number, endBeat: number): TakeLaneStoreState => {
+        const state: TakeLaneStoreState = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 'track-1',
+                    takes: [
+                        {
+                            id: 'take-1',
+                            clipId: 'clip-1',
+                            name: 'Take 1',
+                            startBeat,
+                            endBeat,
+                            selected: true,
+                            recordingPassIndex: 0,
+                            midiSource: {
+                                sourceClipId: 'original-1',
+                                sourceEntryBeat: 0,
+                                sourceEndBeat: 16,
+                                phaseHeadBeat: 0,
+                                passLengthBeats: 16,
+                                rows: {
+                                    notes: { present: true, value: [] },
+                                    controlChanges: { present: true, value: [] },
+                                    pitchBends: { present: true, value: [] },
+                                },
+                            },
+                        },
+                    ],
+                    activeCompRegions: [{ startBeat, endBeat, takeId: 'take-1' }],
+                },
+            ],
+        };
+        takeLaneStore.set(state);
+        return state;
+    };
+
+    const projectCoveredViewIds = (laneState: TakeLaneStoreState, notes: Note[]) =>
+        projectPianoRollTakeNotes({ id: 'clip-1', startBeat: 0, endBeat: 16 }, 'track-1', laneState, notes);
+
+    const curveValueFor = (property: Property): number => (property === 'pitchBend' ? 4096 : 80);
+
+    const explicitScalarFor = (property: Property): number => (property === 'pitchBend' ? 0 : 10);
+
+    const expectedLaneValueFor = (property: Property): number => {
+        if (property === 'pitchBend') {
+            return ((curveValueFor(property) + PITCH_BEND_CENTER) / HIGH_RESOLUTION_MAX) * MAX_MIDI_DATA_7BIT;
+        }
+        return curveValueFor(property);
+    };
+
+    const expectedStoredFromLane = (property: Property, laneValue: number): number => {
+        const rounded = Math.round(laneValue);
+        if (property === 'pitchBend') {
+            return Math.round((rounded / MAX_MIDI_DATA_7BIT) * HIGH_RESOLUTION_MAX) - PITCH_BEND_CENTER;
+        }
+        return rounded;
+    };
+
+    const coveredAndOther = (property: Property, scalarMode: 'unset' | 'explicit', offsetBeats = 1): Note[] => {
+        const covered: Note = {
+            id: 'covered',
+            pitch: 60,
+            startBeat: 0,
+            duration: 4,
+            velocity: 100,
+            expression: {
+                [property]: [{ offsetBeats, value: curveValueFor(property) }],
+            },
+        };
+        if (scalarMode === 'explicit') {
+            covered[property] = explicitScalarFor(property);
+        }
+        return [covered, makeNote('other', 6)];
+    };
+
+    const rampHandle = (lane: HTMLElement, side: 'left' | 'right'): HTMLElement => {
+        const handles = lane.querySelectorAll<HTMLElement>('div.rounded-full');
+        const handle = handles[side === 'left' ? 0 : 1];
+        if (!handle) {
+            throw new Error(`Expected the ${side} ramp handle`);
+        }
+        return handle;
+    };
+
+    beforeEach(() => {
+        clearUndoHistory();
+        takeLaneStore.set({ lanes: [] });
+        toolbarPropsRef.current = null;
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 131));
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    });
+
+    afterEach(() => {
+        takeLaneStore.set({ lanes: [] });
+        vi.restoreAllMocks();
+    });
+
+    const lanes: Property[] = ['pressure', 'slide', 'pitchBend'];
+    const scalarModes: Array<'unset' | 'explicit'> = ['unset', 'explicit'];
+
+    describe.each(lanes)('piano roll %s lane', (property) => {
+        describe.each(scalarModes)('with covered note scalar %s', (scalarMode) => {
+            it('leaves the covered note untouched when dragging another note, through Undo and Redo', async () => {
+                const before = coveredAndOther(property, scalarMode);
+                const laneState = seedCoveringTake(0, 2);
+                seedNotes(before);
+                expect(projectCoveredViewIds(laneState, before).baseNotes[0]?.[property]).toBe(curveValueFor(property));
+
+                const canvas = canvasOf(mountPianoRollLane(property, new Set()));
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
+                release(canvas);
+                const dragged = storedNotes();
+                expect(storedNote('covered')).toStrictEqual(before[0]);
+                expect(storedNote('other')[property]).not.toBeUndefined();
+
+                await undoStep();
+
+                expect(storedNotes()).toStrictEqual(before);
+
+                await redoStep();
+
+                expect(storedNotes()).toStrictEqual(dragged);
+            });
+
+            it('leaves the covered note untouched when Escape cancels dragging another note', () => {
+                const before = coveredAndOther(property, scalarMode);
+                seedCoveringTake(0, 2);
+                seedNotes(before);
+
+                const canvas = canvasOf(mountPianoRollLane(property, new Set()));
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
+                expect(storedNote('other')[property]).not.toBeUndefined();
+
+                fireEvent.keyDown(window, { key: 'Escape' });
+
+                expect(storedNotes()).toStrictEqual(before);
+                expect(historyLength()).toBe(0);
+            });
+
+            it('restores the stored covered note when undoing and redoing a drag on its shown tail', async () => {
+                const before = coveredAndOther(property, scalarMode);
+                seedCoveringTake(0, 2);
+                seedNotes(before);
+
+                const canvas = canvasOf(mountPianoRollLane(property, new Set()));
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: xForBeat(2), clientY: yForValue(100) });
+                release(canvas);
+                const dragged = storedNotes();
+                expect(storedNote('covered')[property]).toBe(expectedStoredFromLane(property, 100));
+                expect(storedNote('covered').expression).toStrictEqual(before[0]!.expression);
+
+                await undoStep();
+
+                expect(storedNotes()).toStrictEqual(before);
+
+                await redoStep();
+
+                expect(storedNotes()).toStrictEqual(dragged);
+            });
+
+            it('restores the stored covered note when Escape cancels a drag on its shown tail', () => {
+                const before = coveredAndOther(property, scalarMode);
+                seedCoveringTake(0, 2);
+                seedNotes(before);
+
+                const canvas = canvasOf(mountPianoRollLane(property, new Set()));
+                fireEvent.pointerDown(canvas, { pointerId: 1, clientX: xForBeat(2), clientY: yForValue(100) });
+                expect(storedNote('covered')[property]).toBe(expectedStoredFromLane(property, 100));
+
+                fireEvent.keyDown(window, { key: 'Escape' });
+
+                expect(storedNotes()).toStrictEqual(before);
+                expect(historyLength()).toBe(0);
+            });
+
+            it('anchors a shift ramp on the shown tail value and restores the stored note on Undo and Redo', async () => {
+                const before = coveredAndOther(property, scalarMode);
+                const laneState = seedCoveringTake(0, 2);
+                seedNotes(before);
+                const projection = projectCoveredViewIds(laneState, before);
+                const tailView = projection.baseNotes.find((note) => note.startBeat === 2);
+                const otherView = projection.baseNotes.find((note) => note.startBeat === 6);
+                if (!tailView || !otherView) {
+                    throw new Error('Expected projected base tail note at beat 2 and other note at beat 6');
+                }
+                expect(projection.baseOwnersByViewId.get(tailView.id)?.row.id).toBe('covered');
+                expect(projection.baseOwnersByViewId.get(otherView.id)?.row.id).toBe('other');
+
+                const canvas = canvasOf(mountPianoRollLane(property, new Set([tailView.id, otherView.id])));
+                fireEvent.pointerDown(canvas, {
+                    pointerId: 1,
+                    shiftKey: true,
+                    clientX: xForBeat(6),
+                    clientY: yForValue(100),
+                });
+                release(canvas);
+                const ramped = storedNotes();
+                const expectedAnchor = expectedStoredFromLane(property, expectedLaneValueFor(property));
+                expect(storedNote('covered')[property]).toBe(expectedAnchor);
+                expect(storedNote('other')[property]).toBe(expectedStoredFromLane(property, 100));
+
+                await undoStep();
+
+                expect(storedNotes()).toStrictEqual(before);
+
+                await redoStep();
+
+                expect(storedNotes()).toStrictEqual(ramped);
+            });
+
+            it('anchors a shift ramp on the shown tail value and restores the stored note on Escape', () => {
+                const before = coveredAndOther(property, scalarMode);
+                const laneState = seedCoveringTake(0, 2);
+                seedNotes(before);
+                const projection = projectCoveredViewIds(laneState, before);
+                const tailView = projection.baseNotes.find((note) => note.startBeat === 2);
+                const otherView = projection.baseNotes.find((note) => note.startBeat === 6);
+                if (!tailView || !otherView) {
+                    throw new Error('Expected projected base tail note at beat 2 and other note at beat 6');
+                }
+
+                const canvas = canvasOf(mountPianoRollLane(property, new Set([tailView.id, otherView.id])));
+                fireEvent.pointerDown(canvas, {
+                    pointerId: 1,
+                    shiftKey: true,
+                    clientX: xForBeat(6),
+                    clientY: yForValue(100),
+                });
+                expect(storedNote('covered')[property]).toBe(
+                    expectedStoredFromLane(property, expectedLaneValueFor(property))
+                );
+
+                fireEvent.keyDown(window, { key: 'Escape' });
+
+                expect(storedNotes()).toStrictEqual(before);
+                expect(historyLength()).toBe(0);
+            });
+
+            it('restores the stored covered note when undoing and escaping a ramp handle drag', async () => {
+                const before = coveredAndOther(property, scalarMode);
+                const laneState = seedCoveringTake(0, 2);
+                seedNotes(before);
+                const projection = projectCoveredViewIds(laneState, before);
+                const tailView = projection.baseNotes.find((note) => note.startBeat === 2);
+                const otherView = projection.baseNotes.find((note) => note.startBeat === 6);
+                if (!tailView || !otherView) {
+                    throw new Error('Expected projected base tail note at beat 2 and other note at beat 6');
+                }
+
+                const lane = mountPianoRollLane(property, new Set([tailView.id, otherView.id]));
+                const rightHandle = rampHandle(lane, 'right');
+                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
+                fireEvent.pointerMove(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
+                release(rightHandle);
+                expect(storedNote('covered')[property]).toBe(
+                    expectedStoredFromLane(property, expectedLaneValueFor(property))
+                );
+
+                await undoStep();
+
+                expect(storedNotes()).toStrictEqual(before);
+
+                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
+                fireEvent.pointerMove(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
+                expect(storedNote('covered')[property]).toBe(
+                    expectedStoredFromLane(property, expectedLaneValueFor(property))
+                );
+
+                fireEvent.keyDown(window, { key: 'Escape' });
+
+                expect(storedNotes()).toStrictEqual(before);
+                expect(historyLength()).toBe(0);
+            });
+
+            it('restores the stored covered note when undoing and escaping a ramp handle drag on a split base-gap tail segment', async () => {
+                const before = coveredAndOther(property, scalarMode, 2);
+                const laneState = seedCoveringTake(1.5, 2.5);
+                seedNotes(before);
+                const projection = projectCoveredViewIds(laneState, before);
+                const tailSegment = projection.baseNotes.find((note) => note.startBeat === 2.5);
+                const otherView = projection.baseNotes.find((note) => note.startBeat === 6);
+                if (!tailSegment || !otherView) {
+                    throw new Error('Expected split base-gap tail segment at beat 2.5 and other note at beat 6');
+                }
+                expect(projection.baseOwnersByViewId.get(tailSegment.id)?.row.id).toBe('covered');
+                expect(projection.baseOwnersByViewId.get(otherView.id)?.row.id).toBe('other');
+                expect(tailSegment[property]).toBe(curveValueFor(property));
+
+                const lane = mountPianoRollLane(property, new Set([tailSegment.id, otherView.id]));
+                const rightHandle = rampHandle(lane, 'right');
+                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
+                fireEvent.pointerMove(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
+                release(rightHandle);
+                expect(storedNote('covered')[property]).toBe(
+                    expectedStoredFromLane(property, expectedLaneValueFor(property))
+                );
+
+                await undoStep();
+
+                expect(storedNotes()).toStrictEqual(before);
+
+                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
+                fireEvent.pointerMove(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
+                fireEvent.keyDown(window, { key: 'Escape' });
+
+                expect(storedNotes()).toStrictEqual(before);
+                expect(historyLength()).toBe(0);
+            });
+        });
     });
 });

@@ -73,6 +73,7 @@ export const DawChooserCard = ({
     <button
         type={type}
         className={chooserCardSurfaceClassName({ active, selection, compact, dimmed, className })}
+        aria-pressed={selection === 'pick-one' ? active : undefined}
         {...props}
     >
         <Row align="start" gap={2.5} className="min-w-0 flex-1">

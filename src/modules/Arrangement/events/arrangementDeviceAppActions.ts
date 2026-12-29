@@ -26,9 +26,11 @@ export type ArrangementDeviceAppAction =
               expectedFrozen?: boolean;
               /** Application-owned creation state, captured so redo does not revoice the device. */
               initialDeviceState?: DeviceStateChunkSnapshot;
+              /** Captured by the application when creating a Bacteria device. */
+              initialBacteriaLinearCrossoverRevision?: 2;
           };
       }
-    | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean } }
+    | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean; expectedBypassed?: boolean } }
     | {
           type: 'removeDevice';
           payload: {
@@ -47,6 +49,7 @@ export type ArrangementDeviceAppAction =
               deviceSnapshot: DeviceSnapshot;
               deviceIndex: number;
               expectedDeviceIds?: readonly string[];
+              expectedFrozen?: boolean;
               /** Raw owner retired by a locally recorded Grinder removal. */
               removedOwner?: DeviceOwnerIncarnation;
               /** Internal grouped-history context for compositionally restoring sibling devices. */
@@ -178,6 +181,13 @@ export type ArrangementDeviceAppAction =
               targetDeviceId?: string;
               targetParameterId?: string;
               gain?: number;
+              clapDetector?: {
+                  pluginId: string;
+                  /** The loaded CLAP class's own ID, which the plug-in registry reports separately from its key. */
+                  descriptorId: string;
+                  sourceChannel: 'left' | 'right';
+                  portId: number;
+              };
           };
       }
     | {
@@ -190,6 +200,13 @@ export type ArrangementDeviceAppAction =
               targetDeviceId?: string;
               targetParameterId?: string;
               gain?: number;
+              clapDetector?: {
+                  pluginId: string;
+                  /** The loaded CLAP class's own ID, which the plug-in registry reports separately from its key. */
+                  descriptorId: string;
+                  sourceChannel: 'left' | 'right';
+                  portId: number;
+              };
           };
       };
 

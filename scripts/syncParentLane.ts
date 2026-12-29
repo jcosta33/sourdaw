@@ -3,16 +3,7 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
-    assertTrustedExecutingBlob,
-    authenticateRole,
-    GITHUB_HTTPS_REMOTE,
-    githubAuthorizationGitEnv,
-    originMainBlob,
-    spawnCapture,
-    spawnRun,
-    type GhSession,
-} from './githubAppIdentity.ts';
+import { authenticateRole, GITHUB_HTTPS_REMOTE, spawnCapture, spawnRun, type GhSession } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport } from './isolatedGitTransport.ts';
 import {
     checkedNativeParentCompletion,
@@ -61,6 +52,7 @@ import {
     parseRecoverFailureArg,
     type SyncFailurePortHooks,
 } from './syncParentFailureManifest.ts';
+import { bindSyncParentLauncher } from './trustedLauncherBinding.ts';
 
 export { checkedNativeParentCompletion, nativeParentInspectionInvocation } from './laneStackForkMarkers.ts';
 export { parseHistoricalStackObservation } from './stackedLanes.ts';
@@ -547,15 +539,7 @@ export async function runSyncParentCli(args: string[]): Promise<number> {
     const parsed = parseSyncParentArgs(args);
     const lanePath = parsed.lane;
     const runtime = trustedPublishRuntime();
-    if (realpathSync(process.cwd()) !== realpathSync(runtime.primaryRoot)) {
-        fail('lane:sync-parent requires the protected primary checkout');
-    }
-    const env = githubAuthorizationGitEnv();
-    assertTrustedExecutingBlob(
-        'scripts/syncParentLane.ts',
-        fileURLToPath(import.meta.url),
-        originMainBlob('scripts/syncParentLane.ts', runtime.primaryRoot, env, runtime.gitPath, runtime.originCommit)
-    );
+    const env = bindSyncParentLauncher(runtime);
     const trees = parsePublishWorktrees(
         spawnCapture(runtime.gitPath, ['worktree', 'list', '--porcelain', '-z'], { cwd: runtime.primaryRoot, env })
     );

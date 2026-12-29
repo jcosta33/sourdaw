@@ -2,6 +2,27 @@ import { execFileSync } from 'node:child_process';
 
 export type ChangedRecord = { path: string; status: string };
 
+function compareText(left: string, right: string): number {
+    if (left < right) {
+        return -1;
+    }
+    return left > right ? 1 : 0;
+}
+
+/** Key-sorted change records: a stable manifest order independent of Git's output order. */
+export function canonicalChangedRecords(records: readonly ChangedRecord[]): ChangedRecord[] {
+    return [...records].sort(
+        (left, right) => compareText(left.path, right.path) || compareText(left.status, right.status)
+    );
+}
+
+/** `git diff --summary` lines in one deterministic order, without blank or trailing-whitespace noise. */
+export function normalizeDiffSummary(summary: string): string[] {
+    const lines = summary.split('\n').map((line) => line.trim());
+    const nonEmpty = lines.filter((line) => line !== '');
+    return nonEmpty.sort(compareText);
+}
+
 /** Working-tree inputs the selection checkout must hold committed; an uncommitted change to them is refused. */
 const SELECTION_INPUTS = [
     'src',
@@ -58,6 +79,7 @@ export function readCheckoutDiff(
     checkout: string;
     firstParent: string;
     diff: string;
+    diffSummary: string[];
 } {
     const checkout = git(root, ['rev-parse', 'HEAD']).trim();
     let firstParent = eventBase;
@@ -87,5 +109,11 @@ export function readCheckoutDiff(
         checkout,
         firstParent,
         diff: git(root, ['diff', '--name-status', '-z', '--find-renames', ...revisions, '--']),
+        // Mode changes still leave `--name-status` at M; type changes report T; both are visible
+        // in the summary. The planner accepts regular create-mode lines for added records and
+        // delete/rename/copy lines represented by change records; any unrepresented line forces full.
+        diffSummary: normalizeDiffSummary(
+            git(root, ['diff', '--summary', '--no-ext-diff', '--find-renames', ...revisions, '--'])
+        ),
     };
 }

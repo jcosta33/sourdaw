@@ -283,7 +283,7 @@ export const PromptBar = ({ onReviewRun, voiceControl }: PromptBarProps): ReactE
                 status={modelBusy ? null : renderStatusBadge()}
             >
                 {listboxOpen && !hasQuery ? (
-                    <div className="px-3 py-1 text-[9px] uppercase tracking-wider text-muted-foreground/50 font-medium">
+                    <div className="px-3 py-1 text-[11px] uppercase tracking-wider text-text-tertiary font-medium">
                         Available commands
                     </div>
                 ) : null}
@@ -301,7 +301,7 @@ export const PromptBar = ({ onReviewRun, voiceControl }: PromptBarProps): ReactE
                     </div>
                 ) : null}
                 {showNoMatchesHint ? (
-                    <div role="status" className="px-3 py-2 text-xs text-muted-foreground/60 italic">
+                    <div role="status" className="px-3 py-2 text-xs text-text-tertiary italic">
                         No matching commands — press Enter to try AI
                     </div>
                 ) : null}

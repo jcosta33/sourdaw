@@ -33,11 +33,17 @@ import {
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { RecentProjectsMenu } from '#/modules/Project/presentations/views';
-import { arrangementStore } from '#/modules/Project/stores';
+import {
+    arrangementStore,
+    defaultProjectStoreState,
+    projectLoadFailureStore,
+    projectStore,
+} from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { MENU_MARGIN_SLOT_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -815,6 +821,14 @@ describe('TrackContextMenu', () => {
         expect(item.querySelector('.lucide-check') !== null).toBe(checked);
     };
 
+    it('puts a checked switch tick in the left margin slot', () => {
+        openMenu({ ...mockTrack, muted: true });
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Mute' });
+        const tick = item.querySelector('.lucide-check');
+        expect(tick).not.toBeNull();
+        expect(tick?.parentElement).toHaveClass(MENU_MARGIN_SLOT_CLASS_NAME);
+    });
+
     it.each([false, true])('checks Variation Lanes while the lanes are shown: %s', (shown) => {
         openMenu({ ...mockTrack, showVariationLanes: shown });
         const item = screen.getByRole('menuitemcheckbox', { name: 'Variation Lanes' });
@@ -1020,7 +1034,7 @@ describe('TrackContextMenu', () => {
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText('Import Audio...'));
-        const fileInputs = Array.from(document.querySelectorAll('input[type=file]')) as HTMLInputElement[];
+        const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const audioInput = fileInputs.find((i) => i.accept === 'audio/*')!;
         const file = new File(['data'], 'clip.wav', { type: 'audio/wav' });
         Object.defineProperty(audioInput, 'files', { value: [file], configurable: true });
@@ -1063,7 +1077,7 @@ describe('TrackContextMenu', () => {
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText('Import MIDI...'));
-        const fileInputs = Array.from(document.querySelectorAll('input[type=file]')) as HTMLInputElement[];
+        const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const midiInput = fileInputs.find((i) => i.accept.includes('.mid'))!;
         const file = new File(['data'], 'song.mid', { type: 'audio/midi' });
         Object.defineProperty(midiInput, 'files', { value: [file], configurable: true });
@@ -1598,6 +1612,8 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
+        projectLoadFailureStore.set(null);
         clearHandlerRegistry();
         const handlers = getArrangementHandlers();
         registerHandlerMap({
@@ -1897,6 +1913,8 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
             ),
         });
         flushAutomergeStorageWrites();
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectLoadFailureStore.value).toBeNull();
         // The menu closed by Duplicate hands focus back a tick later, which would dismiss a menu opened before it.
         await vi.waitFor(() => expect(screen.getByTestId('project-name')).toHaveFocus());
         openArrangementMenu();

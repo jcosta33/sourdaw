@@ -12,7 +12,7 @@ description: >-
 
 ## Purpose
 
-A built-in device is one identity spread over a descriptor, a Rust engine, an engine node, a worklet processor, an offline path and a panel. A change that reaches only some layers ships a control that looks alive and is not. When adding a device or modifying the WASM pipeline, read [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md) and [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md). This skill holds the rules and the traps; it does not repeat them.
+A built-in device is one identity spread over a descriptor, a Rust engine, an engine node, a worklet processor, an offline path and a panel. A change that reaches only some layers ships a control that looks alive and is not. The touch map and rules below cover every layer you must change.
 
 ## Touch map
 
@@ -35,6 +35,23 @@ A built-in device is one identity spread over a descriptor, a Rust engine, an en
 | Panel gate                                      | `PANELLED_DEVICE_TYPES` in `src/modules/WorkspaceShell/useCases/panels/devicePanels/showDevicePanelForType.ts`            |
 | Stylesheet                                      | `<device>-faceplate`, `-window`, `-tab-active` if tabbed, in `src/styles/main.css`                                        |
 | Handler map, only if the device owns AppActions | `src/app/getProductionCommandHandlerMaps.ts`                                                                              |
+
+## State and loading
+
+- Multi-instance device state is keyed by `deviceId`: `createStore<Record<string, DeviceState>>`.
+  The patch store is a public read contract; all writes go through the module's own use cases or
+  `executeAppAction`. Keep high-frequency meter data (~60 Hz) in a separate telemetry store, never
+  the patch store: rewriting the patch map at meter rate churns persistence and undo (Gluten uses
+  `glutenStore` and `glutenMeterStore`).
+- Public WASM URLs are fetched and compiled once on the main thread through `fetchWasmModule`; the
+  first request revalidates the HTTP cache while the in-memory promise still performs one request
+  and compilation per runtime URL. Each acquisition holds a short-lived version lease: aborting the
+  request or failing host construction releases it, while a successful handoff commits one URL per
+  generated-glue bundle to the `AudioContext`. wasm-bindgen initialization is a realm singleton:
+  mixing bundle versions fails explicitly, and a version change requires a fresh context. Each
+  admitted `AudioWorkletNode` receives the structured-cloneable `WebAssembly.Module` in
+  `processorOptions` and calls `initSync({ module: wasmModule })`; the shared handshake is
+  `src/infra/audioWorklet/workletInitShared.ts`.
 
 ## Core rules
 
@@ -90,17 +107,16 @@ A panel control must write to the object that renders audio, not to a mirror of 
 
 Settle these in the lane before publishing, per [delivery-orchestration "Before publishing"](../delivery-orchestration/SKILL.md):
 
-- **wasm:** any non-test edit in a package's Rust dependency closure, a comment included, changes its hash. Take the package and script from `scripts/wasm-artifacts.ts` (`wasm:dsp`, `wasm:proof-chamber`, `wasm:scoring`, `wasm:decoder`), rebuild that package, run `pnpm wasm:manifest`, stage, then `pnpm wasm:verify`. Never hand-edit `src/modules/AudioEngine/wasm/`.
-- **Descriptor or guidance text:** changes that device's line in `evidence/agent-campaign/capability-inventory.txt`, one line per changed entry, which `src/app/__tests__/agentCampaignBaseline.spec.ts` compares line by line against the live inventory. Regenerate it with `pnpm test:run src/app/__tests__/agentCampaignBaseline.spec.ts --update` and commit. `evidence/agent-campaign/manifest.json` still pins the digest of every fixture file its suites name, so any edit to one moves it. List stale digests with `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`, rewrite with `--write`, commit. It also changes the device's `descriptor-v1:` fingerprint pinned in `BASELINE_DESCRIPTOR_VERSION_PINS` in `src/modules/Arrangement/useCases/__tests__/getDeviceContractVersionForCommand.spec.ts`. Guidance must fit the per-page receipt budget in `src/modules/AiRuntime/useCases/__tests__/deviceManifestPaging.spec.ts`: cut wording, never the budget.
+- **wasm:** any non-test edit in a package's Rust dependency closure, a comment included, puts that package in scope for the required PR rebuild-and-compare freshness gate. The canonical artifacts are the Ubuntu-hosted build: the Hosted WASM artifacts workflow builds all four declared packages (`wasm:dsp`, `wasm:proof-chamber`, `wasm:scoring`, `wasm:decoder` from `scripts/wasm-artifacts.ts`), and the required freshness job rebuilds on Ubuntu. A local macOS rebuild alone cannot prove byte freshness or replace canonical Ubuntu outputs when it differs. After adopting the canonical outputs, run `pnpm wasm:manifest`, stage and commit; PR CI verifies the committed surface. Never hand-edit `src/modules/AudioEngine/wasm/`.
+- **Descriptor or guidance text:** changes the device's `descriptor-v1:` fingerprint pinned in `BASELINE_DESCRIPTOR_VERSION_PINS` in `src/modules/Arrangement/useCases/__tests__/getDeviceContractVersionForCommand.spec.ts`. Guidance must fit the per-page receipt budget in `src/modules/AiRuntime/useCases/__tests__/deviceManifestPaging.spec.ts`: cut wording, never the budget.
 - **Release tracked set:** a committed edit under `crates/daw-dsp/src/grand_boule` or to ADR 0036 needs `pnpm release:restamp:tracked-set`, which rewrites `release/open-source-inventory.json`. Files in the other `GRAND_BOULE_RELEASE_REGISTRY` boundaries (`scripts/checkReleaseInventory.ts`) need no inventory edit: they record only `tracked-set:<label>`, which moves when a boundary is added, removed, or renamed.
 - **Handler map:** a new map is registered in `src/app/bootstrap.ts` and assembled in `src/app/getProductionCommandHandlerMaps.ts`; `src/app/__tests__/bootstrap.spec.ts` pins the registration order, so update it. A device without AppActions of its own gets no map.
 
 **Why:** each is a pin on content, not on the changed paths, so "I touched nothing pinned" is not evidence.
 
-**Enforced by:** PR CI (wasm freshness, release inventory, the specs above). Run the exact affected specs locally under `pnpm guard`; leave broad suites to CI.
+**Enforced by:** PR CI (wasm freshness, release inventory, the specs above). PR CI runs the affected specs; leave broad suites to CI.
 
 ## References
 
-- When adding a device or modifying the WASM pipeline, read [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md) and [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md).
 - [src/modules/AudioEngine/AGENTS.md](../../../src/modules/AudioEngine/AGENTS.md), [src/modules/Arrangement/AGENTS.md](../../../src/modules/Arrangement/AGENTS.md), [crates/daw-dsp/AGENTS.md](../../../crates/daw-dsp/AGENTS.md)
 - Related skills: `web-audio-engine`, `plugin-hosting`, `ui-patterns`, `testing-file-layout`

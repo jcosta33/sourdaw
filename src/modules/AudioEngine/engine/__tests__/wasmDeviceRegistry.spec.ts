@@ -519,6 +519,8 @@ function createProofNodeResult(): ProofNodeResult {
         disconnect: vi.fn(),
         onLatencyChanged: proofNodeMocks.onLatencyChanged,
         onMeterData: proofNodeMocks.onMeterData,
+        acceptsScheduledParam: vi.fn(),
+        scheduleParam: vi.fn(),
         ready: Promise.resolve({ latency: 0 }),
         reorderModules: proofNodeMocks.reorderModules,
         resetIntegrated: proofNodeMocks.resetIntegrated,

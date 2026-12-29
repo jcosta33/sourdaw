@@ -127,7 +127,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                     aria-pressed={track.frozen || isStale}
                 >
                     {freezeButtonIcon()}
-                    <span className="text-[10px] font-medium">{freezeButtonLabel()}</span>
+                    <span className="font-medium">{freezeButtonLabel()}</span>
                 </Button>
             </>
         );
@@ -159,6 +159,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                                 }
                             }}
                             autoFocus
+                            aria-label={`Track name for ${track.name}`}
                         />
                     ) : (
                         <Button
@@ -173,6 +174,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                                 setEditingName(true);
                                 setNameValue(track.name);
                             }}
+                            aria-label={`Rename track: ${track.name}`}
                         >
                             {track.name}
                         </Button>

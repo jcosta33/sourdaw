@@ -115,12 +115,15 @@ vi.mock('#/modules/Command/useCases', () => ({
     resetActionReplayAuthority: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectRootIdentity: () => 'root-identity',
+    getBranchesLostOnReplacement: () => ({ lost: [] }),
     compactProject: mockCompactProject,
     projectActionHistoryToStore: mockProjectActionHistoryToStore,
     resetCrdtProject: mockResetCrdtProject,
     startCrdtAutoSave: mockStartCrdtAutoSave,
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     settleProjectSwitchPluginTeardown: mockSettleProjectSwitchPluginTeardown,
     unloadPlugin: mockUnloadPlugin,
     unloadPluginsBeforeProjectSwitch: mockUnloadLoadedExternalPlugins,

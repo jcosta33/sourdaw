@@ -44,17 +44,60 @@ describe('DawMenuParts', () => {
         expect(screen.getByText('⌘S')).toBeInTheDocument();
     });
 
+    it('marks an active DawMenuButton with a fill and a forced-colours foot', () => {
+        render(
+            <>
+                <DawMenuButton active>Chosen</DawMenuButton>
+                <DawMenuButton>Other</DawMenuButton>
+            </>
+        );
+        expect(screen.getByRole('button', { name: 'Chosen' })).toHaveClass('bg-lit/10', 'daw-forced-on');
+        expect(screen.getByRole('button', { name: 'Other' })).not.toHaveClass('daw-forced-on');
+    });
+
     it('turns a disabled DawMenuButton quiet by its label colour, never by opacity', () => {
         render(<DawMenuButton disabled>Save</DawMenuButton>);
         const button = screen.getByRole('button', { name: /Save/ });
         expect(button).toHaveClass('disabled:text-label-unavailable');
+        expect(button).toHaveClass(
+            'forced-colors:disabled:text-[GrayText]',
+            'forced-colors:disabled:[&_*]:text-[GrayText]'
+        );
         expect(button.className).not.toMatch(/opacity-(?!100)/u);
+    });
+
+    it('draws the leading slot, a self-coloured icon and the shortcut of a disabled DawMenuButton as unavailable', () => {
+        render(
+            <DawMenuButton
+                disabled
+                leadingContent={<span data-testid="icon" className="text-muted-foreground" />}
+                shortcut="⌘D"
+            >
+                Duplicate
+            </DawMenuButton>
+        );
+        const slot = screen.getByTestId('icon').parentElement;
+        const shortcut = screen.getByText('⌘D');
+        expect(slot).toHaveClass(
+            'text-label-unavailable',
+            '[&_*]:text-label-unavailable',
+            'forced-colors:text-[GrayText]',
+            'forced-colors:[&_*]:text-[GrayText]'
+        );
+        expect(shortcut).toHaveClass(
+            'text-label-unavailable',
+            '[&_*]:text-label-unavailable',
+            'forced-colors:text-[GrayText]',
+            'forced-colors:[&_*]:text-[GrayText]'
+        );
+        expect(shortcut).not.toHaveClass('text-text-tertiary');
     });
 
     it('turns a disabled menu row quiet by its label colour, never by opacity', () => {
         render(<DawMenuDisabledRow>No</DawMenuDisabledRow>);
         const row = screen.getByText('No').closest('[aria-disabled="true"]');
         expect(row).toHaveClass('text-label-unavailable');
+        expect(row).toHaveClass('forced-colors:text-[GrayText]', 'forced-colors:[&_*]:text-[GrayText]');
         expect(row?.className ?? '').not.toMatch(/opacity-(?!100)/u);
     });
 });
