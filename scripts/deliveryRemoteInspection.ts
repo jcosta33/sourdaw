@@ -37,36 +37,34 @@ export async function retryDeliveryClassification<Value>(
     boundary: PullRequestRemoteMutationBoundary,
     number: number
 ): Promise<Value> {
-    let attempted = false;
+    const state = { attempted: false };
     const markAttempt = () => {
-        attempted = true;
+        state.attempted = true;
         boundary.markRemoteMutationAttempt();
     };
-    let restarted = false;
     let observedPair: DeliveryPair | undefined;
-    while (true) {
+    let lastDrift: DeliveryClassificationDrift | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
             return await operation(markAttempt, observedPair);
         } catch (error) {
             if (!(error instanceof DeliveryClassificationDrift)) {
                 throw error;
             }
-            if (attempted) {
+            if (state.attempted) {
                 throw new Error(
                     `${error.message}; inspect pnpm deliver --recover-lock ${number} --owner ${boundary.ownerOid}`,
                     { cause: error }
                 );
             }
-            if (restarted) {
-                throw new Error(
-                    `PR #${number} delivery target moved again; wait for a stable current state before rerunning pnpm deliver`,
-                    { cause: error }
-                );
-            }
-            restarted = true;
+            lastDrift = error;
             observedPair = error.pair;
         }
     }
+    throw new Error(
+        `PR #${number} delivery target moved again; wait for a stable current state before rerunning pnpm deliver`,
+        { cause: lastDrift }
+    );
 }
 
 export function classifyDeliveryTarget(
