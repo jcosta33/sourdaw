@@ -191,6 +191,10 @@ describe('hosted editor Touch composed with the real recorder and Command transa
             expect(operations).toEqual(['acquire']);
             if (boundary === 'read') {
                 await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'read' } });
+                flushAutomergeStorageWrites();
+                expect(automationStore.value?.lanes[0]?.points).toEqual(initialPoints);
+                const readDocument = getCrdtDoc<{ automation: NonNullable<typeof automationStore.value> }>('root');
+                expect(readDocument?.automation.lanes[0]?.points).toEqual(initialPoints);
             }
             await stopPlayback();
             await vi.waitFor(() => expect(operations).toEqual(['acquire', 'release']));

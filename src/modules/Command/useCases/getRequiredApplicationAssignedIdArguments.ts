@@ -454,6 +454,10 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     discardRecording: ruleDrivenArguments,
     restoreRecording: ruleDrivenArguments,
     appendOverdubControllers: ruleDrivenArguments,
+    addMidiFx: ruleDrivenArguments,
+    removeMidiFx: ruleDrivenArguments,
+    bypassMidiFx: ruleDrivenArguments,
+    updateMidiFxParam: ruleDrivenArguments,
     removeOverdubControllers: ruleDrivenArguments,
 };
 

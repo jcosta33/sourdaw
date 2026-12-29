@@ -407,5 +407,9 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     discardRecording: true,
     restoreRecording: true,
     appendOverdubControllers: true,
+    addMidiFx: true,
+    removeMidiFx: true,
+    bypassMidiFx: true,
+    updateMidiFxParam: true,
     removeOverdubControllers: true,
 };

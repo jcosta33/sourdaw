@@ -3,21 +3,18 @@
  *
  * Gluten is spelled twice on the way to the same DSP. A panel, a preset and an
  * automation lane all author the descriptor's camelCase id; `set_param`
- * (`crates/daw-dsp/src/gluten/engine.rs`) matches snake_case and answers a name
- * it does not know by doing nothing. Two hosts hand that engine a name: the
- * worklet posts `set_param` through `worklets/glutenProcessor.ts`, and the
- * native body hands the same name to the same engine through
- * `GlutenBody::set_param` (`crates/daw-engine/src/scheduler.rs`). One table
- * serves both, so a strip that moves between the two runtimes cannot find one
- * parameter live and another one silent.
+ * matches snake_case and answers a name it does not know by doing nothing. Two
+ * hosts hand that engine a name: the worklet posts `set_param`, and the native
+ * body hands the same name to the same engine through `GlutenBody::set_param`.
+ * One table serves both, so a strip that moves between the two runtimes cannot
+ * find one parameter live and another one silent.
  *
  * The set is closed on purpose. `mapGlutenParamToDspParam` answers `null` for
  * an id the compressor does not address, which is what lets a caller decide —
  * `readLiveAutomationWrites` drops such a lane rather than sending the engine a
  * write it would silently discard, and `projectPatch` drops such a key rather
- * than sending one `builtin_named_parameter`
- * (`crates/sourdaw-native/src/commands/graph.rs`) would refuse, taking the
- * whole chain mapping with it.
+ * than sending one `builtin_named_parameter` would refuse, taking the whole
+ * chain mapping with it.
  */
 export const GLUTEN_DSP_PARAM_NAMES: Readonly<Record<string, string>> = {
     threshold: 'threshold',

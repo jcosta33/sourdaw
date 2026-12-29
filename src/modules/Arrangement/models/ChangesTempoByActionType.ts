@@ -402,6 +402,10 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };
 

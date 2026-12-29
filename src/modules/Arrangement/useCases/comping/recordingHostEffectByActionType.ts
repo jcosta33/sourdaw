@@ -419,6 +419,10 @@ export const recordingHostEffectByActionType: {
     discardRecording: leaveHosts,
     restoreRecording: leaveHosts,
     appendOverdubControllers: leaveHosts,
+    addMidiFx: leaveHosts,
+    removeMidiFx: leaveHosts,
+    bypassMidiFx: leaveHosts,
+    updateMidiFxParam: leaveHosts,
     removeOverdubControllers: leaveHosts,
 };
 

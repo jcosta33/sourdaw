@@ -501,5 +501,9 @@ export const macroReplayPayloadResetByActionType: {
     discardRecording: keepRecordedPayload,
     restoreRecording: keepRecordedPayload,
     appendOverdubControllers: keepRecordedPayload,
+    addMidiFx: keepRecordedPayload,
+    removeMidiFx: keepRecordedPayload,
+    bypassMidiFx: keepRecordedPayload,
+    updateMidiFxParam: keepRecordedPayload,
     removeOverdubControllers: keepRecordedPayload,
 };

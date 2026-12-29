@@ -19,7 +19,11 @@ export type CrdtProjectReplacementAttempt = (
 
 export type SettledProjectReset =
     | Exclude<Awaited<ReturnType<typeof resetCrdtProject>>, { status: 'transport-active' }>
-    | { status: 'refused'; reason: 'superseded' };
+    | { status: 'refused'; reason: 'superseded' | 'declined' };
+
+function branchLossRefusal(shouldContinue: () => boolean): SettledProjectReset {
+    return { status: 'refused', reason: shouldContinue() ? 'declined' : 'superseded' };
+}
 
 /** The replacement branch of the reset contract, derived from its callable shape. */
 export type ReplacedProject = Extract<SettledProjectReset, { status: 'replaced' }>;
@@ -103,7 +107,7 @@ export async function replaceCrdtProjectWithTransportStopped({
     // starts its reset without another turn of the event loop.
     async function attemptFirstSwitch(): Promise<Awaited<ReturnType<typeof resetCrdtProject>> | SettledProjectReset> {
         if (owesBranchApproval() && (await confirmBranchLoss({ shouldContinue })) === 'stay') {
-            return { status: 'refused', reason: 'superseded' };
+            return branchLossRefusal(shouldContinue);
         }
         return replaceProject(replaceAuthority, isQuietAtSwitch);
     }
@@ -122,7 +126,7 @@ export async function replaceCrdtProjectWithTransportStopped({
         // A branch that appeared since the approval refuses the switch too, and
         // is asked about before anything is stopped.
         if (owesBranchApproval() && (await confirmBranchLoss({ shouldContinue })) === 'stay') {
-            return { status: 'refused', reason: 'superseded' };
+            return branchLossRefusal(shouldContinue);
         }
         await stopPlayback();
         if (!shouldContinue()) {

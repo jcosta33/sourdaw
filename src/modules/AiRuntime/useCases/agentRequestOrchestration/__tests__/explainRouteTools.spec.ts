@@ -325,6 +325,26 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
+    it.each([
+        { mode: 'explain', fragments: ['The Prompt Bar is in the center of the top transport bar.'] },
+        { mode: 'plan', fragments: ['command.batch.propose', 'When a supplied specialized workflow'] },
+    ] as const)('grounds Prompt Bar navigation through $mode', async ({ mode, fragments }) => {
+        await selectHostedFixture();
+        script([[{ ...answer, arguments: { answer: 'Use the Prompt Bar.', receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where is the Prompt Bar?', { mode });
+        } finally {
+            verifyProject();
+        }
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(chatStore.value?.messages.at(-1)?.content).toBe('Use the Prompt Bar.');
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        expect(fragments.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+    });
+
     it('shows a current Prompt Bar answer with its real query evidence', async () => {
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([
@@ -516,14 +536,45 @@ describe('Explain reaches the shared answer kernel', () => {
             }
         }
     );
+    function verifyWebLlmReceipts() {
+        const receipts = agentRunStore.value?.runs[0]?.plan?.applicationToolReceipts ?? [];
+        expect(provider).toHaveBeenCalledTimes(3);
+        const text = localReceiptText(provider.mock.calls[2]![0]);
+        expect(text.length).toBeLessThanOrEqual(8192);
+        expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts });
+        const rawBytes = receipts.map((receipt) => new TextEncoder().encode(JSON.stringify(receipt)).byteLength);
+        expect(rawBytes.every((size) => size <= 16384)).toBe(true);
+        expect(rawBytes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(65536);
+    }
+
+    function verifyCloudReceipts() {
+        expect(boundary.cloud).toHaveBeenCalledTimes(3);
+        const usage = agentRunStore.value?.runs[0]?.providerUsage ?? [];
+        expect(new Set(usage.map((entry) => entry.correlationId)).size).toBe(3);
+    }
+
     it.each([
-        { backend: 'webllm', mode: 'explain' },
-        { backend: 'cloud', mode: 'explain' },
-        { backend: 'webllm', mode: 'plan' },
-        { backend: 'cloud', mode: 'plan' },
+        {
+            backend: 'webllm',
+            mode: 'explain',
+            verifyBackend: () => {
+                verifyWebLlmReceipts();
+                expect(provider.mock.calls.every(([params]) => params.max_tokens === 2048)).toBe(true);
+            },
+        },
+        {
+            backend: 'cloud',
+            mode: 'explain',
+            verifyBackend: () => {
+                verifyCloudReceipts();
+                expect(boundary.cloud.mock.calls.every((call) => call[3] === 2048)).toBe(true);
+            },
+        },
+        { backend: 'webllm', mode: 'plan', verifyBackend: verifyWebLlmReceipts },
+        { backend: 'cloud', mode: 'plan', verifyBackend: verifyCloudReceipts },
     ] as const)(
         'answers from real query, measurement and recipe receipts through $backend/$mode without project writes',
-        async ({ backend, mode }) => {
+        async ({ backend, mode, verifyBackend }) => {
             if (backend === 'cloud') {
                 await cloudSession.replace_runtime({
                     provider: 'openai-compatible',
@@ -600,26 +651,7 @@ describe('Explain reaches the shared answer kernel', () => {
                 canPreview: false,
                 canCommit: false,
             });
-            if (backend === 'webllm') {
-                expect(provider).toHaveBeenCalledTimes(3);
-                if (mode === 'explain') {
-                    expect(provider.mock.calls.every(([params]) => params.max_tokens === 2048)).toBe(true);
-                }
-                const text = localReceiptText(provider.mock.calls[2]![0]);
-                expect(text.length).toBeLessThanOrEqual(8192);
-                expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts });
-                const rawBytes = receipts.map(
-                    (receipt) => new TextEncoder().encode(JSON.stringify(receipt)).byteLength
-                );
-                expect(rawBytes.every((size) => size <= 16384)).toBe(true);
-                expect(rawBytes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(65536);
-            } else {
-                expect(boundary.cloud).toHaveBeenCalledTimes(3);
-                if (mode === 'explain') {
-                    expect(boundary.cloud.mock.calls.every((call) => call[3] === 2048)).toBe(true);
-                }
-                expect(new Set(runs[0]?.providerUsage.map((usage) => usage.correlationId)).size).toBe(3);
-            }
+            verifyBackend();
         }
     );
 

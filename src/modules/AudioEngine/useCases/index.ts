@@ -196,6 +196,7 @@ export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedBy
 export { isNativeCarryingTracks } from './livePlayback/isNativeCarryingTracks';
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
+export { isNativeDeviceTelemetryOwned } from './livePlayback/isNativeDeviceTelemetryOwned';
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';
 // Published because the MIDI module's live note sink admits a carried Crumbs sampler as well as a body that sounds notes.
 export { takesCarriedNativeNotes } from './livePlayback/takesCarriedNativeNotes';

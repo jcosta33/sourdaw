@@ -417,6 +417,10 @@ const renderReceiptGateByActionType: GateLookup = {
     discardRecording: notRenderReceiptGated,
     restoreRecording: notRenderReceiptGated,
     appendOverdubControllers: notRenderReceiptGated,
+    addMidiFx: notRenderReceiptGated,
+    removeMidiFx: notRenderReceiptGated,
+    bypassMidiFx: notRenderReceiptGated,
+    updateMidiFxParam: notRenderReceiptGated,
     removeOverdubControllers: notRenderReceiptGated,
 };
 

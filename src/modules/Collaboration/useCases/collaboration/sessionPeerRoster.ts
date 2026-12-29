@@ -20,6 +20,9 @@ import { sessionSyncHooks } from './sessionSyncHooks';
 const HOST_DEPARTED_MESSAGE =
     'The session host disconnected — this session has ended. Your local copy of the project is intact; leave the session to continue working on it.';
 
+const HOST_UNRELATED_PROJECT_MESSAGE =
+    'Could not join: the host has a different project open. Your project was not changed.';
+
 /** Cleanup timers for peers that disconnected without sending peer-leave. */
 const peerCleanupTimers = new Map<PeerId, ReturnType<typeof setTimeout>>();
 
@@ -47,12 +50,7 @@ function handlePeerMessage(
             handleQuarantinePeerMessage(peerId, message);
             return;
         case 'peer-leave':
-            // Only honor a self-leave: a peer may remove itself, never a third
-            // party. Without this a hostile joiner could eject any other peer by
-            // id (closing the underlying connection).
-            if (message.peerId === peerId) {
-                removeDepartedPeer(owner, sessionState, message.peerId);
-            }
+            handlePeerLeave(owner, sessionState, peerId, message);
             return;
     }
 }
@@ -62,6 +60,10 @@ function handleCrdtSyncPeerMessage(
     peerId: PeerId,
     message: Extract<PeerMessage, { type: 'crdt-sync' }>
 ): void {
+    if (owner.receiver) {
+        owner.receiver.receive({ peerId, message });
+        return;
+    }
     if (message.docId === DOC_ID_ASSET) {
         void owner.assetTransfer?.handleMessage(peerId, message);
         return;
@@ -107,6 +109,31 @@ function handleQuarantinePeerMessage(
     sessionSyncHooks.setPeerSyncQuarantined(quarantinedPeerId, true);
 }
 
+/**
+ * §fix-16 — As host, tell the joiner the color we assigned it (chosen in
+ * acceptAnswer) so it can reconcile its locally-picked color. The joiner
+ * recognises a peer-info whose id matches its own localPeerId as its
+ * host-assigned record.
+ */
+function sendAssignedPeerInfo(owner: InstalledSessionOwner, peerId: PeerId): void {
+    const hostState = collaborationStore.value;
+    if (!hostState?.isHost) {
+        return;
+    }
+    const assigned = hostState.peers.find((param) => param.id === peerId);
+    if (!assigned) {
+        return;
+    }
+    void owner.peerManager
+        ?.sendCrdtSync({
+            peerId,
+            message: { type: 'peer-info', peer: { ...assigned, isConnected: true, lastSeen: Date.now() } },
+        })
+        .catch((error: unknown) => {
+            logger.warn('[Collaboration] Failed to send assigned peer-info to', peerId, error);
+        });
+}
+
 function handlePeerConnected(
     owner: InstalledSessionOwner,
     sessionState: SessionState,
@@ -120,7 +147,10 @@ function handlePeerConnected(
         peerCleanupTimers.delete(peerId);
     }
 
-    owner.automergeSync?.addPeer(peerId);
+    // While receiving, `addPeer` would reset the SyncState that go-live adopts.
+    if (!owner.receiver) {
+        owner.automergeSync?.addPeer(peerId);
+    }
 
     void owner.peerManager
         ?.sendCrdtSync({
@@ -131,24 +161,7 @@ function handlePeerConnected(
             logger.warn('[Collaboration] Failed to send peer-info to', peerId, error);
         });
 
-    // §fix-16 — As host, tell the joiner the color we assigned it (chosen in
-    // acceptAnswer) so it can reconcile its locally-picked color. The joiner
-    // recognises a peer-info whose id matches its own localPeerId as its
-    // host-assigned record.
-    const hostState = collaborationStore.value;
-    if (hostState?.isHost) {
-        const assigned = hostState.peers.find((param) => param.id === peerId);
-        if (assigned) {
-            void owner.peerManager
-                ?.sendCrdtSync({
-                    peerId,
-                    message: { type: 'peer-info', peer: { ...assigned, isConnected: true, lastSeen: Date.now() } },
-                })
-                .catch((error: unknown) => {
-                    logger.warn('[Collaboration] Failed to send assigned peer-info to', peerId, error);
-                });
-        }
-    }
+    sendAssignedPeerInfo(owner, peerId);
 
     // No role or capability is assigned on connect. Completing the handshake
     // *is* the grant: this peer now has unconditional write access to the
@@ -156,6 +169,11 @@ function handlePeerConnected(
     // made the permission machinery look meaningful while never denying
     // anyone — deleted per ADR 0016 ruling 4.
     updatePeerConnectionState(peerId, true);
+
+    if (owner.receiver) {
+        owner.receiver.hostConnected(peerId);
+        return;
+    }
 
     // A reconnect must undo the session-ended state, not just paint over it:
     // the error tells the user the session is finished, and the joiner's
@@ -199,6 +217,34 @@ function removeDepartedPeer(owner: InstalledSessionOwner, sessionState: SessionS
     if (hostDeparted) {
         endSessionAfterHostDeparture(sessionState);
     }
+}
+
+function handlePeerLeave(
+    owner: InstalledSessionOwner,
+    sessionState: SessionState,
+    peerId: PeerId,
+    message: Extract<PeerMessage, { type: 'peer-leave' }>
+): void {
+    // Only honor a self-leave: a peer may remove itself, never a third
+    // party. Without this a hostile joiner could eject any other peer by
+    // id (closing the underlying connection).
+    if (message.peerId !== peerId) {
+        return;
+    }
+    if (isHostPeerOfJoinedSession(peerId)) {
+        handleHostDeparture(owner, sessionState, peerId);
+        return;
+    }
+    removePeer(owner, peerId);
+}
+
+/** The host is gone for good: it left, or its cleanup timer elapsed. */
+function handleHostDeparture(owner: InstalledSessionOwner, sessionState: SessionState, hostPeerId: PeerId): void {
+    if (owner.receiver) {
+        owner.receiver.hostLost(() => removePeer(owner, hostPeerId));
+        return;
+    }
+    removeDepartedPeer(owner, sessionState, hostPeerId);
 }
 
 /**
@@ -245,12 +291,17 @@ function handlePeerDisconnected(
         if (!liveness.canWrite(owner)) {
             return;
         }
-        removeDepartedPeer(owner, sessionState, peerId);
+        if (isHostPeerOfJoinedSession(peerId)) {
+            handleHostDeparture(owner, sessionState, peerId);
+            return;
+        }
+        removePeer(owner, peerId);
     }, PEER_CLEANUP_DELAY_MS);
     peerCleanupTimers.set(peerId, timer);
 
     const state = collaborationStore.value;
-    if (!state) {
+    // A joiner still receiving stays `connecting` until it goes live or gives up.
+    if (!state || owner.receiver) {
         return;
     }
 
@@ -350,6 +401,34 @@ function removePeer(owner: InstalledSessionOwner, peerId: PeerId): void {
     owner.peerManager?.removePeer(peerId);
 }
 
+/**
+ * Disconnect a peer whose project was refused. The message is set after the
+ * removal so nothing on that path can erase it.
+ */
+function disconnectUnrelatedPeer(owner: InstalledSessionOwner, peerId: PeerId): void {
+    if (owner.refusedPeerIds.has(peerId)) {
+        return;
+    }
+    owner.refusedPeerIds.add(peerId);
+
+    const state = collaborationStore.value;
+    const peer = state?.peers.find((param) => param.id === peerId);
+    const refusedHost = state?.isHost === false && peer?.isHost === true;
+    const name = sanitizePeerName(peer?.name ?? 'a peer');
+
+    removePeer(owner, peerId);
+
+    if (refusedHost) {
+        collaborationStore.update((current) =>
+            current ? { ...current, connectionStatus: 'disconnected', error: HOST_UNRELATED_PROJECT_MESSAGE } : current
+        );
+        return;
+    }
+    sessionSyncHooks.setCollaborationError(
+        `Disconnected ${name}: they have a different project open, so their changes were not added. Your project was not changed.`
+    );
+}
+
 function updatePeerLastSeen(peerId: PeerId): void {
     collaborationStore.update((state) => {
         if (!state) {
@@ -388,6 +467,7 @@ export const sessionPeerRoster = {
     handlePeerMessage,
     handlePeerConnected,
     handlePeerDisconnected,
+    disconnectUnrelatedPeer,
     isHostPeerOfJoinedSession,
     removeDepartedPeer,
     endSessionAfterHostDeparture,

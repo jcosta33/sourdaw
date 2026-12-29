@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
 
 test.describe('Metronome volume arm', () => {
     test.beforeEach(async ({ page }) => {
@@ -9,28 +9,27 @@ test.describe('Metronome volume arm', () => {
         await page.locator('#main-content').click();
     });
 
-    test('enabling metronome mounts volume and disabling removes it', async ({ page }) => {
+    test('the volume is offered with the metronome off and keeps its value through a toggle', async ({ page }) => {
         const metronome = page.getByRole('button', { name: 'Metronome', exact: true });
         const volume = page.getByRole('slider', { name: /^Metronome volume:/ });
 
-        let settings = await open_transport_settings(page);
-        await expect(volume).toHaveCount(0);
-        await settings.close();
+        let options = await open_playback_options(page);
+        await expect(volume).toHaveAttribute('aria-valuenow', '0.5');
+        await options.close();
 
         await metronome.click();
         await expect(metronome).toHaveAttribute('aria-pressed', 'true');
-        settings = await open_transport_settings(page);
-        await expect(volume).toBeVisible();
-        await expect(volume).toHaveAttribute('aria-valuenow', '0.5');
+        options = await open_playback_options(page);
 
         await volume.focus();
         await page.keyboard.press('ArrowRight');
         await expect(volume).not.toHaveAttribute('aria-valuenow', '0.5');
-        await settings.close();
+        const raised = await volume.getAttribute('aria-valuenow');
+        await options.close();
 
         await metronome.click();
         await expect(metronome).not.toHaveAttribute('aria-pressed', 'true');
-        await open_transport_settings(page);
-        await expect(volume).toHaveCount(0);
+        await open_playback_options(page);
+        await expect(volume).toHaveAttribute('aria-valuenow', raised ?? '');
     });
 });
