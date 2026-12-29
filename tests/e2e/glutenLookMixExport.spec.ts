@@ -155,7 +155,9 @@ async function installLiveMonitor(page: Page, trackId: string, deviceId: string)
                 channelCountMode: 'explicit',
             });
             const capture = Promise.withResolvers<LiveCaptureResult>();
-            const timeout = window.setTimeout(() => capture.resolve({ ok: false, message: 'Gluten live capture timed out' }), 15000);
+            const timeout = window.setTimeout(() => {
+                capture.resolve({ ok: false, message: 'Gluten live capture timed out' });
+            }, 15000);
             monitor.port.onmessage = ({ data }: MessageEvent<[Float32Array, Float32Array]>) => {
                 capture.resolve({
                     ok: true,
