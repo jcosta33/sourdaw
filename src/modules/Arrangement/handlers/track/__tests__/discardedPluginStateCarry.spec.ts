@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { undoHistoryStore, type UndoHistoryStoreState } from '#/modules/Command/stores';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { decodeTrackSnapshot } from '../../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../../stores/trackSnapshotDecode';
 import {
     forgetDiscardedPluginStates,
     overlayDiscardedPluginStates,

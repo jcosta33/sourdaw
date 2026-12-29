@@ -606,7 +606,7 @@ describe('ExpandedChannelStrip', () => {
 
         const swatchRow = screen.getAllByRole('button', { name: 'Set color' })[0]?.parentElement;
 
-        expect(swatchRow?.parentElement).toHaveClass('px-3', 'pt-1', 'pb-1.5');
+        expect(swatchRow?.parentElement).toHaveClass('pl-[26px]', 'pr-2', 'pt-1', 'pb-1.5');
     });
 
     it('opens a context menu at the click position and closes it after choosing Mute', () => {
@@ -1209,7 +1209,7 @@ describe('ExpandedChannelStrip', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
 
         openContextMenu();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Drums VCA' }));
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Drums VCA' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
             {
                 type: 'setTrackVca',
@@ -1235,6 +1235,19 @@ describe('ExpandedChannelStrip', () => {
                 expectedVcaTrackId: null,
             },
         });
+    });
+
+    it('draws the channel menu outside a contained ancestor, so its fixed position is the pointer', () => {
+        // The bottom dock is `contain: strict`, which makes it the containing block of any fixed descendant.
+        renderWithTooltip(
+            <div className="contain-strict">
+                <ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />
+            </div>
+        );
+
+        openContextMenu();
+
+        expect(screen.getByRole('menuitem', { name: 'Remove Channel' }).closest('.contain-strict')).toBeNull();
     });
 
     it('removes the channel only after the user confirms', async () => {

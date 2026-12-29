@@ -131,6 +131,7 @@ collaborationAssetTransfer.configure({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         isFaustInstrumentModule: vi.fn(() => false),
         registerFaustDSP: vi.fn(),
         activateExternalPlugin: mocks.activateExternalPlugin,

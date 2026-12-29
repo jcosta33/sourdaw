@@ -25,7 +25,7 @@ export function getSwitchProps({ checked }: MenuItem) {
     return {
         role: 'menuitemcheckbox',
         'aria-checked': checked,
-        trailingContent: checked ? <Check className="size-3" aria-hidden="true" /> : undefined,
+        leadingContent: checked ? <Check className="size-3" aria-hidden="true" /> : undefined,
     };
 }
 

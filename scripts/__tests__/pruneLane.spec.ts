@@ -313,7 +313,9 @@ describe('prune shell boundary', () => {
             capture: (command: string, args: string[]) => {
                 captures.push({ command, args });
                 if (command === 'ps') {
-                    return `${process.pid} ${process.getuid?.()} S`;
+                    return args[1]?.includes('lstart=')
+                        ? `${process.pid} ${process.getuid?.()} S Sat Jan  1 00:00:00 2000`
+                        : `${process.pid} ${process.getuid?.()} S`;
                 }
                 if (command === 'lsof') {
                     return `p${process.pid}\0\nfcwd\0tDIR\0n${target}\0\n`;
@@ -355,11 +357,15 @@ describe('prune lane-in-use detection', () => {
     const uid = process.getuid?.();
     // The census lane removal trusts: a same-user process list and a NUL-framed per-user lsof catalog.
     const portWithCensus = (lsof: string, ps = `${process.pid} ${uid} S\n999 ${uid} S`) => {
+        const identities = ps
+            .split('\n')
+            .map((line) => `${line} Sat Jan  1 00:00:00 2000`)
+            .join('\n');
         const lsofCalls: string[][] = [];
         const port = shellPort({
             capture: (command: string, args: string[]) => {
                 if (command === 'ps') {
-                    return ps;
+                    return args[1]?.includes('lstart=') ? identities : ps;
                 }
                 if (command === 'lsof') {
                     lsofCalls.push(args);
@@ -402,7 +408,11 @@ describe('prune lane-in-use detection', () => {
                 `${process.pid} ${uid} S\n${live.pid} ${uid} S`
             );
 
-            expect(() => port.active(target)).toThrow('open-file inspection omitted a live process');
+            expect(() => port.active(target)).toThrow(
+                process.platform === 'darwin'
+                    ? 'open-file inspection has an uncovered successor process'
+                    : 'open-file inspection omitted a live process'
+            );
         } finally {
             live.kill('SIGKILL');
         }
@@ -424,7 +434,9 @@ describe('prune fleet path identity', () => {
             const port = shellPort({
                 capture: (command: string, args: string[]) => {
                     if (command === 'ps') {
-                        return `${process.pid} ${uid} S\n999 ${uid} S`;
+                        return args[1]?.includes('lstart=')
+                            ? `${process.pid} ${uid} S Sat Jan  1 00:00:00 2000\n999 ${uid} S Sat Jan  1 00:00:00 2000`
+                            : `${process.pid} ${uid} S\n999 ${uid} S`;
                     }
                     if (command === 'lsof') {
                         // lsof reports the real path of the build's open file, never git's alias.

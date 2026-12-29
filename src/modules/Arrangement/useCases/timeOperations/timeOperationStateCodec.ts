@@ -2,7 +2,7 @@ import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceF
 import { withoutTrackViewFields } from '../../models/TrackViewFields';
 import { sanitize_marker_store_state, type MarkerStoreState } from '../../stores/markerStore';
 import { createClipWriteTargetIndex } from '../../stores/resolveEligibleClipWriteTarget';
-import { sanitizeTrackSnapshot } from '../../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 
 import type { TrackState } from '../../repositories/track/getTrackState';
 
