@@ -144,7 +144,7 @@ function isProtectedFreezeKey(
 }
 
 function readFreezeOwner(key: IDBValidKey, metadata: BufferMeta | undefined): number | undefined {
-    let owner = metadata?.owner;
+    let owner = metadata?.freezeProjectId;
     if (typeof key === 'string' && residentFreezeProjectIds.has(key)) {
         owner = residentFreezeProjectIds.get(key);
     }
