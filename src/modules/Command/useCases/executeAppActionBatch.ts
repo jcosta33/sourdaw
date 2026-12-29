@@ -24,13 +24,19 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
             if (prepared.kind === 'result') {
                 return prepared.result;
             }
-            const pendingHistoryActions = prepared.preparedActions.flatMap(({ action, description }) =>
-                description === null
-                    ? []
-                    : [action, description.inverseAction ?? undefined, description.redoAction ?? undefined].filter(
-                          (value): value is AppAction => value !== undefined
-                      )
-            );
+            const pendingHistoryActions: AppAction[] = [];
+            for (const { action, description } of prepared.preparedActions) {
+                if (description === null) {
+                    continue;
+                }
+                pendingHistoryActions.push(action);
+                if (description.inverseAction) {
+                    pendingHistoryActions.push(description.inverseAction);
+                }
+                if (description.redoAction) {
+                    pendingHistoryActions.push(description.redoAction);
+                }
+            }
             const releasePendingHistoryActions = beginPendingHistoryActions(pendingHistoryActions);
             try {
                 return await executePreparedAppActionBatch({
