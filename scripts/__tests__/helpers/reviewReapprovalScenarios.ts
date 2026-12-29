@@ -166,6 +166,7 @@ function fixture() {
         baseRef: 'main',
         mergeable: 'MERGEABLE',
         threads: 0,
+        finalRootOnly: false,
         locked: false,
         posts: 0,
         healthReads: 0,
@@ -176,9 +177,9 @@ function fixture() {
         beforeFinalContext: (): void => undefined,
         afterPost: (): void => undefined,
     };
-    const reviewState = () => ({
-        latestReviewerStateOnHead: remote.at(-1)?.state ?? null,
-        latestReviewerReviewDatabaseId: remote.at(-1)?.id ?? null,
+    const reviewState = (latest = remote.at(-1)) => ({
+        latestReviewerStateOnHead: latest?.state ?? null,
+        latestReviewerReviewDatabaseId: latest?.id ?? null,
         latestReviewerCommitOid: head,
         unresolvedThreads: state.threads,
     });
@@ -210,7 +211,7 @@ function fixture() {
             state.afterHealth();
             return state.health;
         },
-        reviewState,
+        reviewState: () => reviewState(),
         supplementalApprovalContext: () => {
             state.beforeFinalContext();
             if (state.head !== head || state.baseRef !== 'main' || state.base !== base) {
@@ -219,7 +220,11 @@ function fixture() {
             if (state.mergeable !== 'MERGEABLE' && state.mergeable !== 'UNKNOWN' && state.mergeable !== 'CONFLICTING') {
                 throw new Error('fixture mergeability is unavailable');
             }
-            return { kind: 'current', mergeable: state.mergeable, review: reviewState() };
+            return {
+                kind: 'current',
+                mergeable: state.mergeable,
+                review: reviewState(state.finalRootOnly ? remote[0] : undefined),
+            };
         },
         remoteReview: (_number, id) => remote.find((review) => review.id === id),
         reviewComments: (_number, id) => {
@@ -603,7 +608,8 @@ export function registerReviewReapprovalScenarios(): void {
                 expect(f.state.healthReads).toBe(1);
                 expect(f.state.posts).toBe(0);
                 expect(deliveryAuthorization(readDossier(f.round))).toBeUndefined();
-            }));
+            })
+        );
 
         it('refuses forged old-ID authority, changed evidence and an incomplete correction', () =>
             withFixture(async (f) => {
@@ -792,6 +798,66 @@ export function registerReviewReapprovalScenarios(): void {
                 expect(JSON.stringify(f.remote[0])).toBe(originalReview);
                 expect(readFileSync(join(f.bundle, 'dossier.json'))).toEqual(root);
             }));
+
+        it.each(['fresh', 'interrupted'])(
+            'retains a stale original approval observation on the %s path until the replacement is visible',
+            (path) =>
+                withFixture(async (f) => {
+                    const root = readFileSync(join(f.bundle, 'dossier.json'));
+                    const rootCaller = readFileSync(join(f.bundle, 'review.json'));
+                    if (path === 'interrupted') {
+                        f.state.afterPost = () => {
+                            throw new Error('fixture interrupted after remote POST');
+                        };
+                        await expect(f.publish()).rejects.toThrow(/interrupted/);
+                    }
+                    f.state.finalRootOnly = true;
+                    if (path === 'fresh') {
+                        await expect(f.publish()).rejects.toThrow(/still observes original approval 99/);
+                    } else {
+                        await expect(f.recover()).rejects.toThrow(/still observes original approval 99/);
+                    }
+                    const pending = readFileSync(join(f.round, 'dossier.json'));
+                    const pendingCaller = readFileSync(join(f.round, 'review.json'));
+                    const landed = JSON.stringify(f.remote);
+                    expect(f.remote.map((review) => review.id)).toEqual([99, 100]);
+                    expect(f.state.posts).toBe(1);
+                    expect(deliveryAuthorization(readDossier(f.round))).toBeUndefined();
+                    expect(readDossier(f.round).events.some((event) => event.kind === 'review-published')).toBe(false);
+                    await expect(f.recover()).rejects.toThrow(/still observes original approval 99/);
+                    const { original, retained } = f.recoveryJournal();
+                    if (
+                        !isReviewPublicationPullRequestMutationLockOwner(original.record) ||
+                        !isReviewPublicationPullRequestMutationLockOwner(retained.record)
+                    ) {
+                        throw new TypeError('expected the original and retained review-publication journal');
+                    }
+                    expect(retained.oid).not.toBe(original.oid);
+                    expect(retained.record).toMatchObject({
+                        expectedHead: head,
+                        afterApprovalId: 99,
+                        payloadDigest: original.record.payloadDigest,
+                        mutation: { phase: 'remote-mutation-attempted' },
+                    });
+                    expect(readFileSync(join(f.round, 'dossier.json'))).toEqual(pending);
+                    expect(readFileSync(join(f.round, 'review.json'))).toEqual(pendingCaller);
+                    expect(JSON.stringify(f.remote)).toBe(landed);
+                    f.state.finalRootOnly = false;
+                    expect(f.state.mergeable).toBe('MERGEABLE');
+                    await f.recover();
+                    await f.publish();
+                    const recovered = readDossier(f.round);
+                    expect(deliveryAuthorization(recovered)?.reviewId).toBe(100);
+                    expect(recovered.events.filter((event) => event.kind === 'review-published')).toHaveLength(1);
+                    expect(recovered.events.filter((event) => event.kind === 'delivery-authorized')).toHaveLength(1);
+                    expect(f.state.posts).toBe(1);
+                    expect(JSON.stringify(f.remote)).toBe(landed);
+                    expect(readFileSync(join(f.bundle, 'dossier.json'))).toEqual(root);
+                    expect(readFileSync(join(f.bundle, 'review.json'))).toEqual(rootCaller);
+                    expect(readFileSync(join(f.round, 'review.json'))).toEqual(pendingCaller);
+                }),
+            30_000
+        );
 
         it.each(['unavailable', 'inconsistent'])(
             'retains native recovery on a final %s context without authority',

@@ -20,7 +20,8 @@ function supplementalApprovalCanAuthorize(
     head: string,
     reviewId: number,
     bundle: string,
-    port: ApprovalAuthorizationPort
+    port: ApprovalAuthorizationPort,
+    rootApprovalId: number | undefined
 ): boolean {
     if (port.supplementalApprovalContext === undefined) {
         fail('supplemental approval requires a complete final context reader');
@@ -30,6 +31,16 @@ function supplementalApprovalCanAuthorize(
         return false;
     }
     assertCompleteReviewerIdentityForBinding(context.review, reviewId);
+    if (rootApprovalId === undefined) {
+        fail('supplemental approval binding requires its recorded original approval');
+    }
+    if (
+        context.review.latestReviewerStateOnHead === 'APPROVED' &&
+        context.review.latestReviewerReviewDatabaseId === rootApprovalId &&
+        context.review.latestReviewerCommitOid === head
+    ) {
+        fail(`supplemental approval still observes original approval ${rootApprovalId}; retry retained journal`);
+    }
     if (
         context.review.latestReviewerStateOnHead !== 'APPROVED' ||
         context.review.latestReviewerReviewDatabaseId !== reviewId ||
@@ -52,10 +63,11 @@ export function approvalCanAuthorize(
     reviewId: number,
     bundle: string,
     port: ApprovalAuthorizationPort,
-    roundBundle?: string
+    roundBundle?: string,
+    rootApprovalId?: number
 ): boolean {
     if (roundBundle !== undefined) {
-        return supplementalApprovalCanAuthorize(number, head, reviewId, bundle, port);
+        return supplementalApprovalCanAuthorize(number, head, reviewId, bundle, port, rootApprovalId);
     }
     if (port.reviewState === undefined) {
         fail(
