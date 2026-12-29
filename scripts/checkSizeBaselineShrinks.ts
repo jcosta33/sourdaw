@@ -250,7 +250,19 @@ export async function runSizeBaselineCheck(
             try {
                 const { readAdvisoryGit, reportProductionFileSizeGrowth } = await import('./fileSizeRatchet.ts');
                 const readGit = (cwd: string, args: string[]) => readAdvisoryGit(cwd, args).toString('utf8');
-                const advisoryBase = resolveBase(root, explicitBase, readGit);
+                if (readGit(root, ['rev-parse', '--is-shallow-repository']) !== 'false\n') {
+                    throw new Error('shallow ancestry cannot establish the advisory base');
+                }
+                let advisoryBase: string;
+                if (explicitBase === undefined) {
+                    const bases = readGit(root, ['merge-base', '--all', 'HEAD', BASE_REF]);
+                    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})\n$/u.test(bases)) {
+                        throw new Error('expected exactly one complete advisory merge base');
+                    }
+                    advisoryBase = bases.trim();
+                } else {
+                    advisoryBase = resolveBase(root, explicitBase, readGit);
+                }
                 const head = readGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
                 process.stdout.write(`${reportProductionFileSizeGrowth(root, advisoryBase, head).join('\n')}\n`);
             } catch (error) {
