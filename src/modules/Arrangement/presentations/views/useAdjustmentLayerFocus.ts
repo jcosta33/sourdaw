@@ -1,11 +1,12 @@
 import { type FocusEvent, type RefObject, useRef, useState } from 'react';
 
+import { useAnnouncement } from '#/components/daw/useAnnouncement';
+import { useItemFocusRecovery } from '#/components/useItemFocusRecovery';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-import { type AdjustmentLayer } from '../../stores/adjustmentLayer';
+import { adjustmentLayerStore, type AdjustmentLayer } from '../../stores/adjustmentLayer';
 
 import { useItemFocus } from './useItemFocus';
-import { useItemFocusRecovery } from './useItemFocusRecovery';
 
 type AdjustmentLayerFocusInput = {
     layers: readonly AdjustmentLayer[];
@@ -29,6 +30,61 @@ const removeHeld = async (
     }
 };
 
+const removeHeldLayer = async ({
+    layers,
+    layerId,
+    byKey,
+    setUnrecovered,
+    announce,
+}: {
+    layers: readonly AdjustmentLayer[];
+    layerId: string;
+    byKey: boolean;
+    setUnrecovered: (itemId: string | null) => void;
+    announce: (text: string) => void;
+}): Promise<void> => {
+    const layer = layers.find((candidate) => candidate.id === layerId);
+    await removeHeld(setUnrecovered, layerId, byKey, () =>
+        executeUserAppAction({ type: 'removeAdjustmentLayer', payload: { layerId } })
+    );
+    const currentLayers = adjustmentLayerStore.value?.layers;
+    if (layer && currentLayers && !currentLayers.some((candidate) => candidate.id === layerId)) {
+        announce(`${layer.name} adjustment layer removed`);
+    }
+};
+
+const removeHeldRegion = async ({
+    layers,
+    layerId,
+    regionId,
+    byKey,
+    setUnrecovered,
+    announce,
+    onPointerRemoved,
+}: {
+    layers: readonly AdjustmentLayer[];
+    layerId: string;
+    regionId: string;
+    byKey: boolean;
+    setUnrecovered: (itemId: string | null) => void;
+    announce: (text: string) => void;
+    onPointerRemoved: () => void;
+}): Promise<void> => {
+    const region = layers
+        .find((candidate) => candidate.id === layerId)
+        ?.regions.find((candidate) => candidate.id === regionId);
+    await removeHeld(setUnrecovered, regionId, byKey, () =>
+        executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
+    );
+    const currentLayer = adjustmentLayerStore.value?.layers.find((candidate) => candidate.id === layerId);
+    if (region && currentLayer && !currentLayer.regions.some((candidate) => candidate.id === regionId)) {
+        announce(`Adjustment region, beats ${region.startBeat.toFixed(2)} to ${region.endBeat.toFixed(2)} removed`);
+    }
+    if (!byKey) {
+        onPointerRemoved();
+    }
+};
+
 /** Which layer row and region hold the strip's focus, and where it goes when either goes. */
 export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }: AdjustmentLayerFocusInput) => {
     const [heldLayerId, setHeldLayerId] = useState<string | null>(null);
@@ -36,6 +92,7 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
     const [requestedRegionId, setRequestedRegionId] = useState<string | null>(null);
     const rowsRef = useRef(new Map<string, HTMLElement>());
     const { registerButton, requestFocus } = useItemFocus();
+    const { announcement, announce } = useAnnouncement();
 
     const focusRow = (layerId: string): void => {
         rowsRef.current.get(layerId)?.focus({ preventScroll: true });
@@ -63,17 +120,8 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
         focusAfterLast: () => focusAfterCollapse?.(),
     });
 
-    const removeHeldRegion = async (layerId: string, regionId: string, byKey: boolean): Promise<void> => {
-        await removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
-            executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
-        );
-        // A menu a key opened hands the focus back to the region, and the layer with it.
-        if (!byKey && !rowsRef.current.get(layerId)?.contains(document.activeElement)) {
-            layerFocus.releaseFocusOf(layerId);
-        }
-    };
-
     return {
+        announcement,
         requestedRegionId,
         registerRegion: registerButton,
         registerRow:
@@ -107,12 +155,23 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
             layerFocus.releaseFocusOnBlur(event);
         },
         removeLayer: (layerId: string, byKey: boolean): void => {
-            void removeHeld(layerFocus.setUnrecovered, layerId, byKey, () =>
-                executeUserAppAction({ type: 'removeAdjustmentLayer', payload: { layerId } })
-            );
+            void removeHeldLayer({ layers, layerId, byKey, setUnrecovered: layerFocus.setUnrecovered, announce });
         },
         removeRegion: (layerId: string, regionId: string, byKey: boolean): void => {
-            void removeHeldRegion(layerId, regionId, byKey);
+            void removeHeldRegion({
+                layers,
+                layerId,
+                regionId,
+                byKey,
+                setUnrecovered: regionFocus.setUnrecovered,
+                announce,
+                onPointerRemoved: () => {
+                    // A menu a key opened hands the focus back to the region, and the layer with it.
+                    if (!rowsRef.current.get(layerId)?.contains(document.activeElement)) {
+                        layerFocus.releaseFocusOf(layerId);
+                    }
+                },
+            });
         },
     };
 };

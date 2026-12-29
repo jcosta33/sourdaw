@@ -11,9 +11,11 @@ import { chordTrackStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { getTimelineMinimapDisplayHeight } from '#/utils/TimelineMinimap/timelineMinimapHeight';
 
+import { hasUserArrangeTracks } from '../helpers/hasUserArrangeTracks';
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
 import { getArrangementMinimumHeight } from './arrangementLayout';
+import { showsChordRow } from './Timeline/chordTrack/chordTrackModel';
 import { getScratchPadRenderedHeight } from './Timeline/scratchPadHeight';
 
 /** A live resize preview wins over the stored minimap height while it lasts. */
@@ -45,7 +47,7 @@ export const useArrangementMinimumHeight = (): number => {
     const { sections } = useStore(markerStore, { markers: [], sections: [] });
     const showHiddenTracks = useStore(timelineEditingStore, defaultTimelineEditingState).showHiddenTracks;
 
-    const hasUserTracks = tracks.some((track) => track.kind !== 'master' && track.kind !== 'folder');
+    const hasUserTracks = hasUserArrangeTracks(tracks);
     if (mode === 'automation' || !hasUserTracks) {
         return 0;
     }
@@ -58,7 +60,7 @@ export const useArrangementMinimumHeight = (): number => {
             timelineMinimapPreviewHeight,
             preferences.timelineMinimapHeight
         ),
-        hasChords: chordState.events.length > 0 || chordState.enabled,
+        hasChords: showsChordRow(chordState),
         surfaceMinimumHeight: getTimelineSurfaceMinimumHeight(
             tracks,
             selectedTrackId,

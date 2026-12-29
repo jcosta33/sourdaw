@@ -5,11 +5,12 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { SEMANTIC_CLIP_MAX_BEATS, SEMANTIC_CLIP_MAX_END_BEAT } from '../../models/SemanticCommandList';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { validateNotesWithinClipWindow } from '../../transformers/validateNotesWithinClipWindow';
+
 import {
     getSpentCreationBudgetReason,
     SPENT_CREATION_BUDGET_INFIX,
     SPENT_CREATION_BUDGET_PREFIX,
-} from '../agentReference/creativeAuthorityReasons';
+} from './creativeAuthorityReasons';
 
 type AutomationLaneValueRange = NonNullable<ProjectContext['automationLanes']>[number];
 type GroundingRules = NonNullable<ReturnType<typeof getExecutableAppActionGroundingRules>>;
@@ -29,13 +30,6 @@ function getAutomationLaneValueRange(
         return null;
     }
     return lane;
-}
-
-function numbersMatch(valueRule: NumberValueRule, expected: number, asserted: number): boolean {
-    if (valueRule.match === 'exact') {
-        return Object.is(expected, asserted);
-    }
-    return Math.abs(expected - asserted) < 0.000_001;
 }
 
 function validatePlanCreatedClipSpan(argumentsRecord: Readonly<Record<string, unknown>>): string | null {
@@ -169,7 +163,6 @@ export const batchValidationHelpers = {
     getAutomationLaneValueRange,
     getCreatedObjectTypes,
     isSpentCreationBudgetReason,
-    numbersMatch,
     resolvePlanCreatedRideAlong,
     validatePlanCreatedClipSpan,
     validatePlanCreatedNotes,

@@ -349,8 +349,8 @@ describe('planReviewRisk', () => {
             const result = reviewPlan([handwritten(path, 1, 1)]);
             expect(result.riskClasses, path).toContain('native-security');
         }
-        expect(closurePaths).toContain('scripts/resourceGuardStorageProcessProof.ts');
-        expect(reviewPlan([handwritten('scripts/resourceGuardStorageProcessProof.ts', 1, 1)]).riskClasses).toEqual([
+        expect(closurePaths).toContain('scripts/resourceGuardStorage.ts');
+        expect(reviewPlan([handwritten('scripts/resourceGuardStorage.ts', 1, 1)]).riskClasses).toEqual([
             'native-security',
         ]);
     });
@@ -767,6 +767,14 @@ describe('planReviewRisk', () => {
             expect(reviewStanceFloor(result)).toBe(3);
         }
     );
+
+    it('classifies the shared WASM builder for audio and security review', () => {
+        const result = planNumstat(['5\t5\tscripts/buildWasmPackage.ts']);
+        expect(result.riskClasses).toContain('realtime-audio');
+        expect(result.riskClasses).toContain('native-security');
+        expect(result.triggers).toContain('realtime-audio:scripts/buildWasmPackage.ts');
+        expect(result.triggers).toContain('native-security:scripts/buildWasmPackage.ts');
+    });
 
     it.each([
         ['public/audio/worklets/sidechain-compressor-processor.js', 'realtime-audio:public/audio/worklets/'],

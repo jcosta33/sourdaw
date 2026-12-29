@@ -188,6 +188,35 @@ describe('releaseAllActiveNotes', () => {
         expect(stop).toHaveBeenCalledWith(4.02);
     });
 
+    it.each([true, false])('retires each monitored voice before common fade, held=%s', (held) => {
+        const retire = vi.fn(() => held);
+        const target = vi.fn();
+        const stop = vi.fn();
+        const key = createWebMidiNoteKey(0, 64);
+        activeNotes.set(key, {
+            channel: 0,
+            note: 64,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 0,
+            startBeat: 0,
+            monitoredSynthVoice: { retire, setPitchBend: vi.fn() },
+            osc: { stop, _env: { gain: { setTargetAtTime: target } } } as unknown as OscillatorNode,
+        });
+        channelToNote.set(0, key);
+        const input = { getCurrentTime: () => 4, getTrackStrip: () => undefined, releaseNativeNote: () => {} };
+
+        releaseAllActiveNotes(input);
+        releaseAllActiveNotes(input);
+
+        expect(retire).toHaveBeenCalledExactlyOnceWith(4);
+        expect(retire.mock.invocationCallOrder[0]).toBeLessThan(target.mock.invocationCallOrder[0]!);
+        expect(target).toHaveBeenCalledExactlyOnceWith(0, 4, 0.005);
+        expect(stop).toHaveBeenCalledExactlyOnceWith(4.02);
+        expect(activeNotes.size).toBe(0);
+        expect(channelToNote.size).toBe(0);
+    });
+
     it('releases every held note, not only the first', () => {
         const { strip, fermenter_note_off } = make_strip();
         for (const note of [60, 62, 64]) {

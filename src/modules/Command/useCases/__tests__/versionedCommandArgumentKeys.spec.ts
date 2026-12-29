@@ -38,6 +38,14 @@ describe('versioned linked pattern replay arguments', () => {
             expect(validateVersionedCommandArguments('relinkClipAudioSources', { targets: [invalid] })).toBe(false);
         }
     });
+    it('admits a pitch-commit inverse for a clip with or without a source file', () => {
+        const payload = { clipId: 'clip', audioBufferId: 'source' };
+        expect(validateVersionedCommandArguments('restoreClipFileId', { ...payload, fileId: 'source.wav' })).toBe(true);
+        expect(validateVersionedCommandArguments('restoreClipFileId', { ...payload, fileId: null })).toBe(true);
+        expect(validateVersionedCommandArguments('restoreClipFileId', { ...payload, fileId: 4 })).toBe(false);
+        expect(validateVersionedCommandArguments('restoreClipFileId', payload)).toBe(false);
+    });
+
     it('admits captured scratch pad section ids and rejects a non-array capture', () => {
         expect(validateVersionedCommandArguments('captureScratchPad', { sectionIds: ['pad-one', 'pad-two'] })).toBe(
             true
@@ -415,6 +423,36 @@ describe('versioned Loop Station Record arguments', () => {
         { direction: 'undo' },
     ])('rejects malformed or mixed history arguments %j', (payload) => {
         expect(validateVersionedCommandArguments('toggleLoopRecord', payload)).toBe(false);
+    });
+});
+
+describe('versioned Bacteria factory patch arguments', () => {
+    const snapshot = { name: 'Init', deviceState: null, parameterValues: { mix: 0.25 } };
+    const legacyPayload = {
+        trackId: 'track-1',
+        deviceId: 'bacteria-1',
+        deviceIds: ['bacteria-1'],
+        label: 'Load Bitcrush Cascade',
+        before: snapshot,
+        after: snapshot,
+    };
+
+    it('admits the field-scoped capture and a legacy capture that omits its scope', () => {
+        expect(
+            validateVersionedCommandArguments('setBacteriaFactoryPatch', {
+                ...legacyPayload,
+                deviceStateDataKeys: ['modAssignments'],
+            })
+        ).toBe(true);
+        expect(validateVersionedCommandArguments('setBacteriaFactoryPatch', legacyPayload)).toBe(true);
+    });
+
+    it.each([
+        ['a string scope', { ...legacyPayload, deviceStateDataKeys: 'modAssignments' }],
+        ['a non-string scope member', { ...legacyPayload, deviceStateDataKeys: [1] }],
+        ['an unlisted extra key', { ...legacyPayload, extra: true }],
+    ])('rejects %s', (_name, payload) => {
+        expect(validateVersionedCommandArguments('setBacteriaFactoryPatch', payload)).toBe(false);
     });
 });
 

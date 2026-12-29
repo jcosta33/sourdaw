@@ -362,7 +362,7 @@ async function expectEqCanvasDrag(page: Page, app: FrameLocator): Promise<void> 
     const inspector = app.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByText('Proof', { exact: false }).first().click();
     const dialog = app.getByRole('dialog', { name: 'Proof', exact: true });
-    await expect(dialog.getByRole('button', { name: /reset loudness/i })).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole('button', { name: /reset meters/i })).toBeVisible({ timeout: 15_000 });
     await dialog
         .getByRole('group', { name: 'Proof editor sections', exact: true })
         .getByRole('button', { name: 'EQ', exact: true })

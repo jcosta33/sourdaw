@@ -2,6 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { finalizeDeferredTouchAutomation } from '../../useCases/toggleTrackState/finalizeDeferredTouchAutomation';
 import { setAutomationMode } from '../../useCases/toggleTrackState/setAutomationMode';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
@@ -34,7 +35,7 @@ export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
         );
     },
     validateSessionEntry: isSetAutomationModeSessionEntry,
-    execute: (action) => {
+    execute: (action, context) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
         if (action.payload.expectedMode !== undefined && track?.automationMode !== action.payload.expectedMode) {
             return { status: 'conflict' };
@@ -42,7 +43,18 @@ export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
         if (!track) {
             return { status: 'no-write' };
         }
-        setAutomationMode(action.payload.trackId, action.payload.mode);
+        const wasTouch = track.automationMode === 'touch';
+        setAutomationMode(action.payload.trackId, action.payload.mode, { deferTouchFinalization: true });
+        if (wasTouch && action.payload.mode === 'read' && context?.executionMode !== 'isolated-preview') {
+            function finalizeAfterCommit(): void {
+                finalizeDeferredTouchAutomation(action.payload.trackId);
+            }
+            return {
+                status: 'written',
+                afterCommit: finalizeAfterCommit,
+                afterAmbiguousCommit: finalizeAfterCommit,
+            };
+        }
         return { status: 'written' };
     },
     isNoop: (action) => {

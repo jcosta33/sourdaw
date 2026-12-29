@@ -49,11 +49,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from '../../__tests__/aiWorkflowCommandPreflightFixture';
-import {
-    advertisedAnswerIntake,
-    advertisedAnswerCandidateId,
-    structuralAnswerArguments,
-} from '../../__tests__/answerWireFixture';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import { agentRunWorkLease } from '../../agentRunWorkLease';
 import * as commandPlanning from '../../compileArbitraryCommandList';
@@ -94,73 +89,22 @@ const recipe: ToolCallResult = {
     name: 'recipe.discover',
     arguments: { descriptors: ['warm'], targetId: vocalId, limit: 1 },
 };
+const structuralAnswerText =
+    'The project has 1 audio/MIDI track(s), 0 bus(es), and 0 folder(s). Master output is separate. Tempo is 120 BPM in 4/4.';
+const structuralAnswerArguments = { answer: structuralAnswerText, receiptIds: [] as string[] };
 const answer: ToolCallResult = {
     id: 'answer',
     name: 'answer.respond',
     arguments: {
-        intakeCallId: 'intake',
-        statements: [
-            { kind: 'query-page', callId: 'query' },
-            { kind: 'query-page', callId: 'section' },
-            { kind: 'metric', reference: { callId: 'measure', targetId: vocalId, metricId: 'rms' } },
-            { kind: 'recipe', callId: 'recipe', recipeId: 'vocal-warm' },
-        ],
+        answer: answerText,
+        receiptIds: ['query', 'section', 'measure', 'recipe'],
     },
 };
 
 function response(calls: ToolCallResult[]) {
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(calls) } }] };
 }
-type IntakeSelection = { objectIds?: readonly string[]; candidateId?: string; sectionId?: string; topics?: string[] };
-function selectedAnswerScopes(params: unknown, measured: boolean, selection: IntakeSelection): string[] {
-    if (!measured) {
-        return [];
-    }
-    if (selection.candidateId !== undefined) {
-        return [selection.candidateId];
-    }
-    return (selection.objectIds ?? [vocalId]).map((id) => advertisedAnswerCandidateId(params, id));
-}
-function intakeCall(params: unknown, measured: boolean, selection: IntakeSelection = {}): ToolCallResult {
-    let rangeCandidateId: string | null = null;
-    if (measured) {
-        rangeCandidateId = advertisedAnswerCandidateId(params, selection.sectionId ?? sectionId, 'ranges');
-    }
-    return advertisedAnswerIntake(params, {
-        kind: measured ? 'measured-audio' : 'project-facts',
-        topicIds: measured ? (selection.topics ?? ['level']) : [],
-        scopeCandidateIds: selectedAnswerScopes(params, measured, selection),
-        rangeCandidateId,
-        uncertainty: 'none',
-    });
-}
-function queueIntake(measured: boolean, selection?: IntakeSelection) {
-    provider.mockImplementationOnce(async (params) => response([intakeCall(params, measured, selection)]));
-    boundary.cloud.mockImplementationOnce(async (...params: unknown[]) => {
-        const calls = [intakeCall(params, measured, selection)];
-        return {
-            providerRequestId: 'fixture-intake',
-            calls,
-            assistantItems: calls,
-            strictToolSchemas: false,
-            usage: {
-                inputTokens: 20,
-                outputTokens: 10,
-                cacheReadInputTokens: null,
-                cacheWriteInputTokens: null,
-                reasoningTokens: null,
-            },
-        };
-    });
-}
-function script(turns: ToolCallResult[][], selection?: IntakeSelection) {
-    const hasAnswer = turns.some((calls) => calls.some((call) => call.name === 'answer.respond'));
-    if (hasAnswer) {
-        queueIntake(
-            turns.some((calls) => calls.some((call) => call.name === 'analysis.measure')),
-            selection
-        );
-    }
+function script(turns: ToolCallResult[][]) {
     for (const calls of turns) {
         provider.mockResolvedValueOnce(response(calls));
         boundary.cloud.mockResolvedValueOnce({
@@ -389,11 +333,8 @@ describe('Explain reaches the shared answer kernel', () => {
                 {
                     ...answer,
                     arguments: {
-                        intakeCallId: 'intake',
-                        statements: [
-                            { kind: 'project-fact', fact: 'summary' },
-                            { kind: 'query-page', callId: 'query' },
-                        ],
+                        answer: structuralAnswerText,
+                        receiptIds: ['query'],
                     },
                 },
             ],
@@ -409,12 +350,12 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(notice).toHaveBeenCalledWith(
             expect.objectContaining({
                 text: expect.stringContaining('The project has 1 audio/MIDI track(s)'),
-                evidence: [expect.objectContaining({ callId: 'intake' }), expect.objectContaining({ callId: 'query' })],
+                evidence: [expect.objectContaining({ callId: 'query' })],
             })
         );
     });
 
-    it('publishes measured Prompt Bar prose and evidence through the shared composer', async () => {
+    it('publishes measured Prompt Bar prose and evidence through the shared answer tool', async () => {
         const notify = vi.spyOn(answerNotice, 'notifyAiAnswer');
         script([[query, section], [measure, recipe], [answer]]);
         const verifyProject = observeProject();
@@ -429,10 +370,7 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(notify).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
                 text: expect.stringContaining(answerText),
-                evidence: expect.arrayContaining([
-                    expect.objectContaining({ callId: 'intake' }),
-                    expect.objectContaining({ callId: 'measure' }),
-                ]),
+                evidence: expect.arrayContaining([expect.objectContaining({ callId: 'measure' })]),
             })
         );
         expect(boundary.render).toHaveBeenCalledTimes(1);
@@ -453,11 +391,8 @@ describe('Explain reaches the shared answer kernel', () => {
                 {
                     ...answer,
                     arguments: {
-                        intakeCallId: 'intake',
-                        statements: [
-                            { kind: 'project-fact', fact: 'summary' },
-                            { kind: 'query-page', callId: 'query' },
-                        ],
+                        answer: structuralAnswerText,
+                        receiptIds: ['query'],
                     },
                 },
             ],
@@ -489,11 +424,8 @@ describe('Explain reaches the shared answer kernel', () => {
                 {
                     ...answer,
                     arguments: {
-                        intakeCallId: 'intake',
-                        statements: [
-                            { kind: 'project-fact', fact: 'summary' },
-                            { kind: 'query-page', callId: 'query' },
-                        ],
+                        answer: structuralAnswerText,
+                        receiptIds: ['query'],
                     },
                 },
             ],
@@ -509,7 +441,6 @@ describe('Explain reaches the shared answer kernel', () => {
         const started = Promise.withResolvers<void>();
         const released = Promise.withResolvers<unknown>();
         const notice = vi.spyOn(answerNotice, 'notifyAiAnswer');
-        queueIntake(true);
         provider.mockResolvedValueOnce(response([query]));
         provider.mockResolvedValueOnce(response([measure]));
         provider.mockImplementationOnce(async () => {
@@ -532,13 +463,8 @@ describe('Explain reaches the shared answer kernel', () => {
                     {
                         ...answer,
                         arguments: {
-                            intakeCallId: 'intake',
-                            statements: [
-                                {
-                                    kind: 'metric',
-                                    reference: { callId: 'measure', targetId: vocalId, metricId: 'rms' },
-                                },
-                            ],
+                            answer: answerText,
+                            receiptIds: ['measure'],
                         },
                     },
                 ])
@@ -556,7 +482,6 @@ describe('Explain reaches the shared answer kernel', () => {
         async (mode) => {
             const started = Promise.withResolvers<void>();
             const released = Promise.withResolvers<unknown>();
-            queueIntake(true);
             provider.mockResolvedValueOnce(response([query]));
             provider.mockResolvedValueOnce(response([measure]));
             provider.mockImplementationOnce(async () => {
@@ -576,13 +501,8 @@ describe('Explain reaches the shared answer kernel', () => {
                         {
                             ...answer,
                             arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    {
-                                        kind: 'metric',
-                                        reference: { callId: 'measure', targetId: vocalId, metricId: 'rms' },
-                                    },
-                                ],
+                                answer: answerText,
+                                receiptIds: ['measure'],
                             },
                         },
                     ])
@@ -630,7 +550,6 @@ describe('Explain reaches the shared answer kernel', () => {
                     error,
                 }))
             ).toEqual([
-                { callId: 'intake', status: 'success', error: null },
                 { callId: 'query', status: 'success', error: null },
                 { callId: 'section', status: 'success', error: null },
                 { callId: 'measure', status: 'success', error: null },
@@ -642,11 +561,6 @@ describe('Explain reaches the shared answer kernel', () => {
                     role: 'assistant',
                     content: expect.stringContaining(answerText),
                     answerEvidence: [
-                        expect.objectContaining({
-                            callId: 'intake',
-                            toolName:
-                                mode === 'explain' ? 'selectAnswerInterpretation' : 'selectCreativeInterpretation',
-                        }),
                         expect.objectContaining({ callId: 'query', toolName: 'project.query' }),
                         expect.objectContaining({ callId: 'section', toolName: 'project.query' }),
                         expect.objectContaining({ callId: 'measure', toolName: 'analysis.measure' }),
@@ -663,7 +577,7 @@ describe('Explain reaches the shared answer kernel', () => {
                 phase: 'completed',
                 workLeases: [expect.objectContaining({ workId: 'provider-planning', terminalState: 'completed' })],
             });
-            expect(runs[0]?.providerUsage).toHaveLength(4);
+            expect(runs[0]?.providerUsage).toHaveLength(3);
             expect(runs[0]?.budgetAttempts.filter((attempt) => attempt.attemptId.startsWith('measurement:'))).toEqual([
                 expect.objectContaining({ category: 'maxRenderJobs', reserved: 1, actual: 1, final: true }),
                 expect.objectContaining({ category: 'localAnalysis', reserved: 1, actual: 1, final: true }),
@@ -672,7 +586,7 @@ describe('Explain reaches the shared answer kernel', () => {
                 runs[0]?.budgetAttempts.filter((attempt) =>
                     runs[0]?.providerUsage.some((usage) => usage.correlationId === attempt.attemptId)
                 )
-            ).toHaveLength(4);
+            ).toHaveLength(3);
             const receipts = runs[0]?.plan?.applicationToolReceipts ?? [];
             expect(JSON.stringify(receipts.find((receipt) => receipt.callId === 'query')?.data)).toContain(vocalId);
             expect(JSON.stringify(receipts.find((receipt) => receipt.callId === 'section')?.data)).toContain(sectionId);
@@ -687,102 +601,25 @@ describe('Explain reaches the shared answer kernel', () => {
                 canCommit: false,
             });
             if (backend === 'webllm') {
-                expect(provider).toHaveBeenCalledTimes(4);
+                expect(provider).toHaveBeenCalledTimes(3);
                 if (mode === 'explain') {
                     expect(provider.mock.calls.every(([params]) => params.max_tokens === 2048)).toBe(true);
                 }
-                const text = localReceiptText(provider.mock.calls[3]![0]);
+                const text = localReceiptText(provider.mock.calls[2]![0]);
                 expect(text.length).toBeLessThanOrEqual(8192);
-                const expectedView = structuredClone(receipts);
-                for (const receipt of expectedView) {
-                    const data = asRecord(receipt.data);
-                    if (typeof data.range === 'object' && data.range !== null) {
-                        delete asRecord(data.range).sectionId;
-                    }
-                    if (receipt.callId === 'section') {
-                        for (const item of data.items as Record<string, unknown>[]) {
-                            delete item.id;
-                        }
-                    }
-                }
-                expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts: expectedView });
-                expect(text).not.toContain('"sectionId"');
-                expect(text).not.toContain('"id":"verse"');
-                // Original admitted producer receipts retain the exact private section identity.
-                expect(
-                    asRecord(asRecord(receipts.find((receipt) => receipt.callId === 'measure')!.data).range).sectionId
-                ).toBe(sectionId);
+                expect(JSON.parse(text.split('\n').slice(3).join('\n'))).toEqual({ receipts });
                 const rawBytes = receipts.map(
                     (receipt) => new TextEncoder().encode(JSON.stringify(receipt)).byteLength
                 );
                 expect(rawBytes.every((size) => size <= 16384)).toBe(true);
                 expect(rawBytes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(65536);
             } else {
-                expect(boundary.cloud).toHaveBeenCalledTimes(4);
+                expect(boundary.cloud).toHaveBeenCalledTimes(3);
                 if (mode === 'explain') {
                     expect(boundary.cloud.mock.calls.every((call) => call[3] === 2048)).toBe(true);
                 }
-                expect(new Set(runs[0]?.providerUsage.map((usage) => usage.correlationId)).size).toBe(4);
+                expect(new Set(runs[0]?.providerUsage.map((usage) => usage.correlationId)).size).toBe(3);
             }
-        }
-    );
-
-    it.each([
-        { backend: 'webllm', mode: 'plan' },
-        { backend: 'cloud', mode: 'plan' },
-        { backend: 'webllm', mode: 'explain' },
-        { backend: 'cloud', mode: 'explain' },
-    ] as const)(
-        'keeps named-section identity private through actual $backend/$mode answer requests',
-        async ({ backend, mode }) => {
-            const privateId = 'private-section-identity-4381';
-            markerStore.set({
-                markers: [],
-                sections: [{ id: privateId, name: 'Verse', startBeat: 0, endBeat: 4, color: '#123456' }],
-            });
-            flushAutomergeStorageWrites();
-            if (backend === 'cloud') {
-                await selectHostedFixture();
-            }
-            script(
-                [
-                    [section],
-                    [measure],
-                    [
-                        {
-                            ...answer,
-                            arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    {
-                                        kind: 'metric',
-                                        reference: { callId: 'measure', targetId: vocalId, metricId: 'rms' },
-                                    },
-                                ],
-                            },
-                        },
-                    ],
-                ],
-                { sectionId: 'Verse' }
-            );
-            const verifyProject = observeProject();
-            try {
-                await sendChatMessage('What is Vocal loudness over Verse?', { mode });
-            } finally {
-                verifyProject();
-            }
-            expect(chatStore.value?.messages.at(-1)?.content).toContain(answerText);
-            const calls = backend === 'cloud' ? boundary.cloud.mock.calls : provider.mock.calls;
-            expect(calls).toHaveLength(4);
-            expect(JSON.stringify(calls)).not.toContain(privateId);
-            const receipts = agentRunStore.value?.runs[0]?.plan?.applicationToolReceipts ?? [];
-            expect(
-                asRecord(asRecord(receipts.find((receipt) => receipt.callId === 'measure')!.data).range).sectionId
-            ).toBe(privateId);
-            expect(asRecord(receipts.find((receipt) => receipt.callId === 'section')!.data).items).toEqual([
-                expect.objectContaining({ id: privateId, name: 'Verse' }),
-            ]);
-            expect(boundary.render).toHaveBeenCalledTimes(1);
         }
     );
 
@@ -822,7 +659,7 @@ describe('Explain reaches the shared answer kernel', () => {
         { mode: 'plan', group: true },
         { mode: 'explain', group: true },
     ] as const)(
-        'composes a real published named scope through $mode; complete group=$group',
+        'answers measured loudness comparisons through $mode; complete group=$group',
         async ({ mode, group }) => {
             const ids = seedNamedChorus(['Vocal 2 **LUFS**', 'Harmony', 'Bass']);
             await selectHostedFixture();
@@ -831,42 +668,30 @@ describe('Explain reaches the shared answer kernel', () => {
             boundary.render.mockImplementation(async ({ targetTrackId }: { targetTrackId: string }) =>
                 sineBuffer(targetTrackId === bassId ? 0.2 : 0.1)
             );
-            const loudness = (targetId: string) => ({ callId: 'measure', targetId, metricId: 'integratedLoudness' });
-            const peak = (targetId: string) => ({ callId: 'measure', targetId, metricId: 'truePeak' });
-            const intakeSelection: IntakeSelection = { sectionId: 'chorus' };
-            if (group) {
-                intakeSelection.candidateId = 'all-tracks';
-            } else {
-                intakeSelection.objectIds = selected;
-            }
-            script(
+            const comparisonAnswer = group
+                ? 'Over Chorus (beats 8–16), Bass is 6.02 LU louder than Vocal 2 and Harmony (tied).'
+                : 'Over Chorus (beats 8–16), Bass is 6.02 LU and 6.02 dB higher than Vocal 2.';
+            script([
+                [query, section],
                 [
-                    [query, section],
-                    [
-                        {
-                            ...measure,
-                            arguments: {
-                                scope: { kind: 'tracks', ids: selected },
-                                range: { startBeat: 8, endBeat: 16 },
-                            },
+                    {
+                        ...measure,
+                        arguments: {
+                            scope: { kind: 'tracks', ids: selected },
+                            range: { startBeat: 8, endBeat: 16 },
                         },
-                    ],
-                    [
-                        {
-                            ...answer,
-                            arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    { kind: 'difference', left: loudness(bassId), right: loudness(vocalId) },
-                                    { kind: 'difference', left: peak(bassId), right: peak(vocalId) },
-                                    { kind: 'ranking', references: selected.map(loudness), operation: 'descending' },
-                                ],
-                            },
-                        },
-                    ],
+                    },
                 ],
-                intakeSelection
-            );
+                [
+                    {
+                        ...answer,
+                        arguments: {
+                            answer: comparisonAnswer,
+                            receiptIds: ['measure'],
+                        },
+                    },
+                ],
+            ]);
             const verifyProject = observeProject();
             try {
                 await sendChatMessage(
@@ -880,30 +705,10 @@ describe('Explain reaches the shared answer kernel', () => {
             }
             const run = agentRunStore.value?.runs[0];
             expect(run?.phase).toBe('completed');
-            const receipt = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'intake');
-            expect(receipt?.data).toMatchObject({
-                kind: 'measured-audio',
-                scopes: [{ kind: 'tracks', objectIds: selected }],
-                range: { sectionId: 'chorus', startBeat: 8, endBeat: 16 },
-            });
-            if (group) {
-                expect(receipt?.data).toMatchObject({ scopeCandidateIds: ['all-tracks'] });
-            } else {
-                const receiptData = receipt?.data;
-                if (receiptData === null || typeof receiptData !== 'object' || !('scopeCandidateIds' in receiptData)) {
-                    throw new TypeError('Expected the genuine intake receipt scope candidates.');
-                }
-                expect(receiptData.scopeCandidateIds).toHaveLength(2);
-            }
             expect(boundary.render.mock.calls.map(([input]) => input.targetTrackId)).toEqual(selected);
             const reply = chatStore.value?.messages.at(-1);
-            expect(reply?.content).toContain('6.02 LU');
-            expect(reply?.content).toContain('6.02 dB.');
-            expect(reply?.content).toContain('Over “Chorus” (beats 8–16)');
-            expect(reply?.content).toContain('Vocal 2 \\*\\*LUFS\\*\\*');
-            expect(reply?.content.includes('tied:')).toBe(group);
-            expect(reply?.content).toContain('complete selected scope');
-            expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual(['intake', 'measure']);
+            expect(reply?.content).toBe(comparisonAnswer);
+            expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual(['measure']);
             expect(reply?.pendingActionConfirmationId).toBeUndefined();
         }
     );
@@ -913,92 +718,57 @@ describe('Explain reaches the shared answer kernel', () => {
         { mode: 'explain', backend: 'webllm' },
         { mode: 'plan', backend: 'cloud' },
         { mode: 'explain', backend: 'cloud' },
-    ] as const)(
-        'answers tone from a real published vocal role and Chorus through $backend/$mode',
-        async ({ mode, backend }) => {
-            seedNamedChorus(['Vocal']);
-            if (backend === 'cloud') {
-                await selectHostedFixture();
-            }
-            boundary.render.mockResolvedValue(sineBuffer());
-            script(
-                [
-                    [query, section],
-                    [
-                        {
-                            ...measure,
-                            arguments: {
-                                scope: { kind: 'tracks', ids: [vocalId] },
-                                range: { startBeat: 8, endBeat: 16 },
-                            },
-                        },
-                    ],
-                    [
-                        {
-                            ...answer,
-                            arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    {
-                                        kind: 'metric',
-                                        reference: {
-                                            callId: 'measure',
-                                            targetId: vocalId,
-                                            metricId: 'spectralCentroid',
-                                        },
-                                    },
-                                    {
-                                        kind: 'metric',
-                                        reference: {
-                                            callId: 'measure',
-                                            targetId: vocalId,
-                                            metricId: 'frequencyBandEnergy',
-                                            band: 'mid',
-                                        },
-                                    },
-                                    { kind: 'limitation', code: 'perception-not-inferred' },
-                                ],
-                            },
-                        },
-                    ],
-                ],
-                { candidateId: 'role:lead vocal', sectionId: 'chorus', topics: ['tone'] }
-            );
-            const verifyProject = observeProject();
-            try {
-                await sendChatMessage('Describe the vocal tone over Chorus without changing anything.', { mode });
-            } finally {
-                verifyProject();
-            }
-            const run = agentRunStore.value?.runs[0];
-            expect(run?.phase).toBe('completed');
-            expect(run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'intake')?.data).toMatchObject({
-                topics: ['tone'],
-                scopeCandidateIds: ['role:lead vocal'],
-                scopes: [{ objectIds: [vocalId] }],
-                range: { startBeat: 8, endBeat: 16 },
-            });
-            const source = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'measure')?.data as {
-                targets: Array<{ measurements: { spectralCentroid: { status: string; value: number; unit: string } } }>;
-            };
-            const centroid = source.targets[0]!.measurements.spectralCentroid;
-            expect(centroid.status).toBe('measured');
-            expect(centroid.value).toBeGreaterThan(995);
-            expect(centroid.value).toBeLessThan(1005);
-            expect(centroid.unit).toBe('hertz');
-            const reply = chatStore.value?.messages.at(-1);
-            expect(reply?.content).toContain(
-                `spectral centroid is ${String(Math.round(centroid.value * 100) / 100)} Hz (estimated)`
-            );
-            expect(reply?.content).toContain('frequency-band energy in band “mid” is 1 ratio (estimated)');
-            expect(reply?.content).toContain('Over “Chorus” (beats 8–16)');
-            expect(reply?.content).toContain('do not establish perceived sound quality');
-            expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual(['intake', 'measure']);
-            expect(boundary.render).toHaveBeenCalledExactlyOnceWith(
-                expect.objectContaining({ targetTrackId: vocalId, startBeat: 8, endBeat: 16 })
-            );
+    ] as const)('answers tone from real Chorus measurements through $backend/$mode', async ({ mode, backend }) => {
+        seedNamedChorus(['Vocal']);
+        if (backend === 'cloud') {
+            await selectHostedFixture();
         }
-    );
+        boundary.render.mockResolvedValue(sineBuffer());
+        const toneAnswer = 'Over Chorus (beats 8–16), Vocal spectral centroid is around 1000 Hz.';
+        script([
+            [query, section],
+            [
+                {
+                    ...measure,
+                    arguments: {
+                        scope: { kind: 'tracks', ids: [vocalId] },
+                        range: { startBeat: 8, endBeat: 16 },
+                    },
+                },
+            ],
+            [
+                {
+                    ...answer,
+                    arguments: {
+                        answer: toneAnswer,
+                        receiptIds: ['measure'],
+                    },
+                },
+            ],
+        ]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Describe the vocal tone over Chorus without changing anything.', { mode });
+        } finally {
+            verifyProject();
+        }
+        const run = agentRunStore.value?.runs[0];
+        expect(run?.phase).toBe('completed');
+        const source = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'measure')?.data as {
+            targets: Array<{ measurements: { spectralCentroid: { status: string; value: number; unit: string } } }>;
+        };
+        const centroid = source.targets[0]!.measurements.spectralCentroid;
+        expect(centroid.status).toBe('measured');
+        expect(centroid.value).toBeGreaterThan(995);
+        expect(centroid.value).toBeLessThan(1005);
+        expect(centroid.unit).toBe('hertz');
+        const reply = chatStore.value?.messages.at(-1);
+        expect(reply?.content).toBe(toneAnswer);
+        expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual(['measure']);
+        expect(boundary.render).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ targetTrackId: vocalId, startBeat: 8, endBeat: 16 })
+        );
+    });
 
     it.each(['plan', 'explain'] as const)(
         'compares separate real track, bus and master scopes through %s',
@@ -1021,65 +791,42 @@ describe('Explain reaches the shared answer kernel', () => {
                 sineBuffer(targetTrackId === busId ? 0.2 : 0.1)
             );
             boundary.masterRender.mockResolvedValue(sineBuffer(0.2));
-            const metric = (callId: string, targetId: string) => ({ callId, targetId, metricId: 'integratedLoudness' });
-            script(
+            const scopeComparison = 'Over Chorus, Vocal Bus and Master are tied and 6.02 LU louder than Vocal.';
+            script([
                 [
-                    [
-                        {
-                            ...measure,
-                            id: 'measure-track',
-                            arguments: {
-                                scope: { kind: 'tracks', ids: [vocalId] },
-                                range: { startBeat: 8, endBeat: 16 },
-                            },
+                    {
+                        ...measure,
+                        id: 'measure-track',
+                        arguments: {
+                            scope: { kind: 'tracks', ids: [vocalId] },
+                            range: { startBeat: 8, endBeat: 16 },
                         },
-                    ],
-                    [
-                        {
-                            ...measure,
-                            id: 'measure-bus',
-                            arguments: { scope: { kind: 'buses', ids: [busId] }, range: { startBeat: 8, endBeat: 16 } },
-                        },
-                    ],
-                    [
-                        {
-                            ...measure,
-                            id: 'measure-master',
-                            arguments: { scope: { kind: 'master' }, range: { startBeat: 8, endBeat: 16 } },
-                        },
-                    ],
-                    [
-                        {
-                            ...answer,
-                            arguments: {
-                                intakeCallId: 'intake',
-                                statements: [
-                                    {
-                                        kind: 'difference',
-                                        left: metric('measure-bus', busId),
-                                        right: metric('measure-track', vocalId),
-                                    },
-                                    {
-                                        kind: 'difference',
-                                        left: metric('measure-master', 'master'),
-                                        right: metric('measure-bus', busId),
-                                    },
-                                    {
-                                        kind: 'ranking',
-                                        references: [
-                                            metric('measure-track', vocalId),
-                                            metric('measure-master', 'master'),
-                                            metric('measure-bus', busId),
-                                        ],
-                                        operation: 'descending',
-                                    },
-                                ],
-                            },
-                        },
-                    ],
+                    },
                 ],
-                { objectIds: ['master', vocalId, busId], sectionId: 'chorus' }
-            );
+                [
+                    {
+                        ...measure,
+                        id: 'measure-bus',
+                        arguments: { scope: { kind: 'buses', ids: [busId] }, range: { startBeat: 8, endBeat: 16 } },
+                    },
+                ],
+                [
+                    {
+                        ...measure,
+                        id: 'measure-master',
+                        arguments: { scope: { kind: 'master' }, range: { startBeat: 8, endBeat: 16 } },
+                    },
+                ],
+                [
+                    {
+                        ...answer,
+                        arguments: {
+                            answer: scopeComparison,
+                            receiptIds: ['measure-bus', 'measure-track', 'measure-master'],
+                        },
+                    },
+                ],
+            ]);
             const verifyProject = observeProject();
             try {
                 await sendChatMessage(
@@ -1091,26 +838,16 @@ describe('Explain reaches the shared answer kernel', () => {
             }
             const run = agentRunStore.value?.runs[0];
             expect(run?.phase).toBe('completed');
-            expect(run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'intake')?.data).toMatchObject({
-                scopes: [
-                    { kind: 'master', objectIds: ['master'] },
-                    { kind: 'tracks', objectIds: [vocalId] },
-                    { kind: 'buses', objectIds: [busId] },
-                ],
-            });
             const reply = chatStore.value?.messages.at(-1);
-            expect(reply?.content).toContain('6.02 LU');
-            expect(reply?.content).toContain('Master output minus “Vocal Bus” in integrated loudness is 0 LU.');
-            expect(reply?.content).toContain('tied:');
+            expect(reply?.content).toBe(scopeComparison);
             expect(reply?.answerEvidence?.map((entry) => entry.callId)).toEqual([
-                'intake',
                 'measure-bus',
                 'measure-track',
                 'measure-master',
             ]);
             expect(boundary.render.mock.calls.map(([input]) => input.targetTrackId)).toEqual([vocalId, busId]);
             expect(boundary.masterRender).toHaveBeenCalledTimes(1);
-            expect(boundary.cloud).toHaveBeenCalledTimes(5);
+            expect(boundary.cloud).toHaveBeenCalledTimes(4);
         }
     );
 
@@ -1180,10 +917,8 @@ describe('Explain reaches the shared answer kernel', () => {
             } finally {
                 verifyProject();
             }
-            expect(chatStore.value?.messages.at(-1)?.content).toBe(
-                'The project has 1 audio/MIDI track(s), 0 bus(es), and 0 folder(s). Master output is separate. Tempo is 120 BPM in 4/4.'
-            );
-            expect(provider).toHaveBeenCalledTimes(2);
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(structuralAnswerText);
+            expect(provider).toHaveBeenCalledTimes(1);
         }
     );
 
@@ -1245,13 +980,10 @@ describe('Explain reaches the shared answer kernel', () => {
             verifyProject();
         }
         expect(agentRunStore.value?.runs[0]?.plan?.applicationToolReceipts).toEqual([
-            expect.objectContaining({ callId: 'intake', status: 'success' }),
             expect.objectContaining({ callId: 'query', status: 'success' }),
             expect.objectContaining({ callId: 'measure', status: 'failure' }),
         ]);
-        expect(chatStore.value?.messages.at(-1)?.answerEvidence).toEqual([
-            expect.objectContaining({ callId: 'intake' }),
-        ]);
+        expect(chatStore.value?.messages.at(-1)?.answerEvidence).toEqual([]);
     });
 
     it('keeps a configuration-change failure cancelled without an answer', async () => {
@@ -1291,7 +1023,7 @@ describe('Explain reaches the shared answer kernel', () => {
         } finally {
             verifyProject();
         }
-        expect(provider).toHaveBeenCalledTimes(2);
+        expect(provider).toHaveBeenCalledTimes(1);
         expect(getAgentMeasurementArtifacts()).toEqual([]);
         expect(
             agentRunStore.value?.runs[0]?.budgetAttempts.filter((attempt) =>
@@ -1380,7 +1112,6 @@ describe('Explain reaches the shared answer kernel', () => {
         const settle = vi.spyOn(agentRunWorkLease, 'settle');
         const started = Promise.withResolvers<void>();
         const released = Promise.withResolvers<unknown>();
-        queueIntake(false);
         provider.mockImplementationOnce(async () => {
             started.resolve();
             return released.promise;
@@ -1398,7 +1129,7 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(chatStore.value?.messages.some((message) => message.answerEvidence !== undefined)).toBe(false);
         expect(agentRunStore.value?.runs).toEqual([expect.objectContaining({ phase: 'cancelled' })]);
         expect(chatStore.value?.isGenerating).toBe(false);
-        expect(provider).toHaveBeenCalledTimes(2);
+        expect(provider).toHaveBeenCalledTimes(1);
         expect(claim).toHaveBeenCalledTimes(1);
         expect(settle).toHaveBeenCalledTimes(1);
     });

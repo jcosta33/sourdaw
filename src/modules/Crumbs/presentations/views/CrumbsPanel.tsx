@@ -4,7 +4,7 @@
  * into the full crumbs interface.
  */
 
-import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useId, useState } from 'react';
 
 import { Circle, Cpu, Volume2 } from 'lucide-react';
 
@@ -74,6 +74,37 @@ function selectProjectParameterValues(state: TrackStoreState | null, deviceId: s
     }
     return null;
 }
+
+const SliceAutoDetectControl = ({
+    deviceId,
+    sampleLoaded,
+}: {
+    deviceId: string;
+    sampleLoaded: boolean;
+}): ReactElement => {
+    const hintId = useId();
+
+    return (
+        <Row align="center" wrap gap={2}>
+            <Button
+                variant="bare"
+                size="bare"
+                type="button"
+                className="rounded-md bg-white/[0.06] px-3 py-1.5 text-[10px] font-medium text-foreground/80 transition-colors hover:bg-white/[0.1]"
+                disabled={!sampleLoaded}
+                aria-describedby={sampleLoaded ? undefined : hintId}
+                onClick={() => detectAndSetSlices(deviceId, 'superflux')}
+            >
+                Auto-detect slices
+            </Button>
+            {sampleLoaded ? null : (
+                <span id={hintId} className="text-[10px] text-muted-foreground">
+                    Drop a sample to auto-detect slices.
+                </span>
+            )}
+        </Row>
+    );
+};
 
 export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     // §209.1 — Typed defaults instead of non-null assertion on live values.
@@ -316,7 +347,7 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             <Stack gap={2}>
                                 <Row gap={2}>
                                     <Circle
-                                        className={`size-3 ${recordingPhase === 'recording' ? 'fill-red-500 text-red-500' : 'fill-none text-foreground/40'}`}
+                                        className={`size-3 ${recordingPhase === 'recording' ? 'icon-dot fill-red-500 text-red-500' : 'fill-none text-foreground/40'}`}
                                     />
                                     <span className="text-[10px] text-foreground/70">
                                         {recordingLabels[recordingPhase]}
@@ -364,15 +395,7 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     ) : null}
                     {mode === 'slice' ? (
                         <SectionCard title="Slices" detail={`${slices?.markers.length ?? 0} markers`}>
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                className="rounded-md bg-white/[0.06] px-3 py-1.5 text-[10px] font-medium text-foreground/80 transition-colors hover:bg-white/[0.1]"
-                                onClick={() => detectAndSetSlices(deviceId, 'superflux')}
-                            >
-                                Auto-detect slices
-                            </Button>
+                            <SliceAutoDetectControl deviceId={deviceId} sampleLoaded={Boolean(activeSample)} />
                         </SectionCard>
                     ) : null}
                     {activeSample ? (

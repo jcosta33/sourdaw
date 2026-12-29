@@ -62,10 +62,13 @@ pub const PLUGIN_GUI_CLOSED_EVENT: &str = "plugin-gui-closed";
 const LOSING_REPORT_TEARDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Payload of `plugin-gui-closed`. snake_case on the wire, matching the other
-/// plugin DTOs.
+/// plugin DTOs. The label names the one opening the OS closed, so a report
+/// that arrives after the next editor has opened cannot be mistaken for that
+/// editor's close.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PluginGuiClosed {
     pub instance_id: String,
+    pub window_label: String,
 }
 
 /// Which editors a close-all pass closed, and why any others did not.
@@ -87,6 +90,7 @@ pub struct PluginGuiInfo {
     pub is_open: bool,
     pub width: u32,
     pub height: u32,
+    pub window_label: String,
 }
 
 /// The size a plugin granted its editor, which is the size its host window must
@@ -659,6 +663,7 @@ async fn open_editor_in_new_window(
         is_open: true,
         width,
         height,
+        window_label: window_label.clone(),
     })
 }
 
@@ -875,6 +880,7 @@ pub async fn reset_plugin_gui_state_after_os_close(
         PLUGIN_GUI_CLOSED_EVENT,
         PluginGuiClosed {
             instance_id: instance_id.to_string(),
+            window_label: window_label.to_string(),
         },
     );
 }
@@ -3106,7 +3112,10 @@ mod tests {
             events.events(),
             [(
                 PLUGIN_GUI_CLOSED_EVENT.to_string(),
-                serde_json::json!({ "instance_id": "engine-owned-fixture" })
+                serde_json::json!({
+                    "instance_id": "engine-owned-fixture",
+                    "window_label": closed_label
+                })
             )],
             "the report won the claim, so it — and only it — told the frontend"
         );
@@ -3435,7 +3444,10 @@ mod tests {
             events.events(),
             [(
                 PLUGIN_GUI_CLOSED_EVENT.to_string(),
-                serde_json::json!({ "instance_id": "engine-owned-fixture" })
+                serde_json::json!({
+                    "instance_id": "engine-owned-fixture",
+                    "window_label": "plugin-engine-owned-fixture"
+                })
             )],
             "an editor the OS closed must reach the frontend, which still shows it as open"
         );

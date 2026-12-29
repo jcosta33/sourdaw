@@ -33,7 +33,12 @@ import {
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { ArrangementSelector } from '#/modules/Project/presentations/views';
-import { arrangementStore } from '#/modules/Project/stores';
+import {
+    arrangementStore,
+    defaultProjectStoreState,
+    projectLoadFailureStore,
+    projectStore,
+} from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { confirmUser } from '#/utils/Notification/confirmUser';
@@ -1020,7 +1025,7 @@ describe('TrackContextMenu', () => {
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText('Import Audio...'));
-        const fileInputs = Array.from(document.querySelectorAll('input[type=file]')) as HTMLInputElement[];
+        const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const audioInput = fileInputs.find((i) => i.accept === 'audio/*')!;
         const file = new File(['data'], 'clip.wav', { type: 'audio/wav' });
         Object.defineProperty(audioInput, 'files', { value: [file], configurable: true });
@@ -1063,7 +1068,7 @@ describe('TrackContextMenu', () => {
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText('Import MIDI...'));
-        const fileInputs = Array.from(document.querySelectorAll('input[type=file]')) as HTMLInputElement[];
+        const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const midiInput = fileInputs.find((i) => i.accept.includes('.mid'))!;
         const file = new File(['data'], 'song.mid', { type: 'audio/midi' });
         Object.defineProperty(midiInput, 'files', { value: [file], configurable: true });
@@ -1598,6 +1603,8 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
+        projectLoadFailureStore.set(null);
         clearHandlerRegistry();
         const handlers = getArrangementHandlers();
         registerHandlerMap({
@@ -1891,6 +1898,8 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
             ),
         });
         flushAutomergeStorageWrites();
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectLoadFailureStore.value).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Arrangement selector' }));
         fireEvent.click(screen.getByTitle('Arrangement A'));
         await vi.waitFor(() => expect(arrangementStore.value?.activeArrangementId).toBe(source.id));

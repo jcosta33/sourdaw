@@ -61,14 +61,30 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
     };
 });
 
-const OWNER = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+let OWNER = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
 const SETTINGS_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const DATABASE = 'sourdaw-library-asset-mappings';
 const instances: AssetTransfer[] = [];
 
 beforeEach(() => {
+    OWNER = crypto.randomUUID();
     vi.stubGlobal('indexedDB', new IDBFactory());
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    const nativeClone = structuredClone;
+    vi.stubGlobal('structuredClone', (value: unknown) => {
+        const cloned: unknown = nativeClone(value);
+        if (
+            typeof value === 'object' &&
+            value !== null &&
+            'blob' in value &&
+            value.blob instanceof Blob &&
+            typeof cloned === 'object' &&
+            cloned !== null
+        ) {
+            Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+        }
+        return cloned;
+    });
     installed.tracks.length = 0;
     installed.decode.mockReset();
 });
@@ -189,7 +205,11 @@ function armKnownFile(file: File) {
 }
 
 function admittedRecovery(transfer: AssetTransfer, hash: string): Promise<unknown> {
-    const attempts: unknown = Reflect.get(transfer, 'receiveAttempts');
+    const state: unknown = Reflect.get(transfer, 'state');
+    if (!isRecord(state)) {
+        throw new TypeError('Expected the transfer state owner');
+    }
+    const attempts: unknown = Reflect.get(state, 'receiveAttempts');
     if (!(attempts instanceof Map)) {
         throw new TypeError('Expected admitted receive attempts');
     }
@@ -973,7 +993,11 @@ describe('local library fulfillment through the real asset request boundary', ()
         await vi.waitFor(() => expect(getCachedAudioBuffer({ bufferId: firstBufferId })).toBe(firstPCM));
         expect(read).toHaveBeenCalledTimes(1);
         expect(installed.decode).toHaveBeenCalledTimes(1);
-        const callbacks: unknown = Reflect.get(transfer, 'callbacks');
+        const state: unknown = Reflect.get(transfer, 'state');
+        if (!isRecord(state)) {
+            throw new TypeError('Expected the transfer state owner');
+        }
+        const callbacks: unknown = Reflect.get(state, 'callbacks');
         if (!hasAvailabilityCallback(callbacks)) {
             throw new TypeError('Expected the actual installed availability callback');
         }
@@ -1195,4 +1219,76 @@ describe('local library fulfillment through the real asset request boundary', ()
             expect(new Uint8Array(await transfer.getAsset(hash)!.arrayBuffer())).toEqual(bytes);
         }
     );
+});
+
+describe('original retention without showDirectoryPicker (Firefox)', () => {
+    beforeEach(() => {
+        vi.stubGlobal('showDirectoryPicker', undefined);
+    });
+
+    it('reopens promoted stageLocalAsset originals from IndexedDB in a cold transfer without a directory picker', async () => {
+        const firstBytes = new Uint8Array([82, 73, 70, 70, 11, 22, 33, 44, 55, 66, 77, 88]);
+        const secondBytes = new Uint8Array([82, 73, 70, 70, 99, 88, 77, 66, 55, 44, 33, 22]);
+        const current = endpoint(OWNER);
+        const staged = await current.transfer.stageLocalAsset(
+            new Blob([firstBytes], { type: 'audio/wav' }),
+            'fresh-import.wav'
+        );
+        const second = await current.transfer.stageLocalAsset(
+            new Blob([secondBytes], { type: 'audio/wav' }),
+            'second-import.wav'
+        );
+        expect(typeof staged.hash).toBe('string');
+        expect(second.hash).not.toBe(staged.hash);
+        expect(current.transfer.promoteStagedAsset(staged.leaseId)).toBe(true);
+        expect(current.transfer.promoteStagedAsset(second.leaseId)).toBe(true);
+
+        expect((await current.transfer.reopenDurableAsset(staged.hash)).status).toBe('opened');
+
+        const cold = endpoint(OWNER);
+        const reopened = await cold.transfer.reopenDurableAsset(staged.hash);
+        expect(reopened.status).toBe('opened');
+        expect(Array.from(new Uint8Array(await cold.transfer.getAsset(staged.hash)!.arrayBuffer()))).toEqual(
+            Array.from(firstBytes)
+        );
+        expect((await cold.transfer.reopenDurableAsset(second.hash)).status).toBe('opened');
+        expect(Array.from(new Uint8Array(await cold.transfer.getAsset(second.hash)!.arrayBuffer()))).toEqual(
+            Array.from(secondBytes)
+        );
+    });
+
+    it('retains a resident local original through retainLocalOriginal without a directory picker', async () => {
+        const bytes = new Uint8Array([82, 73, 70, 70, 101, 102, 103, 104, 105, 106]);
+        const current = endpoint(OWNER);
+        const hash = await current.transfer.addLocalAsset(new Blob([bytes], { type: 'audio/wav' }), 'resident.wav');
+
+        await expect(current.transfer.retainLocalOriginal(hash)).resolves.toBe(true);
+
+        const cold = endpoint(OWNER);
+        const reopened = await cold.transfer.reopenDurableAsset(hash);
+        expect(reopened.status).toBe('opened');
+        expect(Array.from(new Uint8Array(await cold.transfer.getAsset(hash)!.arrayBuffer()))).toEqual(
+            Array.from(bytes)
+        );
+    });
+
+    it('rejects a tampered resident original in retainLocalOriginal without persisting anything', async () => {
+        const originalBytes = new Uint8Array([11, 13, 17, 19, 23]);
+        const tamperedBytes = new Uint8Array([29, 31, 37, 41, 43]);
+        const hash = await chunkDigest(originalBytes);
+        const current = endpoint(OWNER);
+        vi.spyOn(current.transfer, 'getAsset').mockImplementation((requestedHash) =>
+            requestedHash === hash ? new Blob([tamperedBytes], { type: 'audio/wav' }) : undefined
+        );
+
+        await expect(current.transfer.retainLocalOriginal(hash)).rejects.toThrow(
+            'Resident project original has changed'
+        );
+
+        const cold = endpoint(OWNER);
+        expect(await cold.transfer.reopenDurableAsset(hash)).toMatchObject({
+            status: 'failed',
+            reason: 'missing-asset',
+        });
+    });
 });

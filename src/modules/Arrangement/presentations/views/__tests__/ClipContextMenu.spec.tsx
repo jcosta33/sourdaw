@@ -400,14 +400,12 @@ describe('ClipContextMenu', () => {
         expect(screen.getByText('3 clips selected')).toBeInTheDocument();
     });
 
-    it('dispatches denoise keyed on the clip audioBufferId', () => {
-        // handleAiDenoiseClip treats its argument as a cache bufferId (writes
-        // `${id}-denoised`); the Inspector A/B reads `${clip.audioBufferId}-denoised`.
+    it('dispatches denoise keyed on the clip id', () => {
         render(<ClipContextMenu x={100} y={100} clipId="clip2" splitBeat={4} onClose={mockOnClose} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Denoise' }));
 
-        expect(handleAiDenoiseClip).toHaveBeenCalledWith('buffer-2', 0.7);
+        expect(handleAiDenoiseClip).toHaveBeenCalledWith('clip2', 0.7);
     });
 
     it('routes Normalize through the undoable command path, not the bare use case', () => {

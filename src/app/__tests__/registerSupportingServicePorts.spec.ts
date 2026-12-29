@@ -44,6 +44,7 @@ async function loadFreshModules() {
         midiStores,
         onboarding,
         project,
+        projectPorts,
         sampleLibrary,
         sampleLibraryStores,
         app,
@@ -65,6 +66,7 @@ async function loadFreshModules() {
         import('#/modules/MIDI/stores'),
         import('#/modules/Onboarding/useCases'),
         import('#/modules/Project/useCases'),
+        import('#/modules/Project/ports'),
         import('#/modules/SampleLibrary/useCases'),
         import('#/modules/SampleLibrary/stores'),
         import('../registerSupportingServicePorts'),
@@ -90,6 +92,7 @@ async function loadFreshModules() {
         midiStores,
         onboarding,
         project,
+        projectPorts,
         sampleLibrary,
         sampleLibraryStores,
         app,
@@ -127,6 +130,19 @@ describe('registerSupportingServicePorts before registration', () => {
             ['captureCaller', () => modules.transportPorts.loopStationCapturePort.read('captureCaller')],
         ];
 
+        expect(() => modules.projectPorts.yeastScalarReadPort.read('device')).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.read('device')).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.parsePattern([])).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 0)).toThrow(
+            'registerSupportingServicePorts()'
+        );
+
         for (const [caller, read] of reads) {
             expect(read).toThrow(
                 new RegExp(
@@ -142,11 +158,20 @@ describe('registerSupportingServicePorts after registration', () => {
         modules.app.registerSupportingServicePorts();
     });
 
+    it('registers the Yeast scalar reader', () => {
+        expect(modules.projectPorts.yeastScalarReadPort.read('missing')).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.read('missing')).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.parsePattern([])).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 0)).toBe(true);
+        expect(modules.projectPorts.yeastGroundingPort.validateScalar('chord', 'strum_ms', 101)).toBe(false);
+    });
+
     it('registers Arrangement operations and the active root witness for Knead', () => {
         const { knead, arrangement, crdtDocument } = modules;
         const operations = knead.kneadClipOperations.read('spec');
         expect(operations.updateAudio).toBe(arrangement.updateKneadClipAudio);
         expect(operations.updateState).toBe(arrangement.updateKneadClipState);
+        expect(operations.findWriteRefusal).toBe(arrangement.findClipWriteRefusal);
         expect(operations.captureRootIdentity).toBe(crdtDocument.captureProjectRootIdentity);
         modules.app.registerSupportingServicePorts();
         expect(knead.kneadClipOperations.read('spec')).toBe(operations);

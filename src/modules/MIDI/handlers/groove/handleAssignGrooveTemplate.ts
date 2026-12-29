@@ -1,7 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { isGrooveTemplateAssignment } from '../../models/GrooveTemplateState';
+import { isGrooveAssignmentUnchanged, isGrooveTemplateAssignment } from '../../models/GrooveTemplateState';
 import { grooveTemplateStore } from '../../stores/grooveTemplateStore';
 import { assignGrooveTemplate } from '../../useCases/grooveTemplates/assignGrooveTemplate';
 import { canonicalizeGrooveTemplateAssignment } from '../../useCases/grooveTemplates/canonicalizeGrooveTemplateAssignment';
@@ -9,6 +9,7 @@ import { getGrooveAssignment } from '../../useCases/grooveTemplates/getGrooveAss
 import { markGrooveTemplateProjectWrite } from '../../useCases/grooveTemplates/markGrooveTemplateProjectWrite';
 
 import { findExpectedAssignmentConflict, resolveProjectedGrooveState } from './grooveConflictGuards';
+import { isAssignGrooveTemplateSessionEntry } from './validateGrooveSessionEntries';
 
 type AssignGrooveTemplateAction = Extract<AppAction, { type: 'assignGrooveTemplate' }>;
 
@@ -30,13 +31,7 @@ export const handleAssignGrooveTemplate = createHandler<'assignGrooveTemplate'>(
         }
         const expected = canonicalizeGrooveTemplateAssignment(action.payload);
         const current = getGrooveAssignment(action.payload);
-        return (
-            expected !== null &&
-            current?.consumerType === expected.consumerType &&
-            current.consumerId === expected.consumerId &&
-            current.templateId === expected.templateId &&
-            current.amount === expected.amount
-        );
+        return expected !== null && isGrooveAssignmentUnchanged(current, expected);
     },
     execute: (action) => {
         const conflict = findExpectedAssignmentConflict(action.payload, grooveTemplateStore.value);
@@ -88,5 +83,6 @@ export const handleAssignGrooveTemplate = createHandler<'assignGrooveTemplate'>(
         };
     },
     canReportConflict: true,
+    validateSessionEntry: isAssignGrooveTemplateSessionEntry,
     undoable: true,
 });

@@ -3,7 +3,10 @@ import { createHandler } from '#/utils/createHandler';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
+import { hasAnyProjectEntityIdCollision, hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+
+import { isCreateTrackAlternativeSessionEntry } from './isTrackAlternativeSessionEntries';
 
 type TrackState = NonNullable<ReturnType<typeof getTrackStoreState>>;
 type Track = TrackState['tracks'][number];
@@ -56,6 +59,10 @@ function isValidAlternativeCollection(value: unknown): value is TrackAlternative
     }
 
     return true;
+}
+
+function alternativeCreationIdsCollide(newAltId: string, newClips: readonly Clip[]): boolean {
+    return hasAnyProjectEntityIdCollision([newAltId, ...newClips.map((clip) => clip.id)]);
 }
 
 function resolveEligibleCreateTarget(
@@ -139,7 +146,12 @@ function findCreateRefusal(action: CreateTrackAlternativeAction): string | null 
 
 export const handleCreateTrackAlternative = createHandler<'createTrackAlternative'>({
     canReportConflict: true,
-    validate: (action) => resolveEligibleCreateTarget(action) !== null,
+    validate: (action, context) => {
+        if (resolveEligibleCreateTarget(action) === null) {
+            return false;
+        }
+        return !hasProjectEntityIdCollision(ensureAlternativeId(action), context);
+    },
     validationRefusalReason: findCreateRefusal,
     compensationRefusalReason: findCreateRefusal,
     canReapplyAfterDivergence: (action) =>
@@ -165,6 +177,9 @@ export const handleCreateTrackAlternative = createHandler<'createTrackAlternativ
         let newClips: Clip[] = [];
         if (duplicateActive) {
             newClips = targetTrack.clips.map((context) => ({ ...context, id: `clip-${crypto.randomUUID()}` }));
+        }
+        if (alternativeCreationIdsCollide(newAltId, newClips)) {
+            return { status: 'conflict' };
         }
 
         const newAlternative: TrackAlternative = {
@@ -232,5 +247,6 @@ export const handleCreateTrackAlternative = createHandler<'createTrackAlternativ
             },
         };
     },
+    validateSessionEntry: isCreateTrackAlternativeSessionEntry,
     undoable: true,
 });

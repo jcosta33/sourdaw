@@ -1,12 +1,5 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-import {
-    acceptsExternalPluginAutomationParameter,
-    clampDeviceParameterValue,
-    clampExternalPluginAutomationValue,
-    getAutomationDeviceDescriptor,
-    isDeviceParameterAutomatable,
-    quantiseDeviceParameterValue,
-} from '#/modules/Arrangement/useCases';
+import { quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import {
     getCompensationDelay,
     getCurrentTime,
@@ -22,6 +15,7 @@ import {
     getSendAutomationBusId,
     isRecordingAutomation,
     resolveAutoMatchValue,
+    readActiveModulationValue,
 } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { fromStereoPan } from '#/utils/audioLevelLaw';
@@ -30,7 +24,6 @@ import {
     resolveDeviceAutomationTargetIndex,
     UNRESOLVED_DEVICE_AUTOMATION_TARGET,
 } from '#/utils/automationDeviceTarget';
-import { resolveLinkedLane } from '#/utils/automationLaneLink';
 import { AUTOMATION_SLEW_ALPHA, AUTOMATION_SLEW_EPSILON, slewStep } from '#/utils/automationSlew';
 
 import { secondsBetweenBeats, samplesToBeat } from '../../../models/TempoMap';
@@ -39,267 +32,25 @@ import { DEFAULT_TEMPO_BPM, transportStore } from '../../../stores/transportStor
 import { beatAtSecondsFromAnchor } from '../../playheadScheduler/beatAtSecondsFromAnchor';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
-import { appliedAutomationBases, clearAppliedAutomationBases } from './appliedAutomationBases';
+import {
+    appliedAutomationBases,
+    clearAppliedAutomationBases,
+    reassertedModulationLeaves,
+} from './appliedAutomationBases';
+import { automationState } from './automationState';
+import { clampToDeclaredParameterRange } from './clampToDeclaredParameterRange';
+import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
+import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { clearDeviceReadBeatByTrack, deviceReadBeatByTrack } from './deviceReadBeatByTrack';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
+import { readAppliedAutomationValue } from './readAppliedAutomationValue';
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
+import { resolveZeroSpanDuplicateTrackLanes } from './resolveZeroSpanDuplicateTrackLanes';
 import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
+import { retireMissingCompoundAutomation } from './retireMissingCompoundAutomation';
+import { retireZeroSpanDuplicate } from './retireZeroSpanDuplicate';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
 import { scheduleVcaTrackGainAutomation } from './scheduleVcaTrackGainAutomation';
-
-/**
- * Whether a lane is allowed to drive this parameter on this device.
- *
- * Key presence alone used to be the whole test, and the key is present for any
- * parameter a panel has ever written — so a lane the picker would refuse to
- * create drove the parameter at full range once it arrived from a preset, a
- * project file or a model action. The declared flag is now read here, where the
- * decision is actually made, rather than only where lanes are offered.
- *
- * An external plugin device is decided by its instance instead. Key presence
- * cannot decide it: such a device is created with an empty `parameterValues`
- * and gains a key only once something writes that parameter by hand, so this
- * rule would refuse every plugin lane until its parameter had already been
- * moved — and would then accept ids the plugin never declared, because no
- * descriptor answers for `external-plugin`.
- */
-function deviceAcceptsAutomationParameter(
-    device: { type: string; parameterValues: Record<string, number>; externalInstanceId?: string },
-    parameterId: string
-): boolean {
-    if (device.externalInstanceId !== undefined) {
-        return acceptsExternalPluginAutomationParameter(device.externalInstanceId, parameterId);
-    }
-
-    if (device.parameterValues[parameterId] === undefined) {
-        return false;
-    }
-
-    if (!isDeviceParameterAutomatable({ deviceType: device.type, paramId: parameterId })) {
-        return false;
-    }
-    const descriptor = getAutomationDeviceDescriptor(device.type);
-    return (
-        descriptor === undefined ||
-        descriptor.parameters.some((parameter) => parameter.id === parameterId && parameter.automatable)
-    );
-}
-
-/**
- * Hold the value about to be delivered inside the range its owner declared.
- *
- * Which side declares it is the whole of the split: a builtin device's range
- * lives in its static descriptor, and a hosted plugin instance publishes its
- * own. `clampDeviceParameterValue` reads descriptors only, so handing it an
- * external plugin device returns the value untouched — the family has no
- * descriptor to resolve — and the lane would deliver whatever the curve asked
- * for.
- */
-function clampToDeclaredParameterRange(
-    device: { type: string; externalInstanceId?: string },
-    paramId: string,
-    value: number
-): number {
-    if (device.externalInstanceId !== undefined) {
-        return clampExternalPluginAutomationValue({
-            externalInstanceId: device.externalInstanceId,
-            parameterId: paramId,
-            value,
-        });
-    }
-
-    return clampDeviceParameterValue({ deviceType: device.type, paramId, value });
-}
-
-type SchedulerAutomationLane = NonNullable<typeof automationStore.value>['lanes'][number];
-
-/**
- * Whether a track-level lane's curve normalizes to a single point — the
- * zero-material shape the export compile produces (sort by beat, collapse
- * same-beat points, emit the held seed, add no segment). Such a lane compiles
- * to a lone zero-length terminator covering no span, wherever its point sits.
- */
-function laneCurveCoversNoSpan(points: SchedulerAutomationLane['points']): boolean {
-    if (points.length === 0) {
-        return false;
-    }
-    let firstBeat = points[0]!.beat;
-    let lastBeat = firstBeat;
-    for (const point of points) {
-        if (point.beat < firstBeat) {
-            firstBeat = point.beat;
-        }
-        if (point.beat > lastBeat) {
-            lastBeat = point.beat;
-        }
-    }
-    return firstBeat === lastBeat;
-}
-
-/**
- * Which export merge group a track-level lane competes under — the group key
- * `scheduleTrackAutomation` collects that lane's compiled stream into, so the
- * pre-pass sees exactly the siblings the export's merge sees.
- *
- * The export collects device-parameter streams under the *resolved* target,
- * `${deviceId}::${parameterId}`: `resolveDeviceAutomationTargetIndex` lands the
- * canonical `device-id:param` spelling and the legacy `device-type:param`
- * spelling of one target on the same device, so both compile into one merge
- * group offline. Keying live by the raw string would split them, and a
- * single-point duplicate spelled the legacy way would stand beside a material
- * sibling spelled the canonical way with neither suppressing the other — the
- * held duplicate drives flat over the sibling's ramp. So a lane whose
- * parameter resolves to a device (the same resolution the tick's write path
- * runs) groups by `${deviceId}::${paramId}`.
- *
- * The strip families have no device target: the export groups gain, pan and
- * each send pot per track+parameter (`track:${trackId}::${parameterId}`),
- * which the raw key already is, so they keep it — gain/pan/send are decided
- * before device resolution here exactly as the tick decides them before its
- * own device branch. A device spelling that resolves to no target (absent or
- * ambiguous owner) never writes from the tick path either, so it stays on the
- * raw key. A linked lane competes under its own target — the group its stream
- * is compiled under, since a follower's values come from the resolved source
- * but the target stays the follower's — while its material is read through
- * {@link resolveLinkedLane}, the same link walk the export runs before it
- * compiles the source's points into that group.
- */
-function resolveTrackLaneGroupKey(lane: SchedulerAutomationLane): string {
-    const rawKey = `${lane.trackId}::${lane.parameterId}`;
-    if (
-        lane.parameterId === 'gain' ||
-        lane.parameterId === 'pan' ||
-        getSendAutomationBusId(lane.parameterId) !== null
-    ) {
-        return rawKey;
-    }
-    const track = automationState.trackIndex.get(lane.trackId);
-    if (!track) {
-        return rawKey;
-    }
-    const deviceIndex = resolveDeviceAutomationTargetIndex(
-        lane.parameterId,
-        track.devices,
-        deviceAcceptsAutomationParameter
-    );
-    const paramId = deviceIndex >= 0 ? getDeviceAutomationParameterId(lane.parameterId) : null;
-    if (deviceIndex < 0 || !paramId) {
-        return rawKey;
-    }
-    return `${track.devices[deviceIndex]!.id}::${paramId}`;
-}
-
-/**
- * Which track-level lanes must stand down this tick because a sibling with
- * material drives the same parameter (#4928).
- *
- * Two track-level lanes reach one parameter only through a CRDT collab merge
- * or legacy/preset data — the add-lane action folds track-level duplicates —
- * and when the later one carries a single point, every export family drops it:
- * through `mergeAutomationSegmentStreams`/`mergeAutomationEventStreams` its
- * compiled stream is a lone zero-length terminator covering no span, so it
- * contributes nothing and the material lane's curve is what plays. Live's
- * per-tick apply had no scope concept for equal-scope track lanes and played
- * the later lane flat instead. This resolves the duplicates the way the merge
- * does: a track-level lane whose curve covers no span yields to an enabled
- * sibling on the same (track, parameter) whose curve has material.
- *
- * The gates mirror the export's own lane admission (`scheduleTrackAutomation`):
- * a clip-scoped lane is the more specific scope and keeps its #4736 law; a
- * disabled lane is not in the export's collection at all, so it neither
- * suppresses nor stands down; and material is read off the resolved link
- * source's points, which is what both sides compile. Siblings are matched the
- * way the export merges its compiled streams — see
- * {@link resolveTrackLaneGroupKey}. With no material sibling the set is empty
- * and every lane applies as before — a lone single-point lane still drives, and
- * equal zero-span duplicates keep the merge's last-terminator-wins order.
- */
-function resolveZeroSpanDuplicateTrackLanes(lanes: readonly SchedulerAutomationLane[]): Set<string> {
-    const laneById = new Map<string, SchedulerAutomationLane>();
-    for (const lane of lanes) {
-        laneById.set(lane.id, lane);
-    }
-    const noSpanLaneIdsByGroup = new Map<string, string[]>();
-    const groupsWithMaterial = new Set<string>();
-    for (const lane of lanes) {
-        if (lane.clipId !== undefined || lane.enabled === false) {
-            continue;
-        }
-        const groupKey = resolveTrackLaneGroupKey(lane);
-        const source = resolveLinkedLane(lane.id, (id) => laneById.get(id));
-        const sourcePoints = source ? (laneById.get(source.sourceLaneId)?.points ?? []) : [];
-        if (sourcePoints.length === 0) {
-            continue;
-        }
-        if (laneCurveCoversNoSpan(sourcePoints)) {
-            const groupIds = noSpanLaneIdsByGroup.get(groupKey);
-            if (groupIds) {
-                groupIds.push(lane.id);
-            } else {
-                noSpanLaneIdsByGroup.set(groupKey, [lane.id]);
-            }
-        } else {
-            groupsWithMaterial.add(groupKey);
-        }
-    }
-    const suppressed = new Set<string>();
-    for (const [groupKey, laneIds] of noSpanLaneIdsByGroup) {
-        if (!groupsWithMaterial.has(groupKey)) {
-            continue;
-        }
-        for (const laneId of laneIds) {
-            suppressed.add(laneId);
-        }
-    }
-    return suppressed;
-}
-
-const automationState: {
-    /**
-     * Per-parameter exponential slew state for plugin automation. The IIR
-     * coefficient (AUTOMATION_SLEW_ALPHA, 0.4), its one-tick step (slewStep)
-     * and the movement below which a dispatch is not worth making
-     * (AUTOMATION_SLEW_EPSILON) are the shared `#/utils/automationSlew` kernel
-     * the offline render replicates for device-param parity (AU-2), and which
-     * the native producer's segment conversion reads for the same reason. ~95%
-     * of target reached in ~9 ticks (~90ms at 100Hz). Do not re-inline them.
-     */
-    pluginParamSlew: Map<string, Map<string, number>>;
-    trackIndex: Map<string, NonNullable<typeof trackStore.value>['tracks'][number]>;
-    /**
-     * Whether each device was bypassed the last tick a lane reached it. The
-     * bypassed → live edge is the one moment a carried device needs a write
-     * from here (#3568): the engine discards a stamp due at a bypassed effect,
-     * so a plugin that comes back would otherwise resume at its pre-bypass
-     * value until the curve moved far enough to stamp again.
-     */
-    lastBypassed: Map<string, boolean>;
-    /**
-     * The scheduler discontinuity epoch observed on the previous tick. When it
-     * advances (seek, loop-wrap, follow-action jump) the next apply snaps every
-     * plugin-param slew to its target instead of gliding from the pre-jump value.
-     */
-    lastDiscontinuityEpoch: number | undefined;
-    rootIdentity: string | undefined;
-    schedulerGeneration: number | undefined;
-    lastTrackStoreState: typeof trackStore.value | undefined;
-    /**
-     * Lane ids that wrote their parameter on the previous tick. The
-     * driving → not-driving edge is what triggers the one-shot restore of the
-     * manual base; without it a gated lane would either strand the parameter or
-     * fight the UI by rewriting the base every tick.
-     */
-    drivingLanes: Map<string, NonNullable<typeof automationStore.value>['lanes'][number]>;
-} = {
-    pluginParamSlew: new Map<string, Map<string, number>>(),
-    trackIndex: new Map<string, NonNullable<typeof trackStore.value>['tracks'][number]>(),
-    lastBypassed: new Map<string, boolean>(),
-    lastDiscontinuityEpoch: undefined,
-    rootIdentity: undefined,
-    schedulerGeneration: undefined,
-    lastTrackStoreState: undefined,
-    drivingLanes: new Map(),
-};
 
 /**
  * Whether this device has come back from bypass since the last tick a lane
@@ -394,6 +145,31 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // applyVcaGains skips these so the VCA writer defers to the composed value
     // instead of racing it (see the gain branch below).
     const gainAutomationTrackIds = new Set<string>();
+    let linkedRestores: Array<() => void> | undefined;
+    function deferLinkedRestore(restore: () => void): void {
+        linkedRestores ??= [];
+        linkedRestores.push(restore);
+    }
+    function readLinkedValue(trackId: string, deviceId: string, paramId: string) {
+        const modulation = readActiveModulationValue(trackId, deviceId, paramId);
+        if (modulation !== undefined) {
+            return { source: 'modulation' as const, value: modulation };
+        }
+        const automated = readAppliedAutomationValue(deviceId, paramId);
+        if (automated) {
+            return { source: 'automation' as const, value: automated.value };
+        }
+        return undefined;
+    }
+    function recordLinkedModulation(deviceId: string, paramId: string): void {
+        let leaves = reassertedModulationLeaves.get(deviceId);
+        if (!leaves) {
+            leaves = new Set();
+            reassertedModulationLeaves.set(deviceId, leaves);
+        }
+        leaves.add(paramId);
+    }
+
     // This tick's device writes, handed to applyModulationToEngine so a
     // param that is both automated and modulated combines onto the value
     // automation actually applied rather than a separately recomputed one.
@@ -422,6 +198,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
     if (!autoState) {
         return gainAutomationTrackIds;
     }
+    automationState.deliveredLaneSnapshot = autoState.lanes;
 
     // A transport discontinuity (seek, loop-wrap, follow-action jump) advances
     // the scheduler's discontinuity epoch. On the first apply after it changes,
@@ -437,12 +214,13 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // track's compensation so every lane schedules at `now + compensation`.
     const now = getCurrentTime();
     const compensationByTrack = new Map<string, number>();
+    const livePass = { livePass: true } as const;
     function compensationFor(trackId: string): number {
         const cached = compensationByTrack.get(trackId);
         if (cached !== undefined) {
             return cached;
         }
-        const compensation = getCompensationDelay(trackId);
+        const compensation = getCompensationDelay(trackId, undefined, undefined, livePass);
         compensationByTrack.set(trackId, compensation);
         return compensation;
     }
@@ -575,6 +353,11 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 landTime: now + compensationFor(previousLane.trackId),
                 memberLandTime: (memberId) => now + compensationFor(memberId),
                 gainAutomationTrackIds,
+                linkedRelease: {
+                    defer: deferLinkedRestore,
+                    recordModulation: recordLinkedModulation,
+                    readValue: (deviceId, paramId) => readLinkedValue(previousLane.trackId, deviceId, paramId),
+                },
             });
         }
     }
@@ -598,8 +381,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
             continue;
         }
         const readBeat = compensatedBeatFor(lane.trackId);
-        const clip = track.clips.find((context) => context.id === lane.clipId);
-        if (!clip || readBeat < clip.startBeat || readBeat > clip.endBeat) {
+        if (!clipContainsAutomationBeat(track, lane.clipId, readBeat)) {
             continue;
         }
         if (isRecordingAutomation(lane.trackId, lane.parameterId)) {
@@ -632,12 +414,26 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // #4928: equal-scope duplicate track lanes resolve the way every export
     // family does — a lane whose curve covers no span contributes nothing to a
     // sibling with material. See resolveZeroSpanDuplicateTrackLanes.
-    const zeroSpanDuplicateLaneIds = resolveZeroSpanDuplicateTrackLanes(autoState.lanes);
+    const zeroSpanDuplicateLaneIds = resolveZeroSpanDuplicateTrackLanes(autoState.lanes, automationState.trackIndex);
+
+    function retireMissingMaterial(lane: NonNullable<typeof automationStore.value>['lanes'][number]): void {
+        retireMissingCompoundAutomation({
+            lane,
+            track: automationState.trackIndex.get(lane.trackId),
+            landTime: () => now + compensationFor(lane.trackId),
+            linkedRelease: {
+                defer: deferLinkedRestore,
+                recordModulation: recordLinkedModulation,
+                readValue: (deviceId, paramId) => readLinkedValue(lane.trackId, deviceId, paramId),
+            },
+        });
+    }
 
     for (const lane of autoState.lanes) {
         // A follower's material belongs to its source, resolved by the real
         // value lookup below; its own empty points do not make it silent.
         if (lane.points.length === 0 && !lane.linkedLaneId) {
+            retireMissingMaterial(lane);
             continue;
         }
 
@@ -667,10 +463,18 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     landTime: now + compensationFor(lane.trackId),
                     memberLandTime: (memberId) => now + compensationFor(memberId),
                     gainAutomationTrackIds,
+                    linkedRelease: {
+                        defer: deferLinkedRestore,
+                        recordModulation: recordLinkedModulation,
+                        readValue: (deviceId, paramId) => readLinkedValue(lane.trackId, deviceId, paramId),
+                    },
                 });
             }
             continue;
         }
+
+        const sendBusId = getSendAutomationBusId(lane.parameterId);
+        const readsCompensatedClock = lane.parameterId !== 'gain' && lane.parameterId !== 'pan' && sendBusId === null;
 
         // #4928: this lane's curve covers no span and an enabled sibling on the
         // same parameter carries material — the export merge gives the span to
@@ -681,8 +485,17 @@ export function applyAutomation(currentBeat: number): Set<string> {
         // held value once (the #4741 entry law) instead of gliding from stale
         // state.
         if (zeroSpanDuplicateLaneIds.has(lane.id)) {
-            automationState.drivingLanes.delete(lane.id);
-            automationState.pluginParamSlew.delete(lane.id);
+            retireZeroSpanDuplicate({
+                lane,
+                track,
+                readsCompensatedClock,
+                landTime: () => now + compensationFor(lane.trackId),
+                linkedRelease: {
+                    defer: deferLinkedRestore,
+                    recordModulation: recordLinkedModulation,
+                    readValue: (deviceId, parameterId) => readLinkedValue(lane.trackId, deviceId, parameterId),
+                },
+            });
             continue;
         }
 
@@ -695,8 +508,6 @@ export function applyAutomation(currentBeat: number): Set<string> {
         // parameters — writes immediately rather than being scheduled ahead,
         // so it reads `compensatedBeatFor`: the beat whose audio is entering
         // the device chain right now, one PDC delay behind the playhead.
-        const sendBusId = getSendAutomationBusId(lane.parameterId);
-        const readsCompensatedClock = lane.parameterId !== 'gain' && lane.parameterId !== 'pan' && sendBusId === null;
         const readBeat = readsCompensatedClock ? compensatedBeatFor(lane.trackId) : currentBeat;
         // Record this track's device-family read beat before any clip gating,
         // so a lane skipped below only because the compensated beat has not
@@ -707,8 +518,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
         }
 
         if (lane.clipId) {
-            const clip = track.clips.find((context) => context.id === lane.clipId);
-            if (!clip || readBeat < clip.startBeat || readBeat > clip.endBeat) {
+            if (!clipContainsAutomationBeat(track, lane.clipId, readBeat)) {
                 continue;
             }
         }
@@ -719,6 +529,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
 
         const curveValue = getAutomationValueAtBeat(lane.id, readBeat);
         if (curveValue === null) {
+            retireMissingMaterial(lane);
             continue;
         }
 
@@ -864,6 +675,12 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     paramId,
                     value: smoothed,
                 });
+                automationState.deliveredLanes.set(lane.id, {
+                    trackId: lane.trackId,
+                    deviceId: device.id,
+                    paramId,
+                    value: delivered,
+                });
                 // Record the applied value even when the dispatch below
                 // is suppressed as sub-epsilon — the engine still holds this
                 // value (within epsilon), so it is the correct base for the
@@ -962,6 +779,12 @@ export function applyAutomation(currentBeat: number): Set<string> {
             // driving one would not be audible. No picker offers these lanes
             // and the add-lane action refuses them; a lane that still arrives
             // from a persisted project writes nothing.
+        }
+    }
+
+    if (linkedRestores) {
+        for (const restore of linkedRestores) {
+            restore();
         }
     }
 

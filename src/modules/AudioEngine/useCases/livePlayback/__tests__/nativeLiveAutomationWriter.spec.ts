@@ -25,7 +25,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { defaultTrackState } from '#/modules/Arrangement/stores';
+import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { modulationStore } from '#/modules/Automation/stores';
+import {
+    applyModulationToEngine,
+    clearAppliedModulationValues,
+    setModulationDependencies,
+} from '#/modules/Automation/useCases';
 
+import { setAudioDeviceRuntimeSink } from '../../../engine/audioDeviceRuntimeSink';
 import {
     type AudioGraphApplyResult,
     type AudioGraphBackend,
@@ -37,6 +49,7 @@ import {
     type AudioGraphWriteParameterCommand,
 } from '../../../models/AudioGraphBackend';
 import { type EngineTransportPosition } from '../../../models/EngineTransportPosition';
+import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
 import { armNativeLiveAutomationWriter } from '../armNativeLiveAutomationWriter';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
 import { nativeEnginePlayheadFeed, pollNativeEnginePlayheadOnce } from '../nativeEnginePlayheadFeedState';
@@ -53,6 +66,7 @@ import {
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
+import { sendNativeDeviceParameters } from '../sendNativeDeviceParameters';
 import { stopNativeLiveGraphSession } from '../stopNativeLiveGraphSession';
 
 const SAMPLE_RATE = 48_000;
@@ -342,9 +356,16 @@ let engineEchoBatchesApplied: number | null = null;
 
 afterEach(() => {
     disarmNativeLiveAutomationWriter();
+    clearAppliedModulationValues();
+    nativeEnginePlayheadFeed.running = false;
+    modulationStore.set({ modulators: [] });
+    setTrackStoreState(structuredClone(defaultTrackState));
+    nativeLiveGraphSession.carriedStripIds = new Set();
 });
 
 beforeEach(() => {
+    setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+    registerCompoundModulationRestore();
     fillAudioEngineToken();
     disarmNativeLiveAutomationWriter();
     mocks.apply.mockReset();
@@ -1812,6 +1833,183 @@ describe('the live automation writer — hosted device parameters', () => {
             (slot) => JSON.stringify(slot.target) === JSON.stringify(target)
         );
     }
+
+    it('holds queued Gluten Threshold before an immediate modulated write', async () => {
+        const threshold = {
+            kind: 'device-parameter',
+            trackId: 'track-a',
+            deviceId: 'gluten-1',
+            parameterId: 'threshold',
+        } as const;
+        const sibling = { ...threshold, parameterId: 'ratio' };
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [
+                {
+                    ...createTrack({ id: 'track-a', name: 'Bus', kind: 'bus' }),
+                    devices: [
+                        {
+                            id: 'gluten-1',
+                            name: 'Gluten',
+                            type: 'gluten',
+                            bypassed: false,
+                            parameterValues: { threshold: -18, ratio: 4 },
+                        },
+                    ],
+                },
+            ],
+        });
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: -60, max: 0, defaultValue: -18, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['track-a', ['gluten-1']]]);
+        nativeLiveGraphSession.carriedStripIds = new Set(['track-a']);
+        mocks.curve = [
+            { target: threshold, writes: [step(1, -18)] },
+            { target: sibling, writes: [step(1, 4)] },
+        ];
+        arm(0);
+        await flush();
+        slotFor(threshold)!.queued = [heldStamp(48_000)];
+        slotFor(sibling)!.queued = [heldStamp(48_000)];
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo',
+                    name: 'LFO',
+                    trackId: 'track-a',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-a',
+                            targetDeviceId: 'gluten-1',
+                            targetParamId: 'threshold',
+                            amount: 0.5,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        mocks.apply.mockResolvedValueOnce(DEVICE_QUEUE_FULL);
+        await sendNativeDeviceParameters({ trackId: 'track-a', deviceId: 'gluten-1', values: { threshold: -12 } });
+        expect(slotFor(threshold)?.queued).toHaveLength(1);
+        const delayed = deferApply();
+        const staleWrite = sendNativeDeviceParameters({
+            trackId: 'track-a',
+            deviceId: 'gluten-1',
+            values: { threshold: -12 },
+        });
+        await flush();
+        nativeLiveGraphSession.rearmEpoch += 1;
+        delayed.settle(APPLIED);
+        await staleWrite;
+        expect(slotFor(threshold)?.queued).toHaveLength(1);
+        await sendNativeDeviceParameters({ trackId: 'track-a', deviceId: 'gluten-1', values: { threshold: -12 } });
+        expect(mocks.apply.mock.calls.at(-1)?.[0].commands).toEqual([
+            { kind: 'write-device-parameter', target: threshold, write: { shape: 'hold', time: 0 } },
+            {
+                kind: 'set-device-parameters',
+                target: { trackId: 'track-a', deviceId: 'gluten-1' },
+                values: { threshold: -12 },
+            },
+        ]);
+        expect(slotFor(sibling)?.queued).toHaveLength(1);
+        expect(slotFor(threshold)?.queued).toHaveLength(0);
+        modulationStore.set({ modulators: [] });
+        await pump(0.95, 0);
+        expect(mocks.apply.mock.calls.at(-1)?.[0].commands).toContainEqual({
+            kind: 'write-device-parameter',
+            target: threshold,
+            write: step(1, -18),
+        });
+    });
+
+    it('redelivers a refused Gluten modulation after native callbacks resume', async () => {
+        registerDeviceEnginePorts();
+        const device = {
+            id: 'gluten-1',
+            name: 'Gluten',
+            type: 'gluten',
+            bypassed: false,
+            parameterValues: { threshold: -18 },
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [{ ...createTrack({ id: 'track-a', name: 'Bus', kind: 'bus' }), devices: [device] }],
+        });
+        setModulationDependencies({
+            updateDeviceParam,
+            getPluginParamRange: () => ({ min: -60, max: 0, defaultValue: -18, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['track-a', [device.id]]]);
+        nativeLiveGraphSession.carriedStripIds = new Set(['track-a']);
+        nativeEnginePlayheadFeed.running = true;
+        const reading: EngineTransportPosition = {
+            running: false,
+            playing: true,
+            positionSeconds: 0.1,
+            playheadFrame: 4800,
+            loopWraps: 0,
+            batchesApplied: 32,
+            tempo: 120,
+            timeSigNum: 4,
+            timeSigDenom: 4,
+            masterPeak: 0,
+            stripPeaks: {},
+            tunerTelemetry: {},
+            engineId: 'engine-1',
+            engineIncarnation: 'instance-1',
+        };
+        mocks.readPosition.mockResolvedValueOnce(reading);
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.reading?.batchesApplied).toBe(32));
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo-recovery',
+                    name: 'LFO',
+                    trackId: 'track-a',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-a',
+                            targetDeviceId: device.id,
+                            targetParamId: 'threshold',
+                            amount: 0.1,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        mocks.apply.mockResolvedValueOnce(ENGINE_NOT_RENDERING);
+        applyModulationToEngine(1, 100);
+        await nativeLiveGraphSession.pending;
+        expect(mocks.apply).toHaveBeenCalledTimes(1);
+        expect(mocks.apply.mock.calls[0]?.[0].commands).toContainEqual({
+            kind: 'set-device-parameters',
+            target: { trackId: 'track-a', deviceId: 'gluten-1' },
+            values: { threshold: -12 },
+        });
+        mocks.readPosition.mockResolvedValueOnce({ ...reading, running: true });
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(mocks.readPosition).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+        applyModulationToEngine(1, 100);
+        await nativeLiveGraphSession.pending;
+        expect(mocks.apply).toHaveBeenCalledTimes(2);
+        expect(mocks.apply.mock.calls[1]?.[0].commands).toContainEqual({
+            kind: 'set-device-parameters',
+            target: { trackId: 'track-a', deviceId: 'gluten-1' },
+            values: { threshold: -12 },
+        });
+    });
 
     it('sends a device parameter as write-device-parameter and a fader as write-parameter, in one batch', async () => {
         mocks.curve = [

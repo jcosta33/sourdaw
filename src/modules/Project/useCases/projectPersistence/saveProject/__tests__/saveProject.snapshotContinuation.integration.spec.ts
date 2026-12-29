@@ -11,8 +11,6 @@ import { isRecord } from '#/utils/structuralEquality';
 import { installMultiDatabaseIndexedDb, releaseHeldIndexedDbWrites } from './multiDatabaseIndexedDb';
 import { awaitBeforeSettlement, createIsolatedCaseRunner, type CaseScope } from './saveIntegrationCaseScope';
 
-import type { ProjectData } from '../../../../models/ProjectData';
-
 const CREATED_AT = 1_700_000_000_000;
 const CASE_TIMEOUT_MS = 30_000;
 const MODULE_LOAD_TIMEOUT_MS = 180_000;
@@ -192,10 +190,19 @@ async function openProjectWithCachedStereoClip(scope: CaseScope) {
         throw new Error('expected an audio clip');
     }
     const warn = vi.spyOn(logger, 'warn');
+    const error = vi.spyOn(logger, 'error');
     const persistenceFailures = (): string[] =>
         warn.mock.calls
             .filter(([message]) => message === '[saveProject] Project persistence failed:')
             .map(([, error]) => (error instanceof Error ? error.message : String(error)));
+    const saveProjectActionErrors = (): string[] =>
+        error.mock.calls
+            .map(([logged]) => (logged instanceof Error ? logged.message : String(logged)))
+            .filter(
+                (message) =>
+                    message.includes('Action handler rejected for action: saveProject') ||
+                    message.includes('Action storage commit failed for action: saveProject')
+            );
     const supersededWarnings = (): number =>
         warn.mock.calls.filter(([message]) => message === SUPERSEDED_DIAGNOSTIC).length;
     return {
@@ -208,6 +215,7 @@ async function openProjectWithCachedStereoClip(scope: CaseScope) {
         project,
         projectStore,
         renameTrack,
+        saveProjectActionErrors,
         supersededWarnings,
         track,
         withProjectAudioStorageLock,
@@ -576,7 +584,16 @@ function trackNames(json: unknown): string[] {
     if (typeof json !== 'string') {
         throw new TypeError('expected a saved project snapshot');
     }
-    return (JSON.parse(json) as ProjectData).arrangement.tracks.map((track) => track.name);
+    const snapshot: unknown = JSON.parse(json);
+    if (!isRecord(snapshot) || !isRecord(snapshot.arrangement) || !Array.isArray(snapshot.arrangement.tracks)) {
+        throw new TypeError('expected saved arrangement tracks');
+    }
+    return snapshot.arrangement.tracks.map((track: unknown) => {
+        if (!isRecord(track) || typeof track.name !== 'string') {
+            throw new TypeError('expected a saved track name');
+        }
+        return track.name;
+    });
 }
 
 /** The track names of each named-project snapshot written, oldest first. */
@@ -638,6 +655,44 @@ describe('saveProject snapshot continuation', () => {
             vi.unstubAllGlobals();
         }
     }, CASE_TIMEOUT_MS);
+
+    it(
+        'keeps the saved revision when the clean flag is published',
+        () =>
+            runIsolatedCase(async (scope) => {
+                const indexedDb = installMultiDatabaseIndexedDb();
+                const opened = await openProjectWithCachedStereoClip(scope);
+                const { captureProjectRevision, getCrdtDoc } = await import('#/modules/CrdtDocument/useCases');
+                const { flushAutomergeStorageWrites } = await import('#/infra/store/storage/createAutomergeStorage');
+
+                expect(await opened.project.saveProject()).toBe(true);
+                expect(opened.projectStore.value?.dirty).toBe(false);
+                const saved = indexedDb.get(
+                    'sourdaw-projects',
+                    'projects',
+                    opened.project.getProjectSnapshotKey(CREATED_AT)
+                );
+                expect(typeof saved).toBe('string');
+                if (typeof saved !== 'string') {
+                    throw new TypeError('expected a saved project snapshot');
+                }
+                const snapshot: unknown = JSON.parse(saved);
+                if (!isRecord(snapshot) || !isRecord(snapshot.meta) || typeof snapshot.meta.name !== 'string') {
+                    throw new TypeError('expected saved project metadata');
+                }
+                expect(snapshot.meta.name).toBe('Continuation');
+                const revision = captureProjectRevision();
+                const meta = structuredClone(getCrdtDoc('root')?.projectMeta);
+                flushAutomergeStorageWrites();
+                expect(getCrdtDoc('root')?.projectMeta).toEqual(meta);
+                expect(captureProjectRevision()).toBe(revision);
+                opened.project.renameProject('Later edit');
+                flushAutomergeStorageWrites();
+                expect(opened.projectStore.value?.dirty).toBe(true);
+                expect(captureProjectRevision()).not.toBe(revision);
+            }),
+        CASE_TIMEOUT_MS
+    );
 
     it(
         'saves when an autosave starts while the requested save waits in its preflight (#5984)',
@@ -913,6 +968,9 @@ describe('saveProject snapshot continuation', () => {
                 expect(worker.attempts()).toBe(2);
                 expect(worker.materializedAttempts()).toEqual([2]);
                 expect(opened.persistenceFailures()).toEqual([]);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
+                expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+                expect(opened.projectStore.value?.dirty).toBe(false);
                 expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited while the Worker materialized']);
             }),
         CASE_TIMEOUT_MS
@@ -941,6 +999,7 @@ describe('saveProject snapshot continuation', () => {
                 expect(await scope.track(opened.project.saveProject())).toBe(false);
 
                 expect(worker.materializedAttempts()).toEqual([]);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
                 expect(opened.persistenceFailures()).toEqual(['Project kept changing during Save preparation']);
             }),
         CASE_TIMEOUT_MS
@@ -1007,6 +1066,9 @@ describe('saveProject snapshot continuation', () => {
                 expect(worker.attempts()).toBe(2);
                 expect(worker.materializedAttempts()).toEqual([2]);
                 expect(opened.persistenceFailures()).toEqual([]);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
+                expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+                expect(opened.projectStore.value?.dirty).toBe(false);
                 expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited after admission']);
             }),
         CASE_TIMEOUT_MS

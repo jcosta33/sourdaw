@@ -7,9 +7,9 @@ import { flushPendingPoints } from './flushPendingPoints';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
 
-// Automation-local mode union (AGENTS.md §95 — model isolation). Mirrors
-// Arrangement's AutomationMode; touch reaches this call too, and only the
-// write/latch pair overwrites.
+// Automation-local mode union (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). Mirrors Arrangement's AutomationMode;
+// touch reaches this call too, and only the write/latch pair overwrites.
 type PassMode = 'write' | 'latch' | 'touch';
 
 /**
@@ -26,6 +26,17 @@ function appendHeldPoint(
 ): void {
     points.push({ beat, value, curve: 'linear', tension: 0 });
     pendingOwners.get(key)?.push(owner);
+}
+
+function flushRecordedPass(key: string, mode: PassMode, boundaryRawBeat: number | null): void {
+    // A loop wrap passes the pass's last raw beat; the gesture continues on
+    // the next lap. Only the transport stop passes null for Touch, and that
+    // gesture end is when the lane returns to the curve it started from.
+    if (mode === 'touch' && boundaryRawBeat === null) {
+        flushPendingPoints(key, true);
+        return;
+    }
+    flushPendingPoints(key);
 }
 
 /**
@@ -114,5 +125,5 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
         clearPointsInRange(laneId, heldFromBeat, endBeat);
     }
 
-    flushPendingPoints(key);
+    flushRecordedPass(key, mode, boundaryRawBeat);
 }

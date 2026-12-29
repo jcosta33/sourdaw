@@ -19,8 +19,10 @@ on:
       - crates/scoring/**
       - package.json
       - pnpm-lock.yaml
+      - public/wasm/**
       - public/wasm/manifest.json
       - rust-toolchain.toml
+      - scripts/buildWasmPackage.ts
       - scripts/gen-daw-dsp-worklet.ts
       - scripts/gen-proof-chamber-worklet.ts
       - scripts/gen-scoring-worklet.ts
@@ -35,6 +37,7 @@ on:
       - scripts/wasmToolchainPins.ts
       - scripts/workletPolyfills.ts
       - scripts/workspaceManifestFingerprint.ts
+      - src/modules/AudioEngine/wasm/**
 
 permissions:
   contents: read
@@ -82,7 +85,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.1
 
       - name: Install helper dependencies
         working-directory: source

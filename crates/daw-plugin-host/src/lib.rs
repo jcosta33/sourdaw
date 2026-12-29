@@ -22,6 +22,7 @@ pub mod clap_wrapper;
 /// The format-neutral pump every open editor's run loop is serviced from.
 #[cfg(unix)]
 pub mod editor_run_loop;
+mod held_host_writes;
 pub mod output_notes;
 pub mod parameter_events;
 pub mod params;

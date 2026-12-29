@@ -1,4 +1,9 @@
-import { collaborationAssetTransfer, updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
+import {
+    collaborationAssetTransfer,
+    findClipWriteRefusal,
+    updateKneadClipAudio,
+    updateKneadClipState,
+} from '#/modules/Arrangement/useCases';
 import { midiNoteEditSource } from '#/modules/BrowserAi/useCases';
 import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getAssetTransfer } from '#/modules/Collaboration/useCases';
@@ -15,11 +20,19 @@ import { kneadClipOperations } from '#/modules/Knead/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { midiLearnRouting } from '#/modules/MIDI/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
+import { yeastGroundingPort, yeastScalarReadPort } from '#/modules/Project/ports';
 import { cvGateProjection, midiLearnProjection, sampleDiscoverySource } from '#/modules/Project/useCases';
 import { libraryStore } from '#/modules/SampleLibrary/stores';
 import { searchAgentCatalog } from '#/modules/SampleLibrary/useCases';
 import { readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
 import { loopStationCapturePort } from '#/modules/Transport/ports';
+import {
+    isSameYeastProcessorSnapshot,
+    isYeastScalarControlValue,
+    parseYeastArpPattern,
+    readYeastDeviceGrounding,
+    readYeastDeviceScalarControls,
+} from '#/modules/Yeast/useCases';
 
 type SupportingServicePorts = {
     collaborationAssetTransfer: Parameters<typeof collaborationAssetTransfer.configure>[0];
@@ -74,6 +87,7 @@ export function registerSupportingServicePorts(): void {
     kneadClipOperations.configure({
         updateAudio: updateKneadClipAudio,
         updateState: updateKneadClipState,
+        findWriteRefusal: findClipWriteRefusal,
         captureRootIdentity: captureProjectRootIdentity,
     });
     collaborationAssetTransfer.configure(productionPorts.collaborationAssetTransfer);
@@ -84,6 +98,13 @@ export function registerSupportingServicePorts(): void {
     onboardingTourLauncher.configure(productionPorts.onboardingTourLauncher);
     sampleDiscoverySource.configure(productionPorts.sampleDiscoverySource);
     loopStationCapturePort.configure(productionPorts.loopStationCapture);
+    yeastScalarReadPort.configure(readYeastDeviceScalarControls);
+    yeastGroundingPort.configure({
+        read: readYeastDeviceGrounding,
+        sameSnapshot: isSameYeastProcessorSnapshot,
+        parsePattern: parseYeastArpPattern,
+        validateScalar: isYeastScalarControlValue,
+    });
     setElasticRootIdentityProvider(captureProjectRootIdentity);
     setElasticSensitivityRootIdentityCapture(captureProjectRootIdentity);
 }
