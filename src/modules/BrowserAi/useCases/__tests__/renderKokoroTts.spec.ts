@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
-// ── Hoisted mocks for module-level collaborators ────────────────────────────
 const loadOnnxSession = vi.hoisted(() =>
     vi.fn<(input: { modelId: string; modelDataPort: MessagePort }) => Promise<void>>()
 );
@@ -73,8 +72,8 @@ import { supersedeBrowserRender } from '../supersedeBrowserRender';
 
 const logger = { info: vi.fn() };
 
-// The tokenizer's exact truncation warning (kokoroTokenizer.ts), pinned verbatim because
-// the render refusal is keyed on that warning reaching the caller.
+// The tokenizer's exact truncation warning, pinned verbatim because the render
+// refusal is keyed on that warning reaching the caller.
 const TRUNCATION_WARNING = 'Kokoro input truncated: 700 tokens exceeded the 510-token limit, 190 dropped from the end';
 
 function voice_embedding_buffer(): ArrayBuffer {
@@ -209,10 +208,8 @@ describe('renderKokoroTts', () => {
         expect(renderQueueStore.value?.phraseStatusMap['phrase-1']).toBe('preview');
     });
 
-    // Regression (#3761): the render used to destructure only inputIds/tokenCount, discarding
-    // the tokenizer's truncation warning — it rendered and cached just the text's prefix and
-    // the inspector announced success. The refusal is keyed on that warning: dropping it again
-    // lets this render reach inference and reds the test.
+    // The refusal is keyed on the tokenizer's truncation warning: dropping it
+    // again lets this render reach inference and reds the test.
     it('refuses to render text the tokenizer truncated, before queueing or inference', async () => {
         textToKokoroInputIds.mockReturnValue({
             inputIds: new BigInt64Array(512),

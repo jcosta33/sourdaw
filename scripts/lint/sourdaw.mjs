@@ -126,12 +126,10 @@ function isFetchLikeCall(node) {
         return false;
     }
 
-    // fetch(...)
     if (node.callee.type === AST_NODE_TYPES.Identifier && node.callee.name === 'fetch') {
         return true;
     }
 
-    // axios.get/post/request(...)
     if (
         node.callee.type === AST_NODE_TYPES.MemberExpression &&
         node.callee.object?.type === AST_NODE_TYPES.Identifier &&
@@ -142,7 +140,6 @@ function isFetchLikeCall(node) {
         return true;
     }
 
-    // queryClient.fetchQuery / prefetchQuery / ensureQueryData / refetchQueries / invalidateQueries
     if (
         node.callee.type === AST_NODE_TYPES.MemberExpression &&
         node.callee.property?.type === AST_NODE_TYPES.Identifier &&
@@ -153,7 +150,6 @@ function isFetchLikeCall(node) {
         return true;
     }
 
-    // common API client patterns
     if (
         node.callee.type === AST_NODE_TYPES.MemberExpression &&
         node.callee.object?.type === AST_NODE_TYPES.Identifier &&
@@ -668,9 +664,8 @@ function isApprovedReactImportFile(filename) {
         return true;
     }
     // DialogService is an approved React UI subsystem (confirm / prompt / notify
-    // views + hooks) relocated from Workspace's presentation layer into the
-    // shared kernel at src/infra/dialogService (ADR 0011 W6.1). Same rationale as
-    // the infra/store React-binding entries above.
+    // views and hooks) in the shared kernel, like the other React-binding
+    // allowlist entries.
     if (sourceRelativePath.startsWith('infra/dialogService/')) {
         return true;
     }
@@ -1622,7 +1617,6 @@ const sourdawPlugin = {
                             });
                         }
 
-                        // Bare `memo(...)` imported from react (e.g. `import { memo }`).
                         if (node.callee.type === AST_NODE_TYPES.Identifier && reactMemoBindings.has(node.callee.name)) {
                             context.report({
                                 node,
@@ -2576,7 +2570,6 @@ const sourdawPlugin = {
             },
         },
 
-        // Prefer `as const` objects over `enum`.
         'no-enum': {
             meta: {
                 type: 'problem',
@@ -2680,7 +2673,6 @@ const sourdawPlugin = {
                         context.report({ node, messageId: 'noAsAny' });
                         return;
                     }
-                    // An assertion whose operand is itself an assertion to `unknown`, in either form.
                     if (isUnknownAssertion(node.expression)) {
                         context.report({ node, messageId: 'noAsUnknownAs' });
                         return;
