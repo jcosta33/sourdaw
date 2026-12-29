@@ -26,7 +26,7 @@ import {
 import { getBarBeatAtPosition, getTimeSignatureAtBeat, type TimeSignatureChange } from '../../models/TimeSignatureMap';
 import { type TransportState } from '../../models/TransportState';
 
-import { liveMidiProcessor, type LiveMidiProcessorEvent } from './liveMidiProcessor';
+import { liveMidiProcessor, type BrowserPlayStartup, type LiveMidiProcessorEvent } from './liveMidiProcessor';
 
 type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
@@ -91,11 +91,17 @@ type ProcessLiveYeastTrackBlockInput = {
     discontinuityEpoch?: number;
     isCurrent: () => boolean;
     routeLineage?: ReadonlyMap<string, LiveYeastIteration>;
+    browserPlayStartup?: BrowserPlayStartup & { allowExtendedStartup: boolean };
 };
 
 type ProcessLiveYeastTrackBlockOutput = {
     notesByRoute: Map<string, LiveYeastNote[]>;
     generatedNotes: LiveYeastNote[];
+    processedEvents: LiveMidiProcessorEvent[];
+    /** For each produced live Yeast note, its processed note-on and the note-offs paired to it. */
+    processedEventsByNoteId: Map<string, LiveMidiProcessorEvent[]>;
+    /** The startup witness whose prepared outputs these events are. */
+    preparedStartup: ProcessLiveYeastTrackBlockInput['browserPlayStartup'];
 };
 
 type PendingLiveYeastNote = {
@@ -289,6 +295,26 @@ function pushLiveSegmentEvents(
     }
 }
 
+function processLiveBlock(
+    processor: ReturnType<typeof liveMidiProcessor.read>,
+    input: Parameters<typeof processor.processBlock>[0],
+    browserPlayStartup: ProcessLiveYeastTrackBlockInput['browserPlayStartup']
+) {
+    if (browserPlayStartup) {
+        input.browserPlayStartup = browserPlayStartup;
+    }
+    return processor.processBlock(input);
+}
+
+/** Appends a processed event to its note's ledger, when the note has an entry. */
+function appendProcessedNoteEvent(
+    processedEventsByNoteId: Map<string, LiveMidiProcessorEvent[]>,
+    noteId: string,
+    event: LiveMidiProcessorEvent
+): void {
+    processedEventsByNoteId.get(noteId)?.push(event);
+}
+
 export async function processLiveYeastTrackBlock({
     context,
     rackId,
@@ -302,6 +328,7 @@ export async function processLiveYeastTrackBlock({
     discontinuityEpoch,
     isCurrent,
     routeLineage,
+    browserPlayStartup,
 }: ProcessLiveYeastTrackBlockInput): Promise<ProcessLiveYeastTrackBlockOutput | null> {
     const sampleRate = context.sampleRate;
     const tempoMap = {
@@ -312,6 +339,7 @@ export async function processLiveYeastTrackBlock({
     };
     const processor = liveMidiProcessor.read('processLiveYeastTrackBlock');
     const processedEvents: LiveMidiProcessorEvent[] = [];
+    const processedEventsByNoteId = new Map<string, LiveMidiProcessorEvent[]>();
     // The beats of a note the clip's head cut off before Yeast saw it, by note instance: the notes Yeast plays
     // from that instance begin that far into the note they came from.
     const headCutBeatsByInstance = new Map<string, number>();
@@ -476,7 +504,7 @@ export async function processLiveYeastTrackBlock({
             }
         }
 
-        const blockOutput = await processor.processBlock({
+        const blockInput: Parameters<typeof processor.processBlock>[0] = {
             context,
             rackId,
             routeId: trackId,
@@ -500,7 +528,8 @@ export async function processLiveYeastTrackBlock({
                 tempoMap,
             },
             preserveInputTrackIds: true,
-        });
+        };
+        const blockOutput = await processLiveBlock(processor, blockInput, browserPlayStartup);
         if (!isCurrent()) {
             return null;
         }
@@ -585,6 +614,7 @@ export async function processLiveYeastTrackBlock({
                 startBeat: eventPpq,
                 duration,
             };
+            processedEventsByNoteId.set(outputNote.id, [event]);
             const headCutBeats = event.noteInstanceId ? headCutBeatsByInstance.get(event.noteInstanceId) : undefined;
             if (headCutBeats !== undefined) {
                 outputNote.beatsIntoNote = headCutBeats;
@@ -614,6 +644,7 @@ export async function processLiveYeastTrackBlock({
             noteIndex = pending.indices[pending.cursor++]!;
         }
         const note = noteTarget[noteIndex]!;
+        appendProcessedNoteEvent(processedEventsByNoteId, note.id, event);
         const eventPpq = event.timePpq ?? samplesToBeat(changes, event.timeSamples, transport.tempo, sampleRate);
         noteTarget[noteIndex] = {
             ...note,
@@ -621,5 +652,11 @@ export async function processLiveYeastTrackBlock({
         };
     }
 
-    return { notesByRoute, generatedNotes };
+    return {
+        notesByRoute,
+        generatedNotes,
+        processedEvents,
+        processedEventsByNoteId,
+        preparedStartup: browserPlayStartup,
+    };
 }

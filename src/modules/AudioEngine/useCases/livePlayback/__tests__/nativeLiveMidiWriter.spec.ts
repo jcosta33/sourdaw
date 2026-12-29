@@ -1,13 +1,12 @@
 /**
- * What the live MIDI writer sends the engine, and when (#3892).
+ * What the live MIDI writer sends the engine, and when.
  *
  * The double is `readLiveMidiProgramme`, the one place the producer binds to
  * the stores. The projection's own laws — placement, overlap, the chance roll,
- * the exclusions — are proven where they live
- * (`projectLiveMidiProgramme.spec.ts`). What is proven here is everything
- * downstream of the notes: which of them leave on which tick, what the store's
- * capacity costs, what the trail gives back, and what a loop, a locate, an edit
- * and a stale epoch do to the cursor.
+ * the exclusions — are outside what this test owns. What is proven here is
+ * everything downstream of the notes: which of them leave on which tick, what
+ * the store's capacity costs, what the trail gives back, and what a loop, a
+ * locate, an edit and a stale epoch do to the cursor.
  *
  * The engine's own rules the batches are read against: an entry is addressed by
  * absolute frame and never consumed, so nothing but a `clear-midi` frees a
@@ -84,8 +83,8 @@ vi.mock('../readLiveMidiProgramme', () => ({
     // that answered the same notes whatever span it was handed would make a
     // locate indistinguishable from a no-op, and would hand the engine entries
     // behind its own playhead — which it counts late and never delivers.
-    // A strip the captured map names is moved by that figure, as the real reader moves it
-    // (`readLiveMidiProgramme.spec.ts` owns that law); the writer's part is handing the map over.
+    // A strip the captured map names is moved by that figure, as the real reader
+    // moves it; the writer's part is handing the map over.
     readLiveMidiProgramme: (input: {
         span: { startSeconds: number; endSeconds: number };
         compensationDelaysByStripId?: ReadonlyMap<string, number>;
@@ -1298,7 +1297,7 @@ describe('the live MIDI writer', () => {
         expect(scheduleCommands.flatMap((command) => command.notes).length).toBeGreaterThan(0);
     });
 
-    // A device the chain edit also removed is one `graph.rs` no longer holds a
+    // A device the chain edit also removed is one the engine no longer holds a
     // strip slot for: naming it in a `clear-midi` refuses the whole batch, so
     // the abandoned-target clear must skip exactly what the removal already
     // accounts for — and, once skipped, it stays skipped rather than being
