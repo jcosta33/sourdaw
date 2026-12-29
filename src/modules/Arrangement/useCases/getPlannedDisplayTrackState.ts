@@ -12,7 +12,6 @@ export function getPlannedDisplayTrackState(context: HandlerValidationContext, t
             action.type === 'discardImportedStemSet' ||
             action.type === 'restoreTracks' ||
             action.type === 'loadPreset' ||
-            action.type === 'restorePresetDeviceChain' ||
             action.type === 'loadExternalPlugin'
         );
     });

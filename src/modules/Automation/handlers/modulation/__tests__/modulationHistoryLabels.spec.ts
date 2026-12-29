@@ -118,6 +118,30 @@ describe('modulation mapping history labels', () => {
         );
     });
 
+    it('names a device restored by an earlier preset-chain action', () => {
+        const restore = {
+            type: 'restorePresetDeviceChain',
+            payload: {
+                trackId: 'track-1',
+                expectedBefore: { id: 'track-1', kind: 'audio', devices: [] },
+                expectedFrozen: false,
+                replacementDevices: [
+                    {
+                        id: 'device-1',
+                        name: 'Restored filter',
+                        type: 'builtin-filter',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                ],
+            },
+        } as const;
+        const action = { type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } } as const;
+        expect(handleAddMapping.describe(action, { actions: [restore, action], actionIndex: 1 }).label).toBe(
+            'Map Filter wobble to Bass · Restored filter · Cutoff'
+        );
+    });
+
     it('identifies an unresolved destination without losing the original mapping', () => {
         const unresolved = { ...mapping, targetDeviceId: 'missing-device' };
         const described = handleAddMapping.describe({
