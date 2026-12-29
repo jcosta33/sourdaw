@@ -66,8 +66,8 @@ describe('grinderNeuralProfileParams', () => {
         ]);
     });
 
-    // Rust's `BuiltinParamName` accepts only ASCII letters, digits, and
-    // underscore, at most 40 bytes (crates/daw-engine `BuiltinParamName` rule).
+    // The engine's `BuiltinParamName` accepts only ASCII letters, digits, and
+    // underscore, at most 40 bytes.
     it('should emit only names matching the BuiltinParamName shape', () => {
         const profile = buildProfile([
             [0.1, 0.2, 0.3],
