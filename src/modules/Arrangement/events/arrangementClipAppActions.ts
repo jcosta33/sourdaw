@@ -28,7 +28,7 @@ import {
     type RetiredTakeLaneSnapshot,
     type TakeSnapshot,
 } from './arrangementClipStateSnapshots';
-import { type TrackClipStateSnapshot } from './arrangementTrackSnapshots';
+import { type TrackClipStateSnapshot, type TrackRoutingPatchSnapshot } from './arrangementTrackSnapshots';
 import { type DeleteTimePayload, type DuplicateTimeRangePayload } from './timeOperationActionPayloads';
 
 /** Identity-scoped row numbers captured by an executed slip or trim, without row snapshots. */
@@ -765,11 +765,13 @@ export type ArrangementClipAppAction =
           /** Inverse of clip-collection rewrites (cut, paste, strip silence, flatten,
            *  consolidate). Replaying the forward edit cannot restore what it discarded,
            *  so each affected track's clips and MIDI satellites are carried whole and
-           *  restored only while the live state still matches `expected`. */
+           *  restored only while the live state still matches `expected`. Routing a
+           *  rewrite cleared travels as guarded patches beside them. */
           type: 'restoreTrackClipStates';
           payload: {
               expected: readonly TrackClipStateSnapshot[];
               replacement: readonly TrackClipStateSnapshot[];
+              routingPatches?: readonly TrackRoutingPatchSnapshot[];
           };
       }
     | {

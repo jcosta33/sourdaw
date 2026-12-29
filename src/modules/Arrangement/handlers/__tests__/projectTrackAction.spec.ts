@@ -487,4 +487,31 @@ describe('projectTrackAction', () => {
 
         expect(track.kind).toBe('audio');
     });
+
+    it('projects routing patches carried by a restored track clip state', () => {
+        const track = project([
+            {
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [restoredClipState('t', 'midi')],
+                    replacement: [restoredClipState('t', 'midi')],
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                            replacement: {
+                                outputId: 'bus-9',
+                                sends: [{ busId: 'bus-9', level: 0.25, preFader: true }],
+                                midiOutputTrackId: 'dest',
+                            },
+                        },
+                    ],
+                },
+            },
+        ]);
+
+        expect(track.outputId).toBe('bus-9');
+        expect(track.sends).toEqual([{ busId: 'bus-9', level: 0.25, preFader: true }]);
+        expect(track.midiOutputTrackId).toBe('dest');
+    });
 });

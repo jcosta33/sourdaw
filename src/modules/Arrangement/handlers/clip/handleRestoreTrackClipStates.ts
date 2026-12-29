@@ -2,6 +2,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { removeMidiClipData, restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
+import { areMidiOutputRoutesStructurallyValid } from '#/utils/midiOutputRouting';
 
 import {
     type ClipSatelliteEntrySnapshot,
@@ -23,18 +24,69 @@ import {
     writeClipSatelliteEntry,
 } from '../../stores/clipSatelliteState';
 import { type Clip, type Device, type Track, type TrackAlternative } from '../../stores/trackStore';
+import { restoredRoutingFromPatch } from '../../useCases/applyRestoreTrackRoutingPatch';
 import { applyClipAutomationLaneTransition } from '../../useCases/clip/applyClipAutomationLaneTransition';
 import { applyTrackMixerAutomationLaneTransition } from '../../useCases/clip/applyTrackMixerAutomationLaneTransition';
 import { removeTakesForClips } from '../../useCases/comping/removeTakesForClips';
 import { restoreTakesForClip } from '../../useCases/comping/restoreTakesForClip';
 import { freezeStateSnapshotMatches } from '../../useCases/freezeBounce/freezeStateSnapshotMatches';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { hasExpectedRoutingState } from '../../useCases/restoreTrackMatchesState';
 import { updateTrack } from '../../useCases/updateTrack';
 
 import { clipsMatch, notCompared, structuralValueMatches } from './clipSnapshotMatches';
 import { pairedInverseForRedo } from './takeRetirementRedo';
 
 type RestoreTrackClipStatesAction = Extract<AppAction, { type: 'restoreTrackClipStates' }>;
+type RoutingPatch = NonNullable<RestoreTrackClipStatesAction['payload']['routingPatches']>[number];
+
+function applyRoutingPatch(track: Track, patch: RoutingPatch): Track {
+    return { ...track, ...restoredRoutingFromPatch(patch) };
+}
+
+function applyRoutingPatches(routingPatches: readonly RoutingPatch[]): void {
+    for (const patch of routingPatches) {
+        updateTrack(patch.trackId, (track) => applyRoutingPatch(track, patch));
+    }
+}
+
+function routingReplacementsMatchLive(
+    action: RestoreTrackClipStatesAction,
+    tracks: readonly Track[]
+): boolean {
+    const routingPatches = action.payload.routingPatches ?? [];
+    return routingPatches.every((patch) => {
+        const track = tracks.find((candidate) => candidate.id === patch.trackId);
+        return track !== undefined && hasExpectedRoutingState(track, patch.replacement);
+    });
+}
+
+function routingPatchesAreApplicable(
+    action: RestoreTrackClipStatesAction,
+    tracks: readonly Track[]
+): boolean {
+    const routingPatches = action.payload.routingPatches ?? [];
+    if (routingPatches.length === 0) {
+        return true;
+    }
+    const patchesByTrackId = new Map(routingPatches.map((patch) => [patch.trackId, patch]));
+    for (const patch of routingPatches) {
+        const track = tracks.find((candidate) => candidate.id === patch.trackId);
+        if (track === undefined || !hasExpectedRoutingState(track, patch.expected)) {
+            return false;
+        }
+    }
+    const kindByTrackId = new Map(
+        action.payload.replacement.map((entry) => [entry.trackId, entry.trackFields.kind])
+    );
+    const restoredTracks = tracks.map((track) => {
+        const kind = kindByTrackId.get(track.id);
+        const trackWithKind = kind === undefined ? track : { ...track, kind };
+        const patch = patchesByTrackId.get(track.id);
+        return patch ? applyRoutingPatch(trackWithKind, patch) : trackWithKind;
+    });
+    return areMidiOutputRoutesStructurallyValid(restoredTracks);
+}
 
 /**
  * `undefined` is admitted on both sides defensively rather than because a live device
@@ -763,6 +815,10 @@ export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipState
         if (!everyEntryMatchesLiveState(action.payload.expected)) {
             return { status: 'conflict' };
         }
+        const routingPatches = action.payload.routingPatches ?? [];
+        if (!routingPatchesAreApplicable(action, getTrackStoreState()?.tracks ?? [])) {
+            return { status: 'conflict' };
+        }
 
         const expectedByTrackId = new Map(action.payload.expected.map((entry) => [entry.trackId, entry]));
         for (const entry of action.payload.replacement) {
@@ -805,6 +861,7 @@ export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipState
         for (const entry of action.payload.replacement) {
             writeTrackClipState(entry);
         }
+        applyRoutingPatches(routingPatches);
         clearSatelliteRecordsDroppedByRestore(action.payload.expected, action.payload.replacement);
         clearMidiClipDataDroppedByRestore(action.payload.expected, action.payload.replacement);
         transitionRetiredTakeLanes(action, action.payload.expected, action.payload.replacement);
@@ -815,7 +872,9 @@ export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipState
     // restore has nothing to do, and reporting that keeps it off `execute`, which would
     // refuse it as unguarded and leave a conflicted entry sitting at the top of the undo
     // stack refusing every later press.
-    isNoop: (action) => everyEntryMatchesLiveState(action.payload.replacement),
+    isNoop: (action) =>
+        everyEntryMatchesLiveState(action.payload.replacement) &&
+        routingReplacementsMatchLive(action, getTrackStoreState()?.tracks ?? []),
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: false,

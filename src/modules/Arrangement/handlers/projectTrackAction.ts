@@ -12,7 +12,7 @@ import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSou
 import { capturedClip } from '../useCases/clipEditing/capturedClip';
 import { projectClipFields } from '../useCases/clipEditing/projectClipFields';
 import { resolveClipRestoreInsertionIndex } from '../useCases/clipEditing/resolveClipRestoreInsertionIndex';
-import { projectRestoredTrackKind } from '../useCases/projectRestoredTrackKind';
+import { projectRestoredTrackState } from '../useCases/projectRestoredTrackState';
 import { projectTrackRoutingAction } from '../useCases/projectTrackRoutingAction';
 import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
@@ -505,7 +505,7 @@ export const trackProjectionByActionType: {
     restoreTrackHeights: projectRestoredHeights,
     restoreTrackGroupMemberships: keepTrack,
     restoreTracks: keepTrack,
-    restoreTrackClipStates: projectRestoredTrackKind,
+    restoreTrackClipStates: projectRestoredTrackState,
     discardCreatedTracks: keepTrack,
     discardCreatedCompGroup: keepTrack,
     restoreTrackAlternativeState: keepTrack,

@@ -7,6 +7,24 @@ type RestoredRoutingPatch = Pick<Track, 'outputId' | 'sends'> & {
     readonly midiOutputTrackId?: Track['midiOutputTrackId'];
 };
 
+type RoutingPatch = RestoreTrackPayload['routingPatches'][number];
+
+/** Fields one guarded routing patch restores; a legacy patch leaves the MIDI route untouched. */
+export function restoredRoutingFromPatch(patch: RoutingPatch): RestoredRoutingPatch {
+    const routing: RestoredRoutingPatch = {
+        outputId: patch.replacement.outputId,
+        sends: patch.replacement.sends.map((send) => ({
+            busId: send.busId,
+            level: send.level,
+            preFader: send.preFader,
+        })),
+    };
+    if (Object.hasOwn(patch.replacement, 'midiOutputTrackId')) {
+        return { ...routing, midiOutputTrackId: patch.replacement.midiOutputTrackId ?? null };
+    }
+    return routing;
+}
+
 /**
  * Finds and applies a surviving-track routing patch from a `restoreTrack` payload
  * onto `track`, returning the patched fields or `null` if no patch applies. A
@@ -21,16 +39,5 @@ export function applyRestoreTrackRoutingPatch(track: Track, payload: RestoreTrac
     if (!patch) {
         return null;
     }
-    const routing: RestoredRoutingPatch = {
-        outputId: patch.replacement.outputId,
-        sends: patch.replacement.sends.map((send) => ({
-            busId: send.busId,
-            level: send.level,
-            preFader: send.preFader,
-        })),
-    };
-    if (Object.hasOwn(patch.replacement, 'midiOutputTrackId')) {
-        return { ...routing, midiOutputTrackId: patch.replacement.midiOutputTrackId ?? null };
-    }
-    return routing;
+    return restoredRoutingFromPatch(patch);
 }

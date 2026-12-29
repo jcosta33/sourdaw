@@ -42,7 +42,7 @@ function lanesSpareLiveClips(
     );
 }
 
-function hasExpectedRoutingState(current: RoutingState, expected: RoutingState): boolean {
+export function hasExpectedRoutingState(current: RoutingState, expected: RoutingState): boolean {
     if (current.outputId !== expected.outputId || current.sends.length !== expected.sends.length) {
         return false;
     }

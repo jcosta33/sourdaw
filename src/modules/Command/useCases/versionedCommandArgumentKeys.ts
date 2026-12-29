@@ -6667,6 +6667,7 @@ const schemaDefinitions = [
         properties: {
             expected: 811,
             replacement: 811,
+            routingPatches: 794,
         },
         required: ['expected', 'replacement'],
         additionalProperties: false,
