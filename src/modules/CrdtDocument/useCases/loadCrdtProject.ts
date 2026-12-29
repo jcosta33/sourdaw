@@ -77,7 +77,8 @@ async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boo
 async function installStoredProject(
     stored: StoredProject,
     canCommit: () => boolean,
-    adoptInstalledSnapshot: AdoptInstalledSnapshot
+    adoptInstalledSnapshot: AdoptInstalledSnapshot,
+    preservesLivePlayback: boolean
 ): Promise<InstalledProject | null> {
     const active = await sanitizeStoredProject(stored, canCommit);
     if (!active || !canCommit()) {
@@ -91,6 +92,7 @@ async function installStoredProject(
     const committed = await automergeRepository.loadAll({
         bundle: active.bundle,
         allowUnreadableNonRoot: true,
+        preservesLivePlayback,
         shouldCommit: canCommit,
         onInstalled: (headsByDoc, workerUnreadableDocIds) => {
             installed.headsByDoc = headsByDoc;
@@ -192,7 +194,11 @@ async function resolveRootOwner(
  * The read that disputed the owner may be half of another tab's switch, so under
  * the transition lock both the stored project and the branch list are read again.
  */
-function readSettledProject(canCommit: () => boolean, adoptInstalledSnapshot: AdoptInstalledSnapshot): ReadProject {
+function readSettledProject(
+    canCommit: () => boolean,
+    adoptInstalledSnapshot: AdoptInstalledSnapshot,
+    preservesLivePlayback: boolean
+): ReadProject {
     return async () => {
         const snapshot = await loadPersistenceSnapshotFromIdb();
         if (!canCommit()) {
@@ -203,7 +209,7 @@ function readSettledProject(canCommit: () => boolean, adoptInstalledSnapshot: Ad
             return null;
         }
         branchStateAuthority.hydrateFromDurableState();
-        return installStoredProject(stored, canCommit, adoptInstalledSnapshot);
+        return installStoredProject(stored, canCommit, adoptInstalledSnapshot, preservesLivePlayback);
     };
 }
 
@@ -211,11 +217,12 @@ function readSettledProject(canCommit: () => boolean, adoptInstalledSnapshot: Ad
 function readOverListInMemory(
     installed: InstalledProject,
     canCommit: () => boolean,
-    adoptInstalledSnapshot: AdoptInstalledSnapshot
+    adoptInstalledSnapshot: AdoptInstalledSnapshot,
+    preservesLivePlayback: boolean
 ): ReadProject {
     return (conflicted) => {
         if (conflicted) {
-            return installStoredProject(conflicted, canCommit, adoptInstalledSnapshot);
+            return installStoredProject(conflicted, canCommit, adoptInstalledSnapshot, preservesLivePlayback);
         }
         return Promise.resolve<InstalledProject>(installed);
     };
@@ -229,12 +236,13 @@ function resolveInstalledOwner(
     installed: InstalledProject,
     canCommit: () => boolean,
     rollbackRootOwnerId: string | undefined,
-    adoptInstalledSnapshot: AdoptInstalledSnapshot
+    adoptInstalledSnapshot: AdoptInstalledSnapshot,
+    preservesLivePlayback: boolean
 ): Promise<OwnedProject | null> {
     if (rollbackRootOwnerId === undefined && isRootOwnerDisputed(installed.authority.rootLineage)) {
         return runInBranchTransitionLock(() =>
             resolveRootOwner(
-                readSettledProject(canCommit, adoptInstalledSnapshot),
+                readSettledProject(canCommit, adoptInstalledSnapshot, preservesLivePlayback),
                 canCommit,
                 rollbackRootOwnerId,
                 adoptInstalledSnapshot
@@ -242,7 +250,7 @@ function resolveInstalledOwner(
         );
     }
     return resolveRootOwner(
-        readOverListInMemory(installed, canCommit, adoptInstalledSnapshot),
+        readOverListInMemory(installed, canCommit, adoptInstalledSnapshot, preservesLivePlayback),
         canCommit,
         rollbackRootOwnerId,
         adoptInstalledSnapshot
@@ -267,12 +275,15 @@ type LoadCrdtProjectInput = {
      * the durable root).
      */
     rollbackLocalRoot?: RollbackLocalRoot;
+    /** The rollback restores content that was live when a fork began. */
+    preservesLivePlayback?: boolean;
 };
 
 export function loadCrdtProject({
     shouldCommit,
     rollbackRootOwnerId,
     rollbackLocalRoot,
+    preservesLivePlayback = false,
 }: LoadCrdtProjectInput = {}): Promise<boolean> {
     const isRollback = rollbackRootOwnerId !== undefined || rollbackLocalRoot !== undefined;
     const load = runCrdtPersistenceLoad(async ({ shouldCommit: shouldCommitQueue, adoptInstalledSnapshot }) => {
@@ -293,7 +304,12 @@ export function loadCrdtProject({
             return { loaded: false, snapshot };
         }
 
-        const installed = await installStoredProject(stored, canCommit, adoptInstalledSnapshot);
+        const installed = await installStoredProject(
+            stored,
+            canCommit,
+            adoptInstalledSnapshot,
+            preservesLivePlayback
+        );
         if (!installed) {
             return superseded;
         }
@@ -307,7 +323,8 @@ export function loadCrdtProject({
             installed,
             canCommit,
             effectiveRollbackRootOwnerId,
-            adoptInstalledSnapshot
+            adoptInstalledSnapshot,
+            preservesLivePlayback
         );
         if (!owned) {
             return superseded;

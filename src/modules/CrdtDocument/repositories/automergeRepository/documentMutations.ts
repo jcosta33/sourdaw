@@ -184,7 +184,13 @@ function changeDocument<TDoc = AnyDoc>(context: MutationContext, input: ChangeDo
  * Replace a document directly (used by sync protocol after receiveSyncMessage).
  * Notifies listeners so response sync messages can be generated.
  */
-function replaceDoc(context: MutationContext, id: DocId, doc: Doc<unknown>, snapshotTransaction?: object): void {
+function replaceDoc(
+    context: MutationContext,
+    id: DocId,
+    doc: Doc<unknown>,
+    snapshotTransaction?: object,
+    options?: { readonly preservesLivePlayback?: boolean }
+): void {
     const { state } = context;
     context.snapshots.captureBeforeMutation(id, snapshotTransaction);
     state.docs.set(id, doc);
@@ -193,7 +199,15 @@ function replaceDoc(context: MutationContext, id: DocId, doc: Doc<unknown>, snap
     }
     repositoryState.markDocumentIdentityMutation(state);
     if (id === state.rootId) {
-        repositoryState.notifyRootInstallation(state);
+        if (options?.preservesLivePlayback) {
+            repositoryState.notifyRootInstallation(state, {
+                kind: 'installed',
+                document: state.docs.get(state.rootId),
+                preservesLivePlayback: true,
+            });
+        } else {
+            repositoryState.notifyRootInstallation(state);
+        }
     }
     repositoryState.notifyListeners(state, id);
 }
@@ -324,8 +338,12 @@ export function createDocumentMutations(
             insertDoc: (docId: DocId, doc: Doc<unknown>, snapshotTransaction?: object): void =>
                 insertDoc(context, docId, doc, snapshotTransaction),
             publishDocumentChanges: (docIds: readonly DocId[]): void => publishDocumentChanges(context, docIds),
-            replaceDoc: (id: DocId, doc: Doc<unknown>, snapshotTransaction?: object): void =>
-                replaceDoc(context, id, doc, snapshotTransaction),
+            replaceDoc: (
+                id: DocId,
+                doc: Doc<unknown>,
+                snapshotTransaction?: object,
+                options?: { readonly preservesLivePlayback?: boolean }
+            ): void => replaceDoc(context, id, doc, snapshotTransaction, options),
             replaceRootContentPreservingIdentity: (doc: Doc<unknown>, snapshotTransaction?: object): void =>
                 replaceRootContentPreservingIdentity(context, doc, snapshotTransaction),
             replaceDocInLineage: (id: DocId, doc: Doc<unknown>, snapshotTransaction?: object): void =>

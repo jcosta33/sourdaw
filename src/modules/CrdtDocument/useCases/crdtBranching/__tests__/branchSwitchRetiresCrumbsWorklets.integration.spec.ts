@@ -19,6 +19,7 @@ import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     agentProjectInspectionPort,
     captureProjectRootIdentity,
+    getCrdtDoc,
     inspectCurrentAgentProjectRepairState,
     mutateCrdtDoc,
     projectCrdtToStores,
@@ -26,9 +27,14 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { captureCrumbsEngine } from '#/modules/Crumbs/useCases';
+import {
+    captureCrumbsEngine,
+    initCrumbsDeviceStatePersistence,
+    syncCrumbsNativeInstances,
+} from '#/modules/Crumbs/useCases';
 
 import { BRANCH_STATE_TRANSACTION_LOCK_NAME } from '../../../repositories/withBranchStateLock';
+import { runCrdtPersistenceOperation } from '../../runCrdtPersistenceOperation';
 import { forkProjectBranch } from '../forkProjectBranch';
 import { switchBranch } from '../switchBranch';
 
@@ -79,11 +85,17 @@ const TRACK_ID = 'crumbs-retirement-track';
 const DEVICE_ID = 'crumbs-retirement-device';
 
 let stop: (() => void) | undefined;
+let stopCrumbsPersistence: (() => void) | undefined;
+let stopCrumbsSync: (() => void) | undefined;
 let engine: ReturnType<typeof createAudioEngine> | undefined;
 
 afterEach(async () => {
     stop?.();
     stop = undefined;
+    stopCrumbsSync?.();
+    stopCrumbsSync = undefined;
+    stopCrumbsPersistence?.();
+    stopCrumbsPersistence = undefined;
     try {
         await engine?.dispose();
     } finally {
@@ -95,11 +107,14 @@ afterEach(async () => {
     }
 });
 
-function crumbsDeviceState(filePath: string | null): Track['devices'][number]['deviceState'] {
+function crumbsDeviceState(
+    filePath: string | null,
+    mode: 'quick' | 'drum' = 'quick'
+): Track['devices'][number]['deviceState'] {
     const deviceState: Track['devices'][number]['deviceState'] = {
         version: 1,
         data: {
-            mode: 'quick',
+            mode,
             activeSample: null,
         },
     };
@@ -135,7 +150,7 @@ function crumbsTrack(filePath: string | null): Track {
     return track;
 }
 
-it('waits for the incoming branch stores to project before rehydrating retired Crumbs', async () => {
+it('keeps Crumbs live across fork and rollback and projects incoming branches before rehydration', async () => {
     fillActionDispatchRegisteredPorts();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('Crumbs retirement branch switch');
@@ -195,12 +210,14 @@ it('waits for the incoming branch stores to project before rehydrating retired C
             if (!crumbs) {
                 throw new Error('Expected the forked Crumbs device');
             }
-            crumbs.deviceState = crumbsDeviceState(null);
+            crumbs.deviceState = crumbsDeviceState(null, 'drum');
         },
     });
     projectCrdtToStores();
 
+    stopCrumbsPersistence = initCrumbsDeviceStatePersistence();
     stop = initDeviceStateReconciliation();
+    stopCrumbsSync = syncCrumbsNativeInstances();
     expect(projectTrackToLiveStrip({ trackId: TRACK_ID })).toMatchObject({
         acceptance: 'accepted',
         application: 'applied',
@@ -219,9 +236,28 @@ it('waits for the incoming branch stores to project before rehydrating retired C
     });
     expect(capturedSamples).toContainEqual({ deviceId: DEVICE_ID, filePath: '/a.wav' });
 
-    const sampleNode = engine.getTrackStrip(TRACK_ID)?.deviceNodes[0];
-    const rootBeforeSwitch = captureProjectRootIdentity();
     capturedSamples.length = 0;
+    const sampleNode = engine.getTrackStrip(TRACK_ID)?.deviceNodes[0];
+    const rootBeforeFork = captureProjectRootIdentity();
+    const forkPersistence = Promise.withResolvers<void>();
+    vi.mocked(runCrdtPersistenceOperation).mockImplementationOnce(() => forkPersistence.promise);
+    const forking = forkProjectBranch('Rejected Crumbs fork');
+    const forkOutcome = expect(forking).rejects.toThrow('quota exceeded');
+    await waitFor(() => expect(captureProjectRootIdentity()).not.toBe(rootBeforeFork));
+    const failedForkRoot = captureProjectRootIdentity();
+    forkPersistence.reject(new Error('quota exceeded'));
+    await forkOutcome;
+    expect(captureProjectRootIdentity()).not.toBe(failedForkRoot);
+    expect(engine?.getTrackStrip(TRACK_ID)?.deviceNodes[0]).toBe(sampleNode);
+    expect(sampleNode?.crumbsControls?.ready).toBe(true);
+    expect(capturedSamples).toEqual([]);
+
+    await forkProjectBranch('Live Crumbs fork');
+    expect(engine?.getTrackStrip(TRACK_ID)?.deviceNodes[0]).toBe(sampleNode);
+    expect(sampleNode?.crumbsControls?.ready).toBe(true);
+    expect(capturedSamples).toEqual([]);
+
+    const rootBeforeSwitch = captureProjectRootIdentity();
     let releaseBranchState!: () => void;
     const branchStateHeld = new Promise<void>((resolve) => {
         releaseBranchState = resolve;
@@ -252,4 +288,5 @@ it('waits for the incoming branch stores to project before rehydrating retired C
         expect(node?.crumbsControls?.ready).toBe(true);
     });
     expect(capturedSamples.some((capture) => capture.filePath === '/a.wav')).toBe(false);
+    expect(JSON.stringify(getCrdtDoc('root'))).not.toContain('/a.wav');
 });

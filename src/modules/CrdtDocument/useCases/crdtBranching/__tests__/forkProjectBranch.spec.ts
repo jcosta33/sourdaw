@@ -104,7 +104,9 @@ describe('forkProjectBranch', () => {
 
         // Regression: fork must replaceDoc('root', <forked>) — without it, edits
         // keep landing in the source branch while the UI shows the new branch.
-        expect(mocks.replaceDoc).toHaveBeenCalledWith('root', CLONED_DOC);
+        expect(mocks.replaceDoc).toHaveBeenCalledWith('root', CLONED_DOC, undefined, {
+            preservesLivePlayback: true,
+        });
 
         // The fork is also stored under its own branch slot.
         expect(mocks.insertDoc).toHaveBeenCalledWith('branch_main', CLONED_DOC);
@@ -253,6 +255,8 @@ describe('forkProjectBranch', () => {
 
         heldStop.resolve();
         await first;
-        expect(mocks.replaceDoc).toHaveBeenCalledWith('root', CLONED_DOC);
+        expect(mocks.replaceDoc).toHaveBeenCalledWith('root', CLONED_DOC, undefined, {
+            preservesLivePlayback: true,
+        });
     });
 });

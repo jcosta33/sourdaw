@@ -22,6 +22,7 @@ export type RollbackLocalRoot = {
     doc: Doc<unknown>;
     pendingRelabelFrom?: string | null;
     existingDetachedTarget?: DetachedRootTarget | null;
+    preservesLivePlayback?: boolean;
 };
 
 export type OwnedProject = StoredProject & {
@@ -132,6 +133,7 @@ async function applySavedRollbackResult({
     const reloaded = await automergeRepository.loadAll({
         bundle: savedStored.bundle,
         allowUnreadableNonRoot: true,
+        preservesLivePlayback: rollbackLocalRoot.preservesLivePlayback === true,
         shouldCommit: canCommit,
         onInstalled: (heads, workerUnreadableDocIds) => {
             updatedHeads = heads;

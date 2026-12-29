@@ -19,6 +19,7 @@ export type LoadAllInput = {
     shouldCommit?: () => boolean;
     onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void;
     allowUnreadableNonRoot?: boolean;
+    preservesLivePlayback?: boolean;
 };
 
 type PersistenceDependencies = {
@@ -288,7 +289,8 @@ async function prepareLoad({ bundle }: { bundle: DocumentBundle }): Promise<Deco
 function installPrepared(
     context: LoadContext,
     decoded: DecodedBundle,
-    onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void
+    onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void,
+    preservesLivePlayback?: boolean
 ): void {
     if (!decoded.documents.has(DOC_PREFIX_ROOT)) {
         throw createMissingRootError();
@@ -309,13 +311,21 @@ function installPrepared(
             decoded.unreadableDocIds
         );
     }
-    repositoryState.notifyRootInstallation(context.state);
+    if (preservesLivePlayback) {
+        repositoryState.notifyRootInstallation(context.state, {
+            kind: 'installed',
+            document: context.state.docs.get(context.state.rootId),
+            preservesLivePlayback: true,
+        });
+    } else {
+        repositoryState.notifyRootInstallation(context.state);
+    }
     repositoryState.notifyListeners(context.state);
 }
 
 /** Load all documents from a bundle, replacing current state. */
 async function loadAll(context: LoadContext, input: LoadAllInput): Promise<boolean> {
-    const { bundle, shouldCommit, onInstalled, allowUnreadableNonRoot } = input;
+    const { bundle, shouldCommit, onInstalled, allowUnreadableNonRoot, preservesLivePlayback } = input;
     if (bundle.size === 0) {
         return false;
     }
@@ -339,7 +349,7 @@ async function loadAll(context: LoadContext, input: LoadAllInput): Promise<boole
     ) {
         throw createRepositoryChangedDuringLoadError();
     }
-    installPrepared(context, decoded, onInstalled);
+    installPrepared(context, decoded, onInstalled, preservesLivePlayback);
     return true;
 }
 
@@ -452,8 +462,9 @@ export function createLoadMerge(state: RepositoryState, persistence: Persistence
         prepareLoad: (input: { bundle: DocumentBundle }): Promise<DecodedBundle | null> => prepareLoad(input),
         installPrepared: (
             decoded: DecodedBundle,
-            onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void
-        ): void => installPrepared(context, decoded, onInstalled),
+            onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void,
+            preservesLivePlayback?: boolean
+        ): void => installPrepared(context, decoded, onInstalled, preservesLivePlayback),
         loadAll: (input: LoadAllInput): Promise<boolean> => loadAll(context, input),
         mergeBundle: (bundle: DocumentBundle, options: MergeBundleOptions = {}): Promise<MergeResult> =>
             mergeBundle(context, bundle, options),

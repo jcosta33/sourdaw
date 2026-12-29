@@ -160,12 +160,15 @@ export function initDeviceStateReconciliation(): () => void {
             scheduleSweep();
         }
     });
-    const unsubscribeRoot = subscribeToActiveRootInstallations(() => {
+    const unsubscribeRoot = subscribeToActiveRootInstallations((installation) => {
         const installed = captureProjectRootIdentity();
         if (installed === root) {
             return;
         }
         root = installed;
+        if (installation.kind === 'installed' && installation.preservesLivePlayback) {
+            return;
+        }
         const retirement = retireCrumbsWorkletsForRootReplacement();
         if (root !== installed || captureProjectRootIdentity() !== installed) {
             return;
