@@ -1,12 +1,12 @@
-import { isCrumbsDevice } from './CrumbsNode';
-
+import type { BuiltinDeviceNode } from '../models/AudioEngineState';
+import type { DeviceParameterWriteReceipt as WriteReceipt } from '../models/EngineDeviceCollaborators';
+import type { RuntimeGrinderPresetInput } from '../models/RuntimeGrinderPreset';
 import type {
-    createDeviceReadinessDiagnostics,
+    DeviceContentLoadOutcome,
     DeviceReadinessFailureStage,
-    DeviceReadinessToken,
+    DeviceReadinessToken as ReadinessToken,
 } from './deviceReadinessDiagnostics';
 import type { PendingDeviceLoad } from './trackPendingDevicePromotion';
-import type { WasmDeviceDescriptor } from './wasmDeviceRegistry';
 
 export type InvalidatePendingDeviceLoadInput = {
     deviceId: string;
@@ -16,41 +16,44 @@ export type InvalidatePendingDeviceLoadInput = {
     clearFailure?: boolean;
 };
 
-type ContentPorts = {
+export type PendingLoadReference = Readonly<{ deviceId: string; pendingLoad: PendingDeviceLoad }>;
+
+type PendingDeviceReference = Readonly<{ deviceId: string; device: BuiltinDeviceNode }>;
+
+export type CompletePendingDeviceLoadInput = PendingLoadReference & Readonly<{ finalDn: BuiltinDeviceNode }>;
+
+export type FailInput = Readonly<{
+    deviceId: string;
+    failedDn: BuiltinDeviceNode;
+    replacementDn: BuiltinDeviceNode;
+}>;
+
+export type ScheduleFailedDeviceRecoveryInput = Readonly<{ deviceId: string; replacementDn: BuiltinDeviceNode }>;
+
+export type SettleContentLoadInput = Readonly<{
     deviceId: string;
     deviceType: string;
-    pending: PendingDeviceLoad;
-    readiness: DeviceReadinessToken;
-    pendingLoads: Map<string, PendingDeviceLoad>;
-    readinessTokens: Map<string, DeviceReadinessToken>;
-    failed: Set<string>;
-    diagnostics: () => ReturnType<typeof createDeviceReadinessDiagnostics>;
-};
-export function createTrackDeviceContentCallbacks(
-    p: ContentPorts
-): Pick<Parameters<WasmDeviceDescriptor['create']>[0], 'onContentLoadSettled' | 'onContentProgress'> {
-    return {
-        onContentLoadSettled(outcome) {
-            if (
-                isCrumbsDevice(p.deviceType) &&
-                (p.readinessTokens.get(p.deviceId) !== p.readiness || p.pending.abortController.signal.aborted)
-            ) {
-                return;
-            }
-            if (outcome === 'failed') {
-                p.failed.add(p.deviceId);
-            }
-            p.diagnostics().markContentSettled({ token: p.readiness, outcome });
-        },
-        onContentProgress(epoch, progress) {
-            if (p.pendingLoads.get(p.deviceId) !== p.pending || p.pending.abortController.signal.aborted) {
-                return;
-            }
-            if (typeof progress !== 'number') {
-                p.diagnostics().markContentActivity({ token: p.readiness, epoch });
-                return;
-            }
-            p.diagnostics().markContentProgress({ token: p.readiness, epoch, progress });
-        },
-    };
-}
+    pendingLoad: PendingDeviceLoad;
+    token: ReadinessToken;
+    outcome: DeviceContentLoadOutcome;
+}>;
+
+export type ContentProgressInput = PendingLoadReference &
+    Readonly<{ token: ReadinessToken; epoch: number; progress: number | { type: 'activity' } }>;
+
+export type CreatePendingLoadInput = Readonly<{ parameterIds: readonly string[]; readinessToken: ReadinessToken }>;
+
+export type PendingParameterReceiptInput = PendingDeviceReference &
+    Readonly<{ paramId: string; receipt: WriteReceipt }>;
+
+export type PendingPatchInput = PendingDeviceReference & Readonly<{ patch: Record<string, unknown> }>;
+
+type PresetPayload = Readonly<{ input: RuntimeGrinderPresetInput; receipts: readonly WriteReceipt[] }>;
+
+export type PendingGrinderPresetInput = PendingDeviceReference & PresetPayload;
+
+export type PendingBypassInput = PendingDeviceReference & Readonly<{ bypassed: boolean }>;
+
+export type BeginDeviceReadinessInput = Readonly<{ deviceId: string; deviceType: string; requiresContent: boolean }>;
+
+export type RegisterPendingDeviceLoadInput = PendingLoadReference & Readonly<{ loadPromise: Promise<unknown> }>;

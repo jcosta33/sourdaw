@@ -46,7 +46,7 @@ import { GlutenPanel } from '../GlutenPanel';
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../../');
 
 const DIODE_SOURCE = 'crates/daw-dsp/src/gluten/diode.rs';
-const PANEL_SOURCE = 'src/modules/Gluten/presentations/views/GlutenPanel.tsx';
+const PANEL_SOURCE = 'src/modules/Gluten/presentations/views/GlutenCharacterControls.tsx';
 const MANUAL_SOURCE = 'docs/manual/devices/07-gluten.md';
 
 function readSource(relativePath: string): string {

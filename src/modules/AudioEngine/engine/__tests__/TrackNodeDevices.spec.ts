@@ -43,6 +43,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
 
 // A hosted external plugin reaches its native instance only through this IPC.
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     setPluginParameter: mocks.setPluginParameter,
     setPluginBypass: mocks.setPluginBypass,
     // The wasm device registry and the Faust device resolver read the barrel's
