@@ -3459,11 +3459,16 @@ describe('createWebGpuRenderer frame composition', () => {
             mocks.takeLanes = { lanes: [] };
         });
 
-        const take_ink = (selected: boolean) => readTimelinePalette().takeInk('#336699', '#336699', selected);
+        const take_ink = (selected: boolean, stacks: readonly (readonly string[])[] = [['#336699']]) =>
+            readTimelinePalette().takeInk('#336699', stacks, selected);
 
         /** The fills and lines drawn for the chosen takes of the track, or for the others. */
-        const take_quads = (rects: DecodedRect[], selected = false) => {
-            const { fill, fillAlpha, line } = take_ink(selected);
+        const take_quads = (
+            rects: DecodedRect[],
+            selected = false,
+            stacks: readonly (readonly string[])[] = [['#336699']]
+        ) => {
+            const { fill, fillAlpha, line } = take_ink(selected, stacks);
             return [...rects_in(rects, fill.rgba, fillAlpha), ...rects_in(rects, line.rgba, 1)];
         };
 
@@ -3513,8 +3518,8 @@ describe('createWebGpuRenderer frame composition', () => {
             const { rects } = await render(tracks(), 160);
 
             const palette = readTimelinePalette();
-            const chosen = palette.takeInk('#336699', '#336699', true);
-            const other = palette.takeInk('#336699', '#336699', false);
+            const chosen = palette.takeInk('#336699', [['#336699']], true);
+            const other = palette.takeInk('#336699', [['#336699']], false);
             expect(rects_in(rects, chosen.fill.rgba, 0.65).map(box_of)).toEqual([[50, 94, 149, 109, 0.65]]);
             // The other take's veil, and the same veil on the strip under it.
             expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([
@@ -3523,6 +3528,62 @@ describe('createWebGpuRenderer frame composition', () => {
             ]);
             expect(rects_in(rects, chosen.line.rgba, 1).map(box_of)).toEqual(slot(50, 149, 94, 15, true, 1).slice(1));
             expect(rects_in(rects, other.line.rgba, 1).map(box_of)).toEqual(slot(150, 249, 78, 15, false, 1).slice(1));
+        });
+
+        it('inks a take with no clip id from the clip drawn under it', async () => {
+            applyShippedTheme('dark');
+            const clip = { ...clip_at('white', 0, 16), color: '#ffffff' };
+            const tracks = [{ ...track_of('t', 0, [clip]), color: '#336699', height: 64 }];
+            mocks.takeLanes = {
+                lanes: [
+                    {
+                        id: 'lane-t',
+                        trackId: 't',
+                        takes: [{ id: 'take', name: 'Take', startBeat: 0, endBeat: 4, selected: true }],
+                        activeCompRegions: [],
+                    },
+                ],
+            };
+
+            const { rects } = await render(tracks, 160);
+
+            const palette = readTimelinePalette();
+            const overClip = palette.takeInk('#336699', [['#ffffff']], true);
+            const withoutClip = palette.takeInk('#336699', [], true);
+            expect(overClip.fill.rgba).not.toEqual(withoutClip.fill.rgba);
+            expect(rects_in(rects, overClip.fill.rgba, overClip.fillAlpha)).toHaveLength(1);
+            expect(rects_in(rects, withoutClip.fill.rgba, withoutClip.fillAlpha)).toEqual([]);
+        });
+
+        it('inks a take across an offered clip and an arbitrary clip as their drawn stack', async () => {
+            applyShippedTheme('dark');
+            const offered = 'oklch(0.40 0.08 250)';
+            const clips = [
+                { ...clip_at('offered', 0, 16), color: offered },
+                { ...clip_at('bright', 0, 16), color: '#ffffff' },
+            ];
+            const tracks = [{ ...track_of('t', 0, clips), color: '#ef4444', height: 64 }];
+            mocks.takeLanes = {
+                lanes: [
+                    {
+                        id: 'lane-t',
+                        trackId: 't',
+                        takes: [
+                            { id: 'take', clipId: 'missing', name: 'Take', startBeat: 0, endBeat: 4, selected: true },
+                        ],
+                        activeCompRegions: [],
+                    },
+                ],
+            };
+
+            const { rects } = await render(tracks, 160);
+
+            const palette = readTimelinePalette();
+            const stack = palette.takeInk('#ef4444', [[offered, '#ffffff']], true);
+            const offeredOnly = palette.takeInk('#ef4444', [[offered]], true);
+            expect(stack.fill.rgba).not.toEqual(offeredOnly.fill.rgba);
+            expect(rects_in(rects, stack.fill.rgba, stack.fillAlpha)).toHaveLength(1);
+            expect(rects_in(rects, offeredOnly.fill.rgba, offeredOnly.fillAlpha)).toEqual([]);
         });
 
         // Takes 1 and 2 of three each veil the strip down to the take below, as wide as their own box,
@@ -3570,11 +3631,11 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height }], 400);
 
-            const veil = take_ink(false);
-            expect(veil.fill.rgba).not.toEqual(take_ink(true).fill.rgba);
+            const veil = take_ink(false, []);
+            expect(veil.fill.rgba).not.toEqual(take_ink(true, []).fill.rgba);
             const veiled = rects_in(rects, veil.fill.rgba, veil.fillAlpha);
             expect(veiled.map(({ x1, y1, x2, y2 }) => [x1, y1, x2, y2])).toEqual(strips);
-            const chosen = rects_in(rects, take_ink(true).fill.rgba, take_ink(true).fillAlpha);
+            const chosen = rects_in(rects, take_ink(true, []).fill.rgba, take_ink(true, []).fillAlpha);
             expect(chosen).toHaveLength(3);
             for (const box of chosen) {
                 for (const strip of veiled) {
@@ -3591,7 +3652,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height: 64 }], 160);
 
-            expect(rects_in(rects, take_ink(false).fill.rgba, take_ink(false).fillAlpha)).toEqual([]);
+            expect(rects_in(rects, take_ink(false, []).fill.rgba, take_ink(false, []).fillAlpha)).toEqual([]);
         });
 
         describe.each([1, 1.5, 2])('a shortened take name at ratio %d', (dpr) => {
@@ -3656,8 +3717,8 @@ describe('createWebGpuRenderer frame composition', () => {
                 const quad = handles.textQuadWrites.at(-1)!;
                 expect(quad).toHaveLength(24);
                 const xs = Array.from({ length: 6 }, (_unused, vertex) => ((quad[vertex * 4]! + 1) / 2) * 1600);
-                const boxLeft = Math.min(...take_quads(rects).map((rect) => rect.x1));
-                const boxRight = Math.max(...take_quads(rects).map((rect) => rect.x2));
+                const boxLeft = Math.min(...take_quads(rects, false, []).map((rect) => rect.x1));
+                const boxRight = Math.max(...take_quads(rects, false, []).map((rect) => rect.x2));
                 expect(Math.min(...xs)).toBeGreaterThan(boxLeft);
                 expect(Math.max(...xs)).toBeLessThanOrEqual(boxRight);
             } finally {
@@ -3691,7 +3752,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render([track], 180, { scrollY: 1 });
 
-            const [fill] = take_quads(rects);
+            const [fill] = take_quads(rects, false, []);
             // createCanvasRenderer.spec pins the same box for this row, ratio and scroll.
             expect([fill!.y1, fill!.y2]).toEqual([32, 55]);
         });
@@ -3753,7 +3814,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
                     // A fill and four border lines a take, and the strips, on a lane that starts below a
                     // 48 px track.
-                    const drawn = take_quads(rects);
+                    const drawn = take_quads(rects, false, []);
                     expect(drawn).toHaveLength(count * 5 + strips[count]);
                     expect(Math.min(...drawn.map((rect) => rect.y1))).toBeGreaterThanOrEqual(48);
                     expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual(48 + height);
@@ -3774,7 +3835,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
                 const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height }], 400);
 
-                const drawn = take_quads(rects);
+                const drawn = take_quads(rects, false, []);
                 expect(drawn).toHaveLength(500);
                 // The decoded positions are rounded to a thousandth of a pixel.
                 const slack = 2e-3;
@@ -3827,8 +3888,8 @@ describe('createWebGpuRenderer frame composition', () => {
 
         const rgba_of = (rect: DecodedRect): Rgba => [rect.rgb[0]! / 255, rect.rgb[1]! / 255, rect.rgb[2]! / 255, 1];
 
-        /** The clip bodies, and the bodies with thinned content behind a take's name, for one colour. */
-        const clip_grounds = (color: string): { bodies: Rgba[]; underName: Rgba[] } => {
+        /** A clip's bodies, its content at drawn strength, and its thinned content behind a take's name. */
+        const clip_grounds = (color: string): { bodies: Rgba[]; underName: Rgba[]; outline: Rgba[] } => {
             const palette = readTimelinePalette();
             const lane = palette.lane.rgba;
             const looks = [
@@ -3841,12 +3902,18 @@ describe('createWebGpuRenderer frame composition', () => {
             ];
             const bodies: Rgba[] = [];
             const underName: Rgba[] = [];
+            const outline: Rgba[] = [];
             for (const look of looks) {
                 const ink = palette.clipInk(color, clipInkVariant(look));
                 const fade = clipFade(look);
                 for (const paint of [ink.bodyTop, ink.bodyBottom]) {
                     const body = over(paint.rgba, fade.body, lane);
                     bodies.push(body);
+                    outline.push(
+                        body,
+                        over(ink.content.rgba, fade.content, body),
+                        over(ink.content.rgba, 1, body)
+                    );
                     underName.push(
                         body,
                         over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body),
@@ -3854,7 +3921,7 @@ describe('createWebGpuRenderer frame composition', () => {
                     );
                 }
             }
-            return { bodies, underName };
+            return { bodies, underName, outline };
         };
 
         describe.each(['dark', 'light'] as const)('take ink over a custom clip in the %s theme', (theme) => {
@@ -3926,9 +3993,15 @@ describe('createWebGpuRenderer frame composition', () => {
                     expect(outline).toBeDefined();
                     const fillInk = rgba_of(fill!);
                     const lineInk = rgba_of(outline!);
-                    const filled = grounds.bodies.map((body) => over(fillInk, fill!.alpha, body));
-                    const lineGrounds = selected ? [...grounds.bodies, ...filled] : [...filled, palette.lane.rgba];
-                    const nameGrounds = grounds.underName.map((behind) => over(fillInk, fill!.alpha, behind));
+                    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+                    const filled = grounds.outline.map((ground) => over(fillInk, fill!.alpha, ground));
+                    const laneFilled = lanes.map((lane) => over(fillInk, fill!.alpha, lane));
+                    const lineGrounds = selected
+                        ? [...grounds.bodies, ...filled, ...lanes, ...laneFilled]
+                        : [palette.lane.rgba, ...filled];
+                    const nameGrounds = [...grounds.underName, ...lanes].map((behind) =>
+                        over(fillInk, fill!.alpha, behind)
+                    );
 
                     for (const tint of tints) {
                         for (const body of lineGrounds) {
@@ -4220,7 +4293,7 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         const rects = draw(mixed_rows());
 
-        const { fill, fillAlpha } = readTimelinePalette().takeInk('#336699', '#336699', false);
+        const { fill, fillAlpha } = readTimelinePalette().takeInk('#336699', [['#336699']], false);
         // Three fills and the one strip this row has room for.
         expect(rects_in(rects, fill.rgba, fillAlpha)).toHaveLength(4);
         // The playhead line.
@@ -5294,7 +5367,7 @@ describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
         const marks = {
             'row line': rects_in(rects, palette.rowLine.rgba),
             'top line': rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba),
-            'take border': rects_in(rects, palette.takeInk('#336699', '#336699', false).line.rgba, 1),
+            'take border': rects_in(rects, palette.takeInk('#336699', [['#336699']], false).line.rgba, 1),
         };
         for (const [name, drawn] of Object.entries(marks)) {
             expect(drawn.length, name).toBeGreaterThan(0);

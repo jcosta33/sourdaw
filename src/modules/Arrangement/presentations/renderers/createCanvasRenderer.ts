@@ -28,6 +28,8 @@ import {
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
     drawOrderClips,
+    drawnClipLeft,
+    drawnClipRight,
     getRowStacking,
     TAKE_NAME_INK,
     trackRowGround,
@@ -302,7 +304,7 @@ function drawPlayhead({ ctx, model, palette, height, dpr }: CanvasFrame): void {
 type LaidTakeName = { text: string; x: number; y: number; box: TakeNameBox };
 type LaidTake = {
     take: TakeLane['takes'][number];
-    clipColor: string;
+    clipStacks: readonly (readonly string[])[];
     x: number;
     y: number;
     w: number;
@@ -334,6 +336,54 @@ function layOutTakeName(
 
 type TakeRow = Pick<LaidTakeLane, 'trackColor' | 'trackY' | 'trackHeight'> & { clips: readonly ClipRenderModel[] };
 
+/** Where one clip of a row is drawn across, in device px, in the row's draw order. */
+type DrawnClipSpan = { color: string; left: number; right: number };
+
+function drawnClipSpans(clips: readonly ClipRenderModel[], view: DeviceView, trackColor: string): DrawnClipSpan[] {
+    const stacking = getRowStacking(clips);
+    return clips.map((clip, index) => ({
+        color: clipColor(clip, trackColor),
+        left: drawnClipLeft(clip.startBeat, view),
+        right: drawnClipRight(clip, view, stacking?.[index]?.endCovered ?? false),
+    }));
+}
+
+/** The distinct ordered stacks of clip colours drawn under a take's box, in draw order. */
+function clipStacksUnder(spans: readonly DrawnClipSpan[], left: number, right: number): string[][] {
+    const edges = new Set<number>([left, right]);
+    for (const span of spans) {
+        if (span.right <= left || span.left >= right) {
+            continue;
+        }
+        edges.add(Math.max(left, span.left));
+        edges.add(Math.min(right, span.right));
+    }
+    const ordered = Array.from(edges).sort((one, other) => one - other);
+    const stacks: string[][] = [];
+    const seen = new Set<string>();
+    for (let index = 0; index < ordered.length - 1; index++) {
+        const from = ordered[index];
+        const to = ordered[index + 1];
+        if (from === undefined || to === undefined || to <= from) {
+            continue;
+        }
+        const middle = (from + to) / 2;
+        const stack = spans
+            .filter((span) => span.left <= middle && middle < span.right)
+            .map(({ color }) => color);
+        if (stack.length === 0) {
+            continue;
+        }
+        const key = stack.join('\u0000');
+        if (seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        stacks.push(stack);
+    }
+    return stacks;
+}
+
 function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidTakeLane {
     const { model, dpr } = frame;
     const { trackY, trackHeight } = row;
@@ -344,10 +394,10 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
     const scrolled = model.scrollY * dpr;
     const bounds = { laneBottom: (trackY + trackHeight) * dpr - scrolled, rowHeight };
     const named = takeNameShows(rowHeight);
+    const spans = drawnClipSpans(row.clips, view, row.trackColor);
     const takes = lane.takes.map((take, index) => {
-        const clip = row.clips.find((candidate) => candidate.id === take.clipId);
-        const takeClipColor = clip ? clipColor(clip, row.trackColor) : row.trackColor;
         const box = takeBox(take, view, bounds, index);
+        const clipStacks = clipStacksUnder(spans, box.left, box.right);
         box.top += scrolled;
         box.bottom += scrolled;
         box.stripBottom += scrolled;
@@ -357,7 +407,7 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
         const h = box.bottom / dpr - y;
         const stripH = (box.stripBottom - box.bottom) / dpr;
         const name = named ? layOutTakeName(frame, take, box, view) : null;
-        return { take, clipColor: takeClipColor, x, y, w, h, stripH, name };
+        return { take, clipStacks, x, y, w, h, stripH, name };
     });
     return { lane, trackColor: row.trackColor, trackY, trackHeight, takes };
 }
@@ -384,7 +434,7 @@ function layOutTakeLanes(frame: CanvasFrame): LaidTakeLane[] {
                 trackColor: track.color,
                 trackY,
                 trackHeight: track.height,
-                clips: track.clips,
+                clips: drawOrderClips(track),
             }),
         ];
     });
@@ -395,15 +445,15 @@ function drawTakeLane(frame: CanvasFrame, { lane, trackColor, trackY, trackHeigh
     const { ctx, model, palette, dpr } = frame;
     const { pixelsPerBeat, viewportStartBeat } = model;
 
-    for (const { take, clipColor: takeClipColor, x, y, w, h, stripH } of takes) {
-        const ink = palette.takeInk(trackColor, takeClipColor, take.selected);
+    for (const { take, clipStacks, x, y, w, h, stripH } of takes) {
+        const ink = palette.takeInk(trackColor, clipStacks, take.selected);
 
         ctx.globalAlpha = ink.fillAlpha;
         ctx.fillStyle = ink.fill.css;
         ctx.fillRect(x, y, w, h);
         if (stripH > 0) {
             // Veiled as a take that is not chosen, whichever take stands over it.
-            const veil = palette.takeInk(trackColor, takeClipColor, false);
+            const veil = palette.takeInk(trackColor, clipStacks, false);
             ctx.globalAlpha = veil.fillAlpha;
             ctx.fillStyle = veil.fill.css;
             ctx.fillRect(x, y + h, w, stripH);

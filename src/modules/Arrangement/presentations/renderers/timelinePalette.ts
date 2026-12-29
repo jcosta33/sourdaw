@@ -17,7 +17,13 @@ import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
 
-import { type ClipFade, clipFade, type ClipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from './clipAppearance';
+import {
+    type ClipFade,
+    clipFade,
+    type ClipInkVariant,
+    CONTENT_SHARE_BEHIND_TAKE_NAME,
+    OVERLAP_BODY_ALPHA,
+} from './clipAppearance';
 import { COMP_REGION_ALPHA, TAKE_NAME_INK } from './timelineRows';
 
 /** One colour in both forms: CSS for Canvas 2D and text, channels for the GPU. */
@@ -92,8 +98,8 @@ export type TimelinePalette = Record<TokenName, TimelineInk> & {
     clipInk: (color: string, variant: ClipInkVariant) => ClipInk;
     /** Clip name ink; muting a clip or its track fades the name. */
     clipNameInk: (muted: boolean) => TimelineInk;
-    /** A take of a track of `trackColor` lying on a clip of `clipColor`, chosen or not. */
-    takeInk: (trackColor: string, clipColor: string, chosen: boolean) => TakeInk;
+    /** A take of a track of `trackColor` lying on each ordered stack of `clipStacks`, chosen or not. */
+    takeInk: (trackColor: string, clipStacks: readonly (readonly string[])[], chosen: boolean) => TakeInk;
 };
 
 /** How much of its colour a clip body keeps at its top and bottom. */
@@ -129,6 +135,7 @@ const LIGHTEST_CLIP_COLOURS = ['#ffffff', '#ffff00', '#00ff00'];
 const MAX_CACHED_CLIP_COLOURS = 256;
 const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
 const WHITE: Rgba = [1, 1, 1, 1];
+const BLACK: Rgba = [0, 0, 0, 1];
 const NAME_CONTRAST = 4.5;
 /** The least contrast of a note against its clip's body. */
 const NOTE_CONTRAST = 3;
@@ -385,25 +392,68 @@ type TakeSources = {
     shownColour: (color: string) => Rgba;
 };
 
-/** What can lie under a take's name: the body, and the body with thinned content on it. */
-type ClipGround = { body: Rgba; underWaveform: Rgba; underNotes: Rgba };
+/** One clip's body and the content that may lie on it, at the alphas they are drawn. */
+type ClipPaint = {
+    body: Rgba;
+    bodyAlpha: number;
+    content: Rgba;
+    contentAlphas: readonly number[];
+};
 
-/**
- * What a take can lie on over a clip of `color`, in every look. A waveform fades with its clip as
- * well as thinning behind a name; notes are only thinned.
- */
-function clipGrounds(color: string, { tokens, clipInk }: TakeSources): ClipGround[] {
+/** A clip colour's paints over one ground: its body alone, and each look with its content. */
+function clipPaints(color: string, aboveBottom: boolean, thinned: boolean, sources: TakeSources): ClipPaint[] {
+    const { clipInk } = sources;
     return CLIP_VARIANTS.flatMap((variant) => {
         const ink = clipInk(color, variant);
-        return VARIANT_FADES[variant].flatMap((fade) =>
-            [ink.bodyTop, ink.bodyBottom].map((paint) => {
-                const body = over(paint.rgba, fade.body, tokens.lane.rgba);
-                const underWaveform = over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body);
-                const underNotes = over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, body);
-                return { body, underWaveform, underNotes };
-            })
-        );
+        return VARIANT_FADES[variant].flatMap((fade) => {
+            const bodyAlpha = fade.body * (aboveBottom ? OVERLAP_BODY_ALPHA : 1);
+            const share = thinned ? CONTENT_SHARE_BEHIND_TAKE_NAME : 1;
+            const alphas = fade.content === 1 ? [1] : [fade.content, 1];
+            return [ink.bodyTop, ink.bodyBottom].map((paint) => ({
+                body: paint.rgba,
+                bodyAlpha,
+                content: ink.content.rgba,
+                contentAlphas: alphas.map((alpha) => alpha * share),
+            }));
+        });
     });
+}
+
+/** The grounds a set of paints makes over `grounds`, with its content unless only bodies are asked for. */
+function composePaints(grounds: readonly Rgba[], paints: readonly ClipPaint[], bodiesOnly: boolean): Rgba[] {
+    return grounds.flatMap((ground) =>
+        paints.flatMap((paint) => {
+            const body = over(paint.body, paint.bodyAlpha, ground);
+            if (bodiesOnly) {
+                return [body];
+            }
+            return [body, ...paint.contentAlphas.map((alpha) => over(paint.content, alpha, body))];
+        })
+    );
+}
+
+/**
+ * Every ground one ordered stack of clip colours makes, from the lane up: each clip's body, each
+ * look and the content drawn on it. A stack above the lane blends its body at the cover alpha.
+ * Thinned grounds, over which a take's name reads, keep only the grounds nearest the name ink.
+ */
+function stackGrounds(
+    stack: readonly string[],
+    thinned: boolean,
+    sources: TakeSources
+): { bodies: readonly Rgba[]; all: readonly Rgba[] } {
+    let bodies = [sources.tokens.lane.rgba];
+    let all = [sources.tokens.lane.rgba];
+    const lightName = hasLightName(sources.tokens);
+    stack.forEach((color, index) => {
+        const paints = clipPaints(color, index > 0, thinned, sources);
+        bodies = composePaints(bodies, paints, true);
+        all = composePaints(all, paints, false);
+        if (thinned) {
+            all = hardestGrounds(all, lightName);
+        }
+    });
+    return stack.length > 0 ? { bodies, all } : { bodies: [], all: [] };
 }
 
 /** Whether the name ink is lighter than the lane, as in a dark theme. */
@@ -432,82 +482,169 @@ function hardestGrounds(grounds: readonly Rgba[], lightName: boolean): Rgba[] {
     return hardest;
 }
 
-/** Every body a take can lie on over a clip of one colour, and the grounds its name reads worst on. */
-type TakeGrounds = { bodies: readonly Rgba[]; underName: readonly Rgba[] };
+/** Every ground a take can lie on over its clip stacks, and the grounds its name reads worst on. */
+type TakeGrounds = { bodies: readonly Rgba[]; all: readonly Rgba[]; underName: readonly Rgba[] };
 
-function takeGrounds(color: string, sources: TakeSources): TakeGrounds {
-    const grounds = clipGrounds(color, sources);
-    const underName = grounds.flatMap(({ body, underWaveform, underNotes }) => [body, underWaveform, underNotes]);
-    return {
-        bodies: grounds.map(({ body }) => body),
-        underName: hardestGrounds(underName, hasLightName(sources.tokens)),
-    };
-}
-
-/**
- * The fill of a chosen take: the shown colour, unless the take's name could not be read on it over
- * one of `grounds`. Then it is moved away from the name ink, darker or lighter, only as far as that
- * takes.
- */
-function takeFill(shown: Rgba, grounds: readonly Rgba[], tokens: Record<TokenName, TimelineInk>): Rgba {
-    const name = tokens[TAKE_NAME_INK].rgba;
-    const reads = (fill: Rgba): boolean =>
-        grounds.every((ground) => {
-            const behind = over(fill, CHOSEN_TAKE_TINT_ALPHA, ground);
-            const tinted = over(tokens.comp.rgba, COMP_REGION_ALPHA, behind);
-            return contrast(name, behind) >= NAME_CONTRAST && contrast(name, tinted) >= NAME_CONTRAST;
-        });
-    if (reads(shown)) {
-        return shown;
+function takeGrounds(stacks: readonly (readonly string[])[], sources: TakeSources): TakeGrounds {
+    const bodies: Rgba[] = [];
+    const all: Rgba[] = [];
+    const names: Rgba[] = [];
+    for (const stack of stacks) {
+        const full = stackGrounds(stack, false, sources);
+        bodies.push(...full.bodies);
+        all.push(...full.all);
+        names.push(...stackGrounds(stack, true, sources).all);
     }
-    // Clamped as it is drawn: blending the channels outside sRGB would promise another fill. A light
-    // colour cannot be reached by scaling a dark one's lightness, so that way mixes in white.
-    const darkened = (kept: number): Rgba => clampRgba(scaleLightness(shown, kept));
-    const lightened = (kept: number): Rgba => clampRgba(mixOklab(shown, kept, WHITE));
-    const moved = hasLightName(tokens) ? darkened : lightened;
-    return moved(largestThatHolds((kept) => reads(moved(kept))));
+    return { bodies, all, underName: hardestGrounds(names, hasLightName(sources.tokens)) };
 }
 
-/**
- * The outline of a take that is not chosen: the grey, faded as far as it still reads. A ground can
- * be too near the grey itself; then it is brought towards the text ink to read.
- */
-function otherTakeLine(reads: (line: Rgba) => boolean, tokens: Record<TokenName, TimelineInk>): Rgba {
+/** Moves a fill away from the name ink, darker under a light name and lighter in white under a dark one. */
+function fillMover(shown: Rgba, tokens: Record<TokenName, TimelineInk>): (kept: number) => Rgba {
+    if (hasLightName(tokens)) {
+        return (kept) => clampRgba(scaleLightness(shown, kept));
+    }
+    return (kept) => clampRgba(mixOklab(shown, kept, WHITE));
+}
+
+/** Whether the name ink reads on a chosen fill over every ground. */
+function nameReads(grounds: readonly Rgba[], fill: Rgba, tokens: Record<TokenName, TimelineInk>): boolean {
+    const name = tokens[TAKE_NAME_INK].rgba;
+    return grounds.every((ground) => {
+        const behind = over(fill, CHOSEN_TAKE_TINT_ALPHA, ground);
+        const tinted = over(tokens.comp.rgba, COMP_REGION_ALPHA, behind);
+        return contrast(name, behind) >= NAME_CONTRAST && contrast(name, tinted) >= NAME_CONTRAST;
+    });
+}
+
+/** The closest fill to the shown colour that keeps the name readable, and the move made to it. */
+function nameFill(
+    shown: Rgba,
+    grounds: readonly Rgba[],
+    tokens: Record<TokenName, TimelineInk>
+): { fill: Rgba; kept: number } {
+    if (nameReads(grounds, shown, tokens)) {
+        return { fill: shown, kept: 1 };
+    }
+    const moved = fillMover(shown, tokens);
+    const kept = largestThatHolds((amount) => nameReads(grounds, moved(amount), tokens));
+    return { fill: moved(kept), kept };
+}
+
+/** The closest fill to the shown colour that accepts its outlines, beyond the move its name needed. */
+function outlineFill(
+    shown: Rgba,
+    fromKept: number,
+    tokens: Record<TokenName, TimelineInk>,
+    accepts: (fill: Rgba) => boolean
+): Rgba {
+    const moved = fillMover(shown, tokens);
+    const kept = largestThatHolds((amount) => accepts(moved(amount * fromKept)));
+    return moved(kept * fromKept);
+}
+
+/** Whether a line reads on every ground, plain and under a comp region. */
+function lineReads(grounds: readonly Rgba[], tokens: Record<TokenName, TimelineInk>): (line: Rgba) => boolean {
+    const comp = (color: Rgba): Rgba => over(tokens.comp.rgba, COMP_REGION_ALPHA, color);
+    return (line) =>
+        grounds.every(
+            (ground) => contrast(line, ground) >= MARK_CONTRAST && contrast(comp(line), comp(ground)) >= MARK_CONTRAST
+        );
+}
+
+/** The nearest reading line to `preferred`, moved from the theme's text ink, white or black. */
+function fallbackTakeLine(
+    reads: (line: Rgba) => boolean,
+    preferred: Rgba,
+    tokens: Record<TokenName, TimelineInk>
+): Rgba | null {
+    for (const base of [tokens.textPrimary.rgba, WHITE, BLACK]) {
+        if (reads(base)) {
+            return fadedTo(base, preferred, reads);
+        }
+    }
+    return null;
+}
+
+/** The chosen take's line: its shown colour where it reads, else the nearest reading fallback. */
+function chosenTakeLine(
+    grounds: readonly Rgba[],
+    preferred: Rgba,
+    tokens: Record<TokenName, TimelineInk>
+): Rgba | null {
+    const reads = lineReads(grounds, tokens);
+    return reads(preferred) ? preferred : fallbackTakeLine(reads, preferred, tokens);
+}
+
+/** Another take's line: a grey where it reads, else the nearest reading fallback. */
+function otherTakeLine(grounds: readonly Rgba[], tokens: Record<TokenName, TimelineInk>): Rgba | null {
+    const reads = lineReads(grounds, tokens);
     const grey = tokens.textSecondary.rgba;
     if (reads(grey)) {
         return fadedTo(grey, tokens.lane.rgba, reads);
     }
-    return fadedTo(tokens.textPrimary.rgba, grey, reads);
+    return fallbackTakeLine(reads, grey, tokens);
+}
+
+/** Every ground a chosen take's outline is read on, with its fill over each. */
+function chosenOutlineGrounds(own: TakeGrounds, fill: Rgba, lanes: readonly Rgba[]): Rgba[] {
+    const filled = own.all.map((ground) => over(fill, CHOSEN_TAKE_TINT_ALPHA, ground));
+    const laneFilled = lanes.map((lane) => over(fill, CHOSEN_TAKE_TINT_ALPHA, lane));
+    return [...own.bodies, ...filled, ...lanes, ...laneFilled];
 }
 
 /**
- * A take's outlines keep just over 3:1, a comp region's tint over ink and ground alike. The chosen
- * take is filled with its track's colour and lined in it, moved towards the text ink only as far as
- * reading on the clip under it, the lanes it can lie on and its fill over either. Another is veiled
- * in the lane's colour and lined in a grey, faded as far as reading on that veil and on the lane.
+ * Whether an offered track or clip colour is itself behind a fill that has to move. A clip under a
+ * take beside an arbitrary clip is not the cause when the stack of offered clips alone reads.
+ */
+function offeredColoursCause(
+    trackColor: string,
+    stacks: readonly (readonly string[])[],
+    fill: Rgba,
+    sources: TakeSources
+): boolean {
+    if (STOCK_COLOURS.includes(trackColor)) {
+        return true;
+    }
+    const offered = stacks
+        .map((stack) => stack.filter((color) => STOCK_COLOURS.includes(color)))
+        .filter((stack) => stack.length > 0);
+    if (offered.length === 0) {
+        return false;
+    }
+    const { tokens } = sources;
+    const lanes = [tokens.lane.rgba, tokens.folderRow.rgba, tokens.folderLane.rgba];
+    const grounds = chosenOutlineGrounds(takeGrounds(offered, sources), fill, lanes);
+    return chosenTakeLine(grounds, sources.shownColour(trackColor), tokens) === null;
+}
+
+/**
+ * A take's fill stays its shown track colour while its name reads and a line reads on every ground,
+ * plain and comp-tinted. An arbitrary clip's content may make that impossible; the fill then moves
+ * along the name's direction only as far as a reading line needs. An offered track or clip colour
+ * that causes the failure leaves the fill where the name put it. Another take is veiled in the lane's
+ * colour and lined in a grey; both outlines prefer their existing look.
  */
 function createTakeInk(sources: TakeSources): TimelinePalette['takeInk'] {
     const { tokens } = sources;
     const lanes = [tokens.lane.rgba, tokens.folderRow.rgba, tokens.folderLane.rgba];
-    const comp = (color: Rgba): Rgba => over(tokens.comp.rgba, COMP_REGION_ALPHA, color);
-    const readsOn = (grounds: readonly Rgba[]) => (line: Rgba) =>
-        grounds.every(
-            (ground) => contrast(line, ground) >= MARK_CONTRAST && contrast(comp(line), comp(ground)) >= MARK_CONTRAST
-        );
-
-    return (trackColor, clipColor, chosen) => {
+    return (trackColor, clipStacks, chosen) => {
         const shown = sources.shownColour(trackColor);
-        const own = takeGrounds(clipColor, sources);
+        const own = takeGrounds(clipStacks, sources);
         if (!chosen) {
-            const veiled = own.bodies.map((body) => over(tokens.lane.rgba, OTHER_TAKE_VEIL_ALPHA, body));
-            const line = otherTakeLine(readsOn([tokens.lane.rgba, ...veiled]), tokens);
+            const veiled = own.all.map((ground) => over(tokens.lane.rgba, OTHER_TAKE_VEIL_ALPHA, ground));
+            const line = otherTakeLine([tokens.lane.rgba, ...veiled], tokens) ?? tokens.textPrimary.rgba;
             return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(line) };
         }
-        const fill = takeFill(shown, [...own.underName, ...lanes], tokens);
-        const filled = own.bodies.map((body) => over(fill, CHOSEN_TAKE_TINT_ALPHA, body));
-        const laneFilled = lanes.map((lane) => over(fill, CHOSEN_TAKE_TINT_ALPHA, lane));
-        const reads = readsOn([...own.bodies, ...filled, ...lanes, ...laneFilled]);
-        const line = reads(shown) ? shown : fadedTo(tokens.textPrimary.rgba, shown, reads);
+        const nameGrounds = [...own.underName, ...lanes];
+        const accepts = (fill: Rgba): boolean =>
+            nameReads(nameGrounds, fill, tokens) &&
+            chosenTakeLine(chosenOutlineGrounds(own, fill, lanes), shown, tokens) !== null;
+        const nameMove = nameFill(shown, nameGrounds, tokens);
+        let fill = nameMove.fill;
+        if (!accepts(fill) && !offeredColoursCause(trackColor, clipStacks, fill, sources)) {
+            fill = outlineFill(shown, nameMove.kept, tokens, accepts);
+        }
+        const line = chosenTakeLine(chosenOutlineGrounds(own, fill, lanes), shown, tokens) ?? shown;
         return { fill: inkOf(fill), fillAlpha: CHOSEN_TAKE_TINT_ALPHA, line: inkOf(line) };
     };
 }
@@ -516,16 +653,18 @@ function createTakeInkCache(sources: TakeSources): TimelinePalette['takeInk'] {
     const takeInk = createTakeInk(sources);
     const chosenCache = new Map<string, TakeInk>();
     const otherCache = new Map<string, TakeInk>();
-    return (trackColor, clipColor, chosen) => {
+    return (trackColor, clipStacks, chosen) => {
         const track = trackColor || TRACK_COLOR_PALETTE[0];
-        const clip = clipColor || track;
-        const key = `${track}\u0000${clip}`;
+        const stacks = clipStacks
+            .filter((stack) => stack.length > 0)
+            .map((stack) => stack.map((color) => color || track));
+        const key = `${track}\u0000${stacks.map((stack) => stack.join('\u0001')).join('\u0002')}`;
         const cache = chosen ? chosenCache : otherCache;
         const cached = cache.get(key);
         if (cached) {
             return cached;
         }
-        const ink = takeInk(track, clip, chosen);
+        const ink = takeInk(track, stacks, chosen);
         if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
             cache.clear();
         }
