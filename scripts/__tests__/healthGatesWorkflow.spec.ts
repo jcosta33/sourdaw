@@ -32,6 +32,7 @@ import {
     assertLedgerMeasurementWorkflow,
     assertSetupPnpmActionCacheFree,
 } from '../ledgerMeasurementWorkflowContract.ts';
+import { AFFECTED_UNIT_RUNNER_TIMEOUT_MS } from '../prAffectedUnitExecute.ts';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract.ts';
 import {
     assertCredentiallessCheckouts,
@@ -1793,6 +1794,101 @@ print('fixture passed')
             expect(() => assertValidationGateSummary(unregistered['validation.yml'])).toThrow(
                 'must require another-job'
             );
+        });
+
+        it('pins the required affected-unit job wiring, identity, artifact upload, and timeout budgets', () => {
+            const validationWorkflow = toObject(workflows['validation.yml'], 'validation workflow');
+            const workflowEnvironment =
+                validationWorkflow.env === undefined ? {} : toObject(validationWorkflow.env, 'validation workflow env');
+            expect(workflowEnvironment).not.toHaveProperty('GITHUB_SHA');
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('affected-unit');
+            const job = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(job.name).toBe('Affected unit tests');
+            expect(job['continue-on-error']).toBeUndefined();
+            const jobEnvironment = job.env === undefined ? {} : toObject(job.env, 'affected-unit job env');
+            expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
+
+            const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
+            const checkoutStep = steps.find(
+                (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@')
+            );
+            if (checkoutStep === undefined) {
+                throw new Error('missing affected-unit Checkout step');
+            }
+            const checkoutInput =
+                checkoutStep.with === undefined ? {} : toObject(checkoutStep.with, 'affected-unit checkout input');
+            expect(checkoutInput.ref === undefined || checkoutInput.ref === '${{ github.sha }}').toBe(true);
+
+            const planIndex = steps.findIndex((step) => step.name === 'Plan affected unit selection');
+            const uploadIndex = steps.findIndex((step) => {
+                if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/upload-artifact@')) {
+                    return false;
+                }
+                const uploadWith = toObject(step.with, 'affected-unit upload input');
+                return uploadWith.name === 'pr-affected-unit-scope';
+            });
+            const executeIndex = steps.findIndex((step) => step.run === 'node scripts/prAffectedUnitExecute.ts');
+            expect(planIndex).toBeGreaterThanOrEqual(0);
+            expect(uploadIndex).toBeGreaterThan(planIndex);
+            expect(executeIndex).toBeGreaterThan(uploadIndex);
+
+            const planStep = steps[planIndex];
+            if (planStep === undefined) {
+                throw new Error('missing affected-unit plan step');
+            }
+            expect(planStep.id).toBe('plan');
+            expect(planStep.run).toBe('node scripts/prAffectedUnitPlan.ts plan');
+            expect(planStep['continue-on-error']).toBeUndefined();
+            const planEnvironment = toObject(planStep.env, 'affected-unit plan env');
+            expect(planEnvironment).toMatchObject({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            expect(planEnvironment).not.toHaveProperty('GITHUB_SHA');
+
+            const uploadStep = steps[uploadIndex];
+            if (uploadStep === undefined) {
+                throw new Error('missing affected-unit upload step');
+            }
+            expect(uploadStep.if).toBe('${{ always() }}');
+            expect(uploadStep['continue-on-error']).toBeUndefined();
+            expect(toObject(uploadStep.with, 'affected-unit upload input')).toMatchObject({
+                name: 'pr-affected-unit-scope',
+                path: 'pr-affected-unit-scope.json',
+                'if-no-files-found': 'error',
+                'retention-days': 7,
+            });
+
+            const executeStep = steps[executeIndex];
+            if (executeStep === undefined) {
+                throw new Error('missing affected-unit execute step');
+            }
+            expect(executeStep.name).toBe('Run selected affected unit specs or record Nightly coverage');
+            expect(executeStep.if).toBeUndefined();
+            expect(executeStep['continue-on-error']).toBeUndefined();
+            const executeEnvironment = toObject(executeStep.env, 'affected-unit execute env');
+            expect(executeEnvironment).toMatchObject({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            expect(executeEnvironment).not.toHaveProperty('GITHUB_SHA');
+            const executeTimeout = executeStep['timeout-minutes'];
+            if (typeof executeTimeout !== 'number') {
+                throw new TypeError('affected-unit execute step must declare a numeric timeout-minutes');
+            }
+            expect(executeTimeout).toBe(16);
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number') {
+                throw new TypeError('affected-unit job must declare a numeric timeout-minutes');
+            }
+            const executeTimeoutMs = executeTimeout * 60_000;
+            const jobTimeoutMs = jobTimeout * 60_000;
+            expect(executeTimeoutMs).toBeGreaterThan(AFFECTED_UNIT_RUNNER_TIMEOUT_MS);
+            expect(jobTimeoutMs).toBeGreaterThan(executeTimeoutMs);
+            const minimumTimeoutHeadroomMs = 60_000;
+            expect(executeTimeoutMs - AFFECTED_UNIT_RUNNER_TIMEOUT_MS).toBeGreaterThanOrEqual(minimumTimeoutHeadroomMs);
+            expect(jobTimeoutMs - executeTimeoutMs).toBeGreaterThanOrEqual(minimumTimeoutHeadroomMs);
         });
     });
 

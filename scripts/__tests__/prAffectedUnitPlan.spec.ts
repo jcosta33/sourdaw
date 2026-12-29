@@ -13,6 +13,8 @@ import {
     classifyAffectedUnitChanges,
     estimateAffectedUnitCostMs,
     planAffectedUnits,
+    renderAffectedUnitAnnotations,
+    renderAffectedUnitStepSummary,
     sealAffectedUnitPlan,
     validateValidationScopeManifest,
     type AffectedUnitPlanContent,
@@ -1318,6 +1320,42 @@ describe('affected unit plan classification', () => {
         expect(manifestDigest(first.content)).toBe(sealed.digest);
         const tampered = { ...first.content, selectedSpecs: [SPEC_A] };
         expect(manifestDigest(tampered)).not.toBe(sealed.digest);
+    });
+
+    it('renders full and error summaries and annotations with required copy', async () => {
+        const { content: fullContent } = await planFor([change('src/modules/Sample/models/unreferenced.ts')], {
+            unitSpecs: [SPEC_A],
+            combined: [],
+        });
+        const full = sealAffectedUnitPlan(fullContent);
+        expect(full.outcome).toBe('full');
+        expect(renderAffectedUnitStepSummary(full)).toContain('required execution');
+        expect(renderAffectedUnitStepSummary(full)).toContain(
+            'A full-suite safety fallback is required. The execution step runs no affected-only subset and exits 0; the complete unit suite is covered by Nightly.'
+        );
+        const fullAnnotations = renderAffectedUnitAnnotations(full);
+        expect(fullAnnotations).toHaveLength(1);
+        expect(fullAnnotations[0]).toContain('::warning title=Affected unit tests::');
+        expect(fullAnnotations[0]).toContain('Full-unit selection required');
+        expect(fullAnnotations[0]).toContain(
+            'This required job runs no unit tests here; the complete unit suite is covered by Nightly.'
+        );
+
+        const { content: errorContent } = await planFor([change(SOURCE)], {
+            unitSpecs: [SPEC_A],
+            failSelection: true,
+        });
+        const error = sealAffectedUnitPlan(errorContent);
+        expect(error.outcome).toBe('error');
+        expect(renderAffectedUnitStepSummary(error)).toContain(
+            'The plan failed. The execution step fails closed; the condition is not converted into a fallback or a pass.'
+        );
+        const errorAnnotations = renderAffectedUnitAnnotations(error);
+        expect(errorAnnotations).toHaveLength(1);
+        expect(errorAnnotations[0]).toContain('::error title=Affected unit tests::');
+        expect(errorAnnotations[0]).toContain(
+            'Fail closed: the execution step runs no unit tests and launches no full suite.'
+        );
     });
 });
 
