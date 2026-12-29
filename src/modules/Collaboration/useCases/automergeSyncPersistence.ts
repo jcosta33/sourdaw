@@ -555,10 +555,7 @@ export class AutomergeSyncPersistence {
         }
     }
 
-    private reportPersistenceFailureHook(
-        execution: RootPersistenceExecutionResult | undefined,
-        failure: Error
-    ): void {
+    private reportPersistenceFailureHook(execution: RootPersistenceExecutionResult | undefined, failure: Error): void {
         if (execution?.failureStage === 'post-persist') {
             this.deps.hooks.onPostPersistError?.(failure);
             return;
