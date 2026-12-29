@@ -52,8 +52,13 @@
             "scripts/supersede-pr/operation.ts",
             "scripts/supersede-pr/cli.ts"
         ],
+        "proofs": [
+            "scripts/deliverGithubRest.ts",
+            "scripts/healthGateProvenance.ts",
+            "scripts/pullRequestReviewState.ts"
+        ],
         "reviewPublicationCore": [
-            "scripts/pullRequestReviewState.ts",
+            "@proofs",
             "scripts/reviewCommentDiffPreflight.ts",
             "scripts/reviewDocumentParser.ts",
             "scripts/reviewDossier.ts",
@@ -94,6 +99,7 @@
         "reviewPublicationVerification": [
             "scripts/reviewPublicationRemoteInspection.ts",
             "scripts/reviewPublicationBinding.ts",
+            "scripts/reviewApprovalAuthorization.ts",
             "scripts/reviewFreshAdmission.ts",
             "scripts/reviewGeneralPublication.ts",
             "scripts/prepareReview.ts",
@@ -151,7 +157,7 @@
                 "scripts/deliverCliArgs.ts",
                 "scripts/uniqueKeyJson.ts",
                 "scripts/deliveryReceipt.ts",
-                "scripts/deliverGithubRest.ts",
+                "@proofs",
                 "scripts/deliverLedgerMeasurement.ts",
                 "scripts/deliverLedgerMeasurementShell.ts",
                 "scripts/canonicalRecord.ts",
@@ -177,7 +183,6 @@
                 "@prContract",
                 "scripts/processSnapshot.ts",
                 "scripts/pullRequestMutationLock.ts",
-                "scripts/pullRequestReviewState.ts",
                 "scripts/reconcileTrackerIssue.ts",
                 "scripts/recoverDeliveryLock.ts",
                 "scripts/lane-removal/contracts.ts",

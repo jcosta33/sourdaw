@@ -5,6 +5,7 @@ import { trustedDeliveryGitEnv } from '../deliveryGit.ts';
 import { readLiveDeliveryTarget } from '../deliveryRemoteInspection.ts';
 import { readDeliveryReviewAuthorization } from '../deliveryReviewAuthorization.ts';
 import { GITHUB_HTTPS_REMOTE, parseJson } from '../githubAppIdentity.ts';
+import { readGateProvenance } from '../healthGateProvenance.ts';
 import { type GitRunner, withIsolatedGitTransport } from '../isolatedGitTransport.ts';
 import { readLintLedgerCrossing } from '../lintLedgerCrossing.ts';
 import { fail, PR_STATE } from '../prContract.ts';
@@ -23,7 +24,7 @@ import {
     readDeliveryReceiptAuthority,
     writeDeliveryReceiptAuthority,
 } from './delivery-receipt-store.ts';
-import { readGateProvenance, readRequiredStatusCheckContexts } from './gate-provenance.ts';
+import { readRequiredStatusCheckContexts } from './gate-provenance.ts';
 import { readGateRequiredCheckNames, readGateRequiredSkipAliases } from './gate-required-checks.ts';
 import {
     parseRollupPage,

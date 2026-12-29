@@ -22,6 +22,7 @@ import { toggleCollaborationPanel } from '../panelToggles/toggleCollaborationPan
 import { toggleCommandPalette } from '../panelToggles/toggleCommandPalette';
 import { toggleInspector } from '../panelToggles/toggleInspector';
 import { toggleMixer } from '../panelToggles/toggleMixer';
+import { toggleMixerSection } from '../panelToggles/toggleMixerSection';
 import { toggleSidebar } from '../panelToggles/toggleSidebar';
 import { toggleTimeDisplayMode } from '../panelToggles/toggleTimeDisplayMode';
 import { toggleTrackList } from '../panelToggles/toggleTrackList';
@@ -106,6 +107,9 @@ describe('panelToggles', () => {
                 () => cycleChannelStripWidth(),
                 { channelStripWidth: 'wide' },
             ],
+            ['inserts', toggleMixerSection, () => toggleMixerSection('inserts'), { mixerInsertsShown: true }],
+            ['sends', toggleMixerSection, () => toggleMixerSection('sends'), { mixerSendsShown: true }],
+            ['routing', toggleMixerSection, () => toggleMixerSection('routing'), { mixerRoutingShown: true }],
             [
                 'toggleCollaborationPanel',
                 toggleCollaborationPanel,

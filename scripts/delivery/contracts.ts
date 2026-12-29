@@ -13,6 +13,7 @@ import {
 import { type ReconcileTrackerIssuePort } from '../trackerIssueReconciliation.ts';
 
 import type { readLiveDeliveryTarget } from '../deliveryRemoteInspection.ts';
+import type { GateProvenanceFacts } from '../healthGateProvenance.ts';
 import type { RecordedDeliveryAuthorization } from '../reviewDossierViews.ts';
 
 export type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
@@ -68,34 +69,7 @@ export type CheckEvidencePort = {
     requiredStatusCheckContexts: () => string[];
 };
 
-/**
- * The REST facts that say which `Gate` satisfies the ruleset. The ruleset requires the context by
- * name with no integration pin, so any app's check run or a commit status named `Gate` would count.
- * Statuses and conclusions are GitHub's lower-case REST values.
- */
-export type GateProvenanceFacts = {
-    commitStatusContexts: string[];
-    gateCheckRuns: Array<{
-        id: number;
-        status: string;
-        conclusion: string | null;
-        appNodeId: string | null;
-        checkSuiteId: number | null;
-    }>;
-    /** The health-gates.yml `pull_request` runs for the head, each with every attempt it made. */
-    workflowRuns: Array<{
-        id: number;
-        path: string;
-        headSha: string;
-        checkSuiteId: number;
-        runAttempt: number;
-        attempts: Array<{
-            attempt: number;
-            conclusion: string | null;
-            jobs: Array<{ id: number; name: string; conclusion: string | null }>;
-        }>;
-    }>;
-};
+export type { GateProvenanceFacts } from '../healthGateProvenance.ts';
 
 export type DeliveryPort = CheckEvidencePort &
     LedgerMeasurementReadPort & {

@@ -1,14 +1,12 @@
-import { GITHUB_ACTIONS_APP_NODE_ID } from '../deliverGithubRest.ts';
+import { validateGateProvenance } from '../healthGateProvenance.ts';
 import { assertConventionalSubject, fail, PR_STATE } from '../prContract.ts';
 
 import {
     type CheckEvidencePort,
     type DeliveryPort,
-    type GateProvenanceFacts,
     type HeadCheckRun,
     type PullRequestSnapshot,
 } from './contracts.ts';
-import { HEALTH_GATES_WORKFLOW_PATH } from './gate-required-checks.ts';
 
 export const REQUIRED_CHECK_NAME = 'Gate';
 export const SETTLED_CHECK_STATUS = 'COMPLETED';
@@ -70,109 +68,6 @@ function validateCiAdmission(pullRequest: PullRequestSnapshot, checks: CheckEvid
         validateRequiredCiAdmission(pullRequest, checks);
     }
     validateGateProvenance(pullRequest, checks.gateProvenance(pullRequest.number, pullRequest.headRefOid));
-}
-
-/**
- * The health-gates.yml `scope` job, which a draft run skips by design. A draft run's `Gate` fails
- * without having judged anything, so only a failed attempt whose scope job did not skip is a verdict.
- */
-const DRAFT_SKIPPED_SCOPE_JOB_NAME = 'Plan required checks';
-/**
- * A job verdict that stands even when its attempt was later cancelled (a convert-to-draft cancels the
- * run in progress). `Gate` is judged by the attempt conclusion instead: under `always()` a cancelled
- * run's `Gate` fails derivatively, without any job having failed.
- */
-const REAL_JOB_FAILURE_CONCLUSIONS = new Set(['failure', 'timed_out']);
-
-/**
- * Positively identifies the `Gate` deliver relies on: no commit status may claim the name, every
- * `Gate` check run must be a GitHub Actions job in a health-gates.yml `pull_request` run for this
- * exact head, and the newest of them must be the succeeded `Gate` job of the newest run's latest
- * attempt. Check-run ids are allocated in increasing order, so the highest id is the newest run.
- *
- * A real `Gate` failure on the head is never retired by a later success: a rerun to green is the
- * flake the repository rules forbid laundering, and the remedy is a new push. A draft run's failure
- * and a superseded run's cancellation are not verdicts and stay tolerated.
- */
-function validateGateProvenance(pullRequest: PullRequestSnapshot, facts: GateProvenanceFacts): void {
-    const head = pullRequest.headRefOid;
-    const label = `PR #${pullRequest.number} Gate on ${head}`;
-    if (facts.commitStatusContexts.includes(REQUIRED_CHECK_NAME)) {
-        fail(
-            `${label} has a commit status named ${REQUIRED_CHECK_NAME}; only the health-gates Gate job may satisfy it`
-        );
-    }
-    const runs = facts.workflowRuns.filter((run) => run.path === HEALTH_GATES_WORKFLOW_PATH && run.headSha === head);
-    if (runs.length === 0) {
-        fail(`${label} has no health-gates pull_request run`);
-    }
-    const suites = new Set(runs.map((run) => run.checkSuiteId));
-    const foreign = facts.gateCheckRuns.find(
-        (run) =>
-            run.appNodeId !== GITHUB_ACTIONS_APP_NODE_ID || run.checkSuiteId === null || !suites.has(run.checkSuiteId)
-    );
-    if (foreign !== undefined) {
-        fail(`${label}: check run ${foreign.id} named ${REQUIRED_CHECK_NAME} is not the health-gates Gate job`);
-    }
-    for (const run of runs) {
-        assertNoRealGateFailure(label, run);
-    }
-    assertNewestGateIsNewestRunGateJob(label, runs, facts.gateCheckRuns);
-}
-
-function assertNoRealGateFailure(label: string, run: GateProvenanceFacts['workflowRuns'][number]): void {
-    const numbers = run.attempts.map((attempt) => attempt.attempt).sort((left, right) => left - right);
-    if (numbers.length !== run.runAttempt || numbers.some((attempt, index) => attempt !== index + 1)) {
-        fail(`${label}: the attempts of health-gates run ${run.id} are incomplete`);
-    }
-    for (const attempt of run.attempts) {
-        const scope = attempt.jobs.find((job) => job.name === DRAFT_SKIPPED_SCOPE_JOB_NAME);
-        if (scope?.conclusion === 'skipped') {
-            continue;
-        }
-        const failedJob = attempt.jobs.find(
-            (job) => job.name !== REQUIRED_CHECK_NAME && REAL_JOB_FAILURE_CONCLUSIONS.has(job.conclusion ?? '')
-        );
-        if (attempt.conclusion === 'failure' || failedJob !== undefined) {
-            fail(
-                `${label}: attempt ${attempt.attempt} of health-gates run ${run.id} failed, and a later success ` +
-                    `never retires a real Gate failure; push a new commit`
-            );
-        }
-    }
-}
-
-function assertNewestGateIsNewestRunGateJob(
-    label: string,
-    runs: GateProvenanceFacts['workflowRuns'],
-    gateCheckRuns: GateProvenanceFacts['gateCheckRuns']
-): void {
-    const newestGate = gateCheckRuns.reduce<GateProvenanceFacts['gateCheckRuns'][number] | undefined>(
-        (newest, run) => (newest === undefined || run.id > newest.id ? run : newest),
-        undefined
-    );
-    if (newestGate === undefined) {
-        fail(`${label}: no ${REQUIRED_CHECK_NAME} check run reported`);
-    }
-    if (newestGate.status !== 'completed' || newestGate.conclusion !== 'success') {
-        fail(
-            `${label}: the newest ${REQUIRED_CHECK_NAME} check run ${newestGate.id} is ` +
-                `${newestGate.status === 'completed' ? (newestGate.conclusion ?? 'unconcluded') : newestGate.status}`
-        );
-    }
-    const newestRun = runs.reduce((newest, run) => (run.id > newest.id ? run : newest));
-    const latestAttempt = newestRun.attempts.find((attempt) => attempt.attempt === newestRun.runAttempt);
-    const gateJobs = latestAttempt?.jobs.filter((job) => job.name === REQUIRED_CHECK_NAME) ?? [];
-    const gateJob = gateJobs.length === 1 ? gateJobs[0] : undefined;
-    if (gateJob === undefined) {
-        fail(`${label}: the latest attempt of health-gates run ${newestRun.id} has no single Gate job`);
-    }
-    if (gateJob.id !== newestGate.id) {
-        fail(
-            `${label}: the newest ${REQUIRED_CHECK_NAME} check run ${newestGate.id} is not the Gate job ` +
-                `${gateJob.id} of the latest attempt of health-gates run ${newestRun.id}`
-        );
-    }
 }
 
 /**
