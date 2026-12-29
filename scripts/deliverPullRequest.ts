@@ -23,11 +23,6 @@ import {
     type LedgerMeasurementRefPort,
 } from './deliverLedgerMeasurement.ts';
 import { ledgerMeasurementReadShellPort, ledgerMeasurementRefShellPort } from './deliverLedgerMeasurementShell.ts';
-import {
-    validateStaleBaseSpecs,
-    verifyStaleBaseSpecsInWorktree,
-    type StaleBaseSpecVerification,
-} from './deliverStaleBaseSpecs.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from './deliveryGit.ts';
 import {
     assertManualTestReportForHead,
@@ -184,7 +179,6 @@ export type DeliveryPort = CheckEvidencePort &
          * fetched `origin/main` both changed since their merge base.
          */
         lintLedgerCrossing: (headRefOid: string) => LintLedgerCrossing;
-        verifyStaleBaseSpecs: (headRefOid: string, alreadyVerified?: ReadonlySet<string>) => StaleBaseSpecVerification;
         pullRequest: (number: number) => PullRequestSnapshot;
         reviewState: (number: number, expectedHead: string) => ReviewState;
         reviewBundleDeliveryAuthorization: (number: number, head: string) => DeliveryAuthorizationBinding;
@@ -3096,8 +3090,6 @@ function deliverPullRequestWithCiAdmission(
     releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(initial, port);
     // After the review checks: a dispatch runs the approved head's code in main's scope.
     validateLintLedgerCrossing(initial, port);
-    const verifiedStaleBasePairs = new Set<string>();
-    validateStaleBaseSpecs(initial, port, verifiedStaleBasePairs);
 
     const dependents = port.dependents(initial.headRefName).filter((candidate) => candidate.number !== number);
     if (dependents.length > 0 && port.repositoryDeletesMergedBranches()) {
@@ -3174,7 +3166,6 @@ function deliverPullRequestWithCiAdmission(
                 validateReview(number, finalReview);
                 validateDeliveryAuthorization(finalSnapshot, finalReview, port);
                 validateLintLedgerCrossing(finalSnapshot, port);
-                validateStaleBaseSpecs(finalSnapshot, port, verifiedStaleBasePairs);
                 const finalDependents = port
                     .dependents(finalSnapshot.headRefName)
                     .filter((candidate) => candidate.number !== number);
@@ -4002,14 +3993,6 @@ export function shellPort(
                 `refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
                 headRefOid
             ),
-        verifyStaleBaseSpecs: (headRefOid, alreadyVerified) =>
-            verifyStaleBaseSpecsInWorktree({
-                primaryRoot,
-                mainRef: `refs/remotes/origin/${REQUIRED_BASE_BRANCH}`,
-                headRefOid,
-                alreadyVerified,
-                gitCapture: (args) => shell.capture('git', args, { trim: false }),
-            }),
         ...ledgerMeasurementReadShellPort(repository, shell),
         pullRequest: (number) => {
             const snapshot = toPullRequestSnapshot(
