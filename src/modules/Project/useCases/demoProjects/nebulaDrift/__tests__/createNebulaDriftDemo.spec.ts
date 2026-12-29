@@ -14,11 +14,12 @@ import { demo5_NebulaDrift } from '../createNebulaDriftDemo';
  * corrects — the Grain Haze freeze state — by reading the demo's production source
  * closure: every non-test module in this demo directory.
  *
- * A frozen freezeState without a cached buffer id makes the freeze-aware export
- * and scheduling paths skip the track's clip scheduling and read the absent
- * buffer, so every export of this demo emits a "missing audio buffer" warning
- * and drops Grain Haze to silence. Shipping the track unfrozen makes the export
- * schedule its live clips instead.
+ * A frozen freezeState without a cached buffer id — for example,
+ * `tGrainHaze.freezeState = { status: 'frozen', frozenBufferId: 'demo-grain-haze-frozen' }`
+ * — makes the freeze-aware export and scheduling paths skip the track's clip
+ * scheduling and read the absent buffer, so every export of this demo emits a
+ * "missing audio buffer" warning and drops Grain Haze to silence. Shipping the
+ * track unfrozen makes the export schedule its live clips instead.
  */
 const demoDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
 const demoFiles = readdirSync(demoDirectory)

@@ -1109,8 +1109,8 @@ describe('ClipMidiAiSection — DDSP instrument preview', () => {
 
 // A spoken preview must ask Kokoro to fit the clip's integrated tempo-map span
 // (secondsBetweenBeats over clip.startBeat→clip.endBeat with the transport fallback), because
-// renderKokoroTts resamples its final PCM to the requested targetDurationSec. The flat-rate
-// fallback (`changes[0]?.tempo ?? 120`) ignores both the transport tempo and every marker or
+// renderKokoroTts resamples its final PCM to the requested targetDurationSec. A flat-rate
+// fallback (`changes[0]?.tempo ?? 120`) would ignore both the transport tempo and every marker or
 // ramp the clip crosses. The render boundary is mocked, so these tests observe the requested
 // duration, not the resampled PCM length.
 describe('ClipMidiAiSection — spoken preview duration (issue #3767)', () => {

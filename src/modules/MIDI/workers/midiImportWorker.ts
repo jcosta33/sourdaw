@@ -281,6 +281,9 @@ function parseMidiFile(buffer: ArrayBuffer): {
                         timingComplete = false;
                     }
                     if (isTimingMeta && metaStart + metaLen > chunkEnd) {
+                        // A 3-byte tempo event that runs past the physical end of the buffer is
+                        // unreadable, so the file counts as having lost track data rather than only
+                        // an incomplete timing set.
                         if (metaType === 0x51 && metaLen === 3 && metaStart + metaLen > reader.length) {
                             lostTrackData = true;
                         }

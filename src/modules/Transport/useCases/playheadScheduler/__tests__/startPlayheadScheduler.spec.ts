@@ -2349,7 +2349,7 @@ describe('startPlayheadScheduler', () => {
             return Promise.resolve(true);
         });
         // The punch-out flush runs the capture terminal exactly where the real
-        // one does — before the finalizer.
+        // one does — before the finalizer in the pre-fix order.
         audioEngineMocks.stopAudioRecording.mockImplementationOnce(() => {
             capturedOnTerminal?.(completed);
             return Promise.resolve();

@@ -25,7 +25,6 @@ type ParticleDef = {
     y: number;
     w: number;
     h: number;
-    /** Float direction: 'up' or 'down' */
     dir: 'up' | 'down';
     /** Stagger delay (seconds) */
     delay: number;

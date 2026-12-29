@@ -3,7 +3,8 @@ import { storageSupport } from './storageSupport';
 /**
  * Write a named project blob under a full storage key. The caller passes the
  * complete key — e.g. `sourdaw:project:<createdAt>` — so the write key matches
- * the recent-projects entry key and the read key exactly.
+ * the recent-projects entry key and {@link readNamedProjectJson}'s read key
+ * exactly.
  *
  * IndexedDB is the only store project content is written to: localStorage holds
  * the recent-projects index and pointers, never a document. Resolves only once

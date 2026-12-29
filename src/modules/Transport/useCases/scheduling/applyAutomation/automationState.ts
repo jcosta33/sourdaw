@@ -8,7 +8,7 @@ export const automationState: {
      * and the movement below which a dispatch is not worth making
      * (AUTOMATION_SLEW_EPSILON) are the shared automation slew values the
      * offline render replicates for device-param parity, and which the native
-     * producer's segment conversion reads for the same reason. ~95% of target
+     * producer's segment conversion reads for the same reason. ~99% of target
      * reached in ~9 ticks (~90ms at 100Hz). Do not re-inline them.
      */
     pluginParamSlew: Map<string, Map<string, number>>;

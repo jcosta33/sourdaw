@@ -9,7 +9,6 @@ export type ShowDevicePanelGenericPayload = {
 
 export type { NotifyPayload, ConfirmPayload, PromptPayload } from '#/utils/Notification/notificationEventBus';
 
-/** Payload for the zoom-to-selection event. */
 export type ZoomToSelectionPayload = { startBeat: number; endBeat: number };
 
 /** Payload for opening Preferences; `undefined` keeps the section the user last viewed. */

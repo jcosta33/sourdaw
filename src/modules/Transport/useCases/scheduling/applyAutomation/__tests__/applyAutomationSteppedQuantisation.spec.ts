@@ -23,11 +23,11 @@ registerDeviceEnginePorts();
  * exact integer to the DSP on every tick.
  *
  * The applier slews every device param through a first-order IIR
- * (`slewStep`, α = 0.4) and then passes the smoothed value through
- * `clampDeviceParameterValue`, which bounds the range and resolves a stepped
- * parameter to a legal value: a ride between two engine indices must not hand
- * the WASM node `2.4, 4.08, 5.048, …` for a parameter the descriptor declares
- * `int`.
+ * (`slewStep`, α = 0.4), clamps the smoothed value to the declared parameter
+ * range with `clampToDeclaredParameterRange`, then delivers it through
+ * `quantiseDeviceParameterValue`, which resolves a stepped parameter to a legal
+ * integer: a ride between two engine indices must not hand the WASM node
+ * `2.4, 4.08, 5.048, …` for a parameter the descriptor declares `int`.
  *
  * Both cases below name the two values they drive between, and both pairs are
  * chosen so the fractional path and the integer path *disagree*: a guard parked

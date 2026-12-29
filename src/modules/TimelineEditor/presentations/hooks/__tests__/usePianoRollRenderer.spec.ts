@@ -111,7 +111,6 @@ const lightPianoRollTestTokens = readPianoRollTestTokens(lightTokenDeclarations)
 const darkPianoRollTestTokens = readPianoRollTestTokens(darkTokenDeclarations);
 const isPianoRollTestToken = (token: string): token is PianoRollTestTokenName => token in lightPianoRollTestTokens;
 
-// ── Geometry ─────────────────────────────────────────────────────────────
 // chromatic + unfolded → 128 rows, pitches 127..0 top-to-bottom.
 // The canvas covers the viewport, so its width comes from the scroll
 // container: clientWidth 400 - PITCH_RAIL_WIDTH(40) = 360 visible pixels.

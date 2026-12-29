@@ -28,9 +28,9 @@ const projectStoreMock = vi.hoisted(() => ({
 }));
 const transportStateMock = vi.hoisted(() => ({ current: null as { isPlaying: boolean } | null }));
 // The hook fans out into the whole app boot sequence; every collaborator is
-// stubbed so the test can isolate the user-gesture effect: resumeEngine() is
-// awaited rather than fire-and-forget. Async members resolve so the mount
-// effect's `await` chain settles without throwing.
+// stubbed so the test can isolate the user-gesture effect: `resumeEngine()` is
+// consumed with its rejection handled rather than left fire-and-forget. Async
+// members resolve so the mount effect's `await` chain settles without throwing.
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
