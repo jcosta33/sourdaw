@@ -8,6 +8,7 @@ type RustLexicalState =
 type ScanStep = { state: RustLexicalState; index: number; code: boolean };
 
 const characterLiteral = /^'(?:[^'\\\r\n]|\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|['"\\nrt0]))'/u;
+const lifetime = /^'(?:r#[_\p{XID_Start}][_\p{XID_Continue}]*|[_\p{XID_Start}][_\p{XID_Continue}]*)/u;
 const rawIdentifier = /^r#[_\p{XID_Start}][_\p{XID_Continue}]*/u;
 const rawStringStart = /^(?:br|cr|r)(#*)"/u;
 
@@ -85,11 +86,15 @@ function scanCode(line: string, index: number): ScanStep {
     }
 
     const character = rest.match(characterLiteral);
-    if (!character && rest[0] === "'" && rest.charCodeAt(1) === 92) {
-        return { state: { kind: 'invalid-character' }, index: line.length, code: false };
-    }
     if (character) {
         return { state: { kind: 'code' }, index: index + character[0].length, code: true };
+    }
+    if (rest[0] === "'") {
+        const token = rest.match(lifetime);
+        if (token) {
+            return { state: { kind: 'code' }, index: index + token[0].length, code: true };
+        }
+        return { state: { kind: 'invalid-character' }, index: line.length, code: false };
     }
     if (rest.startsWith('"')) {
         return { state: { kind: 'string' }, index: index + 1, code: true };

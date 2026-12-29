@@ -86,6 +86,11 @@ describe('Rust source line counting', () => {
         expect(countRustSourceLines('example.rs', source)).toBe(9);
     });
 
+    it('retains raw lifetimes and complete character tokens', () => {
+        const source = ["fn borrow<'r#type>(value: &'r#type str) {}", "let c = '/'; let b = b'/';"].join('\\n');
+        expect(countRustSourceLines('lifetimes.rs', source)).toBe(2);
+    });
+
     it('distinguishes raw identifiers adjacent to ordinary strings from raw strings', () => {
         const source = [
             'macro_rules! ignore { ($($t:tt)*) => {} }',
@@ -103,6 +108,9 @@ describe('Rust source line counting', () => {
         'let s = r#"unclosed',
         "let c = b'a",
         "let c = b'//",
+        "'",
+        "let c = '/",
+        "let c = '//",
         `let c = '${escape}`,
         `let c = b'${escape}`,
         `let c = '${escape}x';`,
