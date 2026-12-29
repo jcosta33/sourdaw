@@ -25,12 +25,12 @@ import { sessionRuntimePrimitives } from '../sessionManagement';
  * `sessionRuntimePrimitives` orchestrates three real subsystems (WebRTC peer
  * connections, Automerge sync, asset transfer) plus the CRDT document
  * boundary. Mock all of them at the module boundary so these specs exercise
- * sessionManagement's own wiring and decision logic — message routing,
+ * session management's own wiring and decision logic — message routing,
  * presence sanitization, peer bookkeeping, and the host-authoritative branch
  * gate — without opening a real peer connection or CRDT document.
  *
  * There is no permission subsystem: an invite grants unconditional write
- * access (ADR 0016 ruling 4).
+ * access.
  */
 type CapturedCallbacks = {
     onMessage: (input: { peerId: PeerId; message: PeerMessage }) => void;

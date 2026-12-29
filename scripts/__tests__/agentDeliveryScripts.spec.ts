@@ -89,6 +89,7 @@ import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
 import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
+import { registerReviewReapprovalScenarios } from './helpers/reviewReapprovalScenarios.ts';
 
 import type {
     DeliveryAuthentication,
@@ -771,6 +772,8 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
         'reviewRoundEscalation.ts',
         'reviewAfterApproval.ts',
         'reviewPublicationShellPort.ts',
+        'healthGateProvenance.ts',
+        'deliverGithubRest.ts',
         'reviewPublicationEscalation.ts',
         'reviewPublicationRecoveryDocument.ts',
         'reviewPublicationLegacyIncidents.ts',
@@ -806,6 +809,7 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
         'reviewPublicationRecoveryReceipt.ts',
         'reviewPublicationRemoteInspection.ts',
         'reviewPublicationBinding.ts',
+        'reviewApprovalAuthorization.ts',
         'pullRequestReviewState.ts',
         ...approvalSources.map((path) => path.slice('scripts/'.length)),
     ]) {
@@ -1939,6 +1943,7 @@ describe('package scripts and gitignore', () => {
             'reviewPublicationRecoveryReceipt.ts',
             'reviewPublicationRemoteInspection.ts',
             'reviewPublicationBinding.ts',
+            'reviewApprovalAuthorization.ts',
             'deliverPullRequest.ts',
             'pullRequestMutationLock.ts',
             'removeLane.ts',
@@ -1982,6 +1987,8 @@ describe('package scripts and gitignore', () => {
             'scripts/uniqueKeyJson.ts',
             'scripts/deliveryReceipt.ts',
             'scripts/deliverGithubRest.ts',
+            'scripts/healthGateProvenance.ts',
+            'scripts/pullRequestReviewState.ts',
             'scripts/deliverLedgerMeasurement.ts',
             'scripts/deliverLedgerMeasurementShell.ts',
             'scripts/canonicalRecord.ts',
@@ -2008,7 +2015,6 @@ describe('package scripts and gitignore', () => {
             'scripts/guardFailureReceipt.ts',
             'scripts/processSnapshot.ts',
             'scripts/pullRequestMutationLock.ts',
-            'scripts/pullRequestReviewState.ts',
             'scripts/reconcileTrackerIssue.ts',
             'scripts/recoverDeliveryLock.ts',
             'scripts/removeLane.ts',
@@ -2060,6 +2066,8 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewAfterApproval.ts',
             'scripts/reviewPublicationShellPort.ts',
             'scripts/reviewPublicationEscalation.ts',
+            'scripts/deliverGithubRest.ts',
+            'scripts/healthGateProvenance.ts',
             'scripts/pullRequestReviewState.ts',
             'scripts/reviewCommentDiffPreflight.ts',
             'scripts/reviewDocumentParser.ts',
@@ -2080,6 +2088,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewPublicationRecoveryReceipt.ts',
             'scripts/reviewPublicationRemoteInspection.ts',
             'scripts/reviewPublicationBinding.ts',
+            'scripts/reviewApprovalAuthorization.ts',
             'scripts/reviewFreshAdmission.ts',
             'scripts/reviewGeneralPublication.ts',
             'scripts/prepareReview.ts',
@@ -2176,6 +2185,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/uniqueKeyJson.ts',
                     'scripts/deliveryReceipt.ts',
                     'scripts/deliverGithubRest.ts',
+                    'scripts/healthGateProvenance.ts',
+                    'scripts/pullRequestReviewState.ts',
                     'scripts/deliverLedgerMeasurement.ts',
                     'scripts/deliverLedgerMeasurementShell.ts',
                     'scripts/canonicalRecord.ts',
@@ -2202,7 +2213,6 @@ describe('package scripts and gitignore', () => {
                     'scripts/guardFailureReceipt.ts',
                     'scripts/processSnapshot.ts',
                     'scripts/pullRequestMutationLock.ts',
-                    'scripts/pullRequestReviewState.ts',
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/recoverDeliveryLock.ts',
                     'scripts/removeLane.ts',
@@ -2250,6 +2260,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewAfterApproval.ts',
                     'scripts/reviewPublicationShellPort.ts',
                     'scripts/reviewPublicationEscalation.ts',
+                    'scripts/deliverGithubRest.ts',
+                    'scripts/healthGateProvenance.ts',
                     'scripts/pullRequestReviewState.ts',
                     'scripts/reviewCommentDiffPreflight.ts',
                     'scripts/reviewDocumentParser.ts',
@@ -2268,6 +2280,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/savedProjectStatePaths.ts',
                     'scripts/reviewPublicationRemoteInspection.ts',
                     'scripts/reviewPublicationBinding.ts',
+                    'scripts/reviewApprovalAuthorization.ts',
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
@@ -2295,6 +2308,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconstructReviewRounds.ts',
                     'scripts/reviewRepair.ts',
                     'scripts/reviewRoundEscalation.ts',
+                    'scripts/deliverGithubRest.ts',
+                    'scripts/healthGateProvenance.ts',
                     'scripts/pullRequestReviewState.ts',
                     'scripts/reviewCommentDiffPreflight.ts',
                     'scripts/reviewDocumentParser.ts',
@@ -2313,6 +2328,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/savedProjectStatePaths.ts',
                     'scripts/reviewPublicationRemoteInspection.ts',
                     'scripts/reviewPublicationBinding.ts',
+                    'scripts/reviewApprovalAuthorization.ts',
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
@@ -2344,6 +2360,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewAfterApproval.ts',
                     'scripts/reviewPublicationShellPort.ts',
                     'scripts/reviewPublicationEscalation.ts',
+                    'scripts/deliverGithubRest.ts',
+                    'scripts/healthGateProvenance.ts',
                     'scripts/pullRequestReviewState.ts',
                     'scripts/reviewCommentDiffPreflight.ts',
                     'scripts/reviewDocumentParser.ts',
@@ -2364,6 +2382,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewPublicationRecoveryReceipt.ts',
                     'scripts/reviewPublicationRemoteInspection.ts',
                     'scripts/reviewPublicationBinding.ts',
+                    'scripts/reviewApprovalAuthorization.ts',
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
@@ -5292,3 +5311,5 @@ describe('origin/main snapshot freshness (#4436)', () => {
         );
     });
 });
+
+registerReviewReapprovalScenarios();

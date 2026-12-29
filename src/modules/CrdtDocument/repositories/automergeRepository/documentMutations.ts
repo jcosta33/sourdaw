@@ -118,8 +118,8 @@ function publishDocumentChanges(context: MutationContext, docIds: readonly DocId
  *   Used for history inspection (`getHistory()` returns this in `DecodedChange.message`).
  * @param localSlots - Document keys a local CRDT-backed store wrote in this
  *   change. Supplying them marks the change as locally originated and lets
- *   the projection bridge skip re-reading slots the writer already owns
- *   (audit CC-1). Omit for every document-origin write.
+ *   the projection bridge skip re-reading slots the writer already owns.
+ *   Omit for every document-origin write.
  */
 function changeDocument<TDoc = AnyDoc>(context: MutationContext, input: ChangeDocumentInput<TDoc>): void {
     const { state } = context;
@@ -253,7 +253,7 @@ function replaceRootContentPreservingIdentity(
  * Replace a document with another doc sharing the stored doc's lineage — a sync merge
  * (`receiveSyncMessage` applied to a clone of the local doc) or a rollback to earlier heads
  * of the same doc. The document identity is unchanged, so only the mutation epoch moves. The
- * caller registers the id first: `automergeSync.ts` calls `createCrdtDoc` before applying a
+ * caller registers the id first: the sync path calls `createCrdtDoc` before applying a
  * sync to a new document, so this never has to decide "new vs existing" the way
  * `mergeRemoteDoc` does.
  */
