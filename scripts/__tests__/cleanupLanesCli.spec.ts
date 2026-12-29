@@ -35,10 +35,11 @@ function closureFixture() {
     git(['add', 'scripts']);
     git(['commit', '-m', 'test: pin cleanup sources']);
     git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
-    const run = () =>
-        spawnSync(process.execPath, [cli], {
+    const run = (args: string[] = []) =>
+        spawnSync(process.execPath, [cli, ...args], {
             cwd: root,
             encoding: 'utf8',
+            timeout: 10_000,
             env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
         });
     return { closure, git, root, run, dispose: () => rmSync(root, { recursive: true, force: true }) };
@@ -63,6 +64,7 @@ describe('lane:cleanup import-closure verification', () => {
 
             const result = f.run();
 
+            expect(result.error).toBeUndefined();
             expect(result.status).toBe(1);
             expect(result.stderr).toContain(
                 'scripts/removeLane.ts does not match origin/main; refusing to run a mutated copy'
@@ -77,6 +79,7 @@ describe('lane:cleanup import-closure verification', () => {
         try {
             const result = f.run();
 
+            expect(result.error).toBeUndefined();
             expect(result.status).toBe(1);
             expect(result.stderr).toContain('cleanup origin is not the required repository');
             expect(result.stderr).not.toContain('origin/main; refusing');
@@ -92,12 +95,7 @@ describe('lane:cleanup status', () => {
         try {
             const exclude = join(f.root, '.git', 'info', 'exclude');
             const before = readFileSync(exclude);
-            const result = spawnSync(process.execPath, [cli, '--status'], {
-                cwd: f.root,
-                encoding: 'utf8',
-                timeout: 10_000,
-                env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
-            });
+            const result = f.run(['--status']);
 
             expect(result.error).toBeUndefined();
             expect(result.status).toBe(0);
@@ -110,14 +108,15 @@ describe('lane:cleanup status', () => {
     }, 30_000);
 });
 
-
 describe('lane:cleanup saved status', () => {
     it('reports live custody, backoff, missing paths and replacement without changing Git state', () => {
         const f = closureFixture();
         try {
-            const present = join(f.root, 'present');
-            const absent = join(f.root, 'absent');
-            const replaced = join(f.root, 'replaced');
+            const managed = join(f.root, '.agents', 'worktrees');
+            mkdirSync(managed, { recursive: true });
+            const present = join(managed, 'present');
+            const absent = join(managed, 'absent');
+            const replaced = join(managed, 'replaced');
             f.git(['worktree', 'add', '-b', 'fix/present', present]);
             f.git(['worktree', 'add', '-b', 'fix/absent', absent]);
             f.git(['worktree', 'add', '-b', 'fix/replaced', replaced]);
@@ -130,7 +129,7 @@ describe('lane:cleanup saved status', () => {
                 return {
                     path,
                     head,
-                    branch: `refs/heads/${branch}`,
+                    branch,
                     detached: false,
                     directory: { dev: stat.dev, ino: stat.ino, birthtimeMs: stat.birthtimeMs },
                 };
@@ -144,28 +143,26 @@ describe('lane:cleanup saved status', () => {
             const sharedDeadline = Date.parse('2099-01-02T00:00:00.000Z');
             for (const item of [presentIdentity, absentIdentity, replacedIdentity]) {
                 const key = createHash('sha256').update(JSON.stringify(item)).digest('hex');
-                writeFileSync(join(directory, `${key}.json`), JSON.stringify({
-                    version: 1,
-                    repository: 'jcosta33/sourdaw',
-                    primaryRoot: f.root,
-                    identity: item,
-                    status: 'pending',
-                    attempts: 1,
-                    nextAttemptAt: rowDeadline,
-                    reason: 'awaiting inspection',
-                }));
+                writeFileSync(
+                    join(directory, `${key}.json`),
+                    JSON.stringify({
+                        version: 1,
+                        repository: 'jcosta33/sourdaw',
+                        primaryRoot: f.root,
+                        identity: item,
+                        status: 'pending',
+                        attempts: 1,
+                        nextAttemptAt: rowDeadline,
+                        reason: 'awaiting inspection',
+                    })
+                );
             }
             writeFileSync(join(directory, 'inspection-backoff.json'), JSON.stringify({ nextAttemptAt: sharedDeadline }));
             rmSync(absent, { recursive: true, force: true });
             const registrations = f.git(['worktree', 'list', '--porcelain']);
             const absentIndex = join(f.root, '.git', 'worktrees', 'absent', 'index');
             const index = readFileSync(absentIndex);
-            const result = spawnSync(process.execPath, [cli, '--status'], {
-                cwd: f.root,
-                encoding: 'utf8',
-                timeout: 10_000,
-                env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
-            });
+            const result = f.run(['--status']);
 
             expect(result.error).toBeUndefined();
             expect(result.status).toBe(0);
@@ -176,14 +173,15 @@ describe('lane:cleanup saved status', () => {
             expect(presentLine).toContain('pending');
             expect(presentLine).toContain('awaiting inspection');
             expect(presentLine).toContain('path present');
-            expect(presentLine).toContain('registered');
+            expect(presentLine).toMatch(/\bregistered\b/);
             expect(presentLine).toContain('fix/present');
             expect(presentLine).toContain('Sourdaw author');
             expect(presentLine).toContain('earliest retry');
             expect(presentLine).toContain('2099-01-02');
             expect(absentLine).toContain('path absent');
-            expect(absentLine).toContain('registered');
+            expect(absentLine).toMatch(/\bregistered\b/);
             expect(absentLine).toContain('preserve');
+            expect(replacedLine).toMatch(/\bregistered\b/);
             expect(replacedLine).toContain('preserve');
             expect(f.git(['worktree', 'list', '--porcelain'])).toBe(registrations);
             expect(readFileSync(absentIndex)).toEqual(index);
