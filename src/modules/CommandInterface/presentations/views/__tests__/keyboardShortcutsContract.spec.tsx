@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '#/components/ui/dropdown-menu';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { currentKeyboardLayoutMap } from '#/infra/keyboardLayout/keyboardLayoutMap';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -449,13 +454,17 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             fireEvent.pointerDown(trigger, { pointerId: 1 });
             const item = await screen.findByRole('menuitem', { name: 'Choose item' });
             expect(trigger).not.toContainElement(item);
+            const menu = screen.getByRole('menu');
+            await waitFor(() => {
+                expect(menu.contains(document.activeElement)).toBe(true);
+            });
+            const focusedMenuElement = document.activeElement!;
 
             if (dismissal === 'selection') {
                 fireEvent.pointerDown(item, { pointerId: 1 });
                 fireEvent.click(item);
             } else {
-                expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
-                fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+                fireEvent.keyDown(focusedMenuElement, { key: 'Escape' });
             }
 
             await waitFor(() => {
