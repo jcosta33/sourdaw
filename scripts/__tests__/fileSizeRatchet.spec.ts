@@ -256,10 +256,8 @@ describe('file growth advisory CLI', () => {
             write('upstream/proof.rs', 'not valid Rust /*');
             commit('warning');
 
-            write(
-                '.git/info/exclude',
-                `${[...scriptNames.map((name) => `/scripts/${name}`), '/node_modules'].join('\n')}\n`
-            );
+            const excludePaths = [...scriptNames.map((name) => `/scripts/${name}`), '/node_modules'];
+            write('.git/info/exclude', `${excludePaths.join('\n')}\n`);
             for (const name of scriptNames) {
                 copyFileSync(resolve(import.meta.dirname, '..', name), join(dir, 'scripts', name));
             }
@@ -269,7 +267,8 @@ describe('file growth advisory CLI', () => {
             expect(ordinary.stdout).toBe('Size and lint quality baselines only shrink against the merge base.\n');
             const warning = run('--report-file-size-growth');
             expect(warning.status).toBe(0);
-            expect(warning.stdout).toContain('warning "src/Added.ts": 301 source lines; warning limit 300; previous absent');
+            const addedWarning = 'warning "src/Added.ts": 301 source lines; warning limit 300; previous absent';
+            expect(warning.stdout).toContain(addedWarning);
             expect(warning.stdout).not.toContain('growth advice "src/Added.ts"');
             expect(warning.stdout).toContain('unmeasured "scripts/task.sh"');
             expect(warning.stdout).not.toContain('src/__tests__/ignored.ts');
@@ -299,13 +298,12 @@ describe('file growth advisory CLI', () => {
             expect(warning.stdout).toContain(
                 'growth advice "crates/added/src/lib.rs": 650 source lines; size limit 600; previous absent'
             );
-            expect(warning.stdout).toContain('warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent');
-            expect(warning.stdout).toContain(
-                'growth advice "src/React.tsx": 351 source lines; size limit 350; previous absent'
-            );
-            expect(warning.stdout).toContain(
-                'warning "scripts/Task.ts": 401 source lines; warning limit 400; previous absent'
-            );
+            const uppercaseWarning = 'warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent';
+            expect(warning.stdout).toContain(uppercaseWarning);
+            const reactAdvice = 'growth advice "src/React.tsx": 351 source lines; size limit 350; previous absent';
+            expect(warning.stdout).toContain(reactAdvice);
+            const scriptWarning = 'warning "scripts/Task.ts": 401 source lines; warning limit 400; previous absent';
+            expect(warning.stdout).toContain(scriptWarning);
             expect(warning.stdout).not.toContain('growth advice "src/Reduced.tsx"');
 
             write('src/Added.ts', 'export {};\n'.repeat(401));
@@ -315,9 +313,8 @@ describe('file growth advisory CLI', () => {
             const report = run('--report-file-size-growth');
             expect(report.status).toBe(0);
             expect(report.stdout).toContain(candidate);
-            expect(report.stdout).toContain(
-                'growth advice "src/Added.ts": 401 source lines; size limit 400; previous absent'
-            );
+            const addedAdvice = 'growth advice "src/Added.ts": 401 source lines; size limit 400; previous absent';
+            expect(report.stdout).toContain(addedAdvice);
 
             const candidateTree = git('rev-parse', 'HEAD^{tree}').trim();
             const commitTree = (parent: string, message: string) =>
@@ -329,9 +326,7 @@ describe('file growth advisory CLI', () => {
             const replaced = run('--report-file-size-growth');
             expect(replaced.status).toBe(0);
             expect(replaced.stdout).toContain(`base ${base}; candidate ${candidate}`);
-            expect(replaced.stdout).toContain(
-                'growth advice "src/Added.ts": 401 source lines; size limit 400; previous absent'
-            );
+            expect(replaced.stdout).toContain(addedAdvice);
             git('replace', '-d', candidate);
             git('update-ref', 'refs/remotes/origin/main', base);
 
@@ -340,9 +335,8 @@ describe('file growth advisory CLI', () => {
             commit('growth after reduction');
             const reductionGrowth = run('--report-file-size-growth');
             expect(reductionGrowth.status).toBe(0);
-            expect(reductionGrowth.stdout).toContain(
-                'growth advice "src/Reduced.tsx": 376 source lines; size limit 350; previous 375'
-            );
+            const reductionAdvice = 'growth advice "src/Reduced.tsx": 376 source lines; size limit 350; previous 375';
+            expect(reductionGrowth.stdout).toContain(reductionAdvice);
 
             write('src/Broken.ts', 'const = ;\n');
             commit('invalid source');
