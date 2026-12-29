@@ -275,9 +275,10 @@ canonical Ubuntu artifacts when it differs. The required WASM artifact freshness
 Ubuntu.
 
 For a targeted regeneration, run the affected package's `wasm:*` script, rewrite the manifest with
-`pnpm wasm:manifest` and commit the affected artifacts. PR CI's `wasm:verify` and required WASM
-artifact freshness gate own the committed-surface validation; Nightly owns the release inventory.
-Use the [release commands](../../../../AGENTS.md#checks) for affected inventory pins.
+`pnpm wasm:manifest` and commit the affected artifacts. The required WASM artifact freshness gate
+rebuilds the affected packages on Ubuntu and runs `wasm:verify` for their committed surface;
+Nightly owns the release inventory. Use the [release commands](../../../../AGENTS.md#checks) for
+affected inventory pins.
 
 ### Committed WASM
 
