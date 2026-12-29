@@ -117,6 +117,9 @@ describe('Yeast non-active rack save and reopen', () => {
             throw new Error('Expected the reopened project root');
         }
         expect(reopened.yeast.racks[TARGET_DEVICE]?.processors.target?.value).toEqual(expectedTarget[0]);
-        expect(reopened.yeast.racks[ACTIVE_DEVICE]?.processors.active?.value).toEqual(processor('active'));
+        expect(reopened.yeast.racks[ACTIVE_DEVICE]?.processors.active?.value).toEqual({
+            ...processor('active'),
+            params: {},
+        });
     });
 });
