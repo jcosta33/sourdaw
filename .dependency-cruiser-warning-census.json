@@ -1,22 +1,6 @@
 [
   {
     "type": "module",
-    "from": "src/modules/AiRuntime/models/ChatSystemPrompt.ts",
-    "to": "src/modules/AiRuntime/models/ChatSystemPrompt.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "test-only",
-    "evidence": [
-      {
-        "file": "src/modules/AiRuntime/models/__tests__/ChatSystemPrompt.spec.ts",
-        "reference": "import"
-      }
-    ]
-  },
-  {
-    "type": "module",
     "from": "src/modules/AiRuntime/models/CommittedBatch.ts",
     "to": "src/modules/AiRuntime/models/CommittedBatch.ts",
     "rule": {

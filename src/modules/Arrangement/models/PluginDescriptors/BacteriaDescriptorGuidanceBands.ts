@@ -5,7 +5,7 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 
 /**
  * Per-parameter guidance for Bacteria's global level, crossover, distortion,
- * filter and band-gain controls, taken from `crates/daw-dsp/src/bacteria`.
+ * filter and band-gain controls.
  *
  * Facts the entries rely on and the descriptor cannot say itself: bare
  * band-effect controls are broadcast to all six bands, so a descriptor write
@@ -13,8 +13,7 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
  * stage (distortion, filter, chorus, phaser, granular, spectral, frequency
  * shifter, lo-fi, convolution) starts switched off per band and has no
  * descriptor enable parameter, so a module control is inaudible until the stage
- * is switched on in the Bacteria panel. The effect-stage controls live in the
- * companion file, and the modulation sources in a third.
+ * is switched on in the Bacteria panel.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;

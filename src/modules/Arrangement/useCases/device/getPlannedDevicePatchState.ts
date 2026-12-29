@@ -256,6 +256,7 @@ export const plannedDeviceWriteStepByActionType: {
     removeShortMidiOverlaps: commandStep,
     createDrumPreviewBranches: commandStep,
     deleteDrumPreviewBranches: commandStep,
+    pruneUnreachableYeastRacks: commandStep,
     copyMidiArticulations: commandStep,
     restoreMidiClipNotes: commandStep,
     quantizeNoteLengths: commandStep,
