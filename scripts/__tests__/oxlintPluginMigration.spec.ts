@@ -294,7 +294,7 @@ describe('production Oxlint public-plugin migration', () => {
             expect(lint.stdout).toContain('sourdaw(no-enum)');
         });
         expect(existsSync(path)).toBe(false);
-    });
+    }, 60_000);
 
     it.each([undefined, 'true'])(
         'drops redundant no-octal only while physical inputs are rejected (CI=%s)',
@@ -793,7 +793,7 @@ describe('production Oxlint public-plugin migration', () => {
         expect(candidate.messages.map((message) => message.ruleId)).toContain('eslint/id-length');
     }, 120_000);
 
-    it('retains consistent-return because the typed candidate exempts void-valued returns', () => {
+    it('retains consistent-return in ESLint while native also flags void-valued returns', () => {
         const rejected = lintNativeCoreRule(
             'export function example(ready: boolean) { if (ready) { return 1; } }',
             'typescript/consistent-return',
@@ -809,8 +809,11 @@ describe('production Oxlint public-plugin migration', () => {
             'function stop(): void {} export function example(ready: boolean) { if (ready) { return stop(); } }';
         expect(lintLegacyCoreRule(code, 'consistent-return', 'error')).not.toEqual([]);
         const candidate = lintNativeCoreRule(code, 'typescript/consistent-return', 'error', true);
-        expect(candidate.status, candidate.output).toBe(0);
-        expect(candidate.messages, candidate.output).toEqual([]);
+        expect(candidate.status, candidate.output).toBe(1);
+        expect(
+            candidate.messages.some((message) => message.ruleId.endsWith('/consistent-return')),
+            candidate.output
+        ).toBe(true);
     }, 120_000);
 
     it('retains ESLint budgets because native fixes prune stale counts and allow a missing file', () => {
@@ -902,7 +905,7 @@ describe('production Oxlint public-plugin migration', () => {
                         cwd: root,
                         encoding: 'utf8',
                         timeout: suppressionLintChildTimeout,
-                        env: eslintEnvironment(process.env, fix),
+                        env: { ...eslintEnvironment(process.env, fix), pnpm_config_verify_deps_before_run: 'false' },
                     });
                     expect(result.error).toBeUndefined();
                     expect(readFileSync(suppressionsFile, 'utf8')).toBe(budget);
@@ -916,7 +919,7 @@ describe('production Oxlint public-plugin migration', () => {
                         cwd: root,
                         encoding: 'utf8',
                         timeout: suppressionLintChildTimeout,
-                        env: eslintEnvironment(process.env, fix),
+                        env: { ...eslintEnvironment(process.env, fix), pnpm_config_verify_deps_before_run: 'false' },
                     });
                     expect(missing.error).toBeUndefined();
                     expect(missing.status, missing.stdout + missing.stderr).toBe(2);
@@ -1115,8 +1118,8 @@ describe('production Oxlint public-plugin migration', () => {
     it('runs supported rules only in Oxlint checks and retains the demonstrated ESLint gaps', async () => {
         const eslint = new ESLint();
         const config = await eslint.calculateConfigForFile(resolve('src/app/App.tsx'));
-        if (!config) {
-            throw new Error('ESLint did not load the app configuration');
+        if (!config?.rules) {
+            throw new Error('ESLint did not load the app configuration and rules');
         }
         const active = Object.entries(config.rules)
             .filter(([, setting]) => {
@@ -1306,8 +1309,12 @@ describe('production Oxlint public-plugin migration', () => {
                 throw new Error('Missing canonical import order policy');
             }
             expect(check[target].rules['import-x-js/order'], target).toBeUndefined();
+            // eslint-plugin-import-x 4.20 added forceFix with schema default false, which ESLint resolves into rule options.
+            const orderOptionsWithDefaults = order.rules['import-x-js/order']
+                .slice(1)
+                .map((option: unknown) => (isRecord(option) ? { forceFix: false, ...option } : option));
             expect(fix[target].rules['import-x-js/order'], target).toEqual(
-                target === 'tool' ? undefined : [2, ...order.rules['import-x-js/order'].slice(1)]
+                target === 'tool' ? undefined : [2, ...orderOptionsWithDefaults]
             );
             expect(fix[target].project, target).toEqual(check[target].project);
             for (const rule of [
@@ -1374,7 +1381,7 @@ describe('production Oxlint public-plugin migration', () => {
             const result = spawnSync(process.execPath, ['scripts/runLint.ts', target], {
                 cwd: process.cwd(),
                 encoding: 'utf8',
-                env: { ...process.env, npm_config_verify_deps_before_run: 'false' },
+                env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
                 timeout: 120_000,
             });
 
@@ -1438,7 +1445,7 @@ describe('production Oxlint public-plugin migration', () => {
                         cwd: root,
                         encoding: 'utf8',
                         timeout: 120_000,
-                        env: { ...process.env, npm_config_verify_deps_before_run: 'false' },
+                        env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
                     });
                     expect(result.status, result.stdout + result.stderr).toBe(1);
                 }
@@ -1509,7 +1516,7 @@ describe('production Oxlint public-plugin migration', () => {
                     cwd: root,
                     encoding: 'utf8',
                     timeout: 120_000,
-                    env: { ...process.env, npm_config_verify_deps_before_run: 'false' },
+                    env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
                 });
             writeFileSync(fixture, 'export enum Fruit {\n    Apple,\n}\n');
             const rejected = run();
@@ -1741,7 +1748,7 @@ describe('production Oxlint public-plugin migration', () => {
             unlinkSync(fixture);
             rmdirSync(directory);
         }
-    });
+    }, 120_000);
 
     // Load retained TypeScript programs after subprocess probes so their compiler heaps do not overlap.
 

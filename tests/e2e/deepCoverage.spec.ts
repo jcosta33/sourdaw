@@ -195,7 +195,12 @@ test.describe('Setlist — list mutations', () => {
             'Setlist count-in is not yet applied to playback or cues.'
         );
 
-        await page.getByRole('button', { name: 'Why Setlist count-in is unavailable' }).focus();
+        // Radix opens a tooltip on focus only when the last document interaction
+        // was a key, so reach the explanation button by a real Tab keypress.
+        const auto_advance = page.getByRole('button', { name: /^Auto-advance: / });
+        await auto_advance.focus();
+        await page.keyboard.press('Tab');
+        await expect(page.getByRole('button', { name: 'Why Setlist count-in is unavailable' })).toBeFocused();
         await expect(page.getByRole('tooltip')).toContainText(
             'Setlist count-in is not yet applied to playback or cues.'
         );

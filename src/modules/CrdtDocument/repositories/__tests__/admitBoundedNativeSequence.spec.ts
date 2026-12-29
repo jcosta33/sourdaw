@@ -68,6 +68,50 @@ function fixture() {
     return { source, base, request, target };
 }
 
+function ancestorFrontierFixture() {
+    const base = native.from<State>(
+        {
+            warpStates: { states: { target: { text: '' }, sibling: { text: '' } } },
+            _storagePublicationEvidence: { revision: 17 },
+        },
+        { actor }
+    );
+    const left = native.change(native.clone(base, { actor: peerActor }), (draft) => {
+        draft.warpStates.states.sibling.text = 'left peer edit';
+    });
+    const right = native.change(native.clone(base, { actor: 'cccccccccccccccc' }), (draft) => {
+        draft.warpStates.states.sibling.text = 'right peer edit';
+    });
+    const source = native.merge(native.clone(left), right);
+    native.free(base);
+    native.free(right);
+    const ownLastHash = native.getChangesMetaSince(source, []).findLast((entry) => entry.actor === actor)?.hash;
+    const sourceHeads = native.getHeads(source);
+    expect(sourceHeads).toHaveLength(2);
+    expect(ownLastHash).toBeDefined();
+    expect(sourceHeads).not.toContain(ownLastHash);
+
+    const { target: current, sibling } = source.warpStates.states;
+    const baseValue = { states: { target: { text: current.text }, sibling: { text: sibling.text } } };
+    const target = { text: 'ancestor frontier markers '.repeat(100), confidence: float };
+    const request: ProspectiveMutationWorkerRequest = {
+        seed: Uint8Array.from(native.save(source)),
+        actor,
+        heads: sourceHeads,
+        message: 'Detect transients',
+        time: 7,
+        preparationPolicy: 'bounded-native-sequence-v1',
+        mutation: {
+            kind: 'canonical-json-slot-v1',
+            key: 'warpStates',
+            baseValue,
+            value: { states: { ...baseValue.states, target } },
+            documentPresence: { slot: baseValue },
+        },
+    };
+    return { source, left, request, target };
+}
+
 function requestNativeChanges(request: ProspectiveMutationWorkerRequest) {
     return requestProspectiveMutation(request, new AbortController().signal);
 }
@@ -336,6 +380,86 @@ describe('bounded Detect response admission', () => {
             await expect(pending).rejects.toThrow('Preparation cancelled');
             expect(native.toJS(source)).toEqual(before);
         } finally {
+            native.free(source);
+        }
+    });
+
+    it('admits a canonical sequence when this actor’s own last change is only an ancestor of the frontier', async () => {
+        const { source, left, request, target } = ancestorFrontierFixture();
+        let prepared: native.Doc<State> | undefined;
+        try {
+            const result = await requestNativeChanges(request);
+            expect(result.changes.length).toBeGreaterThan(1);
+            const [first] = result.changes;
+            if (!first) {
+                throw new Error('Expected a first sequence change');
+            }
+            expect([...native.decodeChange(first).deps].sort()).toEqual([...request.heads].sort());
+
+            prepared = await admit(source, result, new AbortController().signal);
+            expect(native.getHeads(prepared)).toEqual(result.heads);
+            expect(prepared.warpStates.states.target).toEqual(target);
+        } finally {
+            if (prepared) {
+                native.free(prepared);
+            }
+            native.free(left);
+            native.free(source);
+        }
+    });
+
+    it('refuses a sequence chunk that adds this actor’s non-head ancestor as an extra dependency', async () => {
+        const { source, left, request } = ancestorFrontierFixture();
+        try {
+            const result = await requestNativeChanges(request);
+            const [first, ...remaining] = result.changes;
+            if (!first) {
+                throw new Error('Expected a first sequence change');
+            }
+            const decoded = native.decodeChange(first);
+            const ownLastHash = native.getChangesMetaSince(source, []).findLast((entry) => entry.actor === actor)?.hash;
+            if (!ownLastHash) {
+                throw new Error('Expected an earlier own change');
+            }
+            const { hash: _hash, ...template } = decoded;
+            expect(decoded.deps).not.toContain(ownLastHash);
+            const forged = Uint8Array.from(native.encodeChange({ ...template, deps: [...decoded.deps, ownLastHash] }));
+            expect(native.decodeChange(forged).deps).toHaveLength(decoded.deps.length + 1);
+            await expectRefused(
+                source,
+                { ...result, changes: [forged, ...remaining] },
+                'Native sequence changed captured authority'
+            );
+        } finally {
+            native.free(left);
+            native.free(source);
+        }
+    });
+
+    it('refuses a sequence chunk that repeats an existing dependency hash', async () => {
+        const { source, left, request } = ancestorFrontierFixture();
+        try {
+            const result = await requestNativeChanges(request);
+            const [first, ...remaining] = result.changes;
+            if (!first) {
+                throw new Error('Expected a first sequence change');
+            }
+            const decoded = native.decodeChange(first);
+            const repeated = decoded.deps[0];
+            if (!repeated) {
+                throw new Error('Expected at least one dependency hash');
+            }
+            const { hash: _hash, ...template } = decoded;
+            const forged = Uint8Array.from(native.encodeChange({ ...template, deps: [...decoded.deps, repeated] }));
+            expect(decoded.deps.length).toBeGreaterThan(0);
+            expect(native.decodeChange(forged).deps).toHaveLength(decoded.deps.length + 1);
+            await expectRefused(
+                source,
+                { ...result, changes: [forged, ...remaining] },
+                'Native sequence changed captured authority'
+            );
+        } finally {
+            native.free(left);
             native.free(source);
         }
     });
