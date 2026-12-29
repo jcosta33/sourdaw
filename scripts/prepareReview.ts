@@ -612,7 +612,14 @@ function recoverInterruptedBundle(
         fail(recoveryMessage);
     }
     const expected = parseReviewBundleContext((files['manifest.json'] ?? '').toString(), destination);
-    const original = readReviewBundleContext(previous);
+    const priorManifest = readFileSync(manifestPath, 'utf8');
+    let original: ReviewBundleContext;
+    try {
+        original = parseReviewBundleContext(priorManifest, previous);
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        fail(`${recoveryMessage}: ${detail}`);
+    }
     const freshPatch = files['diff.patch'];
     if (
         original.pr !== expected.pr ||

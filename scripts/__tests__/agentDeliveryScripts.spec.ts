@@ -1087,6 +1087,7 @@ describe('interrupted review bundle preparation', () => {
         'ambiguous',
         'alive',
         'malformed',
+        'invalid context',
         'non-directory',
         'patch mismatch',
         'wrong inventory',
@@ -1114,6 +1115,9 @@ describe('interrupted review bundle preparation', () => {
                 }
                 if (condition === 'malformed') {
                     writeFileSync(join(previous, 'manifest.json'), '{broken');
+                }
+                if (condition === 'invalid context') {
+                    writeFileSync(join(previous, 'manifest.json'), '{"pr":42}\n');
                 }
                 if (condition === 'non-directory') {
                     renameSync(previous, `${previous}.saved`);
@@ -1157,24 +1161,36 @@ describe('interrupted review bundle preparation', () => {
                 const patch = readFileSync(join(preserved, 'diff.patch'));
                 const governingContract = readFileSync(join(preserved, 'contracts', 'AGENTS.md'));
 
-                const expectedError =
-                    condition === 'malformed' ? 'invalid review bundle manifest' : 'review bundle recovery uncertain';
-                expect(() => prepareReview(42, port)).toThrow(expectedError);
-
-                expect(existsSync(destination)).toBe(false);
-                expect(readFileSync(join(preserved, 'manifest.json'))).toEqual(manifest);
-                expect(readFileSync(join(preserved, 'diff.patch'))).toEqual(patch);
-                expect(readFileSync(join(preserved, 'contracts', 'AGENTS.md'))).toEqual(governingContract);
-                expect(readFileSync(join(preserved, 'review.json'), 'utf8')).toBe('Original caller evidence\n');
-                expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Retain staged evidence\n');
-                expect(readFileSync(foreignEvidence, 'utf8')).toBe('Distinct foreign sibling evidence\n');
-                if (condition === 'ambiguous') {
-                    expect(readFileSync(`${destination}.previous-99998-2000/review.json`, 'utf8')).toBe(
-                        'Original caller evidence\n'
-                    );
+                let parseDetail: string | undefined;
+                if (condition === 'malformed') {
+                    parseDetail = 'invalid review bundle manifest';
                 }
-                if (condition === 'non-directory') {
-                    expect(readFileSync(previous, 'utf8')).toBe('Retain non-directory evidence\n');
+                if (condition === 'invalid context') {
+                    parseDetail = 'invalid review bundle context';
+                }
+                let expectedError = 'review bundle recovery uncertain';
+                if (parseDetail !== undefined) {
+                    expectedError = `inspect preserved siblings before retrying: ${previous}: ${parseDetail}`;
+                }
+                const attempts = parseDetail === undefined ? 1 : 2;
+                for (let attempt = 0; attempt < attempts; attempt += 1) {
+                    expect(() => prepareReview(42, port)).toThrow(expectedError);
+
+                    expect(existsSync(destination)).toBe(false);
+                    expect(readFileSync(join(preserved, 'manifest.json'))).toEqual(manifest);
+                    expect(readFileSync(join(preserved, 'diff.patch'))).toEqual(patch);
+                    expect(readFileSync(join(preserved, 'contracts', 'AGENTS.md'))).toEqual(governingContract);
+                    expect(readFileSync(join(preserved, 'review.json'), 'utf8')).toBe('Original caller evidence\n');
+                    expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Retain staged evidence\n');
+                    expect(readFileSync(foreignEvidence, 'utf8')).toBe('Distinct foreign sibling evidence\n');
+                    if (condition === 'ambiguous') {
+                        expect(readFileSync(`${destination}.previous-99998-2000/review.json`, 'utf8')).toBe(
+                            'Original caller evidence\n'
+                        );
+                    }
+                    if (condition === 'non-directory') {
+                        expect(readFileSync(previous, 'utf8')).toBe('Retain non-directory evidence\n');
+                    }
                 }
             } finally {
                 removeTemporaryDirectory(root);
