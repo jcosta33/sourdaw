@@ -119,6 +119,15 @@ describe('TrackListView row selection through the track header', () => {
         }
     });
 
+    it('marks only the selected track row for forced colours', () => {
+        renderList([audioTrack, folderTrack]);
+
+        const rows = within(screen.getByRole('grid', { name: 'Track list' })).getAllByRole('row');
+        const marked = rows.map((row) => row.querySelector('.track-row-ground')?.classList.contains('daw-forced-on'));
+
+        expect(marked).toEqual([true, false, false]);
+    });
+
     it.each([
         ['audio', audioTrack],
         ['folder', folderTrack],

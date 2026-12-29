@@ -7,6 +7,7 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readFileSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -73,7 +74,7 @@ function fixture(): { root: string; base: string } {
     return { root, base: commit(root) };
 }
 
-function corruptGit(root: string, corruption: string): void {
+function corruptGit(root: string, corruption: string, prependPath = true): string {
     const originalPath = process.env.PATH ?? '';
     const realGit = originalPath
         .split(delimiter)
@@ -88,11 +89,18 @@ function corruptGit(root: string, corruption: string): void {
         `#!${process.execPath}\n` +
         `
 const { spawnSync } = require('node:child_process');
+const { appendFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 const result = spawnSync(${JSON.stringify(realGit)}, args);
 if (result.error) throw result.error;
 let output = result.stdout;
 const kind = ${JSON.stringify(corruption)};
+if (kind === 'explicit-git') {
+    if (Object.keys(process.env).some((key) => /^(?:GH_|GITHUB_|SOURDAW_GITHUB_APP_|NODE_)/i.test(key))) {
+        throw new Error('inherited authorization reached Git');
+    }
+    appendFileSync(${JSON.stringify(join(root, 'git-calls.jsonl'))}, JSON.stringify(args) + '\\n');
+}
 if (kind === 'no-lazy-fetch' && process.env.GIT_NO_LAZY_FETCH !== '1') throw new Error('lazy fetching was not disabled');
 if (args.includes('--numstat')) {
     if (kind === 'truncate') output = output.subarray(0, -1);
@@ -109,8 +117,12 @@ process.stdout.write(output);
 process.stderr.write(result.stderr);
 process.exitCode = result.status;
 `;
-    writeFileSync(join(bin, 'git'), wrapper, { mode: 0o755 });
-    vi.stubEnv('PATH', `${bin}${delimiter}${originalPath}`);
+    const executable = join(bin, 'git');
+    writeFileSync(executable, wrapper, { mode: 0o755 });
+    if (prependPath) {
+        vi.stubEnv('PATH', `${bin}${delimiter}${originalPath}`);
+    }
+    return executable;
 }
 
 afterEach(() => {
@@ -459,6 +471,23 @@ describe('immutable PR size evidence', () => {
         expect(measure(base, head, root).productionLines).toEqual({ known: 2, complete: true });
     });
 
+    it('uses the supplied Git executable for tree and numstat reads without inherited authorization', () => {
+        const { root, base } = fixture();
+        write(root, 'src/change.ts', 'changed\n');
+        const head = commit(root);
+        const executable = corruptGit(root, 'explicit-git', false);
+        vi.stubEnv('PATH', join(root, 'no-path-git'));
+        vi.stubEnv('GH_TOKEN', 'fixture-token');
+        vi.stubEnv('GITHUB_TOKEN', 'fixture-token');
+        vi.stubEnv('SOURDAW_GITHUB_APP_PRIVATE_KEY', 'fixture-key');
+
+        expect(measure(base, head, root, executable).productionLines).toEqual({ known: 1, complete: true });
+        expect(readSizeTrees(base, head, root, executable).candidate.commit).toBe(head);
+        const calls = readFileSync(join(root, 'git-calls.jsonl'), 'utf8');
+        expect(calls).toContain('"ls-tree"');
+        expect(calls).toContain('"--numstat"');
+    });
+
     it('disables implicit lazy fetching for every measurement Git child', () => {
         const { root, base } = fixture();
         corruptGit(root, 'no-lazy-fetch');
@@ -643,6 +672,14 @@ describe('generated baseline proof', () => {
         ]);
     });
 
+    it('rejects escaped duplicate keys in nested baseline manifest objects', () => {
+        const { root } = fixture();
+        write(root, 'public/wasm/manifest.json', '{"packages":{"daw-dsp":{"artifacts":{},"artif\\u0061cts":{}}}}');
+        const base = commit(root);
+
+        expect(() => measure(base, base, root)).toThrow(/baseline wasm manifest:.*duplicate key artifacts/u);
+    });
+
     it.each(['digest', 'duplicate', 'missing', 'shape', 'json'])('rejects malformed %s baseline proof', (kind) => {
         const { root } = fixture();
         write(root, output, 'actual\n');
@@ -670,7 +707,7 @@ describe('advisory boundaries and incomplete evidence', () => {
         const { root, base } = fixture();
         write(root, 'src/change.ts', 'line\n'.repeat(lines));
         const result = measure(base, commit(root), root);
-        expect(result.advisory).toEqual({ overTarget: lines > 600, warn: lines > 1000, candidateBlock: lines > 1600 });
+        expect(result.advisory).toEqual({ overTarget: lines > 600, warn: lines > 1000, strongWarning: lines > 1600 });
     });
 
     it.each([29, 30, 49, 50])('reports the exact %i-file boundary', (files) => {
@@ -679,7 +716,7 @@ describe('advisory boundaries and incomplete evidence', () => {
             write(root, `src/file-${index}.ts`, `line ${index}\n`);
         }
         const result = measure(base, commit(root), root);
-        expect(result.advisory).toEqual({ overTarget: false, warn: files >= 30, candidateBlock: files >= 50 });
+        expect(result.advisory).toEqual({ overTarget: false, warn: files >= 30, strongWarning: files >= 50 });
     });
 
     it('retains binary file counts and reports unknown negative line advice', () => {
@@ -689,7 +726,7 @@ describe('advisory boundaries and incomplete evidence', () => {
 
         expect(result.categories.production).toMatchObject({ files: 1, binary: 1, added: 0, deleted: 0 });
         expect(result.productionLines).toEqual({ known: 0, complete: false });
-        expect(result.advisory).toEqual({ overTarget: null, warn: null, candidateBlock: null });
+        expect(result.advisory).toEqual({ overTarget: null, warn: null, strongWarning: null });
     });
 
     it('can establish known line and file threshold hits despite binary evidence', () => {
@@ -701,7 +738,7 @@ describe('advisory boundaries and incomplete evidence', () => {
         const result = measure(base, commit(root), root);
 
         expect(result.productionLines).toEqual({ known: 601, complete: false });
-        expect(result.advisory).toEqual({ overTarget: true, warn: true, candidateBlock: true });
+        expect(result.advisory).toEqual({ overTarget: true, warn: true, strongWarning: true });
     });
 
     it(
@@ -717,7 +754,7 @@ describe('advisory boundaries and incomplete evidence', () => {
             });
             expect(success.error).toBeUndefined();
             expect(success.status).toBe(0);
-            expect(JSON.parse(success.stdout)).toMatchObject({ head, advisory: { candidateBlock: true } });
+            expect(JSON.parse(success.stdout)).toMatchObject({ head, advisory: { strongWarning: true } });
 
             const failure = spawnSync(process.execPath, [script, 'HEAD', head], {
                 cwd: root,

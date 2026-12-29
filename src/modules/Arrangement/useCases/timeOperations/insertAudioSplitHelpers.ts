@@ -17,11 +17,15 @@ import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from '../clipEditing/splitClipSatellites';
 import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
-import { captureTakeReKeyTransitions } from '../comping/captureTakeReKeyTransitions';
+import {
+    type TakeReKeySourceClipCollection,
+    captureTakeReKeyTransitions,
+} from '../comping/captureTakeReKeyTransitions';
 import { type TakeReKeyClipWindow, type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
 import { rebaseInsertSplitTakeReKeyTransitions } from './rebaseInsertSplitTakeReKeyTransitions';
+import { timeOperationAlternativeOwners } from './timeOperationAlternativeOwners';
 import { type TimeOperationDependencies } from './timeOperationDependencies';
 
 export type InsertTimeOperation = {
@@ -518,8 +522,13 @@ function captureInsertTakeReKeyTransitions(
             sourceClips.push(...collected.sourceClips);
         }
     }
+    const sourceClipCollections: readonly TakeReKeySourceClipCollection[] =
+        timeOperationAlternativeOwners.collectSourceClipCollections(
+            owners.filter((owner) => windowsByTrackId.has(owner.id))
+        );
     const transitions = captureTakeReKeyTransitions({
         sourceClips,
+        sourceClipCollections,
         windowsByTrackId,
         removedClipIds: new Set(),
         deleteStartBeat: operation.atBeat,
