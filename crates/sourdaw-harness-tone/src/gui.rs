@@ -3,8 +3,8 @@
 //! handle the host passed is a window a plugin can really embed into.
 //!
 //! libxcb is loaded at run time so that building this crate needs no X11
-//! development files. Every editor has its own connection, and every request
-//! that can fail is checked, so no error handler is installed for the
+//! development files. Every editor has its own connection, and requests whose
+//! errors matter are checked, so no error handler is installed for the
 //! process.
 
 use crate::plugin::instance_from_plugin;

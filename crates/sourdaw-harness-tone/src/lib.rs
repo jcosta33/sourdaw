@@ -53,8 +53,8 @@ unsafe extern "C" fn entry_get_factory(factory_id: *const c_char) -> *const c_vo
     ptr::null()
 }
 
-/// The symbol every CLAP host `dlopen`s by name. `#[no_mangle]` is what makes
-/// it reachable as `clap_entry` from outside this crate at all.
+/// The symbol every CLAP host loads by name. `#[no_mangle]` is what makes it
+/// reachable as `clap_entry` from outside this crate at all.
 #[no_mangle]
 pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
     clap_version: CLAP_VERSION,
