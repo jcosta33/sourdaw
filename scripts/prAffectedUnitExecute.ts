@@ -1,5 +1,5 @@
 /**
- * Executes the affected-unit plan produced by `prAffectedUnitPlan.ts`.
+ * Executes the affected-unit plan produced by the planner.
  *
  * The sealed plan manifest is untrusted input: this module re-validates its version, digest,
  * checkout identity, outcome, selection and affected count before any runner call. Only

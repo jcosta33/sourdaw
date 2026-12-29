@@ -1,15 +1,14 @@
 /**
  * Affected-unit selection planner for the required PR CI execution.
  *
- * It consumes the validated v2 `pr-validation-scope.json` artifact and the resolved Vitest
- * module graph (through `prAffectedUnitGraph.ts`) and records exactly one of five outcomes:
+ * It consumes the validated v2 scope artifact and the resolved Vitest module graph and records
+ * exactly one of five outcomes:
  * affected (a non-empty bounded selection with no coverage gap), partial (a non-empty bounded
  * subset because the complete affected set exceeds the budget or a changed input is uncovered),
  * full (an explicit guaranteed-full safety fallback), not-applicable (no v1 unit coverage was
  * selected), or error (fail closed, including when affected specs exist but none fits the
  * budget). Full and not-applicable run no tests here; Nightly owns the complete unit suite.
- * `prAffectedUnitExecute.ts` validates the sealed manifest and runs only affected or partial
- * selections.
+ * Execution validates the sealed manifest and runs only affected or partial selections.
  */
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';

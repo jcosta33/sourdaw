@@ -4,7 +4,7 @@
  * From one affected query it answers "which v1 src unit specs does Vitest's resolved module
  * graph relate to these changed paths?", "which repo files can affect those specs?", and
  * "what is the v1-eligible spec denominator?". Rendering, classification, budgets and manifest
- * validation belong to `prAffectedUnitPlan.ts`.
+ * validation are owned elsewhere.
  */
 
 import { realpathSync } from 'node:fs';
@@ -200,7 +200,7 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
                 return { selectedSpecs: [], dependencyIndex: [] };
             }
             if (unitSpecs.length === 0) {
-                // An unfiltered query would include scripts, electron and agent-tree decoy specs.
+                // An unfiltered query would include specs outside the v1 unit population.
                 return { selectedSpecs: [], dependencyIndex: [] };
             }
 

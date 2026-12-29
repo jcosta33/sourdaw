@@ -361,7 +361,7 @@ describe('affected unit execution', () => {
                 },
             },
             {
-                name: 'affected affectedCount mismatch',
+                name: 'affected outcome with mismatched affectedCount',
                 write: (root, head) => {
                     writeRawPlan(root, { ...sealedPlan(head, 'affected', [ALPHA]), affectedCount: 2 });
                 },
@@ -896,7 +896,10 @@ describe('affected unit execution', () => {
 
     it('fails closed for full without running tests or claiming an affected pass', async () => {
         const { root, head } = temporaryGitRoot();
-        writePlan(root, sealedPlan(head, 'full', [], [{ code: 'no-covering-spec', path: 'src/source.ts' }]));
+        writePlan(
+            root,
+            sealedPlan(head, 'full', [], [{ code: 'selector-self-change', path: 'scripts/prAffectedUnitRules.ts' }])
+        );
         const { runner, calls } = createRunner();
 
         const result = await executeAffectedUnitPlan(root, environmentFor(head), runner, echoSelectedSpecs);
