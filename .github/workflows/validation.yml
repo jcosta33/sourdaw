@@ -630,6 +630,10 @@ jobs:
       - name: Agent delivery scripts
         run: pnpm test:run scripts/__tests__/agentDeliveryScripts.spec.ts
 
+      - name: Publication guard receipt diagnostics
+        timeout-minutes: 8
+        run: pnpm test:run scripts/__tests__/publishLane.spec.ts -t 'guard receipt diagnostics:' --maxWorkers=1
+
       - name: Health gate infrastructure
         run: pnpm test:health-gates
 
