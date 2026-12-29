@@ -16,7 +16,7 @@ function readStereoPcm24(bytes: Buffer): number[][] {
     }
     let formatSeen = false;
     let data: { offset: number; size: number } | undefined;
-    for (let cursor = 12; cursor + 8 <= bytes.length; ) {
+    for (let cursor = 12; cursor + 8 <= bytes.length;) {
         const id = bytes.toString('ascii', cursor, cursor + 4);
         const size = bytes.readUInt32LE(cursor + 4);
         const offset = cursor + 8;
@@ -55,7 +55,7 @@ function windowRms(a: number[][], startBeat: number, endBeat: number, b?: number
         for (let frame = start; frame < end; frame++) {
             const sample = a[channel][frame] - (b?.[channel][frame] ?? 0);
             if (!Number.isFinite(sample)) {
-                throw new Error('Non-finite or missing export sample');
+                throw new TypeError('Non-finite or missing export sample');
             }
             energy += sample * sample;
         }
@@ -105,9 +105,9 @@ test('Crust Sat Mix automation survives durable reopen in the exported WAV', asy
     }, tone.toString('base64'));
 
     async function exportWav(label: string): Promise<number[][]> {
-        const capture = await installFilePickerCapture(page, testInfo.outputPath(label + '.wav'));
+        const capture = await installFilePickerCapture(page, testInfo.outputPath(`${label}.wav`));
         try {
-            await page.keyboard.press(MODIFIER + '+Shift+E');
+            await page.keyboard.press(`${MODIFIER}+Shift+E`);
             const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
             await expect(dialog).toBeVisible();
             const wav = dialog.getByTestId('export-format-wav');
@@ -206,7 +206,7 @@ test('Crust Sat Mix automation survives durable reopen in the exported WAV', asy
         const laneId = crypto.randomUUID();
         await executeAppAction({
             type: 'addAutomationLane',
-            payload: { trackId, parameterId: deviceId + ':satMix', parameterName: 'Sat Mix', laneId },
+            payload: { trackId, parameterId: `${deviceId}:satMix`, parameterName: 'Sat Mix', laneId },
         });
         const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
         if (!lane) {
