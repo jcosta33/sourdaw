@@ -15,9 +15,13 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { hostedWasmSupportedIds, selectWasmPackagesForRebuild } from '../hostedWasmArtifacts.ts';
-import { hostedWasmTriggerPaths, wasmFreshnessTriggerPaths } from '../hostedWasmWorkflowContract.ts';
 import { wasmArtifacts } from '../wasm-artifacts.ts';
-import { formatStaleWasmArtifacts, staleWasmArtifacts } from '../wasmFreshness.ts';
+import {
+    formatStaleWasmArtifacts,
+    hostedWasmTriggerPaths,
+    staleWasmArtifacts,
+    wasmFreshnessTriggerPaths,
+} from '../wasmFreshness.ts';
 
 const directories: string[] = [];
 afterEach(() => {
@@ -278,7 +282,7 @@ describe('WASM rebuild comparison', () => {
         ]);
     });
 
-    it('fails with the stale paths, package, and both sanctioned rebuild routes', () => {
+    it('fails with the stale paths, package, and the canonical rebuild route', () => {
         const stale = staleWasmArtifacts({
             selected: ['scoring'],
             changedPaths: ['public/wasm/scoring/scoring.js', 'public/wasm/manifest.json'],
@@ -286,7 +290,6 @@ describe('WASM rebuild comparison', () => {
         const message = formatStaleWasmArtifacts(stale, ['scoring'], 'a'.repeat(40));
         expect(message).toContain('scoring: public/wasm/scoring/scoring.js');
         expect(message).toContain('public/wasm/manifest.json');
-        expect(message).toContain('Hosted WASM artifacts workflow');
         expect(message).toContain('Ubuntu-hosted build');
         expect(message).toContain('pnpm wasm:manifest');
         expect(message).toContain('pnpm wasm:*');
@@ -298,7 +301,6 @@ describe('WASM rebuild comparison', () => {
             changedPaths: ['public/wasm/daw-wasm-decoder/daw_wasm_decoder_bg.wasm'],
         });
         const message = formatStaleWasmArtifacts(stale, ['daw-wasm-decoder'], 'a'.repeat(40));
-        expect(message).toContain('Hosted WASM artifacts workflow');
         expect(message).toContain('all four packages');
         expect(message).toContain('same Ubuntu platform');
         expect(message).toContain('local macOS rebuild alone cannot prove byte freshness');

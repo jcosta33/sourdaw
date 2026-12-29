@@ -13,7 +13,7 @@ import { triggerLiveNoteOn, triggerLiveNoteOff } from '#/modules/MIDI/useCases';
 
 /**
  * MIDI channel passed to the live-note use cases. 0 = omni: the AudioEngine routes the
- * note to the currently selected track (see MIDI/useCases/triggerLiveNoteOn.ts).
+ * note to the currently selected track.
  */
 export const OMNI_CHANNEL = 0;
 export const LIVE_NOTE_FAILURE_MESSAGE = 'Note could not be played.';

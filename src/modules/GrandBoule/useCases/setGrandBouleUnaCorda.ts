@@ -13,7 +13,7 @@ import { type GrandBouleState } from '../stores/grandBouleStore';
 type SetGrandBouleUnaCordaInput = {
     /**
      * Absent when the state was already delivered to the bodies by the pedal
-     * route (`routePedalToBodies.ts`); the store alone follows.
+     * route; the store alone follows.
      */
     engine?: GrandBouleEngineHandle;
     engaged: boolean;

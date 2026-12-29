@@ -1,10 +1,10 @@
 /**
  * Cross-module reads that automation recording needs to compensate for
  * hardware/round-trip latency when timestamping recorded values. Registered
- * once at app init (`src/app/bootstrap.ts`) with real implementations.
- * Pulling these out of `recordAutomationValue.ts` into a DI seam breaks the
- * `Automation/useCases → AudioEngine/useCases → ... → Automation/useCases`
- * static cycle.
+ * once at app init with real implementations.
+ *
+ * They sit behind a DI seam because the recording use case cannot import the
+ * audio engine's use cases without forming a static module cycle.
  */
 export type AutomationRecordingDependencies = {
     getAudioContext: () => AudioContext;

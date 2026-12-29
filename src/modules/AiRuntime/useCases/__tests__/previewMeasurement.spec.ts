@@ -20,11 +20,7 @@ import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
 import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
 import * as audioRenderingUseCases from '#/modules/AudioRendering/useCases';
-import {
-    clearAgentMeasurementArtifacts,
-    getAgentAuditionPair,
-    retainAgentAuditionPair,
-} from '#/modules/AudioRendering/useCases';
+import { clearAgentMeasurementArtifacts, getAgentAuditionPair } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -46,6 +42,7 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { keepAsExcerpt, previewPlanFor, rewriteAuditionRange } from '../../__tests__/measuredPreviewAuditionFixture';
 import { ANALYSIS_MEASURE_MAX_TARGETS } from '../../models/AnalysisMeasureLimits';
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
 import { type HostedTurnHistory } from '../../models/HostedTurnHistory';
@@ -358,27 +355,18 @@ function scriptMeasureThenAdoptTurns(
     revision: string,
     proposal: Proposal,
     metrics?: readonly string[],
-    plan?: Record<string, unknown>
+    plan?: Record<string, unknown>,
+    range: typeof RANGE | { sectionId: string } = RANGE
 ): void {
     const proposalArgs: Record<string, unknown> = { commands: [], compiledCallIds: ['measure-1'] };
     if (plan !== undefined) {
         proposalArgs.plan = plan;
     }
-    scriptTurns(revision, [[measureCallFor('measure-1', proposal, metrics)], [proposeCall(proposalArgs)]]);
-}
-
-function previewPlanFor(targetIds: readonly string[]) {
-    return {
-        semantic: { classification: 'simple', uncertainty: [] },
-        objective: PROMPT,
-        constraints: [],
-        scope: { targetIds: [...targetIds], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
-        capabilityIds: [],
-        assetIds: [],
-        alternatives: [],
-        validationStrategy: [],
-        stoppingConditions: [],
+    const call = {
+        ...measureCallFor('measure-1', proposal, metrics),
+        arguments: { ...previewArgs(proposal, metrics), range },
     };
+    scriptTurns(revision, [[call], [proposeCall(proposalArgs)]]);
 }
 
 /** Each scripted turn in order. */
@@ -666,7 +654,7 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
                 revision,
                 proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
                 undefined,
-                previewPlanFor([DRUMS_GAIN_ID])
+                previewPlanFor(PROMPT, [DRUMS_GAIN_ID])
             );
             const result = await submitAdmittedPromptRequest({ prompt: PROMPT, source, requiresConfirmation: true });
             expect(result.status).toBe('awaiting-approval');
@@ -848,7 +836,7 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             revision,
             proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
             undefined,
-            previewPlanFor([DRUMS_GAIN_ID])
+            previewPlanFor(PROMPT, [DRUMS_GAIN_ID])
         );
         const result = await submitAdmittedPromptRequest({
             prompt: PROMPT,
@@ -917,32 +905,13 @@ function playedLoudness(side: { buffer: AudioBuffer; gain: number }): number {
     return loudness;
 }
 
-/** Keeps a card's pair again as a preview of many more targets would: `seconds` of each stereo side. */
-function keepAsExcerpt(input: { confirmationId: string; targetId: string }, seconds: number): void {
-    const whole = keptPair(input);
-    const kept = agentMeasurementArtifactStore.value?.artifacts ?? [];
-    const render = (buffer: AudioBuffer) => {
-        const artifact = kept.find((candidate) => candidate.buffer === buffer);
-        if (artifact === undefined) {
-            throw new Error('The resolved buffer is not a kept artifact.');
-        }
-        return { contentAddress: artifact.contentAddress, buffer };
-    };
-    const bytes = 2 * seconds * SAMPLE_RATE * 2 * Float32Array.BYTES_PER_ELEMENT;
-    retainAgentAuditionPair({
-        candidates: [{ baseline: render(whole.baseline.buffer), preview: render(whole.preview.buffer) }],
-        sourceRevision: whole.revision,
-        pairsSharing: (256 * 1024 * 1024) / bytes,
-        readLoudness: measureAuditionLoudness,
-    });
-}
-
-async function proposeAuditionedDrums(level = -6) {
+async function proposeAuditionedDrums(level = -6, range: typeof RANGE | { sectionId: string } = RANGE) {
     scriptMeasureThenAdoptTurns(
         captureProjectRevision(),
         proposalOf(lowerGain(DRUMS_GAIN_ID, level)),
         undefined,
-        previewPlanFor([DRUMS_GAIN_ID])
+        previewPlanFor(PROMPT, [DRUMS_GAIN_ID]),
+        range
     );
     const result = await submitAdmittedPromptRequest({
         prompt: PROMPT,
@@ -983,6 +952,70 @@ describe('what a measured comparison can still play', () => {
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    it('projects an admitted section and its retained excerpt at the original bounds', async () => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'chorus', name: 'Chorus', startBeat: 4, endBeat: 8, color: '#ffffff' }],
+        });
+        flushAutomergeStorageWrites();
+        const input = await proposeAuditionedDrums(-6, { sectionId: 'chorus' });
+        const measuredRange = { startBeat: 4, endBeat: 8, sectionId: 'chorus', sectionName: 'Chorus' };
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds: null,
+        });
+
+        keepAsExcerpt(input, 1);
+
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds: 1,
+        });
+    });
+
+    it('projects exact unnamed beats without inventing a section', async () => {
+        const input = await proposeAuditionedDrums();
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: { ...RANGE, sectionId: null, sectionName: null },
+        });
+    });
+
+    it.each([
+        { startBeat: 1, endBeat: 8, sectionId: null },
+        { startBeat: 0, endBeat: 7, sectionId: null },
+        { startBeat: 0, endBeat: 8, sectionId: 'ghost' },
+    ])('keeps playback but suppresses context when the proof disagrees with its receipt: %j', async (range) => {
+        const input = await proposeAuditionedDrums();
+        const original = keptPair(input);
+        rewriteAuditionRange(input, range, false);
+        expect(keptPair(input).identity).toBe(original.identity);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: null,
+        });
+    });
+
+    it.each([
+        { startBeat: 0, endBeat: 8, sectionId: 'ghost' },
+        { startBeat: 1, endBeat: 8, sectionId: 'chorus' },
+        { startBeat: 0, endBeat: 7, sectionId: 'chorus' },
+    ])('does not name absent or moved sections from an otherwise playable stored proof: %j', async (range) => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'chorus', name: 'Chorus', ...RANGE, color: '#ffffff' }],
+        });
+        flushAutomergeStorageWrites();
+        const input = await proposeAuditionedDrums();
+        rewriteAuditionRange(input, range, true);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange: null,
+        });
     });
 
     it('refuses a malformed persisted audition without throwing', async () => {

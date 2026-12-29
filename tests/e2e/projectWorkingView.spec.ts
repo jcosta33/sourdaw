@@ -2,7 +2,13 @@ import { type Page } from '@playwright/test';
 
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import {
+    add_midi_track,
+    choose_view_entry,
+    launch_new_project,
+    setupWorkspace,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const STEP_TIMEOUT = 30_000;
@@ -104,7 +110,7 @@ test('reopens the project timeline and working panels without restoring transien
     }
     await expect(minimap).toHaveAttribute('aria-valuenow', '12');
 
-    await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+    await choose_view_entry(page, 'toggle-virtual-keyboard');
     await expect(page.getByRole('region', { name: /Virtual Piano Keyboard/i })).toBeVisible();
 
     await palette(page, 'Save Project');

@@ -23,7 +23,7 @@ export type DevicePanelKind =
 /**
  * The panel of every built-in device type, or null for a device that opens no
  * panel. Exhaustive over the vocabulary, so a new built-in id fails to compile
- * here until someone decides its panel (ADR 0063).
+ * here until someone decides its panel.
  */
 const DEVICE_PANEL_KIND_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: DevicePanelKind | null } = {
     'builtin-eq': null,

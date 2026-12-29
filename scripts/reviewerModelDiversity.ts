@@ -6,7 +6,7 @@ import { ORCHESTRATOR_USER_NODE_ID } from './githubAppIdentity.ts';
 
 export type AuthorshipLabel = { name: string; description?: string };
 
-/** Matches the fence `publishLane.ts` writes; names alone never mark authorship. */
+/** Matches the fence the lane publisher writes; names alone never mark authorship. */
 function authorModelFromLabel(label: AuthorshipLabel): string | undefined {
     if (typeof label.description !== 'string' || !label.description.startsWith('Authored by ')) {
         return undefined;
@@ -14,8 +14,8 @@ function authorModelFromLabel(label: AuthorshipLabel): string | undefined {
     return label.description.slice('Authored by '.length);
 }
 
-/** The review-document fields reviewer-model admission and its advisory read; structural so specs
- * pass plain objects.
+/** The review-document fields reviewer-model admission and its advisory read; structural so tests
+ * can pass plain objects.
  */
 export type ReviewerModelDocument = {
     reviewerModel?: string;
@@ -82,8 +82,8 @@ export function assertReviewerModelAdmission(input: {
     const authorModels = authorModelsFromLabels(input.authorLabels);
     // Every fenced label names a model some lane publish declared as the author. A republish
     // reconciles the fence: the publisher's metadata edit removes every superseded authorship
-    // label (#4296), so the set the pull request wears names the model its latest publish
-    // declared. A matching reviewer model affects the advisory and any opted-in blind-session controls.
+    // label, so the set the pull request wears names the model its latest publish declared. A
+    // matching reviewer model affects the advisory and any opted-in blind-session controls.
     const matchingModels = matchingReviewerModels(input.document, authorModels);
     if (matchingModels.size === 0) {
         return;
@@ -123,8 +123,9 @@ export function reviewerModelAdvisory(
 }
 
 /**
- * The lane `--model` grammar, copied from `AUTHOR_MODEL_PATTERN` in `scripts/openLane.ts`: importing
- * the lane opener would pull its git and filesystem graph into the review closure.
+ * The lane `--model` grammar shares the opener's base character and length rules but not its digit
+ * or family-suffix rule: importing the opener would pull its git and filesystem graph into the
+ * review closure.
  */
 const LANE_MODEL_PATTERN = /^[a-z0-9][a-z0-9.+-]{0,39}$/u;
 

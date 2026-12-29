@@ -1,9 +1,9 @@
 import { createStore } from '#/infra/store/createStore';
 
 // Clip selection is arrangement truth (which clips / time range the user has
-// selected), not layout state. It owns its own store here so the Arrangement→
-// Workspace selection edge is severed (ADR 0011 Wave 2). Memory-backed like the
-// former workspaceStore-hosted fields — selection is runtime-only, never persisted.
+// selected), not layout state. It owns its own store so clip selection carries
+// no layout-module dependency. Runtime-only and memory-backed: selection is never
+// persisted.
 
 export type MarqueeSelection = {
     startBeat: number;

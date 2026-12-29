@@ -23,19 +23,16 @@ use daw_plugin_host::Vst3Wrapper;
 use std::path::Path;
 use std::sync::Arc;
 
-// ── Instance lifecycle commands ─────────────────────────────────────────
-
 /// Look a persisted format string up in the host-backend registry.
 ///
-/// The instantiation counterpart of `plugin_scan_worker`'s scan registry, and
+/// The instantiation counterpart of the scan worker's scan registry, and
 /// deliberately a second lookup: scanning a format and hosting it are different
 /// capabilities, and a format arrives at the first before the second.
 ///
 /// A recognised format with no backend refuses in the scanner's own words, so
 /// the reason a user is given for skipping the file during a scan is the reason
-/// they are given for refusing to activate it — see
-/// `.agents/decisions/0031-native-plugin-format-strategy.md`. A name that is not
-/// a format at all is not something that decision covers, so it says only that.
+/// they are given for refusing to activate it. A name that is not a format at
+/// all gets only the unknown-format refusal.
 pub(crate) fn host_backend(format: &str) -> Result<HostBackend, PluginCommandError> {
     let Some(recognised) = PluginFormat::from_wire_name(format) else {
         return Err(PluginCommandError::UnknownFormat {
@@ -52,7 +49,7 @@ pub(crate) fn host_backend(format: &str) -> Result<HostBackend, PluginCommandErr
             }
             // A format Sourdaw can scan but cannot yet host. None is in that
             // state today; the moment one is, this is the honest thing to say
-            // about it, and it is not a sentence ADR 0031 has wording for.
+            // about it.
             scanner::FormatScanSupport::Extractor => PluginCommandError::NoHostBackend {
                 format: unhosted.wire_name(),
             },
@@ -102,7 +99,7 @@ pub(crate) fn resolve_activation_sample_rate(
 /// Locks `state.engine` briefly to read its rate, drops the guard, then
 /// resolves through [`resolve_activation_sample_rate`]: the lock covers one
 /// field read and never spans `default_output_sample_rate`'s blocking device
-/// query. `graph::start_into_empty_slot` releases this same lock before the
+/// query. `start_into_empty_slot` releases this same lock before the
 /// engine's own device wait for the same reason — a mutex held across a
 /// device wait parks every other claim on `state.engine` behind it,
 /// including the quit cascade's claim on the JS thread, where parking stops
@@ -130,7 +127,7 @@ pub(crate) fn native_activation_sample_rate(state: &AppState) -> Result<f64, Plu
 /// `HostedRuntime` and does not know which format it is holding.
 ///
 /// `mode` is how the instance will be driven: a live load is `Realtime`, and an
-/// offline render's own instance is `Offline` (`commands::offline_plugins`).
+/// offline render's own instance is `Offline`, built by the offline render path.
 pub(crate) fn create_hosted_runtime(
     backend: HostBackend,
     path: &str,
@@ -213,7 +210,7 @@ pub(crate) struct PreOpenChecks {
 /// lifecycle lease across the hop, and that closes no cycle: the gate and the
 /// lease are `async` locks the UI thread never waits on — every synchronous
 /// path there only `try_read`s the gate (`attach_dormant_plugins`), and the
-/// quit cascade takes neither (`shutdown::destroy_live_plugin_instances`). What
+/// quit cascade takes neither (`destroy_live_plugin_instances`). What
 /// the UI thread does block on, the engine lock and the stores, the worker does
 /// not hold here. The hop's own deadline only bounds the wait for the UI thread
 /// to *start*; a module that takes seconds to open is waited out.

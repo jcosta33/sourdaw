@@ -5,9 +5,9 @@
 //! the frame its lift was written for exactly as it leaves a note-off behind.
 //! Left down, it holds every note the stop released ringing under a stopped
 //! transport. So a transport edge lifts the pedals stored playback pressed —
-//! the law the Web Audio carrier keeps (`releaseStoredControllers.ts`) — and
-//! nothing else: a pedal a player holds live arrives as a controller state
-//! write ([`crate::scheduler::GraphCommand::SendMidiControl`]) or a live
+//! the law the Web Audio carrier keeps — and nothing else: a pedal a player
+//! holds live arrives as a controller state write
+//! ([`crate::scheduler::GraphCommand::SendMidiControl`]) or a live
 //! channel message, never through the store. It is noted apart (`live`), only
 //! so an edge does not lift it: a stored press on a channel the player holds
 //! is settled without a lift reaching the instrument. The foot is the
@@ -275,7 +275,7 @@ impl StoredPedals {
     /// Sustain is a continuous position, so anything above 0 holds; the two
     /// switch pedals engage from the 64 the MIDI specification sets for a
     /// switch controller — the same reading stored playback gives a pedal on
-    /// the Web Audio carrier (`isPianoPedalMoveEngaged`). A stored Reset All
+    /// the Web Audio carrier. A stored Reset All
     /// Controllers lifts every pedal of its channel on the instrument, so it
     /// answers the stored presses there as a stored lift answers its own.
     pub fn track(&mut self, event: &MidiNoteEvent) {

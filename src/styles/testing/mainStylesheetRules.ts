@@ -1,5 +1,5 @@
 /**
- * Read the rules `main.css` actually ships, for specs that must observe them.
+ * Read the rules the stylesheet actually ships, for specs that must observe them.
  *
  * Specs run in jsdom, which loads no stylesheet. A class name on a rendered
  * element is inert there, so asserting the class says nothing about whether a
@@ -10,8 +10,7 @@
  * refuses the rest: a rule counts only when every block enclosing it is an
  * at-rule this file classifies. Anything else throws. That way an unread
  * construct costs a loud failure rather than a selector that looks fine and
- * describes something the browser never applies — which is the whole reason the
- * titlebar specs read the stylesheet instead of trusting a class name.
+ * describes something the browser never applies.
  */
 
 import { readFileSync } from 'node:fs';
@@ -194,7 +193,7 @@ function reportable(block: OpenBlock, body: string, enclosing: readonly OpenBloc
 }
 
 /**
- * Every rule `main.css` ships. A stylesheet this size yielding none means the
+ * Every rule the stylesheet ships. A stylesheet this size yielding none means the
  * scan lost its place rather than that the file holds none, so it throws.
  */
 export function stylesheetRules(): readonly StylesheetRule[] {
@@ -241,7 +240,7 @@ export function selectorDeclaringIn(rules: readonly StylesheetRule[], property: 
     return only.selector;
 }
 
-/** {@link selectorDeclaringIn}, over the rules `main.css` ships. */
+/** {@link selectorDeclaringIn}, over the rules the stylesheet ships. */
 export function selectorDeclaring(property: string, value: string): string {
     return selectorDeclaringIn(stylesheetRules(), property, value);
 }

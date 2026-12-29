@@ -45,10 +45,7 @@ export type ProofChamberEngineState = {
      * `keyof ProofChamberEngineState` → `PARAM_MAP` → wire-id hop: `setParam`,
      * `NUMERIC_ENGINE_FIELDS`, `hydrateChamberStateFromProject` and
      * `chamberControlGate` all take that shape. An array field would have
-     * needed a bespoke path through each of the four, and the overlay was
-     * bespoke enough already — it held its six values in panel-local
-     * `useState`, so nothing about the curve survived a reload even once the
-     * writes reached project truth.
+     * needed a bespoke path through each of the four.
      */
     decayEq0: number;
     decayEq1: number;
@@ -95,18 +92,16 @@ export const DEFAULT_PARAMS: ProofChamberEngineState = {
     shimmerPitch: 1,
     gravity: 0.5,
     saturation: false,
-    // Curve 0 is what every project has heard so far, because nothing could
-    // write this parameter; the engine has always defaulted to it too.
+    // Curve 0 is the engine's own default, so projects predating this parameter
+    // keep their sound.
     saturationType: 0,
     earlyLateBalance: 0.4,
     // Matches the plate's constructor, where `left_mod_ap_gain` starts at the
-    // full -0.70 — i.e. density 1.0. A different default here would have moved
-    // the shipped sound the moment the parameter became writable.
+    // full -0.70 — i.e. density 1.0. A different default here would move the
+    // shipped sound.
     density: 1.0,
     // 1.0x is "this band decays at the base rate", and it is bit-exactly
-    // transparent in the engine rather than merely close to it — see
-    // `Biquad::design_peak` in `crates/proof-chamber/src/decay_eq.rs` and
-    // `writing_every_band_to_its_default_renders_bit_identically`.
+    // transparent in the engine rather than merely close to it.
     decayEq0: 1.0,
     decayEq1: 1.0,
     decayEq2: 1.0,
@@ -120,8 +115,8 @@ export const DEFAULT_PARAMS: ProofChamberEngineState = {
  * The number each algorithm writes into the persisted `algorithm` parameter.
  *
  * These are a wire format: the value is stored in the project file and replayed
- * verbatim on load, and the engine dispatch in `crates/proof-chamber/src/lib.rs`
- * is the only thing that decides what each number means. They cannot be
+ * verbatim on load, and the native engine dispatch is the only thing that
+ * decides what each number means. They cannot be
  * renumbered without repointing values that are already stored.
  *
  * 4 and 5 are absent deliberately. They belong to the convolution and hybrid
@@ -139,12 +134,12 @@ export const ALGORITHM_MAP: Record<ProofChamberAlgorithm, number> = {
 
 /**
  * Whether the selected algorithm's engine converts the stored `decay`
- * coefficient into an RT60 through `#/utils/reverbDecayLaw`.
+ * coefficient into an RT60.
  *
  * Only the FDN engines do. The plate reads `decay` as a per-sample tank
- * feedback coefficient (`proof_chamber.rs`) and the spring as a delay-line
- * feedback gain clamped at 0.95 (`spring.rs`) — neither produces the tail the
- * RT60 law describes, so a readout must not print seconds for them.
+ * feedback coefficient and the spring as a delay-line feedback gain clamped at
+ * 0.95 — neither produces the tail the RT60 law describes, so a readout must
+ * not print seconds for them.
  */
 export function usesRt60DecayLaw(algorithm: ProofChamberAlgorithm): boolean {
     return algorithm === 'fdn-8' || algorithm === 'fdn-16';
@@ -232,8 +227,8 @@ export const PARAM_MAP: Record<string, string> = {
  * `ALGORITHM_MAP` rather than written out, so the two cannot disagree.
  *
  * Used on project open: `Device.parameterValues` holds the number, and the
- * panel needs the id back to draw the right selection — and, since #1519, to
- * gate the right controls.
+ * panel needs the id back to draw the right selection — and to gate the right
+ * controls.
  */
 export const ALGORITHM_BY_WIRE_VALUE: Readonly<Record<number, ProofChamberAlgorithm>> = (() => {
     const inverted: Record<number, ProofChamberAlgorithm> = {};
@@ -256,9 +251,8 @@ export function proofChamberAlgorithmFromWireValue(value: number): ProofChamberA
  * Split rather than one list because the stored form is always a number: the
  * three switches persist as 0 or 1 and have to come back as booleans. Declared
  * as literal tuples so assignment stays type-checked, and asserted total
- * against `PARAM_MAP` by `hydrateChamberStateFromProject.spec.ts` — a new
- * parameter that never reaches one of these lists would silently stop
- * surviving a reload.
+ * against `PARAM_MAP` so a new parameter that never reaches one of these lists
+ * cannot silently stop surviving a reload.
  */
 export const NUMERIC_ENGINE_FIELDS = [
     'mix',

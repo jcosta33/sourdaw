@@ -1,6 +1,5 @@
-//! ADR 0023: the Karplus-Strong loop reads its delay line through a
-//! first-order allpass, not linear interpolation, with the fractional delay
-//! held inside [0.1, 1.1].
+//! The Karplus-Strong loop reads its delay line through a first-order allpass,
+//! not linear interpolation, with the fractional delay held inside [0.1, 1.1].
 //!
 //! Physical expectation. The loop gain is deliberately near unity, so the
 //! string's decay should be set by the feedback lowpass alone. Linear
@@ -13,9 +12,8 @@
 //! allpass `y[n] = C·x[n] + x[n-1] − C·y[n-1]` with `C = (1-Δ)/(1+Δ)`
 //! (Jaffe & Smith 1983, Eq. 12 and 17) has unity magnitude at every
 //! frequency for any real C — its numerator and denominator are complex
-//! conjugates — so it retunes the loop without touching its decay. That is
-//! the ADR's "existing patches ring longer" consequence, and this spec pins
-//! it as an observable.
+//! conjugates — so it retunes the loop without touching its decay. Existing
+//! patches therefore ring longer, and these tests pin that as an observable.
 //!
 //! Both reads (and the feedback lowpass) pass DC at unity gain, so the
 //! excitation's DC offset never decays in either build. Every measurement
@@ -106,16 +104,16 @@ fn karplus_string_at_half_fraction_rings_longer_than_linear_interpolation_predic
 }
 
 /// The decay the feedback lowpass alone must produce at a nonzero damping,
-/// derived from the same loop-gain bookkeeping the module doc uses for the
-/// linear case. The engine's lowpass is
+/// derived from the same loop-gain bookkeeping used for the linear case. The
+/// engine's lowpass is
 ///
 /// ```text
 /// filtered = coeff·x + (1 − coeff)·state   →   H(z) = coeff / (1 − a·z⁻¹),
 /// ```
 ///
 /// with `coeff = 1 − damping/2` and `a = 1 − coeff`. It passes DC at unity
-/// (the doc's "feedback lowpass" exception above), so at the loop's
-/// fundamental, ω = 2π·f/fs, one pass around the loop multiplies the
+/// (the feedback lowpass exception), so at the loop's fundamental,
+/// ω = 2π·f/fs, one pass around the loop multiplies the
 /// oscillation by exactly
 ///
 /// ```text
@@ -170,10 +168,9 @@ fn karplus_decay_at_nonzero_damping_matches_the_one_pole_feedback_prediction() {
     );
 }
 
-/// Normalized-autocorrelation pitch estimate with parabolic sub-lag
-/// refinement — the probe family `tests/fermenter_karplus_glide.rs` uses,
+/// Normalized-autocorrelation pitch estimate with parabolic sub-lag refinement,
 /// resolved below one lag because a whole-sample pitch error is exactly the
-/// off-by-one this spec exists to catch.
+/// off-by-one this test exists to catch.
 fn sustained_pitch(samples: &[f32], expected: f32) -> f32 {
     let min_lag = (SAMPLE_RATE / (expected * 1.1)) as usize;
     let max_lag = (SAMPLE_RATE / (expected * 0.9)) as usize;

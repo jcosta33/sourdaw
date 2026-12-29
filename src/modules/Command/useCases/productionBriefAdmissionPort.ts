@@ -13,9 +13,9 @@ let subscribeToBriefChanges: ProductionBriefChangeSubscription | null = null;
 
 /**
  * Command may not import the module that owns the production brief, so
- * `registerCorePorts()` in `src/app/bootstrap.ts` fills the guard and the
- * subscription. Reading either unfilled throws: an admission that answered
- * "allowed" without a guard would let an action past a brief that forbids it.
+ * the composition root fills the guard and the subscription. Reading either
+ * unfilled throws: an admission that answered "allowed" without a guard would
+ * let an action past a brief that forbids it.
  */
 export const productionBriefAdmissionPort = {
     capture(actions: readonly AppAction[]): ProductionBriefAdmission {

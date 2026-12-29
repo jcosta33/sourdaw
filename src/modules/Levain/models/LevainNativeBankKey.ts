@@ -4,14 +4,13 @@ import { isInstrumentId, type InstrumentId } from './LevainPatch';
 const LEVAIN_BANK_KEY_PREFIX = 'levain:';
 
 /**
- * The key one Levain instrument's bank is staged and built under (#3124).
+ * The key one Levain instrument's bank is staged and built under.
  *
  * Keyed by instrument rather than by device on purpose: the native store holds
- * one copy of the material and `build_instance` caches its per-rate conversions
- * (`crates/sourdaw-native/src/commands/levain.rs`), so two strips carrying the
- * same instrument share one bank instead of paying for it twice. The prefix is
- * what lets the composition root route an `acquire` to the module that owns the
- * key without a second table of who owns what.
+ * one copy of the material and `build_instance` caches its per-rate conversions,
+ * so two strips carrying the same instrument share one bank instead of paying
+ * for it twice. The prefix is what lets the composition root route an `acquire`
+ * to the module that owns the key without a second table of who owns what.
  */
 export function levainNativeBankKey(instrumentId: InstrumentId): string {
     return `${LEVAIN_BANK_KEY_PREFIX}${instrumentId}`;
@@ -22,8 +21,8 @@ export function levainNativeBankKey(instrumentId: InstrumentId): string {
  * own or whose instrument this build does not know.
  *
  * Validated rather than trusted: the key travels through the composition root
- * and back, and an unknown id would otherwise surface as a 404 on
- * `/samples/levain/<id>/manifest.json` several async hops later.
+ * and back, and an unknown id would otherwise surface as a 404 from the
+ * sample-manifest request several async hops later.
  */
 export function levainInstrumentIdFromNativeBankKey(bankKey: string): InstrumentId | null {
     if (!bankKey.startsWith(LEVAIN_BANK_KEY_PREFIX)) {
