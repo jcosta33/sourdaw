@@ -141,7 +141,6 @@ function fixture() {
             effects.push('metadata');
         },
         log: () => undefined,
-        guardFailure: () => undefined,
     };
     return {
         root,
