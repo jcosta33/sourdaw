@@ -3586,6 +3586,37 @@ describe('createWebGpuRenderer frame composition', () => {
             expect(rects_in(rects, offeredOnly.fill.rgba, offeredOnly.fillAlpha)).toEqual([]);
         });
 
+        it.each(['dark', 'light'] as const)(
+            'draws a take over a 4-deep overlapping clip stack in the %s theme',
+            async (theme) => {
+                applyShippedTheme(theme);
+                const trackColor = 'oklch(0.40 0.08 250)';
+                const colors = TRACK_COLOR_PALETTE.slice(0, 4);
+                const clips = colors.map((color, index) => ({
+                    ...clip_at(`clip-${index}`, 0, 16),
+                    color,
+                }));
+                const tracks = [{ ...track_of('t', 0, clips), color: trackColor, height: 64 }];
+                mocks.takeLanes = {
+                    lanes: [
+                        {
+                            id: 'lane-t',
+                            trackId: 't',
+                            takes: [{ id: 'take', name: 'Take', startBeat: 0, endBeat: 4, selected: true }],
+                            activeCompRegions: [],
+                        },
+                    ],
+                };
+
+                const { rects } = await render(tracks, 160);
+
+                const palette = readTimelinePalette();
+                const expected = palette.takeInk(trackColor, [colors], true);
+                expect(rects_in(rects, expected.fill.rgba, expected.fillAlpha)).toHaveLength(1);
+                expect(rects_in(rects, expected.line.rgba, 1)).toHaveLength(4);
+            }
+        );
+
         // Takes 1 and 2 of three each veil the strip down to the take below, as wide as their own box,
         // wherever the rows leave a whole pixel there. Take 0 has none.
         it.each([

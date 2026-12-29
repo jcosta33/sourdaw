@@ -41,8 +41,16 @@ export type ClipInk = {
     ring: TimelineInk;
 };
 
+type ClipBodies = Pick<ClipInk, 'bodyTop' | 'bodyBottom'>;
+type ClipEdges = Pick<ClipInk, 'bodyTop' | 'bodyBottom' | 'edge'>;
+
 /** A take's box: the fill, see-through, and the outline round it. */
 export type TakeInk = { fill: TimelineInk; fillAlpha: number; line: TimelineInk };
+
+/** A channel-wise box covering a set of grounds. */
+type GroundBox = { lo: Rgba; hi: Rgba };
+/** Exact grounds, or a box covering every one when there are too many to enumerate. */
+type Grounds = readonly Rgba[] | GroundBox;
 
 const TOKEN_PROPERTIES = {
     lane: '--color-bg-well',
@@ -74,6 +82,10 @@ const TOKEN_PROPERTIES = {
 
 type TokenName = keyof typeof TOKEN_PROPERTIES;
 
+type Tokens = Record<TokenName, TimelineInk>;
+
+type ClipStacks = readonly (readonly string[])[];
+
 const TOKEN_NAMES = Object.keys(TOKEN_PROPERTIES) as TokenName[];
 
 /** What a theme chooses besides colours. */
@@ -92,21 +104,18 @@ type SettingName = keyof typeof SETTING_PROPERTIES;
 
 const SETTING_NAMES = Object.keys(SETTING_PROPERTIES) as SettingName[];
 
-export type TimelinePalette = Record<TokenName, TimelineInk> & {
+export type TimelinePalette = Tokens & {
     /** How strong the handles of a selected clip are. */
     handleAlpha: number;
     clipInk: (color: string, variant: ClipInkVariant) => ClipInk;
     /** Clip name ink; muting a clip or its track fades the name. */
     clipNameInk: (muted: boolean) => TimelineInk;
     /** A take of a track of `trackColor` lying on each ordered stack of `clipStacks`, chosen or not. */
-    takeInk: (trackColor: string, clipStacks: readonly (readonly string[])[], chosen: boolean) => TakeInk;
+    takeInk: (trackColor: string, clipStacks: ClipStacks, chosen: boolean) => TakeInk;
 };
 
 /** How much of its colour a clip body keeps at its top and bottom. */
 type BodyShares = { top: number; bottom: number };
-/** What selecting a clip adds to the theme's resting shares. */
-const SELECTED_BODY_STEP: BodyShares = { top: 0.12, bottom: 0.11 };
-const MUTED_CHROMA = 0.4;
 const CLIP_VARIANTS: readonly ClipInkVariant[] = ['rest', 'selected', 'muted', 'mutedSelected'];
 /** The fades a clip of each variant is drawn at: playing or ghost, or muted. */
 const VARIANT_FADES: Record<ClipInkVariant, readonly ClipFade[]> = {
@@ -115,8 +124,6 @@ const VARIANT_FADES: Record<ClipInkVariant, readonly ClipFade[]> = {
     muted: [clipFade({ muted: true, ghost: false })],
     mutedSelected: [clipFade({ muted: true, ghost: false })],
 };
-const CLIP_MARK_WEIGHT = 0.7;
-const CONTENT_WEIGHT = 0.52;
 /** How much of the track colour fills a chosen take, and how much of the lane veils another. */
 const CHOSEN_TAKE_TINT_ALPHA = 0.65;
 const OTHER_TAKE_VEIL_ALPHA = 0.6;
@@ -125,33 +132,22 @@ const OTHER_TAKE_VEIL_ALPHA = 0.6;
  * 3:1 they must keep.
  */
 const MARK_CONTRAST = 3.05;
-/** What a ring keeps against a clip's top line, where it parts from it at all. */
-const EDGE_CONTRAST = 3;
 const STOCK_COLOURS = [...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS];
-/** A muted name is faded to this on a bare stock body: over 4.5:1 with thinned content behind it. */
-const MUTED_NAME_CONTRAST = 4.85;
-/** The colours whose muted bodies, under a light name, are the lightest a clip of any colour can have. */
-const LIGHTEST_CLIP_COLOURS = ['#ffffff', '#ffff00', '#00ff00'];
 const MAX_CACHED_CLIP_COLOURS = 256;
 const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
 const WHITE: Rgba = [1, 1, 1, 1];
 const BLACK: Rgba = [0, 0, 0, 1];
 const NAME_CONTRAST = 4.5;
-/** The least contrast of a note against its clip's body. */
-const NOTE_CONTRAST = 3;
-/** The least OKLab distance, times 100, that sets a clip body apart from its lane. */
-const LANE_SEPARATION = 5;
-/** Halvings that find a colour to well under one 8-bit step. */
-const SEARCH_STEPS = 16;
-
-function cssOf([red, green, blue, alpha]: Rgba): string {
-    const channels = `${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)}`;
-    return alpha < 1 ? `rgba(${channels}, ${alpha})` : `rgb(${channels})`;
-}
+/** Stacks up to this depth enumerate their grounds; deeper ones keep a box that covers them. */
+const EXACT_STACK_DEPTH = 3;
+/** Exact name grounds prune to this many Pareto hardests before a covering box takes over. */
+const MAX_NAME_GROUNDS = 1024;
 
 function inkOf(rgba: Rgba): TimelineInk {
     const drawn = clampRgba(rgba);
-    return { css: cssOf(drawn), rgba: drawn };
+    const [red, green, blue, alpha] = drawn;
+    const channels = `${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)}`;
+    return { css: alpha < 1 ? `rgba(${channels}, ${alpha})` : `rgb(${channels})`, rgba: drawn };
 }
 
 function tokenInk(value: string): TimelineInk {
@@ -173,7 +169,7 @@ function contrast(first: Rgba, second: Rgba): number {
 function largestThatHolds(holds: (amount: number) => boolean): number {
     let good = 0;
     let bad = 1;
-    for (let step = 0; step < SEARCH_STEPS; step++) {
+    for (let step = 0; step < 16; step++) {
         const amount = (good + bad) / 2;
         if (holds(amount)) {
             good = amount;
@@ -189,7 +185,7 @@ function largestThatHolds(holds: (amount: number) => boolean): number {
  * body or the body would be lost in the lane. Then it is darkened or lightened only as far as that
  * takes.
  */
-function bodySource(color: Rgba, weights: BodyShares, tokens: Record<TokenName, TimelineInk>): Rgba {
+function bodySource(color: Rgba, weights: BodyShares, tokens: Tokens): Rgba {
     const bodies = (source: Rgba): [Rgba, Rgba] => [
         clampRgba(mixOklab(source, weights.top, tokens.bodyTopGround.rgba)),
         clampRgba(mixOklab(source, weights.bottom, tokens.bodyBottomGround.rgba)),
@@ -197,7 +193,7 @@ function bodySource(color: Rgba, weights: BodyShares, tokens: Record<TokenName, 
     const reads = (source: Rgba): boolean =>
         bodies(source).every((body) => contrast(tokens.clipName.rgba, body) >= NAME_CONTRAST);
     const stands = (source: Rgba): boolean =>
-        bodies(source).every((body) => separationOklab(body, tokens.lane.rgba) >= LANE_SEPARATION);
+        bodies(source).every((body) => separationOklab(body, tokens.lane.rgba) >= 5);
 
     if (!reads(color)) {
         return scaleLightness(
@@ -213,56 +209,28 @@ function bodySource(color: Rgba, weights: BodyShares, tokens: Record<TokenName, 
 }
 
 /**
- * The note colour of a clip mixed from its stored colour: the mix itself, unless a near-black colour
- * leaves it under 3:1 on the body. Then it is moved towards the note ground only as far as that takes.
- */
-function readableNotes(content: Rgba, bodies: Rgba[], noteGround: Rgba): Rgba {
-    const reads = (ink: Rgba): boolean => bodies.every((body) => contrast(ink, body) >= NOTE_CONTRAST);
-    if (reads(content)) {
-        return content;
-    }
-    const towardsGround = (share: number): Rgba => mixOklab(content, share, noteGround);
-    return towardsGround(largestThatHolds((share) => reads(towardsGround(share))));
-}
-
-/**
  * The ring of a selected clip: the ring token where it reads on every body the clip can be shown
  * with, else brought towards the lit light only as far as that takes. A top line it parts from, it
  * goes on parting from.
  */
-function ringInk(
-    { bodyTop, bodyBottom, edge }: Pick<ClipInk, 'bodyTop' | 'bodyBottom' | 'edge'>,
-    fades: readonly ClipFade[],
-    tokens: Record<TokenName, TimelineInk>
-): TimelineInk {
+function ringInk({ bodyTop, bodyBottom, edge }: ClipEdges, fades: readonly ClipFade[], tokens: Tokens): TimelineInk {
     const lane = tokens.lane.rgba;
     const bodies = fades.flatMap((fade) => [bodyTop, bodyBottom].map((paint) => over(paint.rgba, fade.body, lane)));
     const parted = fades
         .map((fade) => over(edge.rgba, fade.body, lane))
-        .filter((line) => contrast(tokens.lit.rgba, line) >= EDGE_CONTRAST);
+        .filter((line) => contrast(tokens.lit.rgba, line) >= 3);
     const reads = (ring: Rgba): boolean =>
         bodies.every((body) => contrast(ring, body) >= MARK_CONTRAST) &&
-        parted.every((line) => contrast(ring, line) >= EDGE_CONTRAST);
+        parted.every((line) => contrast(ring, line) >= 3);
     return reads(tokens.lit.rgba) ? tokens.lit : inkOf(fadedTo(tokens.brightLit.rgba, tokens.lit.rgba, reads));
 }
 
 /** Both ends of a muted clip's body as drawn, over every ground a clip row is filled with. */
-function mutedBodies(
-    { bodyTop, bodyBottom }: Pick<ClipInk, 'bodyTop' | 'bodyBottom'>,
-    { lane, folderRow, folderLane }: Record<TokenName, TimelineInk>
-): Rgba[] {
+function mutedBodies({ bodyTop, bodyBottom }: ClipBodies, { lane, folderRow, folderLane }: Tokens): Rgba[] {
     const { body } = clipFade({ muted: true, ghost: false });
     return [lane, folderRow, folderLane].flatMap((ground) =>
         [bodyTop, bodyBottom].map((paint) => over(paint.rgba, body, ground.rgba))
     );
-}
-
-/**
- * The notes and waveform of a muted clip: its content faded towards its body as far as it keeps just
- * over 3:1 on it. The ink carries the whole fade, and the loop marks and fade lines take it too.
- */
-function mutedContent(content: Rgba, bodies: readonly Rgba[], towards: Rgba): Rgba {
-    return fadedTo(content, towards, (ink) => bodies.every((body) => contrast(ink, body) >= MARK_CONTRAST));
 }
 
 /**
@@ -271,36 +239,30 @@ function mutedContent(content: Rgba, bodies: readonly Rgba[], towards: Rgba): Rg
  * colours, as the label pictures are kept by it. It mixes rather than looks up those colours' inks,
  * so that none it needs only here can push the ink of a drawn clip out of the cache.
  */
-function mutedNameInk(tokens: Record<TokenName, TimelineInk>, mixClipInk: TimelinePalette['clipInk']): TimelineInk {
+function mutedNameInk(tokens: Tokens, mixClipInk: TimelinePalette['clipInk']): TimelineInk {
     const bodiesOf = (colors: readonly string[]): Rgba[] =>
         colors.flatMap((color) =>
             (['muted', 'mutedSelected'] as const).flatMap((variant) => mutedBodies(mixClipInk(color, variant), tokens))
         );
     const stock = bodiesOf(STOCK_COLOURS);
-    const lightest = bodiesOf(LIGHTEST_CLIP_COLOURS);
+    const lightest = bodiesOf(['#ffffff', '#ffff00', '#00ff00']);
     const [red, green, blue] = tokens.clipName.rgba;
     const reads = (alpha: number): boolean => {
         const readsAt = (least: number) => (body: Rgba) =>
             contrast(over(tokens.clipName.rgba, alpha, body), body) >= least;
-        return stock.every(readsAt(MUTED_NAME_CONTRAST)) && lightest.every(readsAt(NAME_CONTRAST));
+        return stock.every(readsAt(4.85)) && lightest.every(readsAt(NAME_CONTRAST));
     };
     const thinned = largestThatHolds((amount) => reads(1 - amount));
     return inkOf([red, green, blue, 1 - thinned]);
 }
 
-type ThemeSettings = {
-    liftsColour: boolean;
-    maxChroma: number;
-    edgeWeight: number;
-    bodyShares: BodyShares;
-    handleAlpha: number;
-};
+type Theme = { liftsColour: boolean; maxChroma: number; edgeWeight: number; shares: BodyShares; handleAlpha: number };
 
 /**
  * The colour a clip's and a take's inks are mixed from, at the theme's chroma at most. A lifted one
  * is clamped before it is mixed; a stored one is mixed whole, as color-mix does.
  */
-function mixedColour(color: string, { liftsColour, maxChroma }: ThemeSettings): Rgba {
+function mixedColour(color: string, { liftsColour, maxChroma }: Theme): Rgba {
     if (liftsColour) {
         const lifted = parseCssColor(liftSignalColor(color)) ?? UNPARSABLE_CLIP_COLOUR;
         return clampRgba(limitChroma(lifted, maxChroma));
@@ -309,20 +271,17 @@ function mixedColour(color: string, { liftsColour, maxChroma }: ThemeSettings): 
 }
 
 /** Mixes a clip's inks. Every call mixes anew; `createClipInkCache` keeps what the timeline draws. */
-function createClipInkMixer(
-    tokens: Record<TokenName, TimelineInk>,
-    settings: ThemeSettings
-): TimelinePalette['clipInk'] {
-    const { liftsColour, edgeWeight, bodyShares } = settings;
+function createClipInkMixer(tokens: Tokens, settings: Theme): TimelinePalette['clipInk'] {
+    const { liftsColour, edgeWeight, shares } = settings;
     const selectedShares: BodyShares = {
-        top: Math.min(1, bodyShares.top + SELECTED_BODY_STEP.top),
-        bottom: Math.min(1, bodyShares.bottom + SELECTED_BODY_STEP.bottom),
+        top: Math.min(1, shares.top + 0.12),
+        bottom: Math.min(1, shares.bottom + 0.11),
     };
     const bodyWeights: Record<ClipInkVariant, BodyShares & { chroma: number }> = {
-        rest: { ...bodyShares, chroma: 1 },
+        rest: { ...shares, chroma: 1 },
         selected: { ...selectedShares, chroma: 1 },
-        muted: { ...bodyShares, chroma: MUTED_CHROMA },
-        mutedSelected: { ...selectedShares, chroma: MUTED_CHROMA },
+        muted: { ...shares, chroma: 0.4 },
+        mutedSelected: { ...selectedShares, chroma: 0.4 },
     };
     return (color, variant) => {
         const weights = bodyWeights[variant];
@@ -331,46 +290,51 @@ function createClipInkMixer(
         const bodyTop = inkOf(mixOklab(body, weights.top, tokens.bodyTopGround.rgba));
         const bodyBottom = inkOf(mixOklab(body, weights.bottom, tokens.bodyBottomGround.rgba));
         // A lifted colour's notes read as mixed; a stored one's may have to be moved.
-        let content = mixOklab(source, CONTENT_WEIGHT, tokens.noteGround.rgba);
+        let content = mixOklab(source, 0.52, tokens.noteGround.rgba);
         if (!liftsColour) {
-            content = readableNotes(content, [bodyTop.rgba, bodyBottom.rgba], tokens.noteGround.rgba);
+            const bodies = [bodyTop.rgba, bodyBottom.rgba];
+            const reads = (ink: Rgba): boolean => bodies.every((body) => contrast(ink, body) >= 3);
+            if (!reads(content)) {
+                const towardsGround = (share: number): Rgba => mixOklab(content, share, tokens.noteGround.rgba);
+                content = towardsGround(largestThatHolds((share) => reads(towardsGround(share))));
+            }
         }
         if (variant === 'muted' || variant === 'mutedSelected') {
             const towards = over(bodyTop.rgba, clipFade({ muted: true, ghost: false }).body, tokens.lane.rgba);
-            content = mutedContent(content, mutedBodies({ bodyTop, bodyBottom }, tokens), towards);
+            const bodies = mutedBodies({ bodyTop, bodyBottom }, tokens);
+            content = fadedTo(content, towards, (ink) => bodies.every((body) => contrast(ink, body) >= MARK_CONTRAST));
         }
         const edge = inkOf(mixOklab(source, edgeWeight, tokens.clipEdge.rgba));
         return {
             bodyTop,
             bodyBottom,
             edge,
-            mark: inkOf(mixOklab(source, CLIP_MARK_WEIGHT, tokens.clipMark.rgba)),
+            mark: inkOf(mixOklab(source, 0.7, tokens.clipMark.rgba)),
             content: inkOf(content),
             ring: ringInk({ bodyTop, bodyBottom, edge }, VARIANT_FADES[variant], tokens),
         };
     };
 }
 
+/** The cached value for `key`, made and kept when it is not there yet. */
+function cacheValue<T>(cache: Map<string, T>, key: string, make: () => T): T {
+    const cached = cache.get(key);
+    if (cached !== undefined) {
+        return cached;
+    }
+    const value = make();
+    if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
+        cache.clear();
+    }
+    cache.set(key, value);
+    return value;
+}
+
 function createClipInkCache(mixClipInk: TimelinePalette['clipInk']): TimelinePalette['clipInk'] {
-    const caches: Record<ClipInkVariant, Map<string, ClipInk>> = {
-        rest: new Map(),
-        selected: new Map(),
-        muted: new Map(),
-        mutedSelected: new Map(),
-    };
-    return (color, variant) => {
-        const cache = caches[variant];
-        const cached = cache.get(color);
-        if (cached) {
-            return cached;
-        }
-        const ink = mixClipInk(color, variant);
-        if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
-            cache.clear();
-        }
-        cache.set(color, ink);
-        return ink;
-    };
+    const caches = Object.fromEntries(
+        CLIP_VARIANTS.map((variant) => [variant, new Map<string, ClipInk>()])
+    ) as Record<ClipInkVariant, Map<string, ClipInk>>;
+    return (color, variant) => cacheValue(caches[variant], color, () => mixClipInk(color, variant));
 }
 
 /** `ink` at `alpha` over `ground`, as a see-through quad is composited. */
@@ -385,20 +349,11 @@ function fadedTo(ink: Rgba, fade: Rgba, reads: (candidate: Rgba) => boolean): Rg
     return towards(largestThatHolds((share) => reads(towards(share))));
 }
 
-type TakeSources = {
-    tokens: Record<TokenName, TimelineInk>;
-    clipInk: TimelinePalette['clipInk'];
-    /** A colour as the theme shows it. */
-    shownColour: (color: string) => Rgba;
-};
+/** Where a take's inks come from: the theme's tokens and clip inks, and a colour as it is shown. */
+type TakeSources = { tokens: Tokens; clipInk: TimelinePalette['clipInk']; shownColour: (color: string) => Rgba };
 
 /** One clip's body and the content that may lie on it, at the alphas they are drawn. */
-type ClipPaint = {
-    body: Rgba;
-    bodyAlpha: number;
-    content: Rgba;
-    contentAlphas: readonly number[];
-};
+type ClipPaint = { body: Rgba; bodyAlpha: number; content: Rgba; contentAlphas: readonly number[] };
 
 /** A clip colour's paints over one ground: its body alone, and each look with its content. */
 function clipPaints(color: string, level: number, thinned: boolean, sources: TakeSources): ClipPaint[] {
@@ -427,37 +382,44 @@ function composePaints(grounds: readonly Rgba[], paints: readonly ClipPaint[], b
             if (bodiesOnly) {
                 return [body];
             }
-            return [body, ...paint.contentAlphas.map((alpha) => over(paint.content, alpha, body))];
+            return [body].concat(paint.contentAlphas.map((alpha) => over(paint.content, alpha, body)));
         })
     );
 }
 
-/**
- * Every ground one ordered stack of clip colours makes, from the lane up: each clip's body, each
- * look and the content drawn on it. A stack above the lane blends its body at the cover alpha.
- * Thinned grounds, over which a take's name reads, keep only the grounds nearest the name ink.
- */
-function stackGrounds(
-    stack: readonly string[],
-    thinned: boolean,
-    sources: TakeSources
-): { bodies: readonly Rgba[]; all: readonly Rgba[] } {
-    let bodies = [sources.tokens.lane.rgba];
-    let all = [sources.tokens.lane.rgba];
-    const lightName = hasLightName(sources.tokens);
-    stack.forEach((color, index) => {
-        const paints = clipPaints(color, index, thinned, sources);
-        bodies = composePaints(bodies, paints, true);
-        all = composePaints(all, paints, false);
-        if (thinned) {
-            all = hardestGrounds(all, lightName);
-        }
-    });
-    return stack.length > 0 ? { bodies, all } : { bodies: [], all: [] };
+/** The box covering `points`; an empty list is the empty box, which merges away. */
+function boundsOfPoints(points: readonly Rgba[]): GroundBox {
+    let lo: Rgba = [Infinity, Infinity, Infinity, 1];
+    let hi: Rgba = [-Infinity, -Infinity, -Infinity, 1];
+    for (const [red, green, blue] of points) {
+        lo = [Math.min(lo[0], red), Math.min(lo[1], green), Math.min(lo[2], blue), 1];
+        hi = [Math.max(hi[0], red), Math.max(hi[1], green), Math.max(hi[2], blue), 1];
+    }
+    return { lo, hi };
+}
+
+/** The box covering both boxes. */
+function mergeBoxes(one: GroundBox, other: GroundBox): GroundBox {
+    return {
+        lo: [Math.min(one.lo[0], other.lo[0]), Math.min(one.lo[1], other.lo[1]), Math.min(one.lo[2], other.lo[2]), 1],
+        hi: [Math.max(one.hi[0], other.hi[0]), Math.max(one.hi[1], other.hi[1]), Math.max(one.hi[2], other.hi[2]), 1],
+    };
+}
+
+/** `ink` at `alpha` over every ground in `box`, as a box covering the results. */
+function overBox(ink: Rgba, alpha: number, box: GroundBox): GroundBox {
+    return { lo: over(ink, alpha, box.lo), hi: over(ink, alpha, box.hi) };
+}
+
+/** The eight corners of `box`, where its channel-wise extremes meet. */
+function corners({ lo, hi }: GroundBox): Rgba[] {
+    return [lo[0], hi[0]].flatMap((red) =>
+        [lo[1], hi[1]].flatMap((green) => [lo[2], hi[2]].map((blue): Rgba => [red, green, blue, 1]))
+    );
 }
 
 /** Whether the name ink is lighter than the lane, as in a dark theme. */
-function hasLightName(tokens: Record<TokenName, TimelineInk>): boolean {
+function hasLightName(tokens: Tokens): boolean {
     return luminance(tokens[TAKE_NAME_INK].rgba) > luminance(tokens.lane.rgba);
 }
 
@@ -467,96 +429,134 @@ function hasLightName(tokens: Record<TokenName, TimelineInk>): boolean {
  * out. Which of the rest is worst depends on the fill.
  */
 function hardestGrounds(grounds: readonly Rgba[], lightName: boolean): Rgba[] {
-    const towardsName = lightName ? 1 : -1;
-    const covers = (one: Rgba, other: Rgba): boolean =>
-        towardsName * (one[0] - other[0]) >= 0 &&
-        towardsName * (one[1] - other[1]) >= 0 &&
-        towardsName * (one[2] - other[2]) >= 0;
+    const towards = lightName ? 1 : -1;
+    const covers = (a: Rgba, b: Rgba): boolean =>
+        towards * (a[0] - b[0]) >= 0 && towards * (a[1] - b[1]) >= 0 && towards * (a[2] - b[2]) >= 0;
 
     let hardest: Rgba[] = [];
     for (const ground of grounds) {
         if (!hardest.some((kept) => covers(kept, ground))) {
-            hardest = [...hardest.filter((kept) => !covers(ground, kept)), ground];
+            hardest = hardest.filter((kept) => !covers(ground, kept));
+            hardest.push(ground);
         }
     }
     return hardest;
 }
 
 /** Every ground a take can lie on over its clip stacks, and the grounds its name reads worst on. */
-type TakeGrounds = { bodies: readonly Rgba[]; all: readonly Rgba[]; underName: readonly Rgba[] };
+type TakeGrounds =
+    | { boxed: false; bodies: Rgba[]; all: Rgba[]; underName: Grounds }
+    | { boxed: true; bodies: GroundBox; all: GroundBox; underName: Grounds };
 
-function takeGrounds(stacks: readonly (readonly string[])[], sources: TakeSources): TakeGrounds {
-    const bodies: Rgba[] = [];
-    const all: Rgba[] = [];
-    const names: Rgba[] = [];
+/**
+ * Every ground the names of the stacks read over. Exact Pareto frontiers are kept up to the cap;
+ * past it, a covering box continues through the clips above the cap and covers them all. Above the
+ * cap the existing name-only fill is approximated conservatively; the outline and comp-tint
+ * guarantees still hold, and the cap adds no other fill movement.
+ */
+function takeNameGrounds(stacks: ClipStacks, sources: TakeSources): Grounds {
+    const lightName = hasLightName(sources.tokens);
+    let names: Rgba[] = [];
+    const boxes: GroundBox[] = [];
     for (const stack of stacks) {
-        const full = stackGrounds(stack, false, sources);
-        bodies.push(...full.bodies);
-        all.push(...full.all);
-        names.push(...stackGrounds(stack, true, sources).all);
+        let all: Rgba[] = [sources.tokens.lane.rgba];
+        for (const [index, color] of stack.entries()) {
+            all = hardestGrounds(composePaints(all, clipPaints(color, index, true, sources), false), lightName);
+            if (all.length > MAX_NAME_GROUNDS) {
+                let box = boundsOfPoints(all);
+                for (const [offset, rest] of stack.slice(index + 1).entries()) {
+                    const paints = clipPaints(rest, index + 1 + offset, true, sources);
+                    box = boundsOfPoints(composePaints(corners(box), paints, false));
+                }
+                boxes.push(box);
+                all = [];
+                break;
+            }
+        }
+        names = names.concat(all);
     }
-    return { bodies, all, underName: hardestGrounds(names, hasLightName(sources.tokens)) };
+    if (boxes.length > 0) {
+        boxes.push(boundsOfPoints(names));
+        return boxes.reduce(mergeBoxes);
+    }
+    return hardestGrounds(names, lightName);
 }
 
-/** Moves a fill away from the name ink, darker under a light name and lighter in white under a dark one. */
-function fillMover(shown: Rgba, tokens: Record<TokenName, TimelineInk>): (kept: number) => Rgba {
-    if (hasLightName(tokens)) {
-        return (kept) => clampRgba(scaleLightness(shown, kept));
+function takeGrounds(stacks: ClipStacks, sources: TakeSources): TakeGrounds {
+    const underName = takeNameGrounds(stacks, sources);
+    if (stacks.some((stack) => stack.length > EXACT_STACK_DEPTH)) {
+        const parts = stacks.filter((stack) => stack.length > 0).map((stack) => {
+            let bodies = boundsOfPoints([sources.tokens.lane.rgba]);
+            let all = boundsOfPoints([sources.tokens.lane.rgba]);
+            stack.forEach((color, index) => {
+                const paints = clipPaints(color, index, false, sources);
+                bodies = boundsOfPoints(composePaints(corners(bodies), paints, true));
+                all = boundsOfPoints(composePaints(corners(all), paints, false));
+            });
+            return { bodies, all };
+        });
+        return {
+            boxed: true,
+            bodies: parts.map((part) => part.bodies).reduce(mergeBoxes),
+            all: parts.map((part) => part.all).reduce(mergeBoxes),
+            underName,
+        };
     }
-    return (kept) => clampRgba(mixOklab(shown, kept, WHITE));
+    let bodies: Rgba[] = [];
+    let all: Rgba[] = [];
+    for (const stack of stacks) {
+        let stackBodies = [sources.tokens.lane.rgba];
+        let stackAll = [sources.tokens.lane.rgba];
+        stack.forEach((color, index) => {
+            const paints = clipPaints(color, index, false, sources);
+            stackBodies = composePaints(stackBodies, paints, true);
+            stackAll = composePaints(stackAll, paints, false);
+        });
+        bodies = bodies.concat(stackBodies);
+        all = all.concat(stackAll);
+    }
+    return { boxed: false, bodies, all, underName };
 }
 
 /** Whether the name ink reads on a chosen fill over every ground. */
-function nameReads(grounds: readonly Rgba[], fill: Rgba, tokens: Record<TokenName, TimelineInk>): boolean {
+function nameReads(grounds: Grounds, fill: Rgba, tokens: Tokens): boolean {
     const name = tokens[TAKE_NAME_INK].rgba;
-    return grounds.every((ground) => {
+    const listed = Array.isArray(grounds) ? grounds : [hasLightName(tokens) ? grounds.hi : grounds.lo];
+    return listed.every((ground) => {
         const behind = over(fill, CHOSEN_TAKE_TINT_ALPHA, ground);
         const tinted = over(tokens.comp.rgba, COMP_REGION_ALPHA, behind);
         return contrast(name, behind) >= NAME_CONTRAST && contrast(name, tinted) >= NAME_CONTRAST;
     });
 }
 
-/** The closest fill to the shown colour that keeps the name readable, and the move made to it. */
-function nameFill(
-    shown: Rgba,
-    grounds: readonly Rgba[],
-    tokens: Record<TokenName, TimelineInk>
-): { fill: Rgba; kept: number } {
-    if (nameReads(grounds, shown, tokens)) {
-        return { fill: shown, kept: 1 };
+/** Whether `line` is lighter than every ground in `box` or darker than every one, and reads at that end. */
+function readsBox(box: GroundBox, line: Rgba): boolean {
+    const value = luminance(line);
+    if (value > luminance(box.hi)) {
+        return contrast(line, box.hi) >= MARK_CONTRAST;
     }
-    const moved = fillMover(shown, tokens);
-    const kept = largestThatHolds((amount) => nameReads(grounds, moved(amount), tokens));
-    return { fill: moved(kept), kept };
-}
-
-/** The closest fill to the shown colour that accepts its outlines, beyond the move its name needed. */
-function outlineFill(
-    shown: Rgba,
-    fromKept: number,
-    tokens: Record<TokenName, TimelineInk>,
-    accepts: (fill: Rgba) => boolean
-): Rgba {
-    const moved = fillMover(shown, tokens);
-    const kept = largestThatHolds((amount) => accepts(moved(amount * fromKept)));
-    return moved(kept * fromKept);
+    if (value < luminance(box.lo)) {
+        return contrast(line, box.lo) >= MARK_CONTRAST;
+    }
+    return false;
 }
 
 /** Whether a line reads on every ground, plain and under a comp region. */
-function lineReads(grounds: readonly Rgba[], tokens: Record<TokenName, TimelineInk>): (line: Rgba) => boolean {
+function lineReads(grounds: Grounds, tokens: Tokens): (line: Rgba) => boolean {
     const comp = (color: Rgba): Rgba => over(tokens.comp.rgba, COMP_REGION_ALPHA, color);
-    return (line) =>
-        grounds.every(
-            (ground) => contrast(line, ground) >= MARK_CONTRAST && contrast(comp(line), comp(ground)) >= MARK_CONTRAST
-        );
+    if (Array.isArray(grounds)) {
+        return (line) =>
+            grounds.every(
+                (ground) =>
+                    contrast(line, ground) >= MARK_CONTRAST && contrast(comp(line), comp(ground)) >= MARK_CONTRAST
+            );
+    }
+    const tinted = overBox(tokens.comp.rgba, COMP_REGION_ALPHA, grounds);
+    return (line) => readsBox(grounds, line) && readsBox(tinted, comp(line));
 }
 
 /** The nearest reading line to `preferred`, moved from the theme's text ink, white or black. */
-function fallbackTakeLine(
-    reads: (line: Rgba) => boolean,
-    preferred: Rgba,
-    tokens: Record<TokenName, TimelineInk>
-): Rgba | null {
+function fallbackTakeLine(reads: (line: Rgba) => boolean, preferred: Rgba, tokens: Tokens): Rgba | null {
     for (const base of [tokens.textPrimary.rgba, WHITE, BLACK]) {
         if (reads(base)) {
             return fadedTo(base, preferred, reads);
@@ -566,42 +566,32 @@ function fallbackTakeLine(
 }
 
 /** The chosen take's line: its shown colour where it reads, else the nearest reading fallback. */
-function chosenTakeLine(
-    grounds: readonly Rgba[],
-    preferred: Rgba,
-    tokens: Record<TokenName, TimelineInk>
-): Rgba | null {
+function chosenTakeLine(grounds: Grounds, preferred: Rgba, tokens: Tokens): Rgba | null {
     const reads = lineReads(grounds, tokens);
     return reads(preferred) ? preferred : fallbackTakeLine(reads, preferred, tokens);
 }
 
-/** Another take's line: a grey where it reads, else the nearest reading fallback. */
-function otherTakeLine(grounds: readonly Rgba[], tokens: Record<TokenName, TimelineInk>): Rgba | null {
-    const reads = lineReads(grounds, tokens);
-    const grey = tokens.textSecondary.rgba;
-    if (reads(grey)) {
-        return fadedTo(grey, tokens.lane.rgba, reads);
-    }
-    return fallbackTakeLine(reads, grey, tokens);
-}
-
 /** Every ground a chosen take's outline is read on, with its fill over each. */
-function chosenOutlineGrounds(own: TakeGrounds, fill: Rgba, lanes: readonly Rgba[]): Rgba[] {
-    const filled = own.all.map((ground) => over(fill, CHOSEN_TAKE_TINT_ALPHA, ground));
+function chosenOutlineGrounds(own: TakeGrounds, fill: Rgba, lanes: readonly Rgba[]): Grounds {
     const laneFilled = lanes.map((lane) => over(fill, CHOSEN_TAKE_TINT_ALPHA, lane));
-    return [...own.bodies, ...filled, ...lanes, ...laneFilled];
+    if (!own.boxed) {
+        const filled = own.all.map((ground) => over(fill, CHOSEN_TAKE_TINT_ALPHA, ground));
+        return own.bodies.concat(filled, lanes, laneFilled);
+    }
+    const boxes = [
+        own.bodies,
+        overBox(fill, CHOSEN_TAKE_TINT_ALPHA, own.all),
+        boundsOfPoints(lanes),
+        boundsOfPoints(laneFilled),
+    ];
+    return boxes.reduce(mergeBoxes);
 }
 
 /**
  * Whether an offered track or clip colour is itself behind a fill that has to move. A clip under a
  * take beside an arbitrary clip is not the cause when the stack of offered clips alone reads.
  */
-function offeredColoursCause(
-    trackColor: string,
-    stacks: readonly (readonly string[])[],
-    fill: Rgba,
-    sources: TakeSources
-): boolean {
+function offeredColoursCause(trackColor: string, stacks: ClipStacks, fill: Rgba, sources: TakeSources): boolean {
     if (STOCK_COLOURS.includes(trackColor)) {
         return true;
     }
@@ -631,18 +621,35 @@ function createTakeInk(sources: TakeSources): TimelinePalette['takeInk'] {
         const shown = sources.shownColour(trackColor);
         const own = takeGrounds(clipStacks, sources);
         if (!chosen) {
-            const veiled = own.all.map((ground) => over(tokens.lane.rgba, OTHER_TAKE_VEIL_ALPHA, ground));
-            const line = otherTakeLine([tokens.lane.rgba, ...veiled], tokens) ?? tokens.textPrimary.rgba;
+            const lane = tokens.lane.rgba;
+            const grounds = own.boxed
+                ? mergeBoxes(boundsOfPoints([lane]), overBox(lane, OTHER_TAKE_VEIL_ALPHA, own.all))
+                : [lane].concat(own.all.map((ground) => over(lane, OTHER_TAKE_VEIL_ALPHA, ground)));
+            const reads = lineReads(grounds, tokens);
+            const grey = tokens.textSecondary.rgba;
+            const line =
+                (reads(grey) ? fadedTo(grey, lane, reads) : fallbackTakeLine(reads, grey, tokens)) ??
+                tokens.textPrimary.rgba;
             return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(line) };
         }
-        const nameGrounds = [...own.underName, ...lanes];
+        const nameGrounds: Grounds = Array.isArray(own.underName)
+            ? own.underName.concat(lanes)
+            : mergeBoxes(own.underName, boundsOfPoints(lanes));
         const accepts = (fill: Rgba): boolean =>
             nameReads(nameGrounds, fill, tokens) &&
             chosenTakeLine(chosenOutlineGrounds(own, fill, lanes), shown, tokens) !== null;
-        const nameMove = nameFill(shown, nameGrounds, tokens);
-        let fill = nameMove.fill;
+        const moved = hasLightName(tokens)
+            ? (kept: number) => clampRgba(scaleLightness(shown, kept))
+            : (kept: number) => clampRgba(mixOklab(shown, kept, WHITE));
+        let kept = 1;
+        let fill = shown;
+        if (!nameReads(nameGrounds, fill, tokens)) {
+            kept = largestThatHolds((amount) => nameReads(nameGrounds, moved(amount), tokens));
+            fill = moved(kept);
+        }
         if (!accepts(fill) && !offeredColoursCause(trackColor, clipStacks, fill, sources)) {
-            fill = outlineFill(shown, nameMove.kept, tokens, accepts);
+            const outlineKept = largestThatHolds((amount) => accepts(moved(amount * kept)));
+            fill = moved(outlineKept * kept);
         }
         const line = chosenTakeLine(chosenOutlineGrounds(own, fill, lanes), shown, tokens) ?? shown;
         return { fill: inkOf(fill), fillAlpha: CHOSEN_TAKE_TINT_ALPHA, line: inkOf(line) };
@@ -660,16 +667,7 @@ function createTakeInkCache(sources: TakeSources): TimelinePalette['takeInk'] {
             .map((stack) => stack.map((color) => color || track));
         const key = `${track}\u0000${stacks.map((stack) => stack.join('\u0001')).join('\u0002')}`;
         const cache = chosen ? chosenCache : otherCache;
-        const cached = cache.get(key);
-        if (cached) {
-            return cached;
-        }
-        const ink = takeInk(track, stacks, chosen);
-        if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
-            cache.clear();
-        }
-        cache.set(key, ink);
-        return ink;
+        return cacheValue(cache, key, () => takeInk(track, stacks, chosen));
     };
 }
 
@@ -677,7 +675,7 @@ type TokenValue = { name: TokenName; value: string };
 
 type SettingValue = { name: SettingName; value: string };
 
-function themeSettings(values: readonly SettingValue[]): ThemeSettings {
+function themeSettings(values: readonly SettingValue[]): Theme {
     const setting = (name: SettingName): string => values.find((entry) => entry.name === name)?.value ?? '';
     // Without a stylesheet the body and edge are the clip's colour itself and the handles are opaque.
     const share = (name: SettingName): number => {
@@ -689,16 +687,13 @@ function themeSettings(values: readonly SettingValue[]): ThemeSettings {
         liftsColour: setting('clipSource') === 'lifted',
         maxChroma: Number.isFinite(maxChroma) ? maxChroma : Number.POSITIVE_INFINITY,
         edgeWeight: share('edgeWeight'),
-        bodyShares: { top: share('bodyTopWeight'), bottom: share('bodyBottomWeight') },
+        shares: { top: share('bodyTopWeight'), bottom: share('bodyBottomWeight') },
         handleAlpha: share('handleAlpha'),
     };
 }
 
-function createPalette(values: readonly TokenValue[], settings: ThemeSettings): TimelinePalette {
-    const tokens = Object.fromEntries(values.map(({ name, value }) => [name, tokenInk(value)])) as Record<
-        TokenName,
-        TimelineInk
-    >;
+function createPalette(values: readonly TokenValue[], settings: Theme): TimelinePalette {
+    const tokens = Object.fromEntries(values.map(({ name, value }) => [name, tokenInk(value)])) as Tokens;
     const mixClipInk = createClipInkMixer(tokens, settings);
     const clipInk = createClipInkCache(mixClipInk);
     let mutedName: TimelineInk | null = null;

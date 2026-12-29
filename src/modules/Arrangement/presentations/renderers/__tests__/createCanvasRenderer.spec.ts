@@ -833,6 +833,51 @@ describe('createCanvasRenderer', () => {
         });
     });
 
+    it.each(['dark', 'light'] as const)(
+        'draws a take over a 4-deep overlapping clip stack in the %s theme',
+        (theme) => {
+            applyShippedTheme(theme);
+            const trackColor = 'oklch(0.40 0.08 250)';
+            const colors = TRACK_COLOR_PALETTE.slice(0, 4);
+            takeLaneMock.takeLanes = {
+                lanes: [
+                    {
+                        trackId: 't1',
+                        takes: [{ id: 'take', name: 'Take', startBeat: 0, endBeat: 4, selected: true }],
+                        activeCompRegions: [],
+                    },
+                ],
+            };
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            const { borders, fills } = recordTakes();
+
+            renderer.render(
+                createTestModel({
+                    tracks: [
+                        createTestTrack({
+                            id: 't1',
+                            index: 0,
+                            color: trackColor,
+                            height: 64,
+                            clips: colors.map((color, index) =>
+                                createTestClip({ id: `clip-${index}`, color, startBeat: 0, endBeat: 16 })
+                            ),
+                        }),
+                    ],
+                })
+            );
+
+            const palette = readTimelinePalette();
+            const expected = palette.takeInk(trackColor, [colors], true);
+            expect(fills.find((fill) => fill.h === 15)).toMatchObject({
+                ink: expected.fill.css,
+                alpha: expected.fillAlpha,
+            });
+            expect(borders.map((border) => border.ink)).toEqual([expected.line.css]);
+        }
+    );
+
     it('lays a take on whole device pixels after the scroll, where WebGPU lays it', () => {
         Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.5 });
         takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(1), activeCompRegions: [] }] };

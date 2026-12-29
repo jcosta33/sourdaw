@@ -485,20 +485,18 @@ function shownTrackColour(theme: 'dark' | 'light', color: string): Rgba {
 }
 
 /**
- * The fill the existing name-only rule gives a take: the shown colour while its name reads over
- * every name ground and lane, otherwise the colour moved only as far as the name needs. The fill
- * gate is pinned against this independent calculation, not against the palette's own fill search.
+ * The fill the existing name-only rule gives a take over `grounds`: the shown colour while its name
+ * reads, otherwise the colour moved only as far as the name needs. The fill gate is pinned against
+ * this independent calculation, not against the palette's own fill search.
  */
-function nameOnlyFill(
+function nameOnlyFillFromGrounds(
     palette: TimelinePalette,
     theme: 'dark' | 'light',
     trackColor: string,
-    stacks: readonly (readonly string[])[]
+    grounds: readonly Rgba[]
 ): Rgba {
     const shown = shownTrackColour(theme, trackColor);
     const name = palette[TAKE_NAME_INK].rgba;
-    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
-    const grounds = [...stacks.flatMap((stack) => stackGrounds(palette, stack, true).all), ...lanes];
     const reads = (fill: Rgba): boolean =>
         grounds.every((ground) => {
             const behind = over(fill, 0.65, ground);
@@ -523,6 +521,232 @@ function nameOnlyFill(
         }
     }
     return moved(good);
+}
+
+/** The name-only fill over every name ground and lane the stacks make. */
+function nameOnlyFill(
+    palette: TimelinePalette,
+    theme: 'dark' | 'light',
+    trackColor: string,
+    stacks: readonly (readonly string[])[]
+): Rgba {
+    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+    return nameOnlyFillFromGrounds(palette, theme, trackColor, [
+        ...stacks.flatMap((stack) => stackGrounds(palette, stack, true).all),
+        ...lanes,
+    ]);
+}
+
+type GroundBox = { lo: Rgba; hi: Rgba };
+type StackPaint = { body: Rgba; bodyAlpha: number; content: Rgba; contentAlphas: readonly number[] };
+
+/** One level of a stack's paints, matching the looks and fades the renderer can draw. */
+function stackPaints(palette: TimelinePalette, color: string, index: number, thinned: boolean): StackPaint[] {
+    const share = thinned ? CONTENT_SHARE_BEHIND_TAKE_NAME : 1;
+    return STACK_LOOKS.flatMap(({ muted, selected, ghost }) => {
+        const ink = palette.clipInk(color, clipInkVariant({ muted, selected }));
+        const fade = clipFade({ muted, ghost });
+        const bodyAlpha = fade.body * (index > 0 ? OVERLAP_BODY_ALPHA : 1);
+        const contentAlphas = [...new Set([fade.content, 1])].map((alpha) => alpha * share);
+        return [ink.bodyTop, ink.bodyBottom].map((paint) => ({
+            body: paint.rgba,
+            bodyAlpha,
+            content: ink.content.rgba,
+            contentAlphas,
+        }));
+    });
+}
+
+/** The channel-wise box covering `grounds`. */
+function groundBox(grounds: readonly Rgba[]): GroundBox {
+    let lo: Rgba = [Infinity, Infinity, Infinity, 1];
+    let hi: Rgba = [-Infinity, -Infinity, -Infinity, 1];
+    for (const [red, green, blue] of grounds) {
+        lo = [Math.min(lo[0], red), Math.min(lo[1], green), Math.min(lo[2], blue), 1];
+        hi = [Math.max(hi[0], red), Math.max(hi[1], green), Math.max(hi[2], blue), 1];
+    }
+    return { lo, hi };
+}
+
+function mergeGroundBoxes(one: GroundBox, other: GroundBox): GroundBox {
+    return {
+        lo: [Math.min(one.lo[0], other.lo[0]), Math.min(one.lo[1], other.lo[1]), Math.min(one.lo[2], other.lo[2]), 1],
+        hi: [Math.max(one.hi[0], other.hi[0]), Math.max(one.hi[1], other.hi[1]), Math.max(one.hi[2], other.hi[2]), 1],
+    };
+}
+
+function overBox(ink: Rgba, alpha: number, box: GroundBox): GroundBox {
+    return { lo: over(ink, alpha, box.lo), hi: over(ink, alpha, box.hi) };
+}
+
+/** The box covering every ground a level's paints make over `box`. */
+function paintBox(box: GroundBox, paints: readonly StackPaint[], bodiesOnly: boolean): GroundBox {
+    let result = groundBox([]);
+    for (const paint of paints) {
+        const body = overBox(paint.body, paint.bodyAlpha, box);
+        result = mergeGroundBoxes(result, body);
+        if (!bodiesOnly) {
+            for (const alpha of paint.contentAlphas) {
+                result = mergeGroundBoxes(result, overBox(paint.content, alpha, body));
+            }
+        }
+    }
+    return result;
+}
+
+/** Every body and content ground of a deep stack, as boxes covering them. */
+function stackBoxes(palette: TimelinePalette, stack: readonly string[]): { bodies: GroundBox; all: GroundBox } {
+    let bodies = groundBox([palette.lane.rgba]);
+    let all = bodies;
+    stack.forEach((color, index) => {
+        const paints = stackPaints(palette, color, index, false);
+        bodies = paintBox(bodies, paints, true);
+        all = paintBox(all, paints, false);
+    });
+    return { bodies, all };
+}
+
+/** The Pareto-hard grounds for a light name, or the darkest for a dark one. */
+function hardestGrounds(grounds: readonly Rgba[], lightName: boolean): Rgba[] {
+    const towards = lightName ? 1 : -1;
+    const covers = (one: Rgba, other: Rgba): boolean =>
+        towards * (one[0] - other[0]) >= 0 &&
+        towards * (one[1] - other[1]) >= 0 &&
+        towards * (one[2] - other[2]) >= 0;
+
+    let hardest: Rgba[] = [];
+    for (const ground of grounds) {
+        if (!hardest.some((kept) => covers(kept, ground))) {
+            hardest = hardest.filter((kept) => !covers(ground, kept));
+            hardest.push(ground);
+        }
+    }
+    return hardest;
+}
+
+function composeGroundPoints(grounds: readonly Rgba[], paints: readonly StackPaint[], bodiesOnly: boolean): Rgba[] {
+    return grounds.flatMap((ground) =>
+        paints.flatMap((paint) => {
+            const body = over(paint.body, paint.bodyAlpha, ground);
+            return bodiesOnly
+                ? [body]
+                : [body, ...paint.contentAlphas.map((alpha) => over(paint.content, alpha, body))];
+        })
+    );
+}
+
+/** Every name ground of a stack the palette's pruning could keep, without its cap. */
+function stackNameFrontier(palette: TimelinePalette, stack: readonly string[]): Rgba[] {
+    const lightName = luminance(palette[TAKE_NAME_INK].rgba) > luminance(palette.lane.rgba);
+    let grounds = [palette.lane.rgba];
+    stack.forEach((color, index) => {
+        grounds = hardestGrounds(
+            composeGroundPoints(grounds, stackPaints(palette, color, index, true), false),
+            lightName
+        );
+    });
+    return grounds;
+}
+
+/** Whether `line` sits outside `box`'s light range and reads at its nearest end. */
+function readsBox(box: GroundBox, line: Rgba): boolean {
+    const value = luminance(line);
+    if (value > luminance(box.hi)) {
+        return contrast(line, box.hi) >= 3;
+    }
+    if (value < luminance(box.lo)) {
+        return contrast(line, box.lo) >= 3;
+    }
+    return false;
+}
+
+/** Names and both outlines of a deep stack read over the grounds it can make. */
+function expectDeepTakeReadable(palette: TimelinePalette, trackColor: string, stack: readonly string[]): void {
+    const boxes = stackBoxes(palette, stack);
+    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+    const laneBox = groundBox(lanes);
+    const names = [...stackNameFrontier(palette, stack), ...lanes];
+    const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
+    const name = palette[TAKE_NAME_INK].rgba;
+
+    for (const chosen of [false, true]) {
+        const take = palette.takeInk(trackColor, [stack], chosen);
+        const lineGrounds = chosen
+            ? mergeGroundBoxes(
+                  boxes.bodies,
+                  mergeGroundBoxes(
+                      overBox(take.fill.rgba, take.fillAlpha, boxes.all),
+                      mergeGroundBoxes(laneBox, overBox(take.fill.rgba, take.fillAlpha, laneBox))
+                  )
+              )
+            : mergeGroundBoxes(groundBox([palette.lane.rgba]), overBox(palette.lane.rgba, 0.6, boxes.all));
+        const label = chosen ? 'chosen' : 'other';
+
+        expect(readsBox(lineGrounds, take.line.rgba), `${label} outline`).toBe(true);
+        expect(
+            readsBox(overBox(palette.comp.rgba, COMP_REGION_ALPHA, lineGrounds), comp(take.line.rgba)),
+            `${label} outline under comp`
+        ).toBe(true);
+
+        if (chosen) {
+            for (const ground of names) {
+                const behind = over(take.fill.rgba, take.fillAlpha, ground);
+                expect(contrast(name, behind), 'chosen name').toBeGreaterThanOrEqual(4.5);
+                expect(contrast(name, comp(behind)), 'chosen name under comp').toBeGreaterThanOrEqual(4.5);
+            }
+        }
+    }
+}
+
+/**
+ * Both names and both outlines of a deep stack read over the grounds they are drawn on. The
+ * chosen name is read over the thinned name grounds; the other name over the lane veil and the
+ * full clip grounds. Returns the chosen ink, the exact name-only fill and the exact frontier size.
+ */
+function expectDeepTakeNamesAndOutlines(
+    palette: TimelinePalette,
+    theme: 'dark' | 'light',
+    trackColor: string,
+    stack: readonly string[]
+): { take: TakeInk; nameOnly: Rgba; frontier: number } {
+    const boxes = stackBoxes(palette, stack);
+    const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+    const laneBox = groundBox(lanes);
+    const frontier = stackNameFrontier(palette, stack);
+    const names = [...frontier, ...lanes];
+    const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
+    const name = palette[TAKE_NAME_INK].rgba;
+    const other = palette.takeInk(trackColor, [stack], false);
+    const chosen = palette.takeInk(trackColor, [stack], true);
+
+    for (const { isChosen, take } of [{ isChosen: false, take: other }, { isChosen: true, take: chosen }]) {
+        const lineGrounds = isChosen
+            ? mergeGroundBoxes(
+                  boxes.bodies,
+                  mergeGroundBoxes(
+                      overBox(take.fill.rgba, take.fillAlpha, boxes.all),
+                      mergeGroundBoxes(laneBox, overBox(take.fill.rgba, take.fillAlpha, laneBox))
+                  )
+              )
+            : mergeGroundBoxes(groundBox([palette.lane.rgba]), overBox(palette.lane.rgba, 0.6, boxes.all));
+        const label = isChosen ? 'chosen' : 'other';
+
+        expect(readsBox(lineGrounds, take.line.rgba), `${label} outline`).toBe(true);
+        expect(
+            readsBox(overBox(palette.comp.rgba, COMP_REGION_ALPHA, lineGrounds), comp(take.line.rgba)),
+            `${label} outline under comp`
+        ).toBe(true);
+
+        const nameGrounds = isChosen ? names : [boxes.all.lo, boxes.all.hi, ...lanes];
+        for (const ground of nameGrounds) {
+            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+            expect(contrast(name, behind), `${label} name`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(name, comp(behind)), `${label} name under comp`).toBeGreaterThanOrEqual(4.5);
+        }
+    }
+
+    const nameOnly = nameOnlyFillFromGrounds(palette, theme, trackColor, names);
+    return { take: chosen, nameOnly, frontier: frontier.length };
 }
 
 describe('take names in the light theme', () => {
@@ -1077,6 +1301,35 @@ describe.each(['dark', 'light'] as const)('the cause-based take fill gate in the
     });
 });
 
+describe.each(['dark', 'light'] as const)('deep overlapping take stacks in the %s theme', (theme) => {
+    beforeEach(() => applyTheme(theme));
+
+    it.each([4, 8])('reads the chosen name and both outlines on a %d-deep offered stack', (depth) => {
+        const palette = readTimelinePalette();
+
+        expectDeepTakeReadable(palette, TRACK_COLOR_PALETTE[0], TRACK_COLOR_PALETTE.slice(0, depth));
+    });
+
+    it('keeps every offered track at the name-only fill over 4-deep and 8-deep offered stacks', () => {
+        const palette = readTimelinePalette();
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const stacks = [4, 8].map((depth) => {
+            const colors = TRACK_COLOR_PALETTE.slice(0, depth);
+            return { depth, colors, nameGrounds: [...stackNameFrontier(palette, colors), ...lanes] };
+        });
+
+        for (const offeredTrack of OFFERED_COLOURS) {
+            for (const { depth, colors, nameGrounds } of stacks) {
+                const take = palette.takeInk(offeredTrack, [colors], true);
+                const expected = nameOnlyFillFromGrounds(palette, theme, offeredTrack, nameGrounds);
+                expect(channels(take.fill.rgba), `${offeredTrack} over a ${depth}-deep stack`).toEqual(
+                    channels(expected)
+                );
+            }
+        }
+    });
+});
+
 describe('the light theme', () => {
     beforeEach(() => applyTheme('light'));
 
@@ -1126,6 +1379,37 @@ describe('the light theme', () => {
         expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
         expect(Math.min(...ratios)).toBeLessThan(4.6);
         expect(luminance(take.line.rgba)).toBeLessThan(luminance(shown));
+    });
+});
+
+describe('deep offered stacks beyond the name-ground cap in the light theme', () => {
+    beforeEach(() => applyTheme('light'));
+
+    it('keeps both names and outlines readable and records the covering box fill', () => {
+        const palette = readTimelinePalette();
+        const trackColor = 'oklch(0.40 0.08 70)';
+        const stack = [
+            'oklch(0.42 0.06 200)',
+            'oklch(0.40 0.07 0)',
+            'oklch(0.40 0.06 270)',
+            'oklch(0.38 0.08 330)',
+            'oklch(0.38 0.08 200)',
+            'oklch(0.38 0.08 330)',
+            'oklch(0.38 0.08 330)',
+            'oklch(0.40 0.08 250)',
+            'oklch(0.38 0.09 0)',
+            'oklch(0.39 0.08 45)',
+        ];
+
+        const { take, nameOnly, frontier } = expectDeepTakeNamesAndOutlines(palette, 'light', trackColor, stack);
+
+        // The exact frontier is above the 1024 name-ground cap, so the palette uses its covering box.
+        // An offered-only stack cannot take outline-driven fill movement, so the difference is the name box.
+        expect(frontier).toBe(1161);
+        expect(frontier).toBeGreaterThan(1024);
+        expect(channels(take.fill.rgba)).toEqual([191, 143, 85]);
+        expect(channels(nameOnly)).toEqual([190, 142, 83]);
+        expect(channels(take.fill.rgba)).not.toEqual(channels(nameOnly));
     });
 });
 
