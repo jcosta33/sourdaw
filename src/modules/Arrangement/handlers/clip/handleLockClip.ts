@@ -1,4 +1,5 @@
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
+import { createExpectedValueSessionEntryValidator } from '#/utils/createExpectedValueSessionEntryValidator';
 
 import { lockClip } from '../../useCases/clipEditing/lockClip';
 import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -21,4 +22,13 @@ export const handleLockClip = createExpectedValueHandler<'lockClip', boolean>({
         toGuardedHandlerExecutionResult(lockClip(action.payload.clipId, action.payload.locked), {
             guarded: action.payload.expectedLocked !== undefined,
         }),
+    validateSessionEntry: createExpectedValueSessionEntryValidator({
+        readLeg: (action) => {
+            if (action === null || action === undefined || action.type !== 'lockClip') {
+                return null;
+            }
+            const { clipId, locked, expectedLocked } = action.payload;
+            return { target: clipId, value: locked, expected: expectedLocked };
+        },
+    }),
 });

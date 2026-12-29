@@ -933,6 +933,8 @@ describe('live Levain content progress', () => {
                 releaseLevainBank: () => Promise.resolve(null),
                 registerTimelineSample: () => Promise.reject(new Error('unexpected timeline sample')),
                 renderGraphOffline: () => Promise.reject(new Error('unexpected render')),
+                beginGraphOffline: () => Promise.reject(new Error('unexpected sectioned render')),
+                nextGraphOfflineSection: () => Promise.reject(new Error('unexpected sectioned render')),
                 applyGraphCommands: () => Promise.reject(new Error('unexpected apply')),
                 mapGraphBatch: () => Promise.reject(new Error('unexpected map')),
             },

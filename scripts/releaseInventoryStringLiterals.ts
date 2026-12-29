@@ -1,28 +1,79 @@
-export function stringLiterals(contents: string): string[] {
+import { extname } from 'node:path';
+
+import ts from 'typescript';
+
+function scriptKindForPath(sourcePath: string): ts.ScriptKind | undefined {
+    switch (extname(sourcePath).toLowerCase()) {
+        case '.ts':
+        case '.mts':
+        case '.cts':
+            return ts.ScriptKind.TS;
+        case '.tsx':
+            return ts.ScriptKind.TSX;
+        case '.js':
+        case '.mjs':
+        case '.cjs':
+            return ts.ScriptKind.JS;
+        case '.jsx':
+            return ts.ScriptKind.JSX;
+        default:
+            return undefined;
+    }
+}
+
+function regularExpressionEnds(contents: string, sourcePath: string, scriptKind: ts.ScriptKind): Map<number, number> {
+    const sourceFile = ts.createSourceFile(sourcePath, contents, ts.ScriptTarget.Latest, false, scriptKind);
+    const ends = new Map<number, number>();
+
+    function visit(node: ts.Node): void {
+        if (ts.isRegularExpressionLiteral(node)) {
+            ends.set(node.getStart(sourceFile), node.getEnd());
+        }
+        ts.forEachChild(node, visit);
+    }
+
+    visit(sourceFile);
+    return ends;
+}
+
+function skipCommentOrRegularExpression(
+    contents: string,
+    index: number,
+    regularExpressionEndByStart: ReadonlyMap<number, number>
+): number | undefined {
+    const character = contents[index]!;
+    const next = contents[index + 1];
+    if (character === '/') {
+        if (next === '/') {
+            const end = contents.indexOf('\n', index + 2);
+            return end === -1 ? contents.length : end;
+        }
+        if (next === '*') {
+            const end = contents.indexOf('*/', index + 2);
+            return end === -1 ? contents.length : end + 1;
+        }
+        const end = regularExpressionEndByStart.get(index);
+        return end === undefined ? undefined : end - 1;
+    }
+    if (character === '#') {
+        const end = contents.indexOf('\n', index + 1);
+        return end === -1 ? contents.length : end;
+    }
+    return undefined;
+}
+
+export function stringLiterals(contents: string, sourcePath = 'source.ts'): string[] {
+    const scriptKind = scriptKindForPath(sourcePath);
+    let regularExpressionEndByStart = new Map<number, number>();
+    if (scriptKind !== undefined && contents.includes('/')) {
+        regularExpressionEndByStart = regularExpressionEnds(contents, sourcePath, scriptKind);
+    }
     const values: string[] = [];
     for (let index = 0; index < contents.length; index += 1) {
         const character = contents[index]!;
-        const next = contents[index + 1];
-        if (character === '/' && next === '/') {
-            index = contents.indexOf('\n', index + 2);
-            if (index === -1) {
-                break;
-            }
-            continue;
-        }
-        if (character === '/' && next === '*') {
-            const end = contents.indexOf('*/', index + 2);
-            if (end === -1) {
-                break;
-            }
-            index = end + 1;
-            continue;
-        }
-        if (character === '#') {
-            index = contents.indexOf('\n', index + 1);
-            if (index === -1) {
-                break;
-            }
+        const skippedIndex = skipCommentOrRegularExpression(contents, index, regularExpressionEndByStart);
+        if (skippedIndex !== undefined) {
+            index = skippedIndex;
             continue;
         }
         if (character !== "'" && character !== '"' && character !== '`') {

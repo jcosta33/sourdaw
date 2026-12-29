@@ -7,6 +7,7 @@ import {
     notifyDeferredChange,
     releaseAdapterPendingWrite,
     releaseUnclaimedSupersededPendings,
+    selectAuthorityLocalValue,
     type AdapterPendingWrite,
     type AutomergeStorageAdapterState,
 } from './automergeStorageAdapterState';
@@ -459,7 +460,7 @@ export class AutomergeStorageAdapterAuthority<TData, TWriteMetadata> {
             return null;
         }
         // A later owner may already be visible. Only this owner's view (with explicit local edits projected into it) belongs in its committed baseline.
-        const localValue = this.resolveAuthorityLocalValue(input.pending);
+        const localValue = selectAuthorityLocalValue(state, input.pending);
         const projectionPurpose = input.pending.revision === state.cachedRevision ? 'visible' : 'baseline';
         let projected = this.projectAuthorityValue({ decoded, localValue, purpose: projectionPurpose });
         if (decoded !== undefined) {
@@ -467,7 +468,7 @@ export class AutomergeStorageAdapterAuthority<TData, TWriteMetadata> {
                 this.settleStaleCommittedWrite(input.pending, input.claimRevision);
                 return null;
             }
-            const currentLocalValue = this.resolveAuthorityLocalValue(input.pending);
+            const currentLocalValue = selectAuthorityLocalValue(state, input.pending);
             if (projected !== null && currentLocalValue !== null && options?.projectCommittedLocalState) {
                 projected = this.codec.projectCommitLocalState(projected, currentLocalValue);
             }
@@ -477,9 +478,6 @@ export class AutomergeStorageAdapterAuthority<TData, TWriteMetadata> {
             return null;
         }
         return { decoded, projected };
-    }
-    private resolveAuthorityLocalValue(pending: AdapterPendingWrite<TData, TWriteMetadata>): TData | null {
-        return this.state.options?.preserveLocalRuntimeStateOnRecompute ? pending.value : this.state.cachedValue;
     }
 
     private projectAuthorityValue(input: {

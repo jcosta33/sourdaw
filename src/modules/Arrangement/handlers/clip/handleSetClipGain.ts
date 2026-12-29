@@ -17,6 +17,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isSetClipGainSessionEntry } from './clipValueSessionEntryValidators';
+
 type SetClipGainAction = Extract<AppAction, { type: 'setClipGain' }>;
 
 function findClipLocation(clipId: string): { trackId: string; clip: Clip } | undefined {
@@ -195,4 +197,5 @@ export const handleSetClipGain = createHandler<'setClipGain'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetClipGainSessionEntry,
 });

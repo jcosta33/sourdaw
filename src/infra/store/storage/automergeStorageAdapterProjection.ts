@@ -55,7 +55,10 @@ export class AutomergeStorageAdapterProjection<TData, TWriteMetadata> {
         const state = this.state;
         const options = state.options;
         const projectCommittedLocalState = options?.projectCommittedLocalState;
-        if (!options?.preserveLocalRuntimeStateOnRecompute || !projectCommittedLocalState) {
+        if (
+            !(options?.preserveLocalRuntimeStateOnRecompute || options?.projectLocalRuntimeUpdatesAcrossOwners) ||
+            !projectCommittedLocalState
+        ) {
             return;
         }
         const project = (authorityValue: TData): TData =>

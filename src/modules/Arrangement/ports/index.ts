@@ -1,0 +1,1 @@
+export { bacteriaModAssignmentsProjectionPort } from './bacteriaModAssignmentsProjectionPort';

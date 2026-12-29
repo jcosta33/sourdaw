@@ -144,6 +144,8 @@ export type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     isLocalRuntimeStateUpdate?: (input: { currentValue: TData; nextValue: TData }) => boolean;
     /** Keep declared local fields when a pending owner settles and the visible authority is recomputed. */
     preserveLocalRuntimeStateOnRecompute?: true;
+    /** Project explicit local runtime updates across committed and pending owners. */
+    projectLocalRuntimeUpdatesAcrossOwners?: true;
 };
 
 /**

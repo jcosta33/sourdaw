@@ -18,6 +18,17 @@ async function closeBacteria(page: Page): Promise<void> {
     await expect(close).toHaveCount(0);
 }
 
+/** The undo count lives in the Audio status card, opened by the status-bar engine key. */
+async function expectUndoCount(page: Page, count: string): Promise<void> {
+    const statusBar = page.getByRole('contentinfo', { name: 'Application status' });
+    await statusBar.getByRole('button', { name: /^Audio / }).click();
+    const card = page.getByRole('dialog', { name: 'Audio status' });
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('button', { name: /^\d+ undos?\. Toggle undo history panel$/ })).toHaveText(count);
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+}
+
 test('Bacteria Mix keyboard edit has its own undo and redo', async ({ page }) => {
     test.setTimeout(120000);
     await setupWorkspace(page);
@@ -30,15 +41,14 @@ test('Bacteria Mix keyboard edit has its own undo and redo', async ({ page }) =>
     await page.getByRole('menuitem', { name: 'Bacteria', exact: true }).click();
     const device = inspector.getByRole('button', { name: /^Bypass Bacteria/i });
     await expect(device).toBeVisible();
-    const history = page.getByRole('button', { name: 'Toggle undo history panel', exact: true });
-    await expect(history).toHaveText('2 undos');
+    await expectUndoCount(page, '2 undos');
     await openBacteria(page);
     const mix = page.getByRole('slider', { name: 'Mix', exact: true });
     await expect(mix).toHaveAttribute('aria-valuenow', '1');
     await mix.focus();
     await page.keyboard.press('Home');
     await expect(mix).toHaveAttribute('aria-valuenow', '0');
-    await expect(history).toHaveText('3 undos');
+    await expectUndoCount(page, '3 undos');
     await closeBacteria(page);
     await page.getByTestId('transport-undo').click();
     await expect(device).toBeVisible();

@@ -220,3 +220,23 @@ export function releaseUnclaimedSupersededPendings<TData, TWriteMetadata>(
         }
     }
 }
+
+/** Pick this owner's local view for a committed write while another owner may already be visible. */
+export function selectAuthorityLocalValue<TData, TWriteMetadata>(
+    state: AutomergeStorageAdapterState<TData, TWriteMetadata>,
+    pending: AdapterPendingWrite<TData, TWriteMetadata>
+): TData | null {
+    const options = state.options;
+    if (options?.preserveLocalRuntimeStateOnRecompute) {
+        return pending.value;
+    }
+    if (options?.projectLocalRuntimeUpdatesAcrossOwners) {
+        if (state.committedCacheRevision > pending.revision) {
+            return state.committedCacheValue;
+        }
+        if (state.cachedRevision > state.committedCacheRevision && state.cachedRevision !== pending.revision) {
+            return pending.value;
+        }
+    }
+    return state.cachedValue;
+}

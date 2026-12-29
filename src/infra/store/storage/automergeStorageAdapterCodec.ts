@@ -14,6 +14,7 @@ import type {
 import { getAutomergeStoragePort } from './automergeStorageRuntime';
 import { detachAutomergeJsonValue } from './automergeStorageJsonValue';
 import type { AutomergeStorageOptions } from './automergeStorageTypes';
+import { createAuthorityProjectors } from './projectAutomergeStorageView';
 import { canonicalProjectionKey } from './projectionPreservesRawValue';
 import { reconcileCrdtSlot, type CrdtSlotPresence } from './reconcileCrdtSlot';
 import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
@@ -45,10 +46,15 @@ export type AutomergeStorageSlotMutationInput<TData, TWriteMetadata> = {
 export class AutomergeStorageSlotCodec<TData, TWriteMetadata> {
     private state: AutomergeStorageAdapterState<TData, TWriteMetadata>;
     private options: AutomergeStorageOptions<TData, TWriteMetadata> | undefined;
+    private authorityProjectors: ReturnType<typeof createAuthorityProjectors<TData>>;
 
     constructor(deps: AutomergeStorageSlotCodecDeps<TData, TWriteMetadata>) {
         this.state = deps.state;
         this.options = deps.options;
+        this.authorityProjectors = createAuthorityProjectors(
+            Boolean(this.options?.toCrdt),
+            this.options?.projectCommittedLocalState
+        );
     }
 
     captureBaseDocumentPresence(): CrdtSlotPresence | undefined {
@@ -83,22 +89,11 @@ export class AutomergeStorageSlotCodec<TData, TWriteMetadata> {
     }
 
     mergePartialAuthority(localValue: TData | null, authorityValue: TData): TData {
-        if (
-            this.options?.toCrdt &&
-            localValue !== null &&
-            typeof localValue === 'object' &&
-            typeof authorityValue === 'object'
-        ) {
-            return { ...localValue, ...authorityValue };
-        }
-        return authorityValue;
+        return this.authorityProjectors.mergePartialAuthority(localValue, authorityValue);
     }
 
     projectCommitLocalState(authorityValue: TData | null, localValue: TData | null): TData | null {
-        if (!this.options?.projectCommittedLocalState || authorityValue === null || localValue === null) {
-            return authorityValue;
-        }
-        return this.options.projectCommittedLocalState({ authorityValue, localValue });
+        return this.authorityProjectors.projectCommitLocalState(authorityValue, localValue);
     }
 
     keepLocalRuntimeState(
@@ -106,13 +101,7 @@ export class AutomergeStorageSlotCodec<TData, TWriteMetadata> {
         localValue: TData | null,
         options: StorageHydrateOptions | undefined
     ): TData | null {
-        if (!options?.keepLocalRuntimeState || !this.options?.projectCommittedLocalState) {
-            return authorityValue;
-        }
-        if (authorityValue === null || localValue === null) {
-            return authorityValue;
-        }
-        return this.options.projectCommittedLocalState({ authorityValue, localValue });
+        return this.authorityProjectors.keepLocalRuntimeState(authorityValue, localValue, options);
     }
 
     readRawDocumentValues(document: AutomergeStorageReadableDoc): readonly unknown[] | undefined {
