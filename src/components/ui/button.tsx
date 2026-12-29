@@ -60,6 +60,8 @@ const buttonVariants = cva(
                 inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
+                /** A named key of the transport and title bars: its lamp, then its word. */
+                bar: 'h-[26px] rounded-sm px-[9px] text-dense',
                 /** A device panel's key. */
                 panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs leading-[1.3]',
                 /** A device panel's key where the row is tight. */
@@ -90,7 +92,11 @@ const buttonVariants = cva(
             { variant: [...QUIET_VARIANTS], class: 'daw-key-quiet disabled:opacity-100' },
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
-            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'panel', 'panel-sm'], class: 'daw-lamp' },
+            {
+                variant: [...LAMP_VARIANTS],
+                size: ['default', 'xs', 'sm', 'bar', 'panel', 'panel-sm'],
+                class: 'daw-lamp',
+            },
             { variant: [...LAMP_VARIANTS], size: 'icon', class: 'daw-lamp-over' },
             {
                 variant: [...LAMP_VARIANTS],

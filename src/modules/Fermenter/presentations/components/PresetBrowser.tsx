@@ -10,7 +10,8 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
-// Consumer-local shape (AGENTS.md §95 — model isolation). Only the fields this browser renders.
+// Consumer-local shape (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). Only the fields this browser renders.
 type SoundPreset = {
     id: string;
     name: string;

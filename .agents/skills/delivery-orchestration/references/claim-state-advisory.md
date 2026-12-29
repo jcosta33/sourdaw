@@ -85,8 +85,4 @@ every reading exits 0. Invalid input or arguments exit 2. A missing key exits 1 
 call. A provider, transport or malformed-response failure exits 1 with no reading, so a failed call
 cannot be mistaken for a no.
 
-Its owning spec uses an injected fake transport and makes no live call:
-
-```sh
-pnpm guard --profile focused -- pnpm test:run scripts/__tests__/claimStateCheck.spec.ts
-```
+Its owning spec uses an injected fake transport and makes no live call; PR CI runs it.

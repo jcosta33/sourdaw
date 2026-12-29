@@ -13,7 +13,7 @@ describe('PerformanceSection', () => {
             />
         );
 
-        const profileSelect = screen.getByRole('combobox', { name: 'Audio processing profile' }) as HTMLSelectElement;
+        const profileSelect = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Audio processing profile' });
 
         expect(profileSelect.value).toBe('highCapacity');
         expect(screen.getByText(/Takes effect after reloading Sourdaw\.$/)).toBeInTheDocument();

@@ -155,7 +155,7 @@ function assertComparisonCounts(value: CommitComparison, ahead: boolean, behind:
 }
 
 function readCommitComparison(output: string, endpoint: string, ancestor: string): CommitComparison {
-    const value = parseJson(output, 'supersession commit ancestry') as {
+    const value = parseJson<{
         url?: unknown;
         status?: unknown;
         ahead_by?: unknown;
@@ -164,7 +164,7 @@ function readCommitComparison(output: string, endpoint: string, ancestor: string
         base_commit?: { sha?: unknown };
         merge_base_commit?: { sha?: unknown };
         commits?: unknown;
-    };
+    }>(output, 'supersession commit ancestry');
     if (
         value?.url !== `https://api.github.com/${endpoint}` ||
         value.base_commit?.sha !== ancestor ||

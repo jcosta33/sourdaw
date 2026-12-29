@@ -76,8 +76,11 @@ pub use self::errors::{
 
 pub(crate) use self::notes::{offline_note_store, ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING};
 
+#[cfg(test)]
+pub(crate) use self::registry::RetainedSectionMemory;
 pub(crate) use self::registry::{
     cancel_every_offline_render, offline_renders_in_flight, InFlightRender,
+    OfflineRenderSessionHandle, OfflineRenderSessionRequest,
 };
 pub use self::registry::{cancel_graph_offline, OfflineRenders};
 

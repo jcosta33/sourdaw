@@ -14,6 +14,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { isSetYeastProcessorBypassSessionEntry } from './yeastSessionEntryValidators';
 
 type BypassAction = Extract<AppAction, { type: 'setYeastProcessorBypass' }>;
 
@@ -132,5 +133,6 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isSetYeastProcessorBypassSessionEntry,
     undoable: true,
 });

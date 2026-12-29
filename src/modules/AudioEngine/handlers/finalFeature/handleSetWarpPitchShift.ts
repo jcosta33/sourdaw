@@ -1,6 +1,7 @@
 import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '#/modules/ElasticAudio/stores';
 import { setPitchShift } from '#/modules/ElasticAudio/useCases';
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
+import { createExpectedValueSessionEntryValidator } from '#/utils/createExpectedValueSessionEntryValidator';
 
 function normalizeZero(value: number): number {
     return value === 0 ? 0 : value;
@@ -63,4 +64,15 @@ export const handleSetWarpPitchShift = createExpectedValueHandler<'setWarpPitchS
         setPitchShift(action.payload.clipId, normalizeZero(action.payload.semitones));
         return { status: 'written' };
     },
+    validateSessionEntry: createExpectedValueSessionEntryValidator({
+        // `describe` writes `requested`, which clamps and normalizes zero, rather than the raw payload value.
+        normalizeWritten: clampPitchShiftSemitones,
+        readLeg: (action) => {
+            if (action === null || action === undefined || action.type !== 'setWarpPitchShift') {
+                return null;
+            }
+            const { clipId, semitones, expectedSemitones } = action.payload;
+            return { target: clipId, value: semitones, expected: expectedSemitones };
+        },
+    }),
 });
