@@ -4,7 +4,7 @@ import { defaultExternalPluginParameterState, externalPluginParameterStore } fro
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { type AutomationPoint } from '../../../models/AutomationViewTypes';
-import { AUTOMATION_MODE_CONFIG, LANE_HEIGHT, buildCurvePath, getAutomatableParams } from '../automationViewHelpers';
+import { AUTOMATION_MODE_CONFIG, LANE_HEIGHT, buildCurvePath, getAutomationParameterOptions } from '../automationViewHelpers';
 
 const beatToX = (beat: number): number => beat * 10;
 const valueToY = (value: number): number => 100 - value * 100;
@@ -38,16 +38,16 @@ describe('AUTOMATION_MODE_CONFIG', () => {
     });
 });
 
-describe('getAutomatableParams', () => {
+describe('getAutomationParameterOptions', () => {
     it('should return the base volume and pan params when a track has no devices', () => {
-        expect(getAutomatableParams('track-1', [])).toEqual([
+        expect(getAutomationParameterOptions('track-1', [])).toEqual([
             { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
             { id: 'pan', name: 'Pan', min: -1, max: 1 },
         ]);
     });
 
     it('should append only the automatable params of a known device, skipping non-automatable ones', () => {
-        const params = getAutomatableParams('track-1', [{ id: 'levain-1', type: 'levain', name: 'Strings' }]);
+        const params = getAutomationParameterOptions('track-1', [{ id: 'levain-1', type: 'levain', name: 'Strings' }]);
         expect(params).toEqual([
             { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
             { id: 'pan', name: 'Pan', min: -1, max: 1 },
@@ -59,7 +59,7 @@ describe('getAutomatableParams', () => {
     });
 
     it('should ignore a device whose type does not match any built-in plugin', () => {
-        const params = getAutomatableParams('track-1', [{ type: 'not-a-real-plugin', name: 'Mystery' }]);
+        const params = getAutomationParameterOptions('track-1', [{ type: 'not-a-real-plugin', name: 'Mystery' }]);
         expect(params).toEqual([
             { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
             { id: 'pan', name: 'Pan', min: -1, max: 1 },
@@ -69,12 +69,12 @@ describe('getAutomatableParams', () => {
     it('exposes canonical targets for legacy device names and suppresses a bare equivalent lane', () => {
         const devices = [{ id: 'crumbs-1', type: 'cRuMbS', name: 'Sampler' }];
 
-        const available = getAutomatableParams('track-1', devices);
+        const available = getAutomationParameterOptions('track-1', devices);
         expect(available).toContainEqual(
             expect.objectContaining({ id: 'crumbs-1:masterGain', name: 'Sampler → Gain' })
         );
 
-        const filtered = getAutomatableParams('track-1', devices, [{ parameterId: 'masterGain' }]);
+        const filtered = getAutomationParameterOptions('track-1', devices, [{ parameterId: 'masterGain' }]);
         expect(filtered.some((param) => param.id === 'crumbs-1:masterGain')).toBe(false);
     });
 
@@ -85,7 +85,7 @@ describe('getAutomatableParams', () => {
         ['device pan', [device('crumbs')], [{ parameterId: 'crumbs-1:pan' }], 'pan', true],
         ['clip lane', [device('levain')], [{ ...levainLane, clipId: 'clip-1' }], levainTarget, true],
     ])('filters %s equivalence safely', (_name, devices, lanes, targetId, expected) => {
-        const params = getAutomatableParams('track-1', devices, lanes);
+        const params = getAutomationParameterOptions('track-1', devices, lanes);
         expect(params.some((param) => param.id === targetId)).toBe(expected);
     });
 
@@ -144,7 +144,7 @@ describe('getAutomatableParams', () => {
         it("offers the hosted plugin's automatable parameters by name, over its declared range", () => {
             publishInstance(true);
 
-            expect(getAutomatableParams('track-1', [PLUGIN_DEVICE])).toEqual([
+            expect(getAutomationParameterOptions('track-1', [PLUGIN_DEVICE])).toEqual([
                 { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
                 { id: 'pan', name: 'Pan', min: -1, max: 1 },
                 // Addressed by the plugin's own parameter id, not by its
@@ -156,7 +156,7 @@ describe('getAutomatableParams', () => {
         it('offers nothing for an instance that never attached to the native engine', () => {
             publishInstance(false);
 
-            expect(getAutomatableParams('track-1', [PLUGIN_DEVICE])).toEqual([
+            expect(getAutomationParameterOptions('track-1', [PLUGIN_DEVICE])).toEqual([
                 { id: 'gain', name: 'Volume', min: 0, max: FADER_MAX_GAIN },
                 { id: 'pan', name: 'Pan', min: -1, max: 1 },
             ]);

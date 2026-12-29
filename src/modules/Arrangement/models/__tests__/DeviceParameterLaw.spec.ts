@@ -75,14 +75,16 @@ describe('clampDeviceParameterValue', () => {
     });
 
     it('keeps Grinder latency-moving controls writable by hand but out of automation', () => {
-        const reason =
-            'Changing Grinder oversampling changes its processing latency, and Sourdaw cannot align this automation yet.';
-        for (const paramId of ['channel', 'engineMode']) {
+        const reasons = {
+            channel: 'Changing Grinder Channel changes its processing latency, and Sourdaw cannot align this automation yet.',
+            engineMode: 'Changing Grinder Engine Mode can change its processing latency, and Sourdaw cannot align this automation yet.',
+        };
+        for (const paramId of ['channel', 'engineMode'] as const) {
             expect(isDeviceParameterAutomatable({ deviceType: 'grinder', paramId })).toBe(false);
             expect(clampDeviceParameterValue({ deviceType: 'grinder', paramId, value: 2 })).toBe(2);
             expect(
                 BUILTIN_PLUGINS.find((plugin) => plugin.id === 'grinder')?.parameters.find((p) => p.id === paramId)
-            ).toMatchObject({ automatable: false, automationUnavailableReason: reason });
+            ).toMatchObject({ automatable: false, automationUnavailableReason: reasons[paramId] });
         }
         expect(isDeviceParameterAutomatable({ deviceType: 'grinder', paramId: 'gain' })).toBe(true);
     });

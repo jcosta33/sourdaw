@@ -21,6 +21,7 @@ export const AUTOMATION_MODE_OPTIONS: { value: AutomationMode; label: string }[]
 type AutomationParamOption = {
     id: string;
     name: string;
+    unavailableReason?: string;
 };
 
 // The dropdown owns Escape while open, so it does not also reach the window
@@ -198,6 +199,7 @@ export const AutomationAddLaneControl = ({
                                     size="bare"
                                     type="button"
                                     key={param.id}
+                                    disabled={Boolean(param.unavailableReason)}
                                     className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[10px] text-foreground transition-colors hover:bg-accent/50"
                                     onClick={() => {
                                         onAdd(param.id, param.name);
@@ -205,7 +207,14 @@ export const AutomationAddLaneControl = ({
                                     }}
                                 >
                                     <Plus className="size-2.5 text-muted-foreground" />
-                                    {param.name}
+                                    <span className="min-w-0 whitespace-normal">
+                                        {param.name}
+                                        {param.unavailableReason ? (
+                                            <span className="block text-[10px] text-muted-foreground">
+                                                Unavailable: {param.unavailableReason}
+                                            </span>
+                                        ) : null}
+                                    </span>
                                 </Button>
                             ))}
                             {params.length === 0 ? (

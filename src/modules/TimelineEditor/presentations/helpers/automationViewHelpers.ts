@@ -15,12 +15,12 @@ import { type AutomationPoint } from '../../models/AutomationViewTypes';
 
 export const LANE_HEIGHT = 100;
 
-export const getAutomatableParams = (
+export const getAutomationParameterOptions = (
     trackId: string,
     devices: { id?: string; type: string; name: string; externalInstanceId?: string }[],
     lanes?: readonly { trackId?: string; clipId?: string; parameterId: string }[]
-): { id: string; name: string; min: number; max: number }[] => {
-    const params: { id: string; name: string; min: number; max: number }[] = [
+): { id: string; name: string; min: number; max: number; unavailableReason?: string }[] => {
+    const params: { id: string; name: string; min: number; max: number; unavailableReason?: string }[] = [
         // The fader's real ceiling, and the same one `addAutomationLane` writes
         // into a new gain lane. Both of this helper's callers currently read only
         // `id` and `name`, so the range is inert — but a stale `1` sitting in a
@@ -45,12 +45,13 @@ export const getAutomatableParams = (
             continue;
         }
         for (const param of plugin.parameters) {
-            if (param.automatable) {
+            if (param.automatable || param.automationUnavailableReason) {
                 params.push({
                     id: createDeviceAutomationTargetId(deviceId, param.id),
                     name: `${device.name} → ${param.name}`,
                     min: param.minValue,
                     max: param.maxValue,
+                    ...(!param.automatable ? { unavailableReason: param.automationUnavailableReason } : {}),
                 });
             }
         }
@@ -60,6 +61,9 @@ export const getAutomatableParams = (
         (lane) => (lane.trackId === undefined || lane.trackId === trackId) && !lane.clipId
     );
     return params.filter((param) => {
+        if (param.unavailableReason) {
+            return true;
+        }
         const exactLane = trackLanes.some((lane) => lane.parameterId === param.id);
         if (exactLane || param.id === 'gain' || param.id === 'pan') {
             return !exactLane;
