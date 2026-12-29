@@ -226,8 +226,8 @@ export type AudioDeviceRuntimeSink = {
      * The engine's own name for one project-side parameter id of a built-in
      * body, or `null` for an id that body does not address.
      *
-     * Most built-ins state their vocabulary in `nativeBuiltinBodies`' own table
-     * or in a mapper this module holds. A device module whose panel writes to
+     * Most built-ins state their vocabulary in the built-in body table or in a
+     * mapper this module holds. A device module whose panel writes to
      * the engine *directly* cannot be read from there: it imports this module
      * to deliver those writes, so this module importing it back would close a
      * cycle. Answered from the composition root instead, which may see both.
