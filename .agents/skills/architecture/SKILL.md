@@ -18,6 +18,11 @@ A leaked boundary — presentation importing a foreign repository, a use case im
 
 Keep high-frequency runtime telemetry separate from authoritative or editable state. Local presentation subscribers need a genuinely read-only surface containing only the telemetry they consume; do not project it by subscribing to a mixed store.
 
+When adding or moving files, review direct file growth in each affected folder. Keep files
+together when they share a responsibility and dependency direction. Split by ownership when
+the responsibilities differ. Avoid artificial subfolders and changes to existing code solely
+to reduce counts.
+
 ## Core rules
 
 ### 1. Cross-module imports only through contract-folder barrels
