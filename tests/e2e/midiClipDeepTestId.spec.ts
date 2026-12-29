@@ -1,7 +1,13 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    add_midi_track,
+    launch_from_template,
+    launch_new_project,
+    open_timeline_clips,
+    setupWorkspace,
+} from './e2eUtils';
 
 async function openNewMidiClip(page: Page): Promise<void> {
     await add_midi_track(page);
@@ -12,12 +18,14 @@ async function openNewMidiClip(page: Page): Promise<void> {
     await canvas.click({ button: 'right', position: { x: 300, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
 
-    const browse = page.getByRole('button', { name: 'Browse timeline clips' });
-    await browse.click();
+    await open_timeline_clips(page);
     const clips = page.getByRole('listbox', { name: 'Timeline clips' });
     await expect(clips.getByRole('option', { name: /^New midi clip, .+, MIDI clip, start beat /i })).toBeVisible();
+    // The first Escape returns to the options, the second closes them.
     await page.keyboard.press('Escape');
     await expect(page.getByRole('listbox', { name: 'Timeline clips' })).not.toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Playback options' })).toHaveCount(0);
 
     await canvas.dblclick({ position: { x: 300, y: 30 } });
     await expect(pianoRoll).toBeVisible();
@@ -37,7 +45,7 @@ test('Pop Song contains a MIDI track and no seeded clips', async ({ page }) => {
     await expect(bass).toHaveAttribute('aria-selected', 'true');
     await expect(variations).toHaveCount(0);
     await expect(page.getByLabel('MIDI output destination')).toBeVisible();
-    await page.getByRole('button', { name: 'Browse timeline clips' }).click();
+    await open_timeline_clips(page);
     await expect(page.getByText('No clips', { exact: true })).toBeVisible();
 });
 

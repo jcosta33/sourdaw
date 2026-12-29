@@ -13426,11 +13426,6 @@
             "count": 1
         }
     },
-    "src/modules/PunchRecording/presentations/views/PunchRecordingControls.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/PunchRecording/useCases/punchRecording/__tests__/togglePunchRecordingRequestOrder.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 1
@@ -15111,9 +15106,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/views/TransportBar.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         }
@@ -15847,11 +15839,6 @@
             "count": 2
         }
     },
-    "tests/e2e/countInCycleTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
-        }
-    },
     "tests/e2e/crustPresetSelectTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 4
@@ -16111,11 +16098,6 @@
         }
     },
     "tests/e2e/proofChamberPreKnobTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
-        }
-    },
-    "tests/e2e/punchCountInTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
         }

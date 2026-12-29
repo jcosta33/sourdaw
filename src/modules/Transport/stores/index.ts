@@ -35,6 +35,7 @@ export { readSecondsAtBeat } from './readSecondsAtBeat';
 export { readBeatAtSamples } from './readBeatAtSamples';
 export { readBarStartBeat } from './readBarStartBeat';
 export { readBarAtBeat } from './readBarAtBeat';
+export { readBeatAtBarBeat } from './readBeatAtBarBeat';
 export { readMusicalPositionAtBeat } from './readMusicalPositionAtBeat';
 export { readNextPhysicalBarBoundary } from './readNextPhysicalBarBoundary';
 export { readTempoMapEditTargets } from './readTempoMapEditTargets';
