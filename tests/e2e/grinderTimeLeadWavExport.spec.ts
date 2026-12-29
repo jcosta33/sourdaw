@@ -78,10 +78,11 @@ test('Time Lead mixdown exports bounded PCM distinct from the same bypassed inpu
     await setupWorkspace(page);
     await launch_new_project(page);
 
-    const deviceId = await page.evaluate(async () => {
+    const configured = await page.evaluate(async () => {
         const command = await import('/src/modules/Command/useCases/index.ts');
         const audio = await import('/src/modules/AudioEngine/useCases/index.ts');
         const grinder = await import('/src/modules/Grinder/useCases/index.ts');
+        const { trackStore } = await import('/src/modules/Arrangement/stores/index.ts');
         const preset = grinder.GRINDER_PRESETS.find((entry) => entry.id === 'gr-time-lead');
         if (!preset || preset.patch.engineMode !== 'circuit' || !preset.patch.limiterEnabled) {
             throw new Error('The shipped Time Lead circuit and limiter are required');
@@ -110,14 +111,35 @@ test('Time Lead mixdown exports bounded PCM distinct from the same bypassed inpu
         });
         await command.executeAppAction({ type: 'addDevice', payload: { trackId, deviceId, deviceType: 'grinder' } });
         grinder.loadGrinderPatchWithAudio(deviceId, preset.patch);
-        return deviceId;
+        const device = trackStore.value?.tracks
+            .find((track) => track.id === trackId)
+            ?.devices.find((candidate) => candidate.id === deviceId && candidate.type === 'grinder');
+        if (!device) {
+            throw new Error('The Time Lead Grinder is missing from the project');
+        }
+        return { deviceId, bypassed: device.bypassed, parameterValues: device.parameterValues };
+    });
+    expect(configured.bypassed).toBe(false);
+    // Circuit is the first engine mode, and boolean parameters are encoded as 0 or 1.
+    expect(configured.parameterValues).toMatchObject({
+        engineMode: 0,
+        gain: 4.2,
+        bass: 5.7,
+        mid: 8.9,
+        master: 7.4,
+        outputGain: 1.6,
+        limiterEnabled: 1,
     });
 
     const active = await captureMixdown(page, testInfo, 'time-lead-active');
-    await page.evaluate(async (deviceId) => {
+    const bypassedState = await page.evaluate(async (deviceId) => {
         const command = await import('/src/modules/Command/useCases/index.ts');
+        const { trackStore } = await import('/src/modules/Arrangement/stores/index.ts');
         await command.executeAppAction({ type: 'bypassDevice', payload: { deviceId, bypassed: true } });
-    }, deviceId);
+        return trackStore.value?.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId)
+            ?.bypassed;
+    }, configured.deviceId);
+    expect(bypassedState).toBe(true);
     const bypassed = await captureMixdown(page, testInfo, 'time-lead-bypassed');
     const activeAnalysis = analyzePcmWav(active);
     const bypassAnalysis = analyzePcmWav(bypassed);
