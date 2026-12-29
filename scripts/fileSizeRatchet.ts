@@ -23,7 +23,7 @@ export function countJavaScriptSourceLines(path: string, source: string): number
     for (const comment of ast.comments) {
         const [start, end] = comment.range;
         withoutComments += source.slice(cursor, start);
-        withoutComments += source.slice(start, end).replace(/[^\r\n\u2028\u2029]/g, ' ');
+        withoutComments += source.slice(start, end).replaceAll(/[^\r\n\u2028\u2029]/g, ' ');
         cursor = end;
     }
     withoutComments += source.slice(cursor);
@@ -100,11 +100,7 @@ export function reportProductionFileSizeGrowth(root: string, base: string, head:
     const findings = [`Production file size advisory (JS/TS source): base ${base}; candidate ${head}`];
     for (const entry of trees.candidate.entries) {
         const old = previous.get(entry.path);
-        if (
-            entry.category !== 'production' ||
-            entry.generated ||
-            (old?.mode === entry.mode && old.oid === entry.oid)
-        ) {
+        if (entry.category !== 'production' || entry.generated || (old?.mode === entry.mode && old.oid === entry.oid)) {
             continue;
         }
         const label = JSON.stringify(entry.path);

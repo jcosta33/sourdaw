@@ -163,7 +163,7 @@ describe('file growth advisory CLI', () => {
 
             write(
                 '.git/info/exclude',
-                [...scriptNames.map((name) => `/scripts/${name}`), '/node_modules'].join('\n') + '\n'
+                `${[...scriptNames.map((name) => `/scripts/${name}`), '/node_modules'].join('\n')}\n`
             );
             for (const name of scriptNames) {
                 copyFileSync(resolve(import.meta.dirname, '..', name), join(dir, 'scripts', name));
@@ -174,15 +174,11 @@ describe('file growth advisory CLI', () => {
             expect(ordinary.stdout).toBe('Size and lint quality baselines only shrink against the merge base.\n');
             const warning = run('--report-file-size-growth');
             expect(warning.status).toBe(0);
-            expect(warning.stdout).toContain(
-                'warning "src/Added.ts": 301 source lines; warning limit 300; previous absent'
-            );
+            expect(warning.stdout).toContain('warning "src/Added.ts": 301 source lines; warning limit 300; previous absent');
             expect(warning.stdout).not.toContain('growth advice "src/Added.ts"');
             expect(warning.stdout).toContain('unmeasured "scripts/task.sh"');
             expect(warning.stdout).not.toContain('src/__tests__/ignored.ts');
-            expect(warning.stdout).toContain(
-                'warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent'
-            );
+            expect(warning.stdout).toContain('warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent');
             expect(warning.stdout).toContain(
                 'growth advice "src/React.tsx": 351 source lines; size limit 350; previous absent'
             );
@@ -203,16 +199,10 @@ describe('file growth advisory CLI', () => {
             );
 
             const candidateTree = git('rev-parse', 'HEAD^{tree}').trim();
-            const syntheticBase = git(...identity, 'commit-tree', candidateTree, '-p', base, '-m', 'synthetic base').trim();
-            const replacement = git(
-                ...identity,
-                'commit-tree',
-                candidateTree,
-                '-p',
-                syntheticBase,
-                '-m',
-                'replacement candidate'
-            ).trim();
+            const commitTree = (parent: string, message: string) =>
+                git(...identity, 'commit-tree', candidateTree, '-p', parent, '-m', message).trim();
+            const syntheticBase = commitTree(base, 'synthetic base');
+            const replacement = commitTree(syntheticBase, 'replacement candidate');
             git('update-ref', 'refs/remotes/origin/main', syntheticBase);
             git('replace', candidate, replacement);
             const replaced = run('--report-file-size-growth');

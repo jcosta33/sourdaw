@@ -83,7 +83,10 @@ function resolveExplicitBase(root: string, revision: string, readGit: typeof git
 }
 
 function resolveBase(root: string, explicitBase: string | undefined, readGit: typeof git = git): string {
-    return explicitBase === undefined ? resolveMergeBase(root, readGit) : resolveExplicitBase(root, explicitBase, readGit);
+    if (explicitBase === undefined) {
+        return resolveMergeBase(root, readGit);
+    }
+    return resolveExplicitBase(root, explicitBase, readGit);
 }
 
 function existsAtCommit(root: string, commit: string, path: string): boolean {
