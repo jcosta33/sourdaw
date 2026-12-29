@@ -66,14 +66,12 @@ const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, 
     'wasm-artifacts.yml': { contents: 'read' },
     'cargo-dependency-seed.yml': { contents: 'read' },
     'guest-kernel-cache.yml': { contents: 'read' },
-    'desktop-package-smoke.yml': { contents: 'read' },
     'ledger-measurement.yml': { contents: 'read' },
 };
 
 const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'health-gates.yml:scope:Checkout',
     'validation.yml:decide:Filter changed paths',
-    'validation.yml:build:Checkout',
     'validation.yml:static:Checkout',
     'validation.yml:boundaries:Checkout',
     'validation.yml:wasm-freshness:Checkout',
@@ -579,7 +577,6 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
         lint: { result: 'success' },
         boundaries: { result: 'success' },
         'affected-unit': { result: 'success' },
-        build: { result: 'success' },
         rust: { result: 'skipped' },
         'wasm-freshness': { result: 'skipped' },
         'native-macos': { result: 'skipped' },
@@ -1889,6 +1886,365 @@ print('fixture passed')
         });
     });
 
+    describe('pull-request static selection and Gate accuracy', () => {
+        const CODE_ONLY_STATIC_STEPS = [
+            'App types',
+            'Test types',
+            'End-to-end types',
+            'Desktop shell types',
+            'Command argument schemas',
+            'Test collection scope',
+            'Barrel mock coverage',
+            'Device write boundary census',
+        ] as const;
+
+        const STANDING_STATIC_STEPS = [
+            'WASM artifact integrity',
+            'Hosted installer systemd proof',
+            'Size baseline only shrinks',
+            'Script types',
+            'Format',
+            'Release inventory',
+            'Release proof',
+            'Agent delivery scripts',
+            'Health gate infrastructure',
+        ] as const;
+
+        const VALIDATION_RESULT_JOB_IDS = [
+            'decide',
+            'static',
+            'lint',
+            'boundaries',
+            'affected-unit',
+            'rust',
+            'wasm-freshness',
+            'native-macos',
+            'native-windows',
+            'native-linux',
+            'native-windows-crate',
+            'guard-storage-macos',
+            'dependency-review',
+            'pr-secrets',
+        ] as const;
+
+        type ValidationResultJobId = (typeof VALIDATION_RESULT_JOB_IDS)[number];
+
+        type StaticScopeScenario = {
+            label: string;
+            profile: 'docs' | 'tooling' | 'broad';
+            filters: Readonly<Record<string, string>>;
+            expectedOutputs: Readonly<Record<string, string>>;
+            codeOnlyStaticSelected: boolean;
+            selectedJobs: readonly ValidationResultJobId[];
+        };
+
+        const allFalseFilters: Readonly<Record<string, string>> = {
+            RUST: 'false',
+            SERVER: 'false',
+            E2E: 'false',
+            WEB: 'false',
+            GUARD: 'false',
+            WASM: 'false',
+            UNCLASSIFIED: 'false',
+        };
+
+        const allScopeOutputs: Readonly<Record<string, string>> = {
+            heavy: 'false',
+            rust: 'false',
+            server: 'false',
+            e2e: 'false',
+            web: 'false',
+            code: 'false',
+            tooling: 'false',
+            guard: 'false',
+            wasm: 'false',
+        };
+
+        const scenarios: readonly StaticScopeScenario[] = [
+            {
+                label: 'documentation-only pull request',
+                profile: 'docs',
+                filters: allFalseFilters,
+                expectedOutputs: allScopeOutputs,
+                codeOnlyStaticSelected: false,
+                selectedJobs: ['static', 'dependency-review', 'pr-secrets'],
+            },
+            {
+                label: 'known review tooling pull request',
+                profile: 'tooling',
+                filters: allFalseFilters,
+                expectedOutputs: {
+                    ...allScopeOutputs,
+                    code: 'true',
+                    tooling: 'true',
+                },
+                codeOnlyStaticSelected: false,
+                selectedJobs: ['static', 'lint', 'boundaries', 'dependency-review', 'pr-secrets'],
+            },
+            {
+                label: 'broad web pull request',
+                profile: 'broad',
+                filters: { ...allFalseFilters, WEB: 'true' },
+                expectedOutputs: {
+                    ...allScopeOutputs,
+                    web: 'true',
+                    code: 'true',
+                },
+                codeOnlyStaticSelected: true,
+                selectedJobs: ['static', 'lint', 'boundaries', 'affected-unit', 'dependency-review', 'pr-secrets'],
+            },
+            {
+                label: 'broad non-web code pull request',
+                profile: 'broad',
+                filters: allFalseFilters,
+                expectedOutputs: {
+                    ...allScopeOutputs,
+                    code: 'true',
+                },
+                codeOnlyStaticSelected: true,
+                selectedJobs: ['static', 'lint', 'boundaries', 'dependency-review', 'pr-secrets'],
+            },
+            {
+                label: 'unknown or workflow path pull request',
+                profile: 'broad',
+                filters: { ...allFalseFilters, UNCLASSIFIED: 'true' },
+                expectedOutputs: {
+                    heavy: 'false',
+                    rust: 'true',
+                    server: 'true',
+                    e2e: 'true',
+                    web: 'true',
+                    code: 'true',
+                    tooling: 'false',
+                    guard: 'true',
+                    wasm: 'true',
+                },
+                codeOnlyStaticSelected: true,
+                selectedJobs: [
+                    'static',
+                    'lint',
+                    'boundaries',
+                    'affected-unit',
+                    'rust',
+                    'wasm-freshness',
+                    'native-macos',
+                    'native-windows',
+                    'native-linux',
+                    'native-windows-crate',
+                    'guard-storage-macos',
+                    'dependency-review',
+                    'pr-secrets',
+                ],
+            },
+        ];
+
+        const resolveScopeRun = (() => {
+            const decide = getJob(workflows, 'validation.yml', 'decide');
+            const step = toArray(decide.steps, 'decide steps')
+                .map((candidate) => toObject(candidate, 'decide step'))
+                .find((candidate) => candidate.name === 'Resolve scope');
+            if (step === undefined || typeof step.run !== 'string') {
+                throw new Error('validation.yml decide must define the Resolve scope run script');
+            }
+            return step.run;
+        })();
+
+        const resolveScopeOutputs = (scenario: StaticScopeScenario): Record<string, string> => {
+            const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-static-scope-'));
+            try {
+                const output = join(temporary, 'outputs');
+                writeFileSync(output, '');
+                const result = spawnSync('bash', ['-c', resolveScopeRun], {
+                    env: {
+                        ...runnerEnvironment,
+                        EVENT: 'pull_request',
+                        PROFILE: scenario.profile,
+                        ...scenario.filters,
+                        GITHUB_OUTPUT: output,
+                    },
+                    encoding: 'utf8',
+                });
+                expect(result.status, result.stderr).toBe(0);
+                const entries: [string, string][] = [];
+                for (const line of readFileSync(output, 'utf8').split('\n')) {
+                    if (line === '') {
+                        continue;
+                    }
+                    const separator = line.indexOf('=');
+                    if (separator < 0) {
+                        throw new Error(`Malformed Resolve scope output line: ${line}`);
+                    }
+                    entries.push([line.slice(0, separator), line.slice(separator + 1)]);
+                }
+                return Object.fromEntries(entries);
+            } finally {
+                rmSync(temporary, { recursive: true, force: true });
+            }
+        };
+
+        const evaluateStaticCondition = (
+            condition: unknown,
+            outputs: Readonly<Record<string, string>>,
+            label: string
+        ): boolean => {
+            if (condition === undefined) {
+                return true;
+            }
+            if (typeof condition !== 'string') {
+                throw new TypeError(`${label} has a non-string if condition`);
+            }
+            for (const clause of condition.split(' && ')) {
+                const match = /^needs\.decide\.outputs\.([A-Za-z0-9_-]+) (==|!=) '(true|false)'$/.exec(clause);
+                if (match === null) {
+                    throw new Error(`${label} has unsupported static condition ${JSON.stringify(condition)}`);
+                }
+                const flag = match[1];
+                const operator = match[2];
+                const expected = match[3];
+                if (flag === undefined || operator === undefined || expected === undefined) {
+                    throw new Error(`${label} has malformed static condition ${JSON.stringify(condition)}`);
+                }
+                const actual = outputs[flag];
+                if (actual !== 'true' && actual !== 'false') {
+                    throw new Error(`${label} condition reads a missing or non-boolean outputs.${flag}`);
+                }
+                const clauseSelected = operator === '==' ? actual === expected : actual !== expected;
+                if (!clauseSelected) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        it('removes the pull-request Production build job and Gate requirement while Nightly keeps its Production build', () => {
+            const validationWorkflow = toObject(workflows['validation.yml'], 'validation.yml');
+            const validationJobs = toObject(validationWorkflow.jobs, 'validation.yml jobs');
+            expect(validationJobs).not.toHaveProperty('build');
+            for (const [jobId, rawJob] of Object.entries(validationJobs)) {
+                const job = toObject(rawJob, `validation.yml job ${jobId}`);
+                expect(job.name, jobId).not.toBe('Production build');
+            }
+
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).not.toContain('build');
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).not.toContain('"build"');
+            expect(validationGateRun).not.toContain('.build');
+
+            const nightlyBuild = getJob(workflows, 'nightly.yml', 'build');
+            expect(nightlyBuild.name).toBe('Production build');
+            const buildStep = toArray(nightlyBuild.steps, 'nightly build steps')
+                .map((step) => toObject(step, 'nightly build step'))
+                .find((step) => step.name === 'Build');
+            expect(buildStep?.run).toBe('pnpm build');
+        });
+
+        it('selects the eight code-only static steps only for code heads that are not tooling-only', () => {
+            const staticJob = getJob(workflows, 'validation.yml', 'static');
+            expect(staticJob.if).toBeUndefined();
+            const staticSteps = toArray(staticJob.steps, 'static steps').map((step) => toObject(step, 'static step'));
+            const stepNamed = (name: string): JsonObject => {
+                const matching = staticSteps.filter((step) => step.name === name);
+                const [step] = matching;
+                if (matching.length !== 1 || step === undefined) {
+                    throw new Error(`validation.yml static must define exactly one ${name} step`);
+                }
+                return step;
+            };
+
+            for (const stepName of CODE_ONLY_STATIC_STEPS) {
+                expect(stepNamed(stepName).if, stepName).toBeDefined();
+            }
+            for (const stepName of STANDING_STATIC_STEPS) {
+                expect(stepNamed(stepName).if, stepName).toBeUndefined();
+            }
+
+            for (const scenario of scenarios) {
+                const outputs = resolveScopeOutputs(scenario);
+                expect(outputs, scenario.label).toEqual(scenario.expectedOutputs);
+                const selectedCodeOnlySteps = CODE_ONLY_STATIC_STEPS.filter((stepName) =>
+                    evaluateStaticCondition(stepNamed(stepName).if, outputs, `static step ${stepName}`)
+                );
+                expect(selectedCodeOnlySteps, scenario.label).toEqual(
+                    scenario.codeOnlyStaticSelected ? [...CODE_ONLY_STATIC_STEPS] : []
+                );
+            }
+        });
+
+        it('keeps unknown configuration and unlisted workflow paths unclassified in both filter copies', () => {
+            for (const copy of assertValidationFilterCopiesIdentical(workflows)) {
+                const scopes = parseValidationFilterScopes(copy.source, copy.label);
+                for (const changedPath of [
+                    '.github/workflows/unlisted-pr-check.yml',
+                    'config/unclassified-example.json',
+                ]) {
+                    expect(classifyChangedPaths(scopes, [changedPath]), `${copy.label} ${changedPath}`).toMatchObject({
+                        rust: false,
+                        server: false,
+                        e2e: false,
+                        web: false,
+                        guard: false,
+                        wasm: false,
+                        unclassified: true,
+                    });
+                }
+            }
+        });
+
+        it('requires every selected validation job and rejects unselected jobs reported as success', () => {
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            const runGate = (results: JsonObject) =>
+                spawnSync('bash', ['-c', validationGateRun], {
+                    env: {
+                        ...runnerEnvironment,
+                        PULL_REQUEST: 'true',
+                        RESULTS: JSON.stringify(results),
+                    },
+                    encoding: 'utf8',
+                });
+            const expectAccepted = (result: ReturnType<typeof runGate>, label: string): void => {
+                expect(result.status, `${label}: ${result.stderr}`).toBe(0);
+            };
+            const expectRejected = (result: ReturnType<typeof runGate>, label: string): void => {
+                expect(result.status, `${label}: ${result.stderr}`).not.toBe(0);
+            };
+
+            for (const scenario of scenarios) {
+                const outputs = resolveScopeOutputs(scenario);
+                expect(outputs, scenario.label).toEqual(scenario.expectedOutputs);
+                expect(scenario.selectedJobs, scenario.label).toEqual(
+                    expect.arrayContaining(['static', 'dependency-review', 'pr-secrets'])
+                );
+
+                const baseResults: JsonObject = {
+                    decide: { result: 'success', outputs },
+                };
+                for (const jobId of VALIDATION_RESULT_JOB_IDS) {
+                    if (jobId === 'decide') {
+                        continue;
+                    }
+                    baseResults[jobId] = {
+                        result: scenario.selectedJobs.includes(jobId) ? 'success' : 'skipped',
+                    };
+                }
+                expectAccepted(runGate(baseResults), `${scenario.label} baseline`);
+
+                for (const jobId of VALIDATION_RESULT_JOB_IDS) {
+                    if (jobId === 'decide') {
+                        continue;
+                    }
+                    const selected = scenario.selectedJobs.includes(jobId);
+                    const mutated = structuredClone(baseResults);
+                    mutated[jobId] = { result: selected ? 'skipped' : 'success' };
+                    expectRejected(
+                        runGate(mutated),
+                        `${scenario.label} ${jobId} expected ${selected ? 'skipped' : 'success'}`
+                    );
+                }
+            }
+        });
+    });
+
     describe('decide scope classification for oxlint configs and agent evidence', () => {
         it('classifies oxlint configs and agent evidence under web in both identical filter copies', () => {
             expect(() => assertValidationFilterScopeContract(workflows)).not.toThrow();
@@ -2965,349 +3321,6 @@ print('fixture passed')
         });
     });
 
-    describe('Production build checkout bounds', () => {
-        const BUILD_RETRY_STEP_NAME = 'Retry stalled checkout';
-        const BUILD_RETRY_CONDITION = "steps.build-checkout.outcome == 'failure'";
-
-        const assertProductionBuildCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
-            const job = getJob(targetWorkflows, 'validation.yml', 'build');
-            const steps = toArray(job.steps, 'build steps').map((step) => toObject(step, 'step'));
-            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
-            if (checkoutIndex < 0) {
-                throw new Error('validation.yml build must define Checkout');
-            }
-            const checkout = steps[checkoutIndex];
-            if (checkout === undefined) {
-                throw new Error('validation.yml build must define Checkout');
-            }
-            if (typeof checkout.uses !== 'string' || !/^actions\/checkout@[0-9a-f]{40}$/.test(checkout.uses)) {
-                throw new Error('Production build Checkout must use a pinned actions/checkout SHA');
-            }
-            if (checkout.id !== 'build-checkout') {
-                throw new Error('Production build Checkout must set id: build-checkout');
-            }
-            if (checkout.if !== undefined) {
-                throw new Error('Production build Checkout must be unconditional without an if condition');
-            }
-            if (checkout['continue-on-error'] !== true) {
-                throw new Error('Production build Checkout must set continue-on-error: true');
-            }
-            const timeout = checkout['timeout-minutes'];
-            if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0 || timeout >= 5) {
-                throw new Error('Production build Checkout timeout-minutes must be an integer between 1 and 4');
-            }
-            const env = toObject(checkout.env, 'Production build Checkout env');
-            if (env.GIT_CONFIG_COUNT !== '2') {
-                throw new Error('Production build Checkout must set GIT_CONFIG_COUNT to "2"');
-            }
-            const gitConfig = new Map<string, string>();
-            for (const index of ['0', '1']) {
-                const key = env[`GIT_CONFIG_KEY_${index}`];
-                const value = env[`GIT_CONFIG_VALUE_${index}`];
-                if (typeof key !== 'string' || typeof value !== 'string') {
-                    throw new TypeError(`Production build Checkout GIT_CONFIG entry ${index} must be strings`);
-                }
-                gitConfig.set(key, value);
-            }
-            if (gitConfig.get('http.lowSpeedLimit') !== '1000' || gitConfig.get('http.lowSpeedTime') !== '60') {
-                throw new Error('Production build Checkout must abort low-speed fetches (1000 bytes/s for 60s)');
-            }
-
-            const retryIndex = steps.findIndex((step) => step.name === BUILD_RETRY_STEP_NAME);
-            if (retryIndex < 0) {
-                throw new Error(`validation.yml build must define ${BUILD_RETRY_STEP_NAME}`);
-            }
-            const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
-            if (setupPnpmIndex < 0) {
-                throw new Error('validation.yml build must define Set up pnpm');
-            }
-            if (!(checkoutIndex < retryIndex && retryIndex < setupPnpmIndex)) {
-                throw new Error(
-                    `validation.yml build ${BUILD_RETRY_STEP_NAME} must follow Checkout and precede Set up pnpm`
-                );
-            }
-            if (retryIndex !== checkoutIndex + 1) {
-                throw new Error(`validation.yml build ${BUILD_RETRY_STEP_NAME} must run immediately after Checkout`);
-            }
-            const retry = steps[retryIndex];
-            if (retry === undefined) {
-                throw new Error(`validation.yml build must define ${BUILD_RETRY_STEP_NAME}`);
-            }
-            if (retry.if !== BUILD_RETRY_CONDITION) {
-                throw new Error(`${BUILD_RETRY_STEP_NAME} must run only when ${BUILD_RETRY_CONDITION}`);
-            }
-            if (retry['timeout-minutes'] !== 4) {
-                throw new Error(`${BUILD_RETRY_STEP_NAME} must keep timeout-minutes: 4`);
-            }
-            if (retry['continue-on-error'] !== undefined) {
-                throw new Error(`${BUILD_RETRY_STEP_NAME} must not set continue-on-error`);
-            }
-            if (retry.uses !== checkout.uses) {
-                throw new Error(`${BUILD_RETRY_STEP_NAME} must use the same pinned action as Checkout`);
-            }
-            if (!isDeepStrictEqual(retry.with, checkout.with)) {
-                throw new Error(`${BUILD_RETRY_STEP_NAME} with must deep-equal Checkout with`);
-            }
-            if (!isDeepStrictEqual(retry.env, checkout.env)) {
-                throw new Error(`${BUILD_RETRY_STEP_NAME} env must deep-equal Checkout env`);
-            }
-            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
-                throw new Error(
-                    `${BUILD_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
-                );
-            }
-
-            const softStepNames = steps
-                .filter((step) => step['continue-on-error'] === true)
-                .map((step) => (typeof step.name === 'string' ? step.name : ''));
-            softStepNames.sort();
-            if (!isDeepStrictEqual(softStepNames, ['Checkout', 'Set up Node'])) {
-                throw new Error(
-                    'validation.yml build may soft-fail only Checkout (allowlisted for the retry) and Set up Node'
-                );
-            }
-        };
-
-        const mutateBuildSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
-            const cloned = cloneWorkflows(workflows);
-            const job = getJob(cloned, 'validation.yml', 'build');
-            const steps = toArray(job.steps, 'build steps').map((step) => toObject(step, 'step'));
-            mutate(steps);
-            job.steps = steps;
-            setJob(cloned, 'validation.yml', 'build', job);
-            return cloned;
-        };
-
-        const buildStepNamed = (steps: JsonObject[], name: string): JsonObject => {
-            const step = steps.find((candidate) => candidate.name === name);
-            if (step === undefined) {
-                throw new Error(`missing ${name} step`);
-            }
-            return step;
-        };
-
-        const mutateBuildCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
-            mutateBuildSteps((steps) => {
-                mutate(buildStepNamed(steps, 'Checkout'));
-            });
-
-        const mutateBuildRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
-            mutateBuildSteps((steps) => {
-                mutate(buildStepNamed(steps, BUILD_RETRY_STEP_NAME));
-            });
-
-        it('bounds Production build Checkout and retries a stalled checkout before setup', () => {
-            expect(() => assertProductionBuildCheckoutBounds(workflows)).not.toThrow();
-            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
-        });
-
-        it('rejects missing or widened timeout-minutes, unpinned action, and missing or altered low-speed config on Checkout', () => {
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        delete step['timeout-minutes'];
-                    })
-                )
-            ).toThrow('timeout-minutes');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        step['timeout-minutes'] = 5;
-                    })
-                )
-            ).toThrow('timeout-minutes');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        step.uses = 'actions/checkout@v7';
-                    })
-                )
-            ).toThrow('pinned actions/checkout SHA');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        const env = toObject(step.env, 'env');
-                        env.GIT_CONFIG_COUNT = '1';
-                        step.env = env;
-                    })
-                )
-            ).toThrow('GIT_CONFIG_COUNT');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        const env = toObject(step.env, 'env');
-                        env.GIT_CONFIG_VALUE_0 = '0';
-                        step.env = env;
-                    })
-                )
-            ).toThrow('low-speed');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        const env = toObject(step.env, 'env');
-                        delete env.GIT_CONFIG_KEY_1;
-                        step.env = env;
-                    })
-                )
-            ).toThrow('GIT_CONFIG entry 1');
-        });
-
-        it('rejects a first Checkout with false or missing continue-on-error, wrong or missing id, or an if condition', () => {
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        step['continue-on-error'] = false;
-                    })
-                )
-            ).toThrow('continue-on-error');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        delete step['continue-on-error'];
-                    })
-                )
-            ).toThrow('continue-on-error');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        delete step.id;
-                    })
-                )
-            ).toThrow('id: build-checkout');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        step.id = 'wrong-checkout';
-                    })
-                )
-            ).toThrow('id: build-checkout');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        step.if = 'failure()';
-                    })
-                )
-            ).toThrow('unconditional');
-        });
-
-        it('rejects a missing retry or a retry that is not immediately before Set up pnpm', () => {
-            const missingRetry = mutateBuildSteps((steps) => {
-                const retryIndex = steps.findIndex((step) => step.name === BUILD_RETRY_STEP_NAME);
-                if (retryIndex < 0) {
-                    throw new Error('missing retry step');
-                }
-                steps.splice(retryIndex, 1);
-            });
-            expect(() => assertProductionBuildCheckoutBounds(missingRetry)).toThrow(BUILD_RETRY_STEP_NAME);
-
-            const movedRetry = mutateBuildSteps((steps) => {
-                const retryIndex = steps.findIndex((step) => step.name === BUILD_RETRY_STEP_NAME);
-                const retry = steps.splice(retryIndex, 1)[0];
-                if (retry === undefined) {
-                    throw new Error('missing retry step');
-                }
-                const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
-                if (setupPnpmIndex < 0) {
-                    throw new Error('missing Set up pnpm step');
-                }
-                steps.splice(setupPnpmIndex + 1, 0, retry);
-            });
-            expect(() => assertProductionBuildCheckoutBounds(movedRetry)).toThrow('precede Set up pnpm');
-
-            const separatedRetry = mutateBuildSteps((steps) => {
-                const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
-                steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
-            });
-            expect(() => assertProductionBuildCheckoutBounds(separatedRetry)).toThrow('immediately after Checkout');
-        });
-
-        it('rejects a retry missing its failure condition or widened to another condition', () => {
-            const removedIf = mutateBuildRetry((retry) => {
-                delete retry.if;
-            });
-            expect(() => assertProductionBuildCheckoutBounds(removedIf)).toThrow(BUILD_RETRY_CONDITION);
-
-            const unconditional = mutateBuildRetry((retry) => {
-                retry.if = 'always()';
-            });
-            expect(() => assertProductionBuildCheckoutBounds(unconditional)).toThrow(BUILD_RETRY_CONDITION);
-
-            const wrongStepCondition = mutateBuildRetry((retry) => {
-                retry.if = "steps.static-checkout.outcome == 'failure'";
-            });
-            expect(() => assertProductionBuildCheckoutBounds(wrongStepCondition)).toThrow(BUILD_RETRY_CONDITION);
-
-            const successCondition = mutateBuildRetry((retry) => {
-                retry.if = "${{ steps.build-checkout.outcome == 'success' }}";
-            });
-            expect(() => assertProductionBuildCheckoutBounds(successCondition)).toThrow(BUILD_RETRY_CONDITION);
-        });
-
-        it('rejects a softened retry or a missing or widened retry timeout', () => {
-            const softenedRetry = mutateBuildRetry((retry) => {
-                retry['continue-on-error'] = true;
-            });
-            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
-            expect(() => assertProductionBuildCheckoutBounds(softenedRetry)).toThrow('must not set continue-on-error');
-
-            const missingTimeout = mutateBuildRetry((retry) => {
-                delete retry['timeout-minutes'];
-            });
-            expect(() => assertProductionBuildCheckoutBounds(missingTimeout)).toThrow('timeout-minutes');
-
-            const widenedTimeout = mutateBuildRetry((retry) => {
-                retry['timeout-minutes'] = 5;
-            });
-            expect(() => assertProductionBuildCheckoutBounds(widenedTimeout)).toThrow('timeout-minutes');
-        });
-
-        it('rejects a retry that changes action, inputs, or environment or adds run or working-directory', () => {
-            const changedUses = mutateBuildRetry((retry) => {
-                retry.uses = 'actions/checkout@v4';
-            });
-            expect(() => assertProductionBuildCheckoutBounds(changedUses)).toThrow('same pinned action');
-
-            const changedEnv = mutateBuildRetry((retry) => {
-                retry.env = { ...toObject(retry.env, 'retry env'), GIT_CONFIG_VALUE_1: '30' };
-            });
-            expect(() => assertProductionBuildCheckoutBounds(changedEnv)).toThrow('deep-equal Checkout env');
-
-            const addedWith = mutateBuildRetry((retry) => {
-                retry.with = { 'fetch-depth': 1 };
-            });
-            expect(() => assertProductionBuildCheckoutBounds(addedWith)).toThrow('deep-equal Checkout with');
-
-            const addedRun = mutateBuildRetry((retry) => {
-                retry.run = 'true';
-            });
-            expect(() => assertProductionBuildCheckoutBounds(addedRun)).toThrow('without run or working-directory');
-
-            const addedWorkingDirectory = mutateBuildRetry((retry) => {
-                retry['working-directory'] = '.';
-            });
-            expect(() => assertProductionBuildCheckoutBounds(addedWorkingDirectory)).toThrow(
-                'without run or working-directory'
-            );
-        });
-
-        it('rejects a second soft Production build step through assertNoContinueOnError and the retry contract', () => {
-            const secondSoftStep = mutateBuildSteps((steps) => {
-                buildStepNamed(steps, 'Build')['continue-on-error'] = true;
-            });
-            expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
-            expect(() => assertProductionBuildCheckoutBounds(secondSoftStep)).toThrow('soft-fail only');
-        });
-    });
-
     describe('Static validation checkout bounds', () => {
         const STATIC_RETRY_STEP_NAME = 'Retry stalled checkout';
         const STATIC_RETRY_CONDITION = "steps.static-checkout.outcome == 'failure'";
@@ -3611,7 +3624,7 @@ print('fixture passed')
             expect(() => assertStaticValidationCheckoutBounds(unconditional)).toThrow(STATIC_RETRY_CONDITION);
 
             const wrongStepCondition = mutateStaticRetry((retry) => {
-                retry.if = "steps.build-checkout.outcome == 'failure'";
+                retry.if = "steps.lint-checkout.outcome == 'failure'";
             });
             expect(() => assertStaticValidationCheckoutBounds(wrongStepCondition)).toThrow(STATIC_RETRY_CONDITION);
 
@@ -4065,7 +4078,7 @@ print('fixture passed')
             expect(() => assertLintValidationCheckoutBounds(unconditional)).toThrow(LINT_RETRY_CONDITION);
 
             const wrongStepCondition = mutateLintRetry((retry) => {
-                retry.if = "steps.build-checkout.outcome == 'failure'";
+                retry.if = "steps.static-checkout.outcome == 'failure'";
             });
             expect(() => assertLintValidationCheckoutBounds(wrongStepCondition)).toThrow(LINT_RETRY_CONDITION);
 
@@ -4586,7 +4599,7 @@ print('fixture passed')
             expect(() => assertWasmFreshnessCheckoutBounds(unconditional)).toThrow(WASM_FRESHNESS_RETRY_CONDITION);
 
             const wrongStepCondition = mutateWasmFreshnessRetry((retry) => {
-                retry.if = "steps.build-checkout.outcome == 'failure'";
+                retry.if = "steps.static-checkout.outcome == 'failure'";
             });
             expect(() => assertWasmFreshnessCheckoutBounds(wrongStepCondition)).toThrow(WASM_FRESHNESS_RETRY_CONDITION);
 
@@ -5132,7 +5145,7 @@ print('fixture passed')
             );
 
             const wrongStepCondition = mutateNativeWindowsCrateRetry((retry) => {
-                retry.if = "steps.build-checkout.outcome == 'failure'";
+                retry.if = "steps.static-checkout.outcome == 'failure'";
             });
             expect(() => assertNativeWindowsCrateCheckoutBounds(wrongStepCondition)).toThrow(
                 NATIVE_WINDOWS_CRATE_RETRY_CONDITION
@@ -5628,7 +5641,7 @@ print('fixture passed')
             expect(() => assertBoundariesCheckoutBounds(unconditional)).toThrow(BOUNDARIES_RETRY_CONDITION);
 
             const wrongStepCondition = mutateBoundariesRetry((retry) => {
-                retry.if = "steps.build-checkout.outcome == 'failure'";
+                retry.if = "steps.static-checkout.outcome == 'failure'";
             });
             expect(() => assertBoundariesCheckoutBounds(wrongStepCondition)).toThrow(BOUNDARIES_RETRY_CONDITION);
 

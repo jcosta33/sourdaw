@@ -2,7 +2,7 @@
  * Every Lucide icon and every 16x16 `icon-line` drawing strokes its shapes at 1.2px at any drawn size, without
  * scaling the stroke with the icon. An ordinary svg keeps its own stroke.
  *
- * This compiles `main.css` with the installed Tailwind and matches the compiled selector against rendered shapes.
+ * This compiles the stylesheet with the installed Tailwind and matches the compiled selector against rendered shapes.
  * jsdom does not resolve `@layer` in its cascade, so the claim is asserted on the compiled rule's selector and body.
  */
 

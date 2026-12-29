@@ -18,9 +18,9 @@ import { unloadPluginCarryingLiveState } from '../unloadPluginCarryingLiveState'
 
 import type { unloadPlugin as unloadPluginRepoSignature } from '../../../repositories/pluginBridge/unloadPlugin';
 
-// The native host is doubled at the IPC repository boundary, as in carryLiveStateAcrossTeardown.spec.ts;
-// every PluginHost use case between a teardown and the next activation is real. These rows pin who may
-// write the slot of a load a rebuild overtook, and what settling it leaves alone.
+// The native host is doubled at the IPC repository boundary; every PluginHost use case between a
+// teardown and the next activation is real. These rows pin who may write the slot of a load a rebuild
+// overtook, and what settling it leaves alone.
 const mocks = vi.hoisted(() => ({
     loadPlugin: vi.fn<(pluginId: string, instanceId: string) => Promise<PluginInstance>>(),
     getPluginState: vi.fn<(instanceId: string) => Promise<Uint8Array>>(),
@@ -80,7 +80,6 @@ function unloadAnswer(instanceId: string | undefined): UnloadAnswer {
     };
 }
 
-/** The statuses one instance's slot shows, in order, from now on. */
 function recordSlotStatuses(instanceId: string): string[] {
     const statuses: string[] = [];
     const unsubscribe = externalPluginActivationStore.subscribe((state) => {

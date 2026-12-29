@@ -6,7 +6,7 @@ import { DeviceChainSection } from '../DeviceChainSection';
 import type { Device, Track } from '../../../../models/TrackViewTypes';
 
 // Minimal local stand-in for Arrangement's PluginDescriptor — this module must not deep-import
-// another module's models (AGENTS.md layer boundaries); only the fields the component reads.
+// another module's models; only the fields the component reads.
 type PluginStub = { id: string; name: string };
 
 const mocks = vi.hoisted(() => ({
@@ -126,8 +126,8 @@ describe('DeviceChainSection', () => {
 
         fireEvent.doubleClick(screen.getByText('Delay').closest('button')!);
 
-        // The bypassDevice action is undoable; the raw use-case write this
-        // replaced never entered history.
+        // The bypassDevice action is undoable; a raw use-case write would never
+        // enter history.
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'bypassDevice',
             payload: { deviceId: 'dev-9', bypassed: true },

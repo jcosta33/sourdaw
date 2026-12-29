@@ -38,7 +38,7 @@ let registeredProvider: CommandBatchPreflightProvider | null = null;
 
 /**
  * Command may not import the module that reads the project document, so the
- * composition root (`#/app/bootstrap`) fills this once at boot.
+ * composition root fills this once at boot.
  */
 export const commandBatchPreflightPort = {
     /**

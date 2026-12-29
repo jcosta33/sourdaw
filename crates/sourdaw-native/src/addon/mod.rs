@@ -289,7 +289,7 @@ impl SourdawNative {
         )
     }
 
-    /// Register the shell's plugin-window callbacks (packet T-4).
+    /// Register the shell's plugin-window callbacks.
     ///
     /// Called once at startup, before any plugin command, and on the shell's
     /// main thread — that call is what tells the addon which thread the plugin
@@ -360,7 +360,7 @@ impl SourdawNative {
     /// Async so the reset runs on the executor rather than the JS thread —
     /// the reset must never run on the shell's event thread, because it takes
     /// the plugin mutexes and the CLAP control lock. Idempotent; see
-    /// [`commands::plugin_gui::reset_plugin_gui_state_after_os_close`].
+    /// [`reset_plugin_gui_state_after_os_close`](commands::plugin_gui::reset_plugin_gui_state_after_os_close).
     #[napi]
     pub async fn notify_plugin_window_closed(&self, instance_id: String, label: String) {
         let windows = self.window_host();
@@ -378,10 +378,10 @@ impl SourdawNative {
     /// it, retire discovery, close every plugin editor, sweep the retirement
     /// vec, then terminate every instance still loaded.
     ///
-    /// A shell must call this on its quit path. The Tauri shell got the same
-    /// steps from `RunEvent::Exit`; a Node shell has no equivalent hook, so the
-    /// cascade is an explicit entry point rather than something each shell
-    /// reassembles — and `load_plugin` / `unload_plugin` are reachable through
+    /// A shell must call this on its quit path. A Node shell has no equivalent
+    /// hook, so the cascade is an explicit entry point rather than something
+    /// each shell reassembles — and `load_plugin` / `unload_plugin` are
+    /// reachable through
     /// this surface, so the stores and the retirement vec fill here too. The
     /// terminal step matters most here: this process does not run destructors
     /// at exit, so an instance the cascade does not terminate never is.
@@ -401,8 +401,6 @@ impl SourdawNative {
         reason(cleanup)?;
         json(report)
     }
-
-    // ── Privileged model-provider gateway ──────────────────────────────
 
     #[napi]
     pub async fn open_provider_gateway_session(
@@ -471,8 +469,6 @@ impl SourdawNative {
         )
     }
 
-    // ── AI audio processing ────────────────────────────────────────────
-
     #[napi]
     pub async fn denoise_audio(
         &self,
@@ -491,8 +487,6 @@ impl SourdawNative {
             processing_time_ms: result.processing_time_ms as i64,
         })
     }
-
-    // ── Dictation ──────────────────────────────────────────────────────
 
     #[napi]
     pub async fn load_whisper_model(&self, model_path: String) -> Result<Value> {
@@ -700,8 +694,6 @@ impl SourdawNative {
         })
     }
 
-    // ── Filesystem ─────────────────────────────────────────────────────
-
     #[napi]
     pub async fn read_audio_file(&self, path: String) -> Result<Buffer> {
         Ok(Buffer::from(reason(
@@ -822,8 +814,6 @@ impl SourdawNative {
         reason(commands::filesystem::grant_path(path, mode, recursive).await)
     }
 
-    // ── Agent asset saga ───────────────────────────────────────────────
-
     /// Mint an opaque handle for one path a file grant already admits.
     ///
     /// The only command in this group that takes a path. Every other one takes
@@ -894,8 +884,6 @@ impl SourdawNative {
             commands::agent_asset_saga::agent_asset_cleanup(saga_id, owner).await,
         )?)
     }
-
-    // ── Plugin hosting ─────────────────────────────────────────────────
 
     #[napi]
     pub async fn scan_plugins(&self, paths: Vec<String>, retry_quarantined: bool) -> Result<Value> {
@@ -1062,7 +1050,7 @@ impl SourdawNative {
     }
 
     /// Re-read the processing tail of each named instance; see
-    /// `commands::plugins::read_plugin_tails`.
+    /// `read_plugin_tails`.
     #[napi]
     pub async fn read_plugin_tails(&self, instance_ids: Vec<String>) -> Result<Value> {
         json(reason(
@@ -1093,14 +1081,12 @@ impl SourdawNative {
     }
 
     // The native engine has no explicit start command: `apply_graph_commands`
-    // lazily starts it on the first batch (#1984), and a machine where it
-    // cannot start rejects that batch observably. The old `start_native_engine`
-    // method was deleted with that decision.
+    // lazily starts it on the first batch, and a machine where it cannot start
+    // rejects that batch observably.
 
-    /// Apply one `AudioGraphCommandBatch` (the AudioGraphBackend.ts wire
-    /// shape) to the live native engine. Returns the apply-result mirror of
-    /// `AudioGraphApplyResult`; a refusal is a `rejected` result, not a
-    /// transport error.
+    /// Apply one `AudioGraphCommandBatch` to the live native engine. Returns the
+    /// apply-result mirror of `AudioGraphApplyResult`; a refusal is a `rejected`
+    /// result, not a transport error.
     #[napi]
     pub async fn apply_graph_commands(&self, batch: Value) -> Result<Value> {
         reason(
@@ -1232,8 +1218,8 @@ impl SourdawNative {
         reason(commands::levain::release_levain_bank(bank_key, &self.singletons.app_state).await)
     }
 
-    /// Render a command batch deterministically with no audio device: the
-    /// D3.b null-test oracle. Returns interleaved stereo f32 little-endian
+    /// Render a command batch deterministically with no audio device. Returns
+    /// interleaved stereo f32 little-endian
     /// PCM; a refused batch is an error carrying the batch's refusal reasons.
     /// `render_id`, when given, is what `cancel_graph_offline` names to stop
     /// it; a cancelled render's error starts `offline-render-cancelled`.
@@ -1459,7 +1445,7 @@ impl SourdawNative {
     /// and again when a session window's page finishes loading, which is how
     /// a same-window reload replaces its renderer. The bump is what refuses
     /// an arm the previous renderer left in flight once its successor's
-    /// startup disarm has run (#4752).
+    /// startup disarm has run.
     #[napi]
     pub fn begin_renderer_session(&self) -> u64 {
         let generation = self.singletons.app_state.begin_renderer_session();
@@ -1497,8 +1483,6 @@ impl SourdawNative {
             .await,
         )
     }
-
-    // ── Plugin GUI ─────────────────────────────────────────────────────
 
     #[napi]
     pub async fn is_plugin_gui_supported(&self, instance_id: String) -> Result<bool> {
@@ -1612,8 +1596,6 @@ impl SourdawNative {
         )
     }
 
-    // ── MIDI bridge ────────────────────────────────────────────────────
-
     #[napi]
     pub fn list_midi_inputs(&self) -> Result<Value> {
         json(reason(commands::midi::list_midi_inputs())?)
@@ -1674,8 +1656,6 @@ impl SourdawNative {
         reason(commands::midi::close_push_transport(&self.singletons.push).await)
     }
 
-    // ── Ableton Link bridge ────────────────────────────────────────────
-
     #[napi]
     pub async fn enable_link(&self) -> Result<Value> {
         json(reason(
@@ -1709,8 +1689,6 @@ impl SourdawNative {
     pub async fn link_stop_playing(&self) -> Result<()> {
         reason(commands::link::link_stop_playing(&self.singletons.link).await)
     }
-
-    // ── CRDT collaboration ─────────────────────────────────────────────
 
     #[napi]
     pub fn collab_create_project(&self, name: String, sample_rate: u32) -> Result<bool> {
@@ -1812,8 +1790,6 @@ impl SourdawNative {
     // Discovery shutdown is deliberately not exposed on its own: it is one step
     // of the exit cascade, and a shell that can reach it alone can quit having
     // run only it. `shutdown()` is the entry point.
-
-    // ── Crumbs ─────────────────────────────────────────────────────────
 
     #[napi]
     pub async fn create_crumbs(&self, instance_id: String) -> Result<Value> {
@@ -2043,8 +2019,6 @@ impl SourdawNative {
         )?)
     }
 
-    // ── Pitch edit ─────────────────────────────────────────────────────
-
     #[napi]
     pub async fn analyze_pitch(&self, analysis_id: String, audio_path: String) -> Result<Value> {
         json(reason(
@@ -2064,8 +2038,6 @@ impl SourdawNative {
         })?;
         reason(commands::pitch_edit::commit_pitch_edit(request).await)
     }
-
-    // ── Tuning ─────────────────────────────────────────────────────────
 
     #[napi]
     pub fn parse_scl(&self, content: String, root_note: u8, root_freq: f64) -> Result<Value> {

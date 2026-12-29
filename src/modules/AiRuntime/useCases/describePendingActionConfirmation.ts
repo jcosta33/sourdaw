@@ -224,6 +224,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     removeShortMidiOverlaps: describeAsPlanned,
     createDrumPreviewBranches: describeAsPlanned,
     deleteDrumPreviewBranches: describeAsPlanned,
+    pruneUnreachableYeastRacks: describeAsPlanned,
     copyMidiArticulations: describeAsPlanned,
     restoreMidiClipNotes: describeAsPlanned,
     quantizeNoteLengths: describeAsPlanned,

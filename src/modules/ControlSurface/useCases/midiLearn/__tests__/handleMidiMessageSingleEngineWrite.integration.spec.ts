@@ -15,21 +15,19 @@ import { setMidiLearnDependencies } from '../midiLearnDependencies';
 import type { Track } from '#/modules/Arrangement/stores';
 
 /**
- * The composition proof behind #2772: a learned trackGain/trackPan message must
- * reach the audio engine exactly once.
+ * The composition proof that a learned trackGain/trackPan message reaches the
+ * audio engine exactly once.
  *
- * `handleMidiMessage` used to write the store through the Arrangement setter and
- * then write the engine directly behind its back. The Arrangement setter already
- * writes the engine itself, so every controller event drove `TrackNode`'s
- * `setTargetAtTime` smoothing twice and restarted the ramp mid-flight. The unit
- * spec can only count calls on the owning setter; the double write lived in the
- * wiring, so this spec runs the real composition — the Arrangement setters
- * registered as the MIDI-learn dependencies exactly as `bootstrap.ts` registers
- * them — with only the audio-engine seam stubbed so it can be counted.
+ * The Arrangement setter already writes the engine itself. A direct engine
+ * write in this surface as well would drive `TrackNode`'s `setTargetAtTime`
+ * smoothing twice per controller event and restart the ramp mid-flight. A unit
+ * spec can only count calls on the owning setter, so this spec runs the real
+ * composition — the Arrangement setters registered as the MIDI-learn
+ * dependencies exactly as the composition root registers them — with only the
+ * audio-engine seam stubbed so it can be counted.
  *
- * The Arrangement setters' own specs pin what each single write carries: the
- * fader-law clamp, the persisted project value, and the automation ride while an
- * armed track plays.
+ * Each single write carries the fader-law clamp, the persisted project value,
+ * and the automation ride while an armed track plays.
  */
 const mocks = vi.hoisted(() => ({
     engineSetTrackGain: vi.fn(),

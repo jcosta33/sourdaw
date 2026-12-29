@@ -65,7 +65,6 @@ describe('faustInstrumentPresets', () => {
         for (const preset of FAUST_INSTRUMENT_PRESETS) {
             for (const device of preset.devices) {
                 expect(device.type).toBeTruthy();
-                // Faust instruments should use faust- prefixed types (or builtin- for effects)
             }
         }
     });
@@ -79,19 +78,15 @@ describe('faustInstrumentPresets', () => {
     });
 
     it('every authored parameter key matches a real registered Faust address id (F1)', () => {
-        // Regression guard for the audit finding where reverb/delay/comp/eq
-        // overrides spread legacy `builtin-*` keys (e.g. `rev-size`,
-        // `delay-time`) into `parameterValues` alongside the real Faust
-        // param ids the compiled node accepts (`decay_time`, `delay`, …). A
-        // stray key is an authored value that silently never reaches the DSP.
-        // Checked against `scanRealFaustDeviceParamIds()` (builtinDSP.ts's
-        // registered addresses), not this module's own descriptor catalog —
-        // see that function's docstring for why.
+        // Guard against legacy `builtin-*` keys (e.g. `rev-size`,
+        // `delay-time`) spreading into `parameterValues` alongside the real
+        // Faust param ids the compiled node accepts (`decay_time`, `delay`, …).
+        // A stray key is an authored value that silently never reaches the DSP.
+        // Checked against `scanRealFaustDeviceParamIds()`'s registered addresses,
+        // not this module's own descriptor catalog.
         //
-        // Additive Synth's `attack`/`decay`/`sustain`/`release` preset keys
-        // were retired outright rather than renamed: its compiled DSP
-        // hardcodes the envelope (`en.adsr` literals in additive-synth.dsp),
-        // so no real id exists for them to map to.
+        // Additive Synth authors no envelope keys: its compiled DSP hardcodes
+        // the envelope, so no real id exists for them to map to.
         const realIdsByDevice = scanRealFaustDeviceParamIds();
         const unknownKeysByDevice: string[] = [];
         for (const preset of FAUST_INSTRUMENT_PRESETS) {
@@ -170,19 +165,15 @@ describe('faustInstrumentPresets', () => {
     });
 
     it('welds the Faust instrument descriptors to the registrations, ids and bounds, in both directions', () => {
-        // The descriptor-side weld of the scan above, scoped to the Faust
+        // The descriptor-side weld of the registration scan, scoped to the Faust
         // instrument descriptors. A descriptor that advertises a parameter id
-        // no registered address carries is an inert control (the engine
-        // ignores it), the same failure class the F1 check guards presets
-        // against. But ids alone let a descriptor misstate any bound or
-        // default and pass, and let a whole registered control go undeclared
-        // — which is exactly how fm-synth's `gain` stayed invisible to the
-        // inspector until it was declared. So both directions are checked,
-        // bounds and defaults included, scaling where the registration
-        // declares one.
-        //
-        // The Faust effect descriptors carry their own weld of this shape in
-        // `PluginDescriptors/__tests__/FaustEffectDescriptors.spec.ts`.
+        // no registered address carries is an inert control (the engine ignores
+        // it), the same failure class the preset check guards against. But ids
+        // alone let a descriptor misstate any bound or default and pass, and
+        // let a whole registered control go undeclared — which is how fm-synth's
+        // `gain` stayed invisible to the inspector until it was declared. So
+        // both directions are checked, bounds and defaults included, scaling
+        // where the registration declares one.
         const realParamsByDevice = scanRealFaustDeviceParams();
         const mismatches: string[] = [];
         for (const deviceType of [

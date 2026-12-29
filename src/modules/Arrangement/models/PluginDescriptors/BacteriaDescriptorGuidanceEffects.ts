@@ -5,8 +5,7 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
 
 /**
  * Per-parameter guidance for Bacteria's modulation-effect, granular, spectral,
- * frequency-shift, lo-fi and convolution stages, taken from
- * `crates/daw-dsp/src/bacteria`.
+ * frequency-shift, lo-fi and convolution stages.
  *
  * Every stage here starts switched off per band and has no descriptor enable
  * parameter, so each entry is inaudible until the stage is switched on in the

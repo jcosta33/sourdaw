@@ -142,30 +142,23 @@ jobs:
         working-directory: source
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      # Playwright installs the Chrome channel by running
-      # `reinstall_chrome_stable_linux.sh` as root: `apt-get update`, a curl
-      # download of the .deb, then `apt-get install`. A stalled mirror or
-      # download otherwise holds the job to its limit with no measurement
-      # (run 37790613173 sat 13m53s in the download before failing). The whole
-      # install therefore runs as root in an owned systemd cgroup with a
-      # manager deadline that includes apt and curl descendants. The browser
-      # lands in /opt/google/chrome, where the
-      # measurement harness finds it through `channel: 'chrome'`.
+      # Playwright installs the Chrome channel by running its installer as
+      # root: `apt-get update`, a curl download of the .deb, then
+      # `apt-get install`. A stalled mirror or download would otherwise hold
+      # the job to its limit with no measurement. The whole install therefore
+      # runs as root in an owned systemd cgroup with a manager deadline that
+      # includes apt and curl descendants. The browser lands in the standard
+      # Chrome location `channel: 'chrome'` resolves.
       #
-      # The install script's apt runs inherit APT_CONFIG, so they read every
-      # source except the image's standalone Microsoft product feed, whose 403
-      # fails `apt-get update` (#5359); see scripts/aptWithoutMicrosoftFeed.sh.
+      # The installer's apt runs inherit APT_CONFIG, so they read every source
+      # except the image's standalone Microsoft product feed, whose 403 fails
+      # `apt-get update`; that feed is filtered out.
       #
       # `--force`: sudo's env_reset drops CI, which `env "PATH=$PATH"` does not
       # restore, and without CI or --force Playwright skips a non-hermetic
       # channel that already exists. The runner image ships Chrome, so the
-      # install would print "chrome is already installed", exit 0 and measure
-      # the image's older build (run 37875876946 measured 154.0.8037.97 while a
-      # base-workflow run the same day installed 155.0.8059.39).
-      #
-      # Cap: from 56 successful runs between 2026-09-29 and 2026-10-09 this
-      # step took 16s to 83s (median 23s), so 5m is more than three times the
-      # slowest healthy install while failing a genuine stall within minutes.
+      # install would report it already installed and measure the image's
+      # older build.
       #
       # One root install owns its full process lifetime under the 5m deadline.
       - name: Install Google Chrome
