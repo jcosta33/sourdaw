@@ -467,7 +467,7 @@ function toolCallsResponse(
             function: { name, arguments: JSON.stringify(call.arguments) },
         };
     });
-    // Usage is omitted intentionally: #4729 covers providers that do not report it.
+    // Usage is omitted intentionally: providers may not report it.
     return new Response(
         JSON.stringify({
             choices: [
@@ -542,11 +542,10 @@ describe('stem import and starting mix workflow', () => {
         configureAiWorkflowCommandPreflightFixture();
         vi.clearAllMocks();
         vi.stubGlobal('fetch', mocks.fetch);
-        // Production shape, from `src/app/bootstrap.ts`. Only a batch executed
-        // under the durable idempotency ledger reaches a project checkpoint, and
-        // only a configured revision provider can expose that checkpoint's exact
-        // revision — which the confirmation path requires before it may report a
-        // clean commit.
+        // Production shape: only a batch executed under the durable idempotency ledger
+        // reaches a project checkpoint, and only a configured revision provider can expose
+        // that checkpoint's exact revision, which the confirmation path requires before it
+        // may report a clean commit.
         configureCommandBatchIdempotency({ canExecute: () => true });
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         await cloudSession.clear();
