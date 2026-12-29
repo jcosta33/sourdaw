@@ -330,13 +330,20 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
-    it.each(['explain', 'plan'] as const)('grounds built-in Crust usage through %s', async (mode) => {
+    const crustUsage = {
+        name: 'Crust',
+        usage: 'Limit and saturate a signal while preserving a deliberate ceiling and downstream headroom.',
+    };
+    it.each([
+        { mode: 'explain', expectedFacts: [crustUsage] },
+        { mode: 'plan', expectedFacts: [] },
+    ] as const)('includes readonly-only Crust usage in $mode context', async ({ mode, expectedFacts }) => {
         await selectHostedFixture();
         const reply = 'Crust is available as built-in processing.';
         script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
         const verifyProject = observeProject();
         try {
-            await sendChatMessage('What built-in processing is available?', { mode });
+            await sendChatMessage('What does Crust do?', { mode });
         } finally {
             verifyProject();
         }
@@ -350,17 +357,15 @@ describe('Explain reaches the shared answer kernel', () => {
             throw new TypeError('Expected provider user context');
         }
 
-        const crust = getPluginById('crust');
-        expect(crust?.name).toBe('Crust');
-        expect(crust?.guidance?.usage).toBe(
-            'Limit and saturate a signal while preserving a deliberate ceiling and downstream headroom.'
-        );
-        const lines = userContext.split('\n');
-        expect(lines.filter((line) => line === 'built_in_device_usage:')).toHaveLength(1);
-        expect(JSON.parse(lines[lines.indexOf('built_in_device_usage:') + 1] ?? 'null')).toEqual({
-            name: crust?.name,
-            usage: crust?.guidance?.usage,
+        expect(getPluginById('crust')).toMatchObject({
+            name: crustUsage.name,
+            guidance: { usage: crustUsage.usage },
         });
+        const lines = userContext.split('\n');
+        const facts = lines
+            .filter((_line, index) => lines[index - 1] === 'built_in_device_usage:')
+            .map((line) => JSON.parse(line));
+        expect(facts).toEqual(expectedFacts);
     });
 
     it('omits Crust usage when the platform does not advertise Crust and completes Explain without writes', async () => {
