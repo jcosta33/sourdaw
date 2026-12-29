@@ -940,9 +940,11 @@ describe('ExportDialog', () => {
     });
 
     it.each([
-        { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.wav$/ },
-        { mode: 'stems' as const, suggestedName: /^Sourdaw_Stems_\d+\.zip$/ },
-    ])('names the browser $mode destination for the selected export mode', async ({ mode, suggestedName }) => {
+        { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.wav$/, extra: 'none' },
+        { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.zip$/, extra: 'mp3' },
+        { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.zip$/, extra: 'mixed-rates' },
+        { mode: 'stems' as const, suggestedName: /^Sourdaw_Stems_\d+\.zip$/, extra: 'none' },
+    ])('names the browser $mode destination with $extra', async ({ mode, suggestedName, extra }) => {
         vi.mocked(isNativeProjectRuntimeAvailable).mockReturnValue(false);
         mocks.exportStems.mockImplementation(async (options) => {
             await options.onStemPlan?.(['track-1'], STEM_SHAPE);
@@ -960,6 +962,15 @@ describe('ExportDialog', () => {
 
         try {
             render(<ExportDialog open onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: '44.1k' }));
+            if (extra === 'mp3') {
+                fireEvent.click(screen.getByTestId('export-format-mp3'));
+            }
+            if (extra === 'mixed-rates') {
+                fireEvent.click(screen.getByRole('checkbox', { name: 'Export YouTube audio master for video' }));
+                fireEvent.click(screen.getByRole('checkbox', { name: 'Export Game Audio PCM' }));
+                fireEvent.click(screen.getByRole('button', { name: '44.1k' }));
+            }
             if (mode === 'stems') {
                 fireEvent.click(screen.getByTestId('export-mode-stems'));
             }
@@ -969,6 +980,17 @@ describe('ExportDialog', () => {
             expect(picker).toHaveBeenCalledWith(
                 expect.objectContaining({ suggestedName: expect.stringMatching(suggestedName) })
             );
+            if (mode === 'mixdown') {
+                expect(mocks.renderOffline).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        sampleRate: extra === 'mixed-rates' ? 48_000 : 44_100,
+                        bandLimitUnityAudioClips: extra !== 'mixed-rates',
+                    })
+                );
+            } else {
+                expect(mocks.exportStems.mock.calls[0]![0]).not.toHaveProperty('bandLimitUnityAudioClips');
+                expect(mocks.renderOffline).not.toHaveBeenCalled();
+            }
         } finally {
             vi.unstubAllGlobals();
         }
@@ -1804,6 +1826,7 @@ describe('ExportDialog', () => {
             await startRenderToClip();
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ sampleRate: 48_000 }));
+            expect(mocks.renderOffline.mock.calls[0]![0]).not.toHaveProperty('bandLimitUnityAudioClips');
         }
     );
 
@@ -3043,6 +3066,9 @@ describe('ExportDialog', () => {
         await waitFor(() => {
             expect(mocks.writeNativeAudioStemFile).toHaveBeenCalledTimes(2);
         });
+        expect(mocks.renderOffline).toHaveBeenCalledWith(
+            expect.objectContaining({ sampleRate: 44_100, bandLimitUnityAudioClips: false })
+        );
         expect(mocks.writeNativeAudioStemFile.mock.calls.map((call) => call[0].fileName.slice(-4))).toEqual([
             '.wav',
             '.mp3',
