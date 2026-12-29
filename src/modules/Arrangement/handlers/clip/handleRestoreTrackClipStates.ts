@@ -550,12 +550,12 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
 }
 
 function retireExpectedTakeClipIds(
-    expectedEntry: TrackClipStateSnapshot,
+    retiredTakeLanes: readonly RetiredTakeLaneSnapshot[],
     entry: TrackClipStateSnapshot,
     retiringClipIds: Set<string>
 ): void {
     const replacementActiveClipIds = new Set(entry.clips.map((clip) => clip.id));
-    for (const lane of expectedEntry.retiredTakeLanes) {
+    for (const lane of retiredTakeLanes) {
         const retiredIds = lane.retiredTakeIds ?? [];
         for (const take of lane.lane.takes) {
             if (retiredIds.includes(take.id) && !replacementActiveClipIds.has(take.clipId)) {
@@ -626,7 +626,7 @@ function transitionRetiredTakeLanes(
         // whose clip is absent from the replacement's ACTIVE collection —
         // identical to the universe diff for flatten, the only signal for
         // consolidate (#4518).
-        retireExpectedTakeClipIds(expectedEntry, entry, retiringClipIds);
+        retireExpectedTakeClipIds(expectedEntry.retiredTakeLanes, entry, retiringClipIds);
     }
     if (retiringClipIds.size === 0) {
         return;
