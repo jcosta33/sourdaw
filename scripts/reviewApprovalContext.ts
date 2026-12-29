@@ -271,6 +271,19 @@ export type SupplementalApprovalContext =
     | { kind: 'historical' }
     | { kind: 'current'; mergeable: 'MERGEABLE' | 'UNKNOWN' | 'CONFLICTING'; review: ReviewState };
 
+function readSupplementalApprovalBase(gh: (args: string[]) => string, number: number) {
+    const label = 'supplemental approval context';
+    const base = readLivePullRequestApprovalBase(gh, number, label);
+    if (base.state !== 'OPEN' && base.state !== 'CLOSED' && base.state !== 'MERGED') {
+        fail(`${label}: pull request state is unavailable`);
+    }
+    const mergeable = base.mergeable;
+    if (mergeable !== 'MERGEABLE' && mergeable !== 'UNKNOWN' && mergeable !== 'CONFLICTING') {
+        fail(`${label}: pull request mergeability is unavailable`);
+    }
+    return { ...base, mergeable };
+}
+
 export function readSupplementalApprovalContext(
     primaryRoot: string,
     number: number,
@@ -284,7 +297,7 @@ export function readSupplementalApprovalContext(
     if (expected.pr !== number || expected.headSha !== head) {
         fail('supplemental approval manifest does not bind its published head');
     }
-    const read = () => readLivePullRequestApprovalBase(gh, number, 'supplemental approval context');
+    const read = () => readSupplementalApprovalBase(gh, number);
     const observed = read();
     if (
         observed.state !== PR_STATE.OPEN ||

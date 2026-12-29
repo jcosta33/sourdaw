@@ -293,17 +293,10 @@ export function readLivePullRequestApprovalBase(
     gh: (args: string[]) => string,
     number: number,
     label: string
-): LivePullRequestBase & { mergeable: 'MERGEABLE' | 'UNKNOWN' | 'CONFLICTING' } {
+): LivePullRequestBase & { mergeable: unknown } {
     const record = queryPullRequestRecord(gh, number, 'mergeable ', label);
     const base = parseLivePullRequestBaseRecord(record, number, label);
-    if (base.state !== 'OPEN' && base.state !== 'CLOSED' && base.state !== 'MERGED') {
-        fail(`${label}: pull request state is unavailable`);
-    }
-    const mergeable = record.mergeable;
-    if (mergeable !== 'MERGEABLE' && mergeable !== 'UNKNOWN' && mergeable !== 'CONFLICTING') {
-        fail(`${label}: pull request mergeability is unavailable`);
-    }
-    return { ...base, mergeable };
+    return { ...base, mergeable: record.mergeable };
 }
 
 export function readReviewPullRequest(gh: (args: string[]) => string, number: number): ReviewPullRequest {
