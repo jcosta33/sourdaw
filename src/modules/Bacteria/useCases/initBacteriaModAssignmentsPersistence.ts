@@ -186,6 +186,7 @@ function resolveSkippedStep(input: {
     beforeRoot: ReturnType<typeof captureProjectRootIdentity>;
     beforeDeviceState: ReturnType<typeof findProjectDeviceState>;
     concurrentRetries: number;
+    trackChanged?: boolean;
 }): { continueLoop: boolean; nextConcurrentRetries: number } {
     const { deviceId, runtime, beforeRoot, beforeDeviceState, concurrentRetries } = input;
     if (runtime.pendingCommitDevices.has(deviceId)) {
@@ -194,7 +195,7 @@ function resolveSkippedStep(input: {
     if (captureProjectRootIdentity() !== beforeRoot) {
         return { continueLoop: false, nextConcurrentRetries: concurrentRetries };
     }
-    const concurrentStateChanged = !valuesEqual(findProjectDeviceState(deviceId), beforeDeviceState);
+    const concurrentStateChanged = input.trackChanged === true || !valuesEqual(findProjectDeviceState(deviceId), beforeDeviceState);
     if (concurrentStateChanged && isDeviceInProject(deviceId) && concurrentRetries < MAX_CONCURRENT_STATE_RETRIES) {
         return { continueLoop: true, nextConcurrentRetries: concurrentRetries + 1 };
     }
@@ -371,6 +372,7 @@ async function runSingleDeviceCommitStep(
         beforeRoot,
         beforeDeviceState,
         concurrentRetries,
+        trackChanged: outcome === 'retry',
     });
 }
 

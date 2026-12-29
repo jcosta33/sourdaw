@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+import { logger } from '#/infra/logger/appLogger';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -96,14 +97,20 @@ describe('Bacteria factory publication version race', () => {
         };
         for (const precondition of [null, false, {}, { trackId: '', version: 1, before: null },
             { trackId: 'owner', version: 1 }, { trackId: 'owner', version: 2, before: null },
-            { trackId: 'owner', version: 1, before: { version: 1 } }]) {
+            { trackId: 'owner', version: 1, before: { version: 1 } },
+            { trackId: 'owner', version: 1, before, extra: true },
+            { trackId: 'owner', version: 1, before: { ...before, extra: true } }]) {
             Reflect.set(action.payload, 'precondition', precondition);
             expect(getArrangementHandlers().setDeviceState.execute(action)?.status).toBe('conflict');
             expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(before);
         }
+        Reflect.set(action.payload, 'precondition', { trackId: 'owner', version: 1, before });
+        Reflect.set(action.payload.state.data, 'invalid', Number.NaN);
+        expect(getArrangementHandlers().setDeviceState.execute(action)?.status).toBe('conflict');
+        expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(before);
     });
 
-    it.each(['unsupported', 'sibling', 'creation', 'snapshot-unsupported', 'snapshot-sibling'] as const)(
+    it.each(['unsupported', 'sibling', 'creation', 'chain', 'chain-exhaustion', 'unrelated', 'snapshot-unsupported', 'snapshot-sibling'] as const)(
         'resolves a late document change through Bacteria persistence (%s)',
         async (kind) => {
             fillActionDispatchRegisteredPorts();
@@ -114,6 +121,9 @@ describe('Bacteria factory publication version race', () => {
             });
             const unsupported = kind === 'unsupported' || kind === 'snapshot-unsupported';
             const snapshot = kind === 'snapshot-unsupported' || kind === 'snapshot-sibling';
+            const chain = kind === 'chain' || kind === 'chain-exhaustion';
+            let chainChanges = 0;
+            let attempts = 0;
             trackStore.set({
                 tracks: [{
                     ...track,
@@ -133,6 +143,10 @@ describe('Bacteria factory publication version race', () => {
                 setDeviceState: {
                     ...handlers.setDeviceState,
                     execute: (action, context) => {
+                        attempts++;
+                        if (kind === 'unrelated') {
+                            return { status: 'conflict' };
+                        }
                         const result = handlers.setDeviceState.execute(action, context);
                         if (!result || result.status !== 'written' || !result.commitValidation) {
                             return result;
@@ -144,12 +158,22 @@ describe('Bacteria factory publication version race', () => {
                                 ...guard,
                                 beforeCommit: () => {
                                     const failure = guard.beforeCommit();
-                                    if (!failure && !injected) {
+                                    const repeatChainChange = kind === 'chain-exhaustion' && chainChanges < 5;
+                                    if (!failure && (!injected || repeatChainChange)) {
                                         injected = true;
                                         const peer = change(clone(root()), (document) => {
-                                            const device = document.tracks.tracks[0]?.devices[0];
+                                            const devices = document.tracks.tracks[0]?.devices;
+                                            const device = devices?.[0];
                                             if (!device) {
                                                 throw new Error('Missing peer device');
+                                            }
+                                            if (chain && devices) {
+                                                chainChanges++;
+                                                devices.push({
+                                                    id: `peer-device-${chainChanges}`, type: 'bacteria', name: 'Peer',
+                                                    bypassed: false, parameterValues: {},
+                                                });
+                                                return;
                                             }
                                             device.deviceState = {
                                                 version: unsupported ? 2 : 1,
@@ -170,6 +194,7 @@ describe('Bacteria factory publication version race', () => {
             setBacteriaModAssignments('bacteria-1', []);
             hydrateBacteriaPatchFromProject('bacteria-1');
             const push = vi.spyOn(engine, 'pushBacteriaModAssignmentsToEngine');
+            const errors = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
             const stop = initBacteriaModAssignmentsPersistence();
             const rows = [{ sourceId: 'lfo1', targetParam: 'band0_drive', amount: 0.5, bipolar: true }];
             const originalSnapshots = structuredClone(bacteriaStore.value?.['bacteria-1']?.patch.snapshots);
@@ -179,11 +204,27 @@ describe('Bacteria factory publication version race', () => {
                 } else {
                     setBacteriaModAssignmentsWithAudio('bacteria-1', rows);
                 }
+                if (kind === 'unrelated') {
+                    await vi.waitFor(() => expect(errors).toHaveBeenCalledWith(expect.objectContaining({
+                        message: 'Failed to persist Bacteria device state',
+                    })));
+                    expect(attempts).toBe(1);
+                    expect(root().tracks.tracks[0]?.devices[0]?.deviceState).toEqual(before);
+                    return;
+                }
                 await vi.waitFor(() => expect(injected).toBe(true));
+                if (kind === 'chain-exhaustion') {
+                    await vi.waitFor(() => expect(chainChanges).toBe(5));
+                }
                 await vi.waitFor(() => {
                     const saved = root().tracks.tracks[0]?.devices[0]?.deviceState;
                     expect(saved?.version).toBe(unsupported ? 2 : 1);
-                    expect(saved?.data.sibling).toBe('peer');
+                    expect(saved?.data.sibling).toBe(chain ? 'original' : 'peer');
+                    if (chain) {
+                        expect(root().tracks.tracks[0]?.devices.map((device) => device.id)).toEqual([
+                            'bacteria-1', ...Array.from({ length: chainChanges }, (_, index) => `peer-device-${index + 1}`),
+                        ]);
+                    }
                     if (snapshot) {
                         const session = bacteriaStore.value?.['bacteria-1']?.patch.snapshots;
                         expect(session).toEqual(fromBacteriaSnapshotsState(unsupported ? before : saved));
@@ -202,6 +243,7 @@ describe('Bacteria factory publication version race', () => {
             } finally {
                 stop();
                 push.mockRestore();
+                errors.mockRestore();
                 bacteriaStore.set({});
                 clearHandlerRegistry();
             }

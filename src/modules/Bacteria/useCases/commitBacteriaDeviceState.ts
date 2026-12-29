@@ -14,7 +14,7 @@ import {
 } from '../stores/bacteriaStore';
 
 import { findProjectDeviceState } from './findProjectDeviceState';
-import { findPublishedDeviceState } from './findPublishedDeviceState';
+import { findPublishedDeviceTrack } from './findPublishedDeviceTrack';
 
 type CommitBacteriaDeviceStateOptions = {
     writeModAssignments: boolean;
@@ -22,7 +22,7 @@ type CommitBacteriaDeviceStateOptions = {
     isSameIncarnation: () => boolean;
 };
 
-type CommitOutcome = Awaited<ReturnType<ReturnType<typeof createUserAppActionRefusalEpisodes>['execute']>>;
+type CommitOutcome = Awaited<ReturnType<ReturnType<typeof createUserAppActionRefusalEpisodes>['execute']>> | 'retry';
 
 function buildDeviceStateChunk(
     prior: DeviceStateChunk | undefined,
@@ -65,10 +65,12 @@ export async function commitBacteriaDeviceState(
         return 'skipped';
     }
     const chunk = buildDeviceStateChunk(priorDeviceState, state, options);
-    const trackId = trackStore.value?.tracks.find((track) => track.devices.some((device) => device.id === deviceId))?.id;
-    if (!trackId) {
+    const track = trackStore.value?.tracks.find((owner) => owner.devices.some((device) => device.id === deviceId));
+    if (!track) {
         return 'skipped';
     }
+    const trackId = track.id;
+    const deviceIds = track.devices.map((device) => device.id);
 
     function isLiveStateCurrent(): boolean {
         if (captureProjectRootIdentity() !== projectRoot || !options.isSameIncarnation()) {
@@ -107,11 +109,19 @@ export async function commitBacteriaDeviceState(
             }
         );
     } catch (error) {
-        if (
-            isAppActionConflictError(error) && captureProjectRootIdentity() === projectRoot &&
-            options.isSameIncarnation() && !valuesEqual(findPublishedDeviceState(deviceId), priorDeviceState)
-        ) {
-            return 'skipped';
+        if (isAppActionConflictError(error) && captureProjectRootIdentity() === projectRoot && options.isSameIncarnation()) {
+            const publishedTrack = findPublishedDeviceTrack(deviceId);
+            if (publishedTrack?.id === trackId && publishedTrack.frozen === track.frozen && !publishedTrack.frozen) {
+                const publishedDevice = publishedTrack.devices.find((device) => device.id === deviceId);
+                if (publishedDevice?.type === track.devices.find((device) => device.id === deviceId)?.type) {
+                    if (!valuesEqual(publishedDevice?.deviceState, priorDeviceState)) {
+                        return 'skipped';
+                    }
+                    if (!valuesEqual(publishedTrack.devices.map((device) => device.id), deviceIds)) {
+                        return 'retry';
+                    }
+                }
+            }
         }
         throw error;
     }

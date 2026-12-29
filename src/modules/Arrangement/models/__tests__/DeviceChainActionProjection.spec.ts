@@ -19,10 +19,16 @@ describe('projectDeviceChainAction', () => {
         };
         for (const precondition of [null, false, {}, { trackId: '', version: 1, before: null },
             { trackId: 'track', version: 1 }, { trackId: 'track', version: 2, before: null },
-            { trackId: 'track', version: 1, before: { version: 1 } }]) {
+            { trackId: 'track', version: 1, before: { version: 1 } },
+            { trackId: 'track', version: 1, before: null, extra: true },
+            { trackId: 'track', version: 1, before: { version: 1, data: {}, extra: true } }]) {
             Reflect.set(action.payload, 'precondition', precondition);
             expect(projectDeviceChainAction('track', devices, action, [])).toBeNull();
         }
+        Reflect.set(action.payload, 'precondition', { trackId: 'track', version: 1, before: null });
+        Reflect.set(action.payload.state.data, 'invalid', [undefined]);
+        expect(projectDeviceChainAction('track', devices, action, [])).toBeNull();
+        Reflect.deleteProperty(action.payload.state.data, 'invalid');
         Reflect.deleteProperty(action.payload, 'precondition');
         expect(projectDeviceChainAction('track', devices, action, [])?.[0]?.deviceState).toEqual(action.payload.state);
     });
