@@ -137,24 +137,18 @@ function isRelativeManifest(path: string): boolean {
         return false;
     }
     const components = path.split('/');
-    return (
-        components.at(-1) === 'Cargo.toml' && components.every((part) => part !== '' && part !== '.' && part !== '..')
-    );
+    const validComponents = components.every((part) => part !== '' && part !== '.' && part !== '..');
+    return components.at(-1) === 'Cargo.toml' && validComponents;
 }
 
-function readWorkspace(
-    entries: readonly SizeEntry[],
-    readSource: (path: string, oid: string) => string
-): Workspace {
+function readWorkspace(entries: readonly SizeEntry[], readSource: (path: string, oid: string) => string): Workspace {
     const manifest = entries.find((entry) => entry.path === 'Cargo.toml');
     if (!manifest || !/^100(?:644|755)$/u.test(manifest.mode)) {
         throw new Error('Cannot measure Rust sources without a regular root Cargo.toml.');
     }
 
     const paths = cargoWorkspaceMemberManifestPaths(readSource(manifest.path, manifest.oid), manifest.path);
-    const manifestEntries = entries.filter(
-        (entry) => entry.path === 'Cargo.toml' || entry.path.endsWith('/Cargo.toml')
-    );
+    const manifestEntries = entries.filter(({ path }) => path === 'Cargo.toml' || path.endsWith('/Cargo.toml'));
     const manifests = new Set(manifestEntries.map((entry) => entry.path));
     const regular = new Set(
         manifestEntries.filter((entry) => /^100(?:644|755)$/u.test(entry.mode)).map((entry) => entry.path)
