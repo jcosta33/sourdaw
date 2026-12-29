@@ -87,7 +87,7 @@ describe('Rust source line counting', () => {
     });
 
     it('retains raw lifetimes and complete character tokens', () => {
-        const source = ["fn borrow<'r#type>(value: &'r#type str) {}", "let c = '/'; let b = b'/';"].join('\\n');
+        const source = ["fn borrow<'r#type>(value: &'r#type str) {}", "let c = '/'; let b = b'/';"].join('\n');
         expect(countRustSourceLines('lifetimes.rs', source)).toBe(2);
     });
 
