@@ -76,13 +76,17 @@ fn a_layout_refusal_disallows_touch_while_the_component_remains_active() {
     let mut wrapper = load(&state, COMBINED_CID);
     render(&mut wrapper, 0.0, 8);
     assert!(wrapper.accepts_live_parameter_touch());
+    let ports = wrapper.audio_ports().expect("active ports").to_vec();
     state.refuses_deactivation.store(true, Ordering::Release);
     state.request_io_changed();
     wrapper
         .apply_component_restart()
         .expect_err("the component refuses deactivation for its layout restart");
     assert!(wrapper.is_activated());
-    assert!(wrapper.layout_refusal.is_some());
+    assert_eq!(
+        wrapper.audio_ports(),
+        Err(AudioPortLayoutUnavailable::Inactive)
+    );
     assert!(!wrapper.accepts_live_parameter_touch());
     let process_calls = state.process_calls.load(Ordering::Acquire);
     render(&mut wrapper, 0.0, 8);
@@ -93,7 +97,7 @@ fn a_layout_refusal_disallows_touch_while_the_component_remains_active() {
     wrapper
         .apply_component_restart()
         .expect("the layout restart recovers");
-    assert!(wrapper.layout_refusal.is_none());
+    assert_eq!(wrapper.audio_ports(), Ok(ports.as_slice()));
     assert!(!wrapper.accepts_live_parameter_touch());
     render(&mut wrapper, 0.0, 8);
 
