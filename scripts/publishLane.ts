@@ -1338,18 +1338,18 @@ function resolveAuthorizedLane(
 }
 
 function publicationBaseMovement(
-    phase: 'during authorization' | 'before the branch push' | 'after the branch push phase',
+    phase: 'during authorization' | 'before the branch push' | 'after the remote branch step',
     branch: string,
     head: string,
     expected: string,
     observed: string
 ): string {
     let recovery: string;
-    if (phase === 'after the branch push phase') {
+    if (phase === 'after the remote branch step') {
         recovery =
-            'Branch push phase completed. No label or pull request writes were attempted. ' +
+            'The branch step pushed or confirmed the exact head. This attempt stopped before label or pull request writes. ' +
             'Before rerunning, reconcile the remote source ref and exact PR state, head and base. ' +
-            'Preserve and stop on ambiguity or conflict.';
+            'Retain the evidence and stop on ambiguity or conflict.';
     } else {
         recovery =
             'No remote publication write was attempted. Verify the same owned lane and head, ' +
@@ -1515,7 +1515,7 @@ export function publishLane(
     mutationPort.push(lane.path, lane.branch, headSha);
     const postPushBaseSha = port.baseSha();
     if (postPushBaseSha !== baseSha) {
-        fail(publicationBaseMovement('after the branch push phase', lane.branch, headSha, baseSha, postPushBaseSha));
+        fail(publicationBaseMovement('after the remote branch step', lane.branch, headSha, baseSha, postPushBaseSha));
     }
     assertStackContext();
     // The label must exist before any pull-request write can reference it; `--force` makes this

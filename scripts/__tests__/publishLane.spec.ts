@@ -1128,8 +1128,8 @@ describe('lane publish', () => {
                     )
                 ).toThrow(
                     new RegExp(
-                        `after the branch push phase.*agent/12/authorized.*${authorizedHead}.*` +
-                            `${fixtureBase}.*${changedBase}.*No label or pull request writes.*` +
+                        `after the remote branch step.*agent/12/authorized.*${authorizedHead}.*` +
+                            `${fixtureBase}.*${changedBase}.*pushed or confirmed the exact head.*stopped before label or pull request writes.*` +
                             'Before rerunning, reconcile the remote source ref and exact PR state, head and base.*' +
                             'stop on ambiguity'
                     )
