@@ -217,7 +217,7 @@ function formatImportedTracksLabel(parsedTracks: readonly ImportedMidiTrack[]): 
     return parsedTracks.length === 1 ? (parsedTracks[0]?.name ?? 'MIDI file') : `${parsedTracks.length} MIDI tracks`;
 }
 
-async function tryImportTargetTrack(input: TargetTrackAttemptInput): Promise<ImportMidiFileOutput | null> {
+function tryImportTargetTrack(input: TargetTrackAttemptInput): ImportMidiFileOutput | null {
     const { file, parsedTracks, clipEnds, targetTrackId, shouldContinue } = input;
     const candidate = getTargetTrackCandidate(parsedTracks, clipEnds, targetTrackId);
     if (!candidate) {
@@ -301,7 +301,7 @@ function registerTargetTrackImportUndo({
     );
 }
 
-async function importSingleTrackToTarget(input: TargetTrackMidiImportInput): Promise<ImportMidiFileOutput | null> {
+function importSingleTrackToTarget(input: TargetTrackMidiImportInput): ImportMidiFileOutput | null {
     const { file, targetTrackId, parsedTrack, endBeat, shouldContinue } = input;
     const initialState = getTrackStoreState();
     if (!initialState) {
@@ -435,7 +435,7 @@ export async function importMidiFile(
         return 'completed';
     }
 
-    const targetResult = await tryImportTargetTrack({ file, parsedTracks, clipEnds, targetTrackId, shouldContinue });
+    const targetResult = tryImportTargetTrack({ file, parsedTracks, clipEnds, targetTrackId, shouldContinue });
     if (targetResult !== null) {
         return targetResult;
     }
