@@ -11,24 +11,24 @@ import type { DocumentBundle } from '../../../models/CrdtDocumentTypes';
 
 /**
  * Golden-fixture conformance between the two independent `.sdaw` codecs:
- * `encodeSdawFile` / `decodeSdawFile` here, and `encode_sdaw` / `decode_sdaw` in
- * `crates/daw-collab/src/persistence.rs`. The fixtures under `tests/fixtures/sdaw/`
- * are the artifact — each language decodes bytes the *other* language produced, so
+ * `encodeSdawFile` / `decodeSdawFile` here, and the Rust `encode_sdaw` /
+ * `decode_sdaw`. Each language decodes bytes the *other* language produced, so
  * neither side can drift without the other going red.
  *
- * The canonical bundles below are mirrored exactly in the Rust conformance module.
- * Change one and you must change both.
+ * The canonical bundles below are mirrored exactly by the Rust codec. Change one
+ * and you must change both.
  */
 
 /**
- * Anchored on `process.cwd()`, matching `reverbDecayLawRustParity.spec.ts`.
+ * Anchored on `process.cwd()`.
  *
  * That is safe here rather than merely conventional: this repo's vitest cannot be
- * invoked from a subdirectory at all — it resolves `./package.json` against the
- * working directory and exits with `ENOENT` before collecting any test — so
- * `process.cwd()` is always the repo root when this file runs. Resolving from
- * `import.meta.url` instead is *not* an available alternative: under the Vite
- * transform it is not a `file:` URL, and `fileURLToPath` throws on it.
+ * invoked from a subdirectory at all — the runner resolves its package manifest
+ * against the working directory and exits with `ENOENT` before collecting any
+ * test — so `process.cwd()` is always the repo root when this file runs.
+ * Resolving from `import.meta.url` instead is *not* an available alternative:
+ * under the Vite transform it is not a `file:` URL, and `fileURLToPath` throws
+ * on it.
  */
 const FIXTURE_DIR = 'tests/fixtures/sdaw';
 
@@ -54,10 +54,10 @@ function canonicalSingle(): DocumentBundle {
  * and 19 bytes).
  *
  * Both properties matter. The Rust generator emits records sorted by DocId, so the
- * non-alphabetical insertion order here keeps `ts-written-multi.sdaw` and
- * `rust-written-multi.sdaw` genuinely different files — each side is reading bytes
- * it could not have produced itself. The distinct record sizes mean a total-length
- * comparison cannot be fooled by a duplicated record standing in for a dropped one.
+ * non-alphabetical insertion order here keeps the TypeScript- and Rust-written
+ * fixtures genuinely different files — each side reads bytes it could not have
+ * produced itself. The distinct record sizes mean a total-length comparison
+ * cannot be fooled by a duplicated record standing in for a dropped one.
  */
 function canonicalMulti(): DocumentBundle {
     return new Map([
@@ -104,7 +104,7 @@ function canonicalAutomerge(): DocumentBundle {
  * `'undefined'`, neutralising the very divergence being documented.
  *
  * That asymmetry lives in Automerge's bindings, not in the `.sdaw` container these
- * tests conform — but it does reach production. See the commit body.
+ * tests conform — but it does reach production.
  */
 function readString(doc: Record<string, unknown>, key: string): string {
     const value = doc[key];
@@ -159,17 +159,16 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
         // reproduces Rust's file exactly. `encode_sdaw` cannot mirror it — it iterates
         // a `HashMap`, so its record order is a per-process random permutation. The
         // Rust side asserts the order-independent equivalent (the multiset of raw
-        // record bytes) in `encodes_the_canonical_multi_document_bundle_to_the_same_
-        // records_typescript_wrote`.
+        // record bytes).
         const bytes = readFixture('rust-written-multi.sdaw');
         expect(encodeSdawFile(decodeSdawFile(bytes))).toEqual(bytes);
     });
 
     it('orders the Rust-written multi-document fixture differently from the TypeScript one', () => {
-        // Guards the non-circularity of this whole file. The Rust generator sorts by
-        // DocId; this encoder emits Map insertion order. If these two ever became the
-        // same bytes, every assertion above could be satisfied by a fixture this
-        // language produced itself.
+        // Guards the non-circularity of this whole suite. The Rust generator sorts
+        // by DocId; this encoder emits Map insertion order. If these two ever
+        // became the same bytes, every assertion above could be satisfied by a
+        // fixture this language produced itself.
         const rustBytes = readFixture('rust-written-multi.sdaw');
         const tsBytes = readFixture('ts-written-multi.sdaw');
         const rustKeys = [...decodeSdawFile(rustBytes).keys()];
@@ -193,7 +192,7 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
     it('reads a Rust-authored string back as an ImmutableString, not a primitive', () => {
         // Pins the divergence `readString` normalises, so it cannot be silently
         // "fixed" by a coercion. A Rust `Str` scalar is not `===` its own text on this
-        // side; see the commit body for where this reaches production.
+        // side; the divergence reaches production.
         const decoded = decodeSdawFile(readFixture('rust-written-automerge.sdaw'));
         const track = load<Record<string, unknown>>(payloadOf(decoded, 'track_a'));
 
@@ -224,7 +223,7 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
  * run it after deliberately changing this encoder, then re-run the Rust conformance
  * tests — they are what proves the change is still readable from the other side:
  *
- *   SDAW_WRITE_FIXTURES=1 pnpm test:run src/modules/CrdtDocument/useCases/sdawFileFormat
+ *   SDAW_WRITE_FIXTURES=1 pnpm test:run -t "TypeScript-authored fixture generation"
  */
 describe('.sdaw conformance: TypeScript-authored fixture generation', () => {
     it.runIf(process.env.SDAW_WRITE_FIXTURES === '1')('writes the TypeScript-authored fixtures', () => {

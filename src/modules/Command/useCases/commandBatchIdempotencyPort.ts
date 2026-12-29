@@ -17,8 +17,8 @@ function readRepository(caller: string): CommandBatchIdempotencyRepository {
 
 /**
  * Filled from inside Command by `configureCommandBatchIdempotency`, which the
- * composition root (`#/app/bootstrap`) calls once at boot. A read before that
- * throws, so a batch can never run without the durable ledger.
+ * composition root calls once at boot. A read before that throws, so a batch
+ * can never run without the durable ledger.
  */
 export const commandBatchIdempotencyPort = {
     lookup(input: {

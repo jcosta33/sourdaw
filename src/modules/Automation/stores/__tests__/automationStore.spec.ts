@@ -89,13 +89,12 @@ describe('automationStore', () => {
      *
      * A project authored before the fader gained its `+6 dB` of headroom keeps
      * `maxValue: 1` on its gain lanes. Raising that here would look like an
-     * upgrade and read as corruption: `createStore` registers this function as
-     * the slot's inbound sanitizer, and `findAutomergeStorageRawProjectionLosses`
-     * runs it over the raw document demanding `Object.is` equality on every
-     * scalar, so `1` becoming `FADER_MAX_GAIN` is a projection loss by
-     * definition — `projectCrdtToStores` would then stall the whole project at
-     * repair-required rather than open it. The widened ceiling is derived at
-     * read time by `getAutomationLaneCeiling` instead.
+     * upgrade and read as corruption: the storage layer compares the projection
+     * against the raw document with `Object.is` equality on every scalar, so
+     * `1` becoming `FADER_MAX_GAIN` is a projection loss by definition — the
+     * whole project would then stall at repair-required rather than open. The
+     * widened ceiling is derived at read time by `getAutomationLaneCeiling`
+     * instead.
      *
      * The legacy state is *well formed*, so it takes the sanitizer's exact
      * early-return path; the assertion below holds on both paths.
@@ -289,10 +288,9 @@ describe('automationStore', () => {
         // Every field on every point below is individually valid and
         // exact-shaped — this is what an ordinary project file, a legacy
         // import, or a same-schema peer's CRDT sync patch looks like. Only
-        // the array ORDER is wrong, which the binary searches in
-        // `addAutomationPoint.ts` and `batchAddAutomationPoints.ts` require
-        // to be ascending. This must not take a shortcut that skips
-        // normalization just because every element already validates.
+        // the array ORDER is wrong, which the binary-search inserts require to
+        // be ascending. This must not take a shortcut that skips normalization
+        // just because every element already validates.
         fake_doc.automation = {
             lanes: [
                 {

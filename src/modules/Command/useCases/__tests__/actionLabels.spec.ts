@@ -15,8 +15,8 @@ describe('ACTION_LABELS', () => {
         expect(ACTION_LABELS.addTrack).toBe('Add track');
         expect(ACTION_LABELS.togglePlayback).toBe('Play/pause');
         expect(ACTION_LABELS.undo).toBe('Undo');
-        // #3623 — cutClip refusals describe through this map; a missing entry
-        // surfaces the raw action token in the user-facing warning.
+        // cutClip refusals describe through this map; a missing entry surfaces
+        // the raw action token in the user-facing warning.
         expect(ACTION_LABELS.cutClip).toBe('Cut clip');
         expect(ACTION_LABELS.copyClip).toBe('Copy clip');
         expect(ACTION_LABELS.pasteClip).toBe('Paste clip');
@@ -31,19 +31,17 @@ describe('ACTION_LABELS', () => {
         // `appAction` definitions, the `callbackAppActionTypes` table below,
         // and the four AI-chord literals. Component-keyboard seams (e.g. the
         // track-list row Delete dispatching removeTrack) and the
-        // command-palette Enter dispatch sit OUTSIDE this pin — tracked
-        // separately in #3829.
+        // command-palette Enter dispatch sit OUTSIDE this pin.
         const definitions = realShortcutStores.shortcutStore.value?.definitions ?? [];
 
-        // Shortcut definitions that dispatch an app action directly.
         const fromDefinitions = definitions.flatMap((def) =>
             def.action.type === 'appAction' ? [def.action.action.type] : []
         );
 
         // Callback definitions whose handleKeydown branch settles into an
         // executeUserAppAction dispatch. Keyed by callback id; keep in sync
-        // with the callback switch in handleKeydown.ts. Every other callback
-        // calls a domain use case directly instead of the action seam, so
+        // with the callback switch in handleKeydown. Every other callback calls
+        // a domain use case directly instead of the action seam, so
         // admission can never refuse it and it needs no label.
         const callbackAppActionTypes: Record<string, string[]> = {
             // `deleteSelection` deletes selected clips (`removeClip`) or a
@@ -55,9 +53,9 @@ describe('ACTION_LABELS', () => {
             def.action.type === 'callback' ? (callbackAppActionTypes[def.action.id] ?? []) : []
         );
 
-        // The `g`-leader AI chord resolves in `dispatchAiChord` in
-        // handleKeydown.ts, not in a shortcut definition, so its action types
-        // cannot be derived from the store. Pinned here; keep in sync with
+        // The `g`-leader AI chord resolves in `dispatchAiChord` in the keyboard
+        // handler, not in a shortcut definition, so its action types cannot be
+        // derived from the store. Pinned here; keep in sync with
         // `dispatchAiChord`.
         const aiChordActionTypes = [
             'generateBassline',
