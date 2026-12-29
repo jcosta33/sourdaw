@@ -1,13 +1,11 @@
 /**
  * The pinned Whisper release artifact the consented setup flow downloads.
  *
- * This descriptor mirrors the admission recorded in ADR 0030: whisper.cpp
- * revision `5359861c739e955e79d9a303bcbc70fb988958b1` and the exact
- * `ggml-base.en.bin` byte count and SHA-256, the same constants
- * `crates/sourdaw-native/src/commands/speech.rs` carries for the cache read
- * boundary. The native writer re-verifies every byte it is handed against
- * that spec, so a drifted or tampered descriptor here fails closed at the
- * native boundary rather than poisoning the cache.
+ * This descriptor mirrors the native admission: the pinned upstream revision
+ * `5359861c739e955e79d9a303bcbc70fb988958b1` and the exact artifact byte count and
+ * SHA-256, the same constants the native cache boundary carries. The native writer
+ * re-verifies every byte it is handed against those constants, so a drifted or tampered
+ * descriptor here fails closed at the native boundary rather than poisoning the cache.
  */
 
 export type WhisperModelArtifact = {
