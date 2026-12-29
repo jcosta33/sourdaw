@@ -576,15 +576,12 @@ export function registerReviewReapprovalScenarios(): void {
                 );
             }));
 
-        it.each(['head', 'base', 'base-ref'])(
-            'refuses %s movement before the fence writes',
-            (movement) =>
-                withFixture(async (f) => {
-                    f.state.beforeFence = () => moveContext(f, movement);
-                    await expect(f.publish()).rejects.toThrow();
-                    expect(f.state.posts).toBe(0);
-                })
-        );
+        it.each(['head', 'base', 'base-ref'])('refuses %s movement before the fence writes', (movement) =>
+            withFixture(async (f) => {
+                f.state.beforeFence = () => moveContext(f, movement);
+                await expect(f.publish()).rejects.toThrow();
+                expect(f.state.posts).toBe(0);
+            }));
 
         it.each([
             'head',
