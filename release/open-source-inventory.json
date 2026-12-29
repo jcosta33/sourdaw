@@ -158,7 +158,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:28dc5e4e8b725cda3870d48dcaddc9c73ccabef24fe8edb49f35c50b09d76626:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:68b58ce0f1efcb720cbbe043e2d152af914864f21b37ac2e8d541c8d2d8efed1:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:c0e977c75751eeb61f0336c603e3b7afd10e16c026ae50c976412bed154fb320:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -281,7 +281,7 @@
                 "exact collaboration-server npm lock graph"
             ],
             "digests": [
-                "sha256:49bef4fc8fc95939f85c9f30b57198bfeaa8c5f1b22b98d7bd49b6388fd9191f",
+                "sha256:fa0aaacd0abbc940e006d52d8c01bd491ede95fa1d4546235679a9ac4b73308c",
                 "sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
@@ -1929,7 +1929,7 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "e47fc87b2bac781d5a7deee8d263e05f3fd851f1fb9dfa9c64f8afac9b79080f",
+            "sha256": "b13a5ebbff45ab1ba0cc51305cdb108ea1813feca836791997f725f26cad2d00",
             "projection": "package-json-packaging"
         },
         {
@@ -1942,7 +1942,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "49bef4fc8fc95939f85c9f30b57198bfeaa8c5f1b22b98d7bd49b6388fd9191f"
+            "sha256": "fa0aaacd0abbc940e006d52d8c01bd491ede95fa1d4546235679a9ac4b73308c"
         },
         {
             "path": "Cargo.toml",

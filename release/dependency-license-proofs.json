@@ -81,7 +81,7 @@
             {
                 "path": "package.json",
                 "projection": "package-json-packaging",
-                "sha256": "e47fc87b2bac781d5a7deee8d263e05f3fd851f1fb9dfa9c64f8afac9b79080f"
+                "sha256": "b13a5ebbff45ab1ba0cc51305cdb108ea1813feca836791997f725f26cad2d00"
             },
             {
                 "path": "rust-toolchain.toml",
