@@ -3,11 +3,18 @@
 //! message the producer wrote, and a number MIDI has no room for is refused by
 //! name.
 
-use super::*;
+mod helpers;
 
-fn channel_message(time: f64, channel: u8, message: Value) -> Value {
-    json!({ "time": time, "channel": channel, "message": message })
-}
+use crate::commands::graph::registry::*;
+use crate::commands::graph::wire::*;
+use crate::state::TimelineSamplePool;
+use daw_engine::midi::stored_pedals::LiveHolds;
+use daw_engine::midi_fx::PROBABILITY_CUTOFF_RANGE;
+use daw_engine::plugin_slot::MidiChannelMessage;
+use daw_engine::scheduler::{BuiltinEffectType, GraphCommand};
+use serde_json::json;
+use crate::commands::graph::tests::support::{IMMEDIATE_PARAM_EFFECT_ID, MIDI_DEVICE_EFFECT_ID, MIDI_PROBABILITY_SEED, map_unbound_batch, midi_batch, note_at, registry_with_builtin_device, registry_with_hosted_device, schedule_midi_batch};
+use self::helpers::{channel_message, chase_midi_channel_batch, map_wire_batch, mapped_release, release_live_holds_batch, send_midi_channel_batch};
 
 #[test]
 fn schedule_midi_maps_channel_messages_beside_the_notes_at_their_frames() {
@@ -100,29 +107,6 @@ fn schedule_midi_refuses_a_channel_message_midi_has_no_room_for() {
             "refusal must name the number: {refusal}"
         );
     }
-}
-
-/// One live channel message batch, spelled the way a producer spells one.
-fn send_midi_channel_batch(
-    track_id: &str,
-    device_id: &str,
-    channel: i16,
-    message: Value,
-) -> GraphBatchPayload {
-    midi_batch(json!([{
-        "kind": "send-midi-channel",
-        "trackId": track_id,
-        "deviceId": device_id,
-        "channel": channel,
-        "message": message,
-    }]))
-}
-
-fn map_wire_batch(
-    batch: &GraphBatchPayload,
-    registry: &mut GraphRegistry,
-) -> Result<MappedBatch, String> {
-    map_unbound_batch(batch, registry, &TimelineSamplePool::default(), 48_000.0)
 }
 
 #[test]
@@ -252,21 +236,6 @@ fn send_midi_channel_refuses_a_hosted_device_on_another_strip_by_name() {
         refusal.contains("send-midi-channel: device 'd1' is not on strip 't2'"),
         "{refusal}"
     );
-}
-
-fn chase_midi_channel_batch(
-    track_id: &str,
-    device_id: &str,
-    channel: i16,
-    message: Value,
-) -> GraphBatchPayload {
-    midi_batch(json!([{
-        "kind": "chase-midi-channel",
-        "trackId": track_id,
-        "deviceId": device_id,
-        "channel": channel,
-        "message": message,
-    }]))
 }
 
 #[test]
@@ -417,27 +386,6 @@ fn chase_midi_channel_admits_grand_boule_and_levain_builtins() {
             MidiChannelMessage::ControlChange { controller, value }
         );
     }
-}
-
-fn release_live_holds_batch(fields: Value) -> GraphBatchPayload {
-    let mut command = json!({ "kind": "release-live-holds" });
-    for (name, value) in fields.as_object().expect("fields are an object") {
-        command[name] = value.clone();
-    }
-    midi_batch(json!([command]))
-}
-
-fn mapped_release(fields: Value) -> (u16, LiveHolds) {
-    let mapped = map_wire_batch(
-        &release_live_holds_batch(fields),
-        &mut GraphRegistry::default(),
-    )
-    .expect("a release maps with no strip or device in the registry");
-    assert_eq!(mapped.ops.len(), 1);
-    let GraphCommand::ReleaseLiveHolds { channels, holds } = &mapped.ops[0] else {
-        panic!("release-live-holds must map onto ReleaseLiveHolds");
-    };
-    (*channels, *holds)
 }
 
 #[test]
