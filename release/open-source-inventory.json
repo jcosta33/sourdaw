@@ -2708,8 +2708,7 @@
                 "src/modules/Fermenter/presentations/components/FilterSection.tsx",
                 "src/modules/Fermenter/presentations/components/PresetBrowser.tsx",
                 "src/modules/Fermenter/repositories/fermenterPresets.ts",
-                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
-                "src/modules/TimelineEditor/presentations/views/Inspector/deviceParameter/deviceParameterValueModel.ts"
+                "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts"
             ]
         },
         {
