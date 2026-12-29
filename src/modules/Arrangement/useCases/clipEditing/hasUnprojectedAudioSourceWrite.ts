@@ -459,6 +459,10 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     discardRecording: noUnprojectedWrite,
     restoreRecording: noUnprojectedWrite,
     appendOverdubControllers: noUnprojectedWrite,
+    addMidiFx: noUnprojectedWrite,
+    removeMidiFx: noUnprojectedWrite,
+    bypassMidiFx: noUnprojectedWrite,
+    updateMidiFxParam: noUnprojectedWrite,
     removeOverdubControllers: noUnprojectedWrite,
 };
 

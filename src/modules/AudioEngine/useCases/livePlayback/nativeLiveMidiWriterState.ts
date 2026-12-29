@@ -1,5 +1,5 @@
 /**
- * The one live MIDI writer this process may hold (#3892).
+ * The one live MIDI writer this process may hold.
  *
  * ## Why a window, and why the window is wide
  *
@@ -58,7 +58,7 @@ export const MIDI_WINDOW_SECONDS = 4;
 /** How far behind the echoed playhead a clear may reach. */
 export const MIDI_TRAIL_SECONDS = 2;
 
-/** `MIDI_NOTE_STORE_CAPACITY` in `crates/daw-engine/src/midi/note_store.rs`. */
+/** The engine's per-plugin note-store capacity, in entries. */
 export const MIDI_NOTE_STORE_CAPACITY = 2048;
 
 /** Immutable whole-frame ranges built once from one pass's ordered programme. */

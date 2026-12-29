@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { ORCHESTRATOR_USER_NODE_ID } from './githubAppIdentity.ts';
 import { fail, PR_STATE } from './prContract.ts';
 import { assertFreshAfterApprovalSessions } from './reviewAfterApproval.ts';
-import { assertReviewerModelDiversity, type AuthorshipLabel } from './reviewerModelDiversity.ts';
+import { assertReviewerModelAdmission, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import { REVIEW_RISK_PLAN_NAME } from './reviewPublicationBinding.ts';
 import { warnReviewRoundPublicationEscalation } from './reviewPublicationEscalation.ts';
 
@@ -41,7 +41,7 @@ export function assertFreshReviewAdmission(input: {
             assertFreshAfterApprovalSessions(number, head, document, port);
         }
         if (!general && !port.bundleFileExists(join(bundle, REVIEW_RISK_PLAN_NAME))) {
-            assertReviewerModelDiversity({ actorNodeId, authorLabels: labels, document });
+            assertReviewerModelAdmission({ actorNodeId, authorLabels: labels, document });
         }
         warnReviewRoundPublicationEscalation({ number, head, bundle, port, roundBundle });
     }

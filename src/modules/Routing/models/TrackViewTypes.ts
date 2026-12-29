@@ -1,6 +1,5 @@
 /**
- * Routing-local view shape of Arrangement's Track model
- * (docs/architecture/03-typescript-module.md §Model isolation across modules).
+ * Routing-local view shape of Arrangement's Track model.
  * These are NOT re-exports: the routing views read the
  * Arrangement track store as a contract but keep their own narrow view type,
  * so a change to Arrangement's model surfaces as a structural break at the
