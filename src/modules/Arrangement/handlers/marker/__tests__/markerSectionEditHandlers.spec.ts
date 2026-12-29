@@ -227,6 +227,97 @@ describe('handleResizeSection', () => {
             },
         });
     });
+
+    it('uses the short section current duration when computing expected bounds for undo guards', () => {
+        mockedGetMarkerState.mockReturnValue({
+            markers: [],
+            sections: [{ id: 's1', startBeat: 0, endBeat: 2, name: 'Sting', color: '#111' }],
+        });
+        const { inverseAction, redoAction } = handleResizeSection.describe({
+            type: 'resizeSection',
+            payload: { sectionId: 's1', startBeat: -2, endBeat: 2 },
+        });
+        expect(inverseAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 2,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 2,
+                    },
+                ],
+            },
+        });
+        expect(redoAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 2,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 2,
+                    },
+                ],
+            },
+        });
+    });
+
+    it('uses the planned short section duration across consecutive resizeSection actions', () => {
+        mockedGetMarkerState.mockReturnValue({
+            markers: [],
+            sections: [{ id: 's1', startBeat: 0, endBeat: 2, name: 'Sting', color: '#111' }],
+        });
+        const resize1 = {
+            type: 'resizeSection' as const,
+            payload: { sectionId: 's1', startBeat: 0, endBeat: 3 },
+        };
+        const resize2 = {
+            type: 'resizeSection' as const,
+            payload: { sectionId: 's1', startBeat: -1, endBeat: 3 },
+        };
+
+        const { inverseAction, redoAction } = handleResizeSection.describe(resize2, {
+            actions: [resize1, resize2],
+            actionIndex: 1,
+        });
+        expect(inverseAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 3,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 3,
+                    },
+                ],
+            },
+        });
+        expect(redoAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 's1',
+                        startBeat: 0,
+                        endBeat: 3,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 3,
+                    },
+                ],
+            },
+        });
+    });
 });
 
 describe('handleRestoreSectionBeats', () => {

@@ -23,6 +23,7 @@ function clipWriteOverlapsAudioClip(
                 | 'moveClip'
                 | 'restoreClipPlacement'
                 | 'reverseClip'
+                | 'setClipDenoiseAudio'
                 | 'setClipLoop'
                 | 'restoreClipLoop'
                 | 'setClipLoopLength'
@@ -226,6 +227,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     normalizeClip: noUnprojectedWrite,
     relinkClipAudioSources: noUnprojectedWrite,
     reverseClip: clipWriteOverlapsAudioClip,
+    setClipDenoiseAudio: clipWriteOverlapsAudioClip,
     restoreReversedClip: noUnprojectedWrite,
     glueClips: noUnprojectedWrite,
     restoreClipGlueState: noUnprojectedWrite,

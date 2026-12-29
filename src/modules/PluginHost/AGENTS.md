@@ -1,6 +1,8 @@
 # PluginHost module — Agent Guidelines
 
-Third-party plugin hosting runtime: manages native plugin discovery (VST3, CLAP, AU), desktop IPC bridge, and Faust dynamic DSP JIT compiler.
+Third-party plugin hosting runtime: manages native plugin discovery (VST® 3, CLAP, AU), desktop IPC bridge, and Faust dynamic DSP JIT compiler.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Domain Ownership
 
@@ -34,7 +36,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`. The module exports no ev
 
 ## Verification
 
-Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
+Locally run only the exact changed spec or filtered Rust test.
 
 - **Focused unit tests**: `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
 - PR CI checks module boundaries; inspect that result after cross-module changes.

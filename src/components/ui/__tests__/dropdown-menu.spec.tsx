@@ -6,8 +6,11 @@ import {
     DropdownMenuTrigger,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuCheckboxItem,
     DropdownMenuLabel,
     DropdownMenuSeparator,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
 } from '../dropdown-menu';
 
 describe('DropdownMenu', () => {
@@ -65,6 +68,78 @@ describe('DropdownMenu', () => {
         fireEvent.pointerDown(screen.getByRole('button', { name: 'Open menu' }), { pointerId: 1 });
         const item = await screen.findByRole('menuitem', { name: 'Locked' });
         expect(item).toHaveClass('data-[disabled]:text-label-unavailable');
+        expect(item).toHaveClass(
+            'forced-colors:data-[disabled]:text-[GrayText]',
+            'forced-colors:data-[disabled]:[&_*]:text-[GrayText]'
+        );
         expect(item.className).not.toMatch(/opacity-(?!100)/u);
+    });
+
+    it('marks the radio dot as filled, so it keeps its own stroke', async () => {
+        render(
+            <DropdownMenu>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="one">One</DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Open menu' }), { pointerId: 1 });
+        const item = await screen.findByRole('menuitemradio', { name: 'One' });
+
+        expect(item.querySelector('svg')).toHaveClass('icon-dot');
+    });
+
+    it('keeps a checked disabled checkbox at its value colour, and an unchecked one unavailable', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuCheckboxItem checked disabled>
+                        Chosen
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuCheckboxItem disabled>Locked</DropdownMenuCheckboxItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const chosen = await screen.findByRole('menuitemcheckbox', { name: 'Chosen' });
+        const locked = screen.getByRole('menuitemcheckbox', { name: 'Locked' });
+        expect(chosen).toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
+        expect(chosen).not.toHaveClass('data-[disabled]:text-label-unavailable');
+        expect(chosen.className).not.toMatch(/opacity-(?!100)/u);
+        expect(locked).toHaveClass('data-[disabled]:text-label-unavailable');
+        expect(locked).not.toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
+        expect(locked.className).not.toMatch(/opacity-(?!100)/u);
+    });
+
+    it('keeps a chosen disabled radio at its value colour, and an unchosen one unavailable', async () => {
+        render(
+            <DropdownMenu open>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="one" disabled>
+                            Chosen
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="two" disabled>
+                            Locked
+                        </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        const chosen = await screen.findByRole('menuitemradio', { name: 'Chosen' });
+        const locked = screen.getByRole('menuitemradio', { name: 'Locked' });
+        expect(chosen).toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
+        expect(chosen).not.toHaveClass('data-[disabled]:text-label-unavailable');
+        expect(chosen.className).not.toMatch(/opacity-(?!100)/u);
+        expect(locked).toHaveClass('data-[disabled]:text-label-unavailable');
+        expect(locked).not.toHaveClass('daw-quiet-chosen', 'data-[disabled]:text-(--quiet-label)');
+        expect(locked.className).not.toMatch(/opacity-(?!100)/u);
     });
 });

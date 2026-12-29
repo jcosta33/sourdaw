@@ -113,6 +113,7 @@ export function prepareReviewerPolicyDossier(input: {
         bundle,
         document,
         port,
+        authorLabels: input.labels,
         freshAdmission,
         roundBundle: input.roundBundle,
         general: input.general,

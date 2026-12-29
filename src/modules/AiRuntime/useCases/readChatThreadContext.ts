@@ -95,7 +95,7 @@ function mergeRestoredOutcomes(live: ThreadContext | null, restored: readonly Re
     if (newest === undefined) {
         return live;
     }
-    const previous = live ?? { requests: [], pendingProposal: null, lastCommit: null };
+    const { answers: _answers, ...previous } = live ?? { requests: [], pendingProposal: null, lastCommit: null };
     const cancelled = restored.find((outcome) => outcome.kind === 'cancelled');
     const committed = restored.find((outcome) => outcome.kind === 'committed');
     const context: ThreadContext = {

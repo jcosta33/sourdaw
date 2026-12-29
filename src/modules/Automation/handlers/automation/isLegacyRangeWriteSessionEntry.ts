@@ -195,6 +195,7 @@ export const legacyRangeRemovalByActionType: {
     importMidiFile: notLegacyRangeWrite,
     normalizeClip: notLegacyRangeWrite,
     relinkClipAudioSources: notLegacyRangeWrite,
+    setClipDenoiseAudio: notLegacyRangeWrite,
     reverseClip: notLegacyRangeWrite,
     restoreReversedClip: notLegacyRangeWrite,
     glueClips: notLegacyRangeWrite,

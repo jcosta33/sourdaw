@@ -1,5 +1,7 @@
 import { type KeyboardEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 
+import { Check } from 'lucide-react';
+
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
@@ -15,6 +17,7 @@ import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
+import { getAppliedGrinderSnapshotIndex } from '../../models/GrinderAppliedSnapshot';
 import {
     GRINDER_CAB_LIBRARY,
     GRINDER_NEURAL_LIBRARY,
@@ -52,6 +55,7 @@ import { restoreGrinderNeuralLibrary } from '../../useCases/restoreGrinderNeural
 import { selectRectifierHeavyPreset } from '../../useCases/selectRectifierHeavyPreset';
 import { ImportedNeuralLibraryCard } from '../components/ImportedNeuralLibraryCard';
 
+import { getGrinderNeuralCostFeedback } from './neuralCostFeedback';
 import { SpeakerField } from './SpeakerField';
 import { useGrinderGainControl } from './useGrinderGainControl';
 
@@ -795,7 +799,7 @@ function NeuralStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatc
                     <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))] mt-4">
                         <GrinderTelemetryMeter
                             deviceId={deviceId}
-                            label="CPU"
+                            label="Est. cost"
                             telemetryKey="neuralCpuPercent"
                             accent="var(--color-accent-lavender)"
                             transform={(value) => value / 100}
@@ -850,12 +854,19 @@ function TelemetryReadout({ deviceId }: { deviceId: string }): ReactElement {
     );
 }
 
-function NeuralTelemetryReadout({ deviceId }: { deviceId: string }): ReactElement {
+function NeuralTelemetryReadout({
+    deviceId,
+    engineMode,
+}: {
+    deviceId: string;
+    engineMode: GrinderEngineMode;
+}): ReactElement {
     const allTelemetry = useStore(grinderTelemetryStore, {});
     const telemetry = allTelemetry?.[deviceId] ?? getGrinderTelemetry(deviceId);
+    const feedback = getGrinderNeuralCostFeedback(engineMode, telemetry.neuralCpuPercent);
     return (
         <>
-            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · CPU {Math.round(telemetry.neuralCpuPercent)}%
+            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · {feedback}
         </>
     );
 }
@@ -919,19 +930,20 @@ function LabStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }
 
 function BrowserRail({
     deviceId,
-    patch,
+    state: { patch, basePatch },
     replacePatch,
     query,
     category,
     setCategory,
 }: {
     deviceId: string;
-    patch: GrinderPatch;
+    state: GrinderState;
     replacePatch: (next: GrinderPatch) => void;
     query: string;
     category: string;
     setCategory: (category: string) => void;
 }): ReactElement {
+    const appliedSnapshot = getAppliedGrinderSnapshotIndex(patch, basePatch);
     const categories = ['All', ...Array.from(new Set(GRINDER_PRESETS.map((preset) => preset.category)))];
     const filteredPresets = GRINDER_PRESETS.filter(
         (preset) =>
@@ -978,7 +990,7 @@ function BrowserRail({
                                 <DawPluginToggle
                                     key={snapshot.id}
                                     className="max-w-full wrap-anywhere"
-                                    pressed={patch.activeSnapshot === index}
+                                    pressed={appliedSnapshot === index}
                                     tone="cyan"
                                     size="sm"
                                     caps={false}
@@ -990,7 +1002,7 @@ function BrowserRail({
                         </Row>
                     </div>
                 ) : null}
-                <Grid gap={1.5} className="max-h-64 overflow-y-auto overscroll-contain">
+                <Grid gap={1.5} className="grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
                     {filteredPresets.length > 0 ? (
                         filteredPresets.map((preset) => (
                             <Button
@@ -998,6 +1010,7 @@ function BrowserRail({
                                 size="bare"
                                 key={preset.id}
                                 type="button"
+                                aria-pressed={patch.name === preset.patch.name}
                                 className={`grinder-window flex w-full flex-col items-start gap-1 px-3 py-2 text-left whitespace-normal ${
                                     patch.name === preset.patch.name
                                         ? 'border-[var(--color-accent-amber)]/60 bg-[var(--color-accent-amber)]/10'
@@ -1011,13 +1024,16 @@ function BrowserRail({
                                     replacePatch({ ...preset.patch, uiSection: patch.uiSection });
                                 }}
                             >
-                                <Row justify="between" wrap gap={1} className="w-full">
+                                <Row justify="start" wrap gap={1} className="w-full">
                                     <span className="text-compact font-medium wrap-anywhere text-text-primary">
                                         {preset.name}
                                     </span>
                                     <span className="text-caption uppercase tracking-[0.2em] text-text-secondary">
                                         {preset.category}
                                     </span>
+                                    {patch.name === preset.patch.name ? (
+                                        <Check aria-hidden="true" className="size-4 shrink-0 text-text-primary" />
+                                    ) : null}
                                 </Row>
                                 <span className="text-compact text-text-secondary">
                                     {preset.patch.ampModel === 'clean-twin'
@@ -1028,7 +1044,7 @@ function BrowserRail({
                             </Button>
                         ))
                     ) : (
-                        <div className="rounded-[18px] border border-dashed border-white/10 bg-black/18 px-4 py-4 text-[13px] text-text-primary">
+                        <div className="col-span-full rounded-[18px] border border-dashed border-white/10 bg-black/18 px-4 py-4 text-[13px] text-text-primary">
                             Nothing matches that search. Clear it or try another tray.
                         </div>
                     )}
@@ -1247,16 +1263,6 @@ function GrinderToneControls({ deviceId, patch }: { deviceId: string; patch: Gri
             <GrinderGainKnob key={deviceId} deviceId={deviceId} committedValue={patch.gain} />
             <GrinderKnob
                 deviceId={deviceId}
-                value={patch.master}
-                param="master"
-                label="Master"
-                min={0}
-                max={10}
-                step={0.1}
-                defaultValue={5}
-            />
-            <GrinderKnob
-                deviceId={deviceId}
                 value={patch.bass}
                 param="bass"
                 label="Bass"
@@ -1280,6 +1286,16 @@ function GrinderToneControls({ deviceId, patch }: { deviceId: string; patch: Gri
                 value={patch.treble}
                 param="treble"
                 label="Treble"
+                min={0}
+                max={10}
+                step={0.1}
+                defaultValue={5}
+            />
+            <GrinderKnob
+                deviceId={deviceId}
+                value={patch.master}
+                param="master"
+                label="Master"
                 min={0}
                 max={10}
                 step={0.1}
@@ -1386,7 +1402,7 @@ function ControlDeck({
                         defaultValue={5}
                     />
                 </Row>
-                <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[220px] px-3 py-3">
+                <Stack gap={3} className="grinder-window min-w-0 max-w-full grow basis-[260px] px-3 py-3">
                     <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">
                         Voice switches
                     </div>
@@ -1619,7 +1635,7 @@ function ControlDeck({
 
     if (section === 'neural') {
         return (
-            <Stack gap={3}>
+            <Stack gap={3} shrink={false}>
                 <Row align="start" wrap gap={3}>
                     <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[420px] px-3 py-3">
                         <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-lavender)]">
@@ -1704,7 +1720,7 @@ function ControlDeck({
                             ))}
                         </div>
                         <div className="text-xs text-text-primary">
-                            <NeuralTelemetryReadout deviceId={deviceId} />
+                            <NeuralTelemetryReadout deviceId={deviceId} engineMode={patch.engineMode} />
                         </div>
                     </Stack>
                 </Row>
@@ -2012,7 +2028,7 @@ function StatusStrip({ deviceId }: { deviceId: string }): ReactElement {
             />
             <GrinderTelemetryMeter
                 deviceId={deviceId}
-                label="CPU"
+                label="Est. cost"
                 telemetryKey="neuralCpuPercent"
                 accent="var(--color-accent-lavender)"
                 transform={(value) => value / 100}
@@ -2082,6 +2098,7 @@ function AmpLineup({
                         size="bare"
                         key={amp.id}
                         type="button"
+                        aria-pressed={patch.ampModel === amp.id}
                         className={`flex flex-col items-stretch gap-1 rounded-[18px] border px-3 py-2 text-left whitespace-normal transition-colors ${
                             patch.ampModel === amp.id ? 'border-white/18 bg-white/6' : 'border-white/8 bg-black/16'
                         }`}
@@ -2091,6 +2108,9 @@ function AmpLineup({
                             <span className="min-w-0 text-compact font-medium wrap-anywhere text-text-primary">
                                 {amp.label}
                             </span>
+                            {patch.ampModel === amp.id ? (
+                                <Check aria-hidden="true" className="size-4 shrink-0 text-text-primary" />
+                            ) : null}
                             <span className="size-2 shrink-0 rounded-full" style={{ background: amp.accent }} />
                         </Row>
                         <div className="text-dense uppercase tracking-[0.22em] text-text-primary">
@@ -2101,6 +2121,19 @@ function AmpLineup({
                 ))}
             </Grid>
         </Grid>
+    );
+}
+
+function SectionControls({ deviceId, patch, replacePatch, section }: Parameters<typeof ControlDeck>[0]): ReactElement {
+    return (
+        <div
+            className={
+                section === 'amp' ? 'grid min-w-0 gap-3 @6xl/grinder:grid-cols-2 @6xl/grinder:items-start' : 'contents'
+            }
+        >
+            <ControlDeck deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
+            {section === 'amp' ? <AmpLineup patch={patch} replacePatch={replacePatch} /> : null}
+        </div>
     );
 }
 
@@ -2173,15 +2206,14 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                 <div hidden={section !== 'browse'}>
                     <BrowserRail
                         deviceId={deviceId}
-                        patch={patch}
+                        state={state}
                         replacePatch={replacePatch}
                         query={query}
                         category={category}
                         setCategory={setCategory}
                     />
                 </div>
-                <ControlDeck deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
-                {section === 'amp' ? <AmpLineup patch={patch} replacePatch={replacePatch} /> : null}
+                <SectionControls deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
                 <HeroStage deviceId={deviceId} patch={patch} section={section} />
                 <StatusStrip deviceId={deviceId} />
             </section>

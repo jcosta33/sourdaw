@@ -1,7 +1,5 @@
 import { type ProjectContext, type ProjectContextDevice, type ProjectContextTrack } from '../models/ProjectContext';
-
-import { reservedVcaGroupReferenceWords } from './agentReference/groundingStrategies/maskProjectReferences';
-import { normalizePromptText } from './agentReference/groundingStrategies/normalizePromptText';
+import { normalizePromptText } from '../transformers/normalizePromptText';
 
 /** The keys of an object whose value is an array, optional ones included. */
 type ArrayKeyOf<Owner> = {
@@ -25,7 +23,9 @@ type ObjectNameCensus<Owner> = {
  * ("group the drums"), so it is never read as a name.
  */
 const RESERVED_OBJECT_KIND_WORDS: ReadonlySet<string> = new Set([
-    ...reservedVcaGroupReferenceWords,
+    'vca',
+    'group',
+    'vca group',
     'clip',
     'audio',
     'midi',

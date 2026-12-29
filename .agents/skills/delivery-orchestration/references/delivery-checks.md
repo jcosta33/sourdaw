@@ -52,7 +52,7 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   for every non-draft pull request. It runs no macOS native addon parity proof: that belongs to
   Nightly's `native-parity` job, which builds the addon, requires the artifact the parity specs
   probe for, and runs the addon parity specs. Nightly and `release:proof:assemble` also run release
-  inventory; the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
+  inventory; the release owner still assembles proof before `release:cut`.
 - No pull-request workflow runs end-to-end (Playwright) tests: the PR path has no browser matrix,
   smoke job or shared E2E build. Pull requests run no CodeQL analysis either: the Nightly
   security-extended job is the only CodeQL producer, so findings for pull-request changes are detected
@@ -82,12 +82,10 @@ No job outside `health-gates.yml` may be named `Gate`.
 
 `scripts/prValidationScope.ts` records the affected validation profile and lint
 plan with reasons. Documentation and explicitly known review tooling take the narrow profiles;
-everything else keeps broad validation. No path selects end-to-end tests. An author who changes
-browser-visible behavior runs the exact affected specs locally through the guard
-(`pnpm guard --profile broad -- pnpm test:e2e <spec>`), and the latest nightly is the unconditional
-full-load end-to-end gate. A change that touches only `tests/e2e/**` or `playwright.config.ts` still
-selects lint and boundaries. Required selected jobs must succeed, and scope resolution or missing
-evidence fails closed.
+everything else keeps broad validation. No path selects end-to-end tests. The latest nightly is
+the unconditional full-load end-to-end gate; rely on it instead of local E2E runs. A change that
+touches only `tests/e2e/**` or `playwright.config.ts` still selects lint and boundaries. Required
+selected jobs must succeed, and scope resolution or missing evidence fails closed.
 The ruleset requires the single `Gate`; review must catch heads weakening their own workflow.
 
 ## Ruleset and shadow status
@@ -290,35 +288,40 @@ lane. Resolve conflicts in the integrating lane and regenerate from merged input
 Preserve unrelated hand-curated evidence and measured baselines. Commit affected
 outputs before publication and obtain fresh CI and review on the resolved head.
 
-For each affected WASM package run
-`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`.
-Rewrite with `pnpm wasm:manifest`, stage the affected artifacts, then run
-`pnpm wasm:verify`. Use the [release commands](../../../../AGENTS.md#checks)
-for affected inventory pins. PR CI owns full inventory validation.
+The canonical WASM artifacts are the Ubuntu-hosted build. Use the Hosted WASM artifacts
+workflow, which now builds all four declared packages, for replacement files; the required
+WASM artifact freshness job also runs on Ubuntu. Binaryen `wasm-opt` output is host-dependent, so
+a local macOS rebuild alone cannot prove byte freshness and must not replace canonical Ubuntu
+artifacts when it differs.
+
+For local behavior diagnosis, run an affected WASM package with
+`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`, rewrite with
+`pnpm wasm:manifest`, stage the affected artifacts, then run
+`pnpm wasm:verify`. These local artifacts are not the canonical Ubuntu build. Use the
+[release commands](../../../../AGENTS.md#checks) for affected inventory pins. PR CI owns full
+inventory validation.
 
 ### Committed WASM
 
 For committed wasm artifacts, consult `scripts/wasm-artifacts.ts` for package and build-script
-names; they cannot be derived from crate names. Any non-test edit in a package's
-path-dependency closure, including comments, changes its hash: rebuild the package, rewrite the
-manifest, stage artifacts, then verify after staging. Exception: root `Cargo.toml` contributes
-only canonical profile tables, the workspace package table, patch/replace tables, the resolver
-line, and closure-resolved workspace dependencies; new members, comments, and unrelated
-dependencies do not. `wasm:manifest` retains hashes for packages without rebuild evidence, so
-rebuilding the wrong package can match a manifest over stale artifacts. Identify every affected
-package from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts
-must change, then rewrite and verify the manifest. PR CI checks committed WASM freshness; do not run
-`pnpm wasm:all` as a broad local fallback. Clean rebases can leave wasm stale; only
-`pnpm wasm:verify` proves freshness after generation or staging.
+names; they cannot be derived from crate names. Any non-test edit in a package's path-dependency
+closure, including comments, puts it in scope for the required PR rebuild-and-compare freshness
+gate: rebuild the package when its generated artifacts change, rewrite the manifest, stage
+artifacts, then verify after staging. A changed declared output also selects its owning package,
+and a manifest-only change conservatively selects all packages, so an output-only edit cannot
+bypass the gate. Exception: root `Cargo.toml` contributes only canonical
+profile tables, the workspace package table, patch/replace tables, the resolver line, and
+closure-resolved workspace dependencies; new members, comments, and unrelated dependencies do
+not. The manifest is a pure function of current artifacts and toolchain pins, so regenerating it
+cannot hide stale artifacts; it records no crate-source hash. Identify every affected package
+from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts must
+change, then rewrite and verify the manifest. `pnpm wasm:verify` checks artifact/schema/toolchain
+integrity, not source freshness; PR CI's required WASM artifact freshness job rebuilds affected
+packages and compares the output with committed artifacts. Do not run `pnpm wasm:all` as a broad
+local fallback.
 
-### Agent evidence manifest and release tracked sets
+### Release tracked sets
 
-- **Agent evidence manifest**: `evidence/agent-campaign/manifest.json` pins the SHA-256 of every
-  fixture its suites read, and `scripts/__tests__/agentCampaignHarness.spec.ts` fails in the
-  pull request's static validation when a pinned file changes. `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`
-  lists stale digests; regenerate with
-  `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json --write` and commit the
-  rewrite.
 - **Release tracked sets**: the `gitPathspecs` of `GRAND_BOULE_RELEASE_REGISTRY` in
   `scripts/checkReleaseInventory.ts` reach outside the Grand Boule module into Transport MIDI
   scheduling, AudioEngine runtime and worklet files, and the command handler maps and argument

@@ -5,6 +5,7 @@ import { applyModulation, applyModulationToEngine } from '#/modules/Automation/u
 import {
     appliedAutomationBases,
     appliedAutomationWriteSequences,
+    reassertedModulationLeaves,
 } from '../scheduling/applyAutomation/appliedAutomationBases';
 import { applyAutomation } from '../scheduling/applyAutomation/applyAutomation';
 import { applyVcaGains } from '../scheduling/applyAutomation/applyVcaGains';
@@ -35,7 +36,8 @@ export function applyTickAutomationAndModulation(publishedBeat: number, disconti
     applyModulationToEngine(publishedBeat, discontinuityEpoch, appliedAutomationBases, {
         deviceReadBeats: deviceReadBeatByTrack,
         didWriteAutomation: (deviceId, parameterId) =>
-            (appliedAutomationWriteSequences.get(deviceId)?.get(parameterId) ?? 0) > beforeAutomation,
+            (appliedAutomationWriteSequences.get(deviceId)?.get(parameterId) ?? 0) > beforeAutomation &&
+            !reassertedModulationLeaves.get(deviceId)?.has(parameterId),
     });
     scheduleAdjustmentLayers(publishedBeat);
 }

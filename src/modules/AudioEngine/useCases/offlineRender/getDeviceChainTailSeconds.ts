@@ -1,7 +1,7 @@
 import { estimateRenderTailSeconds, type TailDeclarationLike } from '../../services/estimateRenderTailSeconds';
 
 import { type HostedTailSamplesByInstanceId } from './hostedPluginTail';
-import { projectDeviceTails } from './projectDeviceTails';
+import { projectDeviceTails, type TailAutomationLane, type TailModulatorPlan } from './projectDeviceTails';
 
 export type GetDeviceChainTailSecondsInput = {
     devices: ReadonlyArray<{
@@ -16,7 +16,8 @@ export type GetDeviceChainTailSecondsInput = {
     /** What each hosted instance reported; `{}` for a chain with none. */
     hostedTailSamplesByInstanceId: HostedTailSamplesByInstanceId;
     engineSampleRate: number | null;
-    automationLanes?: ReadonlyArray<{ parameterId: string; enabled?: boolean }>;
+    automationLanes?: ReadonlyArray<TailAutomationLane>;
+    modulatorPlans?: ReadonlyArray<TailModulatorPlan>;
 };
 
 /**
@@ -40,12 +41,14 @@ export function getDeviceChainTailSeconds({
     hostedTailSamplesByInstanceId,
     engineSampleRate,
     automationLanes,
+    modulatorPlans,
 }: GetDeviceChainTailSecondsInput): ReturnType<typeof estimateRenderTailSeconds> {
     return estimateRenderTailSeconds([
         {
             devices: projectDeviceTails({
                 devices,
                 automationLanes,
+                modulatorPlans,
                 tailForDeviceType,
                 hostedTailSamplesByInstanceId,
                 engineSampleRate,

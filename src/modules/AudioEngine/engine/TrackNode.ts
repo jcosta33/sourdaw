@@ -1522,8 +1522,14 @@ export class TrackNode {
             return;
         }
         const load = this._pendingDeviceLoads.get(deviceId);
-        if (dn.type.toLowerCase() === 'grinder' && load && !load.resolved && dn === load.placeholder) {
-            load.parameterWrites.push({ kind: 'grinder-patch', patch });
+        const deviceType = dn.type.toLowerCase();
+        if (
+            (deviceType === 'grinder' || deviceType === 'fermenter') &&
+            load &&
+            !load.resolved &&
+            dn === load.placeholder
+        ) {
+            load.parameterWrites.push({ kind: 'patch', patch });
             return;
         }
         dn.controller.setPatch?.(patch);

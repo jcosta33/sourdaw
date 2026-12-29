@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
+import { BACTERIA_DESCRIPTOR } from '../../models/PluginDescriptors/BacteriaDescriptor';
+import { CRUST_DESCRIPTOR } from '../../models/PluginDescriptors/CrustDescriptor';
 import { FERMENTER_DESCRIPTOR } from '../../models/PluginDescriptors/FermenterDescriptor';
 import { GRINDER_DESCRIPTOR } from '../../models/PluginDescriptors/GrinderDescriptor';
 import { runtimeGraphTopology, type RuntimeGraphTopologyNode } from '../runtimeGraphTopology';
@@ -114,12 +116,37 @@ describe('runtime graph project topology', () => {
         const project = runtimeGraphTopology.createNode(track);
         const webAudio = runtimeGraphTopology.createWebAudioNode(track);
         expect(project.devices.map((device) => device.id)).toEqual(['instrument', 'effect']);
-        expect(webAudio.devices).toEqual([{ id: 'effect', type: 'crust', parameterIds: ['ceiling'] }]);
+        expect(project.devices[1]?.parameterIds).toEqual(['ceiling']);
+        const crustIds = CRUST_DESCRIPTOR.parameters.map(({ id }) => id).sort((a, b) => a.localeCompare(b));
+        expect(webAudio.devices).toEqual([{ id: 'effect', type: 'crust', parameterIds: crustIds }]);
         expect(runtimeGraphTopology.matchesNode(track, project)).toBe(true);
         expect(runtimeGraphTopology.matchesNode(track, webAudio)).toBe(false);
         expect(runtimeGraphTopology.matchesCurrentProject([webAudio])).toBe(true);
         expect(runtimeGraphTopology.matchesCurrentProject([project])).toBe(false);
     });
+
+    it.each([2, 3, 2.00000001, undefined])(
+        'projects Bacteria construction key only for revision %s without altering project values',
+        (revision) => {
+            const parameterValues: Record<string, number> = { mix: 0.5 };
+            if (revision !== undefined) {
+                parameterValues.linearCrossoverRevision = revision;
+            }
+            const track = TrackDummy.create({
+                devices: [{ id: 'b', name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues }],
+            });
+            const original = structuredClone(parameterValues);
+            const expected = revision === 2 ? ['linearCrossoverRevision', 'mix'] : ['mix'];
+            expect(runtimeGraphTopology.createNode(track).devices[0]?.parameterIds).toEqual(expected);
+            const webIds = BACTERIA_DESCRIPTOR.parameters.map(({ id }) => id);
+            if (revision === 2) {
+                webIds.push('linearCrossoverRevision');
+            }
+            webIds.sort((left, right) => left.localeCompare(right));
+            expect(runtimeGraphTopology.createWebAudioNode(track).devices[0]?.parameterIds).toEqual(webIds);
+            expect(track.devices[0]?.parameterValues).toEqual(original);
+        }
+    );
 
     it('keeps the Grinder Web Audio shape stable when a preset persists additional fields', () => {
         const defaults = Object.fromEntries(

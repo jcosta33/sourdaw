@@ -173,6 +173,7 @@ export const productionBriefRefusalByActionType: { readonly [Type in AppActionTy
     importMidiFile: 'none',
     normalizeClip: 'none',
     relinkClipAudioSources: 'none',
+    setClipDenoiseAudio: 'none',
     reverseClip: 'none',
     restoreReversedClip: 'none',
     glueClips: 'none',

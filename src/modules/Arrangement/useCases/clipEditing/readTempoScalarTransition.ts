@@ -188,6 +188,7 @@ const tempoScalarTransitionByActionType: {
     importMidiFile: notATempoAction,
     normalizeClip: notATempoAction,
     relinkClipAudioSources: notATempoAction,
+    setClipDenoiseAudio: notATempoAction,
     reverseClip: notATempoAction,
     restoreReversedClip: notATempoAction,
     glueClips: notATempoAction,

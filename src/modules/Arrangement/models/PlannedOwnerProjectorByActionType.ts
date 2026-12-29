@@ -187,6 +187,7 @@ export const plannedOwnerProjectorByActionType: {
     importMidiFile: projectEveryOwner,
     normalizeClip: projectEveryOwner,
     relinkClipAudioSources: projectEveryOwner,
+    setClipDenoiseAudio: projectEveryOwner,
     reverseClip: projectEveryOwner,
     restoreReversedClip: projectEveryOwner,
     glueClips: projectEveryOwner,

@@ -61,6 +61,7 @@ export const internalReplayOwnerValidationByActionType = {
     restoreTrack: 'owner-only',
     restoreTracks: 'owner-only',
     discardImportedStemSet: 'required',
+    restoreSectionBeats: 'required',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 
 export type InternalReplayActionType = keyof typeof internalReplayOwnerValidationByActionType;

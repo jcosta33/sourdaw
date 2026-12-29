@@ -219,6 +219,7 @@ const extraTargetsByActionType: {
     importMidiFile: noExtraTargets,
     normalizeClip: noExtraTargets,
     relinkClipAudioSources: noExtraTargets,
+    setClipDenoiseAudio: noExtraTargets,
     reverseClip: noExtraTargets,
     restoreReversedClip: noExtraTargets,
     glueClips: noExtraTargets,

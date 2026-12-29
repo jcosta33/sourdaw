@@ -3,13 +3,13 @@ import { type ReactElement } from 'react';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { removeAutomationLane } from '#/modules/Automation/useCases';
 import { MidiLearnButton } from '#/modules/ControlSurface/presentations/views';
 import { cn } from '#/utils/Styles/cn';
 
 import { type DeviceParameterView as DeviceParameter } from '../../../../models/PluginDescriptorViewTypes';
 import { type Device } from '../../../../models/TrackViewTypes';
 import { addAutomationLaneWithBaseValue } from '../../../helpers/addBuiltinAutomationLane';
+import { removeAutomationLaneWithUndo } from '../../../helpers/removeAutomationLaneWithUndo';
 
 import { type DeviceAutomationLane } from './deviceParameterValueModel';
 
@@ -47,7 +47,7 @@ const DeviceParameterActions = ({
                             )}
                             onClick={() => {
                                 if (activeLane) {
-                                    removeAutomationLane(activeLane.id);
+                                    removeAutomationLaneWithUndo(activeLane.id);
                                 } else {
                                     addAutomationLaneWithBaseValue(trackId, targetId, param.name);
                                 }

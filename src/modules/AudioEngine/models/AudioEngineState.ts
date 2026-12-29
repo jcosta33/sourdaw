@@ -661,7 +661,7 @@ export type AudioEngine = {
     ): void;
     scheduleOscillator(frequency: number, startTime: number, duration: number, gain?: number): void;
     scheduleClick(time: number, accent: boolean, volume?: number): void;
-    stopAllScheduled(): void;
+    stopAllScheduled(editCutoff?: number): void;
     /** Track a scheduled source so `stopAllScheduled` can silence it (audit MD-6). */
     registerScheduledSource(node: AudioScheduledSourceNode): void;
     wireSidechainRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string): void;
@@ -697,6 +697,11 @@ export type AudioEngine = {
     applyAdjustmentLayerTick?(records: AdjustmentLayerTickInput[]): void;
     resetAdjustmentLayers?(): void;
     listLiveAdjustmentBusKeys?(): string[];
+    listLiveTrackStripIds?(): string[];
+    listLiveBusStripIds?(): string[];
+    listLiveSendEdges?(): ReadonlyArray<{ sourceTrackId: string; busId: string }>;
+    listLiveSidechainEdges?(): ReadonlyArray<{ sourceTrackId: string; targetTrackId: string; targetDeviceId: string }>;
+    getToasterPadBinding?(trackId: string): { toasterParentTrackId: string; padIndex: number } | undefined;
 };
 
 export type AdjustmentLayerTickInput = {

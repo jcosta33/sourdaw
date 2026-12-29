@@ -117,7 +117,20 @@ function isCompleteRuntimeClip(value: unknown, targetTrackId: string): value is 
         if (!hasOptionalFiniteNumbersAndFades(value)) {
             return false;
         }
-        if (!hasOptionalTypes(value, ['audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'], 'string')) {
+        if (
+            !hasOptionalTypes(
+                value,
+                [
+                    'audioBufferId',
+                    'originalAudioBufferId',
+                    'denoisedAudioBufferId',
+                    'assetHash',
+                    'parentClipId',
+                    'sourceScaleName',
+                ],
+                'string'
+            )
+        ) {
             return false;
         }
         if (

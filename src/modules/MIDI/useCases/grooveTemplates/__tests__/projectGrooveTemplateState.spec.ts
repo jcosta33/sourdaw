@@ -90,6 +90,85 @@ describe('projectGrooveTemplateState', () => {
         ]);
     });
 
+    it('leaves the state unchanged when applying or assigning Straight to an unassigned clip', () => {
+        const stateWithStraight: GrooveTemplateState = {
+            templates: [createStraightGrooveTemplate(), ...base.templates],
+            assignments: base.assignments,
+        };
+
+        expect(
+            projectGrooveTemplateState(stateWithStraight, [
+                {
+                    type: 'applyGroove',
+                    payload: { clipId: 'clip-unassigned', grooveId: 'groove-straight', amount: 0.5 },
+                },
+            ])
+        ).toBe(stateWithStraight);
+        expect(
+            projectGrooveTemplateState(stateWithStraight, [
+                {
+                    type: 'assignGrooveTemplate',
+                    payload: {
+                        consumerType: 'clip',
+                        consumerId: 'clip-unassigned',
+                        templateId: 'groove-straight',
+                        amount: 0.5,
+                    },
+                },
+            ])
+        ).toBe(stateWithStraight);
+    });
+
+    it('preserves existing Straight amount when applying or assigning Straight to a clip already on Straight', () => {
+        const straightAtFull: GrooveTemplateAssignment = {
+            consumerType: 'clip',
+            consumerId: 'clip-straight',
+            templateId: 'groove-straight',
+            amount: 1,
+        };
+        const stateWithStraight: GrooveTemplateState = {
+            templates: [createStraightGrooveTemplate(), ...base.templates],
+            assignments: [straightAtFull],
+        };
+
+        expect(
+            projectGrooveTemplateState(stateWithStraight, [
+                { type: 'applyGroove', payload: { clipId: 'clip-straight', grooveId: 'groove-straight', amount: 0.5 } },
+            ])
+        ).toBe(stateWithStraight);
+        expect(
+            projectGrooveTemplateState(stateWithStraight, [
+                {
+                    type: 'assignGrooveTemplate',
+                    payload: {
+                        consumerType: 'clip',
+                        consumerId: 'clip-straight',
+                        templateId: 'groove-straight',
+                        amount: 0.5,
+                    },
+                },
+            ])
+        ).toBe(stateWithStraight);
+    });
+
+    it('still projects Straight for an unassigned non-clip consumer', () => {
+        const stateWithStraight: GrooveTemplateState = {
+            templates: [createStraightGrooveTemplate()],
+            assignments: [],
+        };
+        const yeastAssignment: GrooveTemplateAssignment = {
+            consumerType: 'yeast-processor',
+            consumerId: 'yeast-1',
+            templateId: 'groove-straight',
+            amount: 0.5,
+        };
+
+        expect(
+            projectGrooveTemplateState(stateWithStraight, [{ type: 'assignGrooveTemplate', payload: yeastAssignment }])
+                .assignments
+        ).toEqual([yeastAssignment]);
+    });
+
     it('restoreGrooveAssignment removes an assignment restored to none', () => {
         const projected = projectGrooveTemplateState(base, [
             {

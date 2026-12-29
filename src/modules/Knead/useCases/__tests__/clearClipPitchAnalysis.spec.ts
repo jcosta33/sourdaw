@@ -53,11 +53,12 @@ function clipState(clipId: string, blobs: NoteBlob[]): KneadClipState {
 
 const updateState = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateState']>(() => true);
 const updateAudio = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateAudio']>(() => true);
+const findWriteRefusal = vi.fn<ReturnType<typeof kneadClipOperations.read>['findWriteRefusal']>(() => null);
 const captureRootIdentity = (): string => 'test-root';
 
 describe('clearClipPitchAnalysis', () => {
     beforeEach(() => {
-        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        kneadClipOperations.configure({ updateAudio, updateState, findWriteRefusal, captureRootIdentity });
         vi.clearAllMocks();
         kneadStore.set({
             ...defaultKneadState,

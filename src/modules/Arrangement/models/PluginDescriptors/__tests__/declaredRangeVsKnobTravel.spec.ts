@@ -419,8 +419,21 @@ function readNumericBound(attribute: string | null, references: ImportedReferenc
  * one** candidate id, and a member expression whose base is not an imported
  * table (`patch.satDrive`, `preset.tpCeiling`) resolves to nothing at all, so a
  * local field can never be misread as a parameter id.
+ *
+ * ## The id may arrive through a panel action
+ *
+ * Grand Boule's panels bind writes as `onChange={panel.actions.setLidPosition}`;
+ * splitting the panel into sections moved the literal id out of the TSX and into
+ * the action's `paramId: 'lidPosition'` member. A whole-attribute action
+ * reference is followed into the panel's declared actions module and resolves
+ * only that explicit literal. Actions that name their parameter only in their
+ * own names (`setMasterGain`) stay unbound rather than guessed.
  */
-function readBoundParamId(expression: string | null, references: ImportedReferences): string | null {
+function readBoundParamId(
+    expression: string | null,
+    references: ImportedReferences,
+    actionParamIds: ReadonlyMap<string, string>
+): string | null {
     if (expression === null) {
         return null;
     }
@@ -433,6 +446,12 @@ function readBoundParamId(expression: string | null, references: ImportedReferen
     const memberAttribute = /^\{\s*([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\s*\}$/.exec(expression);
     if (memberAttribute !== null) {
         return references.tableMember(memberAttribute[1]!, memberAttribute[2]!);
+    }
+
+    // A handler reference into a panel action object, as a whole attribute value.
+    const actionAttribute = /^\{\s*[\w$.]*\.actions\.([A-Za-z_$][\w$]*)\s*\}$/.exec(expression);
+    if (actionAttribute !== null) {
+        return actionParamIds.get(actionAttribute[1]!) ?? null;
     }
 
     // A `set…Param…(` / `update…Param…(` / `on…Param…(` call, or Crumbs'
@@ -520,8 +539,8 @@ function readParenthesised(source: string, openIndex: number): string {
  * the order they are tried.
  *
  * **The variance is the finding.** There is no single place knob travel lives
- * and no single way a control names its parameter. Four spellings are in use
- * across eleven hand-written panels, and all four are load-bearing today:
+ * and no single way a control names its parameter. Five spellings are in use
+ * across eleven hand-written panels, and all five are load-bearing today:
  *
  *   - `param={GLUTEN_PARAM_IDS.threshold}`          Gluten (`GlutenPanel.tsx:910`) —
  *                                                  a table member since the constants
@@ -533,6 +552,10 @@ function readParenthesised(source: string, openIndex: number): string {
  *                                                  Crumbs, Crust, ProofChamber
  *                                                  (`CrustControlZone.tsx:298`) — Crust's
  *                                                  id is a table member too
+ *   - `onChange={panel.actions.setLidPosition}`    Grand Boule
+ *                                                  (`GrandBoulePanelSections.tsx:90`) —
+ *                                                  the id is the action's explicit
+ *                                                  `paramId` literal
  *
  * Recorded rather than normalised: normalising is a refactor of eleven panels,
  * and this census has to be able to run *before* that refactor rather than as
@@ -558,6 +581,11 @@ const BINDING_ATTRIBUTES = ['param', 'paramId', 'k', 'onChange'] as const;
  */
 type PanelBinding = {
     readonly presentationRoot: string;
+    /**
+     * Actions module whose `paramId` members name the writes its panels bind as
+     * `panel.actions.setX`. Only an explicit literal resolves.
+     */
+    readonly actionSource?: string;
     readonly translation:
         | { readonly kind: 'identity' }
         | { readonly kind: 'table'; readonly source: string }
@@ -627,6 +655,7 @@ const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     },
     'grand-boule': {
         presentationRoot: 'src/modules/GrandBoule/presentations',
+        actionSource: 'src/modules/GrandBoule/presentations/views/grandBoulePanelActions.ts',
         translation: { kind: 'identity' },
     },
 };
@@ -687,8 +716,36 @@ type KnobTravel = {
     readonly at: string;
 };
 
+/**
+ * The descriptor id each panel action names explicitly.
+ *
+ * Grand Boule's panels bind writes as `onChange={panel.actions.setX}`. The
+ * refactor that split the panel kept each write literal in the action module,
+ * inside a `paramId: '…'` object member. Reading only that member keeps the
+ * census's rule: an id is bound only where the source states it literally;
+ * actions that name their parameter only in their own names stay unbound. The
+ * action properties are flat arrows, so each body ends where the next begins.
+ */
+function readActionParamIds(source: string): ReadonlyMap<string, string> {
+    const text = stripComments(readFileSync(join(REPO_ROOT, source), 'utf8'));
+    const properties = [...text.matchAll(/^\s*([A-Za-z_$][\w$]*)\s*:\s*\(/gm)];
+    const ids = new Map<string, string>();
+    for (const [index, property] of properties.entries()) {
+        const end = properties[index + 1]?.index ?? text.length;
+        const body = text.slice(property.index, end);
+        const id = /\bparamId\s*:\s*['"]([\w-]+)['"]/.exec(body)?.[1];
+        if (id !== undefined) {
+            ids.set(property[1]!, id);
+        }
+    }
+    return ids;
+}
+
 /** Knob elements in one file that carry both numeric bounds and a literal id. */
-function readKnobsFromFile(file: string): {
+function readKnobsFromFile(
+    file: string,
+    actionParamIds: ReadonlyMap<string, string>
+): {
     bound: KnobTravel[];
     unbound: number;
 } {
@@ -706,7 +763,7 @@ function readKnobsFromFile(file: string): {
             if (min !== null && max !== null) {
                 let paramId: string | null = null;
                 for (const attribute of BINDING_ATTRIBUTES) {
-                    paramId = readBoundParamId(readAttribute(tag, attribute), references);
+                    paramId = readBoundParamId(readAttribute(tag, attribute), references, actionParamIds);
                     if (paramId !== null) {
                         break;
                     }
@@ -747,11 +804,13 @@ function buildPanelTranslator(binding: PanelBinding): (id: string) => string {
 function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTravel[]>; unbound: number } {
     const binding = PANEL_BINDINGS[deviceId]!;
     const translate = buildPanelTranslator(binding);
+    const actionParamIds =
+        binding.actionSource === undefined ? new Map<string, string>() : readActionParamIds(binding.actionSource);
 
     const byParam = new Map<string, KnobTravel[]>();
     let unbound = 0;
     for (const file of collectTsx(join(REPO_ROOT, binding.presentationRoot))) {
-        const read = readKnobsFromFile(file);
+        const read = readKnobsFromFile(file, actionParamIds);
         unbound += read.unbound;
         for (const knob of read.bound) {
             const id = translate(knob.paramId);
@@ -1187,7 +1246,17 @@ const ENGINE_SPLITS: Readonly<Record<string, DeviceEngineSplit>> = {
         root: CHAMBER,
         selectorParamId: 'algorithm',
         alternatives: [
-            { engineId: 'plate', sources: [`${CHAMBER}/proof_chamber.rs`] },
+            {
+                engineId: 'plate',
+                sources: [
+                    `${CHAMBER}/proof_chamber/chamber.rs`,
+                    `${CHAMBER}/proof_chamber/mod.rs`,
+                    `${CHAMBER}/proof_chamber/primitives.rs`,
+                    `${CHAMBER}/proof_chamber/process.rs`,
+                    `${CHAMBER}/proof_chamber/shimmer.rs`,
+                    `${CHAMBER}/proof_chamber/tests.rs`,
+                ],
+            },
             { engineId: 'fdn', sources: [`${CHAMBER}/fdn.rs`] },
             { engineId: 'spring', sources: [`${CHAMBER}/spring.rs`] },
             { engineId: 'reverse', sources: [`${CHAMBER}/reverse.rs`] },
@@ -2097,14 +2166,14 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // scanner bound to exactly one knob with two numeric bounds. Two fewer
         // since #2076: the XY morph position is UI-resolved and no longer a
         // descriptor parameter with a knob. Retiring inert breakdown depth removes one more.
-        expect(CENSUS.compared.length).toBe(190);
-        expect(CENSUS.agree.length).toBe(189);
+        expect(CENSUS.compared.length).toBe(191);
+        expect(CENSUS.agree.length).toBe(190);
         expect(CENSUS.disagree.length).toBe(1);
         expect(CENSUS.ambiguous).toStrictEqual([]);
 
         // threeWay = the subset of `compared` that ALSO has a derivable engine
-        // clamp. 117 of 190 is the honest size of the three-way census; the
-        // other 73 are two-way only, for the shapes named in
+        // clamp. 117 of 191 is the honest size of the three-way census; the
+        // other 74 are two-way only, for the shapes named in
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
         //
@@ -2179,9 +2248,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             toaster: 4,
             // `setLevainParamWithAudio(deviceId, 'masterGain', value)`, same reason.
             levain: 1,
-            // The patch switch translates the gains. The ceiling gesture's
-            // action supplies its descriptor id separately.
-            proof: 3,
+            // The patch switch translates gains and Lookahead. The ceiling
+            // gesture supplies its descriptor id separately.
+            proof: 4,
 
             // ── The zeros. Each is a real gap with a real cause. ──────────────
             //
@@ -2193,9 +2262,11 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // compare; its panel renders 48 per-processor rack controls — see
             // `unboundKnobs`.
             yeast: 0,
-            // The lid knob binds its literal descriptor id. Grand Boule's older
-            // controls still encode ids in function names, so they remain named
-            // below rather than being guessed by the scanner.
+            // The lid knob's action states its descriptor id explicitly
+            // (`panel.actions.setLidPosition` → `paramId: 'lidPosition'`).
+            // Grand Boule's other controls still name their parameter only in
+            // their action/function names, so they remain named below rather
+            // than being guessed by the scanner.
             'grand-boule': 1,
         });
     });
@@ -2313,7 +2384,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // Asserted by identity, not count, because which ids these are is the
         // whole diagnostic value: `toaster`'s eight are pad-scoped writes that
         // share a spelling with no kit parameter, `levain`'s fifteen are
-        // engine-config values, and Proof's three snake_case entries are
+        // engine-config values, and Proof's remaining snake_case entries are
         // parameters the switch translates but the descriptor does not declare.
         expect(Object.fromEntries(CENSUS.strayBindings)).toStrictEqual({
             'builtin-crumbs': [],
@@ -2354,7 +2425,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'tubeBias',
             ],
             grinder: ['distance', 'positionX', 'positionY'],
-            proof: ['dynBands', 'excBands', 'imgBandWidth', 'img_mono_bass_freq', 'lim_lookahead', 'lim_release'],
+            proof: ['dynBands', 'excBands', 'imgBandWidth', 'img_mono_bass_freq', 'lim_release'],
         });
     });
 
@@ -2636,6 +2707,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'crossoverSlope',
                 'distortionMode',
                 'filterMode',
+                'globalRouting',
                 'lfo1Shape',
                 'lfo2Shape',
                 'macro1',
@@ -2683,7 +2755,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'truePeak',
             ],
             // Including a `masterGain` on a shipped `max={2}` knob — #1474's
-            // exact shape, uncovered, because the id is in the function name.
+            // exact shape, uncovered, because the id is only in the action name.
             'grand-boule': ['masterGain', 'micPosition', 'soundboardSend', 'sympatheticSend'],
         });
     });

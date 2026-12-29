@@ -9,6 +9,7 @@ import { captureProjectIdentity, captureProjectRevision } from '#/modules/CrdtDo
 import { digest } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { type AdoptedRecipe } from '../../models/AdoptedRecipe';
 import { getCreativeSelectionSnapshot } from '../../models/CreativeInterpretation';
 import { chatStore } from '../../stores/chatStore';
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
@@ -17,6 +18,7 @@ import { agentRunLifecycle } from '../agentRunLifecycle';
 import { bindMeasuredPreviewToBatch } from '../bindMeasuredPreviewToBatch';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
+import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { digestCommandBatchContent } from '../digestCommandBatchContent';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getProjectContext } from '../getProjectContext';
@@ -211,6 +213,15 @@ function compileRecipeCard(trackIds: readonly string[]) {
     return { actions, compiled, parsed, state };
 }
 
+/** The single recipe identity a one-recipe preview carries as its provenance. */
+function recipeSourceFor(trackId: string): AdoptedRecipe {
+    const recipe = getMixRecipeCatalog().recipes.find((entry) => entry.id === RECIPE_ID);
+    if (recipe === undefined) {
+        throw new Error('The fixture recipe is in the catalog.');
+    }
+    return { recipeId: RECIPE_ID, title: recipe.title, targetId: trackId };
+}
+
 function startRun(): void {
     expect(
         agentRunLifecycle.create({
@@ -232,7 +243,7 @@ function latestBoundProof(state: MetricGoalState | null, envelope: Parameters<ty
  * Measures and persists the card at the current revision, carrying its own bound proof as its
  * preview the way a measured first proposal does, under a run plan the claim is written to.
  */
-async function persistMeasuredCard(trackIds: readonly string[]): Promise<string> {
+async function persistMeasuredCard(trackIds: readonly string[], recipeSource?: AdoptedRecipe): Promise<string> {
     const { actions, compiled, parsed, state } = compileRecipeCard(trackIds);
     const measured = await prepareMetricGoalPreview({
         state,
@@ -273,6 +284,9 @@ async function persistMeasuredCard(trackIds: readonly string[]): Promise<string>
         enableReasoning: true,
         chatMode: 'prompt',
     });
+    const boundPreview = latestBoundProof(measured.state, parsed.envelope);
+    const measuredPreview =
+        recipeSource === undefined || boundPreview === undefined ? boundPreview : { ...boundPreview, recipeSource };
     const confirmationId = persistPromptActionConfirmation({
         runId: RUN_ID,
         prompt: PROMPT,
@@ -285,7 +299,7 @@ async function persistMeasuredCard(trackIds: readonly string[]): Promise<string>
         metricGoalState: approval.metricGoalState ?? undefined,
         affectedIds: [...trackIds],
         protectedUnchanged: [],
-        measuredPreview: latestBoundProof(measured.state, parsed.envelope),
+        measuredPreview,
         executionMode: 'atomic',
         group: { groupId: RUN_ID, groupLabel: PROMPT },
         projectRevision: parsed.envelope.baseRevision,
@@ -466,6 +480,96 @@ describe('a re-previewed card shows the measurement its re-preview made', { time
         expect(replacement.snapshotPreview).toEqual(replacement.boundProof);
         expect(replacement.onCard.length).toBeGreaterThan(0);
         expect(replacement.claimed).toEqual(replacement.onCard);
+    });
+
+    // Red when a whole re-preview re-measured at a later revision drops the single recipe its
+    // measured preview carried while the batch content it proves is unchanged.
+    it('keeps the single recipe provenance on the freshly measured proof of a moved revision', async () => {
+        configureProject(['vocal']);
+        startRun();
+        const recipeSource = recipeSourceFor('vocal');
+        const confirmationId = await persistMeasuredCard(['vocal'], recipeSource);
+        const before = getPendingActionConfirmation(confirmationId)?.approvalSnapshot.measuredPreview;
+        expect(getAgentApprovalView({ confirmationId })?.recipes).toMatchObject([recipeSource]);
+        expect(getAgentApprovalView({ confirmationId })?.metricGoals.status).toBe('verified');
+
+        await editProject();
+        const revision = captureProjectRevision();
+        const reproposed = await reproposePendingChatActions({ confirmationId });
+
+        expect(reproposed).toMatchObject({ status: 'reproposed' });
+        if (reproposed.status !== 'reproposed') {
+            throw new Error('Expected the re-preview to replace the card.');
+        }
+        const replacement = readReplacement(reproposed.confirmationId);
+        expect(replacement.snapshotPreview?.revision).toBe(revision);
+        expect(replacement.snapshotPreview?.recipeSource).toEqual(recipeSource);
+        expect(replacement.snapshotPreview).toEqual(replacement.boundProof);
+        expect(replacement.snapshotPreview).not.toEqual(before);
+        const view = getAgentApprovalView({ confirmationId: reproposed.confirmationId });
+        expect(view?.recipes).toMatchObject([recipeSource]);
+        expect(view?.measuredPreview?.targets.map((target) => target.targetId)).toEqual(['vocal']);
+        expect(view?.metricGoals.status).toBe('verified');
+    });
+
+    // Red when a subset carries the single recipe its replaced whole proposal measured.
+    it('drops the single recipe provenance from a subset proof refresh', async () => {
+        configureProject(THREE_TRACKS);
+        startRun();
+        const recipeSource = recipeSourceFor('vocal');
+        const confirmationId = await persistMeasuredCard(THREE_TRACKS, recipeSource);
+        expect(getAgentApprovalView({ confirmationId })?.recipes).toMatchObject([recipeSource]);
+        await editProject();
+        const [kept] = getAgentApprovalView({ confirmationId })?.intentGroups ?? [];
+        if (kept === undefined) {
+            throw new Error('Expected the card to offer its intent groups.');
+        }
+
+        const reproposed = await reproposePendingChatActions({ confirmationId, selectedIntentGroupIds: [kept.id] });
+
+        expect(reproposed).toMatchObject({ status: 'reproposed' });
+        if (reproposed.status !== 'reproposed') {
+            throw new Error('Expected the subset re-preview to replace the card.');
+        }
+        const replacement = readReplacement(reproposed.confirmationId);
+        expect(replacement.snapshotPreview?.recipeSource).toBeUndefined();
+        expect(replacement.boundProof?.recipeSource).toBeUndefined();
+        expect(getAgentApprovalView({ confirmationId: reproposed.confirmationId })?.recipes).toEqual([]);
+    });
+
+    // Red when a confirm-time rebind drops the single recipe the unchanged batch content measured.
+    it('keeps the single recipe through a confirm-time rebind while its old proof stops verifying', async () => {
+        configureProject(['vocal']);
+        startRun();
+        const recipeSource = recipeSourceFor('vocal');
+        const confirmationId = await persistMeasuredCard(['vocal'], recipeSource);
+        expect(getAgentApprovalView({ confirmationId })?.metricGoals.status).toBe('verified');
+
+        await editProject();
+        await expect(confirmPendingChatActions({ confirmationId })).resolves.toMatchObject({
+            status: 'reapproval_required',
+        });
+
+        const view = getAgentApprovalView({ confirmationId });
+        expect(view?.recipes).toMatchObject([recipeSource]);
+        expect(view?.measuredPreview).toBeNull();
+        expect(view?.metricGoals.status).toBe('blocked');
+        const rebound = getPendingActionConfirmation(confirmationId)?.approvalSnapshot;
+        const state = metricGoalStateCodec(rebound?.metricGoalState);
+        const batch = rebound?.commandBatch;
+        if (batch === undefined) {
+            throw new Error('Expected the rebound card to carry its command batch.');
+        }
+        const parsed = parseVersionedCommandBatchEnvelope(batch.serialized, batch.authority);
+        if (parsed.status !== 'valid') {
+            throw new Error('Expected the rebound command batch to parse.');
+        }
+        expect((state?.proofs ?? []).length).toBeGreaterThan(0);
+        expect(
+            (state?.proofs ?? []).every(
+                (proof) => bindMeasuredPreviewToBatch(proof.preview, parsed.envelope) === undefined
+            )
+        ).toBe(true);
     });
 
     // Red when a replacement the store refuses leaves the run changed beside the card that still owns it: a

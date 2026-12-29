@@ -24,7 +24,7 @@ type NumberColumnProps = {
 
 const NumberColumn = ({ id, label, value, onChange, min, max, step, name }: NumberColumnProps): ReactElement => (
     <Stack gap={0.5} className="w-[4.5rem] shrink-0">
-        <label htmlFor={id} className="text-[10px] font-medium leading-none text-muted-foreground">
+        <label htmlFor={id} className="text-[11px] font-medium leading-none text-muted-foreground">
             {label}
         </label>
         <DawCompactInput
@@ -46,7 +46,7 @@ const NumberColumn = ({ id, label, value, onChange, min, max, step, name }: Numb
 
 const CurveColumn = ({ time }: { time: TempoEditorState }): ReactElement => (
     <Stack gap={0.5} className="min-w-0 flex-1">
-        <label htmlFor="tempo-map-new-curve" className="text-[10px] font-medium leading-none text-muted-foreground">
+        <label htmlFor="tempo-map-new-curve" className="text-[11px] font-medium leading-none text-muted-foreground">
             Curve
         </label>
         <DawCompactSelect

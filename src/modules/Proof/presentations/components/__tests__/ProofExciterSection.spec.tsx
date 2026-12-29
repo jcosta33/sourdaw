@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PATCH, type ProofPatch, type ProofPatchEdit } from '../../../models/ProofPatch';
@@ -156,4 +156,34 @@ describe('ProofExciterSection — saturation type select', () => {
         }
         expect(edit.changedParams).toEqual([{ bandIndex: 2, field: 'type' }]);
     });
+});
+
+it('shows each exciter band’s independent drive and blend settings', () => {
+    render(
+        <ProofExciterSection patch={patch({ excBands: enabledBands() })} gestureOwner={0} onPatchChange={vi.fn()} />
+    );
+    const group = screen.getByRole('group', { name: 'Exciter Hi-Mid band' });
+    expect(within(group).getByText('0.60')).toBeVisible();
+    expect(within(group).getByText('0.70')).toBeVisible();
+});
+
+it('shows fine drive adjustments without rounding them away', () => {
+    const bands = enabledBands();
+    bands[0] = { ...bands[0]!, drive: 0.201 };
+    render(<ProofExciterSection patch={patch({ excBands: bands })} gestureOwner={0} onPatchChange={vi.fn()} />);
+    expect(within(screen.getByRole('group', { name: 'Exciter Sub band' })).getByText('0.201')).toBeVisible();
+});
+
+it('names each saturation selector and retains its band value', () => {
+    render(
+        <ProofExciterSection patch={patch({ excBands: enabledBands() })} gestureOwner={0} onPatchChange={vi.fn()} />
+    );
+    for (const [label, value] of [
+        ['Sub', '0'],
+        ['Low-Mid', '1'],
+        ['Hi-Mid', '2'],
+        ['High', '3'],
+    ] as const) {
+        expect(screen.getByRole('combobox', { name: `Exciter ${label} saturation type` })).toHaveValue(value);
+    }
 });

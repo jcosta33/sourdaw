@@ -97,7 +97,6 @@ import {
 import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite } from '../sharedGitConfig.ts';
-import { CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL } from '../testInstructions.ts';
 import { trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
@@ -154,17 +153,37 @@ function fixtureGit(repository: string, args: string[]): string {
     return execFileSync('git', args, { cwd: repository, env: fixtureGitEnv(), encoding: 'utf8' }).trim();
 }
 
-function runTrustedLanePublish(cwd: string, args: string[], env: NodeJS.ProcessEnv): string {
-    return execFileSync(process.execPath, ['scripts/trustedGithubWriteBootstrap.ts', 'lane:publish', ...args], {
+const TRUSTED_LAUNCHER_CALL_TIMEOUT_MS = 20_000;
+const LAUNCHER_FIXTURE_HEADROOM_MS = 15_000;
+const BOUNDARY_LAUNCHER_CALL_COUNT = 8;
+
+function shSingleQuote(value: string): string {
+    return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function runTrustedLanePublish(
+    cwd: string,
+    args: string[],
+    env: NodeJS.ProcessEnv,
+    timeoutMs = TRUSTED_LAUNCHER_CALL_TIMEOUT_MS
+): string {
+    const result = spawnSync(process.execPath, ['scripts/trustedGithubWriteBootstrap.ts', 'lane:publish', ...args], {
         cwd,
         env,
         encoding: 'utf8',
         // Captured stderr keeps a deliberately provoked refusal on the thrown error's message
-        // (and `stderr`) instead of the spec process's own stderr, where it read as a shard
-        // failure (#4486). `execFileSync` still appends the captured stderr to the thrown error,
-        // so `toThrow(/expected exactly one locked author lane .../)` keeps matching.
+        // instead of the spec process's own stderr, where it read as a shard failure (#4486).
         stdio: ['pipe', 'pipe', 'pipe'],
+        timeout: timeoutMs,
     });
+    expect(result.error).toBeUndefined();
+    expect(result.signal).toBeNull();
+    if (result.status !== 0) {
+        throw new Error(
+            (result.stderr || result.stdout || `trusted launcher exited with status ${result.status}`).trim()
+        );
+    }
+    return result.stdout;
 }
 
 /**
@@ -650,58 +669,6 @@ describe('stack publication fencing', () => {
         );
         expect(retarget.calls.some((call) => call.startsWith('push:'))).toBe(false);
     });
-
-    it('classifies the how-to-test gate from the stack parent head, not origin/main', () => {
-        // Product scope shows up only in the parent-head..head range; a gate that read base..head
-        // (origin/main) instead would see no paths at all and never refuse. Only a gate reading the
-        // resolved comparisonHead (the parent head here) can tell the two ranges apart.
-        const { port, calls } = fakePort({ existing: 41 });
-        port.stackBase = () => ({
-            branch: 'agent/parent',
-            head: 'parent-head',
-            parentNumber: 11,
-            parentState: 'OPEN',
-            parentHead: 'parent-head',
-        });
-        port.changedPaths = (lane, base, head) => {
-            calls.push(`changedPaths:${lane}:${base}:${head}`);
-            return base === 'parent-head' ? [PRODUCT_SCOPE_PATH] : [];
-        };
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-
-        expect(calls).toContain(`changedPaths:${ISSUE_LANE}:parent-head:abc`);
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-    });
-
-    it('classifies the how-to-test gate from the landed stack head (main), never the recorded parent head', () => {
-        // After the parent pull request lands, stackPublicationBase resolves stack.head to
-        // origin/main while stack.parentHead keeps the parent's recorded pre-land sha — the one
-        // stack state where the two differ. Only the main..head range carries product scope here,
-        // so a gate reading the recorded parent head instead of the resolved comparison head would
-        // classify an empty range and publish the command-only --test this refusal stops.
-        const { port, calls } = fakePort({ existing: 41 });
-        port.stackBase = () => ({
-            branch: 'main',
-            head: 'base',
-            parentNumber: 11,
-            parentState: 'MERGED',
-            parentHead: 'landed-parent-head',
-        });
-        port.changedPaths = (lane, base, head) => {
-            calls.push(`changedPaths:${lane}:${base}:${head}`);
-            return base === 'base' ? [PRODUCT_SCOPE_PATH] : [];
-        };
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-
-        expect(calls).toContain(`changedPaths:${ISSUE_LANE}:base:abc`);
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-    });
 });
 
 /**
@@ -808,319 +775,367 @@ const REFUSED_PUBLISH_CASES: Array<[string, FakeInput, RegExp]> = [
 ];
 
 describe('lane publish', () => {
-    // The launcher integration boots a fixture primary, four lanes, and the trusted snapshot;
-    // it holds ~13s locally but CI runners have taken 16.7s, past the 15s default. The budget
-    // is the defect, not the test's work.
-    it('enforces exact issue-lane publishing boundaries through the protected primary launcher', () => {
-        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-publish-routing-'));
-        const primary = join(fixtureRoot, 'primary');
-        const authorizedLane = join(fixtureRoot, 'authorized-lane');
-        const siblingIssueLane = join(fixtureRoot, 'sibling-issue-lane');
-        const foreignIssueLane = join(fixtureRoot, 'foreign-issue-lane');
-        const unlockedIssueLane = join(fixtureRoot, 'unlocked-issue-lane');
-        const hostilePrimary = join(fixtureRoot, 'hostile-primary');
-        const hostileLane = join(fixtureRoot, 'hostile-lane');
-        const bin = join(fixtureRoot, 'bin');
-        const pushLog = join(fixtureRoot, 'push.json');
-        const mintLog = join(fixtureRoot, 'mint.json');
-        const eventLog = join(fixtureRoot, 'events.log');
-        const pullRequestLog = join(fixtureRoot, 'pull-requests.json');
-        const readLog = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
-        const logLines = (path: string) => readLog(path).trim().split('\n').filter(Boolean);
-        const snapshotLogs = () => ({
-            mint: readLog(mintLog),
-            events: readLog(eventLog),
-            push: readLog(pushLog),
-            pullRequest: readLog(pullRequestLog),
-        });
-        try {
-            initializeRepository(primary);
-            mkdirSync(join(primary, 'scripts'), { recursive: true });
-            for (const path of trustedDependencyPaths('lane:publish')) {
-                const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
-                const fetchFixture =
-                    path === 'scripts/githubAppIdentity.ts'
-                        ? '\nglobalThis.fetch = async (url, init = {}) => {\n' +
-                          "  if (String(url).endsWith('/access_tokens')) { const { appendFileSync } = await import('node:fs'); const body = JSON.parse(String(init.body)); appendFileSync(process.env.TEST_EVENT_LOG, 'mint\\n'); appendFileSync(process.env.TEST_MINT_LOG, JSON.stringify(body) + '\\n'); return new Response(JSON.stringify({ token: 'ghs_minted', permissions: body.permissions }), { status: 201 }); }\n" +
-                          "  if (String(url).endsWith('/app')) return new Response(JSON.stringify({ slug: 'renamed-author' }), { status: 200 });\n" +
-                          "  if (String(url).includes('/users/')) return new Response(JSON.stringify({ login: 'renamed-author[bot]', node_id: 'BOT_kgDOEv71mA', type: 'Bot' }), { status: 200 });\n" +
-                          "  return new Response('{}', { status: 404 });\n" +
-                          '};\n'
-                        : '';
-                writeFileSync(join(primary, path), fixtureSource + fetchFixture);
-            }
-            writeLocalLauncher(
-                join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
-                launcherFixtureOrigin(primary)
-            );
-            writeFileSync(
-                join(primary, 'package.json'),
-                JSON.stringify({
-                    type: 'module',
-                    private: true,
-                    scripts: { 'lane:publish': 'node scripts/trustedGithubWriteBootstrap.ts lane:publish' },
-                })
-            );
-            fixtureGit(primary, ['add', '.']);
-            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'test: trusted publisher']);
-            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
-            publishLauncherOrigin((args) => fixtureGit(primary, args), launcherFixtureOrigin(primary));
-            const fixtureBase = fixtureGit(primary, ['rev-parse', 'HEAD']);
-            addLockedLane(primary, siblingIssueLane, 'agent/12/sibling', 'sibling.txt');
-            const authorizedHead = addLockedLane(
-                primary,
-                authorizedLane,
-                'agent/12/authorized',
-                '.github/workflows/fixture.yml'
-            );
-            // The lane records its authoring model at open; publish reads it back to label the PR.
-            fixtureGit(primary, ['config', 'branch.agent/12/authorized.sourdaw-author-model', 'glm-5.3']);
-            fixtureGit(primary, ['worktree', 'add', '-b', 'agent/12/foreign', foreignIssueLane]);
-            fixtureGit(primary, ['worktree', 'lock', '--reason', 'active:foreign-author', foreignIssueLane]);
-            fixtureGit(primary, ['worktree', 'add', '-b', 'agent/12/unlocked', unlockedIssueLane]);
-
-            initializeRepository(hostilePrimary);
-            writeFileSync(join(hostilePrimary, 'base.txt'), 'base\n');
-            fixtureGit(hostilePrimary, ['add', 'base.txt']);
-            fixtureGit(hostilePrimary, ['commit', '--no-gpg-sign', '-m', 'test: hostile base']);
-            fixtureGit(hostilePrimary, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
-            addLockedLane(hostilePrimary, hostileLane, 'agent/12/hostile', 'ordinary.txt');
-
-            const { privateKey } = generateKeyPairSync('rsa', {
-                modulusLength: 2048,
-                privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-                publicKeyEncoding: { type: 'spki', format: 'pem' },
+    // The launcher integration runs 8 sequential trusted-launcher calls against a fixture primary
+    // and four lanes; POSIX sh shims avoid spawning a Node ESM process on each git/gh call, and the
+    // outer budget is composed from the per-call child timeout plus fixture setup headroom.
+    it(
+        'enforces exact issue-lane publishing boundaries through the protected primary launcher',
+        () => {
+            const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-publish-routing-'));
+            const primary = join(fixtureRoot, 'primary');
+            const authorizedLane = join(fixtureRoot, 'authorized-lane');
+            const siblingIssueLane = join(fixtureRoot, 'sibling-issue-lane');
+            const foreignIssueLane = join(fixtureRoot, 'foreign-issue-lane');
+            const unlockedIssueLane = join(fixtureRoot, 'unlocked-issue-lane');
+            const hostilePrimary = join(fixtureRoot, 'hostile-primary');
+            const hostileLane = join(fixtureRoot, 'hostile-lane');
+            const bin = join(fixtureRoot, 'bin');
+            const pushLog = join(fixtureRoot, 'push.json');
+            const mintLog = join(fixtureRoot, 'mint.json');
+            const eventLog = join(fixtureRoot, 'events.log');
+            const pullRequestLog = join(fixtureRoot, 'pull-requests.json');
+            const readLog = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
+            const logLines = (path: string) => readLog(path).trim().split('\n').filter(Boolean);
+            const snapshotLogs = () => ({
+                mint: readLog(mintLog),
+                events: readLog(eventLog),
+                push: readLog(pushLog),
+                pullRequest: readLog(pullRequestLog),
             });
-            writeFileSync(
-                join(primary, '.env.sourdaw-author'),
-                'SOURDAW_GITHUB_APP_ID=1\n' +
-                    'SOURDAW_GITHUB_APP_INSTALLATION_ID=1\n' +
-                    `SOURDAW_GITHUB_APP_PRIVATE_KEY="${privateKey.replaceAll('\n', '\\n')}"\n`
-            );
-
-            mkdirSync(bin);
-            const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-            const gitWrapper = join(bin, 'git');
-            writeFileSync(
-                gitWrapper,
-                [
-                    '#!/usr/bin/env node',
-                    "import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';",
-                    "import { join } from 'node:path';",
-                    "import { spawnSync } from 'node:child_process';",
-                    'const args = process.argv.slice(2);',
-                    "const readsBase = args.at(-3) === 'rev-parse' && args.at(-2) === '--verify' && args.at(-1) === 'FETCH_HEAD^{commit}';",
-                    'if (readsBase && process.env.TEST_BASE_SHA_SEQUENCE) {',
-                    '    const sequence = JSON.parse(process.env.TEST_BASE_SHA_SEQUENCE);',
-                    '    const counter = process.env.TEST_BASE_SHA_COUNTER;',
-                    "    const index = existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0;",
-                    '    writeFileSync(counter, String(index + 1));',
-                    '    console.log(sequence[Math.min(index, sequence.length - 1)]);',
-                    '    process.exit(0);',
-                    '}',
-                    // The launcher's own pin reads its local fixture origin for real; every other remote
-                    // read stays faked.
-                    `const launcherOrigin = args.includes(${JSON.stringify(pathToFileURL(launcherFixtureOrigin(primary)).href)});`,
-                    "if (args.includes('fetch')) {",
-                    "    appendFileSync(process.env.TEST_EVENT_LOG, 'fetch\\n');",
-                    '    if (!launcherOrigin) {',
-                    '        if (!process.env.TEST_BASE_SHA_SEQUENCE) {',
-                    "            const gitDirArg = args.find((arg) => arg.startsWith('--git-dir='));",
-                    '            if (gitDirArg) {',
-                    `                writeFileSync(join(gitDirArg.slice('--git-dir='.length), 'FETCH_HEAD'), ${JSON.stringify(`${fixtureBase}\t\tbranch 'main' of https://github.com/jcosta33/sourdaw.git\n`)});`,
-                    '            }',
-                    '        }',
-                    '        process.exit(0);',
-                    '    }',
-                    '}',
-                    "if (args.includes('ls-remote') && !launcherOrigin) {",
-                    "    console.log('f'.repeat(40) + '\\trefs/heads/main');",
-                    '    process.exit(0);',
-                    '}',
-                    "if (args.includes('push')) {",
-                    "    appendFileSync(process.env.TEST_EVENT_LOG, 'push\\n');",
-                    "    appendFileSync(process.env.TEST_PUSH_LOG, JSON.stringify({ cwd: process.cwd(), args }) + '\\n');",
-                    '    process.exit(0);',
-                    '}',
-                    `const result = spawnSync(${JSON.stringify(systemGit)}, args, { stdio: ['inherit', 'inherit', 'pipe'], env: process.env });`,
-                    'if (result.stderr) process.stderr.write(result.stderr);',
-                    'if (result.error) throw result.error;',
-                    'process.exit(result.status ?? 1);',
-                    '',
-                ].join('\n')
-            );
-            chmodSync(gitWrapper, 0o700);
-            const ghWrapper = join(bin, 'gh');
-            writeFileSync(
-                ghWrapper,
-                '#!/usr/bin/env node\n' +
-                    "import { appendFileSync } from 'node:fs';\n" +
-                    'const args = process.argv.slice(2);\n' +
-                    "if (args[0] === 'repo') console.log(process.env.TEST_REPOSITORY ?? 'jcosta33/sourdaw');\n" +
-                    "else if (args[0] === 'auth' && args[1] === 'token') console.log('gho_operator');\n" +
-                    "else if (args[0] === 'api' && args.at(-1) === 'user') console.log(JSON.stringify({ type: 'User', node_id: 'MDQ6VXNlcjg5NzgyNzA=' }));\n" +
-                    "else if (args[0] === 'api' && String(args[1]).includes('/issues/')) console.log(JSON.stringify({ number: 12, isPullRequest: false }));\n" +
-                    "else if (args[0] === 'api') console.log('[]');\n" +
-                    "else if (args[0] === 'issue' && args[1] === 'view') console.log(JSON.stringify({ labels: [], milestone: null }));\n" +
-                    "else if (args[0] === 'label' && args[1] === 'list') console.log(JSON.stringify([{ name: 'glm-5.3', description: 'Authored by glm-5.3' }]));\n" +
-                    "else if (args[0] === 'label' && args[1] === 'create') process.exit(0);\n" +
-                    "else if (args[0] === 'pr' && args[1] === 'list') console.log('[]');\n" +
-                    "else if (args[0] === 'pr' && args[1] === 'view') console.log(JSON.stringify({ labels: [{ name: 'glm-5.3' }], milestone: null }));\n" +
-                    "else if (args[0] === 'pr' && args[1] === 'create') { appendFileSync(process.env.TEST_EVENT_LOG, 'pr-write\\n'); appendFileSync(process.env.TEST_PR_LOG, JSON.stringify(args) + '\\n'); console.log('https://github.com/jcosta33/sourdaw/pull/88'); }\n" +
-                    "else if (args[0] === 'pr' && args[1] === 'edit') { appendFileSync(process.env.TEST_EVENT_LOG, 'pr-write\\n'); appendFileSync(process.env.TEST_PR_LOG, JSON.stringify(args) + '\\n'); }\n" +
-                    "else { console.error('unexpected gh ' + args.join(' ')); process.exit(1); }\n"
-            );
-            chmodSync(ghWrapper, 0o700);
-            const launcherEnv = {
-                ...process.env,
-                PATH: `${bin}:${process.env.PATH ?? ''}`,
-                GIT_DIR: join(hostilePrimary, '.git'),
-                GIT_WORK_TREE: hostileLane,
-                TEST_PUSH_LOG: pushLog,
-                TEST_MINT_LOG: mintLog,
-                TEST_EVENT_LOG: eventLog,
-                TEST_PR_LOG: pullRequestLog,
-            };
-            const beforeAmbiguousIssue = snapshotLogs();
-            expect(() =>
-                runTrustedLanePublish(
+            try {
+                initializeRepository(primary);
+                mkdirSync(join(primary, 'scripts'), { recursive: true });
+                for (const path of trustedDependencyPaths('lane:publish')) {
+                    const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
+                    const fetchFixture =
+                        path === 'scripts/githubAppIdentity.ts'
+                            ? '\nglobalThis.fetch = async (url, init = {}) => {\n' +
+                              "  if (String(url).endsWith('/access_tokens')) { const { appendFileSync } = await import('node:fs'); const body = JSON.parse(String(init.body)); appendFileSync(process.env.TEST_EVENT_LOG, 'mint\\n'); appendFileSync(process.env.TEST_MINT_LOG, JSON.stringify(body) + '\\n'); return new Response(JSON.stringify({ token: 'ghs_minted', permissions: body.permissions }), { status: 201 }); }\n" +
+                              "  if (String(url).endsWith('/app')) return new Response(JSON.stringify({ slug: 'renamed-author' }), { status: 200 });\n" +
+                              "  if (String(url).includes('/users/')) return new Response(JSON.stringify({ login: 'renamed-author[bot]', node_id: 'BOT_kgDOEv71mA', type: 'Bot' }), { status: 200 });\n" +
+                              "  return new Response('{}', { status: 404 });\n" +
+                              '};\n'
+                            : '';
+                    writeFileSync(join(primary, path), fixtureSource + fetchFixture);
+                }
+                writeLocalLauncher(
+                    join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
+                    launcherFixtureOrigin(primary)
+                );
+                writeFileSync(
+                    join(primary, 'package.json'),
+                    JSON.stringify({
+                        type: 'module',
+                        private: true,
+                        scripts: { 'lane:publish': 'node scripts/trustedGithubWriteBootstrap.ts lane:publish' },
+                    })
+                );
+                fixtureGit(primary, ['add', '.']);
+                fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'test: trusted publisher']);
+                fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+                publishLauncherOrigin((args) => fixtureGit(primary, args), launcherFixtureOrigin(primary));
+                const fixtureBase = fixtureGit(primary, ['rev-parse', 'HEAD']);
+                addLockedLane(primary, siblingIssueLane, 'agent/12/sibling', 'sibling.txt');
+                const authorizedHead = addLockedLane(
                     primary,
-                    ['12', '--summary', DEFAULT_SUMMARY, '--test', TEST_INSTRUCTIONS],
-                    launcherEnv
-                )
-            ).toThrow(/expected exactly one locked author lane for issue #12/);
-            // Every launcher run fetches origin/main exactly once before resolving its snapshot
-            // (#4436) — a read of the remote the git shim records as a `fetch` event. The refusal
-            // guarantee under test is that no authenticated write happened and that the refused
-            // run performed only that one expected read, so the comparison strips exactly one
-            // fetch per launcher run; mint, push, and pull-request events must still be none.
-            const fetchCount = (logs: ReturnType<typeof snapshotLogs>) =>
-                logs.events.split('\n').filter((line) => line === 'fetch').length;
-            const withoutSnapshotFetches = (logs: ReturnType<typeof snapshotLogs>) => ({
-                ...logs,
-                events: logs.events
-                    .split('\n')
-                    .filter((line) => line !== 'fetch')
-                    .join('\n'),
-            });
-            expect(withoutSnapshotFetches(snapshotLogs())).toEqual(withoutSnapshotFetches(beforeAmbiguousIssue));
-            expect(fetchCount(snapshotLogs()) - fetchCount(beforeAmbiguousIssue)).toBe(1);
-            const explicitTitle = 'fix(delivery): preserve explicit publisher titles';
-            runTrustedLanePublish(
-                primary,
-                [
-                    '--lane',
                     authorizedLane,
-                    '--title',
-                    explicitTitle,
-                    '--summary',
-                    DEFAULT_SUMMARY,
-                    '--test',
-                    TEST_INSTRUCTIONS,
-                ],
-                launcherEnv
-            );
+                    'agent/12/authorized',
+                    '.github/workflows/fixture.yml'
+                );
+                // The lane records its authoring model at open; publish reads it back to label the PR.
+                fixtureGit(primary, ['config', 'branch.agent/12/authorized.sourdaw-author-model', 'glm-5.3']);
+                fixtureGit(primary, ['worktree', 'add', '-b', 'agent/12/foreign', foreignIssueLane]);
+                fixtureGit(primary, ['worktree', 'lock', '--reason', 'active:foreign-author', foreignIssueLane]);
+                fixtureGit(primary, ['worktree', 'add', '-b', 'agent/12/unlocked', unlockedIssueLane]);
 
-            const createdPullRequest = JSON.parse(logLines(pullRequestLog)[0]!) as string[];
-            expect(createdPullRequest.slice(0, 2)).toEqual(['pr', 'create']);
-            expect(createdPullRequest[createdPullRequest.indexOf('--title') + 1]).toBe(explicitTitle);
+                initializeRepository(hostilePrimary);
+                writeFileSync(join(hostilePrimary, 'base.txt'), 'base\n');
+                fixtureGit(hostilePrimary, ['add', 'base.txt']);
+                fixtureGit(hostilePrimary, ['commit', '--no-gpg-sign', '-m', 'test: hostile base']);
+                fixtureGit(hostilePrimary, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+                addLockedLane(hostilePrimary, hostileLane, 'agent/12/hostile', 'ordinary.txt');
 
-            expect(JSON.parse(readFileSync(mintLog, 'utf8').trim())).toEqual({
-                permissions: { contents: 'write', pull_requests: 'write', issues: 'write', workflows: 'write' },
-            });
-            const push = JSON.parse(readFileSync(pushLog, 'utf8').trim()) as { cwd: string; args: string[] };
-            const pushedRefspec = push.args.find((arg) => arg.includes(':refs/heads/'));
-            expect(realpathSync(push.cwd)).toBe(realpathSync(authorizedLane));
-            expect(pushedRefspec?.split(':')[0]).toBe(authorizedHead);
-            expect(pushedRefspec?.split(':')[1]).toBe('refs/heads/agent/12/authorized');
-            expect(push.args.some((arg) => arg.endsWith(':refs/heads/agent/12/sibling'))).toBe(false);
-            expect(push.args.some((arg) => arg.endsWith(':refs/heads/agent/12/hostile'))).toBe(false);
-            expect(push.args).not.toContain('--force');
-            expect(push.args).not.toContain('--force-with-lease');
-            const events = readFileSync(eventLog, 'utf8').trim().split('\n');
-            const mintEvent = events.indexOf('mint');
-            const pushEvent = events.indexOf('push');
-            const pullRequestWriteEvent = events.indexOf('pr-write');
-            expect(events.indexOf('fetch')).toBeLessThan(mintEvent);
-            expect(
-                events.filter((event, index) => event === 'fetch' && index > mintEvent && index < pushEvent)
-            ).toHaveLength(2);
-            expect(events[pushEvent - 1]).toBe('fetch');
-            expect(
-                events.findIndex(
-                    (event, index) => event === 'fetch' && index > pushEvent && index < pullRequestWriteEvent
-                )
-            ).toBeGreaterThan(pushEvent);
-            expect(events[pullRequestWriteEvent - 1]).toBe('fetch');
-            const beforeForeignLock = snapshotLogs();
-            expect(() => runTrustedLanePublish(primary, ['--lane', foreignIssueLane], launcherEnv)).toThrow(
-                /not inside a locked author lane/
-            );
-            const afterForeignLock = snapshotLogs();
-            expect(withoutSnapshotFetches(afterForeignLock)).toEqual(withoutSnapshotFetches(beforeForeignLock));
-            expect(fetchCount(afterForeignLock) - fetchCount(beforeForeignLock)).toBe(1);
+                const { privateKey } = generateKeyPairSync('rsa', {
+                    modulusLength: 2048,
+                    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+                    publicKeyEncoding: { type: 'spki', format: 'pem' },
+                });
+                writeFileSync(
+                    join(primary, '.env.sourdaw-author'),
+                    'SOURDAW_GITHUB_APP_ID=1\n' +
+                        'SOURDAW_GITHUB_APP_INSTALLATION_ID=1\n' +
+                        `SOURDAW_GITHUB_APP_PRIVATE_KEY="${privateKey.replaceAll('\n', '\\n')}"\n`
+                );
 
-            const beforeUnlockedLane = snapshotLogs();
-            expect(() => runTrustedLanePublish(primary, ['--lane', unlockedIssueLane], launcherEnv)).toThrow(
-                /not inside a locked author lane/
-            );
-            expect(withoutSnapshotFetches(snapshotLogs())).toEqual(withoutSnapshotFetches(beforeUnlockedLane));
-            expect(fetchCount(snapshotLogs()) - fetchCount(beforeUnlockedLane)).toBe(1);
-
-            const beforeWrongRepository = snapshotLogs();
-            expect(() =>
-                runTrustedLanePublish(primary, ['--lane', authorizedLane], {
-                    ...launcherEnv,
-                    TEST_REPOSITORY: 'attacker/sourdaw',
-                })
-            ).toThrow(/expected jcosta33\/sourdaw/);
-            const afterWrongRepository = snapshotLogs();
-            expect(afterWrongRepository.push).toBe(beforeWrongRepository.push);
-            expect(afterWrongRepository.pullRequest).toBe(beforeWrongRepository.pullRequest);
-
-            const changedBase = 'f'.repeat(40);
-            const beforePrePushRace = snapshotLogs();
-            expect(() =>
+                mkdirSync(bin);
+                const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+                const gitWrapper = join(bin, 'git');
+                const launcherOriginHref = pathToFileURL(launcherFixtureOrigin(primary)).href;
+                const fetchHeadEntry = `${fixtureBase}\t\tbranch 'main' of https://github.com/jcosta33/sourdaw.git`;
+                const pushJsonScript =
+                    "const fs = require('node:fs'); fs.appendFileSync(process.env.TEST_PUSH_LOG, JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(1) }) + '\\n');";
+                const prJsonScript =
+                    "const fs = require('node:fs'); fs.appendFileSync(process.env.TEST_PR_LOG, JSON.stringify(process.argv.slice(1)) + '\\n');";
+                writeFileSync(
+                    gitWrapper,
+                    [
+                        '#!/bin/sh',
+                        'set -eu',
+                        "prev2=''",
+                        "prev1=''",
+                        "last=''",
+                        'has_launcher_origin=0',
+                        'has_fetch=0',
+                        'has_ls_remote=0',
+                        'has_push=0',
+                        "git_dir=''",
+                        'for arg in "$@"; do',
+                        '    prev2=$prev1',
+                        '    prev1=$last',
+                        '    last=$arg',
+                        `    if [ "$arg" = ${shSingleQuote(launcherOriginHref)} ]; then has_launcher_origin=1; fi`,
+                        '    case "$arg" in',
+                        '        fetch) has_fetch=1 ;;',
+                        '        ls-remote) has_ls_remote=1 ;;',
+                        '        push) has_push=1 ;;',
+                        '        --git-dir=*) if [ -z "$git_dir" ]; then git_dir=${arg#--git-dir=}; fi ;;',
+                        '    esac',
+                        'done',
+                        'if [ "$prev2" = "rev-parse" ] && [ "$prev1" = "--verify" ] && [ "$last" = "FETCH_HEAD^{commit}" ] && [ -n "${TEST_BASE_SHA_SEQUENCE:-}" ]; then',
+                        '    counter="$TEST_BASE_SHA_COUNTER"',
+                        '    idx=0',
+                        '    if [ -f "$counter" ]; then IFS= read -r idx < "$counter" || true; fi',
+                        '    printf \'%s\' "$((idx + 1))" > "$counter"',
+                        "    selected=''",
+                        '    i=0',
+                        '    for sha in $TEST_BASE_SHA_SEQUENCE; do',
+                        '        selected=$sha',
+                        '        if [ "$i" -eq "$idx" ]; then break; fi',
+                        '        i=$((i + 1))',
+                        '    done',
+                        '    printf \'%s\\n\' "$selected"',
+                        '    exit 0',
+                        'fi',
+                        'if [ "$has_fetch" -eq 1 ]; then',
+                        '    printf \'fetch\\n\' >> "$TEST_EVENT_LOG"',
+                        '    if [ "$has_launcher_origin" -eq 0 ]; then',
+                        '        if [ -z "${TEST_BASE_SHA_SEQUENCE:-}" ] && [ -n "$git_dir" ]; then',
+                        `            printf '%s\\n' ${shSingleQuote(fetchHeadEntry)} > "$git_dir/FETCH_HEAD"`,
+                        '        fi',
+                        '        exit 0',
+                        '    fi',
+                        'fi',
+                        'if [ "$has_ls_remote" -eq 1 ] && [ "$has_launcher_origin" -eq 0 ]; then',
+                        `    printf '%s\\trefs/heads/main\\n' ${shSingleQuote('f'.repeat(40))}`,
+                        '    exit 0',
+                        'fi',
+                        'if [ "$has_push" -eq 1 ]; then',
+                        '    printf \'push\\n\' >> "$TEST_EVENT_LOG"',
+                        `    exec ${shSingleQuote(process.execPath)} -e ${shSingleQuote(pushJsonScript)} -- "$@"`,
+                        'fi',
+                        `exec ${shSingleQuote(systemGit)} "$@"`,
+                        '',
+                    ].join('\n')
+                );
+                chmodSync(gitWrapper, 0o700);
+                const ghWrapper = join(bin, 'gh');
+                writeFileSync(
+                    ghWrapper,
+                    [
+                        '#!/bin/sh',
+                        'set -eu',
+                        'cmd1="${1:-}"',
+                        'cmd2="${2:-}"',
+                        "last=''",
+                        'for arg in "$@"; do last=$arg; done',
+                        'if [ "$cmd1" = "repo" ]; then',
+                        '    printf \'%s\\n\' "${TEST_REPOSITORY:-jcosta33/sourdaw}"',
+                        'elif [ "$cmd1" = "auth" ] && [ "$cmd2" = "token" ]; then',
+                        "    printf 'gho_operator\\n'",
+                        'elif [ "$cmd1" = "api" ] && [ "$last" = "user" ]; then',
+                        '    printf \'{"type":"User","node_id":"MDQ6VXNlcjg5NzgyNzA="}\\n\'',
+                        'elif [ "$cmd1" = "api" ]; then',
+                        '    case "$cmd2" in',
+                        '        */issues/*) printf \'{"number":12,"isPullRequest":false}\\n\' ;;',
+                        "        *) printf '[]\\n' ;;",
+                        '    esac',
+                        'elif [ "$cmd1" = "issue" ] && [ "$cmd2" = "view" ]; then',
+                        '    printf \'{"labels":[],"milestone":null}\\n\'',
+                        'elif [ "$cmd1" = "label" ] && [ "$cmd2" = "list" ]; then',
+                        '    printf \'[{"name":"glm-5.3","description":"Authored by glm-5.3"}]\\n\'',
+                        'elif [ "$cmd1" = "label" ] && [ "$cmd2" = "create" ]; then',
+                        '    exit 0',
+                        'elif [ "$cmd1" = "pr" ] && [ "$cmd2" = "list" ]; then',
+                        "    printf '[]\\n'",
+                        'elif [ "$cmd1" = "pr" ] && [ "$cmd2" = "view" ]; then',
+                        '    printf \'{"labels":[{"name":"glm-5.3"}],"milestone":null}\\n\'',
+                        'elif [ "$cmd1" = "pr" ] && [ "$cmd2" = "create" ]; then',
+                        '    printf \'pr-write\\n\' >> "$TEST_EVENT_LOG"',
+                        `    ${shSingleQuote(process.execPath)} -e ${shSingleQuote(prJsonScript)} -- "$@"`,
+                        "    printf 'https://github.com/jcosta33/sourdaw/pull/88\\n'",
+                        'elif [ "$cmd1" = "pr" ] && [ "$cmd2" = "edit" ]; then',
+                        '    printf \'pr-write\\n\' >> "$TEST_EVENT_LOG"',
+                        `    exec ${shSingleQuote(process.execPath)} -e ${shSingleQuote(prJsonScript)} -- "$@"`,
+                        'else',
+                        '    printf \'unexpected gh %s\\n\' "$*" >&2',
+                        '    exit 1',
+                        'fi',
+                        '',
+                    ].join('\n')
+                );
+                chmodSync(ghWrapper, 0o700);
+                const launcherEnv = {
+                    ...process.env,
+                    PATH: `${bin}:${process.env.PATH ?? ''}`,
+                    GIT_DIR: join(hostilePrimary, '.git'),
+                    GIT_WORK_TREE: hostileLane,
+                    TEST_PUSH_LOG: pushLog,
+                    TEST_MINT_LOG: mintLog,
+                    TEST_EVENT_LOG: eventLog,
+                    TEST_PR_LOG: pullRequestLog,
+                };
+                const beforeAmbiguousIssue = snapshotLogs();
+                expect(() =>
+                    runTrustedLanePublish(
+                        primary,
+                        ['12', '--summary', DEFAULT_SUMMARY, '--test', TEST_INSTRUCTIONS],
+                        launcherEnv
+                    )
+                ).toThrow(/expected exactly one locked author lane for issue #12/);
+                // Every launcher run fetches origin/main exactly once before resolving its snapshot
+                // (#4436) — a read of the remote the git shim records as a `fetch` event. The refusal
+                // guarantee under test is that no authenticated write happened and that the refused
+                // run performed only that one expected read, so the comparison strips exactly one
+                // fetch per launcher run; mint, push, and pull-request events must still be none.
+                const fetchCount = (logs: ReturnType<typeof snapshotLogs>) =>
+                    logs.events.split('\n').filter((line) => line === 'fetch').length;
+                const withoutSnapshotFetches = (logs: ReturnType<typeof snapshotLogs>) => ({
+                    ...logs,
+                    events: logs.events
+                        .split('\n')
+                        .filter((line) => line !== 'fetch')
+                        .join('\n'),
+                });
+                expect(withoutSnapshotFetches(snapshotLogs())).toEqual(withoutSnapshotFetches(beforeAmbiguousIssue));
+                expect(fetchCount(snapshotLogs()) - fetchCount(beforeAmbiguousIssue)).toBe(1);
+                const explicitTitle = 'fix(delivery): preserve explicit publisher titles';
                 runTrustedLanePublish(
                     primary,
-                    ['--lane', authorizedLane, '--summary', DEFAULT_SUMMARY, '--test', TEST_INSTRUCTIONS],
-                    {
-                        ...launcherEnv,
-                        TEST_BASE_SHA_SEQUENCE: JSON.stringify([fixtureBase, fixtureBase, changedBase]),
-                        TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'pre-push-base-counter'),
-                    }
-                )
-            ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
-            const afterPrePushRace = snapshotLogs();
-            expect(afterPrePushRace.push).toBe(beforePrePushRace.push);
-            expect(afterPrePushRace.pullRequest).toBe(beforePrePushRace.pullRequest);
+                    [
+                        '--lane',
+                        authorizedLane,
+                        '--title',
+                        explicitTitle,
+                        '--summary',
+                        DEFAULT_SUMMARY,
+                        '--test',
+                        TEST_INSTRUCTIONS,
+                    ],
+                    launcherEnv
+                );
 
-            const pushesBeforePostPushRace = logLines(pushLog).length;
-            const pullRequestsBeforePostPushRace = readLog(pullRequestLog);
-            expect(() =>
-                runTrustedLanePublish(
-                    primary,
-                    ['--lane', authorizedLane, '--summary', DEFAULT_SUMMARY, '--test', TEST_INSTRUCTIONS],
-                    {
-                        ...launcherEnv,
-                        TEST_BASE_SHA_SEQUENCE: JSON.stringify([fixtureBase, fixtureBase, fixtureBase, changedBase]),
-                        TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'post-push-base-counter'),
-                    }
-                )
-            ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
-            expect(logLines(pushLog)).toHaveLength(pushesBeforePostPushRace + 1);
-            expect(readLog(pullRequestLog)).toBe(pullRequestsBeforePostPushRace);
+                const createdPullRequest = JSON.parse(logLines(pullRequestLog)[0]!) as string[];
+                expect(createdPullRequest.slice(0, 2)).toEqual(['pr', 'create']);
+                expect(createdPullRequest[createdPullRequest.indexOf('--title') + 1]).toBe(explicitTitle);
 
-            const beforeNestedPath = snapshotLogs();
-            expect(() =>
-                runTrustedLanePublish(primary, ['--lane', join(authorizedLane, '.github')], launcherEnv)
-            ).toThrow(/--lane must name the exact author worktree root/);
-            expect(withoutSnapshotFetches(snapshotLogs())).toEqual(withoutSnapshotFetches(beforeNestedPath));
-            expect(fetchCount(snapshotLogs()) - fetchCount(beforeNestedPath)).toBe(1);
-        } finally {
-            rmSync(fixtureRoot, { recursive: true, force: true });
-        }
-    }, 60_000);
+                expect(JSON.parse(readFileSync(mintLog, 'utf8').trim())).toEqual({
+                    permissions: { contents: 'write', pull_requests: 'write', issues: 'write', workflows: 'write' },
+                });
+                const push = JSON.parse(readFileSync(pushLog, 'utf8').trim()) as { cwd: string; args: string[] };
+                const pushedRefspec = push.args.find((arg) => arg.includes(':refs/heads/'));
+                expect(realpathSync(push.cwd)).toBe(realpathSync(authorizedLane));
+                expect(pushedRefspec?.split(':')[0]).toBe(authorizedHead);
+                expect(pushedRefspec?.split(':')[1]).toBe('refs/heads/agent/12/authorized');
+                expect(push.args.some((arg) => arg.endsWith(':refs/heads/agent/12/sibling'))).toBe(false);
+                expect(push.args.some((arg) => arg.endsWith(':refs/heads/agent/12/hostile'))).toBe(false);
+                expect(push.args).not.toContain('--force');
+                expect(push.args).not.toContain('--force-with-lease');
+                const events = readFileSync(eventLog, 'utf8').trim().split('\n');
+                const mintEvent = events.indexOf('mint');
+                const pushEvent = events.indexOf('push');
+                const pullRequestWriteEvent = events.indexOf('pr-write');
+                expect(events.indexOf('fetch')).toBeLessThan(mintEvent);
+                expect(
+                    events.filter((event, index) => event === 'fetch' && index > mintEvent && index < pushEvent)
+                ).toHaveLength(2);
+                expect(events[pushEvent - 1]).toBe('fetch');
+                expect(
+                    events.findIndex(
+                        (event, index) => event === 'fetch' && index > pushEvent && index < pullRequestWriteEvent
+                    )
+                ).toBeGreaterThan(pushEvent);
+                expect(events[pullRequestWriteEvent - 1]).toBe('fetch');
+                const beforeForeignLock = snapshotLogs();
+                expect(() => runTrustedLanePublish(primary, ['--lane', foreignIssueLane], launcherEnv)).toThrow(
+                    /not inside a locked author lane/
+                );
+                const afterForeignLock = snapshotLogs();
+                expect(withoutSnapshotFetches(afterForeignLock)).toEqual(withoutSnapshotFetches(beforeForeignLock));
+                expect(fetchCount(afterForeignLock) - fetchCount(beforeForeignLock)).toBe(1);
+
+                const beforeUnlockedLane = snapshotLogs();
+                expect(() => runTrustedLanePublish(primary, ['--lane', unlockedIssueLane], launcherEnv)).toThrow(
+                    /not inside a locked author lane/
+                );
+                expect(withoutSnapshotFetches(snapshotLogs())).toEqual(withoutSnapshotFetches(beforeUnlockedLane));
+                expect(fetchCount(snapshotLogs()) - fetchCount(beforeUnlockedLane)).toBe(1);
+
+                const beforeWrongRepository = snapshotLogs();
+                expect(() =>
+                    runTrustedLanePublish(primary, ['--lane', authorizedLane], {
+                        ...launcherEnv,
+                        TEST_REPOSITORY: 'attacker/sourdaw',
+                    })
+                ).toThrow(/expected jcosta33\/sourdaw/);
+                const afterWrongRepository = snapshotLogs();
+                expect(afterWrongRepository.push).toBe(beforeWrongRepository.push);
+                expect(afterWrongRepository.pullRequest).toBe(beforeWrongRepository.pullRequest);
+
+                const changedBase = 'f'.repeat(40);
+                const beforePrePushRace = snapshotLogs();
+                expect(() =>
+                    runTrustedLanePublish(
+                        primary,
+                        ['--lane', authorizedLane, '--summary', DEFAULT_SUMMARY, '--test', TEST_INSTRUCTIONS],
+                        {
+                            ...launcherEnv,
+                            TEST_BASE_SHA_SEQUENCE: [fixtureBase, fixtureBase, changedBase].join(' '),
+                            TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'pre-push-base-counter'),
+                        }
+                    )
+                ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
+                const afterPrePushRace = snapshotLogs();
+                expect(afterPrePushRace.push).toBe(beforePrePushRace.push);
+                expect(afterPrePushRace.pullRequest).toBe(beforePrePushRace.pullRequest);
+
+                const pushesBeforePostPushRace = logLines(pushLog).length;
+                const pullRequestsBeforePostPushRace = readLog(pullRequestLog);
+                expect(() =>
+                    runTrustedLanePublish(
+                        primary,
+                        ['--lane', authorizedLane, '--summary', DEFAULT_SUMMARY, '--test', TEST_INSTRUCTIONS],
+                        {
+                            ...launcherEnv,
+                            TEST_BASE_SHA_SEQUENCE: [fixtureBase, fixtureBase, fixtureBase, changedBase].join(' '),
+                            TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'post-push-base-counter'),
+                        }
+                    )
+                ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
+                expect(logLines(pushLog)).toHaveLength(pushesBeforePostPushRace + 1);
+                expect(readLog(pullRequestLog)).toBe(pullRequestsBeforePostPushRace);
+
+                const beforeNestedPath = snapshotLogs();
+                expect(() =>
+                    runTrustedLanePublish(primary, ['--lane', join(authorizedLane, '.github')], launcherEnv)
+                ).toThrow(/--lane must name the exact author worktree root/);
+                expect(withoutSnapshotFetches(snapshotLogs())).toEqual(withoutSnapshotFetches(beforeNestedPath));
+                expect(fetchCount(snapshotLogs()) - fetchCount(beforeNestedPath)).toBe(1);
+            } finally {
+                rmSync(fixtureRoot, { recursive: true, force: true });
+            }
+        },
+        BOUNDARY_LAUNCHER_CALL_COUNT * TRUSTED_LAUNCHER_CALL_TIMEOUT_MS + LAUNCHER_FIXTURE_HEADROOM_MS
+    );
 
     it('resolves the locked lane before requesting its diff-scoped publishing token', () => {
         const source = readFileSync(join(import.meta.dirname, '../publishLane.ts'), 'utf8');
@@ -1825,26 +1840,13 @@ describe('lane publish', () => {
         expect(bodies.at(-1)).not.toContain(TEST_INSTRUCTIONS);
     });
 
-    it('refuses a product-scope publish whose --test only narrates commands, before any remote write', () => {
-        const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+    it('publishes a product-scope change when --test contains command-like prose', () => {
+        const { port, calls, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
 
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        // The gate read the lane's own diff over the exact base and head the port carries before
-        // refusing, so the classification is the lane's, not a guess — and it read after the
-        // object-store verification, so no rewrite can split what the gate reads from what the
-        // push packs. Requiring the store read itself in the ledger is what pins the order: a
-        // read that ran before the store verification would refuse without the store read ever
-        // landing in the ledger.
-        expect(calls).toContain('objectStoreRewrites');
-        expect(calls.indexOf(`changedPaths:${ISSUE_LANE}:base:abc`)).toBeGreaterThan(
-            calls.indexOf('objectStoreRewrites')
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('edit:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+        expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toBe(88);
+
+        expect(calls).toContain('push:agent/12/work');
+        expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${COMMAND_ONLY_TEST}`);
     });
 
     it('publishes a product-scope change whose --test teaches an observable step', () => {
@@ -1916,13 +1918,12 @@ describe('lane publish', () => {
             expect(bodies.at(-1)).toContain(steps);
         });
 
-        it('still refuses a check command on the same line as a screenshot', () => {
-            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+        it('accepts a valid screenshot alongside written steps that mention a command', () => {
+            const { port, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+            const steps = `\`pnpm typecheck\` ${screenshot}`;
 
-            expect(() => publishLane(12, port, undefined, `\`pnpm typecheck\` ${screenshot}`, DEFAULT_SUMMARY)).toThrow(
-                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-            );
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+            expect(publishLane(12, port, undefined, steps, DEFAULT_SUMMARY)).toBe(88);
+            expect(bodies.at(-1)).toContain(steps);
         });
 
         it.each([
@@ -1945,14 +1946,13 @@ describe('lane publish', () => {
         });
     });
 
-    it('refuses an explicit command-only --test on a product-scope update of an existing pull request', () => {
-        const { port, calls } = fakePort({ existing: 41, changedPaths: [PRODUCT_SCOPE_PATH] });
+    it('accepts an explicit command-like --test on a product-scope update of an existing pull request', () => {
+        const { port, calls, bodies } = fakePort({ existing: 41, changedPaths: [PRODUCT_SCOPE_PATH] });
 
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('edit:'))).toBe(false);
+        expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toBe(41);
+
+        expect(calls).toContain('edit:41');
+        expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${COMMAND_ONLY_TEST}`);
     });
 
     it('preserves a body verbatim through a product-scope update without re-judging it', () => {
@@ -1992,22 +1992,6 @@ describe('lane publish', () => {
         expect([...PRODUCT_SCOPE_PREFIXES]).toEqual(PRODUCT_SCOPE_PREFIXES_UNDER_TEST);
     });
 
-    // One iteration per product prefix, so trimming PRODUCT_SCOPE_PREFIXES to any proper subset
-    // reddens the iterations whose prefixes it dropped.
-    it.each(PRODUCT_SCOPE_PREFIXES_UNDER_TEST)(
-        'refuses a command-only --test under the product prefix %s',
-        (prefix) => {
-            const { port, calls } = fakePort({
-                changedPaths: [{ path: `${prefix}x.ts`, group: 'handwritten', added: 1, deleted: 0, binary: false }],
-            });
-
-            expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-            );
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        }
-    );
-
     it('skips the gate for test files under a product tree', () => {
         const { port, calls } = fakePort({
             changedPaths: [
@@ -2026,30 +2010,6 @@ describe('lane publish', () => {
 
         expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toBe(88);
         expect(calls).toContain('push:agent/12/work');
-    });
-
-    it('refuses a command-only --test when the only product change is a rename out of a product tree', () => {
-        // A numstat rename record names the source beside the destination; the record below carries
-        // no product-tree destination, so only the source can fire the gate — the same refusal a
-        // straight deletion of src/components/Meter.tsx would raise (#4743).
-        const { port, calls } = fakePort({
-            changedPaths: [
-                {
-                    path: 'src/app/Meter.tsx',
-                    group: 'handwritten',
-                    added: 2,
-                    deleted: 1,
-                    binary: false,
-                    previous: { path: 'src/components/Meter.tsx', group: 'handwritten' },
-                },
-            ],
-        });
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
     });
 
     it('publishes a command-only --test when a rename touches no product tree on either side', () => {

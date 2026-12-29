@@ -1,7 +1,10 @@
+import { Component, type ReactNode } from 'react';
+
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { logger } from '#/infra/logger/appLogger';
 import { type Store } from '#/infra/store/types';
 import { automationStore } from '#/modules/Automation/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
@@ -12,8 +15,9 @@ import { createTrack, type Clip, type Track } from '../../../models/Track';
 import { clipSelectionStore } from '../../../stores/clipSelectionStore';
 import { defaultSoloModeState, soloModeStore } from '../../../stores/soloModeStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
-import { setAutoScroll, setScrollX, setTimelineViewportSize } from '../../../stores/timelineViewStore';
+import { setAutoScroll, setScrollX, setTimelineViewportSize, zoomTimeline } from '../../../stores/timelineViewStore';
 import { toggleInlineAutomation } from '../../../useCases/timelineEditing/toggleInlineAutomation';
+import { useTimelineGestures } from '../../hooks/useTimelineGestures';
 import { useTimelineInteractions } from '../../hooks/useTimelineInteractions';
 import { createTimelineRenderer } from '../../renderers/createTimelineRenderer';
 import { TimelineSurface } from '../TimelineSurface';
@@ -154,8 +158,14 @@ vi.mock('../../../stores/timelineViewStore', () => {
         timelineViewStore: store,
         setAutoScroll: vi.fn(),
         setTimelineViewportSize: vi.fn(),
+        // This fixture holds no viewport height and no rows, so there is nothing for the vertical bar to show.
+        getTimelineMaxScrollY: vi.fn(() => 0),
         setScrollX: vi.fn(setScrollX),
         setTimelineZoom: vi.fn(setTimelineZoom),
+        zoomTimeline: vi.fn(),
+        scrollTimeline: vi.fn(),
+        setScrollY: vi.fn(),
+        setTimelineViewportHeight: vi.fn(),
     };
 });
 
@@ -170,6 +180,9 @@ vi.mock('#/utils/DOM/AnimationScheduler', () => ({
         unregister: vi.fn(),
     },
 }));
+
+const presenceOverlayLoader = vi.hoisted(() => ({ loadPresenceOverlay: vi.fn<() => Promise<unknown>>() }));
+vi.mock('../loadPresenceOverlay', () => ({ loadPresenceOverlay: presenceOverlayLoader.loadPresenceOverlay }));
 
 vi.mock('../ClipContextMenu', () => ({
     ClipContextMenu: ({ onClose }: any) => (
@@ -283,6 +296,33 @@ const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
 };
 
+class TestAppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+    state: { failed: boolean } = { failed: false };
+
+    static getDerivedStateFromError(): { failed: boolean } {
+        return { failed: true };
+    }
+
+    render(): ReactNode {
+        if (this.state.failed) {
+            return <p>Something went wrong</p>;
+        }
+        return this.props.children;
+    }
+}
+
+const enablePresenceOverlayLoader = async (): Promise<void> => {
+    const { PresenceOverlay } = await import('#/modules/Collaboration/presentations/views');
+    presenceOverlayLoader.loadPresenceOverlay.mockImplementation(async () => PresenceOverlay);
+};
+
+beforeEach(() => {
+    // Tests that do not exercise presence keep its optional chunk pending, as it
+    // is before the browser has fetched it; presence tests opt in explicitly.
+    presenceOverlayLoader.loadPresenceOverlay.mockReset();
+    presenceOverlayLoader.loadPresenceOverlay.mockImplementation(() => new Promise<unknown>(() => undefined));
+});
+
 describe('TimelineSurface', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -388,8 +428,50 @@ describe('TimelineSurface', () => {
     });
 
     it('should render PresenceOverlay', async () => {
+        await enablePresenceOverlayLoader();
         renderWithTooltip(<TimelineSurface />);
         expect(await screen.findByTestId('presence-overlay')).toBeInTheDocument();
+    });
+
+    it('keeps the timeline usable when the optional presence overlay chunk rejects, then retries it', async () => {
+        vi.useFakeTimers();
+        const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+        const failure = new Error('Failed to fetch dynamically imported module');
+        presenceOverlayLoader.loadPresenceOverlay.mockRejectedValueOnce(failure).mockImplementationOnce(async () => {
+            const { PresenceOverlay } = await import('#/modules/Collaboration/presentations/views');
+            return PresenceOverlay;
+        });
+
+        try {
+            const { container } = renderWithTooltip(
+                <TestAppErrorBoundary>
+                    <TimelineSurface />
+                </TestAppErrorBoundary>
+            );
+            expect(container.querySelector('canvas')).toBeInTheDocument();
+
+            await act(async () => {});
+
+            expect(container.querySelector('canvas')).toBeInTheDocument();
+            expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('presence-overlay')).not.toBeInTheDocument();
+            expect(warn).toHaveBeenCalledExactlyOnceWith(
+                '[Arrangement] Could not load the presence overlay; retrying later',
+                failure
+            );
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(1_000);
+            });
+
+            expect(screen.getByTestId('presence-overlay')).toBeInTheDocument();
+            expect(container.querySelector('canvas')).toBeInTheDocument();
+            expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+            expect(presenceOverlayLoader.loadPresenceOverlay).toHaveBeenCalledTimes(2);
+        } finally {
+            warn.mockRestore();
+            vi.useRealTimers();
+        }
     });
 
     it('should handle drag over state', () => {
@@ -754,6 +836,7 @@ describe('TimelineSurface — marquee selection box', () => {
     });
 
     it('moves the following marquee and presence with automation layout changes alone', async () => {
+        await enablePresenceOverlayLoader();
         const track = { id: 'a', height: 40, variationLanes: [{}] };
         const following = { id: 'b', height: 50 };
         renderModelRef.tracks = [track, following];
@@ -1128,7 +1211,8 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
         delete (globalThis as { __presenceProps?: unknown }).__presenceProps;
     });
 
-    it('maps a beat to an x pixel via beatToX', () => {
+    it('maps a beat to an x pixel via beatToX', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set({
             scrollX: 100,
             scrollY: 0,
@@ -1136,21 +1220,25 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
             autoScrollEnabled: true,
         });
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const beatToX = props.beatToX as (beat: number) => number;
         // beat 10, scrollX 100, ppb 10 → (10 - 100/10) * 10 = (10-10)*10 = 0.
         expect(beatToX(10)).toBe(0);
     });
 
-    it('returns 0 from beatToX when the view store is null', () => {
+    it('returns 0 from beatToX when the view store is null', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set(null);
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const beatToX = props.beatToX as (beat: number) => number;
         expect(beatToX(5)).toBe(0);
     });
 
-    it('maps a track id to its center across alternative lanes and vertical scroll, or null when absent', () => {
+    it('maps a track id to its center across alternative lanes and vertical scroll, or null when absent', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set({
             scrollX: 0,
             scrollY: 10,
@@ -1162,6 +1250,7 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
             { id: 'b', height: 60 },
         ];
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const trackIdToCenterY = props.trackIdToCenterY as (trackId: string) => number | null;
         expect(trackIdToCenterY('b')).toBe(40 + 24 + 30 - 10);
@@ -1169,9 +1258,11 @@ describe('TimelineSurface — presence overlay coordinate callbacks', () => {
         renderModelRef.tracks = [];
     });
 
-    it('returns null from trackIdToCenterY when the view store is null', () => {
+    it('returns null from trackIdToCenterY when the view store is null', async () => {
+        await enablePresenceOverlayLoader();
         zoomHandlers.timelineViewStoreRef.current?.set(null);
         renderWithTooltip(<TimelineSurface />);
+        await screen.findByTestId('presence-overlay');
         const props = (globalThis as { __presenceProps?: Record<string, unknown> }).__presenceProps!;
         const trackIdToCenterY = props.trackIdToCenterY as (trackId: string) => number | null;
         expect(trackIdToCenterY('a')).toBeNull();
@@ -1576,5 +1667,365 @@ describe('TimelineSurface — stopped locate scrolls the playhead into view', ()
         });
 
         expect(setScrollX).not.toHaveBeenCalled();
+    });
+});
+
+describe('TimelineSurface — GPU device loss recovery', () => {
+    const defaultRendererImpl = (canvas: HTMLCanvasElement) =>
+        Promise.resolve({
+            backend: 'webgpu' as const,
+            resize: vi.fn((w: number, h: number) => {
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = w * dpr;
+                canvas.height = h * dpr;
+                canvas.style.width = `${w}px`;
+                canvas.style.height = `${h}px`;
+            }),
+            render: vi.fn(),
+            dispose: vi.fn(),
+        });
+
+    type Interactions = ReturnType<typeof useTimelineInteractions>;
+
+    const defaultInteractionsImpl = (): Interactions => ({
+        handleMouseDown: vi.fn<Interactions['handleMouseDown']>(),
+        handleMouseMove: vi.fn<Interactions['handleMouseMove']>(),
+        handleMouseUp: vi.fn<Interactions['handleMouseUp']>(),
+        handleMouseLeave: vi.fn<Interactions['handleMouseLeave']>(),
+        handleDoubleClick: vi.fn<Interactions['handleDoubleClick']>(),
+        handleContextMenu: vi.fn<Interactions['handleContextMenu']>(),
+        handlePointerDown: vi.fn<Interactions['handlePointerDown']>(),
+        handlePointerMove: vi.fn<Interactions['handlePointerMove']>(),
+        handlePointerUp: vi.fn<Interactions['handlePointerUp']>(),
+        handlePointerCancel: vi.fn<Interactions['handlePointerCancel']>(),
+        handleFileDrop: vi.fn<Interactions['handleFileDrop']>(),
+        getCursor: vi.fn<Interactions['getCursor']>(() => 'default'),
+        setIsDragOver: vi.fn<Interactions['setIsDragOver']>(),
+        isDragOver: false,
+        isImporting: false,
+        rubberBand: null,
+        contextMenu: null,
+        setContextMenu: vi.fn<Interactions['setContextMenu']>(),
+    });
+
+    const makeStubRenderer = (backend: 'webgpu' | 'canvas2d' = 'webgpu') => ({
+        backend,
+        resize: vi.fn(),
+        render: vi.fn(),
+        dispose: vi.fn(),
+    });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        scheduler.loop = null;
+        zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+    });
+
+    afterEach(() => {
+        vi.mocked(createTimelineRenderer).mockImplementation(defaultRendererImpl);
+        vi.mocked(useTimelineInteractions).mockImplementation(defaultInteractionsImpl);
+        vi.restoreAllMocks();
+    });
+
+    it('recovers onto a fresh canvas, restores focus, resizes, repaints, and keeps wheel handling active', async () => {
+        const rectSpy = vi
+            .spyOn(HTMLDivElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(new DOMRect(0, 0, 640, 240));
+        const renderers: ReturnType<typeof makeStubRenderer>[] = [];
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            const renderer = makeStubRenderer('webgpu');
+            renderers.push(renderer);
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(renderer);
+        });
+        vi.mocked(useTimelineInteractions).mockImplementation((canvasRef, surfaceVersion) => {
+            useTimelineGestures(canvasRef, surfaceVersion);
+            return defaultInteractionsImpl();
+        });
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const firstCanvas = container.querySelector('canvas')!;
+        expect(firstCanvas).toBeInTheDocument();
+        firstCanvas.focus();
+        expect(document.activeElement).toBe(firstCanvas);
+        expect(callbacks[0]).toBeTypeOf('function');
+
+        act(() => {
+            callbacks[0]!();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        const secondCanvas = container.querySelector('canvas')!;
+        expect(secondCanvas).not.toBe(firstCanvas);
+        expect(renderers[0]!.dispose).toHaveBeenCalledOnce();
+        expect(mockCreate.mock.calls[1]![0]).toBe(secondCanvas);
+        expect(mockCreate.mock.calls[1]![1]).toEqual({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+        });
+        expect(renderers[1]!.resize).toHaveBeenCalledWith(640, 240);
+        expect(document.activeElement).toBe(secondCanvas);
+
+        act(() => {
+            scheduler.loop!();
+        });
+        expect(renderers[1]!.render).toHaveBeenCalledOnce();
+
+        act(() => {
+            fireEvent.wheel(secondCanvas, { deltaY: -10, ctrlKey: true, cancelable: true });
+        });
+        expect(zoomTimeline).toHaveBeenCalled();
+        rectSpy.mockRestore();
+    });
+
+    it('disposes the lost renderer and recovers when onDeviceLost fires before creation resolves', async () => {
+        let resolveFirst!: (renderer: ReturnType<typeof makeStubRenderer>) => void;
+        let firstOnDeviceLost: (() => void) | undefined;
+        const firstRenderer = makeStubRenderer('webgpu');
+        const secondRenderer = makeStubRenderer('webgpu');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate
+            .mockImplementationOnce((_canvas, options?: { onDeviceLost?: () => void }) => {
+                firstOnDeviceLost = options?.onDeviceLost;
+                return new Promise((resolve) => {
+                    resolveFirst = resolve;
+                });
+            })
+            .mockImplementationOnce(() => Promise.resolve(secondRenderer));
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const firstCanvas = container.querySelector('canvas')!;
+        expect(firstOnDeviceLost).toBeTypeOf('function');
+
+        act(() => {
+            firstOnDeviceLost!();
+        });
+        await act(async () => {
+            resolveFirst(firstRenderer);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(firstRenderer.dispose).toHaveBeenCalledOnce();
+        expect(container.querySelector('canvas')).not.toBe(firstCanvas);
+        expect(mockCreate.mock.calls[1]![1]).toEqual({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+        });
+    });
+
+    it('remounts directly into canvas2d when onWebGpuContextLocked fires during creation', async () => {
+        let resolveFirst!: (renderer: ReturnType<typeof makeStubRenderer>) => void;
+        let firstOnContextLocked: (() => void) | undefined;
+        const firstRenderer = makeStubRenderer('canvas2d');
+        const secondRenderer = makeStubRenderer('canvas2d');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate
+            .mockImplementationOnce((_canvas, options?: { onWebGpuContextLocked?: () => void }) => {
+                firstOnContextLocked = options?.onWebGpuContextLocked;
+                return new Promise((resolve) => {
+                    resolveFirst = resolve;
+                });
+            })
+            .mockImplementationOnce(() => Promise.resolve(secondRenderer));
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const firstCanvas = container.querySelector('canvas')!;
+        expect(firstOnContextLocked).toBeTypeOf('function');
+
+        act(() => {
+            firstOnContextLocked!();
+        });
+        await act(async () => {
+            resolveFirst(firstRenderer);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(firstRenderer.dispose).toHaveBeenCalledOnce();
+        expect(container.querySelector('canvas')).not.toBe(firstCanvas);
+        expect(mockCreate.mock.calls[1]![1]).toMatchObject({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+            preferredBackend: 'canvas2d',
+        });
+    });
+
+    it('does not steal focus to the recovered canvas when another element is focused', async () => {
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        const { container } = renderWithTooltip(
+            <div>
+                <button type="button">Other control</button>
+                <TimelineSurface />
+            </div>
+        );
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const button = screen.getByRole('button', { name: 'Other control' });
+        button.focus();
+        expect(document.activeElement).toBe(button);
+
+        act(() => {
+            callbacks[0]!();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(document.activeElement).toBe(button);
+        expect(document.activeElement).not.toBe(container.querySelector('canvas'));
+    });
+
+    it('treats performance.now() === 0 as a valid first loss timestamp', async () => {
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            callbacks[0]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(mockCreate.mock.calls[1]![1]).not.toHaveProperty('preferredBackend');
+
+        now = 9_999;
+        act(() => {
+            callbacks[1]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
+        expect(mockCreate.mock.calls[2]![1]).toMatchObject({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+            preferredBackend: 'canvas2d',
+        });
+    });
+
+    it('disposes a renderer that resolves after unmount and ignores a device loss fired while pending', async () => {
+        let resolvePending!: (renderer: ReturnType<typeof makeStubRenderer>) => void;
+        let capturedOnDeviceLost: (() => void) | undefined;
+        const renderer = makeStubRenderer('webgpu');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementationOnce((_canvas, options?: { onDeviceLost?: () => void }) => {
+            capturedOnDeviceLost = options?.onDeviceLost;
+            return new Promise((resolve) => {
+                resolvePending = resolve;
+            });
+        });
+
+        const { unmount } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(capturedOnDeviceLost).toBeTypeOf('function');
+
+        unmount();
+        act(() => {
+            capturedOnDeviceLost!();
+        });
+        await act(async () => {
+            resolvePending(renderer);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(renderer.dispose).toHaveBeenCalledOnce();
+        expect(mockCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to canvas2d when a second device loss occurs within 10 seconds', async () => {
+        let now = 1_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            callbacks[0]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(mockCreate.mock.calls[1]![1]).not.toHaveProperty('preferredBackend');
+
+        now = 10_999;
+        act(() => {
+            callbacks[1]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
+        expect(mockCreate.mock.calls[2]![1]).toMatchObject({
+            onDeviceLost: expect.any(Function),
+            preferredBackend: 'canvas2d',
+        });
+    });
+
+    it('retries WebGPU when a second device loss occurs at least 10 seconds after the first', async () => {
+        let now = 1_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            callbacks[0]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+
+        now = 11_000;
+        act(() => {
+            callbacks[1]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
+        expect(mockCreate.mock.calls[2]![1]).toEqual({
+            onDeviceLost: expect.any(Function),
+            onWebGpuContextLocked: expect.any(Function),
+        });
+        expect(mockCreate.mock.calls[2]![1]).not.toHaveProperty('preferredBackend');
+    });
+
+    it('disposes cleanly on unmount and ignores a late onDeviceLost', async () => {
+        let capturedOnDeviceLost: (() => void) | undefined;
+        const renderer = makeStubRenderer('webgpu');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementationOnce((_canvas, options?: { onDeviceLost?: () => void }) => {
+            capturedOnDeviceLost = options?.onDeviceLost;
+            return Promise.resolve(renderer);
+        });
+
+        const { unmount } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(capturedOnDeviceLost).toBeTypeOf('function');
+
+        unmount();
+        expect(renderer.dispose).toHaveBeenCalledOnce();
+
+        act(() => {
+            capturedOnDeviceLost!();
+        });
+        expect(mockCreate).toHaveBeenCalledTimes(1);
     });
 });

@@ -306,6 +306,7 @@ export const grooveTemplateProjectorByActionType: {
     importMidiFile: leaveGrooveTemplateStateUnchanged,
     normalizeClip: leaveGrooveTemplateStateUnchanged,
     relinkClipAudioSources: leaveGrooveTemplateStateUnchanged,
+    setClipDenoiseAudio: leaveGrooveTemplateStateUnchanged,
     reverseClip: leaveGrooveTemplateStateUnchanged,
     restoreReversedClip: leaveGrooveTemplateStateUnchanged,
     glueClips: leaveGrooveTemplateStateUnchanged,

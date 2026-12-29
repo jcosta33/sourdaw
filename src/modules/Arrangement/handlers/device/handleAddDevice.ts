@@ -1,9 +1,15 @@
 import { hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import {
+    BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION,
+    isCorrectedBacteriaLinearCrossoverRevision,
+} from '#/utils/bacteriaParameterReplay';
 import { createHandler } from '#/utils/createHandler';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
+import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
+import { resolveAddedDeviceInternalParameters } from '../../models/AddedDeviceParameterValues';
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { type Device, type Track } from '../../stores/trackStore';
 import { writeDeviceToProject } from '../../useCases/device/addDevice';
@@ -21,6 +27,7 @@ import {
     type RuntimeTrackStripInitializationPostCommitError,
 } from '../../useCases/runtimeTrackStripPostCommit';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
@@ -142,8 +149,15 @@ function resolveAddedDeviceType(deviceType: string): string {
 }
 
 function matchesDeviceCreationState(action: AddDeviceAction, context?: HandlerValidationContext): boolean {
-    const { deviceType, initialDeviceState } = action.payload;
+    const { deviceType, initialDeviceState, initialBacteriaLinearCrossoverRevision } = action.payload;
     const addedDeviceType = resolveAddedDeviceType(deviceType);
+    if (
+        initialBacteriaLinearCrossoverRevision !== undefined &&
+        (addedDeviceType !== DEVICE_TYPE_IDS.bacteria ||
+            !isCorrectedBacteriaLinearCrossoverRevision(initialBacteriaLinearCrossoverRevision))
+    ) {
+        return false;
+    }
     if (context?.replaysRecordedHistory) {
         return initialDeviceState === undefined || addedDeviceType === 'toaster';
     }
@@ -155,7 +169,17 @@ export const handleAddDevice = createHandler<'addDevice'>({
         if (context?.undoEntryId !== undefined) {
             return;
         }
-        const state = deviceCreationState.create(resolveAddedDeviceType(action.payload.deviceType));
+        const addedDeviceType = resolveAddedDeviceType(action.payload.deviceType);
+        if (
+            context?.recordedRedo === undefined &&
+            !context?.hasCommandEnvelope &&
+            !context?.replaysRecordedAction &&
+            addedDeviceType === DEVICE_TYPE_IDS.bacteria &&
+            action.payload.initialBacteriaLinearCrossoverRevision === undefined
+        ) {
+            action.payload.initialBacteriaLinearCrossoverRevision = BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION;
+        }
+        const state = deviceCreationState.create(addedDeviceType);
         if (state === undefined) {
             delete action.payload.initialDeviceState;
         } else {
@@ -163,7 +187,9 @@ export const handleAddDevice = createHandler<'addDevice'>({
         }
     },
     validate: (action, context) =>
-        matchesDeviceCreationState(action, context) && resolveDeviceIndex(action, context).status === 'resolved',
+        matchesDeviceCreationState(action, context) &&
+        resolveDeviceIndex(action, context).status === 'resolved' &&
+        !hasProjectEntityIdCollision(ensureDeviceId(action), context),
     execute: (action, context) => {
         const resolution = resolveDeviceIndex(action);
         if (resolution.status === 'conflict' || !matchesDeviceCreationState(action, context)) {
@@ -178,7 +204,10 @@ export const handleAddDevice = createHandler<'addDevice'>({
             undefined,
             deviceId,
             resolution.deviceIndex,
-            undefined,
+            resolveAddedDeviceInternalParameters(
+                findAddedDevicePlugin(action.payload.deviceType),
+                action.payload.initialBacteriaLinearCrossoverRevision
+            ),
             action.payload.initialDeviceState
         );
         if (addedDevice !== null) {

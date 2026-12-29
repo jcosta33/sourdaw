@@ -15,8 +15,8 @@ import {
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { SEMANTIC_COMMAND_LIST_MAX_CREATIONS } from '../../models/SemanticCommandList';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
 import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { materializeActionStateGuards } from '../materializeActionStateGuards';
@@ -284,6 +284,50 @@ describe('compileArbitraryCommandList', () => {
             status: 'rejected',
             reason: 'Structured command list does not match the versioned application contract.',
         });
+    });
+
+    it('accepts structured constraints alongside a semantic command list', () => {
+        const result = compileArbitraryCommandList({
+            context,
+            revision: 'revision-structured-constraints',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: plan(['track-kick']),
+                        constraints: {
+                            constraints: [
+                                {
+                                    constraintId: 'loudness-not-raised-v1',
+                                    clause: "don't make Kick louder",
+                                    scope: { kind: 'tracks', trackIds: ['track-kick'] },
+                                    protection: { kind: 'measured' },
+                                },
+                            ],
+                            unsupported: [],
+                        },
+                        list: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'mute-kick',
+                                    name: 'muteTrack',
+                                    arguments: { muted: true },
+                                    selector: {
+                                        targetArgument: 'trackId',
+                                        entity: 'track',
+                                        where: { name: 'Kick' },
+                                        quantity: { unit: 'targets', exactly: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({ status: 'accepted' });
     });
 
     it('compiles a set larger than one batch for the run to propose as successive batches', () => {
@@ -2252,12 +2296,11 @@ describe('compileArbitraryCommandList', () => {
         if (result.status !== 'accepted' || result.compilerEvidence === undefined) {
             return;
         }
-        const bridged = bridgeGroundedLlmToolCalls({
+        const bridged = bridgeLlmCommandBatch({
             calls: result.compilerEvidence.commands,
             compilerEvidence: result.compilerEvidence,
             context,
             projectRevision: 'revision-duplicate-closure',
-            prompt: 'Enable the metronome and set the master gain to 0.9.',
         });
         expect(bridged.rejections).toEqual([]);
         const guarded = materializeActionStateGuards(bridged.actions, context);
@@ -2455,12 +2498,11 @@ describe('compileArbitraryCommandList', () => {
                 return;
             }
             expect(
-                bridgeGroundedLlmToolCalls({
+                bridgeLlmCommandBatch({
                     calls: result.compilerEvidence.commands,
                     compilerEvidence: result.compilerEvidence,
                     context,
                     projectRevision: 'revision-specialized-workflow',
-                    prompt: 'Enable the metronome.',
                     workflowCapabilityId,
                 })
             ).toEqual({
@@ -4245,12 +4287,11 @@ describe('compileArbitraryCommandList', () => {
         if (result.status !== 'accepted' || result.compilerEvidence === undefined) {
             return;
         }
-        const bridged = bridgeGroundedLlmToolCalls({
+        const bridged = bridgeLlmCommandBatch({
             calls: result.compilerEvidence.commands,
             compilerEvidence: result.compilerEvidence,
             context,
             projectRevision: 'revision-graph',
-            prompt: 'Create a Drum Bus, set its gain to 0.8, then pan it left.',
         });
         expect(bridged.rejections).toEqual([]);
         expect(bridged.actionCommandGraph?.dependenciesByActionIndex).toEqual([[], [0], [0, 1]]);
@@ -5521,12 +5562,11 @@ describe('compileArbitraryCommandList', () => {
             return;
         }
 
-        const bridged = bridgeGroundedLlmToolCalls({
+        const bridged = bridgeLlmCommandBatch({
             calls: result.compilerEvidence.commands,
             compilerEvidence: result.compilerEvidence,
             context,
             projectRevision: 'revision-typed-creation',
-            prompt: intent,
         });
         expect(bridged.rejections).toEqual([]);
         expect(bridged.actionCommandGraph?.dependenciesByActionIndex).toEqual([[], [0]]);
