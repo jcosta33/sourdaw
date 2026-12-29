@@ -147,9 +147,9 @@ function snapshotNode(nodes: readonly object[]): string {
 
 /**
  * Devices whose DSP runs outside the Web Audio graph (Rust crates, Faust, wasm)
- * cannot be driven by guard (a), so each names the implementation and the exact
- * text consuming its tail parameter — and the test opens that source and looks
- * for it.
+ * have no Web Audio node for the parameter-movement check to snapshot, so each
+ * names the implementation and the exact text consuming its tail parameter —
+ * and the test opens that source and looks for it.
  *
  * Naming the source in prose alone would go stale silently on any Rust or Faust
  * rename; reading it turns the claim into a check.

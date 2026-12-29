@@ -257,8 +257,8 @@ function levainEngineParameterName({ paramId }: { paramId: string }): string | n
  * The Bacteria parameter names whose engine arms allocate, and which the
  * native audio-thread door therefore drops.
  *
- * The native engine's own control-thread-only set is the same set, and that
- * constant carries the reason: `phaserStages` reallocates both all-pass chains
+ * The native engine carries the same control-thread-only set, and its constant
+ * records the reason: `phaserStages` reallocates both all-pass chains
  * past the six the constructor builds. A persisted record still carries it —
  * the mapper applies a device's whole record on the control thread, where that
  * arm is allowed to run — so it stays in [projectPatch]. `convolutionIr` is not

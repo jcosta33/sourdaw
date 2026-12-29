@@ -43,7 +43,7 @@ export const NO_PROGRESS_TIMEOUT_MS = 10_000;
 /**
  * The sample rate {@link NO_PROGRESS_TIMEOUT_MS} is stated at.
  *
- * The rate at which the 375 quanta per second — and therefore the 713 ms
+ * This is the rate at which the 375 quanta per second — and therefore the 713 ms
  * segment figure the budget is fourteen times — actually hold. It is a property
  * of the measurement, not a project or device setting, so it does not move with
  * the audio context.

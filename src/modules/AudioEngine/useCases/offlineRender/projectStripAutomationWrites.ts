@@ -165,10 +165,10 @@ function seamPanValue(recorded: number): number {
  * it as an exclusion, and the native export declines.
  *
  * Exported because a caller that *could* name devices but has no law to judge
- * them by is held to the same refusal, whose seam may be unwired. Two copies of
- * "no device parameter is carried" is one copy too many: a later loosening of
- * one of them would silently split the export's behaviour from the live
- * producer's.
+ * them by is held to the same refusal; the caller's seam may be unwired. Two
+ * copies of "no device parameter is carried" is one copy too many: a later
+ * loosening of one of them would silently split the export's behaviour from the
+ * live producer's.
  */
 export const REFUSE_DEVICE_AUTOMATION: OfflineDeviceAutomationLaw = {
     acceptsAutomation: () => false,

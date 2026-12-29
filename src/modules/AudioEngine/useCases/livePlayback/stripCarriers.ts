@@ -23,7 +23,7 @@
  * on a chain that has a native body and only a native body: Web Audio builds
  * nothing for either, and the engine splices an instrument into the chain as a
  * generator — so a strip holding one can sound with no clip under the
- * playhead at all. That is why rule 1 asks about the chain as well as the
+ * playhead at all. That is why the source rule asks about the chain as well as the
  * programme.
  *
  * Buses get no entry. They are shared: a native-carried track feeds the native
@@ -188,8 +188,9 @@ function hostsNativeInstrument(track: Track, context: CarrierContext): boolean {
 }
 
 /**
- * The rule-1 reason a strip with no native playback stays on Web Audio, or
- * `null` when rule 1 passes it. Read in the order the code checks it:
+ * The reason the source rule gives a strip with no native playback for staying
+ * on Web Audio, or `null` when the source rule passes it. Read in the order the
+ * code checks it:
  *
  * - No native instrument on the chain: `'nothing scheduled'` — nothing native
  *   is scheduled and no native instrument gives the strip a native body, so
@@ -329,14 +330,14 @@ function obstructionReason(obstruction: PathObstruction, lead: string): string {
  * reads has to be the first thing that is actually wrong, and a track with no
  * clips on it is not "missing a plugin".
  *
- * The Toaster pad-binding check runs before every other rule, including rule
- * 1: a Toaster with pads bound to child tracks is unrepresentable however
+ * The Toaster pad-binding check runs before every other rule, including the
+ * source rule: a Toaster with pads bound to child tracks is unrepresentable however
  * much or little either strip plays, so a musician who has scheduled nothing
  * yet is still told the specific reason rather than "nothing scheduled".
  *
- * Rule 1 reads the programme first, exactly as the code does: a strip the
- * programme scheduled native playback for passes rule 1 outright. Only a
- * strip with no native playback falls to
+ * The source rule reads the programme first, exactly as the code does: a strip
+ * the programme scheduled native playback for passes the source rule outright.
+ * Only a strip with no native playback falls to
  * {@link webReasonWithoutNativePlayback}, whose guards state the one
  * exception — a native instrument gives a strip something to sound only when
  * nothing on the Web Audio path still voices that strip, which the programme's

@@ -88,7 +88,7 @@ function pluginDevice(input: { id: string; name: string; instanceId?: string }):
     });
 }
 
-/** A programme giving every named strip one playback, which is rule 1's whole question. */
+/** A programme giving every named strip one playback, which is the source rule's whole question. */
 function programmeFor(
     stripIds: readonly string[],
     bakedStripIds: readonly string[] = [],
@@ -249,7 +249,7 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'web', reason: 'its clips play on Web Audio' });
     });
 
-    // The plugin that carries a clip-less strip past rule 1 is the *attached*
+    // The plugin that carries a clip-less strip past the source rule is the *attached*
     // one. A device naming an instance the engine does not hold names nothing
     // that could sound, so the strip is as unscheduled as one with no plugin.
     it('leaves a clip-less track whose plugin names an instance the engine does not hold on Web Audio', () => {
@@ -282,7 +282,7 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'web', reason: 'nothing scheduled' });
     });
 
-    // Getting a track past rule 1 is not getting it past the law: the rules
+    // Getting a track past the source rule is not getting it past the law: the rules
     // after it answer for a clip-less track exactly as they do for a playing
     // one, in the order they always did.
     it('leaves a clip-less track carrying an attached plugin on Web Audio while its input is monitored', () => {
@@ -889,7 +889,7 @@ describe('projectStripCarriers', () => {
 
     // Toaster pad bindings. The native graph has no multi-output device and no
     // child strip, so a Toaster whose pads reach child tracks is
-    // unrepresentable on either strip — the check runs first, ahead of rule 1,
+    // unrepresentable on either strip — the check runs first, ahead of the source rule,
     // so the reason a musician reads names the actual obstruction rather than
     // "nothing scheduled".
     it('keeps a Toaster and its pad-bound child on Web Audio, each naming the other', () => {
@@ -913,8 +913,8 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('pad-1')).toEqual({ carrier: 'web', reason: 'it plays a pad of "Drum Toaster"' });
     });
 
-    // A Toaster with no children is exactly the built-in-instrument case rule 3
-    // already carries: nothing about this rule touches it.
+    // A Toaster with no children is exactly the built-in-instrument case:
+    // nothing about the pad-binding check touches it.
     it('carries a Toaster track with no child tracks natively', () => {
         const carrier = carrierOf(
             {

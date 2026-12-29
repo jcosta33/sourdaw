@@ -47,8 +47,9 @@
  * amplitudes per voice through `powf`/`log2`: 100-160x the cheap class. Even
  * so, moving 102 schedules in one quantum costs ~13.8 us against the 2.667 ms
  * budget (0.52%), and `_applyParamAutomation` skips a schedule whose
- * interpolated value has not changed, so a parked lane costs nothing. Ordinals
- * added since are plain field writes on `Layer`, which is the cheap class.
+ * interpolated value has not changed, so a parked lane costs nothing. The last
+ * two ordinals, `portamentoMode` and `grainPanSpread`, are plain field writes on
+ * `Layer`, which is the cheap class.
  */
 export const FERMENTER_AUTOMATION_PARAM_IDS: Readonly<Record<string, number>> = {
     oscLevel: 0,
