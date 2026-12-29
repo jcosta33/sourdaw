@@ -16,9 +16,9 @@ import { getTracksShownInViews } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { cycleChannelStripWidth } from '#/modules/WorkspaceShell/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
-import { type AppAction } from '#/utils/handlerContract';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../models/TrackViewTypes';
