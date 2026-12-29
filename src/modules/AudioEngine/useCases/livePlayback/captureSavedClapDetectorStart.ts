@@ -72,7 +72,7 @@ export function captureSavedClapDetectorStart() {
     }
 
     observeAttachment();
-    let releaseAttachment: () => void = () => undefined;
+    let releaseAttachment: (() => void) | undefined;
     if (targetInstanceId !== undefined) {
         releaseAttachment = externalPluginParameterStore.subscribe(() => observeAttachment());
     }
@@ -98,7 +98,7 @@ export function captureSavedClapDetectorStart() {
             endpointsLost || (attachmentPredicate !== null && (attachmentLost || !attachmentPredicate())),
         release: () => {
             releaseRoute();
-            releaseAttachment();
+            releaseAttachment?.();
             releaseEndpoints();
         },
     };
