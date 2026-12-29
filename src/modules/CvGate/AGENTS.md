@@ -18,7 +18,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 - `setCvValue` bounds the configured normalized value to `[0, 1]`; it does not emit voltage.
 - A future physical output must respect each channel's `minVoltage` and `maxVoltage` and schedule clock divisions and trigger pulses (`triggerPulseMs`) on audio frames.
 - Hydration from CRDT project state uses strict shape validation (`hydrateCvGateState`).
-
-## Verification
-
-- Nightly checks module boundaries; inspect that result after cross-module changes.

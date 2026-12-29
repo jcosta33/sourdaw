@@ -549,8 +549,6 @@ async fn open_editor_in_new_window(
         }
     };
 
-    // Give the plugin the host window — how to resize it, what scale it runs
-    // at, and the native handle — then open its GUI.
     let resize_window = editor_window_resizer(&plugin_window);
     let editor_window = editor_window_host(&plugin_window);
     let scale_factor = plugin_window.scale_factor();

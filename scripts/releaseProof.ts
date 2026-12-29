@@ -42,6 +42,7 @@ import {
 } from './electronRuntimeContract.ts';
 import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
 import { desktopFfmpegDigests } from './macosFfmpegProvenance.ts';
+import { ensureStagedElectronFfmpeg, STAGED_ELECTRON_FFMPEG_PATH } from './patentFreeElectronFfmpeg.ts';
 import { createCorrespondingSourceProof, ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
@@ -56,7 +57,7 @@ const DESKTOP_FFMPEG = `${DESKTOP_APP_ROOT}/${MACOS_ELECTRON_FFMPEG_PATH}`;
 const DESKTOP_NATIVE_ADDON = `${DESKTOP_RESOURCE_ROOT}/sourdaw-native.node`;
 const DESKTOP_SCAN_HELPER = `${DESKTOP_RESOURCE_ROOT}/sourdaw-plugin-scan-helper`;
 const DESKTOP_ASAR = `${DESKTOP_RESOURCE_ROOT}/app.asar`;
-const ELECTRON_RUNTIME_FFMPEG = `node_modules/electron/dist/Electron.app/${MACOS_ELECTRON_FFMPEG_PATH}`;
+const ELECTRON_RUNTIME_FFMPEG: string = STAGED_ELECTRON_FFMPEG_PATH;
 const FUSE_SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');
 const MACH_HEADER_64_SIZE = 32;
 const CPU_TYPE_ARM64 = 0x0100000c;
@@ -4430,11 +4431,15 @@ export const { assembleCorrespondingSourceProof, validateCorrespondingSourceProo
 export async function runReleaseProofCli(
     args: readonly string[],
     root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
-    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT,
+    options: { fetcher?: typeof fetch } = {}
 ): Promise<string> {
     const mode = args[0] ?? 'check';
     if (mode === 'check' || mode === 'check-source') {
         const candidate = resolve(argument(args, '--candidate'));
+        if (mode === 'check') {
+            await ensureStagedElectronFfmpeg(runtimeContract, { fetcher: options.fetcher }, root);
+        }
         const expectedRevision = gitRevision(root);
         const validate = mode === 'check-source' ? validateCorrespondingSourceProof : validateReleaseProof;
         const label = mode === 'check-source' ? 'corresponding source proof' : 'release proof';

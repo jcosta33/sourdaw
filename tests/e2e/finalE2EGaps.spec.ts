@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -99,7 +99,7 @@ test.describe('Virtual keyboard deep', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
     });
 
     test('Keyboard exposes named keys and a velocity slider with a value', async ({ page }) => {
