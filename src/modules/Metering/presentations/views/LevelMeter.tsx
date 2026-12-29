@@ -31,9 +31,7 @@ const COLOUR_STEPS: CSSProperties & { '--meter-hot-from': string; '--meter-clip-
 
 const METER_FILL_CLASS_NAME =
     'absolute inset-0 [background:linear-gradient(to_top,var(--color-meter-safe)_var(--meter-hot-from),var(--color-meter-hot)_var(--meter-hot-from)_var(--meter-clip-from),var(--color-meter-clip)_var(--meter-clip-from))] forced-colors:[background:Highlight] forced-colors:forced-color-adjust-none';
-const METER_FILL_STYLE: CSSProperties = {
-    clipPath: 'inset(var(--meter-covered, 100%) 0 0 0)',
-};
+const METER_FILL_STYLE: CSSProperties = { clipPath: 'inset(var(--meter-covered, 100%) 0 0 0)' };
 const METER_GAPS_CLASS_NAME =
     'absolute inset-0 [background:repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px)] forced-colors:hidden';
 
