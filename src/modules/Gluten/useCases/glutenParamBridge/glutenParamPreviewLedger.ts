@@ -238,7 +238,7 @@ function protectedLinkedTargets(
             latestOther.gestureId !== null &&
             movesSurviveReplay(entry, latestOther) &&
             gestureIsOpen(latestOther.gestureId);
-        if (entry.commitHolders > 0 || openSourceGestures.has(key) || delegatedGesture) {
+        if (entry.directHolders.size > 0 || openSourceGestures.has(key) || delegatedGesture) {
             targets.add(paramId);
         }
     }

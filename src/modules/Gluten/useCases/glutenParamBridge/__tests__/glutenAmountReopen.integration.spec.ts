@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
+    captureAutomergeStorageTransactionScope,
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
@@ -265,6 +266,61 @@ async function holdSaving(): Promise<() => Promise<void>> {
         release.resolve();
         await snapshot;
     };
+}
+
+type ActionHistoryEntry = Extract<ReturnType<typeof captureUndoHistory>['past'][number], { kind: 'action' }>;
+
+/** A real resting Amount release behind one held source commit and one open target gesture. */
+async function emitRestingAmountPin(saved: Record<string, number>): Promise<ActionHistoryEntry> {
+    placeSaved(saved);
+    const before = undoStore.value?.past.length ?? 0;
+    const handlers = getArrangementHandlers();
+    const realHandler = handlers.setDeviceParameter;
+    const sourceStarted = Promise.withResolvers<void>();
+    const sourceGate = Promise.withResolvers<void>();
+    clearHandlerRegistry();
+    registerHandlerMap({
+        ...handlers,
+        setDeviceParameter: {
+            ...realHandler,
+            previewExecution: undefined,
+            execute: async (action, context) => {
+                const transactionScope = captureAutomergeStorageTransactionScope();
+                if (action.payload.paramId === 'amount' && action.payload.value === 20) {
+                    sourceStarted.resolve();
+                    await sourceGate.promise;
+                    return { status: 'no-write' };
+                }
+                return transactionScope(() => realHandler.execute(action, context));
+            },
+        },
+    });
+    registerHandlerMap(getGlutenHandlers());
+
+    setGlutenParamWithAudio(DEVICE_ID, 'amount', 20);
+    await sourceStarted.promise;
+    setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20, true);
+    setGlutenParamWithAudio(DEVICE_ID, 'amount', 50);
+    await vi.waitFor(() => {
+        expect(undoStore.value?.past.length ?? 0).toBe(before + 1);
+        expect(savedParameters().amount).toBe(50);
+    });
+
+    const history = captureUndoHistory();
+    const pin = history.past.at(-1);
+    if (pin?.kind !== 'action') {
+        throw new Error('Expected the bridge resting release in undo history');
+    }
+
+    engineWrites.length = 0;
+    sourceGate.resolve();
+    await vi.waitFor(() => {
+        const writes = new Map(engineWrites);
+        expect(writes.get('amount')).toBe(50);
+        expect(writes.get('ratio')).toBe(saved.ratio ?? 5);
+    });
+    resetGlutenForProject();
+    return pin;
 }
 
 describe('Gluten Amount survives save and reopen', () => {
@@ -706,66 +762,108 @@ describe('Gluten Amount survives save and reopen', () => {
     );
 
     it('replays a pinned Amount action through undo and redo after saving and reopening', async () => {
-        placeSaved({ amount: 80, threshold: -9, ratio: 3 });
-        await executeAppAction({
-            type: 'setDeviceParameter',
-            payload: {
-                deviceId: DEVICE_ID,
-                paramId: 'amount',
-                value: 90,
-                expectedDeviceType: 'gluten',
-                linkedValues: {
-                    threshold: { value: -9, expectedValue: -9 },
-                    ratio: { value: 3, expectedValue: 3 },
-                },
-            },
-        });
-        expect(savedSettings()).toEqual([90, -9, 3]);
+        const saved = { threshold: -12, ratio: 3 };
+        const pins = {
+            threshold: { value: -12, expectedValue: -12 },
+            ratio: { value: 3, expectedValue: 3 },
+        };
+        const pinned = await emitRestingAmountPin(saved);
+        if (pinned.action.type !== 'setDeviceParameter') {
+            throw new Error('Expected the bridge resting release to set a device parameter');
+        }
+        expect(pinned.action.payload.paramId).toBe('amount');
+        expect(pinned.action.payload.value).toBe(50);
+        expect(pinned.action.payload.expectedDeviceType).toBe('gluten');
+        expect(pinned.action.payload.linkedValues).toEqual(pins);
+        expect(pinned.inverseAction?.type).toBe('setDeviceParameter');
+        if (pinned.inverseAction?.type === 'setDeviceParameter') {
+            expect(pinned.inverseAction.payload.expectedDeviceType).toBe('gluten');
+            expect(pinned.inverseAction.payload.linkedValues).toEqual(pins);
+        }
+        expect(pinned.redoAction?.type).toBe('setDeviceParameter');
+        if (pinned.redoAction?.type === 'setDeviceParameter') {
+            expect(pinned.redoAction.payload.expectedDeviceType).toBe('gluten');
+            expect(pinned.redoAction.payload.linkedValues).toEqual(pins);
+        }
 
         saveAndReopen();
         resetGlutenForProject();
         hydrateGlutenPatchFromProject(DEVICE_ID);
-        expect(panelSettings()).toEqual([90, -9, 3]);
-
-        const history = captureUndoHistory();
-        const pinned = history.past.at(-1);
-        if (pinned?.kind !== 'action' || pinned.action.type !== 'setDeviceParameter') {
-            throw new Error('Expected the recorded pinned Amount action');
-        }
-        const pinnedPins = {
-            threshold: { value: -9, expectedValue: -9 },
-            ratio: { value: 3, expectedValue: 3 },
-        };
-        expect(pinned.action.payload.linkedValues).toEqual(pinnedPins);
-        expect(pinned.inverseAction?.type).toBe('setDeviceParameter');
-        if (pinned.inverseAction?.type === 'setDeviceParameter') {
-            expect(pinned.inverseAction.payload.linkedValues).toEqual(pinnedPins);
-        }
-        expect(pinned.redoAction?.type).toBe('setDeviceParameter');
-        if (pinned.redoAction?.type === 'setDeviceParameter') {
-            expect(pinned.redoAction.payload.linkedValues).toEqual(pinnedPins);
-        }
+        expect(savedParameters()).toEqual({ amount: 50, threshold: -12, ratio: 3 });
+        expect(panelSettings()).toEqual([50, -12, 3]);
+        expect(captureUndoHistory().past.map((entry) => entry.id)).toEqual([pinned.id]);
 
         engineWrites.length = 0;
         await undo();
         hydrateGlutenPatchFromProject(DEVICE_ID);
-        expect(savedSettings()).toEqual([80, -9, 3]);
-        expect(panelSettings()).toEqual([80, -9, 3]);
+        expect(savedParameters()).toEqual(saved);
+        expect(panelSettings()).toEqual([50, -12, 3]);
         expect(['amount', 'threshold', 'ratio'].map((paramId) => new Map(engineWrites).get(paramId))).toEqual([
-            80,
-            -9,
+            50,
+            -12,
             3,
         ]);
 
         engineWrites.length = 0;
         await redo();
         hydrateGlutenPatchFromProject(DEVICE_ID);
-        expect(savedSettings()).toEqual([90, -9, 3]);
-        expect(panelSettings()).toEqual([90, -9, 3]);
+        expect(savedParameters()).toEqual({ amount: 50, threshold: -12, ratio: 3 });
+        expect(panelSettings()).toEqual([50, -12, 3]);
         expect(['amount', 'threshold', 'ratio'].map((paramId) => new Map(engineWrites).get(paramId))).toEqual([
-            90,
-            -9,
+            50,
+            -12,
             3,
+        ]);
+    });
+
+    it('replays unsaved target pins through undo and redo after saving and reopening', async () => {
+        const pins = {
+            threshold: { value: null, expectedValue: null },
+            ratio: { value: null, expectedValue: null },
+        };
+        const pinned = await emitRestingAmountPin({});
+        if (pinned.action.type !== 'setDeviceParameter') {
+            throw new Error('Expected the bridge resting release to set a device parameter');
+        }
+        expect(pinned.action.payload.paramId).toBe('amount');
+        expect(pinned.action.payload.value).toBe(50);
+        expect(pinned.action.payload.expectedDeviceType).toBe('gluten');
+        expect(pinned.action.payload.linkedValues).toEqual(pins);
+        expect(pinned.inverseAction?.type).toBe('setDeviceParameter');
+        if (pinned.inverseAction?.type === 'setDeviceParameter') {
+            expect(pinned.inverseAction.payload.expectedDeviceType).toBe('gluten');
+            expect(pinned.inverseAction.payload.linkedValues).toEqual(pins);
+        }
+        expect(pinned.redoAction?.type).toBe('setDeviceParameter');
+        if (pinned.redoAction?.type === 'setDeviceParameter') {
+            expect(pinned.redoAction.payload.expectedDeviceType).toBe('gluten');
+            expect(pinned.redoAction.payload.linkedValues).toEqual(pins);
+        }
+
+        saveAndReopen();
+        resetGlutenForProject();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+        expect(savedParameters()).toEqual({ amount: 50 });
+        expect(panelSettings()).toEqual([50, -22.5, 5]);
+        expect(captureUndoHistory().past.map((entry) => entry.id)).toEqual([pinned.id]);
+
+        const defaults = [DEFAULT_PATCH.amount, DEFAULT_PATCH.threshold, DEFAULT_PATCH.ratio];
+        engineWrites.length = 0;
+        await undo();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+        expect(savedParameters()).toEqual({});
+        expect(panelSettings()).toEqual(defaults);
+        expect(['amount', 'threshold', 'ratio'].map((paramId) => new Map(engineWrites).get(paramId))).toEqual(defaults);
+
+        engineWrites.length = 0;
+        await redo();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+        expect(savedParameters()).toEqual({ amount: 50 });
+        expect(panelSettings()).toEqual([50, -22.5, 5]);
+        expect(['amount', 'threshold', 'ratio'].map((paramId) => new Map(engineWrites).get(paramId))).toEqual([
+            50,
+            -22.5,
+            5,
         ]);
     });
 
