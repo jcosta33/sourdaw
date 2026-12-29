@@ -117,12 +117,21 @@ const makeTrack = (id: string, overrides: Partial<Track> = {}): Track =>
 
 let currentTracks: Track[] = [];
 
-const renderList = (tracks: Track[], options: { confirmDialog?: boolean } = {}): { rerender: () => void } => {
+const renderList = (
+    tracks: Track[],
+    options: { confirmDialog?: boolean; swapToLandmarkWhenEmpty?: boolean } = {}
+): { rerender: () => void } => {
     currentTracks = tracks;
     vi.mocked(useTracks).mockImplementation(() => ({ tracks: currentTracks, selectedTrackId: null }));
     const renderUi = () => (
         <TooltipProvider>
-            <TrackListView />
+            {options.swapToLandmarkWhenEmpty && currentTracks.length === 0 ? (
+                <main data-focus-landmark="" tabIndex={-1}>
+                    Workspace
+                </main>
+            ) : (
+                <TrackListView />
+            )}
             {options.confirmDialog ? <ConfirmDialogHarness /> : null}
         </TooltipProvider>
     );
@@ -138,6 +147,40 @@ const answerConfirmWithDialog = (): void => {
         }
         return new Promise<boolean>((resolve) => open(resolve));
     });
+};
+
+type AnimationFrameControl = {
+    pendingCount: () => number;
+    runAll: () => void;
+    restore: () => void;
+};
+
+const controlAnimationFrames = (): AnimationFrameControl => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextHandle = 1;
+    const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        const handle = nextHandle;
+        nextHandle += 1;
+        frames.set(handle, callback);
+        return handle;
+    });
+    const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((handle) => {
+        frames.delete(handle);
+    });
+    return {
+        pendingCount: () => frames.size,
+        runAll: () => {
+            const callbacks = Array.from(frames.values());
+            frames.clear();
+            for (const callback of callbacks) {
+                callback(performance.now());
+            }
+        },
+        restore: () => {
+            requestFrame.mockRestore();
+            cancelFrame.mockRestore();
+        },
+    };
 };
 
 const getRow = (trackId: string): HTMLElement => {
@@ -210,6 +253,42 @@ describe('TrackListView focus after a header menu removes its row', () => {
         });
         finishRemoval(rerender, () => []);
         expect(document.activeElement).toBe(screen.getByRole('grid', { name: 'Track list' }));
+    });
+
+    it('focuses the workspace landmark when Delete removes the last track and the list swaps to empty', async () => {
+        const frames = controlAnimationFrames();
+        try {
+            const { rerender } = renderList([makeTrack('only')], {
+                confirmDialog: true,
+                swapToLandmarkWhenEmpty: true,
+            });
+            answerConfirmWithDialog();
+            chooseFromMenu('only', 'Delete Track');
+            const dialog = await screen.findByRole('dialog', { name: 'Confirm track action' });
+
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+            await waitFor(() => {
+                expect(executeUserAppAction).toHaveBeenCalledWith({
+                    type: 'removeTrack',
+                    payload: { trackId: 'only' },
+                });
+            });
+            await act(async () => {});
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+            await waitFor(() => expect(getRow('only')).toHaveFocus());
+
+            finishRemoval(rerender, () => []);
+
+            expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
+            const landmark = screen.getByRole('main');
+            expect(document.activeElement).toBe(document.body);
+            await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
+            act(() => frames.runAll());
+            expect(landmark).toHaveFocus();
+        } finally {
+            frames.restore();
+        }
     });
 
     it('focuses the next row when the row disappears while its own menu still holds focus', () => {
@@ -385,16 +464,31 @@ describe('TrackListView focus after a header menu removes its row', () => {
     });
 
     it('focuses the row when an outside press closes a row menu with focus adrift on the body', () => {
-        renderList(threeTracks());
-        const row = getRow('b');
-        fireEvent.contextMenu(within(row).getByText('Track b'));
-        expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
-        expect(document.activeElement).not.toBe(row);
+        const frames = controlAnimationFrames();
+        try {
+            renderList(threeTracks());
+            const row = getRow('b');
+            const more = moreOf('b');
+            press(more);
+            expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+            expect(document.activeElement).not.toBe(more);
 
-        fireEvent.mouseDown(screen.getByRole('button', { name: 'Close context menu' }));
+            fireEvent.mouseDown(screen.getByRole('button', { name: 'Close context menu' }));
 
-        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-        expect(document.activeElement).toBe(row);
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(document.activeElement).toBe(more);
+            // The pressed backdrop is unmounted, so the browser's mousedown default leaves focus
+            // on the body after cleanup has already returned it to the opener.
+            more.blur();
+            expect(document.activeElement).toBe(document.body);
+            expect(frames.pendingCount()).toBeGreaterThan(0);
+
+            act(() => frames.runAll());
+
+            expect(document.activeElement).toBe(row);
+        } finally {
+            frames.restore();
+        }
     });
 
     it('returns focus to the row after closing the Bounce dialog, and the next arrow changes tracks', async () => {
@@ -411,22 +505,34 @@ describe('TrackListView focus after a header menu removes its row', () => {
     });
 
     it('focuses the surviving row after confirming Delete, before the next key', async () => {
-        const { rerender } = renderList(threeTracks(), { confirmDialog: true });
-        answerConfirmWithDialog();
-        chooseFromMenu('b', 'Delete Track');
-        const dialog = await screen.findByRole('dialog', { name: 'Confirm track action' });
+        const frames = controlAnimationFrames();
+        try {
+            const { rerender } = renderList(threeTracks(), { confirmDialog: true });
+            answerConfirmWithDialog();
+            chooseFromMenu('b', 'Delete Track');
+            const dialog = await screen.findByRole('dialog', { name: 'Confirm track action' });
 
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
 
-        await waitFor(() => {
-            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'removeTrack', payload: { trackId: 'b' } });
-        });
-        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-        await waitFor(() => expect(getRow('b')).toHaveFocus());
-        finishRemoval(rerender, (tracks) => tracks.filter((track) => track.id !== 'b'));
-        expect(document.activeElement).toBe(getRow('c'));
-        fireEvent.keyDown(getRow('c'), { key: 'ArrowDown' });
-        expect(selectTrack).toHaveBeenCalledWith('a');
+            await waitFor(() => {
+                expect(executeUserAppAction).toHaveBeenCalledWith({
+                    type: 'removeTrack',
+                    payload: { trackId: 'b' },
+                });
+            });
+            await act(async () => {});
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+            await waitFor(() => expect(getRow('b')).toHaveFocus());
+            finishRemoval(rerender, (tracks) => tracks.filter((track) => track.id !== 'b'));
+            expect(document.activeElement).toBe(getRow('c'));
+            await waitFor(() => expect(frames.pendingCount()).toBeGreaterThan(0));
+            act(() => frames.runAll());
+            expect(document.activeElement).toBe(getRow('c'));
+            fireEvent.keyDown(getRow('c'), { key: 'ArrowDown' });
+            expect(selectTrack).toHaveBeenCalledWith('a');
+        } finally {
+            frames.restore();
+        }
     });
 
     it('returns focus to the row when the Flatten confirmation is dismissed', async () => {

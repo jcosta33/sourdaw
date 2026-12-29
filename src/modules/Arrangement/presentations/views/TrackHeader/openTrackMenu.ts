@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type RefObject, useEffect, useRef } from 'react';
 
+import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { isKeyboardEditableTarget } from '#/modules/CommandInterface/useCases';
 
 /**
@@ -20,6 +21,11 @@ export function openTrackMenu(anchor: Element): void {
  */
 export function focusTrackRow(element: Element): void {
     element.closest<HTMLElement>('[role="row"]')?.focus({ preventScroll: true });
+}
+
+function isFocusAdrift(): boolean {
+    const active = document.activeElement;
+    return active === null || active === document.body || !active.isConnected;
 }
 
 type TrackRowMenuFocus = {
@@ -49,17 +55,47 @@ export function useTrackRowMenuFocus(menuOpen: boolean): TrackRowMenuFocus {
             return;
         }
         hadOpenMenuRef.current = false;
-        const active = document.activeElement;
-        if (active !== null && active !== document.body && active.isConnected) {
-            return;
-        }
-        const container = rowContainerRef.current;
-        if (container) {
+        const frame = requestAnimationFrame(() => {
+            if (!isFocusAdrift()) {
+                return;
+            }
+            const container = rowContainerRef.current;
+            if (!container?.isConnected) {
+                return;
+            }
             focusTrackRow(container);
-        }
+        });
+        return () => cancelAnimationFrame(frame);
     }, [menuOpen]);
 
     return { rowContainerRef, focusRow };
+}
+
+/**
+ * Restores an adrift focus after a row-menu removal, once the targeted row is actually gone. A
+ * refused removal still resolves, and a control that took focus meanwhile keeps it.
+ */
+export function restoreTrackListFocusAfterRemoval(trackId: string, rowContainer: Element | null): void {
+    requestAnimationFrame(() => {
+        if (rowContainer?.isConnected) {
+            return;
+        }
+        const rows = Array.from(
+            document.querySelectorAll<HTMLElement>('[role="grid"][aria-label="Track list"] [data-track-id]')
+        );
+        if (rows.some((row) => row.getAttribute('data-track-id') === trackId)) {
+            return;
+        }
+        if (!isFocusAdrift()) {
+            return;
+        }
+        const firstRow = rows[0];
+        if (firstRow) {
+            firstRow.focus({ preventScroll: true });
+            return;
+        }
+        focusLandmarkIfUnfocused();
+    });
 }
 
 export function handleRowMenuKeyDown(event: KeyboardEvent<HTMLDivElement>): void {

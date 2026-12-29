@@ -41,7 +41,12 @@ import {
     getVariationLanesItems,
     type MenuItem,
 } from './TrackContextMenu/trackSwitchItems';
-import { focusTrackRow, handleRowMenuKeyDown, useTrackRowMenuFocus } from './TrackHeader/openTrackMenu';
+import {
+    focusTrackRow,
+    handleRowMenuKeyDown,
+    restoreTrackListFocusAfterRemoval,
+    useTrackRowMenuFocus,
+} from './TrackHeader/openTrackMenu';
 
 const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
     { value: 'auto', label: 'Auto' },
@@ -400,6 +405,8 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         {
             label: 'Delete Track',
             action: () => {
+                const trackId = track.id;
+                const rowContainer = rowContainerRef.current;
                 focusRow();
                 close();
                 void (async () => {
@@ -416,7 +423,8 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                         // `removeTrack` handler snapshots clips, devices,
                         // routing, automation lanes, MIDI and takes for its
                         // `restoreTrack` inverse — route through it.
-                        void executeUserAppAction({ type: 'removeTrack', payload: { trackId: track.id } });
+                        await executeUserAppAction({ type: 'removeTrack', payload: { trackId } });
+                        restoreTrackListFocusAfterRemoval(trackId, rowContainer);
                     }
                 })();
             },
