@@ -1998,6 +1998,17 @@ print('fixture passed')
                 selectedJobs: ['static', 'lint', 'boundaries', 'affected-unit', 'dependency-review', 'pr-secrets'],
             },
             {
+                label: 'broad non-web code pull request',
+                profile: 'broad',
+                filters: allFalseFilters,
+                expectedOutputs: {
+                    ...allScopeOutputs,
+                    code: 'true',
+                },
+                codeOnlyStaticSelected: true,
+                selectedJobs: ['static', 'lint', 'boundaries', 'dependency-review', 'pr-secrets'],
+            },
+            {
                 label: 'unknown or workflow path pull request',
                 profile: 'broad',
                 filters: { ...allFalseFilters, UNCLASSIFIED: 'true' },
