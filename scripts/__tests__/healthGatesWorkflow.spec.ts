@@ -42,7 +42,12 @@ import {
     assertRequiredCheckNameExclusive,
     assertSecretReferences,
     assertWorkflowSecuritySurface,
+    CREDENTIALLESS_CHECKOUTS,
     isRepositoryLocalRef,
+    JOB_ENVIRONMENT_PINS,
+    JOB_NAME_EXPRESSION_PINS,
+    JOB_PERMISSION_PINS,
+    SECRET_REFERENCE_PINS,
 } from '../workflowSecuritySurfaceContract.ts';
 
 import { hasLiveMember, killGroup, spawnBoundedSync } from './helpers/boundedProcessTree.ts';
@@ -636,6 +641,27 @@ describe('health-gate workflow contracts', () => {
             expect(() => assertWorkflowSecuritySurface(workflows, { repoRoot: repositoryRoot })).not.toThrow();
             expect(() => assertExplicitLeastPrivilegePermissions(workflows)).not.toThrow();
             expect(() => assertLocalCompositeActionsPinned(localActions, repositoryRoot)).not.toThrow();
+        });
+
+        it('pins only registered workflows and their jobs', () => {
+            const assertPinKeysExist = (
+                label: string,
+                pins: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+            ): void => {
+                for (const [file, jobs] of Object.entries(pins)) {
+                    expect(HEALTH_GATE_WORKFLOW_FILES, `${label} file`).toContain(file);
+                    const workflowJobs = toObject(toObject(workflows[file], file).jobs, `${file} jobs`);
+                    for (const jobId of Object.keys(jobs)) {
+                        expect(workflowJobs, `${label} job ${file}:${jobId}`).toHaveProperty(jobId);
+                    }
+                }
+            };
+
+            assertPinKeysExist('CREDENTIALLESS_CHECKOUTS', CREDENTIALLESS_CHECKOUTS);
+            assertPinKeysExist('JOB_ENVIRONMENT_PINS', JOB_ENVIRONMENT_PINS);
+            assertPinKeysExist('JOB_NAME_EXPRESSION_PINS', JOB_NAME_EXPRESSION_PINS);
+            assertPinKeysExist('JOB_PERMISSION_PINS', JOB_PERMISSION_PINS);
+            assertPinKeysExist('SECRET_REFERENCE_PINS', SECRET_REFERENCE_PINS);
         });
 
         it('rejects unpinned action refs and escaping local refs in workflows and composite actions', () => {
@@ -1972,6 +1998,17 @@ print('fixture passed')
                     expect(runs, `${jobId}: ${command}`).toContain(command);
                 }
             }
+
+            const unitShardCommand =
+                'node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8';
+            expect(nightlyStepRuns('unit')).toContain(unitShardCommand);
+
+            const nightlyStatic = getJob(workflows, 'nightly.yml', 'static');
+            const hostedInstallerStep = toArray(nightlyStatic.steps, 'nightly.yml static steps')
+                .map((step) => toObject(step, 'nightly.yml static step'))
+                .find((step) => step.name === 'Hosted installer systemd proof');
+            expect(hostedInstallerStep).toBeDefined();
+            expect(hostedInstallerStep?.env).toEqual({ SOURDAW_SYSTEMD_TESTS: '1' });
 
             const nightlyStaticRuns = nightlyStepRuns('static');
             for (const command of [
