@@ -324,6 +324,7 @@ beforeEach(async () => {
         inputNode: scoringNode.workletNode,
         outputNode: scoringNode.workletNode,
         controller: { setParam: scoringNode.setParam, setBypass: scoringNode.setBypass, destroy: scoringNode.destroy },
+        scoringControls: { importScala: scoringNode.importScala, importTun: scoringNode.importTun },
     });
 });
 
@@ -430,4 +431,41 @@ describe('Scoring reference gesture authority and shipped DSP', () => {
             });
         }
     );
+});
+
+describe('Scoring Scala import through the production panel and shipped WASM', () => {
+    it('shows the description returned by the processor after selecting a Scala file', async () => {
+        const scala = [
+            '! studio-scale.scl',
+            'Studio twelve with lowered E',
+            '12',
+            '100.0',
+            '200.0',
+            '300.0',
+            '385.0',
+            '500.0',
+            '600.0',
+            '700.0',
+            '800.0',
+            '900.0',
+            '1000.0',
+            '1100.0',
+            '1200.0',
+        ].join('\n');
+        const { TunerPanel } = runtime.tuner;
+        const { container } = render(<TunerPanel deviceId={DEVICE_ID} />);
+        expect(screen.getByText('12-TET (Standard)')).toBeVisible();
+
+        const input = container.querySelector('input[type="file"]');
+        if (!(input instanceof HTMLInputElement)) {
+            throw new Error('Tuner scale file input is missing');
+        }
+        expect(input).toHaveAttribute('accept', '.scl,.tun');
+        const file = new File([scala], 'studio-scale.scl', { type: 'text/plain' });
+        fireEvent.change(input, { target: { files: [file] } });
+
+        expect(await screen.findByText('Studio twelve with lowered E')).toBeVisible();
+        expect(screen.getByText('Microtonal')).toBeVisible();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
 });
