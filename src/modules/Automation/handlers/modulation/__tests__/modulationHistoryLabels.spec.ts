@@ -90,6 +90,34 @@ describe('modulation mapping history labels', () => {
         );
     });
 
+    it('only holds display labels for tracks involved in a bulk restore', () => {
+        const restore = {
+            trackId: 'other',
+            trackSnapshot: { id: 'other' },
+            trackName: 'Other',
+            trackKind: 'audio',
+            trackGain: 1,
+            trackParentId: null,
+            trackIndex: 0,
+            wasSelected: false,
+            routingPatches: [],
+            automationLaneSnapshots: [],
+            clipSatellites: [],
+            midiNotesByClipId: {},
+            midiCcByClipId: {},
+            midiPitchBendByClipId: {},
+            takeLaneSnapshots: [],
+            sidechainRouteSnapshots: [],
+            ownedModulatorSnapshots: [],
+            incomingModulationMappingSnapshots: [],
+        } as const;
+        const unrelated = { type: 'restoreTracks', payload: { restores: [restore] } } as const;
+        expect(labelAfter(unrelated)).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');
+        const affected = { ...restore, trackId: 'track-1' };
+        const related = { type: 'restoreTracks', payload: { restores: [affected] } } as const;
+        expect(labelAfter(related)).toBe('Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)');
+    });
+
     it('names the source and destination on add and remove while preserving the mapping in replay actions', () => {
         const added = handleAddMapping.describe({ type: 'addMapping', payload: { modulatorId: 'mod-1', mapping } });
         expect(added.label).toBe('Map Filter wobble to Bass · Warm filter · Cutoff');

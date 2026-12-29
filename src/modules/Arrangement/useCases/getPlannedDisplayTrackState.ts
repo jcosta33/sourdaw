@@ -6,8 +6,13 @@ import { type Track } from '../models/Track';
 function affectsDisplayTrack(action: AppAction, trackId: string): boolean {
     switch (action.type) {
         case 'removeAllTracks':
-        case 'restoreTracks':
             return true;
+        case 'restoreTracks':
+            return action.payload.restores.some(
+                (restore) =>
+                    restore.trackId === trackId ||
+                    restore.batchRestoreTracks?.some((sibling) => sibling.trackId === trackId) === true
+            );
         case 'loadPreset':
         case 'loadExternalPlugin':
         case 'discardCreatedTrack':
