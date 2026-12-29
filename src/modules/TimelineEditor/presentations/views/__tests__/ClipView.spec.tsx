@@ -807,7 +807,7 @@ describe('ClipView', () => {
 
         renderWithTooltip(<ClipView />);
 
-        const automationLane = screen.getByTestId('automation-lane') as HTMLDivElement;
+        const automationLane = screen.getByTestId<HTMLDivElement>('automation-lane');
         expect(automationLane.scrollLeft).toBe(0);
 
         fireEvent.click(screen.getByText('trigger-scroll'));

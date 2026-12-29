@@ -256,8 +256,9 @@ cores. Floors remain valid under that load; medians marked unreliable are not up
 | Audio thread, worst quantum, upper bound | 2.4 | 88% | + the largest single duty spike |
 | Worker — Grand Boule DSP | 0.83 – 2.5 | 31% – 95% | separate thread and ring; median is unreliable, not an upper bound |
 
-**DECIDED: the upper bound already fits.**
+**AUDIO COMPUTE DECIDED: the upper bound already fits.**
 Even measured under a load average of 23, the reference project's audio thread does not approach the deadline on compute, and a quieter machine can only lower these numbers. Compute is not the obstacle. Whether quanta are actually missed is a different question, and AC-3 owns it.
+Whole-engine capability is unestablished because the Worker median is unreliable (1 × grand_boule).
 
 ### Occupancy, verified after each timed run
 

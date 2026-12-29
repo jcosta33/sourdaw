@@ -145,6 +145,18 @@
             "specifier": "/src/modules/CrdtDocument/useCases/runCrdtPersistenceOperation.ts"
         },
         {
+            "file": "tests/e2e/crumbsProjectReplacement.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/fileIO/applyImportedProjectData.ts"
+        },
+        {
+            "file": "tests/e2e/crumbsProjectReplacement.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/fileIO/buildProjectData.ts"
+        },
+        {
+            "file": "tests/e2e/crumbsProjectReplacement.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/getProjectSnapshotKey.ts"
+        },
+        {
             "file": "tests/e2e/elasticTransientWorkerPerformance.spec.ts",
             "specifier": "/src/modules/Project/stores/projectStore.ts"
         },
@@ -230,6 +242,14 @@
         },
         {
             "file": "tests/e2e/loopStationFirstPassAcceptance.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
+            "specifier": "/src/modules/AudioEngine/models/RecordingRingProtocol.ts"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
             "specifier": "/src/modules/AudioEngine/repositories/createWebAudioEngine.ts"
         },
         {
@@ -540,6 +560,14 @@
         },
         {
             "file": "tests/e2e/loopStationFirstPassAcceptance.spec.ts",
+            "specifier": "../../src/modules/AudioEngine/repositories/createWebAudioEngine"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
+            "specifier": "../../src/modules/AudioEngine/models/RecordingRingProtocol"
+        },
+        {
+            "file": "tests/e2e/loopStationFixedFirstPassObserver.ts",
             "specifier": "../../src/modules/AudioEngine/repositories/createWebAudioEngine"
         },
         {

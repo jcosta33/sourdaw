@@ -12,6 +12,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 import { getTimeSignatureAtBeat } from '#/modules/Transport/useCases';
+import { shiftLoopOrigin } from '#/utils/clipLoopOrigin';
 
 import {
     type TimelineRenderModel,
@@ -34,7 +35,9 @@ import { getVisibleTimelineTracks } from '../transformers/getVisibleTimelineTrac
 import { applyInlineMidiNotePreview } from './applyInlineMidiNotePreview';
 import { audioProgrammePart } from './audioProgrammePart';
 import { captureWaveformTimeline } from './captureWaveformTimeline';
+import { relocateAudioSourceTimeFields } from './clip/relocateAudioSourceTimeFields';
 import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
+import { hasAudibleCompProgramme } from './comping/hasAudibleCompProgramme';
 import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
 import { projectMidiNotes } from './projectMidiNotes';
@@ -264,9 +267,7 @@ export function buildTimelineRenderModel(
         const mappedTracks: TrackRenderModel[] = visibleTracks.map((track, index) => {
             const baseHeight = getTimelineTrackHeight(track, trackHeightScale, trackHeightPreview);
             const compLane = takeLaneState?.lanes.find((lane) => lane.trackId === track.id);
-            const hasAudibleProgramme =
-                compLane !== undefined &&
-                (compLane.activeCompRegions.length > 0 || (compLane.baseGapAudioSources?.length ?? 0) > 0);
+            const hasAudibleProgramme = hasAudibleCompProgramme(compLane, track.clips);
             const programmeByClip = new Map<string, AudioWaveformProgrammePart[]>();
             if (hasAudibleProgramme) {
                 for (const resolved of resolveCompingProgramme(track.id, track.clips, takeLaneState, timeline)) {
@@ -539,6 +540,7 @@ export function buildTimelineRenderModel(
                     }
                     const sameDuration = Math.abs(pos.endBeat - pos.startBeat - (base.endBeat - base.startBeat)) < 1e-9;
                     const shift = sameDuration ? pos.startBeat - base.startBeat : 0;
+                    const relocatedAudioSource = relocateAudioSourceTimeFields(base, shift);
                     const audioProgramme =
                         shift === 0
                             ? base.audioProgramme
@@ -563,8 +565,10 @@ export function buildTimelineRenderModel(
                         audioOffsetSeconds: pos.audioOffsetSeconds ?? base.audioOffsetSeconds,
                         audioLoopStartSeconds: pos.audioLoopStartSeconds ?? base.audioLoopStartSeconds,
                         audioLoopPassEntrySeconds: pos.audioLoopPassEntrySeconds ?? base.audioLoopPassEntrySeconds,
-                        audioLoopPassOriginBeat: pos.audioLoopPassOriginBeat ?? base.audioLoopPassOriginBeat,
-                        loopOriginBeat: pos.loopOriginBeat ?? base.loopOriginBeat,
+                        audioLoopPassOriginBeat:
+                            pos.audioLoopPassOriginBeat ?? relocatedAudioSource.audioLoopPassOriginBeat,
+                        loopOriginBeat:
+                            pos.loopOriginBeat ?? shiftLoopOrigin({ loopOriginBeat: base.loopOriginBeat }, shift),
                         loopLength: pos.loopLength ?? base.loopLength,
                         clipStartTempo: readTempoAtBeat({ beat: pos.startBeat }),
                         midiOffsetBeats: pos.midiOffsetBeats ?? base.midiOffsetBeats,

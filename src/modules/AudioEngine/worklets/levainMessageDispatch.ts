@@ -230,7 +230,8 @@ function dispatchLegatoTransition(
         LEGATO_TRANSITION_TYPE_IDS[msg.transitionType] ?? 0,
         LEGATO_DYNAMIC_IDS[msg.dynamic] ?? 0,
         msg.sampleId,
-        msg.crossfadeOutMs
+        msg.crossfadeOutMs,
+        msg.micId
     );
 }
 

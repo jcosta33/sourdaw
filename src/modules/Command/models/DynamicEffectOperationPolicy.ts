@@ -237,6 +237,8 @@ export const commandRequiresDynamicEffectsByActionType: { readonly [Type in AppA
     restoreClipLoopLength: false,
     createGrooveTemplate: false,
     renameGrooveTemplate: false,
+    editMixerSnapshot: false,
+    applyMixerSnapshot: false,
     restoreGrooveTemplateName: false,
     deleteGrooveTemplate: false,
     restoreDeletedGrooveTemplate: false,

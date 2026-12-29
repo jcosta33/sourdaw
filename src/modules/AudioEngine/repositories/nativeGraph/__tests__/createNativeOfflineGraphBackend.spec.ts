@@ -16,11 +16,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { type AudioGraphCommandBatch } from '../../../models/AudioGraphBackend';
 import { createNativeOfflineGraphBackend, NATIVE_OFFLINE_BACKEND_ID } from '../createNativeOfflineGraphBackend';
 import {
+    type BeginGraphOfflineInput,
     type MapGraphBatchInput,
     type NativeGraphTransport,
+    type NextGraphOfflineSectionInput,
     type RegisterTimelineSampleInput,
     type RenderGraphOfflineInput,
 } from '../nativeGraphTransport';
+import { NATIVE_OFFLINE_RENDER_MAX_FRAMES, NATIVE_OFFLINE_SECTION_FRAMES } from '../nativeOfflineRenderFrames';
 import { nativeTimelineMaterialLeases } from '../nativeTimelineMaterialLeases';
 import {
     claimedNativeSampleBankKeysByBackend,
@@ -98,6 +101,12 @@ function scriptedTransport(options?: {
             renders.push(input);
             return interleavedBytes(input.frames, (frame, channel) => (channel === 0 ? frame : -frame));
         },
+        async beginGraphOffline() {
+            throw new Error('the scripted spec uses the sectioned transport for sectioned renders');
+        },
+        async nextGraphOfflineSection() {
+            throw new Error('the scripted spec uses the sectioned transport for sectioned renders');
+        },
         async mapGraphBatch(input) {
             const refusal = options?.refuseMap?.(input);
             if (refusal !== undefined) {
@@ -116,6 +125,61 @@ function scriptedTransport(options?: {
         applyGraphCommands: vi.fn(async () => ({ acceptance: 'accepted' })),
     };
     return { ...withNativeTimelineMaterialTransport(transport), registered, renders, maps };
+}
+
+type StreamingTransport = NativeGraphTransport & {
+    begins: BeginGraphOfflineInput[];
+    pulls: NextGraphOfflineSectionInput[];
+    cancels: string[];
+    renders: RenderGraphOfflineInput[];
+};
+
+/** A native host whose sectioned render answers scripted sections. */
+function streamingTransport(options: {
+    reply: (begin: BeginGraphOfflineInput, index: number) => Uint8Array;
+    oneShot?: (input: RenderGraphOfflineInput) => Promise<Uint8Array>;
+}): StreamingTransport {
+    const begins: BeginGraphOfflineInput[] = [];
+    const pulls: NextGraphOfflineSectionInput[] = [];
+    const cancels: string[] = [];
+    const renders: RenderGraphOfflineInput[] = [];
+    const transport: NativeGraphTransport = {
+        registerTimelineSample: () => Promise.resolve(),
+        beginLevainBank: () => Promise.reject(new Error('the streaming spec stages no levain bank')),
+        registerLevainSample: () => Promise.reject(new Error('the streaming spec stages no levain bank')),
+        commitLevainBank: () => Promise.reject(new Error('the streaming spec stages no levain bank')),
+        releaseLevainBank: () => Promise.reject(new Error('the streaming spec stages no levain bank')),
+        applyGraphCommands: () => Promise.reject(new Error('the streaming spec never starts the live engine')),
+        mapGraphBatch: () => Promise.resolve({ acceptance: 'accepted', application: 'applied', reports: [] }),
+        renderGraphOffline: (input) => {
+            renders.push(input);
+            if (options.oneShot) {
+                return options.oneShot(input);
+            }
+            return Promise.reject(new Error('the streaming spec must not use the one-shot reply'));
+        },
+        beginGraphOffline: (input) => {
+            begins.push(input);
+            return Promise.resolve({ frames: input.frames });
+        },
+        nextGraphOfflineSection: (input) => {
+            const index = pulls.length;
+            pulls.push(input);
+            try {
+                return Promise.resolve(options.reply(begins.at(-1)!, index));
+            } catch (error) {
+                if (error instanceof Error) {
+                    return Promise.reject(error);
+                }
+                return Promise.reject(new Error(String(error)));
+            }
+        },
+        cancelGraphOfflineRender: (renderId) => {
+            cancels.push(renderId);
+            return Promise.resolve();
+        },
+    };
+    return { ...withNativeTimelineMaterialTransport(transport), begins, pulls, cancels, renders };
 }
 
 function clipCommand(sourceId: string, buffer?: AudioBuffer) {
@@ -852,5 +916,429 @@ describe('createNativeOfflineGraphBackend', () => {
 
         expect(releases).toContain('levain:trombone');
         expect(registeredNativeSampleBankKeys.has('levain:trombone')).toBe(false);
+    });
+
+    describe('the sectioned render', () => {
+        it('streams past the one-shot bound straight into the destination', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * 8;
+                    const count = Math.min(8, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport,
+                oneShotFrameLimit: 10,
+            });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(25);
+            const right = new Float32Array(25);
+
+            await backend.renderInto({ frameCount: 25, left, right }, 25);
+
+            expect(transport.renders).toHaveLength(0);
+            expect(transport.begins).toHaveLength(1);
+            expect(transport.begins[0]).toMatchObject({ frames: 25, sampleRate: SAMPLE_RATE });
+            expect(transport.pulls).toHaveLength(4);
+            expect(transport.pulls.map((pull) => pull.renderId)).toEqual([
+                transport.begins[0]!.renderId,
+                transport.begins[0]!.renderId,
+                transport.begins[0]!.renderId,
+                transport.begins[0]!.renderId,
+            ]);
+            expect([...left]).toEqual(Array.from({ length: 25 }, (_unused, frame) => frame));
+            expect([...right]).toEqual(Array.from({ length: 25 }, (_unused, frame) => frame + 1_000));
+            expect(transport.cancels).toEqual([]);
+        });
+
+        it('crops a selection window while discarding history and tail in bounded sections', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * 8;
+                    const count = Math.min(8, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport,
+                oneShotFrameLimit: 10,
+            });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(20);
+            const right = new Float32Array(20);
+
+            await backend.renderInto({ frameCount: 12, left, right }, 30, { cropStartFrame: 9 });
+
+            expect(transport.begins[0]).toMatchObject({ frames: 30 });
+            expect(transport.pulls).toHaveLength(4);
+            expect([...left.subarray(0, 12)]).toEqual(Array.from({ length: 12 }, (_unused, frame) => frame + 9));
+            expect([...right.subarray(0, 12)]).toEqual(Array.from({ length: 12 }, (_unused, frame) => frame + 1_009));
+            // The destination's tail is not a staging area: only the output
+            // window is written.
+            expect([...left.subarray(12)]).toEqual(Array.from({ length: 8 }, () => 0));
+            expect([...right.subarray(12)]).toEqual(Array.from({ length: 8 }, () => 0));
+            expect(transport.cancels).toEqual([]);
+        });
+
+        it('uses the one-shot command for a programme of exactly one section', async () => {
+            const result = interleavedBytes(NATIVE_OFFLINE_SECTION_FRAMES, (frame, channel) =>
+                channel === 0 ? frame : -frame
+            );
+            const transport = streamingTransport({
+                reply: () => new Uint8Array(0),
+                oneShot: () => Promise.resolve(result),
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(NATIVE_OFFLINE_SECTION_FRAMES);
+            const right = new Float32Array(NATIVE_OFFLINE_SECTION_FRAMES);
+
+            await backend.renderInto(
+                { frameCount: NATIVE_OFFLINE_SECTION_FRAMES, left, right },
+                NATIVE_OFFLINE_SECTION_FRAMES
+            );
+
+            expect(transport.renders).toHaveLength(1);
+            expect(transport.begins).toEqual([]);
+            expect(transport.pulls).toEqual([]);
+            expect(left[0]).toBe(0);
+            expect(left[NATIVE_OFFLINE_SECTION_FRAMES - 1]).toBe(NATIVE_OFFLINE_SECTION_FRAMES - 1);
+            expect(right[NATIVE_OFFLINE_SECTION_FRAMES - 1]).toBe(-(NATIVE_OFFLINE_SECTION_FRAMES - 1));
+        });
+
+        it('uses a sectioned session at exactly one section when the render prints its compensation head', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * 4;
+                    const count = Math.min(4, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const frames = NATIVE_OFFLINE_SECTION_FRAMES;
+            const left = new Float32Array(frames);
+            const right = new Float32Array(frames);
+
+            await backend.renderInto({ frameCount: frames, left, right }, frames, {
+                printsCompensationHead: true,
+            });
+
+            expect(transport.renders).toEqual([]);
+            expect(transport.begins).toHaveLength(1);
+            expect(transport.begins[0]).toMatchObject({ frames, printsCompensationHead: true });
+            expect(transport.pulls).toHaveLength(Math.ceil(frames / 4));
+            expect(left[frames - 1]).toBe(frames - 1);
+            expect(right[frames - 1]).toBe(frames - 1 + 1_000);
+        });
+
+        it('uses a sectioned session for a programme one frame past one section', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * NATIVE_OFFLINE_SECTION_FRAMES;
+                    const count = Math.min(NATIVE_OFFLINE_SECTION_FRAMES, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const frames = NATIVE_OFFLINE_SECTION_FRAMES + 1;
+            const left = new Float32Array(frames);
+            const right = new Float32Array(frames);
+
+            await backend.renderInto({ frameCount: frames, left, right }, frames);
+
+            expect(transport.renders).toEqual([]);
+            expect(transport.begins).toHaveLength(1);
+            expect(transport.begins[0]).toMatchObject({ frames });
+            expect(transport.pulls).toHaveLength(2);
+            expect(left[frames - 1]).toBe(frames - 1);
+            expect(right[frames - 1]).toBe(frames - 1 + 1_000);
+        });
+
+        it('lets a test lower the one-shot cutoff below the shipped one section', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * 4;
+                    const count = Math.min(4, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport,
+                oneShotFrameLimit: 10,
+            });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const frames = 11;
+            const left = new Float32Array(frames);
+            const right = new Float32Array(frames);
+
+            await backend.renderInto({ frameCount: frames, left, right }, frames);
+
+            expect(transport.renders).toEqual([]);
+            expect(transport.begins).toHaveLength(1);
+            expect(transport.pulls).toHaveLength(3);
+            expect(left[frames - 1]).toBe(frames - 1);
+            expect(right[frames - 1]).toBe(frames - 1 + 1_000);
+        });
+
+        it('keeps Float32Array scratch within one section for one-shot at the cutoff and a long cropped sectioned render', async () => {
+            const section = NATIVE_OFFLINE_SECTION_FRAMES;
+            const oneShotReply = interleavedBytes(section, (frame, channel) => (channel === 0 ? frame : -frame));
+            const oneShotTransport = streamingTransport({
+                reply: () => new Uint8Array(0),
+                oneShot: () => Promise.resolve(oneShotReply),
+            });
+            const oneShotBackend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport: oneShotTransport,
+            });
+            await oneShotBackend.apply({ schemaVersion: 1, commands: [] });
+            const oneShotLeft = new Float32Array(section);
+            const oneShotRight = new Float32Array(section);
+
+            const frames = section * 2 + 17;
+            const longTransport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * section;
+                    const count = Math.min(section, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const longBackend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport: longTransport,
+            });
+            await longBackend.apply({ schemaVersion: 1, commands: [] });
+            const cropStart = section + 123;
+            const targetFrames = 64;
+            const longLeft = new Float32Array(targetFrames);
+            const longRight = new Float32Array(targetFrames);
+
+            const OriginalFloat32Array = globalThis.Float32Array;
+            const allocations: number[] = [];
+            class ObservedFloat32Array extends OriginalFloat32Array {
+                constructor(
+                    ...args: [number] | [ArrayLike<number> | ArrayBufferLike] | [ArrayBufferLike, number?, number?]
+                ) {
+                    super(...(args as [number]));
+                    if (typeof args[0] === 'number') {
+                        allocations.push(args[0]);
+                    }
+                }
+            }
+            vi.stubGlobal('Float32Array', ObservedFloat32Array);
+            try {
+                await oneShotBackend.renderInto(
+                    { frameCount: section, left: oneShotLeft, right: oneShotRight },
+                    section
+                );
+                expect(allocations.length).toBeGreaterThan(0);
+                expect(Math.max(...allocations)).toBe(section);
+                expect(allocations.every((length) => length <= section)).toBe(true);
+                expect(allocations).not.toContain(section + 1);
+
+                allocations.length = 0;
+                await longBackend.renderInto({ frameCount: targetFrames, left: longLeft, right: longRight }, frames, {
+                    cropStartFrame: cropStart,
+                });
+                expect(allocations.length).toBeGreaterThan(0);
+                expect(Math.max(...allocations)).toBe(section);
+                expect(allocations.every((length) => length <= section)).toBe(true);
+                expect(allocations).not.toContain(frames);
+                expect(longLeft[0]).toBe(cropStart);
+                expect(longRight[0]).toBe(cropStart + 1_000);
+            } finally {
+                vi.unstubAllGlobals();
+            }
+        });
+
+        it('retries a one-shot head-past-ceiling refusal through the sectioned commands', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * 3;
+                    const count = Math.min(3, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 10));
+                },
+                oneShot: () =>
+                    Promise.reject(
+                        new Error(
+                            'Error invoking remote method "sourdaw:invoke:render_graph_offline": ' +
+                                'offline-render-head-past-ceiling: frame count 6 plus a 512-frame head ' +
+                                'exceeds the offline render ceiling'
+                        )
+                    ),
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(6);
+            const right = new Float32Array(6);
+
+            await backend.renderInto({ frameCount: 6, left, right }, 6);
+
+            expect(transport.renders).toHaveLength(1);
+            expect(transport.begins).toHaveLength(1);
+            expect(transport.begins[0]!.renderId).not.toBe(transport.renders[0]!.renderId);
+            expect(transport.pulls).toHaveLength(2);
+            expect([...left]).toEqual([0, 1, 2, 3, 4, 5]);
+            expect([...right]).toEqual([10, 11, 12, 13, 14, 15]);
+            expect(transport.cancels).toEqual([]);
+        });
+
+        it.each([44_100, 48_000, 96_000])('streams at %i Hz into the destination', async (sampleRate) => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * 3;
+                    const count = Math.min(3, begin.frames - offset);
+                    return interleavedBytes(count, (frame) => offset + frame);
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({
+                sampleRate,
+                transport,
+                oneShotFrameLimit: 2,
+            });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(5);
+            const right = new Float32Array(5);
+
+            await backend.renderInto({ frameCount: 5, left, right }, 5);
+
+            expect(transport.begins[0]!.sampleRate).toBe(sampleRate);
+            expect([...left]).toEqual([0, 1, 2, 3, 4]);
+        });
+
+        it('renders a selection window ending after ten minutes in bounded sections', async () => {
+            const frames = NATIVE_OFFLINE_RENDER_MAX_FRAMES + 1;
+            const selectionStart = frames - 100;
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * NATIVE_OFFLINE_SECTION_FRAMES;
+                    const count = Math.min(NATIVE_OFFLINE_SECTION_FRAMES, begin.frames - offset);
+                    const bytes = new Uint8Array(count * 8);
+                    if (offset + count === begin.frames) {
+                        new DataView(bytes.buffer).setFloat32((count - 1) * 8, 0.5, true);
+                    }
+                    return bytes;
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(100);
+            const right = new Float32Array(100);
+
+            await backend.renderInto({ frameCount: 100, left, right }, frames, { cropStartFrame: selectionStart });
+
+            expect(transport.renders).toHaveLength(0);
+            expect(transport.begins[0]!.frames).toBe(frames);
+            expect(transport.pulls).toHaveLength(Math.ceil(frames / NATIVE_OFFLINE_SECTION_FRAMES));
+            expect(left[99]).toBe(0.5);
+            expect(left[98]).toBe(0);
+            expect(right[99]).toBe(0);
+        });
+
+        it('releases a sectioned render when a section pull fails', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    if (index === 1) {
+                        throw new Error('the section pull failed');
+                    }
+                    return interleavedBytes(Math.min(4, begin.frames), () => 0);
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport,
+                oneShotFrameLimit: 1,
+            });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(8);
+            const right = new Float32Array(8);
+
+            await expect(backend.renderInto({ frameCount: 8, left, right }, 8)).rejects.toThrow(
+                'the section pull failed'
+            );
+
+            expect(transport.cancels).toEqual([transport.begins[0]!.renderId]);
+        });
+
+        it('does not begin the sectioned retry when the export was already cancelled', async () => {
+            const abort = new AbortController();
+            const transport = streamingTransport({
+                reply: () => interleavedBytes(3, () => 0),
+                oneShot: () => {
+                    abort.abort();
+                    return Promise.reject(
+                        new Error('offline-render-head-past-ceiling: frame count 6 plus a 512-frame head')
+                    );
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(6);
+            const right = new Float32Array(6);
+
+            await expect(
+                backend.renderInto({ frameCount: 6, left, right }, 6, { abortSignal: abort.signal })
+            ).rejects.toThrow('offline-render-head-past-ceiling');
+
+            expect(transport.renders).toHaveLength(1);
+            expect(transport.begins).toEqual([]);
+            expect(transport.cancels).toEqual([transport.renders[0]!.renderId]);
+        });
+
+        it('keeps pulling through sections that lie wholly inside the compensation head', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    if (index < 2) {
+                        return new Uint8Array(0);
+                    }
+                    const offset = (index - 2) * 4;
+                    const count = Math.min(4, begin.frames - offset);
+                    return interleavedBytes(count, (frame) => offset + frame);
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport,
+                oneShotFrameLimit: 1,
+            });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(8);
+            const right = new Float32Array(8);
+
+            await backend.renderInto({ frameCount: 8, left, right }, 8);
+
+            expect(transport.pulls).toHaveLength(4);
+            expect([...left]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+            expect(transport.cancels).toEqual([]);
+        });
+
+        it('signals the native cancel when the abort signal is already aborted', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * 4;
+                    return interleavedBytes(Math.min(4, begin.frames - offset), () => 0);
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport,
+                oneShotFrameLimit: 1,
+            });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const abort = new AbortController();
+            abort.abort();
+            const left = new Float32Array(8);
+            const right = new Float32Array(8);
+
+            await backend.renderInto({ frameCount: 8, left, right }, 8, { abortSignal: abort.signal });
+
+            expect(transport.cancels).toEqual([transport.begins[0]!.renderId]);
+        });
     });
 });

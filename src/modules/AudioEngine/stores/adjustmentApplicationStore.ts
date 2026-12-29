@@ -4,7 +4,8 @@ import { type AdjustmentEffectType } from '#/modules/Arrangement/stores';
 /**
  * Shape of a single scheduler-tick application of an adjustment layer.
  * Duplicated from `AdjustmentLayer` in Arrangement to keep engine-side code
- * free of cross-module model dependencies (AGENTS.md — model isolation).
+ * free of cross-module model dependencies
+ * (docs/architecture/03-typescript-module.md §Model isolation across modules).
  */
 export type AppliedLayerRecord = {
     layerId: string;

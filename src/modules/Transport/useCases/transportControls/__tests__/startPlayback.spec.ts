@@ -80,6 +80,8 @@ vi.mock('#/modules/AudioEngine/stores', async (importOriginal) => ({
     readNativeClapAuxReturnRecordingRefusal: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getCachedAudioBuffer: vi.fn(() => null),
+    getCompensationDelay: vi.fn(() => 0),
     AudioEngineToken: {
         beginAudioPreviewIntent: previewIntents.beginOrdinary,
         beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,

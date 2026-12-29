@@ -406,6 +406,8 @@ export const macroReplayRemapByActionType: {
     restoreClipLoopLength: remapClip,
     createGrooveTemplate: leaveReferencesUnmapped,
     renameGrooveTemplate: leaveReferencesUnmapped,
+    editMixerSnapshot: leaveReferencesUnmapped,
+    applyMixerSnapshot: leaveReferencesUnmapped,
     restoreGrooveTemplateName: leaveReferencesUnmapped,
     deleteGrooveTemplate: leaveReferencesUnmapped,
     restoreDeletedGrooveTemplate: leaveReferencesUnmapped,

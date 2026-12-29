@@ -255,7 +255,7 @@ function validParking(advanced: number, clicked: number, paused: number, hold: n
 
 /** The shipped readout splits each musical segment into a separate element. */
 export function renderedPlayheadBeat(text: string): number | null {
-    const match = /^bars\s*(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/iu.exec(text.trim());
+    const match = /^(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/u.exec(text.trim());
     if (match === null) {
         return null;
     }

@@ -68,10 +68,15 @@ const roots: string[] = [];
 const prefix = 'faustwasm-0.20.2-source/';
 
 function member(path: string, type: 'File' | 'SymbolicLink' = 'File'): Buffer {
+    // Real symlinks carry their target in linkpath with no body; tar >=8.2 rejects symlink entries that carry data.
+    const size = type === 'SymbolicLink' ? 0 : 1;
     const header = Buffer.alloc(512);
-    new Header({ path, type, linkpath: type === 'SymbolicLink' ? '/outside' : undefined, size: 1, mode: 0o644 }).encode(
+    new Header({ path, type, linkpath: type === 'SymbolicLink' ? '/outside' : undefined, size, mode: 0o644 }).encode(
         header
     );
+    if (size === 0) {
+        return header;
+    }
     return Buffer.concat([header, Buffer.from('x'), Buffer.alloc(511)]);
 }
 
