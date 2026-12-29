@@ -37,11 +37,11 @@ use vintage::{VintageMode, VintageProcessor};
 use wasm_bindgen::prelude::*;
 
 /// Replace every non-finite sample (NaN, +Inf, -Inf) in `block` with silence,
-/// returning the count scrubbed (DSP-8). A single non-finite sample in a
-/// WebAudio output buffer propagates and can silence the whole downstream
-/// graph, so the reverb output is scrubbed at the boundary before the buffer
-/// pointer is returned to the AudioWorklet. RT-safe: no allocation, one branch
-/// per sample.
+/// returning the count scrubbed. A single non-finite sample in a WebAudio
+/// output buffer propagates and can silence the whole downstream graph, so the
+/// reverb output is scrubbed at the boundary before the buffer pointer is
+/// returned to the AudioWorklet. RT-safe: no allocation, one branch per
+/// sample.
 #[inline]
 fn sanitize_block(block: &mut [f32]) -> usize {
     let mut scrubbed = 0;
@@ -56,7 +56,7 @@ fn sanitize_block(block: &mut [f32]) -> usize {
 
 /// Install `console_error_panic_hook` once at wasm module init so a Rust panic
 /// surfaces a readable message on the JS console instead of an opaque
-/// `unreachable` trap that silently poisons the AudioWorklet instance (WB-6).
+/// `unreachable` trap that silently poisons the AudioWorklet instance.
 /// Wasm-only by construction; the native build is unaffected.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
@@ -64,9 +64,9 @@ fn init_panic_hook() {
     console_error_panic_hook::set_once();
 }
 
-// ---------------------------------------------------------------------------
-// Algorithm enum
-// ---------------------------------------------------------------------------
+//
+//
+//
 
 // Wire values of the `algorithm` parameter.
 // This dispatch is a wire format — the value is written into
@@ -84,7 +84,7 @@ const ALGORITHM_FDN8: u8 = 1;
 const ALGORITHM_FDN16: u8 = 2;
 /// Wire id selecting the spring model.
 const ALGORITHM_SPRING: u8 = 3;
-// 4 = Convolution and 5 = Hybrid: reserved, not free — see the match arm.
+// 4 = Convolution and 5 = Hybrid: reserved, not free.
 /// Wire id selecting the reverse-envelope engine.
 const ALGORITHM_REVERSE: u8 = 6;
 
@@ -94,7 +94,7 @@ const ALGORITHM_REVERSE: u8 = 6;
 /// `ProofChamberInstance::new` and live in `ExposedEngines`, so this enum is
 /// only a discriminant. That is what makes `set_param("algorithm", …)`
 /// allocation-free — it arrives from the AudioWorklet's `port.onmessage`, on
-/// the render thread, and it used to construct the engine it selected (#3307).
+/// the render thread, and constructing the selected engine there would allocate.
 ///
 /// The two convolution-backed variants carry theirs instead, because no wire
 /// value constructs them: `select_unexposed_engine` is Rust-only, off the audio
@@ -141,9 +141,9 @@ pub enum UnexposedEngine {
     Hybrid,
 }
 
-// ---------------------------------------------------------------------------
-// Parameter cache
-// ---------------------------------------------------------------------------
+//
+//
+//
 
 /// Longest parameter name the cache stores, in bytes.
 ///
@@ -166,16 +166,16 @@ const MAX_CACHED_NAME_LEN: usize = 32;
 ///
 /// The limit is a bound, not a policy: it exists because growing the backing
 /// store would allocate on the audio thread. Past it `record` evicts the
-/// least-recently-written entry rather than refusing the incoming one — see
-/// there for why that direction.
+/// least-recently-written entry rather than refusing the incoming one,
+/// because the refused name would otherwise be forwarded and then lost.
 const PARAMETER_CACHE_CAPACITY: usize = 64;
 
 /// One remembered `set_param` write.
 ///
 /// The name is stored inline rather than as a `String` because `set_param` is
 /// reached from the audio thread: `String::from(name)` would allocate on the
-/// first write of every name, and `tests/reverb_process_rt.rs` plus
-/// `numeric_automation_setter_does_not_allocate` both pin that it does not.
+/// first write of every name. The allocation guards therefore pin this path
+/// silent.
 #[derive(Clone, Copy)]
 struct CachedParameter {
     name: [u8; MAX_CACHED_NAME_LEN],
@@ -261,20 +261,20 @@ impl CachedParameter {
 /// derives `dispersion` from it, so whichever of the two was written last
 /// decides the allpass coefficients. Replaying in first-insertion order would
 /// invert that pair whenever the earlier-introduced name was rewritten later.
-/// `tests/algorithm_switch_parameter_retention.rs` discriminates the two.
+/// A guard that compares round trips discriminates the two.
 ///
-/// # Prior latch exception eliminated
+/// # Cached values, not write history
 ///
-/// This is a cache of values, not a log of writes, so any latch fired by a value
-/// that was later overwritten would not be reproduced. Previously,
-/// `ProofChamber::set_param`'s `freeze` arm switched `shimmer.enabled` off as a
-/// side effect, leaving shimmer permanently silenced after `freeze` was turned
-/// off until a round trip or re-send restored it.
+/// This is a cache of values, not a log of writes, so a latch fired by a value
+/// that was later overwritten is not reproduced. `freeze` must not switch
+/// `shimmer.enabled` off as a side effect: that would leave shimmer silenced
+/// after `freeze` was turned off until a round trip or re-send restored it.
 ///
-/// Shimmer is now dynamically derived at process time (`shimmer && !freeze`),
-/// exactly as `decay`, `input_gain`, and `damp` are, eliminating that
-/// write-latch asymmetry. Both the live engine and a round trip now agree with
-/// the cached parameters.
+/// Shimmer is therefore derived at process time (`shimmer && !freeze`), exactly
+/// as `decay`, `input_gain`, and `damp` are. Both the live engine and a round
+/// trip agree with the cached parameters, and no cached value can leave a
+/// persistent latch behind. The cache stores values, so replaying them cannot
+/// recreate a side effect that only a particular write would have produced.
 struct ParameterCache {
     entries: Vec<CachedParameter>,
 }
@@ -304,10 +304,10 @@ impl ParameterCache {
         // A full cache evicts its oldest entry rather than refusing the write
         // that has just arrived. Refusing it is the worse direction by some
         // distance: the incoming name would be forwarded live and then
-        // dropped at the next algorithm switch, which is #1544 again, silently
-        // and permanently for that name — while the entry being protected is
-        // the one nobody has touched for longest. Entries are already held in
-        // recency order, so the victim is the front.
+        // dropped at the next algorithm switch, silently and permanently for
+        // that name — while the entry being protected is the one nobody has
+        // touched for longest. Entries are already held in recency order, so
+        // the victim is the front.
         //
         // Unreachable through any writer that exists: `ProofChamberNode`
         // sends descriptor ids, the `dutch-oven` descriptor declares 22
@@ -326,9 +326,9 @@ impl ParameterCache {
     }
 }
 
-// ---------------------------------------------------------------------------
-// WASM instance — unified interface
-// ---------------------------------------------------------------------------
+//
+//
+//
 
 /// Frames one `ProofChamberInstance::process` call can render.
 ///
@@ -370,9 +370,9 @@ impl ProofChamberInstance {
         sanitize_block(&mut self.out_left[..size]);
         sanitize_block(&mut self.out_right[..size]);
 
-        // One match on the active discriminant per block, exactly as before:
-        // the engines moved out of the enum, the dispatch did not change shape
-        // and no per-sample branch was added.
+        // One match on the active discriminant per block: dispatch is per
+        // block, not per sample, so the engine variants cost no per-sample
+        // branch and the hot loop stays a single branch per block.
         match &mut self.active {
             ReverbEngine::Plate => self
                 .engines
@@ -402,7 +402,7 @@ impl ProofChamberInstance {
             }
         }
 
-        // Apply vintage character
+        //
         self.vintage
             .process(&mut self.out_left[..size], &mut self.out_right[..size]);
 
@@ -434,7 +434,7 @@ impl ProofChamberInstance {
             nan_flush_count: 0,
             // Empty, so an instance that is never written to renders its
             // constructor defaults and a first `algorithm` write replays
-            // nothing into the engine it builds.
+            // nothing into the engine it selects.
             params: ParameterCache::new(),
             // Missing from legacy project parameter maps by design.
             fdn_damping_version: 1,
@@ -442,7 +442,7 @@ impl ProofChamberInstance {
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {
-        // Global params
+        //
         match name {
             "fdn_damping_version" => {
                 self.fdn_damping_version = match value {
@@ -475,18 +475,18 @@ impl ProofChamberInstance {
                     _ => ReverbEngine::Plate,
                 };
                 // The engine selected above is still holding the tail and the
-                // parameter values it had when it was last live. This is what
-                // the reconstruction that used to stand here produced for free,
-                // and what the replay below is written against: it puts the
-                // engine back to exactly its constructor state, reusing the
-                // buffers it already owns rather than allocating new ones.
+                // parameter values it had when it was last live. The reset below
+                // puts it back to exactly its constructor state, reusing the
+                // buffers it already owns rather than allocating new ones. The
+                // replay that follows is written against that factory-fresh
+                // state; rebuilding the engine here would not be audio-thread safe.
                 self.reset_active_engine();
                 self.apply_fdn_damping_version();
                 // The engine above is factory-fresh and knows nothing about
-                // the sound the user had built. Without this line every
+                // the sound the user had built. Without this replay every
                 // parameter is discarded on every algorithm change, which is
                 // measurable as a round-tripped plate rendering bit-identical
-                // to one that was never told anything (#1544).
+                // to one that was never told anything.
                 self.replay_cached_parameters();
                 return;
             }
@@ -512,9 +512,9 @@ impl ProofChamberInstance {
     }
 
     pub fn set_param_by_id(&mut self, param_id: u32, value: f32) {
-        // Wire names here restate the vocabulary daw-dsp owns in
-        // `crates/daw-dsp/src/params.rs` (this crate cannot depend on that
-        // one); keep the names in step with it.
+        // The numeric ids map onto the shared wire vocabulary of the Dutch
+        // Oven; keep the names in step with the other engines and with the
+        // host that writes them.
         let name = match param_id {
             0 => "mix",
             1 => "decay",
@@ -564,7 +564,7 @@ impl ProofChamberInstance {
     }
 
     /// Number of non-finite output samples scrubbed to silence since
-    /// construction (DSP-8). Non-zero means a poisoned block was caught at the
+    /// construction. Non-zero means a poisoned block was caught at the
     /// wasm output boundary and surfaced for health telemetry.
     pub fn get_nan_flush_count(&self) -> f64 {
         self.nan_flush_count as f64
@@ -580,7 +580,7 @@ impl ProofChamberInstance {
     /// segment offsets, and the head/dry reference takes the remaining 128.
     pub fn get_latency(&self) -> u32 {
         match &self.active {
-            ReverbEngine::Convolution(_) => 128, // convolution::GLOBAL_LATENCY (HEAD_SIZE)
+            ReverbEngine::Convolution(_) => 128, // convolution alignment latency
             ReverbEngine::Hybrid(_) => 128,
             _ => 0, // algorithmic reverbs have zero latency
         }
@@ -663,10 +663,10 @@ impl ProofChamberInstance {
     /// Put the selected engine back into the state its constructor leaves it
     /// in, reusing every buffer it already owns.
     ///
-    /// This is the whole of what the `algorithm` arm's reconstruction used to
-    /// buy, minus the allocation: an engine that was live earlier is still
-    /// carrying its tail and the parameters written to it, and the replay that
-    /// follows a switch assumes a factory-fresh engine underneath it.
+    /// The `algorithm` arm resets rather than reconstructs, so the engine's
+    /// old state is discarded without allocating: an engine that was live earlier
+    /// is still carrying its tail and the parameters written to it, and the replay
+    /// that follows a switch assumes a factory-fresh engine underneath it.
     fn reset_active_engine(&mut self) {
         match &mut self.active {
             ReverbEngine::Plate => self.engines.plate.reset(),
@@ -685,8 +685,8 @@ impl ProofChamberInstance {
     /// Not exported to JS, which is the whole point: the worklet has no way to
     /// call it, so a preset, a project file or a model-emitted parameter write
     /// cannot reach these engines. It exists so they stay under test — the
-    /// allocation pin in `tests/reverb_process_rt.rs` needs to drive the
-    /// convolution render path — rather than being quietly untested code that
+    /// allocation pin needs to drive the convolution render path — rather than
+    /// being quietly untested code that
     /// nobody can run at all.
     ///
     /// This is the one selection that still *constructs*, and it is allowed to:
@@ -702,13 +702,13 @@ impl ProofChamberInstance {
             }
             UnexposedEngine::Hybrid => ReverbEngine::Hybrid(Box::new(HybridReverb::new(sr))),
         };
-        // Same replay as the wire path, so this site cannot drift into the
-        // defect that one came out of. What the replay does not carry is the
-        // impulse response: `load_ir` state is not a parameter and is not
-        // cached, so a reconstruction still drops it. That is the
-        // same defect shape one level down, and it is not fixed here because
-        // `load_ir` has no caller anywhere in the application — when a
-        // transport for it exists, it needs the same treatment.
+        // Same replay as the wire path, so the two cannot drift apart. What the
+        // replay does not carry is the impulse response: `load_ir` state is not a
+        // parameter and is not cached, so a reconstruction still drops it. This
+        // gap is not fixed here because `load_ir` has no caller anywhere in the
+        // application. When a transport for it exists, the selected engine must be
+        // handed that state too, so the replay path needs the same treatment for
+        // it.
         self.replay_cached_parameters();
     }
 
@@ -721,17 +721,17 @@ impl ProofChamberInstance {
     ///
     /// Every write here is a `set_param` forward and nothing more, so this runs
     /// under the same allocation contract as a live automation write: an
-    /// `algorithm` change reaches it from the render thread, and
-    /// `algorithm_switch_does_not_allocate` pins that the whole path is silent
-    /// to the allocator.
+    /// `algorithm` change reaches it from the render thread, and the switch
+    /// allocation guard pins that the whole path is silent to the allocator.
+    /// The replay must not allocate, even when the cache is full.
     ///
-    /// It used to say allocation happened here, because it only ever followed
-    /// an engine construction that had just allocated every delay buffer, and
-    /// because an FDN `size` write rebuilt its delay table. Neither is true:
-    /// the tank is allocated once for its longest reachable delay
-    /// (`crates/proof-chamber/tests/fdn_size_automation_rt.rs`), and the
-    /// selection ahead of this resets a preallocated engine rather than
-    /// building one (#3307).
+    /// The tank is allocated once for its longest reachable delay, and the
+    /// selection ahead of this resets a preallocated engine rather than building
+    /// one. This is why the replay may run on the render thread: no engine
+    /// construction and no delay-table rebuild happens here, and the FDN `size`
+    /// write retunes inside its existing buffer. The allocation guard therefore
+    /// pins the whole switch path, not just this function; the path must stay
+    /// silent to the allocator.
     fn replay_cached_parameters(&mut self) {
         for index in 0..self.params.entries.len() {
             let entry = self.params.entries[index];
@@ -789,7 +789,7 @@ mod tests {
         // Algorithmic engines report zero latency.
         assert_eq!(instance.get_latency(), 0);
 
-        // Wire value 4 no longer reaches Convolution, so this goes through the
+        // Wire value 4 does not reach Convolution, so this goes through the
         // Rust-only selector the engine's own tests use.
         instance.select_unexposed_engine(UnexposedEngine::Convolution);
         assert_eq!(
@@ -811,17 +811,17 @@ mod tests {
     }
 
     /// Every wire value a stored `algorithm` can hold, plus one that no arm
-    /// claims: the fallthrough used to construct a plate, so a rejected value
-    /// paid the same allocation a real one did.
+    /// claims: the fallthrough must not construct an engine either, because a
+    /// rejected value must not pay an allocation a valid value does not pay.
     const WIRE_VALUES: [f32; 6] = [0.0, 1.0, 2.0, 3.0, 6.0, 9.0];
 
     #[test]
     fn algorithm_switch_does_not_allocate() {
-        // #3307. `ProofChamberInstance::set_param` is called from the
-        // AudioWorklet's `port.onmessage`, which runs in
-        // `AudioWorkletGlobalScope` — the render thread — and the `algorithm`
-        // arm used to build the selected engine there: sixteen delay lines and
-        // a pre-delay buffer for FDN-16, inside a 2.67 ms quantum.
+        // `ProofChamberInstance::set_param` is called from the AudioWorklet's
+        // `port.onmessage`, which runs in `AudioWorkletGlobalScope` — the render
+        // thread — so the `algorithm` arm must not build the selected engine there:
+        // sixteen delay lines and a pre-delay buffer for FDN-16 would be constructed
+        // inside a 2.67 ms quantum.
         //
         // A violation aborts the process with `memory allocation of N bytes
         // failed` rather than failing this assertion, because
@@ -870,11 +870,11 @@ mod tests {
     #[test]
     fn the_algorithm_arm_selects_rather_than_constructs() {
         // The allocation guard above only reds while the engines it drives stay
-        // allocation-free to build. This one is about the shape of the code:
-        // the defect was a constructor call on the switch path, so that path is
-        // asserted to hold none. Same instrument as
-        // `audio_thread_handle_uses_only_derived_thread_traits` in
-        // `crates/daw-engine/src/audio_thread.rs`.
+        // allocation-free to build. This one is about the shape of the code: the
+        // switch path must not contain a constructor call. Construction on that
+        // path would allocate, so the source scan asserts that the path holds no
+        // `::new(` regardless of what the build does today. A constructor call
+        // there is the defect this guard prevents.
         //
         // The scan covers `reset_active_engine` as well as the arm itself,
         // because the arm delegates the per-engine work to it: an arm holding

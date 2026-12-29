@@ -10,9 +10,9 @@ use std::f32::consts::TAU;
 // this engine needs it as a stretch factor for the loaded IR.
 use crate::decay_curve::{decay_to_ir_stretch, MAX_IR_STRETCH, MIN_IR_STRETCH};
 
-// ---------------------------------------------------------------------------
-// Radix-2 FFT
-// ---------------------------------------------------------------------------
+//
+//
+//
 
 fn fft(re: &mut [f32], im: &mut [f32], inverse: bool) {
     let n = re.len();
@@ -20,7 +20,7 @@ fn fft(re: &mut [f32], im: &mut [f32], inverse: bool) {
         return;
     }
 
-    // Bit-reversal permutation
+    //
     let mut j = 0;
     for i in 0..n {
         if i < j {
@@ -89,9 +89,9 @@ fn next_power_of_2(n: usize) -> usize {
     v + 1
 }
 
-// ---------------------------------------------------------------------------
-// Non-uniform partition stage
-// ---------------------------------------------------------------------------
+//
+//
+//
 
 /// Simple ring-buffer delay line (zero-length = passthrough).
 struct DelayLine {
@@ -239,12 +239,12 @@ impl ConvStage {
 
             fft(&mut acc_re, &mut acc_im, true);
 
-            // Overlap-add: the linear convolution of this block is the first
-            // half of the IFFT summed with the second half carried from the
-            // previous block. Carry this block's second half forward.
-            // (Previously the buffer was *replaced* and only the second half
-            // was emitted — the correct first half was discarded every block,
-            // so an impulse produced essentially zero tail output.)
+            // Overlap-add: the linear convolution of this block is the first half
+            // of the IFFT summed with the second half carried from the previous
+            // block. Carry this block's second half forward. Emitting only the
+            // second half would discard the correct first half of every block, so
+            // an impulse would produce essentially zero tail output. The first half
+            // must therefore be summed with the carried tail.
             for i in 0..self.partition_size {
                 self.emit_buf[i] = acc_re[i] + self.tail_buf[i];
                 self.tail_buf[i] = acc_re[self.partition_size + i];
@@ -255,9 +255,9 @@ impl ConvStage {
     }
 }
 
-// ---------------------------------------------------------------------------
-// IR processing utilities
-// ---------------------------------------------------------------------------
+//
+//
+//
 
 /// Auto-trim IR at -60 dB below peak.
 fn auto_trim(ir: &[f32]) -> &[f32] {
@@ -296,11 +296,11 @@ fn apply_ir_eq(ir: &mut [f32], eq_gains: &[f32; 6], sample_rate: f32) {
 
     fft(&mut re, &mut im, false);
 
-    // Apply EQ in frequency domain
+    //
     let band_freqs = [100.0, 400.0, 1200.0, 3500.0, 8000.0, 12000.0];
     for k in 0..fft_size / 2 {
         let freq = k as f32 * sample_rate / fft_size as f32;
-        // Interpolate gain from nearest bands
+        //
         let mut gain_db = 0.0_f32;
         for b in 0..6 {
             let dist = ((freq - band_freqs[b]).abs() / band_freqs[b]).min(2.0);
@@ -320,9 +320,9 @@ fn apply_ir_eq(ir: &mut [f32], eq_gains: &[f32; 6], sample_rate: f32) {
     ir.copy_from_slice(&re[..ir.len()]);
 }
 
-// ---------------------------------------------------------------------------
-// Convolution engine with non-uniform partitioning
-// ---------------------------------------------------------------------------
+//
+//
+//
 
 const MAX_IR_SAMPLES: usize = 288000;
 const HEAD_SIZE: usize = 128;
@@ -350,13 +350,13 @@ pub struct ConvolutionEngine {
     input_pos: usize,
     // Alignment delays: the head and the dry reference are delayed by
     // GLOBAL_LATENCY so they land on the same timeline as the input-delayed
-    // tail stages (see GLOBAL_LATENCY).
+    // tail stages.
     head_delay: DelayLine,
     stereo_head_delay: DelayLine,
     dry_delay_l: DelayLine,
     dry_delay_r: DelayLine,
 
-    // Non-uniform FFT stages
+    //
     stages: Vec<ConvStage>,
 
     // True stereo (second channel for RL→RR path)
@@ -407,29 +407,29 @@ impl ConvolutionEngine {
         // Extract left channel (or LL for true stereo)
         let mut left_ir: Vec<f32> = (0..frame_count).map(|i| ir_data[i * channels]).collect();
 
-        // Auto-trim
+        //
         let trim_len = {
             let trimmed = auto_trim(&left_ir);
             trimmed.len().min(MAX_IR_SAMPLES)
         };
         left_ir.truncate(trim_len);
 
-        // Apply decay stretch
+        //
         if self.decay_stretch != 1.0 {
             stretch_ir_decay(&mut left_ir, self.decay_stretch);
         }
 
-        // Apply IR EQ
+        //
         apply_ir_eq(&mut left_ir, &self.ir_eq, self.sample_rate);
 
-        // Build head
+        //
         let head_len = HEAD_SIZE.min(left_ir.len());
         self.head_ir = left_ir[..head_len].to_vec();
         self.head_len = head_len;
         self.input_history = vec![0.0; head_len + 1];
         self.input_pos = 0;
 
-        // Build non-uniform partition stages
+        //
         let tail = &left_ir[head_len..];
         self.stages = build_stages(tail);
 
@@ -461,9 +461,9 @@ impl ConvolutionEngine {
         self.loaded = true;
     }
 
-    // Param-name arms here restate the wire vocabulary daw-dsp owns in
-    // `crates/daw-dsp/src/params.rs` (this crate cannot depend on that one);
-    // keep the names in step with it.
+    // The parameter names this engine accepts are the shared wire vocabulary
+    // of the Dutch Oven; keep them in step with the other engines and with the
+    // host that writes them.
     pub fn set_param(&mut self, name: &str, value: f32) {
         match name {
             "mix" => self.mix = value.clamp(0.0, 1.0),
@@ -473,7 +473,7 @@ impl ConvolutionEngine {
             // the same law the FDN uses for RT60. Handled here rather than at the
             // call site so the hybrid engine's blind forwarding gets it too.
             // Note this only bites at `load_ir` time, and nothing calls `load_ir`
-            // yet — see the caveat in `decay_curve`.
+            // yet, so the conversion is inert until an IR transport exists.
             "decay" => self.decay_stretch = decay_to_ir_stretch(value),
             "ir_eq_1" => self.ir_eq[0] = value.clamp(-12.0, 12.0),
             "ir_eq_2" => self.ir_eq[1] = value.clamp(-12.0, 12.0),
@@ -495,7 +495,7 @@ impl ConvolutionEngine {
             let dry_r = right[i];
             let mono = (dry_l + dry_r) * 0.5;
 
-            // Head: direct convolution
+            //
             self.input_history[self.input_pos] = mono;
             let mut head_out = 0.0_f32;
             for k in 0..self.head_len {
@@ -505,7 +505,7 @@ impl ConvolutionEngine {
             }
             self.input_pos = (self.input_pos + 1) % self.input_history.len();
 
-            // Tail: non-uniform partitioned stages
+            //
             let mut tail_out = 0.0_f32;
             for stage in self.stages.iter_mut() {
                 tail_out += stage.process_sample(mono);
@@ -513,7 +513,7 @@ impl ConvolutionEngine {
 
             let wet_l = self.head_delay.push(head_out) + tail_out;
 
-            // True stereo: process right input through RL/RR path
+            //
             let wet_r = if self.has_true_stereo {
                 let mut stereo_head = 0.0_f32;
                 for k in 0..self.stereo_head_ir.len() {
@@ -531,8 +531,8 @@ impl ConvolutionEngine {
             };
 
             // The dry reference takes the same alignment delay as the wet
-            // path so the mix stays time-coherent; the plugin reports
-            // GLOBAL_LATENCY via get_latency for host PDC.
+            // path so the mix stays time-coherent; the plugin reports the same
+            // latency via get_latency for host PDC.
             let aligned_dry_l = self.dry_delay_l.push(dry_l);
             let aligned_dry_r = self.dry_delay_r.push(dry_r);
 
@@ -579,8 +579,8 @@ fn build_stages(tail: &[f32]) -> Vec<ConvStage> {
             // absolute IR offset HEAD_SIZE + offset, and the stage adds
             // stage_size of streaming latency, so its input is delayed until
             // (delay + stage_size + local offset) == (absolute offset +
-            // GLOBAL_LATENCY). Without this every stage emitted its segment
-            // at partition_size + local offset — late for the first stage,
+            // GLOBAL_LATENCY). Without this delay a stage would emit its segment
+            // at partition_size + local offset, late for the first stage and
             // progressively early for the rest.
             let delay = (HEAD_SIZE + offset + GLOBAL_LATENCY).saturating_sub(stage_size);
             stages.push(ConvStage::new(stage_size, segment, delay));
@@ -598,9 +598,9 @@ fn build_stages(tail: &[f32]) -> Vec<ConvStage> {
     stages
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+//
+//
+//
 
 #[cfg(test)]
 mod tests {
@@ -668,8 +668,8 @@ mod tests {
             "total wet energy must match true convolution (engine={engine_energy}, reference={reference_energy})"
         );
 
-        // The decisive assertion for the discarded-tail bug: pre-fix the tail
-        // stages emitted ~1e-14 total; the head alone cannot reach this bound.
+        // This bound is decisive: without the tail, the stages emit ~1e-14
+        // total and the head alone cannot reach it.
         let tail_energy: f32 = out[256..].iter().map(|s| s * s).sum();
         assert!(
             tail_energy > 0.5 * reference_energy,
@@ -681,10 +681,10 @@ mod tests {
     fn impulse_taps_land_at_their_ir_index_plus_global_latency() {
         // One tap per FFT stage: stage 1 (abs 200), stage 2 (abs 3000),
         // stage 3 (abs 7000). Every tap must appear at output index
-        // (IR index + GLOBAL_LATENCY) — the alignment the undelayed-stage
-        // design violated (stage 1 ran 128 late, stage 2 1664 early, stage 3
-        // 5248 early). Energy/RMS tests are delay-insensitive and cannot see
-        // the misalignment; this one can.
+        // (IR index + GLOBAL_LATENCY). An undelayed stage would run late or
+        // early by a different amount per partition, and energy/RMS tests are
+        // delay-insensitive and cannot see the misalignment; this one can,
+        // which is why the absolute output index is asserted.
         let mut ir = vec![0.0_f32; 7001];
         ir[200] = 1.0;
         ir[3000] = 0.5;
@@ -716,8 +716,8 @@ mod tests {
     #[test]
     fn dc_input_converges_to_ir_sum_without_tearing() {
         // Positive decaying IR: the steady-state DC response is exactly the IR
-        // sum. The discarded-tail bug tore this to a small oscillating
-        // fraction of the true value.
+        // sum. A discarded tail would tear this to a small oscillating fraction
+        // of the true value.
         let ir: Vec<f32> = (0..2000).map(|i| (-(i as f32) / 800.0).exp()).collect();
         let input = vec![1.0_f32; 8192];
 
@@ -743,9 +743,9 @@ mod tests {
         let out = run_engine(&ir, &input);
 
         // An LTI system driven by a steady sine reaches constant-amplitude
-        // steady state. Compare against the true convolution: pre-fix this
-        // ratio was 2.14 (torn leakage coherently amplifies a continuous
-        // tone); with correct overlap-add it sits near 1.0 — the residual
+        // steady state. Compare against the true convolution: a torn
+        // overlap-add coherently amplifies a continuous tone to a ratio far
+        // above 1.0; with correct overlap-add it sits near 1.0 — the residual
         // spread is incoherent cross-stage overlap with a noise IR.
         let reference = reference_convolution(&input, &ir);
         let rms =

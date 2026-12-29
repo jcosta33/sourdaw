@@ -11,9 +11,9 @@ use crate::proof_chamber::ProofChamber;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum HybridMode {
-    Off,      // Algorithm only
-    Parallel, // Both process input, blend output
-    Series,   // Convolution → algorithm
+    Off,
+    Parallel,
+    Series,
 }
 
 pub struct HybridReverb {
@@ -48,12 +48,12 @@ impl HybridReverb {
                 };
             }
             "hybrid_blend" => self.blend = value.clamp(0.0, 1.0),
-            // The `mix` forwarded here restates the wire vocabulary daw-dsp
-            // owns in `crates/daw-dsp/src/params.rs` (this crate cannot depend
-            // on that one); keep the name in step with it.
+            // `conv_mix` is the wire name forwarded to the convolution
+            // engine's `mix`; the two names must stay in step. The vocabulary
+            // is shared with the host, not owned here.
             "conv_mix" => self.convolution.set_param("mix", value),
             n => {
-                // Forward to both engines
+                //
                 self.algorithmic.set_param(n, value);
                 self.convolution.set_param(n, value);
             }
@@ -65,26 +65,26 @@ impl HybridReverb {
 
         match self.mode {
             HybridMode::Off => {
-                // Algorithm only
+                //
                 self.algorithmic.process(left, right);
             }
             HybridMode::Parallel => {
-                // Both process the same input, blend outputs
+                //
                 if self.scratch_l.len() < len {
                     self.scratch_l.resize(len, 0.0);
                     self.scratch_r.resize(len, 0.0);
                 }
 
-                // Copy input for convolution path
+                //
                 self.scratch_l[..len].copy_from_slice(&left[..len]);
                 self.scratch_r[..len].copy_from_slice(&right[..len]);
 
-                // Process both
+                //
                 self.algorithmic.process(left, right);
                 self.convolution
                     .process(&mut self.scratch_l[..len], &mut self.scratch_r[..len]);
 
-                // Power-complementary crossfade
+                //
                 let angle = self.blend * std::f32::consts::FRAC_PI_2;
                 let w_algo = angle.sin();
                 let w_conv = angle.cos();
@@ -95,7 +95,7 @@ impl HybridReverb {
                 }
             }
             HybridMode::Series => {
-                // Convolution first (early reflections), then algorithmic (tail)
+                //
                 self.convolution.process(left, right);
                 self.algorithmic.process(left, right);
             }
