@@ -361,7 +361,7 @@ describe('getCompensationDelay with engine-hosted strips', () => {
         // A bypassed device delays nothing on either carrier: this side drops
         // it from every reading, and the engine declares 0 for it too
         // (`ActiveEffect::refresh_declared_latency`,
-         // `crates/daw-engine/src/scheduler/effects/lifecycle.rs`). Declaring the figure there
+        // `crates/daw-engine/src/scheduler/effects/lifecycle.rs`). Declaring the figure there
         // while reading 0 here would flam the web strip by the whole window.
         expect(getCompensationDelay('guitar', undefined, new Set(['guitar']))).toBe(0);
         expect(getCompensationDelay('keys')).toBe(0);
