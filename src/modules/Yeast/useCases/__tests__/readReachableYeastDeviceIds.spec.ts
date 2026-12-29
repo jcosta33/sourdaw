@@ -13,12 +13,18 @@ const mocks = vi.hoisted(() => ({
         tracks: { tracks: Array<{ devices: Array<{ id: string; type: string }> }> };
     }>,
     history: { past: [] as HistoryEntry[], future: [] as HistoryEntry[] },
+    pendingActions: [] as unknown[],
 }));
 
 vi.mock('#/modules/Command/stores', () => ({
     undoHistoryStore: {
         get value() {
             return mocks.history;
+        },
+    },
+    pendingHistoryActionsStore: {
+        get value() {
+            return mocks.pendingActions;
         },
     },
 }));
@@ -66,6 +72,7 @@ describe('readReachableYeastDeviceIds', () => {
         mocks.storedRackDeviceIds = [];
         mocks.arrangements = [];
         mocks.history = { past: [], future: [] };
+        mocks.pendingActions = [];
     });
 
     it('includes live project devices and devices held only by a stored non-active arrangement', () => {
@@ -115,6 +122,12 @@ describe('readReachableYeastDeviceIds', () => {
         };
 
         expect([...readReachableYeastDeviceIds()].sort()).toEqual(['future-yeast', 'redo-yeast', 'removed-yeast']);
+    });
+
+    it('includes a yeast device a batch inverse can restore before the batch publishes', () => {
+        mocks.pendingActions = [restoreDeviceAction('pending-batch-yeast', 'yeast')];
+
+        expect(readReachableYeastDeviceIds()).toContain('pending-batch-yeast');
     });
 
     it('reads a yeast device inside a codec-encoded track state and ignores other device types', () => {

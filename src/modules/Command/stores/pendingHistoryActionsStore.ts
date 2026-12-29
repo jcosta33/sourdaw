@@ -1,7 +1,7 @@
 import { createStore } from '#/infra/store/createStore';
 import { type ReadableStore } from '#/infra/store/types';
 
-type PendingHistoryBatch = { readonly token: symbol; readonly actions: readonly unknown[] };
+type PendingHistoryBatch = { readonly actions: readonly unknown[] };
 
 const pendingBatches: PendingHistoryBatch[] = [];
 const pending_actions_store = createStore<readonly unknown[]>({ initialData: [] });
@@ -26,7 +26,7 @@ export const pendingHistoryActionsStore: ReadableStore<readonly unknown[]> = {
 
 /** Register a batch's history values and return the idempotent release for its execution's end. */
 export function beginPendingHistoryActions(actions: readonly unknown[]): () => void {
-    const batch: PendingHistoryBatch = { token: Symbol('pending-history-actions'), actions };
+    const batch: PendingHistoryBatch = { actions };
     pendingBatches.push(batch);
     publishPendingActions();
     let released = false;
