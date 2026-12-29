@@ -294,22 +294,6 @@ function preGraphRun(scope: ValidatedScopeManifest, state: AffectedUnitPlanState
             exitCode: 0,
         };
     }
-    if (classification.changedSpecs.length === 0 && classification.changedSources.length === 0) {
-        return {
-            manifest: sealAffectedUnitPlan(
-                makePlanContent(
-                    'not-applicable',
-                    classification.outsideV1Reasons,
-                    [],
-                    identityOf(state),
-                    null,
-                    state.engines,
-                    0
-                )
-            ),
-            exitCode: 0,
-        };
-    }
     return undefined;
 }
 

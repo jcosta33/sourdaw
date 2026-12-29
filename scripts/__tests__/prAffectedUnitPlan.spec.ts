@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -1762,28 +1762,55 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-selection-failed' }));
     });
 
-    it('short-circuits a documentation-only plan without opening Vitest', async () => {
+    it('routes a resolved outside-v1 Vite config dependency to full through the planner entry point', async () => {
         const { root, head } = temporaryGitRoot();
+        mkdirSync(join(root, 'scripts'), { recursive: true });
+        writeFileSync(join(root, 'scripts/releaseProof.ts'), 'export const releaseProofMarker = 1;\n');
+        mkdirSync(join(root, 'src'), { recursive: true });
+        writeFileSync(
+            join(root, 'src/sample.spec.ts'),
+            "it('collects the v1 unit population', () => { expect(1).toBe(1); });\n"
+        );
+        writeFileSync(
+            join(root, 'vite.config.mjs'),
+            [
+                "import { releaseProofMarker } from './scripts/releaseProof.ts';",
+                'export default {',
+                '    test: {',
+                '        globals: releaseProofMarker === 1,',
+                "        environment: 'node',",
+                "        include: ['src/**/*.spec.ts'],",
+                '        watch: false,',
+                '    },',
+                '};',
+                '',
+            ].join('\n')
+        );
         writeScopeManifest(
             root,
             validScopeManifest({
                 checkout: head,
-                changes: [{ path: 'README.md', status: 'M' }],
+                changes: [{ path: 'scripts/releaseProof.ts', status: 'M' }],
             })
         );
 
         const run = await planAffectedUnits(root, { BASE_SHA: BASE, HEAD_SHA: HEAD, GITHUB_SHA: head });
 
         expect(run.exitCode).toBe(0);
-        expect(run.manifest.outcome).toBe('not-applicable');
-        expect(run.manifest.reasons).toEqual([{ code: 'outside-v1-scope', path: 'README.md' }]);
-        expect(run.manifest.totalUnitSpecs).toBeNull();
-        expect(run.manifest.skippedCount).toBeNull();
-        expect(run.manifest.affectedCount).toBe(0);
+        expect(run.manifest.outcome).toBe('full');
+        expect(run.manifest.reasons).toEqual([
+            {
+                code: 'global-config-input',
+                path: 'scripts/releaseProof.ts',
+                detail: 'resolved Vite config dependency',
+            },
+        ]);
+        expect(run.manifest.totalUnitSpecs).toBe(1);
         expect(run.manifest.selectedSpecs).toEqual([]);
+        expect(run.manifest.affectedCount).toBeNull();
         expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-open-failed' }));
         expect(run.manifest.reasons).not.toContainEqual(expect.objectContaining({ code: 'graph-selection-failed' }));
-    });
+    }, 30_000);
 
     it('writes an error plan manifest, outputs and summary and exits non-zero', () => {
         const root = temporaryRoot();
@@ -1870,13 +1897,13 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(plan.selectedSpecs).toEqual([]);
         expect(plan.selectedCount).toBe(0);
         expect(plan.affectedCount).toBe(0);
-        expect(plan.totalUnitSpecs).toBeNull();
-        expect(plan.skippedCount).toBeNull();
+        expect(plan.totalUnitSpecs).toBe(0);
+        expect(plan.skippedCount).toBe(0);
         expect(plan.reasons).toContainEqual(expect.objectContaining({ code: 'outside-v1-scope', path: 'README.md' }));
         const { digest, ...content } = plan;
         expect(manifestDigest(content)).toBe(digest);
         expect(readFileSync(output, 'utf8')).toBe(
-            'outcome=not-applicable\nselectedCount=0\naffectedCount=0\ntotalUnitSpecs=\nskippedCount=\n'
+            'outcome=not-applicable\nselectedCount=0\naffectedCount=0\ntotalUnitSpecs=0\nskippedCount=0\n'
         );
         const summaryText = readFileSync(summary, 'utf8');
         expect(summaryText).toContain('required execution');
@@ -1885,5 +1912,5 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(result.stdout).toContain(
             '::notice title=Affected unit tests::No v1 unit coverage was selected (outside-v1-scope README.md); not-applicable.'
         );
-    });
+    }, 30_000);
 });
