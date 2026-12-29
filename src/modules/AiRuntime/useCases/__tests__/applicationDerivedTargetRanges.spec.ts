@@ -518,29 +518,32 @@ describe('application-derived plan target ranges', () => {
         expect(automationStore.value?.lanes[0]).toMatchObject({ enabled: false, points: preview.points });
     });
 
-    it.each(['stale content', 'supersession', 'project switch'] as const)('retires a gain preview on %s', async (change) => {
-        const { source } = await proposeGainPreview();
-        if (change === 'stale content') {
-            mutateCrdtDoc<Record<string, unknown>>({
-                id: 'root',
-                changeFn: (document) => {
-                    document.gainPreviewWitness = true;
-                },
-            });
-        } else if (change === 'supersession') {
-            const state = pendingActionConfirmationStore.value!;
-            pendingActionConfirmationStore.set({
-                ...state,
-                confirmations: state.confirmations.map((confirmation) => ({
-                    ...confirmation,
-                    supersededBy: 'replacement',
-                })),
-            });
-        } else {
-            resetCrdtProjectAuthority('gain preview replacement');
+    it.each(['stale content', 'supersession', 'project switch'] as const)(
+        'retires a gain preview on %s',
+        async (change) => {
+            const { source } = await proposeGainPreview();
+            if (change === 'stale content') {
+                mutateCrdtDoc<Record<string, unknown>>({
+                    id: 'root',
+                    changeFn: (document) => {
+                        document.gainPreviewWitness = true;
+                    },
+                });
+            } else if (change === 'supersession') {
+                const state = pendingActionConfirmationStore.value!;
+                pendingActionConfirmationStore.set({
+                    ...state,
+                    confirmations: state.confirmations.map((confirmation) => ({
+                        ...confirmation,
+                        supersededBy: 'replacement',
+                    })),
+                });
+            } else {
+                resetCrdtProjectAuthority('gain preview replacement');
+            }
+            expect(source.getSnapshot()).toBeNull();
         }
-        expect(source.getSnapshot()).toBeNull();
-    });
+    );
 
     async function proposeMidiPreview() {
         await ask('Add a MIDI clip named Melody to Bass from beat 32 to 36 and add C4 and G4.', {

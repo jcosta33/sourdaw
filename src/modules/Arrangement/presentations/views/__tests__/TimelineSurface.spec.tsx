@@ -2058,7 +2058,12 @@ describe('TimelineSurface — pending gain automation', () => {
 
     it('draws a dashed noninteractive curve in the visible gain row and follows the shared view geometry', () => {
         pendingGain.active = true;
-        const preceding = { id: 'other', height: 60, variationLanes: [{}], automationLanes: [{}] };
+        const preceding = {
+            id: 'other',
+            height: 60,
+            variationLanes: [{}],
+            automationLanes: [{}],
+        };
         const gain = {
             id: 'gain-lane',
             trackId: 'bass',
@@ -2068,14 +2073,22 @@ describe('TimelineSurface — pending gain automation', () => {
             maxValue: 1,
             valueAtBeat: () => 0.8,
         };
+        const pan = { ...gain, id: 'pan-lane', parameterId: 'pan' };
         const bass = {
             id: 'bass',
             height: 80,
             variationLanes: [{}, {}],
-            automationLanes: [{ ...gain, id: 'pan-lane', parameterId: 'pan' }, gain],
+            automationLanes: [pan, gain],
         };
         renderModelRef.tracks = [preceding, bass];
-        const view = { scrollX: 10, scrollY: 20, pixelsPerBeat: 20, viewportWidth: 120, autoScrollEnabled: false };
+        const view = {
+            scrollX: 10,
+            scrollY: 20,
+            pixelsPerBeat: 20,
+            viewportWidth: 120,
+            autoScrollEnabled: false,
+        };
+        const movedView = { ...view, scrollX: 40, scrollY: 50, pixelsPerBeat: 40 };
         zoomHandlers.timelineViewStoreRef.current?.set(view);
         const mounted = renderWithTooltip(<TimelineSurface />);
         const overlay = screen.getByTestId('pending-gain-automation-overlay');
@@ -2085,11 +2098,15 @@ describe('TimelineSurface — pending gain automation', () => {
         expect(overlay.querySelectorAll('button, input, [tabindex]')).toHaveLength(0);
         const path = overlay.querySelector('path');
         expect(path).toHaveAttribute('stroke-dasharray', '4 3');
-        const coordinates = () => path?.getAttribute('d')?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+        const coordinates = () => {
+            const data = path?.getAttribute('d');
+            const numbers = data?.match(/-?\d+(?:\.\d+)?/g);
+            return numbers?.map(Number);
+        };
         expect(coordinates()?.slice(0, 4)).toEqual([0, expect.closeTo(35.75), 4, expect.closeTo(34.85)]);
         expect(path?.getAttribute('d')?.match(/M /g)).toHaveLength(1);
         act(() => {
-            zoomHandlers.timelineViewStoreRef.current?.set({ ...view, scrollX: 40, scrollY: 50, pixelsPerBeat: 40 });
+            zoomHandlers.timelineViewStoreRef.current?.set(movedView);
         });
         expect(overlay.style.top).toBe('242px');
         expect(coordinates()?.slice(0, 4)).toEqual([0, expect.closeTo(33.5), 4, expect.closeTo(33.05)]);
