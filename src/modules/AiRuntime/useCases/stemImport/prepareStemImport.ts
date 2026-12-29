@@ -99,9 +99,9 @@ function validateSelectedStemFiles(
 }
 
 function isSafeStemTempo(tempo: number | null): tempo is number {
-    // Same inlined tempo-map bounds as the project-tempo check above — owner
-    // (`MIN_TEMPO_MAP_TEMPO`/`MAX_TEMPO_MAP_TEMPO`); model constants stay inlined across
-    // module boundaries.
+    // Same inlined tempo-map bounds as the project-tempo check above —
+    // `MIN_TEMPO_MAP_TEMPO`/`MAX_TEMPO_MAP_TEMPO` own these bounds; model constants stay
+    // inlined across module boundaries.
     return tempo !== null && Number.isFinite(tempo) && tempo >= 20 && tempo <= 999;
 }
 

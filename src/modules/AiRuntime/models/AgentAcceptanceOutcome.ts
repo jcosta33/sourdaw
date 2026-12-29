@@ -1,7 +1,8 @@
 /**
  * The four legacy outcome classes the acceptance score covers, plus exact answers, and the frozen
- * release thresholds. Every scored case resolves to exactly one class; the thresholds are
- * pinned by the acceptance suite, so an edit must keep both in step.
+ * release thresholds. Every scored case resolves to exactly one class; the thresholds are pinned
+ * by the acceptance suite. Changing a threshold requires a new release-gate schema version and a
+ * supersession paragraph naming the superseded value.
  */
 export const AGENT_ACCEPTANCE_OUTCOME_CLASSES = [
     'execute-exact',

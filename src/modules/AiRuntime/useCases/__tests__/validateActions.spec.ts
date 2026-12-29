@@ -233,13 +233,14 @@ describe('validateActions', () => {
         expect(validateActions([action])).toEqual([action]);
     });
 
-    // Application-owned fields the AI runtime payload validation rejects are pinned here as
-    // (action type, field) pairs. `hasOnlyInitiatingPayloadKeys` returns `true` unconditionally
-    // for any action type absent from `RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS`, so a rejected field
-    // with no map entry — or a map entry a maintainer widens to include it — is otherwise
-    // invisible to this suite. A field added without a matching row here has nowhere obvious to
-    // be pinned; removing the row that excludes one of these fields reddens the case below
-    // instead of shipping quietly.
+    // Application-owned fields the handler/action contract documents as rejected by AI runtime
+    // payload validation are pinned here as (action type, field) pairs.
+    // `hasOnlyInitiatingPayloadKeys` returns `true` unconditionally for any action type absent
+    // from `RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS`, so a rejected field with no map entry — or a
+    // map entry a maintainer widens to include it — is otherwise invisible to this suite. A field
+    // added to the contract without a matching row here has nowhere obvious to be pinned;
+    // removing the row that excludes one of these fields reddens the case below instead of
+    // shipping quietly.
     const APPLICATION_OWNED_PAYLOAD_FIELDS = [
         {
             type: 'armTrack',
