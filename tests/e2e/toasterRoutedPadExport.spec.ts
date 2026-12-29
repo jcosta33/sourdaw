@@ -65,9 +65,6 @@ async function prepareHit(page: Page, routed: boolean) {
                 }
             }
             const firstChild = children[0];
-            if (!firstChild) {
-                throw new Error('Expected the first pad track');
-            }
             const trackId = routed ? firstChild.id : host.id;
             if (routed) {
                 await command.executeAppAction({
