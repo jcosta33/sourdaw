@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { acquireCrumbsTelemetry } from '../../useCases/acquireCrumbsTelemetry';
 import { retireCrumbsTelemetry } from '../../useCases/retireCrumbsTelemetry';
-import { crumbsStore, defaultCrumbsState } from '../crumbsStore';
+import { crumbsStore, defaultCrumbsState, removeInstance } from '../crumbsStore';
 
 const reading = { activeVoices: 2 };
 
@@ -45,6 +45,29 @@ describe('Crumbs telemetry ownership', () => {
         replacement.publish({ activeVoices: 3 });
         expect(crumbsStore.value?.a?.activeVoices).toBe(3);
         expect(crumbsStore.value?.b?.activeVoices).toBe(1);
+    });
+
+    it('revokes only the removed session and protects its successor', () => {
+        crumbsStore.set({ a: defaultCrumbsState, b: defaultCrumbsState });
+        const a = acquireCrumbsTelemetry('a');
+        const b = acquireCrumbsTelemetry('b');
+        a.promote();
+        b.promote();
+        b.publish(reading);
+        const pending = acquireCrumbsTelemetry('a');
+
+        removeInstance('a');
+        crumbsStore.set({ ...crumbsStore.value, a: defaultCrumbsState });
+        const successor = acquireCrumbsTelemetry('a');
+        expect(successor.promote()).toBe(true);
+        successor.publish({ activeVoices: 3 });
+        expect(pending.promote()).toBe(false);
+        a.publish(reading);
+        a.release();
+        pending.release();
+        expect(crumbsStore.value?.a?.activeVoices).toBe(3);
+        expect(crumbsStore.value?.b?.activeVoices).toBe(2);
+        expect(b.isCurrent()).toBe(true);
     });
 
     it('rejects stale reservations and invalidates pending and active owners on retirement', () => {
