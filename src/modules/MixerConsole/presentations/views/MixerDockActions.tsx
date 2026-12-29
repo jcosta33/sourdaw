@@ -25,6 +25,11 @@ const clearAllSolos = (): void => {
     void executeUserAppAction({ type: 'clearSolos' });
 };
 
+// Reads the ref at call time: the target may not be attached yet when an effect captures it.
+const moveFocusTo = (targetRef: RefObject<HTMLElement | null>): void => {
+    targetRef.current?.focus();
+};
+
 type SoloReadoutProps = {
     count: number;
     /** Takes the focus when the Clear key goes while holding it. */
@@ -40,7 +45,7 @@ const ClearSolosKey = ({ focusTargetRef }: Pick<SoloReadoutProps, 'focusTargetRe
         const key = keyRef.current;
         return () => {
             if (document.activeElement === key) {
-                focusTargetRef.current?.focus();
+                moveFocusTo(focusTargetRef);
             }
         };
     }, [focusTargetRef]);
@@ -53,7 +58,7 @@ const ClearSolosKey = ({ focusTargetRef }: Pick<SoloReadoutProps, 'focusTargetRe
             className="relative h-[22px] after:absolute after:inset-x-0 after:-inset-y-px"
             onClick={() => {
                 // A press does not focus a button everywhere, so the focus moves on here too.
-                focusTargetRef.current?.focus();
+                moveFocusTo(focusTargetRef);
                 clearAllSolos();
             }}
         >
