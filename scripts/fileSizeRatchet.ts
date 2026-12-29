@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 
 import { parse } from '@typescript-eslint/parser';
 
+import { cargoWorkspaceMemberManifestPaths } from './dependencyLicenseInputProjection.ts';
 import { readSizeTrees } from './prSizeMeasurement.ts';
 import { countRustSourceLines } from './rustSourceLineCount.ts';
 
@@ -72,12 +73,12 @@ type SizeEntry = ReturnType<typeof readSizeTrees>['candidate']['entries'][number
 const TEST_LIMITS = { warning: 500, hard: 700 };
 const RUST_LIMITS = { warning: 400, hard: 600 };
 
-function filePolicy(entry: SizeEntry): FilePolicy | undefined {
+function filePolicy(entry: SizeEntry, members: readonly string[]): FilePolicy | undefined {
     if (!entry.source || entry.generated) {
         return undefined;
     }
 
-    if (entry.path.startsWith('crates/') && entry.path.endsWith('.rs')) {
+    if (entry.path.endsWith('.rs') && members.some((directory) => entry.path.startsWith(directory))) {
         return { language: 'rust', limits: RUST_LIMITS };
     }
 
@@ -121,6 +122,21 @@ export function readAdvisoryGit(root: string, args: string[]): Buffer {
     });
 }
 
+function workspaceDirectories(
+    entries: readonly SizeEntry[],
+    readSource: (path: string, oid: string) => string
+): string[] {
+    const manifest = entries.find((entry) => entry.path === 'Cargo.toml');
+    if (!manifest || !/^100(?:644|755)$/u.test(manifest.mode)) {
+        throw new Error('Cannot measure Rust sources without a regular root Cargo.toml.');
+    }
+
+    const paths = cargoWorkspaceMemberManifestPaths(readSource(manifest.path, manifest.oid), manifest.path);
+    return paths
+        .filter((path) => /^crates\/(?:[^/.][^/]*\/)+Cargo\.toml$/u.test(path))
+        .map((path) => path.slice(0, -'Cargo.toml'.length));
+}
+
 export function reportFileSizeGrowth(root: string, base: string, head: string): string[] {
     const trees = readSizeTrees(base, head, root);
     const previous = new Map(trees.base.entries.map((entry) => [entry.path, entry]));
@@ -138,6 +154,8 @@ export function reportFileSizeGrowth(root: string, base: string, head: string): 
             );
         }
     };
+    const baseMembers = workspaceDirectories(trees.base.entries, readSource);
+    const candidateMembers = workspaceDirectories(trees.candidate.entries, readSource);
     const findings = [`File size advisory (JS/TS and Rust source): base ${base}; candidate ${head}`];
     for (const entry of trees.candidate.entries) {
         const old = previous.get(entry.path);
@@ -145,7 +163,7 @@ export function reportFileSizeGrowth(root: string, base: string, head: string): 
             continue;
         }
 
-        const policy = filePolicy(entry);
+        const policy = filePolicy(entry, candidateMembers);
         if (!policy) {
             if (entry.category === 'production') {
                 findings.push(`unmeasured ${JSON.stringify(entry.path)}: unsupported production source`);
@@ -157,7 +175,7 @@ export function reportFileSizeGrowth(root: string, base: string, head: string): 
         const limits = policy.limits;
         const after = countSource(policy, entry.path, readSource(entry.path, entry.oid));
         let before: number | undefined;
-        if (old && samePolicy(policy, filePolicy(old))) {
+        if (old && samePolicy(policy, filePolicy(old, baseMembers))) {
             before = countSource(policy, old.path, readSource(old.path, old.oid));
         }
         const result = evaluateFileGrowth(after, before, limits);

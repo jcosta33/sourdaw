@@ -166,6 +166,8 @@ describe('file growth advisory CLI', () => {
             'lintSizeCeilings.ts',
             'lintQualityBudget.ts',
             'fileSizeRatchet.ts',
+            'dependencyLicenseInputProjection.ts',
+            'canonicalRecord.ts',
             'rustSourceLineCount.ts',
             'prSizeMeasurement.ts',
             'strictJson.ts',
@@ -221,6 +223,8 @@ describe('file growth advisory CLI', () => {
             write('scripts/lintSizeCeilings.json', '{\n    "legacy.ts": 600\n}\n');
             write('legacy.ts', 'export {};\n'.repeat(600));
             write('oxlint-quality-baseline.json', '{}\n');
+            write('Cargo.toml', '[workspace]\nmembers = ["crates/example"]\n');
+            write('crates/added/src/lib.rs', 'fn item() {}\n'.repeat(650));
             write('src/Reduced.tsx', 'export {};\n'.repeat(401));
             write('tests/production-e2e/existing.ts', 'export {};\n'.repeat(750));
             write('crates/example/src/lib.rs', 'fn item() {}\n'.repeat(650));
@@ -238,6 +242,10 @@ describe('file growth advisory CLI', () => {
             write('tests/production-e2e/existing.ts', 'export {};\n'.repeat(740));
             write('crates/example/src/lib.rs', 'fn item() {}\n'.repeat(650) + '// changed comment\n');
             write('crates/example/tests/new.rs', 'fn item() {}\n'.repeat(601));
+            write('Cargo.toml', '[workspace]\nmembers = ["crates/example", "crates/added", "../escape"]\n');
+            write('crates/added/src/lib.rs', 'fn item() {}\n'.repeat(651));
+            write('crates/example-extra/src/lib.rs', 'invalid unlisted Rust /*');
+            write('escape/src/lib.rs', 'invalid unlisted Rust /*');
             write('upstream/proof.rs', 'not valid Rust /*');
             commit('warning');
 
@@ -271,6 +279,13 @@ describe('file growth advisory CLI', () => {
                 'growth advice "crates/example/tests/new.rs": 601 source lines; size limit 600; previous absent'
             );
             expect(warning.stdout).toContain('unmeasured "upstream/proof.rs": unsupported production source');
+            expect(warning.stdout).toContain('unmeasured "escape/src/lib.rs": unsupported production source');
+            expect(warning.stdout).toContain(
+                'unmeasured "crates/example-extra/src/lib.rs": unsupported production source'
+            );
+            expect(warning.stdout).toContain(
+                'growth advice "crates/added/src/lib.rs": 651 source lines; size limit 600; previous absent'
+            );
             expect(warning.stdout).toContain('warning "src/Upper.TS": 301 source lines; warning limit 300; previous absent');
             expect(warning.stdout).toContain(
                 'growth advice "src/React.tsx": 351 source lines; size limit 350; previous absent'
