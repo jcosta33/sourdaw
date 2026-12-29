@@ -1,14 +1,14 @@
 /**
- * The scan worker's contract with the Rust policy.
+ * The scan worker's contract with native scanning.
  *
  * Everything here is a name or a shape that exists twice — once in TypeScript,
- * once in the Rust scan policy — and that fails silently when the two drift: the
+ * once in native scanning — and that fails silently when the two drift: the
  * policy would fall back to re-executing the Electron binary, every plugin on
  * the machine would fail to scan, and the user would be shown an empty plugin
  * list rather than an error. So the Rust source is read at test time and the two
  * sides are pinned against each other.
  *
- * The module's `main()` is guarded by an entry check, so importing it here does
+ * The worker's `main()` is guarded by an entry check, so importing it here does
  * not load a native addon or claim `parentPort`.
  */
 import { randomUUID } from 'node:crypto';
@@ -33,9 +33,9 @@ import {
 import type { NativeHost } from '../native.js';
 
 /**
- * Every production Rust source under the scan worker's module directory, in
- * path order. A constant or field lives in whichever responsibility module
- * owns it, so reading the facade alone would let any of them drift.
+ * Every production Rust source for the scan worker, in path order. A constant
+ * or field lives in whichever responsibility module owns it, so reading one
+ * file alone would let any of them drift.
  */
 function readPolicySources(directory: string = 'crates/sourdaw-native/src/host/plugin_scan_worker'): string {
     return readdirSync(resolve(directory), { withFileTypes: true })

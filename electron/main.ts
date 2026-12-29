@@ -6,9 +6,9 @@
  * `sourdaw-native` addon, the event path, plugin scanning in its own process,
  * and an explicit quit cascade.
  *
- * The renderer's desktop seam answers from the `window.sourdaw` bridge this
- * shell's preload publishes, so under Electron the renderer takes its native
- * paths through the surface below.
+ * The renderer answers from the `window.sourdaw` bridge this shell's preload
+ * publishes, so under Electron it takes its native paths through the surface
+ * below.
  */
 import { createRequire } from 'node:module';
 import { totalmem } from 'node:os';

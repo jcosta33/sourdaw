@@ -31,8 +31,8 @@
  * each: `scan_plugins` has a separate process for its backend,
  * `apply_graph_commands` is the native engine's lazy bootstrap and the
  * power-save start signal, and `retire_native_engine` is the shell-visible
- * moment its audio stream is gone; plugin admission closes all three at quit.
- * Each is a member of `EXPOSED_COMMANDS` below, and the renderer-side argument
+ * moment its audio stream is gone; plugin shutdown closes all three at quit.
+ * Each is a member of `EXPOSED_COMMANDS` below, and the renderer's own argument
  * table restates the same names (no import route crosses the shell boundary;
  * tests pin both sides against the Rust source).
  */
@@ -152,7 +152,7 @@ export const EXPOSED_COMMANDS = [
  *
  * The offline graph commands (`map_graph_batch`, `register_timeline_sample`,
  * `render_graph_offline`) are exposed: desktop offline export selects the
- * native engine, which reaches them through the native graph transport.
+ * native engine, which reaches them through the native graph channel.
  * `cancel_graph_offline` is exposed too: it names only a render id the renderer
  * itself minted, and stops nothing but that render. `apply_graph_commands`
  * carries the live graph: playback start applies the session's topology
@@ -165,7 +165,7 @@ export const EXPOSED_COMMANDS = [
  * `commit_levain_bank`, `release_levain_bank`) join them for the same reason: a
  * native Levain device has no body until the bank it names is staged on the
  * native side, so the renderer that already decodes a bank for its worklet
- * stages the same material through the native graph transport, and releases it
+ * stages the same material through the native graph channel, and releases it
  * there when its own lease on the instrument ends. They carry decoded PCM, a
  * zone layout and a bank key and nothing else — no path, no handle, and no reach
  * outside the sampler's own store.

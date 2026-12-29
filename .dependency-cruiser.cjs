@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /** @type {import('dependency-cruiser').IConfiguration} */
 
-// The dependency validation runs every cruise with --no-cache and rejects
+// Dependency validation runs every cruise with --no-cache and rejects
 // any error row while warnings stay visible. It covers value and tagged
 // type-only edges, reachability, type-only boundaries, test-inclusive barrel
 // boundaries, contract re-exports (a private symbol may reach a contract
@@ -13,7 +13,7 @@
 //
 // Sourdaw TypeScript module architecture enforcement.
 //
-// Each module exposes contract-folder barrels for use cases, stores, events,
+// A module may expose contract-folder barrels for use cases, stores, events,
 // ports and presentation views, and has no module-root barrel.
 //
 // For example:

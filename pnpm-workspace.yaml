@@ -51,6 +51,6 @@ overrides:
 # (its backend-webgl 3.21 reads ENGINE_COMPILE_ONLY at kernel paths core 4.22
 # no longer registers, so evaluateModel rejects and polyphonic audio-to-MIDI
 # returns null). Keep the stacks internally consistent and never import a
-# second tfjs-core identity into a file: the WebGPU inference worker derives
-# its types from its own single dynamic import, and app code touches only
+# second tfjs-core identity into a file: WebGPU inference derives its types
+# from its own single dynamic import, and app code touches only
 # basic-pitch's own exports, never @tensorflow/tfjs.

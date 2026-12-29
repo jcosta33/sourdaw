@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createRendererSessionLifecycle, isRendererReplacingNavigation } from '../rendererSessionLifecycle.js';
 import { createWindowCloseCoordinator } from '../windowCloseCoordinator.js';
 
-// Keep the production protocol module and title while isolating Electron's
+// Keep production protocol behavior and the title while isolating Electron's
 // optional native runtime at the test boundary.
 vi.mock('electron', () => ({
     app: { isPackaged: false, getAppPath: () => '/app' },

@@ -1,7 +1,7 @@
 /**
  * The renderer-side half of the IPC layer, as a pure factory.
  *
- * The preload entry takes `ipcRenderer` and hands the object this builds to
+ * The preload takes `ipcRenderer` and hands the object this builds to
  * `contextBridge`. Everything with behaviour lives here so it can be exercised
  * against a fake `ipcRenderer` — a preload that can only be tested by booting
  * Electron is a preload that is not tested.

@@ -560,7 +560,7 @@ jobs:
   native-parity:
     name: Native parity (macOS)
     needs: decide
-    # The bit-exact live-vs-export parity proof — like the two offline-render
+    # The bit-exact live-vs-export parity test — like the two offline-render
     # legs beside it — loads the napi addon and skips observably when that
     # artifact is absent. This job builds and requires that addon so the proof
     # cannot skip on a hosted runner. This parity leg uses the macOS addon; the
@@ -1294,9 +1294,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      # The Kokoro model run reads its pinned artifacts from the cached
-      # directory; without the cache it would download them inside its own test
-      # timeout.
+      # The Kokoro model tests read their pinned artifacts from the cached
+      # directory; without the cache they would download them inside their own
+      # test timeout.
       - name: Restore Kokoro fixtures
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

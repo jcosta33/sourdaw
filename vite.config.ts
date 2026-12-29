@@ -92,8 +92,8 @@ const AUTOMERGE_STREAMING_ENTRY = fileURLToPath(
 );
 
 /**
- * Agent lanes and their tooling state live under this checkout's own agent-state
- * directory and mirror the repository, so a change there must not reload the app
+ * Agent lanes and their tooling state live in this checkout's own agent state
+ * and mirror the repository, so a change there must not reload the app
  * this checkout serves. The check is anchored to this checkout: the watcher
  * matches absolute paths, and a server running inside a lane has that directory
  * in every one of its own source paths.
@@ -130,9 +130,9 @@ const DIRECT_PROJECT_SETUP_ENTRY = fileURLToPath(new URL('./tests/e2e/directProj
 
 /**
  * The inspection exports and App must share one emitted module graph.
- * In e2e build mode: emits both entries alongside the app entry.
- * In e2e serve mode: rewrites the deterministic setup URL to the source module
- * so it resolves in both dev and built mode.
+ * In e2e build mode: emits both inspection entries alongside the application.
+ * In e2e serve mode: rewrites the deterministic setup URL to its TypeScript
+ * source so it resolves in both dev and built mode.
  */
 function sourdawE2ePersistenceEntryPlugin(): Plugin {
     return {
@@ -235,8 +235,8 @@ export default defineConfig({
         /**
          * Agent worktrees and review probe trees mirror the renderer sources —
          * exclude them so `vitest run` only hits the main tree. Author lanes and
-         * probe fixtures each live in their own agent-state directory. Both
-         * exclusions must keep matching.
+         * probe fixtures each live in their own agent state. Both exclusions
+         * must keep matching.
          */
         exclude: [
             ...configDefaults.exclude,

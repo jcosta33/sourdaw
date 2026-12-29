@@ -31,8 +31,7 @@ export type PluginWindowNative = {
 /**
  * Whether a loaded addon carries this seam.
  *
- * A predicate rather than a `Partial<PluginWindowNative>` parameter, and the
- * same shape the addon validation uses. The caller
+ * A predicate rather than a `Partial<PluginWindowNative>` parameter. The caller
  * passes the live `NativeHost`, whose only declared members are `shutdown` and
  * an index signature of positional `NativeCommand`s — nothing that structurally
  * matches these two typed signatures, so a `Partial` parameter cannot accept it

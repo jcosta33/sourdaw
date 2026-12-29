@@ -1,5 +1,5 @@
 /**
- * Main-window owner teardown wiring exercised without reading the main module.
+ * Main-window owner teardown wiring exercised without loading the main process.
  *
  * Pins the bind that `createWindow` must perform and the crash destroy that
  * must use the captured detach-first path instead of CloseImmediately.

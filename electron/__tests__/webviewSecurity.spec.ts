@@ -34,7 +34,7 @@ import {
 
 import { scanProductionSources, WHOLE_TREE_SCAN_TIMEOUT_MS } from './productionTypescript.js';
 
-// The protocol module imports Electron's `app`, `net` and `protocol` at load
+// Protocol registration imports Electron's `app`, `net` and `protocol` at load
 // time. `vi.mock` is hoisted above the imports, so the real module is never
 // reached.
 vi.mock('electron', () => ({
@@ -95,7 +95,7 @@ describe('the production Content-Security-Policy', () => {
         expect(themeScript?.getAttribute('src')).toBe('/themePrepaint.js');
         // The classic async script cannot block the parser from reaching the
         // static recovery markup. Its hidden-root insertion observer preserves
-        // the no-dark-flash contract without waiting for the entry module.
+        // the no-dark-flash contract without waiting for renderer startup.
         expect(themeScript?.getAttribute('type')?.toLowerCase()).toBe('text/javascript');
         expect(themeScript?.getAttribute('type')?.toLowerCase()).not.toBe('module');
         expect(themeScript?.hasAttribute('async')).toBe(true);

@@ -1,8 +1,8 @@
 {
     // Type-resolution and build project for the Electron main process.
     //
-    // It sits at the shell root so oxlint's type-aware pass, which discovers the
-    // nearest TypeScript project per file, finds it.
+    // It sits above the Electron sources so oxlint's type-aware pass, which
+    // discovers the nearest TypeScript project per file, finds it.
     //
     // It describes how this code actually executes. It runs in Electron's Node
     // process, so it gets Node's types and no DOM lib — `document` and

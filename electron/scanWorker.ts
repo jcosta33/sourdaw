@@ -8,7 +8,7 @@
  *
  * ## Why the leaf never re-enters this process
  *
- * The Rust scan policy launches one bounded child process per candidate plugin
+ * Native plugin scanning launches one bounded child process per candidate plugin
  * and needs a program to launch it as. That leaf used to be this same script,
  * re-entered by re-executing the Electron binary in its Node role — but a
  * packaged build fuses `RunAsNode` off, so that child silently started the full
@@ -18,8 +18,8 @@
  *
  * The leaf now runs in a native helper executable the application ships and
  * builds with no napi or Electron surface at all.
- * `scanWorkerLaunchEnvironment` names it to the Rust policy
- * through `SCAN_WORKER_COMMAND_ENV`, and the policy launches it directly — no
+ * `scanWorkerLaunchEnvironment` names it to native scanning through
+ * `SCAN_WORKER_COMMAND_ENV`, and native scanning launches it directly — no
  * runtime, Electron or otherwise, is ever re-entered to inspect a plugin. The
  * bounded child process, its timeout, its process-group kill and the path
  * authorization are all unchanged.
@@ -32,9 +32,9 @@ import { loadNativeAddon, resolveNativeAddonPath, type NativeCommand, type Nativ
 import { resolveRuntimeScope } from './runtimeScope.js';
 
 /**
- * The env var carrying the leaf spawn command to the Rust policy.
+ * The env var carrying the leaf spawn command to native scanning.
  *
- * Mirrors `SCAN_WORKER_COMMAND_ENV` in the Rust scan policy; the two names are
+ * Mirrors the native constant of the same name; the two names are
  * one contract, and tests pin them against each other so a rename on one side
  * cannot land alone.
  */
@@ -63,7 +63,7 @@ export const scanWorkerCommand = (helperPath: string): ScanWorkerCommand => ({
 
 /**
  * The environment variable assignment that hands the leaf launch command to
- * the Rust scan policy.
+ * native scanning.
  *
  * A plain object rather than a side effect on `process.env`:
  * {@link publishScanWorkerLaunch} applies this to the main process's own
@@ -78,7 +78,7 @@ export const scanWorkerLaunchEnvironment = (helperPath: string): { readonly [SCA
 /**
  * Publish the leaf launch command into a process environment, in place.
  *
- * The Rust scan policy (`ScanWorkerCommand::resolve`) reads
+ * Native scanning (`ScanWorkerCommand::resolve`) reads
  * `SCAN_WORKER_COMMAND_ENV` from whichever OS process environment the caller
  * making the native call actually runs under. The main process's own
  * `nativeHost` reaches that policy directly through `load_plugin`'s targeted

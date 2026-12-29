@@ -64,7 +64,7 @@ export type CreateScanSupervisorInput = {
 /**
  * How long the whole scan gets.
  *
- * Generous next to the per-plugin bound in the native scan policy, and
+ * Generous next to the native per-plugin bound, and
  * deliberately so: this one exists to catch a supervisor that stopped
  * answering, not to time individual plugins. The inner bound is the one that
  * decides how long a single hostile plugin may stall discovery.

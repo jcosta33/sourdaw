@@ -31,7 +31,7 @@ import {
 
 import type { Session, WebContents } from 'electron';
 
-// The main module imports Electron's whole main-process surface at load time;
+// The main process imports Electron's whole main-process surface at load time;
 // every other module it pulls in resolves the same mocked module. `vi.mock` is
 // hoisted above the imports above, so the real `electron` package is never
 // reached. `vi.hoisted` is required to hand the factory a place to record

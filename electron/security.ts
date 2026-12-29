@@ -300,7 +300,7 @@ export const trustedFrameGuard =
     (url: string | undefined): boolean =>
         url !== undefined && isNavigationAllowed(allowedOrigins(), url);
 
-/** Basenames the renderer may open from the bundled legal-document directory in the OS default handler. */
+/** Basenames the renderer may open from the bundled legal documents in the OS default handler. */
 export const LEGAL_DOCUMENTS = [
     'THIRD-PARTY-NOTICES.md',
     'Llama-3.1-LICENSE.txt',

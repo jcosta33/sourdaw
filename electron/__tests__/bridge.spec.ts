@@ -1,7 +1,7 @@
 /**
  * The renderer-side bridge.
  *
- * The preload entry has no branches, so everything worth pinning is here: that
+ * The preload has no branches, so everything worth pinning is here: that
  * the published surface is exactly the intended bridge surface, that a denied
  * command never reaches IPC at all, that bytes cannot take the JSON path, and
  * that the two fan-in maps unsubscribe rather than leak.

@@ -72,7 +72,7 @@ const setup = ({
     return handlers;
 };
 
-// Dictation is routed by the voice-dictation module, never by the generic command
+// Dictation is routed by its own handler, never by the generic command
 // router under test, so these stubs reject: reaching one from a router test
 // means the routing boundary moved.
 const refuseDictation = (name: string) => () => {
