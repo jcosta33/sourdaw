@@ -88,7 +88,12 @@ function ComparisonNotes({ target }: { target: ReturnType<typeof useAuditionCont
             const extent = range.sectionName === null ? 'full' : 'complete';
             rangeNote = `Plays the ${extent} ${label} (${bounds})`;
         } else {
-            rangeNote = `Plays an excerpt of ${label} (${bounds})`;
+            const excerptLabel = range.sectionName ?? 'the measured range';
+            const seconds = Math.round(target.excerptSeconds);
+            const duration = `${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`;
+            rangeNote =
+                `Plays an excerpt of ${excerptLabel} (${bounds}).` +
+                ` The baseline excerpt lasts about ${duration}.`;
         }
     }
     return (

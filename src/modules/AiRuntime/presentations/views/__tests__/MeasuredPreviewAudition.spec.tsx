@@ -135,7 +135,7 @@ describe('connected measured audition controls', () => {
 
     it.each([
         ['Chorus', 'chorus', 'Plays the complete Chorus (beats 4–8)', 'Plays an excerpt of Chorus (beats 4–8)'],
-        [null, null, 'Plays the full measured range (beats 4–8)', 'Plays an excerpt of measured range (beats 4–8)'],
+        [null, null, 'Plays the full measured range (beats 4–8)', 'Plays an excerpt of the measured range (beats 4–8)'],
     ] as const)(
         'identifies the measured bounds for %s without promising an excerpt covers them all',
         (sectionName, sectionId, whole, excerpt) => {
@@ -147,8 +147,11 @@ describe('connected measured audition controls', () => {
             mocks.excerptSeconds = 1.25;
             view.rerender(<MeasuredPreviewAudition {...input} />);
             expect(screen.queryByText(whole)).toBeNull();
-            expect(screen.getByText(excerpt)).toBeInTheDocument();
-            expect(screen.queryByText(/seconds/u)).toBeNull();
+            expect(screen.getByText(`${excerpt}. The baseline excerpt lasts about 1 second.`)).toBeInTheDocument();
+
+            mocks.excerptSeconds = 42.6;
+            view.rerender(<MeasuredPreviewAudition {...input} />);
+            expect(screen.getByText(`${excerpt}. The baseline excerpt lasts about 43 seconds.`)).toBeInTheDocument();
             expect(screen.getByRole('button', { name: 'Baseline' })).toBeEnabled();
         }
     );
