@@ -124,15 +124,19 @@ function planLinkedParametersForWrite(
     });
 }
 
+function assertLinkedWritePolicy(options: SetDeviceParameterOptions): void {
+    if (hasContradictoryLinkedWritePolicy(options)) {
+        throw new Error('setDeviceParameter cannot skip linked parameters while carrying linkedValues');
+    }
+}
+
 export function setDeviceParameter(
     deviceId: string,
     paramId: string,
     value: number,
     options: SetDeviceParameterOptions = {}
 ): boolean {
-    if (hasContradictoryLinkedWritePolicy(options)) {
-        throw new Error('setDeviceParameter cannot skip linked parameters while carrying linkedValues');
-    }
+    assertLinkedWritePolicy(options);
     if (options.transient && (options.projectOnly || options.deleteParameter)) {
         return false;
     }
