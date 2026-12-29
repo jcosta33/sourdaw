@@ -25,10 +25,15 @@ function readTrimEndLoopWrite(
     context: HandlerValidationContext | undefined
 ): ClipEndTrimLoopWrite {
     const recorded = context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined;
-    if (recorded && payload.loopChange === undefined) {
-        return 'unchanged';
+    return readEndTrimLoopWrite(payload, recorded);
+}
+
+function readRecordedTrimLoopChange(payload: TrimClipEndPayload, context: HandlerValidationContext | undefined) {
+    const change = payload.loopChange;
+    if (change === undefined || (context?.replaysRecordedHistory !== true && context?.recordedRedo === undefined)) {
+        return undefined;
     }
-    return readEndTrimLoopWrite(payload);
+    return { before: change.from, after: change.to };
 }
 
 function isMirroredRevertRedoRemoval(change: TrimClipEndLoopChange, inverseAction: AppAction | null): boolean {
@@ -47,10 +52,7 @@ function isMirroredRevertRedoRemoval(change: TrimClipEndLoopChange, inverseActio
     );
 }
 
-function refusesLoopChange(
-    payload: TrimClipEndPayload,
-    context: HandlerValidationContext | undefined
-): boolean {
+function refusesLoopChange(payload: TrimClipEndPayload, context: HandlerValidationContext | undefined): boolean {
     if (payload.loopChange === undefined) {
         return false;
     }
@@ -61,9 +63,7 @@ function refusesLoopChange(
     if (readTrimClipEndLoopChangeDirection(payload.loopChange) === 'addition') {
         return false;
     }
-    return (
-        replay.forwardOrigin !== 'revert' || !isMirroredRevertRedoRemoval(payload.loopChange, replay.inverseAction)
-    );
+    return replay.forwardOrigin !== 'revert' || !isMirroredRevertRedoRemoval(payload.loopChange, replay.inverseAction);
 }
 
 export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
@@ -116,7 +116,9 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
                 expectedEndBeat: clip.endBeat,
             };
             // Both directions carry the loop fields only when this trim writes one.
-            const change = planned ? readEndTrimLoopChange(clip, planned) : undefined;
+            const change =
+                readRecordedTrimLoopChange(alpha.payload, context) ??
+                (planned ? readEndTrimLoopChange(clip, planned) : undefined);
             const inverseLoopEntry = change ? { loopChange: { from: change.after, to: change.before } } : {};
             const redoLoopEntry = change ? { loopChange: { from: change.before, to: change.after } } : {};
             return {

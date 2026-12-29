@@ -20,10 +20,7 @@ export function describeReplayAction(
     const context: HandlerValidationContext = {
         actions: [action],
         actionIndex: 0,
-        ...recordedHistoryExecutionContext(undoEntryId),
+        ...recordedHistoryExecutionContext(undoEntryId, recordedRedo),
     };
-    if (recordedRedo !== undefined) {
-        return handler.describe(action, { ...context, recordedRedo });
-    }
     return handler.describe(action, context);
 }

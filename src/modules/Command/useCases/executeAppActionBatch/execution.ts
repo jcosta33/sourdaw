@@ -60,12 +60,11 @@ async function executePreparedActionHandler(input: {
     actionIndex: number;
     options: ExecuteAppActionBatchOptions | undefined;
     undoEntryIds: readonly string[] | undefined;
-    replayContext: ReturnType<typeof recordedHistoryExecutionContext>;
     deviceParameterRuntimeAuthority: HandlerValidationContext['deviceParameterRuntimeAuthority'];
 }): Promise<HandlerExecutionResult | void> {
     return input.scope(() => {
         const context = {
-            ...input.replayContext,
+            ...recordedHistoryExecutionContext(input.undoEntryIds?.[input.actionIndex], input.prepared.recordedRedo),
             actions: input.preparedActions.map((candidate) => candidate.action),
             actionIndex: input.actionIndex,
             undoEntryId: input.undoEntryIds?.[input.actionIndex] ?? input.prepared.envelope.commandId,
@@ -131,16 +130,20 @@ async function executePreparedBatch(input: {
     attemptedActions: PreparedBatchAction[];
     options: ExecuteAppActionBatchOptions | undefined;
     undoEntryIds: readonly string[] | undefined;
-}): Promise<PreparedBatchAction[]> {
-    const executedActions: PreparedBatchAction[] = [];
-    const replayContext = recordedHistoryExecutionContext(input.undoEntryIds);
-    let approvalConsumed = false;
-    try {
-        for (const [actionIndex, prepared] of input.preparedActions.entries()) {
-            assertExecutionAuthorized(input.options?.shouldExecute);
-            if (prepared.handler.isNoop?.(prepared.action, replayContext)) {
-                continue;
-            }
+    }): Promise<PreparedBatchAction[]> {
+        const executedActions: PreparedBatchAction[] = [];
+        let approvalConsumed = false;
+        try {
+            for (const [actionIndex, prepared] of input.preparedActions.entries()) {
+                assertExecutionAuthorized(input.options?.shouldExecute);
+                if (
+                    prepared.handler.isNoop?.(
+                        prepared.action,
+                        recordedHistoryExecutionContext(input.undoEntryIds?.[actionIndex])
+                    )
+                ) {
+                    continue;
+                }
             approvalConsumed = assertBatchApproval({ approvalConsumed, options: input.options });
             const deviceParameterRuntimeAuthority = input.options?.deviceParameterRuntimeAuthority?.(prepared.action);
             prepared.afterAbort = prepareBatchAbort(
@@ -157,7 +160,6 @@ async function executePreparedBatch(input: {
                 actionIndex,
                 options: input.options,
                 undoEntryIds: input.undoEntryIds,
-                replayContext,
                 deviceParameterRuntimeAuthority,
             });
             applyPreparedHandlerResult({ prepared, result, attemptedActions: input.attemptedActions });

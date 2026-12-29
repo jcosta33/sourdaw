@@ -343,7 +343,7 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 actions: [action],
                 actionIndex: 0,
             };
-            const replayContext = recordedHistoryExecutionContext(undoEntryId);
+            const replayContext = recordedHistoryExecutionContext(undoEntryId, recordedRedo);
             const executionContext: HandlerValidationContext = {
                 ...runtimeAuthorityContext,
                 ...replayContext,

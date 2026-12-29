@@ -16,8 +16,15 @@ type EndTrimLoopWriteRequest = Readonly<{
 
 /**
  * The loop write a trim of the end request carries. A recorded change restores
- * its fields; a request without one writes the length the clip played.
+ * its fields; a request without one writes the length the clip played unless
+ * this is a recorded replay, which leaves the fields unchanged.
  */
-export function readEndTrimLoopWrite({ loopChange }: EndTrimLoopWriteRequest): ClipEndTrimLoopWrite {
+export function readEndTrimLoopWrite(
+    { loopChange }: EndTrimLoopWriteRequest,
+    replaysRecordedHistory = false
+): ClipEndTrimLoopWrite {
+    if (replaysRecordedHistory && loopChange === undefined) {
+        return 'unchanged';
+    }
     return loopChange ?? 'played';
 }

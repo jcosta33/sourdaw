@@ -1,6 +1,6 @@
 import { CLIP_GAIN_LAW, resolveLevelFields } from '#/utils/audioLevelLaw';
 import { copyPartialFadeEndpoints, stripPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
-import { type AppAction, type AppActionType } from '#/utils/handlerContract';
+import { type AppAction, type AppActionType, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Track } from '../../stores/trackStore';
 import { clampClipGain } from '../../transformers/clampClipGain';
@@ -13,6 +13,8 @@ import { planStartTrim } from './planStartTrim';
 import { readEndTrimLoopWrite } from './readEndTrimLoopWrite';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
+
+export type ClipFieldReplayContext = Pick<HandlerValidationContext, 'replaysRecordedHistory'>;
 
 /** The edits of one clip's own fields whose result the writer's law plans exactly. */
 export type ClipFieldEditAction = ActionOf<
@@ -110,9 +112,14 @@ function projectClipGain(action: ActionOf<'setClipGain'>, projected: Track): voi
     }
 }
 
-function projectClipEnd(action: ActionOf<'trimClipEnd'>, projected: Track): void {
+function projectClipEnd(
+    action: ActionOf<'trimClipEnd'>,
+    projected: Track,
+    replayContext: ClipFieldReplayContext | undefined
+): void {
     const clip = findProjectedClip(projected, action.payload.clipId);
-    const plan = clip && planEndTrim(clip, action.payload.newEndBeat, readEndTrimLoopWrite(action.payload));
+    const loopWrite = readEndTrimLoopWrite(action.payload, replayContext?.replaysRecordedHistory === true);
+    const plan = clip && planEndTrim(clip, action.payload.newEndBeat, loopWrite);
     if (clip && plan) {
         clip.endBeat = plan.endBeat;
         for (const key of ['loopLength', 'loopOriginBeat'] as const) {
@@ -177,7 +184,11 @@ function projectMidiClipStart(action: ActionOf<'trimClipStart'>, projected: Trac
 }
 
 /** Writes onto the projected track what the edit's writer leaves on the clip it names. */
-export function projectClipFields(action: ClipFieldEditAction, projected: Track): void {
+export function projectClipFields(
+    action: ClipFieldEditAction,
+    projected: Track,
+    replayContext?: ClipFieldReplayContext
+): void {
     switch (action.type) {
         case 'renameClip':
             projectClipName(action, projected);
@@ -198,7 +209,7 @@ export function projectClipFields(action: ClipFieldEditAction, projected: Track)
             projectClipGain(action, projected);
             break;
         case 'trimClipEnd':
-            projectClipEnd(action, projected);
+            projectClipEnd(action, projected, replayContext);
             break;
         case 'nudgeClip':
             projectClipNudge(action, projected);

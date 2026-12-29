@@ -57,7 +57,14 @@ function prepareAction(action: SplitClipAction, context?: HandlerMaterialization
     }
     const rightClipId = action.payload.rightClipId ?? getNextAppActionClipId();
     action.payload.rightClipId = rightClipId;
-    const prefix = projectClipReplayPrefix(context?.preparedPrefix ?? context?.actions.slice(0, context.actionIndex));
+    const replayContext = {
+        replaysRecordedHistory: context?.undoEntryId !== undefined || context?.recordedRedo !== undefined,
+    };
+    const prefix = projectClipReplayPrefix(
+        context?.preparedPrefix ?? context?.actions.slice(0, context.actionIndex),
+        undefined,
+        replayContext
+    );
     if (!prefix?.tracks) {
         return null;
     }
@@ -128,7 +135,7 @@ function capturePreparedSplitSource(
 
 function isPreparedSplitValid(action: SplitClipAction, context: HandlerValidationContext): boolean {
     const plan = prepareAction(action, context);
-    const prefix = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
+    const prefix = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex), undefined, context);
     if (!plan || !prefix?.tracks) {
         return false;
     }

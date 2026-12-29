@@ -10,6 +10,7 @@ import {
 } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    compensateAbortedActions,
     executeAppAction,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -852,6 +853,61 @@ describe('clip metadata handler replay', () => {
         expect(Object.hasOwn(trimmed ?? {}, 'loopOriginBeat')).toBe(false);
     });
 
+    it('describes a recorded loop removal as its exact mirror after a later loop-length change', () => {
+        const seededClip = { ...clip, loopEnabled: true, loopLength: 2, loopOriginBeat: 0, endBeat: 12 };
+        const track = { ...createTrack({ id: 'track-1', name: 'Audio', kind: 'audio' }), clips: [seededClip] };
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+        const removal = {
+            type: 'trimClipEnd',
+            payload: {
+                clipId: clip.id,
+                newEndBeat: 8,
+                expectedEndBeat: 12,
+                loopChange: {
+                    from: { loopLength: 4, loopOriginBeat: 0 },
+                    to: { loopLength: null, loopOriginBeat: null },
+                },
+            },
+        } as const;
+        const replay = { actions: [removal], actionIndex: 0, replaysRecordedHistory: true };
+
+        const described = handleTrimClipEnd.describe(removal, replay);
+        expect(described.inverseAction).toMatchObject({
+            type: 'trimClipEnd',
+            payload: {
+                loopChange: {
+                    from: { loopLength: null, loopOriginBeat: null },
+                    to: { loopLength: 4, loopOriginBeat: 0 },
+                },
+            },
+        });
+        expect(described.redoAction).toMatchObject({
+            type: 'trimClipEnd',
+            payload: {
+                loopChange: {
+                    from: { loopLength: 4, loopOriginBeat: 0 },
+                    to: { loopLength: null, loopOriginBeat: null },
+                },
+            },
+        });
+        if (!described.inverseAction || !described.redoAction) {
+            throw new Error('Expected the recorded trim mirror');
+        }
+        expect(
+            handleTrimClipEnd.validateSessionEntry?.({
+                action: removal,
+                inverseAction: described.inverseAction,
+                redoAction: described.redoAction,
+                forwardOrigin: 'revert',
+            })
+        ).toBe(true);
+
+        expect(handleTrimClipEnd.execute(removal, replay)).toEqual({ status: 'written' });
+        const trimmed = trackStore.value?.tracks[0]?.clips[0];
+        expect(trimmed).toMatchObject({ endBeat: 8, loopEnabled: true, loopLength: 2 });
+        expect(Object.hasOwn(trimmed ?? {}, 'loopOriginBeat')).toBe(false);
+    });
+
     it('restores an absent loopEnabled property exactly across undo and redo', () => {
         seedClip(false);
         const action = { type: 'setClipLoop', payload: { clipId: clip.id, enabled: true } } as const;
@@ -1021,6 +1077,86 @@ describe('clip loop enable undo removes the minted anchor (#5198)', () => {
                 payload: { expected: [olderEntry], replacement: [structuredClone(olderEntry)] },
             })
         ).toEqual({ status: 'written' });
+    });
+});
+
+describe('trim loop replay abort compensation', () => {
+    const passThroughScope = <Result>(callback: () => Result): Result => callback();
+
+    beforeEach(() => {
+        fillCommandRegisteredPorts();
+        clearHandlerRegistry();
+        registerHandlerMap({ trimClipEnd: handleTrimClipEnd });
+    });
+
+    afterEach(() => {
+        clearHandlerRegistry();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    });
+
+    it.each([
+        {
+            name: 'a loop-field removal',
+            seeded: { loopEnabled: true, loopLength: 4, loopOriginBeat: 0, endBeat: 12 },
+            inverse: {
+                type: 'trimClipEnd',
+                payload: {
+                    clipId: clip.id,
+                    newEndBeat: 8,
+                    expectedEndBeat: 12,
+                    loopChange: {
+                        from: { loopLength: 4, loopOriginBeat: 0 },
+                        to: { loopLength: null, loopOriginBeat: null },
+                    },
+                },
+            } as const,
+            expected: { endBeat: 8, loopEnabled: true },
+            absent: ['loopLength', 'loopOriginBeat'],
+        },
+        {
+            name: 'a loop-field addition',
+            seeded: { loopEnabled: true, endBeat: 4 },
+            inverse: {
+                type: 'trimClipEnd',
+                payload: {
+                    clipId: clip.id,
+                    newEndBeat: 8,
+                    expectedEndBeat: 4,
+                    loopChange: {
+                        from: { loopLength: null, loopOriginBeat: null },
+                        to: { loopLength: 4, loopOriginBeat: 0 },
+                    },
+                },
+            } as const,
+            expected: { endBeat: 8, loopEnabled: true, loopLength: 4, loopOriginBeat: 0 },
+            absent: [] as string[],
+        },
+    ])('compensates $name as a described inverse replay', async ({ seeded, inverse, expected, absent }) => {
+        const track = {
+            ...createTrack({ id: 'track-1', name: 'Audio', kind: 'audio' }),
+            clips: [{ ...clip, ...seeded }],
+        };
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+
+        const failure = await compensateAbortedActions(
+            [
+                {
+                    actionType: 'trimClipEnd',
+                    requiresAbortCompensation: true,
+                    inverseAction: inverse,
+                    commandId: 'trim-loop-command',
+                    groupId: undefined,
+                },
+            ],
+            passThroughScope
+        );
+
+        expect(failure).toBeNull();
+        const compensated = trackStore.value?.tracks[0]?.clips[0];
+        expect(compensated).toMatchObject(expected);
+        for (const key of absent) {
+            expect(Object.hasOwn(compensated ?? {}, key)).toBe(false);
+        }
     });
 });
 

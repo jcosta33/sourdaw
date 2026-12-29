@@ -388,6 +388,50 @@ describe('a looped clip repeats when its end is dragged out', () => {
         expect(undoStore.value?.future).toHaveLength(0);
     });
 
+    it('undoes grouped legacy no-loopChange trims without inventing loop fields', async () => {
+        seedClip({ loopEnabled: true, endBeat: 12 });
+        const before = readClip();
+        const groupId = 'legacy-trim-group';
+        const groupLabel = 'Legacy trims';
+        undoStore.set({
+            past: [
+                {
+                    kind: 'action',
+                    id: 'legacy-trim-older',
+                    label: 'Trim clip end',
+                    timestamp: 1,
+                    source: 'manual',
+                    groupId,
+                    groupLabel,
+                    action: { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 8 } },
+                    inverseAction: { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 4 } },
+                    redoAction: { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 8 } },
+                },
+                {
+                    kind: 'action',
+                    id: 'legacy-trim-newer',
+                    label: 'Trim clip end',
+                    timestamp: 2,
+                    source: 'manual',
+                    groupId,
+                    groupLabel,
+                    action: { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 12 } },
+                    inverseAction: { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 8 } },
+                    redoAction: { type: 'trimClipEnd', payload: { clipId: CLIP_ID, newEndBeat: 12 } },
+                },
+            ],
+            future: [],
+        });
+
+        expect(before.loopEnabled).toBe(true);
+        expect(Object.hasOwn(before, 'loopLength')).toBe(false);
+        await stepBack();
+        const reverted = readClip();
+        expect(reverted).toMatchObject({ endBeat: 4, loopEnabled: true });
+        expect(Object.hasOwn(reverted, 'loopLength')).toBe(false);
+        expect(Object.hasOwn(reverted, 'loopOriginBeat')).toBe(false);
+    });
+
     describe('a clip saved looping with no length', () => {
         const savedClip = { loopEnabled: true, loopOriginBeat: 0 };
 

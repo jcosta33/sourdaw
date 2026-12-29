@@ -10,7 +10,7 @@ import { applyRestoreTrackVcaMemberPatch } from '../useCases/applyRestoreTrackVc
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
 import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSourceTimeFields';
 import { capturedClip } from '../useCases/clipEditing/capturedClip';
-import { projectClipFields } from '../useCases/clipEditing/projectClipFields';
+import { type ClipFieldReplayContext, projectClipFields } from '../useCases/clipEditing/projectClipFields';
 import { resolveClipRestoreInsertionIndex } from '../useCases/clipEditing/resolveClipRestoreInsertionIndex';
 import { projectTrackRoutingAction } from '../useCases/projectTrackRoutingAction';
 import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
@@ -229,7 +229,11 @@ function projectRestoreFreezeState(action: ActionOf<'restoreFreezeState'>, proje
 
 // Every action type states how it changes the projected track: a new action does not compile until it does.
 export const trackProjectionByActionType: {
-    readonly [Type in AppActionType]: (action: ActionOf<Type>, projected: Track) => void;
+    readonly [Type in AppActionType]: (
+        action: ActionOf<Type>,
+        projected: Track,
+        replayContext?: ClipFieldReplayContext
+    ) => void;
 } = {
     importStemSet: keepTrack,
     discardImportedStemSet: keepTrack,
@@ -635,13 +639,17 @@ export const trackProjectionByActionType: {
     removeOverdubControllers: keepTrack,
 };
 
-function lookup<Type extends AppActionType>(action: ActionOf<Type>, projected: Track): void {
+function lookup<Type extends AppActionType>(
+    action: ActionOf<Type>,
+    projected: Track,
+    replayContext?: ClipFieldReplayContext
+): void {
     if (!Object.hasOwn(trackProjectionByActionType, action.type)) {
         return;
     }
-    trackProjectionByActionType[action.type](action, projected);
+    trackProjectionByActionType[action.type](action, projected, replayContext);
 }
 
-export function projectTrackAction(projected: Track, action: AppAction): void {
-    lookup(action, projected);
+export function projectTrackAction(projected: Track, action: AppAction, replayContext?: ClipFieldReplayContext): void {
+    lookup(action, projected, replayContext);
 }

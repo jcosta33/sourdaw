@@ -6,6 +6,7 @@ import { projectTrackRoutingAction, type TrackRoutingAction } from '../projectTr
 import { hasUnprojectedAudioSourceWrite } from './hasUnprojectedAudioSourceWrite';
 import { movesLiveCapturedClipState } from './movesLiveCapturedClipState';
 import { projectClipFieldEdit } from './projectClipFieldEdit';
+import { type ClipFieldReplayContext } from './projectClipFields';
 import { projectClipRestore } from './projectClipRestore';
 import { projectDuplicate } from './projectDuplicate';
 import { projectPreparedSplit } from './projectPreparedSplit';
@@ -118,7 +119,8 @@ const projectClipActionByActionType: {
     readonly [Type in AppActionType]: (
         action: ActionOf<Type>,
         state: ShiftedOwnerState,
-        trackIds: readonly string[]
+        trackIds: readonly string[],
+        replayContext?: ClipFieldReplayContext
     ) => ShiftedOwnerState | null;
 } = {
     importStemSet: keepState,
@@ -531,18 +533,20 @@ const projectClipActionByActionType: {
 function lookup<Type extends AppActionType>(
     action: ActionOf<Type>,
     state: ShiftedOwnerState,
-    trackIds: readonly string[]
+    trackIds: readonly string[],
+    replayContext?: ClipFieldReplayContext
 ): ShiftedOwnerState | null {
     if (!Object.hasOwn(projectClipActionByActionType, action.type)) {
         return keepState(action, state);
     }
-    return projectClipActionByActionType[action.type](action, state, trackIds);
+    return projectClipActionByActionType[action.type](action, state, trackIds, replayContext);
 }
 
 export function projectClipAction(
     state: ShiftedOwnerState,
     action: AppAction,
-    trackIds: readonly string[]
+    trackIds: readonly string[],
+    replayContext?: ClipFieldReplayContext
 ): ShiftedOwnerState | null {
     if (hasUnprojectedAudioSourceWrite(action, state)) {
         // Geometry-only guards cannot claim a complete source model.
@@ -553,5 +557,5 @@ export function projectClipAction(
         // The prefix carries no stored rows or clip lanes, so no later action may plan from the clip this leaves.
         state = { ...state, tracks: null };
     }
-    return lookup(action, state, trackIds);
+    return lookup(action, state, trackIds, replayContext);
 }

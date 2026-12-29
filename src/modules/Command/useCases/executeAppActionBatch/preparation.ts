@@ -9,6 +9,7 @@ import { getVersionedCommandArgumentsDigest } from '../getVersionedCommandArgume
 import { materializeCommandApplicationIds } from '../materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
+import { recordedHistoryExecutionContext } from '../recordedHistoryExecutionContext';
 
 import { admitPreparedBatchActions } from './admission';
 import { compensationRefusal } from './compensationRefusal';
@@ -338,15 +339,13 @@ function prepareActionBatchCommands(input: {
     for (const [index, canonicalized] of input.canonicalizedActions.entries()) {
         const { handler } = canonicalized;
         const action = canonicalized.action;
+        const recordedRedo = input.recordedRedos.get(canonicalized.requestedAction);
         let context: HandlerValidationContext = {
             actions: canonicalActions,
             actionIndex: index,
             signal: input.options?.signal,
+            ...recordedHistoryExecutionContext(input.undoEntryIds?.[index], recordedRedo),
         };
-        const recordedRedo = input.recordedRedos.get(canonicalized.requestedAction);
-        if (recordedRedo) {
-            context = { ...context, recordedRedo };
-        }
         if (handler.undoable || handler.executionKind === 'runtime') {
             input.describedActions.track(action, handler);
         }

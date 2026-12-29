@@ -83,6 +83,20 @@ describe('projectClipFields', () => {
         expect(clip).toStrictEqual({ ...saved, endBeat: 16, loopLength: 4, loopOriginBeat: 8 });
     });
 
+    it('leaves loop fields unchanged when a recorded no-loopChange trim is projected as replay', () => {
+        const clip = ClipDummy.create({ id: 'c1', startBeat: 8, endBeat: 12, loopEnabled: true });
+        const saved = structuredClone(clip);
+        const projected = trackWith(clip);
+
+        projectClipFields(
+            { type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 16 } },
+            projected,
+            { replaysRecordedHistory: true }
+        );
+
+        expect(clip).toStrictEqual({ ...saved, endBeat: 16 });
+    });
+
     it('projects a nudge with its anchors and drops an anchor the plan no longer carries', () => {
         const anchored = ClipDummy.create({
             id: 'c1',
