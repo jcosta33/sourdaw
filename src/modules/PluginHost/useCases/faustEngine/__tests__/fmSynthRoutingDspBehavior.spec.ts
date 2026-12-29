@@ -47,7 +47,11 @@ describe('FM Synth routing selection', () => {
         const samples: number[] = [];
         for (let block = 0; block < 16; block++) {
             processor.compute(inputs, outputs);
-            samples.push(...(outputs[0] ?? []));
+            const channel = outputs[0];
+            if (!channel) {
+                throw new Error('FM Synth must produce audio');
+            }
+            samples.push(...channel);
         }
         return samples;
     }
