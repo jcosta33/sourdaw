@@ -17,16 +17,16 @@ const source = getPendingMidiClipPreviewSource();
 
 export const PendingMidiClipOverlay = () => {
     const preview = useSyncExternalStore(source.subscribeReact, source.getSnapshot);
-    const view = useStore(timelineViewStore);
+    const view = useStoreSelector(timelineViewStore, (state) => state);
     useStore(trackStore);
     const editing = useStore(timelineEditingStore);
-    const automation = useStore(automationStore);
+    const automationLanes = useStoreSelector(automationStore, (state) => state?.lanes ?? null);
     const heightMode = useStoreSelector(preferencesStore, (preferences) => preferences?.trackHeight ?? 'normal');
     if (preview === null || view === null) {
         return null;
     }
 
-    const rows = buildTimelineRenderModel({ editing, lanes: automation?.lanes ?? null }, heightMode).tracks;
+    const rows = buildTimelineRenderModel({ editing, lanes: automationLanes }, heightMode).tracks;
     const rowIndex = rows.findIndex((row) => row.id === preview.trackId && row.kind === 'midi');
     const row = rows[rowIndex];
     const rowTop = getRenderedTrackTops(rows)[rowIndex];
