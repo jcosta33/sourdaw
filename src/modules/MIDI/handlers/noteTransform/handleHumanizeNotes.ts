@@ -50,7 +50,9 @@ function prepareHumanizeNotes(action: HumanizeNotesAction, context?: HandlerVali
         label: 'Humanize notes',
         transform: (notes) => {
             const velocityAmount = action.payload.velocityAmount ?? action.payload.amount;
-            return humanizeMidiNotes(notes, action.payload.amount, velocityAmount, seed);
+            return humanizeMidiNotes(notes, action.payload.amount, velocityAmount, seed, {
+                noteIds: action.payload.noteIds,
+            });
         },
     });
 }
@@ -74,7 +76,8 @@ export const handleHumanizeNotes = createHandler<'humanizeNotes'>({
             action.payload.clipId,
             action.payload.amount,
             action.payload.velocityAmount,
-            action.payload.seed
+            action.payload.seed,
+            action.payload.noteIds
         );
         action.payload.seed = usedSeed;
         return { status: 'written' };
@@ -89,11 +92,11 @@ export const handleHumanizeNotes = createHandler<'humanizeNotes'>({
         if (action.type !== 'humanizeNotes' || action.payload.seed === undefined) {
             return false;
         }
-        const { clipId, amount, velocityAmount = amount, seed } = action.payload;
+        const { clipId, amount, velocityAmount = amount, seed, noteIds } = action.payload;
         return isMidiNoteTransformSessionEntry({
             entry,
             clipId,
-            transform: (notes) => humanizeMidiNotes(notes, amount, velocityAmount, seed),
+            transform: (notes) => humanizeMidiNotes(notes, amount, velocityAmount, seed, { noteIds }),
         });
     },
     canReportConflict: true,

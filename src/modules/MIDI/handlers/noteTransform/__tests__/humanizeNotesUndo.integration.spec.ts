@@ -142,6 +142,29 @@ describe('humanizeNotes undo', () => {
         expect.soft(trackStore.value?.tracks.find((track) => track.id === 't-drums')?.color).toBe('#222222');
     });
 
+    it('leaves the clip unchanged for an explicitly empty selection', async () => {
+        const clip = addClip({
+            id: 'clip-empty-selection',
+            trackId: 't-drums',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Phrase',
+            type: 'midi',
+        });
+        if (clip === null) {
+            throw new Error('Expected MIDI clip fixture');
+        }
+        const original = [{ id: 'note', pitch: 60, startBeat: 1, duration: 0.5, velocity: 80 }];
+        midiStore.set({ ...midiStore.value!, notesByClipId: { 'clip-empty-selection': original } });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({
+            type: 'humanizeNotes',
+            payload: { clipId: 'clip-empty-selection', amount: 1, seed: 17, noteIds: [] },
+        });
+        expect(midiStore.value?.notesByClipId['clip-empty-selection']).toEqual(original);
+    });
+
     it('humanizes a selected rising phrase deterministically and replays it through history', async () => {
         const clip = addClip({
             id: 'clip-phrase',

@@ -200,7 +200,7 @@ export type MidiAppAction =
           // `seed`/`velocityAmount` are optional and captured by the handler on
           // first execute, replayed on redo — kept in sync with
           // AiRuntime/models/RuntimeAction.ts.
-          payload: { clipId: string; amount: number; velocityAmount?: number; seed?: number };
+          payload: { clipId: string; amount: number; velocityAmount?: number; seed?: number; noteIds?: string[] };
       }
     | { type: 'invertNotes'; payload: { clipId: string } }
     | { type: 'retrogradeNotes'; payload: { clipId: string } }

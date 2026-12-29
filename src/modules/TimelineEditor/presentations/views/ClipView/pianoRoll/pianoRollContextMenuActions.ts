@@ -4,8 +4,6 @@ import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases'
 import {
     removeMidiNote,
     moveMidiNote,
-    setNoteVelocity,
-    humanizeNotes,
     getNotesForClip,
     setNotesForClip,
     strumNotes,
@@ -299,41 +297,27 @@ function setSelectionVelocity(model: PianoRollContextMenuModel, velocity: number
 }
 
 function humanizeSelection(model: PianoRollContextMenuModel, amount: number, label: string): void {
+    const selected = model.selectedNoteIds.size > 0;
+    const velocityAmount = amount === 0.02 ? 0.25 : 0.5;
     if (model.usesFrozenRows) {
         transformFrozen(
             model,
-            { kind: 'humanize', timingAmount: amount, seed: generateSeed() },
+            {
+                kind: 'humanize',
+                timingAmount: amount,
+                seed: generateSeed(),
+                selected,
+                velocityAmount: selected ? velocityAmount : undefined,
+            },
             `Humanize MIDI take notes (${label})`
         );
         return;
     }
-    const before = getNotesForClip(model.clipId).map((node) => ({
-        id: node.id,
-        startBeat: node.startBeat,
-        velocity: node.velocity,
-    }));
-    humanizeNotes(model.clipId, amount);
-    const after = getNotesForClip(model.clipId).map((node) => ({
-        id: node.id,
-        startBeat: node.startBeat,
-        velocity: node.velocity,
-    }));
-    const pitchOf = (id: string): number => model.notes.find((output) => output.id === id)?.pitch ?? 60;
-    pushUndoEntry(
-        `Humanize (${label})`,
-        () => {
-            for (const node of before) {
-                moveMidiNote(model.clipId, node.id, pitchOf(node.id), node.startBeat);
-                setNoteVelocity(model.clipId, node.id, node.velocity);
-            }
-        },
-        () => {
-            for (const node of after) {
-                moveMidiNote(model.clipId, node.id, pitchOf(node.id), node.startBeat);
-                setNoteVelocity(model.clipId, node.id, node.velocity);
-            }
-        }
+    const payload = withSelectionPayload(
+        { clipId: model.clipId, amount, ...(selected ? { velocityAmount } : {}) },
+        model.selectedNoteIds
     );
+    void executeUserAppAction({ type: 'humanizeNotes', payload }).catch(() => logger.warn('Could not humanize notes'));
 }
 
 function strumSelection(model: PianoRollContextMenuModel, direction: 'up' | 'down'): void {

@@ -1,9 +1,8 @@
 import { projectStore } from '#/modules/Project/stores';
-import { clampVelocity } from '#/utils/midiData';
 import { quantizeMidiNoteToScale } from '#/utils/Music/MusicalScale';
-import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 
 import { type MidiNote } from '../../models/MidiNote';
+import { humanizeMidiNotes } from '../../transformers/humanizeMidiNotes';
 import { invertMidiNotes } from '../../transformers/invertMidiNotes';
 import { quantizeMidiNoteLengths } from '../../transformers/quantizeMidiNoteLengths';
 import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
@@ -22,7 +21,7 @@ export type MidiNoteMenuTransform =
     | { kind: 'scale-velocity'; factor: number }
     | { kind: 'set-velocity'; velocity: number }
     | { kind: 'snap-scale' }
-    | { kind: 'humanize'; timingAmount: number; seed: number }
+    | { kind: 'humanize'; timingAmount: number; seed: number; velocityAmount?: number; selected?: boolean }
     | { kind: 'strum'; direction: 'up' | 'down'; amount: number; soundingEndBeats: readonly number[] };
 
 /** Project the menu's existing note algorithms without writing the base clip store. */
@@ -52,14 +51,14 @@ export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transfo
                 pitch: quantizeMidiNoteToScale(note.pitch, project.keyRoot, project.scaleName),
             }));
         }
-        case 'humanize': {
-            const random = createSeededRandom(transform.seed);
-            return notes.map((note) => ({
-                ...note,
-                startBeat: note.startBeat + (random() - 0.5) * transform.timingAmount * 0.25,
-                velocity: clampVelocity(note.velocity + Math.round((random() - 0.5) * transform.timingAmount * 10)),
-            }));
-        }
+        case 'humanize':
+            return humanizeMidiNotes(
+                notes,
+                transform.timingAmount,
+                transform.velocityAmount ?? transform.timingAmount,
+                transform.seed,
+                { noteIds: transform.selected ? notes.map((note) => note.id) : undefined, clampStart: false }
+            );
         case 'strum': {
             const delays = strumMidiNotes({
                 notes,
