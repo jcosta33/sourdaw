@@ -414,7 +414,7 @@ export async function createYeastWorker(ctx: BaseAudioContext): Promise<YeastWor
             }
             return request;
         } catch (error: unknown) {
-            return Promise.reject(error);
+            return Promise.reject(toError(error));
         }
     };
 
