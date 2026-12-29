@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore } from '#/modules/Arrangement/stores';
 import {
     getAddedDeviceParameterValues,
@@ -9,6 +10,7 @@ import {
     runtimeGraphTopology,
 } from '#/modules/Arrangement/useCases';
 import {
+    configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
@@ -116,6 +118,7 @@ describe('Bacteria construction revision in project files', () => {
         const audioEngine = readAudioEngine();
         configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         initEngineDeviceCollaborators();
         try {
             await audioEngine.initialize();
