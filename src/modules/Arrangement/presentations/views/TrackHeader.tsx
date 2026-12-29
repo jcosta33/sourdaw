@@ -88,7 +88,8 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
             <div
                 className={cn(
                     'track-row-ground track-row-folder relative flex shrink-0 items-center gap-[7px] pr-[9px] pl-3 select-none',
-                    getHiddenTrackRowClass(track.hidden)
+                    getHiddenTrackRowClass(track.hidden),
+                    isSelected && 'daw-forced-on'
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor
@@ -214,7 +215,8 @@ function ChannelTrackHeader({
             <div
                 className={cn(
                     'track-row-ground track-row-channel @container/track-header relative isolate flex shrink-0 cursor-pointer items-center gap-2 pr-[9px]',
-                    getHiddenTrackRowClass(track.hidden)
+                    getHiddenTrackRowClass(track.hidden),
+                    isSelected && 'daw-forced-on'
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor

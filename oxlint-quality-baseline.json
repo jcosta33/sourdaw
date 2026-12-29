@@ -5571,7 +5571,7 @@
     },
     "src/modules/Arrangement/useCases/comping/captureTakeReKeyTransitions.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-params": {
             "count": 2
@@ -11444,20 +11444,6 @@
             "count": 1
         }
     },
-    "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 5
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
-        }
-    },
     "src/modules/Grinder/repositories/neuralLibraryPersistence/classifyGrinderNeuralPersistenceError.ts": {
         "eslint/complexity": {
             "count": 1
@@ -14552,11 +14538,6 @@
     "src/modules/Transport/useCases/playheadScheduler/__tests__/initialPlaybackWitnessInputs.integration.spec.ts": {
         "vitest/expect-expect": {
             "count": 4
-        }
-    },
-    "src/modules/Transport/useCases/playheadScheduler/__tests__/punchLoopCapturePlacement.integration.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 132
         }
     },
     "src/modules/Transport/useCases/playheadScheduler/__tests__/punchPausePlayCommand.integration.spec.ts": {

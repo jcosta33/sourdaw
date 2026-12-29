@@ -17,6 +17,7 @@ import { loadGrinderPatchWithAudio } from '../../../useCases/grinderParamBridge/
 import { recallGrinderSnapshotWithAudio } from '../../../useCases/grinderParamBridge/recallGrinderSnapshotWithAudio';
 import { setGrinderParamWithAudio } from '../../../useCases/grinderParamBridge/setGrinderParamWithAudio';
 import { GRINDER_PRESETS } from '../../../useCases/grinderPresets';
+import { restoreGrinderNeuralLibrary } from '../../../useCases/restoreGrinderNeuralLibrary';
 import { GrinderPanel } from '../GrinderPanel';
 
 const batch = vi.hoisted(() => vi.fn(async () => ({ status: 'no-op', actions: [] })));
@@ -961,5 +962,27 @@ describe('GrinderPanel', () => {
             expect(getGrinderState(device_id).patch.neuralModelName).toBe(entry.name);
             expect(getGrinderState(device_id).patch.neuralModelProfile?.model).not.toBeNull();
         });
+    });
+
+    it('runs the neural-library restore effect before project hydration on mount', async () => {
+        grinderNeuralLibraryStore.set({
+            hydrated: false,
+            loading: false,
+            importing: false,
+            error: null,
+            restoreError: null,
+            entries: [],
+        });
+        setProjectTracks([grinderTrack({ gain: 8 })]);
+
+        let gainWhenRestoreRan: number | undefined;
+        vi.mocked(restoreGrinderNeuralLibrary).mockImplementationOnce(async () => {
+            gainWhenRestoreRan = getGrinderState(device_id).patch.gain;
+        });
+
+        render(<GrinderPanel deviceId={device_id} />);
+
+        await waitFor(() => expect(getGrinderState(device_id).patch.gain).toBe(8));
+        expect(gainWhenRestoreRan).toBe(DEFAULT_PATCH.gain);
     });
 });

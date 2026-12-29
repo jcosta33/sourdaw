@@ -13,6 +13,8 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     getHeldClips: (await importOriginal<typeof import('#/modules/Arrangement/stores')>()).getHeldClips,
     sanitizeTrackSnapshot: (await importOriginal<typeof import('#/modules/Arrangement/stores')>())
         .sanitizeTrackSnapshot,
+    isLosslessMixerSnapshotState: (await importOriginal<typeof import('#/modules/Arrangement/stores')>())
+        .isLosslessMixerSnapshotState,
     isFrozenTrackRefusingRecording: vi.fn(() => false),
     readSoloWithheldPadTrackIds: () => new Set<string>(),
     readSoloPadWithholding: () => ({
@@ -61,8 +63,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     activeRecordingRef: { current: [] },
     isValidTakePlacement: vi.fn(),
     isValidTakeRange: vi.fn(),
-    isLosslessMixerSnapshotState: vi.fn(() => false),
-    mixerSnapshotStore: { value: null, subscribe: vi.fn(() => () => undefined) },
+    mixerSnapshotStore: { value: { snapshots: [] }, subscribe: vi.fn(() => () => undefined) },
     mixerSnapshotProjectRevisionStore: { value: 0, subscribe: vi.fn(() => () => undefined) },
 }));
 
