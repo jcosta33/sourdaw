@@ -9,6 +9,23 @@ import { BACTERIA_DESCRIPTOR } from '../PluginDescriptors/BacteriaDescriptor';
 import { createTrack, type Device } from '../Track';
 
 describe('projectDeviceChainAction', () => {
+    it('rejects malformed device-state preconditions instead of projecting an unguarded write', () => {
+        const devices: Device[] = [{
+            id: 'device', name: 'Device', type: 'bacteria', bypassed: false, parameterValues: {},
+        }];
+        const action = {
+            type: 'setDeviceState' as const,
+            payload: { deviceId: 'device', state: { version: 1, data: {} } },
+        };
+        for (const precondition of [null, false, {}, { trackId: '', version: 1, before: null },
+            { trackId: 'track', version: 1 }, { trackId: 'track', version: 2, before: null },
+            { trackId: 'track', version: 1, before: { version: 1 } }]) {
+            Reflect.set(action.payload, 'precondition', precondition);
+            expect(projectDeviceChainAction('track', devices, action, [])).toBeNull();
+        }
+        Reflect.deleteProperty(action.payload, 'precondition');
+        expect(projectDeviceChainAction('track', devices, action, [])?.[0]?.deviceState).toEqual(action.payload.state);
+    });
     it('has a projector for exactly the device-chain actions', () => {
         const projectingEntries = Object.entries(deviceChainProjectorByActionType).filter(
             ([, project]) => project !== null

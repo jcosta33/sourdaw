@@ -2,7 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { mirrorDeviceChainDelta, projectsToDifferentNativeBank } from '#/modules/AudioEngine/useCases';
 import { createHandler } from '#/utils/createHandler';
 
+import { matchesDeviceStatePrecondition } from '../../models/matchesDeviceStatePrecondition';
 import { type Track } from '../../stores/trackStore';
+import { captureDevicePatchCommitValidation } from '../../useCases/device/captureDevicePatchCommitValidation';
 import { setDeviceState } from '../../useCases/device/setDeviceState';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -52,20 +54,60 @@ function mirrorNativeBankSwap(before: Track, after: Track): void {
 }
 
 export const handleSetDeviceState = createHandler<'setDeviceState'>({
+    canReportConflict: true,
     execute: (action) => {
         const { deviceId, state } = action.payload;
         const owningTrack = findOwningTrack(deviceId);
-        const before = owningTrack ? structuredClone(owningTrack) : undefined;
-        const didWrite = setDeviceState({ deviceId, state });
-        if (!didWrite || !before) {
-            return toHandlerExecutionResult(didWrite);
+        const precondition = action.payload.precondition;
+        let proof: ReturnType<NonNullable<ReturnType<typeof captureDevicePatchCommitValidation>>['start']> = null;
+        if (Object.hasOwn(action.payload, 'precondition')) {
+            const device = owningTrack?.devices.find((candidate) => candidate.id === deviceId);
+            if (
+                !owningTrack || !device || !matchesDeviceStatePrecondition(device, action) ||
+                owningTrack.id !== precondition?.trackId || owningTrack.frozen
+            ) {
+                return { status: 'conflict' };
+            }
+            const admission = captureDevicePatchCommitValidation({
+                deviceId,
+                trackId: owningTrack.id,
+                parameterIds: [],
+                requireCurrentProjection: true,
+            });
+            proof = admission?.start() ?? null;
+            if (!proof) {
+                return { status: 'conflict' };
+            }
         }
-        const after = getTrackStoreState()?.tracks.find((track) => track.id === before.id);
-        if (!after || !projectedBankKeyChanged(before, after, deviceId)) {
-            return { status: 'written' };
+        let validationTransferred = false;
+        try {
+            const before = owningTrack ? structuredClone(owningTrack) : undefined;
+            const didWrite = setDeviceState({ deviceId, state });
+            if (!didWrite || !before) {
+                return toHandlerExecutionResult(didWrite);
+            }
+            if (proof && !proof.captureWrittenState({ deviceState: state, parameterValues: {} })) {
+                return { status: 'conflict' };
+            }
+            const after = getTrackStoreState()?.tracks.find((track) => track.id === before.id);
+            const commitValidation = proof?.validation;
+            if (!after || !projectedBankKeyChanged(before, after, deviceId)) {
+                validationTransferred = true;
+                return commitValidation ? { status: 'written', commitValidation } : { status: 'written' };
+            }
+            const mirror = (): void => mirrorNativeBankSwap(before, after);
+            validationTransferred = true;
+            return {
+                status: 'written',
+                ...(commitValidation ? { commitValidation } : {}),
+                afterCommit: mirror,
+                afterAmbiguousCommit: mirror,
+            };
+        } finally {
+            if (!validationTransferred) {
+                proof?.validation.release();
+            }
         }
-        const mirror = (): void => mirrorNativeBankSwap(before, after);
-        return { status: 'written', afterCommit: mirror, afterAmbiguousCommit: mirror };
     },
     // Not undoable, for the same reason as `setExternalPluginState`: this action
     // mirrors state a device already holds live rather than expressing a user edit.

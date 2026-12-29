@@ -1,5 +1,5 @@
 import { type DeviceStateChunk, type DeviceStateValue, trackStore } from '#/modules/Arrangement/stores';
-import { type createUserAppActionRefusalEpisodes } from '#/modules/Command/useCases';
+import { type createUserAppActionRefusalEpisodes, isAppActionConflictError } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
@@ -14,6 +14,7 @@ import {
 } from '../stores/bacteriaStore';
 
 import { findProjectDeviceState } from './findProjectDeviceState';
+import { findPublishedDeviceState } from './findPublishedDeviceState';
 
 type CommitBacteriaDeviceStateOptions = {
     writeModAssignments: boolean;
@@ -64,6 +65,10 @@ export async function commitBacteriaDeviceState(
         return 'skipped';
     }
     const chunk = buildDeviceStateChunk(priorDeviceState, state, options);
+    const trackId = trackStore.value?.tracks.find((track) => track.devices.some((device) => device.id === deviceId))?.id;
+    if (!trackId) {
+        return 'skipped';
+    }
 
     function isLiveStateCurrent(): boolean {
         if (captureProjectRootIdentity() !== projectRoot || !options.isSameIncarnation()) {
@@ -82,19 +87,34 @@ export async function commitBacteriaDeviceState(
         return (trackStore.value?.tracks ?? []).some((track) => track.devices.some((device) => device.id === deviceId));
     }
 
-    const outcome = await episodes.execute(
-        deviceId,
-        {
-            type: 'setDeviceState',
-            payload: { deviceId, state: chunk },
-        },
-        {
-            skipMacroRecording: true,
-            shouldExecute: () =>
-                isLiveStateCurrent() && valuesEqual(findProjectDeviceState(deviceId), priorDeviceState),
-            shouldCommit: isLiveStateCurrent,
+    let outcome: CommitOutcome;
+    try {
+        outcome = await episodes.execute(
+            deviceId,
+            {
+                type: 'setDeviceState',
+                payload: {
+                    deviceId,
+                    state: chunk,
+                    precondition: { trackId, version: BACTERIA_DEVICE_STATE_VERSION, before: priorDeviceState ?? null },
+                },
+            },
+            {
+                skipMacroRecording: true,
+                shouldExecute: () =>
+                    isLiveStateCurrent() && valuesEqual(findProjectDeviceState(deviceId), priorDeviceState),
+                shouldCommit: isLiveStateCurrent,
+            }
+        );
+    } catch (error) {
+        if (
+            isAppActionConflictError(error) && captureProjectRootIdentity() === projectRoot &&
+            options.isSameIncarnation() && !valuesEqual(findPublishedDeviceState(deviceId), priorDeviceState)
+        ) {
+            return 'skipped';
         }
-    );
+        throw error;
+    }
     if (outcome === 'committed' && captureProjectRootIdentity() === projectRoot && isBacteriaPatchHydrated(deviceId)) {
         markBacteriaPatchHydrated(deviceId, chunk);
     }
