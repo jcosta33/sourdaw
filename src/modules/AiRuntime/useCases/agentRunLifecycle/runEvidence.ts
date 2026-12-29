@@ -228,6 +228,48 @@ function recordAgentRunBatch(input: { runId: string; batch: AgentRunBatch; recor
     }));
 }
 
+function replaceAgentRunBatchAtomically(input: {
+    runId: string;
+    replacedBatchId: string;
+    expectedCommandIds: readonly string[];
+    batch: AgentRunBatch;
+    planUpdate?: RecordAgentRunPlanInput;
+}): AgentRun {
+    return updateAgentRun(
+        input.runId,
+        Date.now(),
+        (run) => {
+            const original = run.batches.find((batch) => batch.batchId === input.replacedBatchId);
+            if (
+                (input.batch.batchId !== input.replacedBatchId &&
+                    run.batches.some((batch) => batch.batchId === input.batch.batchId)) ||
+                !original ||
+                original.status !== 'waiting-for-approval' ||
+                JSON.stringify(original.commandIds) !== JSON.stringify(input.expectedCommandIds)
+            ) {
+                throw new Error('The original approval batch is no longer waiting');
+            }
+            const planned = input.planUpdate ? withRecordedPlan(run, input.planUpdate) : run;
+            return {
+                ...planned,
+                phase: reduceAgentRunTransition(planned.phase, {
+                    type: 'phase-requested',
+                    phase: 'waiting-for-approval',
+                }),
+                batches: [
+                    ...planned.batches
+                        .filter((batch) => batch.batchId !== input.batch.batchId)
+                        .map((batch) =>
+                            batch.batchId === input.replacedBatchId ? { ...batch, status: 'cancelled' as const } : batch
+                        ),
+                    structuredClone(input.batch),
+                ],
+            };
+        },
+        true
+    );
+}
+
 function updateAgentRunBatchStatus(input: {
     runId: string;
     batchId: string;
@@ -356,6 +398,7 @@ export const runEvidenceFunctions = {
     admitAgentRunApplicationToolEvidence,
     withApplicationToolEvidence,
     recordAgentRunBatch,
+    replaceAgentRunBatchAtomically,
     updateAgentRunBatchStatus,
     recordAgentRunProviderUsage,
     recordAgentRunArtifact,

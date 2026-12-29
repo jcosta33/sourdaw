@@ -22,12 +22,14 @@ import { prepareClipSplit } from '../../useCases/clipEditing/prepareClipSplit';
 import { preparedClipSplits } from '../../useCases/clipEditing/preparedClipSplit';
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
 import { splitClip } from '../../useCases/clipEditing/splitClip';
+import { projectTakeLaneSnapshots } from '../../useCases/comping/projectTakeLaneSnapshots';
 import { reKeyedTakeLaneOwnersMatchStore } from '../../useCases/comping/reKeyedTakeLaneOwnersMatchStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { resolveZeroCrossingPosition } from '../../useCases/timelineInteractions/snapToZeroCrossing';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isSplitClipSessionEntry } from './validateClipEditSessionEntries';
+import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
 
 type SplitClipAction = Extract<AppAction, { type: 'splitClip' }>;
 
@@ -124,6 +126,37 @@ function capturePreparedSplitSource(
     return source;
 }
 
+function isPreparedSplitValid(action: SplitClipAction, context: HandlerValidationContext): boolean {
+    const plan = prepareAction(action, context);
+    const prefix = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
+    if (!plan || !prefix?.tracks) {
+        return false;
+    }
+    const owner = prefix.clips.find((candidate) => candidate.clip.id === action.payload.clipId);
+    return (
+        owner?.owningTrackId === plan.previous.trackId &&
+        valuesEqual(owner.clip, plan.previous.leftClip) &&
+        !prefix.clips.some((candidate) => candidate.clip.id === plan.rightClipId) &&
+        reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes) &&
+        (plan.sourceTakeLanes === undefined ||
+            valuesEqual(
+                projectTakeLaneSnapshots(prefix.takeLanes.filter((lane) => lane.trackId === plan.previous.trackId)),
+                projectTakeLaneSnapshots(plan.sourceTakeLanes)
+            ))
+    );
+}
+
+function findRefusal(action: SplitClipAction, context?: HandlerValidationContext): string | null {
+    const writeProtectionRefusal = findWriteProtectionRefusal({ clipIds: [action.payload.clipId] });
+    if (writeProtectionRefusal !== null) {
+        return writeProtectionRefusal;
+    }
+    if (!context) {
+        return null;
+    }
+    return isPreparedSplitValid(action, context) ? null : `Cannot split clip "${action.payload.clipId}"`;
+}
+
 function midiSplitPlanOwnersMatch(
     plan: NonNullable<ReturnType<typeof preparedClipSplits.get>>,
     clipId: string
@@ -190,6 +223,7 @@ function midiSplitPlanMatchesLiveState(
 }
 
 export const handleSplitClip = createHandler<'splitClip'>({
+    admitForwardDispatch: admitWriteTargets((action: SplitClipAction) => ({ clipIds: [action.payload.clipId] })),
     canReportConflict: true,
     validateSessionEntry: (entry) => {
         if (!isSplitClipSessionEntry(entry)) {
@@ -219,20 +253,8 @@ export const handleSplitClip = createHandler<'splitClip'>({
         }
         return true;
     },
-    validate: (action, context) => {
-        const plan = prepareAction(action, context);
-        const prefix = projectClipReplayPrefix(context.actions.slice(0, context.actionIndex));
-        if (!plan || !prefix?.tracks) {
-            return false;
-        }
-        const owner = prefix.clips.find((candidate) => candidate.clip.id === action.payload.clipId);
-        return (
-            owner?.owningTrackId === plan.previous.trackId &&
-            valuesEqual(owner.clip, plan.previous.leftClip) &&
-            !prefix.clips.some((candidate) => candidate.clip.id === plan.rightClipId) &&
-            reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes)
-        );
-    },
+    validate: (action, context) => findRefusal(action, context) === null,
+    validationRefusalReason: findRefusal,
     materializeCommandArgumentsAt: 'admission',
     materializeCommandArguments: (action, context) => {
         prepareAction(action, context);

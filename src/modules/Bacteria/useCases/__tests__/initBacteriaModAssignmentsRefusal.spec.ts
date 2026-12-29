@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
@@ -33,6 +34,22 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         process.on('unhandledRejection', record);
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: sanitizeTrackSnapshot({
+                tracks: [
+                    {
+                        id: 'track-1',
+                        name: 'Fx',
+                        kind: 'midi',
+                        devices: [
+                            { id: DEVICE_ID, name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues: {} },
+                        ],
+                    },
+                ],
+                selectedTrackId: null,
+            }).tracks,
+        });
         agentProjectRepairStateStore.set({
             audioGraphValid: false,
             detectedRevision: 'revision-1',
@@ -50,6 +67,7 @@ describe('initBacteriaModAssignmentsPersistence on a refused project', () => {
         process.off('unhandledRejection', record);
         stop();
         bacteriaStore.set({});
+        trackStore.set(defaultTrackState);
         agentProjectRepairStateStore.set(null);
         clearHandlerRegistry();
     });

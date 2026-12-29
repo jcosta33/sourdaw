@@ -31,7 +31,7 @@ function readDesignTokens(source: string): DesignToken[] {
 
 const DEFAULT_DESIGN_TOKENS = readDesignTokens(tokenSource);
 
-export function DesignTokenGallery({ tokenCss }: { tokenCss: string }): ReactElement {
+export function DesignTokenGallery({ tokenCss = tokenSource }: { tokenCss?: string }): ReactElement {
     const tokens = tokenCss === tokenSource ? DEFAULT_DESIGN_TOKENS : readDesignTokens(tokenCss);
     return (
         <section aria-labelledby="design-tokens-heading" className="rounded-md border border-border bg-bg-panel p-4">

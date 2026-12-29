@@ -3035,6 +3035,9 @@ describe('renderTrackSubgraphOffline', () => {
                 const interleaved = new Float32Array(input.frames * 2).fill(0.25);
                 return Promise.resolve(new Uint8Array(interleaved.buffer));
             });
+            let sectionBytes = new Uint8Array(0);
+            let sectionOffset = 0;
+            const sectionFrames = 4_096;
             const transport = withNativeTimelineMaterialTransport({
                 registerTimelineSample: () => Promise.resolve({ frames: 0 }),
                 beginLevainBank: () => Promise.reject(new Error('no levain bank')),
@@ -3042,6 +3045,17 @@ describe('renderTrackSubgraphOffline', () => {
                 commitLevainBank: () => Promise.reject(new Error('no levain commit')),
                 releaseLevainBank: () => Promise.reject(new Error('no levain release')),
                 renderGraphOffline,
+                beginGraphOffline: async (input) => {
+                    sectionBytes = await renderGraphOffline(input);
+                    sectionOffset = 0;
+                    return { frames: input.frames };
+                },
+                nextGraphOfflineSection: async () => {
+                    const count = Math.min(sectionFrames, sectionBytes.byteLength / 8 - sectionOffset);
+                    const chunk = sectionBytes.slice(sectionOffset * 8, (sectionOffset + count) * 8);
+                    sectionOffset += count;
+                    return chunk;
+                },
                 applyGraphCommands: () => Promise.reject(new Error('offline must not start live engine')),
                 mapGraphBatch: (input: MapGraphBatchInput) => {
                     commands.push(...input.batch.commands);
