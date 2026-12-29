@@ -395,15 +395,17 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
             input.events.map((event) => ({ ...event, startBeat: projectedStartBeat(input, event.startBeat) }))
         );
         vi.mocked(projectCommittedGroove).mockImplementation(({ events }) => events);
-        const strip = (trackId: string) =>
-            ({
+        const strip = (trackId: string) => {
+            const deviceNodes = [];
+            if (trackId === 'toaster') {
+                deviceNodes.push({ deviceId: 'kit', type: 'toaster', toasterControls: { ready: true, noteOn } });
+            }
+            return {
                 gainNode: {},
                 preFaderTap: { connect: vi.fn() },
-                deviceNodes:
-                    trackId === 'toaster'
-                        ? [{ deviceId: 'kit', type: 'toaster', toasterControls: { ready: true, noteOn } }]
-                        : [],
-            }) as never;
+                deviceNodes,
+            } as never;
+        };
         vi.mocked(ensureTrackStrip).mockImplementation(strip);
         vi.mocked(getTrackStrip).mockImplementation(strip);
         shouldPlayProbability.mockImplementation(() => true);
