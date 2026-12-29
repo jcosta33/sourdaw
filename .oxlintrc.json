@@ -1402,7 +1402,6 @@
                 "src/modules/Transport/handlers/transport/handleRehearseSection.ts",
                 "src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts",
                 "src/modules/Transport/useCases/playheadScheduler/__tests__/initialPlaybackWindow.integration.spec.ts",
-                "src/modules/Transport/useCases/playheadScheduler/__tests__/punchLoopCapturePlacement.integration.spec.ts",
                 "src/modules/Transport/useCases/playheadScheduler/__tests__/punchPausePlayCommand.integration.spec.ts",
                 "src/modules/Transport/useCases/playheadScheduler/__tests__/startPlayheadScheduler.spec.ts",
                 "src/modules/Transport/useCases/playheadScheduler/startPlayheadScheduler.ts",
