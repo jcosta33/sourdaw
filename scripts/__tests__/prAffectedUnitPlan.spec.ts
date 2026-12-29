@@ -210,6 +210,231 @@ describe('affected unit plan classification', () => {
     });
 
     it.each([
+        '.oxlintrc.json',
+        '.oxlint-plugins.json',
+        'oxlint-quality-baseline.json',
+        'scripts/lintSizeCeilings.json',
+        'public/legal/RELINKING.md',
+        'scripts/releaseProof.ts',
+        'scripts/releaseProofGitTree.ts',
+        'scripts/releaseProofLgplSource.ts',
+        'scripts/releaseProofSource.ts',
+        'electron/__tests__/webviewSecurity.spec.ts',
+        'scripts/__tests__/releaseProof.spec.ts',
+        'tests/e2e/outside-v1-demo.spec.ts',
+    ])('keeps proven v1-independent input %s outside the unit graph', async (path) => {
+        const classification = classifyAffectedUnitChanges([change(path)], []);
+        expect(classification.fullReasons).toEqual([]);
+        expect(classification.changedSpecs).toEqual([]);
+        expect(classification.changedSources).toEqual([]);
+        expect(classification.outsideV1Reasons).toEqual([{ code: 'outside-v1-scope', path }]);
+
+        const { content, calls } = await planFor([change(path)], { unitSpecs: [SPEC_A] });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toEqual([{ code: 'outside-v1-scope', path }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it.each([
+        '.oxlintrc.json',
+        'public/legal/RELINKING.md',
+        'scripts/releaseProofGitTree.ts',
+        'electron/__tests__/webviewSecurity.spec.ts',
+    ])('keeps added proven v1-independent input %s outside the unit graph', async (path) => {
+        const { content, calls } = await planFor([change(path, 'A')], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [`create mode 100644 ${path}`],
+        });
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toEqual([{ code: 'outside-v1-scope', path }]);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it.each([
+        ['.oxlintrc.json', 'D'],
+        ['public/legal/RELINKING.md', 'R100'],
+        ['scripts/releaseProof.ts', 'T'],
+        ['electron/__tests__/webviewSecurity.spec.ts', 'U'],
+    ])('still routes %s with unsupported status %s to full fallback', async (path, status) => {
+        const { content, calls } = await planFor([change(path, status)], { unitSpecs: [SPEC_A] });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual(
+            expect.objectContaining({ code: 'change-status-not-modified', path, detail: status })
+        );
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it.each([
+        '.oxlintrc.json',
+        'public/legal/RELINKING.md',
+        'scripts/releaseProof.ts',
+        'electron/__tests__/webviewSecurity.spec.ts',
+    ])('still routes %s to full when the Vite config resolves it', async (path) => {
+        const { content, calls } = await planFor([change(path)], {
+            unitSpecs: [SPEC_A],
+            configDependencies: [path],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            { code: 'global-config-input', path, detail: 'resolved Vite config dependency' },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it('still routes an unrepresented summary line on a v1-independent input to full', async () => {
+        const path = 'scripts/releaseProof.ts';
+        const summary = `mode change 100644 => 100755 ${path}`;
+        const { content } = await planFor([change(path)], {
+            unitSpecs: [SPEC_A],
+            diffSummary: [summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
+        expect(content.selectedSpecs).toEqual([]);
+    });
+
+    it.each([
+        'scripts/affectedUnitFixtureTool.ts',
+        'scripts/releaseProofTypes.txt',
+        'electron/security.ts',
+        'electron/__tests__/webviewSecurityHelper.ts',
+        'public/legal/RELINKING.txt',
+        'oxlint-quality-baseline.json.backup',
+    ])('keeps near-miss non-v1 source %s in the resolved graph', async (path) => {
+        const { content, calls } = await planFor([change(path)], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path });
+        expect(calls.perPath).toEqual([path]);
+    });
+
+    it('still routes an uncovered electron source to full with no-covering-spec', async () => {
+        const path = 'electron/security.ts';
+        const { content } = await planFor([change(path)], { unitSpecs: [SPEC_A], combined: [] });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'no-covering-spec', path }]);
+        expect(content.selectedSpecs).toEqual([]);
+    });
+
+    it.each([
+        ['package.json', 'global-config-input'],
+        ['pnpm-lock.yaml', 'global-config-input'],
+        ['.github/workflows/validation.yml', 'workflow-self-change'],
+        ['scripts/prAffectedUnitRules.ts', 'selector-self-change'],
+        ['src/setupTests.ts', 'test-runner-input'],
+        ['scripts/basicPitchAssets.ts', 'test-runner-input'],
+    ])('still routes protected input %s to full fallback', async (path, code) => {
+        const { content, calls } = await planFor([change(path)], { unitSpecs: [SPEC_A] });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual(expect.objectContaining({ code, path }));
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it('plans a lint-tooling and arrangement change set as affected, not full', async () => {
+        const added = 'src/modules/Arrangement/presentations/helpers/commitTimelineClipDrag.ts';
+        const changedSpec = 'src/modules/Arrangement/stores/__tests__/trackStore.spec.ts';
+        const { content, calls } = await planFor(
+            [
+                change('.oxlintrc.json'),
+                change('.oxlint-plugins.json'),
+                change('oxlint-quality-baseline.json'),
+                change('scripts/lintSizeCeilings.json'),
+                change(added, 'A'),
+                change(changedSpec),
+            ],
+            {
+                unitSpecs: [changedSpec, SPEC_A],
+                selectedByPath: { [added]: [SPEC_A] },
+                combined: [SPEC_A],
+                diffSummary: [`create mode 100644 ${added}`],
+            }
+        );
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([changedSpec, SPEC_A]);
+        expect(content.reasons.filter((reason) => reason.code === 'outside-v1-scope')).toHaveLength(4);
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path: added });
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: changedSpec });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'no-covering-spec' }));
+        expect(calls.perPath).toEqual([added]);
+        expect(calls.combined).toEqual([[added, changedSpec].sort()]);
+    });
+
+    it('plans a relinking and release-proof change set as not-applicable', async () => {
+        const { content, calls } = await planFor(
+            [
+                change('docs/release.md'),
+                change('public/legal/RELINKING.md'),
+                change('scripts/__tests__/releaseProof.spec.ts'),
+                change('scripts/releaseProof.ts'),
+                change('scripts/releaseProofGitTree.ts', 'A'),
+                change('scripts/releaseProofLgplSource.ts', 'A'),
+                change('scripts/releaseProofSource.ts'),
+            ],
+            {
+                unitSpecs: [SPEC_A],
+                diffSummary: [
+                    'create mode 100644 scripts/releaseProofGitTree.ts',
+                    'create mode 100644 scripts/releaseProofLgplSource.ts',
+                ],
+            }
+        );
+        expect(content.outcome).toBe('not-applicable');
+        expect(content.reasons).toHaveLength(7);
+        expect(content.reasons.every((reason) => reason.code === 'outside-v1-scope')).toBe(true);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it('plans a legal-links change set as affected without the Electron spec input', async () => {
+        const electronSpec = 'electron/__tests__/webviewSecurity.spec.ts';
+        const electronSource = 'electron/security.ts';
+        const changedView = 'src/modules/WorkspaceShell/presentations/views/Prompt/LlmStatusBadge.tsx';
+        const addedView = 'src/modules/WorkspaceShell/presentations/views/Prompt/ModelLegalLinks.tsx';
+        const changedSpec = 'src/modules/WorkspaceShell/presentations/views/Prompt/__tests__/LlmStatusBadge.spec.tsx';
+        const { content, calls } = await planFor(
+            [
+                change(electronSpec),
+                change(electronSource),
+                change(changedView),
+                change(addedView, 'A'),
+                change(changedSpec),
+            ],
+            {
+                unitSpecs: [changedSpec, SPEC_A],
+                selectedByPath: {
+                    [electronSource]: [SPEC_A],
+                    [changedView]: [SPEC_A],
+                    [addedView]: [SPEC_A],
+                },
+                combined: [SPEC_A],
+                diffSummary: [`create mode 100644 ${addedView}`],
+            }
+        );
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A, changedSpec]);
+        expect(content.reasons).toContainEqual({ code: 'outside-v1-scope', path: electronSpec });
+        expect(content.reasons).toContainEqual({ code: 'changed-spec-selected', path: changedSpec });
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path: electronSource });
+        expect(content.reasons).not.toContainEqual(expect.objectContaining({ code: 'no-covering-spec' }));
+        expect(calls.perPath).toEqual([electronSource, changedView, addedView].sort());
+        expect(calls.combined).toEqual([[electronSource, changedView, addedView, changedSpec].sort()]);
+    });
+
+    it.each([
         'scripts/affectedUnitFixtureTool.ts',
         'electron/affectedUnitFixture.ts',
         'public/wasm/daw-dsp/daw_dsp.js',

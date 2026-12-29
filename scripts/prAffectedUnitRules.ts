@@ -12,6 +12,7 @@ import { EXISTING_RUNNER_EXCLUDED_UNIT_SPECS, isV1UnitSpecPath, V1_UNIT_SPEC_ROO
 import { prUnitTestDurationsMs } from './prUnitTestDurations.ts';
 import { isDocumentation } from './prValidationScope.ts';
 import { canonicalChangedRecords, normalizeDiffSummary, type ChangedRecord } from './prValidationScopeCheckout.ts';
+import { specFilePattern } from './vitestCollectionPatterns.ts';
 
 const ROOT_VITE_CONFIG_FILES = new Set([
     'vite.config.ts',
@@ -100,10 +101,44 @@ export function isWorkflowInput(path: string): boolean {
     return path.startsWith('.github/workflows/') || path.startsWith('.github/actions/');
 }
 
+/** Lint configuration and baselines that no v1 unit spec imports or reads. */
+const LINT_TOOL_INPUT_PATHS = new Set([
+    '.oxlintrc.json',
+    '.oxlint-plugins.json',
+    'oxlint-quality-baseline.json',
+    'scripts/lintSizeCeilings.json',
+]);
+
+/** Release-proof tooling is exercised by the scripts suite, not by v1 src unit specs. */
+const RELEASE_PROOF_SCRIPT_PATH_PATTERN = /^scripts\/releaseProof[A-Za-z0-9]*\.ts$/u;
+
+function isNonV1TestSpec(path: string): boolean {
+    return !path.startsWith(V1_UNIT_SPEC_ROOT) && specFilePattern.test(path);
+}
+
+function isLegalDocumentation(path: string): boolean {
+    return path.startsWith('public/legal/') && path.endsWith('.md');
+}
+
+/**
+ * Inputs outside the resolved v1 unit graph: lint tooling metadata, another suite's specs,
+ * release-proof tooling and shipped legal documentation. No v1 unit spec imports, dynamically
+ * loads or reads these paths, and the fail-closed guards above still classify them first.
+ */
+function isOutsideV1UnitInput(path: string): boolean {
+    return (
+        isDocumentation(path) ||
+        LINT_TOOL_INPUT_PATHS.has(path) ||
+        isLegalDocumentation(path) ||
+        RELEASE_PROOF_SCRIPT_PATH_PATTERN.test(path) ||
+        isNonV1TestSpec(path)
+    );
+}
+
 export type AffectedUnitChangeClassification = {
     fullReasons: AffectedUnitReason[];
     changedSpecs: string[];
-    /** Non-spec graph inputs: src sources and every non-src, non-doc path. */
+    /** Non-spec graph inputs: src sources and non-src paths outside proven v1-independent inputs. */
     changedSources: string[];
     outsideV1Reasons: AffectedUnitReason[];
 };
@@ -325,7 +360,7 @@ function classifyGuardedChange(change: ChangedRecord, configDependencySet: Reado
     if (isWorkflowInput(change.path)) {
         return { kind: 'full', reason: { code: 'workflow-self-change', path: change.path } };
     }
-    if (isDocumentation(change.path)) {
+    if (isOutsideV1UnitInput(change.path)) {
         return { kind: 'outside', reason: { code: 'outside-v1-scope', path: change.path } };
     }
     if (change.path.startsWith(V1_UNIT_SPEC_ROOT)) {
@@ -364,9 +399,10 @@ function inputAdmissionFailure(
 
 /**
  * Classify changed paths for v1: modified inputs and added files pass the safety checks into
- * graph classification, and every non-doc input outside src does too. Documentation is the only
- * proven not-applicable class; unsupported statuses and diff-summary lines that the change
- * records do not represent force a full fallback.
+ * graph classification, and every input outside src that is not documentation or a proven
+ * v1-independent tooling/test/legal path does too. Those proven classes are not-applicable;
+ * unsupported statuses and diff-summary lines that the change records do not represent force a
+ * full fallback.
  */
 export function classifyAffectedUnitChanges(
     changes: readonly ChangedRecord[],
