@@ -25,9 +25,9 @@ import { createLoopbackAddTracksProposalToolCalls, startLoopbackOpenAiProvider }
  *    - Confirming a multi-action preview runs the batch the same way: the
  *      batch commits completely with the bar already back at idle, so the
  *      control never mounts for Playwright.
- *    - The only route that holds `isProcessing` open is real LLM inference,
- *      which needs a downloaded on-device model — network/disk-gated, not
- *      deterministic.
+ *    - The only route that holds `isProcessing` open is real provider inference
+ *      (hosted or on-device), which is network- or disk-gated and not
+ *      deterministic; this spec stays on deterministic local routes.
  *
  *    So this spec holds the honest contract instead: along every deterministic
  *    prompt-bar route (idle, review awaiting, review-cancelled,

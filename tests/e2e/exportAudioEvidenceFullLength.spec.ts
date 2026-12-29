@@ -9,10 +9,9 @@ import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, setupWorkspace, wait_for_workspac
 import { expectNebulaMixQuality, watchExportRun } from './exportAudioEvidenceHarness';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 
-// A built shard run should not pay for a 301 s project render, however fast it is.
-// A 30 s loop-region proof covers the quality bounds on built shards; this file keeps
-// the full-length proof, and the real-time-factor record below, on the nightly and local runs,
-// which never set CI together with E2E_SPECS.
+// A built shard run should not pay for a 301 s project render, however fast it is;
+// the full-length proof and its real-time-factor record run on the nightly and local
+// runs, which never set CI together with E2E_SPECS.
 test.skip(
     isBuiltE2eShardRun(process.env),
     '#5960: the full-length Nebula Drift export proof runs nightly and locally, not on PR browser shards'

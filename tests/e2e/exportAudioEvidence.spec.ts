@@ -16,9 +16,8 @@ import { installFilePickerCapture } from './exportFilePickerCapture';
 
 // The browser OfflineAudioContext renders on one CPU-bound thread, and CI runners are slower
 // than development machines, so a 30 s loop region keeps built shard runs short while still
-// rendering the opening through its tracks and buses. The whole-project proof runs on nightly
-// and local runs. The budget covers a ~60 s render on a runner about three times slower than a
-// development machine, with headroom for first-paint load.
+// rendering the opening through its tracks and buses. The budget covers a ~60 s render on a
+// runner about three times slower than a development machine, with headroom for first-paint load.
 const EXPORT_COMPLETION_TIMEOUT_MS = 300_000;
 
 // A bounded render starts at timeline zero so stateful devices hear the same history as a full

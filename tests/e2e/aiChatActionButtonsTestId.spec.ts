@@ -7,14 +7,16 @@ import { createLoopbackAddTracksProposalToolCalls, startLoopbackOpenAiProvider }
 
 /**
  * The chat's pending-action controls (aria-label "Confirm pending actions" /
- * "Cancel pending actions" / "Retry missing section renders") render only on an
- * assistant message whose pendingActionConfirmationStatus is 'proposed'.
+ * "Cancel pending actions") render only on an assistant message whose
+ * pendingActionConfirmationStatus is 'proposed'. The retry control
+ * ("Retry missing section renders") belongs to a retryable follow-up and must
+ * not render alongside a fresh proposal.
  *
- * A deterministic route to that state is admitting the loopback OpenAI-compatible
- * test provider returning a scripted 3-track `command_batch_propose` batch in
- * apply mode: any multi-action batch requires confirmation
- * (`requiresAppActionConfirmation`), mounting the Confirm/Cancel controls on
- * the assistant message without hardware or external network access.
+ * A deterministic route to the proposed state is admitting the loopback
+ * OpenAI-compatible test provider returning a scripted 3-track
+ * `command_batch_propose` batch in apply mode: any multi-action batch requires
+ * confirmation (`requiresAppActionConfirmation`), mounting the Confirm/Cancel
+ * controls on the assistant message without hardware or external network access.
  */
 
 const CONFIRM_BUTTON = (page: Page): Locator => page.getByRole('button', { name: 'Confirm pending actions' });

@@ -10,9 +10,9 @@ import { launch_from_template, setupWorkspace, wait_for_workspace_ready } from '
  * spec asserts the deterministic state changes the metering surface DOES expose
  * on interaction: the bottom-dock toggle flips `aria-pressed`, selecting the
  * Analysis tab swaps the panel content (meter cards mount in place of the
- * Mixer) and flips the tab's `aria-selected`, and the LUFS view renders its idle
- * readout text + canvas aria-label (the meter's own announced state, not a CSS
- * class or canvas pixel).
+ * Mixer) and flips the tab's `aria-selected`, and the LUFS view renders its
+ * heading and description text (the meter's own copy, not a CSS class or canvas
+ * pixel).
  */
 test.describe('Metering views — analysis tab + meter readout state', () => {
     test.beforeEach(async ({ page }) => {
