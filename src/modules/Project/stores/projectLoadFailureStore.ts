@@ -7,8 +7,8 @@ import { createStore } from '#/infra/store/createStore';
  *
  * This is deliberately NOT expressed through `projectStore`'s transient flags.
  * `{ initialized: false, loading: false }` looks like "no project open" but does
- * not render as it mid-session: the app latches its launch readiness the first
- * time a project opens and never reveals the launch screen again (resetting that
+ * not render as it mid-session: `AppShell` latches `launchReady` the first time
+ * a project opens and never re-reveals the launch screen again (resetting that
  * latch is the change any return-to-launch flow must make). With no overlay and
  * no launch screen, those flags put the user in the full editor over an empty
  * `Untitled Project` — the exact "keep working while their real project is gone"

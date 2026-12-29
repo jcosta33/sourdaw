@@ -25,7 +25,9 @@ export type TempoRange = {
  *
  * The minimum is additionally one of the two floors the
  * unknown-frozen-tail derivation has to clear — a project's slowest legal tempo
- * is the slowest either validator will accept.
+ * is the slowest either validator will accept. A value duplicated across a
+ * boundary with no test spanning it stays invisible precisely while the copies
+ * agree, so the derivation is tested against both validators.
  */
 export const MIN_TEMPO_MAP_TEMPO = 20;
 export const MAX_TEMPO_MAP_TEMPO = 999;

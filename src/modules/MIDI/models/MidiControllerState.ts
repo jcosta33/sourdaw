@@ -75,8 +75,8 @@ export const STANDARD_BEND_RANGE_SEMITONES = 2;
 export const MAX_BEND_RANGE_SEMITONES = 127;
 
 /**
- * Full-scale value of a 14-bit controller pair, re-exported here because it
- * belongs to this model's vocabulary.
+ * Full-scale value of a 14-bit controller pair, defined once for every 14-bit
+ * conversion and re-exported here because it belongs to this model's vocabulary.
  */
 export { HIGH_RESOLUTION_MAX };
 

@@ -113,8 +113,9 @@ export type PianoRollExtentSource = {
  * Sized from the material actually drawn, not a fixed constant: takes the
  * largest clip length and the furthest note end (`startBeat + duration`)
  * across every `source` — the primary clip being edited *and* every clip
- * opened alongside it (`deps.openedClipIds`). Those opened clips' notes are
- * drawn in the same absolute beat coordinate space and are editable, not
+ * opened alongside it (`deps.openedClipIds`, wired from `ClipView`'s
+ * multi-clip selection). Those opened clips' notes are drawn in the same
+ * absolute beat coordinate space and are editable, not
  * read-only ghosts — an extent computed from the primary clip alone reproduces
  * the exact "tail outside the canvas" bug this helper exists to fix, just
  * through a second clip instead of a long first one.

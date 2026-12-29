@@ -19,9 +19,10 @@
  * The backing store spans the visible slice of the scroll container this lane
  * is laid out inside, and every bar is drawn translated by that container's
  * `scrollLeft`, so canvas x `0` is the beat at the left edge of the viewport.
- * The element is `position: sticky` inside a wrapper that carries the full
- * content width, so CSS layout owns the scroll extent and the canvas never has
- * to — the same split the roll above uses.
+ * The element is `position: sticky` inside the `ClipView` automation-lane wrapper
+ * that carries the full content width, so CSS layout owns the scroll extent and
+ * the canvas never has to — the same split `usePianoRollRenderer` uses for the
+ * roll above.
  *
  * Nothing here may size the backing store from the clip. A canvas dimension is
  * finite, so `beats * beatWidth * devicePixelRatio` had to fit inside it, which

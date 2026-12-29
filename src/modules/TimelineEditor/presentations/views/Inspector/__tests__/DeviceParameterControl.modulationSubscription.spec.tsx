@@ -42,9 +42,9 @@ import { DeviceParameterControl } from '../DeviceParameterControl';
 import type { DeviceParameterView } from '../../../../models/PluginDescriptorViewTypes';
 import type { Device } from '../../../../models/TrackViewTypes';
 
-// This file deliberately does NOT mock the store hooks or the Automation stores
-// — the point is to exercise the real subscription wiring so a render-count
-// probe on `modulationRuntimeStore` updates is meaningful.
+// This file deliberately does NOT mock `useStore`, `useStoreSelector`, or the
+// Automation stores — the point is to exercise the real subscription wiring so a
+// render-count probe on `modulationRuntimeStore` updates is meaningful.
 //
 // The probe is a `<Profiler onRender>` around the control, not a call count
 // on a mocked child: React (and, in the shipped build, the React Compiler)

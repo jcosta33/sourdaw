@@ -151,8 +151,8 @@ describe('setTempo with a tempo map present', () => {
             // value. Assigning 111 to tc-a would silently move the readout to
             // 120.5 — the control would never converge on what was typed.
             //
-            // The refusal is a typed error so a caller cannot report the action
-            // as dispatched while nothing changed.
+            // The refusal is a typed error so `executeAppAction` cannot report the
+            // action as dispatched while nothing changed.
             expect(() => setTempo({ bpm: 111 })).toThrowError(/tempo ramp/i);
             expect(governingChangeTempos()).toEqual([90, 130]);
         });

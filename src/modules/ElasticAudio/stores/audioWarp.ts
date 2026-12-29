@@ -9,8 +9,8 @@
  * are reported as unavailable until real executors exist.
  *
  * This store is in-memory only (createStore, memory storage). No warp id is
- * serialized to the project document, so these ids are not a wire format and
- * carry no migration obligation.
+ * serialized to the CRDT document or a `.sdaw` file, so these ids are not a wire
+ * format and carry no migration obligation.
  */
 
 import { createStore } from '#/infra/store/createStore';

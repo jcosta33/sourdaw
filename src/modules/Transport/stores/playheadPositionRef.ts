@@ -17,9 +17,9 @@
  * audible transport.
  *
  * For state read *between* playback sessions, use `transportStore.value.playheadPosition`,
- * which is written at discrete transport transitions (start, stop, pause, seek)
- * and during graph repair. Loop wrap is NOT one of those writes — the scheduler
- * wraps through this ref alone, so the store holds a stale beat for the whole of
- * playback.
+ * which is written at discrete transport transitions (`startPlayback`,
+ * `stopPlayback`, `pausePlayback`, `executePlayheadSeek`) and during graph
+ * repair. Loop wrap is NOT one of those writes — the scheduler wraps through
+ * this ref alone, so the store holds a stale beat for the whole of playback.
  */
 export const playheadPositionRef = { current: 0 };

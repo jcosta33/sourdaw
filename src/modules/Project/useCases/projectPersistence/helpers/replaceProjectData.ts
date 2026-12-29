@@ -402,7 +402,7 @@ export async function replaceProjectData({
         //
         // What is left is a dedicated failure surface. The transient flags
         // cannot carry this state: `{ initialized: false, loading: false }`
-        // renders as the full editor mid-session, because the app shell latches
+        // renders as the full editor mid-session, because `AppShell` latches
         // `launchReady` on the first open and never re-reveals the launch
         // screen. That is the same "normally opened session" outcome as
         // restoring `initialized: true`, so the flags are left claimed and

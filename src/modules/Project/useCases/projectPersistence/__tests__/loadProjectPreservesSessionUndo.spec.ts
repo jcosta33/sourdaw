@@ -1,6 +1,6 @@
 /**
- * `loadProject` must not clear undo history unconditionally inside its hydration
- * batch: the undo store's flush-to-sessionStorage subscriber would then
+ * `loadProject` must not call `clearUndoHistory()` unconditionally inside its
+ * hydration batch: the undo store's flush-to-sessionStorage subscriber would then
  * overwrite the boot-restored session mirror with the emptied stacks on the
  * very next microtask, so Ctrl+Z would undo nothing after any reload of a
  * stored project. `reconcileSessionUndoForProject` replaces that unconditional

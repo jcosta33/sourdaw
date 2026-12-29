@@ -2906,6 +2906,8 @@ describe('parseProjectXml — inherited arrangement scope', () => {
     });
 });
 
+// Source population: Bitwig's public DAWproject schema at revision
+// ee4dcdde75940f30e14e55401a26955a58b8322b.
 // DAWproject compatibility accounting: what each element family preserves or
 // defaults, and what is diagnosed when lost or inexact.
 // Family                         Preserved/default                         Diagnosed when lost or inexact
