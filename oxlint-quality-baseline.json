@@ -985,14 +985,6 @@
             "count": 2
         }
     },
-    "server/__tests__/collab-server.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
-        }
-    },
     "src/app/__tests__/agentSourceExamples.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1

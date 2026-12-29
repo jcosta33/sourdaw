@@ -60,8 +60,6 @@ export const RETENTION_CLASSES = [
 
 export const REQUIRED_SNAPSHOT_PATHS = [
     'package.json',
-    'server/package.json',
-    'server/package-lock.json',
     'pnpm-lock.yaml',
     'Cargo.toml',
     'Cargo.lock',
@@ -128,7 +126,6 @@ export const ADAPTED_MIT_LICENSE_SHA256 = 'b2ec3cd241dd660bd4de9f07dd94ecce3ee9c
 
 export const SNAPSHOT_DIGEST_SURFACES: Readonly<Record<string, readonly string[]>> = {
     'pnpm-lock.yaml': ['javascript-dependencies'],
-    'server/package-lock.json': ['javascript-dependencies', 'collaboration-server'],
     'Cargo.lock': ['rust-dependencies'],
 };
 
@@ -1545,14 +1542,9 @@ export function projectLicenseDistributionReleaseInventoryContract(root: string)
         'public/legal/SOURDAW-NOTICE.txt',
         'public/legal/THIRD-PARTY-NOTICES.md',
         'package.json',
-        'server/LICENSE',
-        'server/NOTICE',
-        'server/THIRD-PARTY-NOTICES.md',
-        'server/package.json',
         'Cargo.toml',
         'crates/**',
         'release/dependency-license-proofs.json',
-        'release/dependency-license-proofs/**',
         'release/spdx-license-texts/**',
         'release/upstream-proofs/**',
         'scripts/dependencyLicenseReport.ts',
@@ -2764,7 +2756,7 @@ function isScannedSource(path: string): boolean {
     if (path === DEPENDENCY_LICENSE_REPORT_PATH) {
         return false;
     }
-    if (!['crates/', 'electron/', 'public/', 'scripts/', 'server/', 'src/'].some((root) => path.startsWith(root))) {
+    if (!['crates/', 'electron/', 'public/', 'scripts/', 'src/'].some((root) => path.startsWith(root))) {
         return false;
     }
     if (path.includes('/__tests__/') || path.includes('/tests/') || /\.(spec|test)\./.test(path)) {

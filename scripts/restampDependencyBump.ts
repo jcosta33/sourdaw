@@ -24,7 +24,6 @@ import {
     cargoRegistryArchiveSource,
     collectCargoDependencyLicensesFromInstalledMetadata,
     collectNpmDependencyLicenses,
-    collectNpmLockDependencyLicenses,
     DEPENDENCY_LICENSE_PROOFS_PATH,
     expectedProofIdentities,
     mergeDependencyLicenseRecords,
@@ -132,7 +131,6 @@ export function resolveInstalledDependencies(root: string): InstalledDependencie
     return {
         records: mergeDependencyLicenseRecords([
             ...collectNpmDependencyLicenses(root),
-            ...collectNpmLockDependencyLicenses(root),
             ...cargo.records,
         ]),
         cargoSourceDirectories: Object.fromEntries(
