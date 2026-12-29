@@ -5117,9 +5117,7 @@ print('fixture passed')
                 const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
                 steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
             });
-            expect(() => assertNativeWindowsCrateCheckoutBounds(separatedRetry)).toThrow(
-                'immediately after Checkout'
-            );
+            expect(() => assertNativeWindowsCrateCheckoutBounds(separatedRetry)).toThrow('immediately after Checkout');
         });
 
         it('rejects a retry missing its failure condition or widened to another condition', () => {
@@ -5198,9 +5196,7 @@ print('fixture passed')
             const changedFetchDepth = mutateNativeWindowsCrateRetry((retry) => {
                 retry.with = { ...toObject(retry.with, 'retry with'), 'fetch-depth': 1 };
             });
-            expect(() => assertNativeWindowsCrateCheckoutBounds(changedFetchDepth)).toThrow(
-                'deep-equal Checkout with'
-            );
+            expect(() => assertNativeWindowsCrateCheckoutBounds(changedFetchDepth)).toThrow('deep-equal Checkout with');
 
             const addedRun = mutateNativeWindowsCrateRetry((retry) => {
                 retry.run = 'true';
