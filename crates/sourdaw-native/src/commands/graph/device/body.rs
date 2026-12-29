@@ -248,9 +248,8 @@ pub(in crate::commands::graph) fn build_builtin_core(
         //
         // A device that names no bank, or names one this process does not hold
         // committed, is refused rather than built: a body with no bank renders
-        // digital silence (`PluginCore::builtin`,
-        // `crates/daw-engine/src/scheduler.rs`), so splicing one in would put a
-        // mute device on the strip and leave the player looking for the fault
+        // digital silence (`PluginCore::builtin`), so splicing one in would put
+        // a mute device on the strip and leave the player looking for the fault
         // in their own project. The refusal travels the same door every other
         // unbuildable device takes — audible strips carry the reason back and
         // silent ones drop the device ([`refuse_or_degrade`]) — so a muted or

@@ -48,9 +48,9 @@ fn a_toaster_device_registers_as_an_instrument_with_a_note_store() {
 /// render, built with `parameter_values` as its patch.
 ///
 /// The note is 60, which is the first pad of the machine's high bank
-/// (`toaster_pad_for_note`, `crates/daw-engine/src/scheduler.rs`), so the
-/// hit lands on pad 0 and what the patch did to that pad is audible here —
-/// or the patch never reached the instance the mapper built.
+/// (`toaster_pad_for_note`), so the hit lands on pad 0 and what the patch
+/// did to that pad is audible here — or the patch never reached the
+/// instance the mapper built.
 fn render_patched_toaster(parameter_values: Value) -> Vec<f32> {
     const SAMPLE_RATE: f32 = 48_000.0;
     const FRAMES: usize = 1_440;

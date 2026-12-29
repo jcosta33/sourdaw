@@ -202,10 +202,9 @@ pub(in crate::commands::graph) fn map_device(
     // registration.
     //
     // For bacteria the thread is not only a budget: one of its names allocates
-    // when it lands (`BACTERIA_CONTROL_THREAD_ONLY`,
-    // `crates/daw-engine/src/scheduler.rs`), and `BacteriaBody::load_patch`
-    // here is the only door that applies it — its audio-thread `set_param`
-    // drops it.
+    // when it lands (`BACTERIA_CONTROL_THREAD_ONLY`), and
+    // `BacteriaBody::load_patch` here is the only door that applies it — its
+    // audio-thread `set_param` drops it.
     //
     // For proof the record carries something no `SetParam` behind it could
     // stand in for either: the five `chain_order_{n}` keys spelling the module
@@ -254,8 +253,8 @@ pub(in crate::commands::graph) fn map_device(
     // ring applies commands in the order they are pushed.
     //
     // No dry line goes with it. A dry line is read on the bypassed pass alone
-    // (`run_dry_delay`, `crates/daw-engine/src/scheduler.rs`), and that is the
-    // pass on which this body declares 0: the pass hands the block on
+    // (`run_dry_delay`), and that is the pass on which this body declares 0:
+    // the pass hands the block on
     // untouched, which is exactly the identity a line aimed at 0 would be. So
     // there is no pass on which a line here could hold anything, and shipping
     // one would only feed a ring the mix never reads.

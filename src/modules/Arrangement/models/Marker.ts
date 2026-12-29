@@ -17,13 +17,10 @@ export type ArrangementSection = {
 
 export function createMarker(beat: number, name: string): Marker {
     return {
-        // F9: the full UUID, not a truncated 8-hex-char prefix — truncating
-        // invited birthday collisions for `clipIdCounter.ts`, and a warp
-        // marker id is on the same busy-session path.
+        // Full UUID: a truncated prefix invites collisions on this busy-session path.
         id: `marker-${crypto.randomUUID()}`,
         beat,
         name,
-        // F14: sourced from the shared palette, not a private duplicate literal.
         color: MARKER_COLOR_PRESETS[0],
     };
 }

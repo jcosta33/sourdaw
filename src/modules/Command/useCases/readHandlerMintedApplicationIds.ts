@@ -225,6 +225,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     removeShortMidiOverlaps: noHandlerMintedIds,
     createDrumPreviewBranches: noHandlerMintedIds,
     deleteDrumPreviewBranches: noHandlerMintedIds,
+    pruneUnreachableYeastRacks: noHandlerMintedIds,
     copyMidiArticulations: noHandlerMintedIds,
     restoreMidiClipNotes: noHandlerMintedIds,
     quantizeNoteLengths: noHandlerMintedIds,

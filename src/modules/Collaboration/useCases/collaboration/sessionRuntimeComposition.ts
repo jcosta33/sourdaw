@@ -24,11 +24,11 @@ type SessionRuntimeCompositionContext = {
 
 type SessionRuntimeInstallContext = SessionRuntimeCompositionContext & {
     assetOwnerId: string;
-    options: InitializeSessionRuntimeOptions;
+    options: InitializeSessionRuntimeOptions | undefined;
 };
 
 function installSessionPeerManager(
-    context: SessionRuntimeInstallContext,
+    context: SessionRuntimeCompositionContext,
     owner: InstalledSessionOwner
 ): PeerConnectionManager {
     const { state, liveness } = context;
@@ -48,9 +48,9 @@ function installSessionPeerManager(
                 sessionPeerRoster.handlePeerDisconnected(owner, state, liveness, peerId);
             }
         },
-        onSendError: ({ error }) => {
+        onSendError: ({ peerId, error }) => {
             logger.warn('[Collaboration] Failed to broadcast to a peer:', error);
-            if (liveness.canWrite(owner)) {
+            if (liveness.canWrite(owner) && !owner.refusedPeerIds.has(peerId)) {
                 sessionSyncHooks.setCollaborationError(
                     'Could not send project changes to a peer — they may be out of date.'
                 );
@@ -66,15 +66,19 @@ function installSessionSyncRuntime(
     context: SessionRuntimeCompositionContext,
     owner: InstalledSessionOwner,
     peerManager: PeerConnectionManager
-): void {
+): AutomergeSync {
     const { state, liveness } = context;
-    const automergeSync = new AutomergeSync(peerManager, sessionSyncHooks.buildAutomergeSyncHooks(owner, liveness));
+    const automergeSync = new AutomergeSync(
+        peerManager,
+        sessionSyncHooks.buildAutomergeSyncHooks(owner, liveness, sessionPeerRoster.disconnectUnrelatedPeer)
+    );
     owner.automergeSync = automergeSync;
     state.automergeSync = automergeSync;
     automergeSync.start();
     const cleanupProjectionBridge = setupProjectionBridge();
     owner.cleanupProjectionBridge = cleanupProjectionBridge;
     state.cleanupProjectionBridge = cleanupProjectionBridge;
+    return automergeSync;
 }
 
 function installSessionAssetRuntime(
@@ -83,39 +87,39 @@ function installSessionAssetRuntime(
     peerManager: PeerConnectionManager
 ): void {
     const { state, liveness, assetOwnerId, options } = context;
-    const assetTransfer = new AssetTransfer(
-        peerManager,
-        {
-            onAssetAvailable: (hash) => {
-                if (liveness.canWrite(owner)) {
-                    void sessionAssetResolution.resolveAssetForClips(owner, hash, liveness);
-                }
-            },
-            onProgress: (_hash, _received, _total) => {
-                // Could update a UI progress indicator.
-            },
-            // Transfer failure leaves the session connected. Only the producer
-            // knows whether a scheduler retry remains within this session's budget.
-            onTransferFailed: (hash, reason, disposition) => {
-                logger.warn(`[Collaboration] Asset transfer failed for ${hash}: ${reason}`);
-                if (liveness.canWrite(owner)) {
-                    const retryMessage =
-                        disposition === 'abandoned'
-                            ? 'This session will not automatically request this asset again.'
-                            : 'Playing over the affected clips asks again after the retry cooldown.';
-                    sessionSyncHooks.setCollaborationError(
-                        `Could not receive shared audio from a peer — ${reason}. ${retryMessage}`
-                    );
-                }
-            },
+    const callbacks = {
+        onAssetAvailable: (hash: string) => {
+            if (liveness.canWrite(owner)) {
+                void sessionAssetResolution.resolveAssetForClips(owner, hash, liveness);
+            }
         },
-        assetOwnerId,
-        undefined,
-        {
+        onProgress: (_hash: string, _received: number, _total: number) => {
+            // Could update a UI progress indicator.
+        },
+        // Transfer failure leaves the session connected. Only the producer
+        // knows whether a scheduler retry remains within this session's budget.
+        onTransferFailed: (hash: string, reason: string, disposition: 'cooldown' | 'abandoned') => {
+            logger.warn(`[Collaboration] Asset transfer failed for ${hash}: ${reason}`);
+            if (liveness.canWrite(owner)) {
+                const retryMessage =
+                    disposition === 'abandoned'
+                        ? 'This session will not automatically request this asset again.'
+                        : 'Playing over the affected clips asks again after the retry cooldown.';
+                sessionSyncHooks.setCollaborationError(
+                    `Could not receive shared audio from a peer — ${reason}. ${retryMessage}`
+                );
+            }
+        },
+    };
+    let assetTransfer: AssetTransfer;
+    if (options) {
+        assetTransfer = new AssetTransfer(peerManager, callbacks, assetOwnerId, undefined, {
             durableStagingReady: options.rebindToSynchronizedOwner !== true,
             handoffSourceOwnerIds: options.handoffSourceOwnerIds,
-        }
-    );
+        });
+    } else {
+        assetTransfer = new AssetTransfer(peerManager, callbacks, assetOwnerId);
+    }
     owner.assetTransfer = assetTransfer;
     state.assetTransfer = assetTransfer;
     owner.unsubscribeAssetAliases = sessionAssetResolution.observeActiveAssetAliases(owner, liveness);
@@ -133,7 +137,7 @@ function installSessionAssetRuntime(
         );
         return result;
     }
-    if (options.rebindToSynchronizedOwner) {
+    if (options?.rebindToSynchronizedOwner) {
         owner.synchronizeAssetOwner = (nextOwnerId) =>
             queueAssetOwnershipTask(async () => {
                 const prepared = await assetTransfer.prepareDurableOwnerRebind(nextOwnerId);
@@ -146,13 +150,7 @@ function installSessionAssetRuntime(
     }
 }
 
-async function initializeSessionRuntime(
-    assetOwnerId: string,
-    context: SessionRuntimeCompositionContext,
-    options: InitializeSessionRuntimeOptions = {}
-): Promise<PeerConnectionManager> {
-    const { lifecycle } = context;
-    const installContext: SessionRuntimeInstallContext = { ...context, assetOwnerId, options };
+function createSessionOwner(context: SessionRuntimeCompositionContext): InstalledSessionOwner {
     const owner: InstalledSessionOwner = {
         retired: false,
         peerManager: null,
@@ -162,28 +160,75 @@ async function initializeSessionRuntime(
         unsubscribeAssetAliases: null,
         resolvingAssetAliasKeys: new Set(),
         synchronizeAssetOwner: null,
+        refusedPeerIds: new Set(),
+        receiver: null,
     };
-    lifecycle.install(owner);
+    context.lifecycle.install(owner);
+    return owner;
+}
+
+async function abandonSessionSetup(
+    context: SessionRuntimeCompositionContext,
+    owner: InstalledSessionOwner,
+    error: unknown
+): Promise<never> {
+    context.lifecycle.cleanup(owner);
+    try {
+        await context.lifecycle.settleRetainedTeardown();
+    } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'Collaboration setup and durable cleanup both failed', {
+            cause: cleanupError,
+        });
+    }
+    throw error;
+}
+
+async function initializeSessionRuntime(
+    assetOwnerId: string,
+    context: SessionRuntimeCompositionContext,
+    options: InitializeSessionRuntimeOptions = {}
+): Promise<PeerConnectionManager> {
+    const installContext: SessionRuntimeInstallContext = { ...context, assetOwnerId, options };
+    const owner = createSessionOwner(context);
 
     try {
-        const peerManager = installSessionPeerManager(installContext, owner);
+        const peerManager = installSessionPeerManager(context, owner);
         installSessionSyncRuntime(context, owner, peerManager);
         installSessionAssetRuntime(installContext, owner, peerManager);
         return peerManager;
     } catch (error) {
-        lifecycle.cleanup(owner);
-        try {
-            await lifecycle.settleRetainedTeardown();
-        } catch (cleanupError) {
-            throw new AggregateError([error, cleanupError], 'Collaboration setup and durable cleanup both failed', {
-                cause: cleanupError,
-            });
-        }
-        throw error;
+        return abandonSessionSetup(context, owner, error);
     }
+}
+
+/** A joiner's runtime before go-live: nothing in it can read the open project. */
+async function initializeReceivingRuntime(context: SessionRuntimeCompositionContext): Promise<PeerConnectionManager> {
+    const owner = createSessionOwner(context);
+    try {
+        return installSessionPeerManager(context, owner);
+    } catch (error) {
+        return abandonSessionSetup(context, owner, error);
+    }
+}
+
+/** Start everything that reads or writes the open project, after the host's project is open. */
+function startSessionSubsystems(
+    context: SessionRuntimeCompositionContext,
+    owner: InstalledSessionOwner,
+    assetOwnerId: string
+): AutomergeSync {
+    if (!context.liveness.canWrite(owner) || !owner.peerManager) {
+        throw new Error('Collaboration session was superseded');
+    }
+    const peerManager = owner.peerManager;
+    const automergeSync = installSessionSyncRuntime(context, owner, peerManager);
+    installSessionAssetRuntime({ ...context, assetOwnerId, options: undefined }, owner, peerManager);
+    return automergeSync;
 }
 
 /** Installs one collaboration session owner and wires its transport, sync, asset and branch collaborators. */
 export const sessionRuntimeComposition = {
     initializeSessionRuntime,
+    initializeReceivingRuntime,
+    startSessionSubsystems,
 };

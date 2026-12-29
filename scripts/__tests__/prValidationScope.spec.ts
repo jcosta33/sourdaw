@@ -655,6 +655,7 @@ describe('required validation plan classification', () => {
         '.dependency-cruiser-known-violations-reachability.json',
         '.dependency-cruiser-known-violations-types.json',
         '.dependency-cruiser-known-violations-tests.json',
+        '.dependency-cruiser-warning-census.json',
     ])('keeps deletion of %s on broad validation', (path) => {
         expect(selectValidationPlan(parseChangedPaths(`D\0${path}\0`)).profile).toBe('broad');
     });
@@ -673,6 +674,7 @@ describe('required validation plan classification', () => {
         '.dependency-cruiser-known-violations-contract-reexports.json',
         '.dependency-cruiser.module-tiers.cjs',
         '.dependency-cruiser-known-violations.json',
+        '.dependency-cruiser-warning-census.json',
         '.prettierignore',
         '.prettierrc',
         '.editorconfig',

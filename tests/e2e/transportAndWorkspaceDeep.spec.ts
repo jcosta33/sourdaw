@@ -1,11 +1,5 @@
 import { expect, test } from './e2eTest';
-import {
-    add_midi_track,
-    hover_track_row,
-    launch_new_project,
-    open_transport_settings,
-    setupWorkspace,
-} from './e2eUtils';
+import { add_midi_track, hover_track_row, launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -85,7 +79,7 @@ test.describe('Timeline Minimap Interaction', () => {
 });
 
 test.describe('Metronome Volume Slider', () => {
-    test('Metronome volume slider appears when metronome enabled', async ({ page }) => {
+    test('Metronome volume slider is offered with the metronome enabled', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
@@ -93,7 +87,7 @@ test.describe('Metronome Volume Slider', () => {
         await metronome.click();
         await page.waitForTimeout(300);
 
-        await open_transport_settings(page);
+        await open_playback_options(page);
         const volume = page.getByRole('slider', { name: /Metronome volume/i });
         await expect(volume).toBeVisible({ timeout: 5000 });
         const value = await volume.getAttribute('aria-valuenow');
@@ -102,7 +96,7 @@ test.describe('Metronome Volume Slider', () => {
 });
 
 test.describe('Count-in Controls Deep', () => {
-    test('Count-in bars cycle 1→2→4→1', async ({ page }) => {
+    test('Count-in bars choose 2, 4 and 1', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
@@ -110,19 +104,14 @@ test.describe('Count-in Controls Deep', () => {
         await count_in.click();
         await expect(count_in).toHaveAttribute('aria-pressed', 'true');
 
-        await open_transport_settings(page);
-        const bars = page.getByRole('button', { name: /Count-in bars/i });
-        await expect(bars).toBeVisible();
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 1/));
+        await open_playback_options(page);
+        const bars = page.getByRole('radiogroup', { name: 'Count-in bars' });
+        await expect(bars.getByRole('radio', { name: '1 bar' })).toBeChecked();
 
-        await bars.click({ force: true });
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 2/));
-
-        await bars.click({ force: true });
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 4/));
-
-        await bars.click({ force: true });
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 1/));
+        for (const name of ['2', '4', '1 bar']) {
+            await bars.getByRole('radio', { name }).click();
+            await expect(bars.getByRole('radio', { name })).toBeChecked();
+        }
     });
 });
 
@@ -136,12 +125,10 @@ test.describe('Punch Recording Controls', () => {
         await punch.click();
         await expect(punch).toHaveAttribute('aria-pressed', 'true');
 
-        const settings = await open_transport_settings(page);
-        await page.getByRole('button', { name: 'Punch recording settings' }).click();
+        const options = await open_playback_options(page);
         const punch_in = page.getByTestId('punch-in-beat');
         await expect(punch_in).toBeVisible({ timeout: 5000 });
-        await punch_in.press('Escape');
-        await settings.close();
+        await options.close();
 
         await punch.click();
         await expect(punch).toHaveAttribute('aria-pressed', 'false');
@@ -153,7 +140,7 @@ test.describe('Solo Mode Cycle', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        await open_transport_settings(page);
+        await open_playback_options(page);
         const solo_group = page.getByRole('radiogroup', { name: 'Solo mode' });
 
         await expect(solo_group.getByRole('radio', { name: 'SIP' })).toBeChecked();
@@ -200,23 +187,19 @@ test.describe('Ripple Editing', () => {
 });
 
 test.describe('Background Capture Toggle', () => {
-    test('Background capture toggles label', async ({ page }) => {
+    test('Background capture toggles its pressed state', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        await open_transport_settings(page);
-        const capture = page.getByRole('button', { name: 'Enable background capture' });
+        await open_playback_options(page);
+        const capture = page.getByRole('button', { name: 'Background Capture' });
         await expect(capture).toHaveAttribute('aria-pressed', 'false');
+
         await capture.click();
+        await expect(capture).toHaveAttribute('aria-pressed', 'true');
 
-        const capture_on = page.getByRole('button', { name: 'Disable background capture' });
-        await expect(capture_on).toHaveAttribute('aria-pressed', 'true');
-
-        await capture_on.click();
-        await expect(page.getByRole('button', { name: 'Enable background capture' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
+        await capture.click();
+        await expect(capture).toHaveAttribute('aria-pressed', 'false');
     });
 });
 

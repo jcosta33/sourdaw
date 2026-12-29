@@ -59,7 +59,7 @@ fn a_bacteria_device_registers_as_an_effect_without_a_note_store() {
 /// record is its globals plus six bands' worth of band-prefixed names. It
 /// carries one more reason of its own — one of the engine's names allocates
 /// when it lands, and this thread is the only one allowed to run it
-/// (`BACTERIA_CONTROL_THREAD_ONLY`, `crates/daw-engine/src/scheduler.rs`).
+/// (`BACTERIA_CONTROL_THREAD_ONLY`).
 ///
 /// The render is what says the patch was applied rather than merely not
 /// sent, and the oracle is the largest sample-by-sample difference between

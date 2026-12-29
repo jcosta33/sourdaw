@@ -315,22 +315,28 @@ export async function open_tempo_popover(page: Page): Promise<{ close: () => Pro
     };
 }
 
+/** Opens playback options and shows the clip browser inside them. */
+export async function open_timeline_clips(page: Page): Promise<void> {
+    await open_playback_options(page);
+    await page.getByRole('button', { name: 'Clips in the Timeline' }).click();
+}
+
 /**
- * Opens the transport settings popover unless it is open, and gives the way to close it again. It closes
- * by its own key: Escape would go to a popover opened inside it first.
+ * Opens the playback options popover unless it is open, and gives the way to close it again. It closes
+ * by its own key: Escape would go to a punch field or the clip browser inside it first.
  */
-export async function open_transport_settings(page: Page): Promise<{ close: () => Promise<void> }> {
-    const trigger = page.getByTestId('transport-settings');
-    const settings = page.getByRole('dialog', { name: 'Transport settings' });
+export async function open_playback_options(page: Page): Promise<{ close: () => Promise<void> }> {
+    const trigger = page.getByTestId('playback-options');
+    const options = page.getByRole('dialog', { name: 'Playback options' });
     if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
         await trigger.click();
     }
-    await expect(settings).toBeVisible();
+    await expect(options).toBeVisible();
 
     return {
         close: async () => {
             await trigger.click();
-            await expect(settings).toHaveCount(0);
+            await expect(options).toHaveCount(0);
         },
     };
 }

@@ -1,8 +1,8 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
 
 /**
- * The metronome toggle revealing a volume slider is covered elsewhere
+ * Playback options offering a volume slider is covered elsewhere
  * (transportAdvanced.spec.ts, transportAndWorkspaceDeep.spec.ts), but those
  * specs only assert the slider exists (`aria-valuenow` not null) — a
  * pure-existence check that passes for any value. This spec covers the real
@@ -26,7 +26,7 @@ test.describe('Transport metronome volume slider', () => {
         await metronome.click();
         await expect(metronome).toHaveAttribute('aria-pressed', 'true');
 
-        await open_transport_settings(page);
+        await open_playback_options(page);
         const slider = page.getByRole('slider', { name: /Metronome volume/ });
         await expect(slider).toBeVisible();
 
