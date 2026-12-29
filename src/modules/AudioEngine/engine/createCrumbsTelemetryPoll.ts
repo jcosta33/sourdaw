@@ -50,12 +50,16 @@ export function createCrumbsTelemetryPoll(port: MessagePort, lease: TelemetryLea
                 lease.publish({ activeVoices: voices });
             }
         }
+        schedulePoll();
+    }
+
+    function schedulePoll(): void {
         if (!stopped) {
             frame = requestAnimationFrame(poll);
         }
     }
 
-    frame = requestAnimationFrame(poll);
+    schedulePoll();
     return () => {
         stopped = true;
         if (frame !== null) {

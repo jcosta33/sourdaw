@@ -11,9 +11,7 @@ import { createCrumbsNode } from '#/modules/AudioEngine/engine/CrumbsNode';
 import { crumbsDescriptor } from '#/modules/AudioEngine/engine/wasmDeviceDescriptors/crumbs';
 import { installWorkletGlobals, makeChannels } from '#/modules/AudioEngine/testing/wasmViewGrowthHarness';
 import { CrumbsPanel } from '#/modules/Crumbs/presentations/views';
-import { ensureInstance } from '#/modules/Crumbs/stores/crumbsStore';
-import { acquireCrumbsTelemetry } from '#/modules/Crumbs/useCases/acquireCrumbsTelemetry';
-import { retireCrumbsProjectSessions } from '#/modules/Crumbs/useCases/retireCrumbsProjectSessions';
+import { acquireCrumbsTelemetry, ensureCrumbsInstanceFromProject, retireCrumbsProjectSessions } from '#/modules/Crumbs/useCases';
 
 vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>()),
@@ -21,15 +19,6 @@ vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
     fetchWasmModule: async () => ({ module: wasmModule, commit: () => {}, release: () => {} }),
 }));
 vi.mock('#/modules/AudioEngine/worklets/crumbsProcessor.ts?worker&url', () => ({ default: 'crumbs' }));
-vi.mock('#/modules/Crumbs/useCases/crumbsLifecycle/ensureCrumbsInstanceFromProject', () => ({
-    ensureCrumbsInstanceFromProject: () => {},
-}));
-vi.mock('#/modules/Crumbs/useCases/recording/syncCrumbsRecordingState', () => ({
-    syncCrumbsRecordingState: async () => {},
-}));
-vi.mock('#/modules/Crumbs/useCases/positionTracking', () => ({
-    subscribeToPosition: () => () => {},
-}));
 
 const wasmModule = new WebAssembly.Module(readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm')));
 const FRAMES = 128;
@@ -61,10 +50,11 @@ describe('live Crumbs voice telemetry', () => {
     it('carries shipped DSP readings to each panel and fences retired and offline nodes', async () => {
         const { registry } = installWorkletGlobals<Processor>();
         await import('#/modules/AudioEngine/worklets/crumbsProcessor');
-        const Processor = registry.get('crumbs-processor');
-        if (!Processor) {
+        const registeredProcessor = registry.get('crumbs-processor');
+        if (!registeredProcessor) {
             throw new Error('Crumbs processor did not register');
         }
+        const Processor = registeredProcessor;
 
         const hosts: Host[] = [];
         let holdNextReady = false;
@@ -149,8 +139,8 @@ describe('live Crumbs voice telemetry', () => {
         });
 
         const context = createMockAudioContext() as ReturnType<typeof createMockAudioContext> & AudioContext;
-        ensureInstance('a');
-        ensureInstance('b');
+        ensureCrumbsInstanceFromProject('a');
+        ensureCrumbsInstanceFromProject('b');
         render(
             <>
                 <CrumbsPanel deviceId="a" />
@@ -220,7 +210,7 @@ describe('live Crumbs voice telemetry', () => {
         offline.destroy();
 
         act(() => retireCrumbsProjectSessions());
-        act(() => ensureInstance('a'));
+        act(() => ensureCrumbsInstanceFromProject('a'));
         renderBlock(a);
         poll();
         expect(screen.getAllByText('0 voices')).toHaveLength(2);
