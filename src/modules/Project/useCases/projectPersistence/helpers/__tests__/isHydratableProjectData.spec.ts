@@ -675,7 +675,7 @@ describe('isHydratableProjectData', () => {
         ).toBe(false);
     });
 
-    it('adopts a saved arrangement’s committed stereo loop as ordinary PCM and requires its audio track owner', () => {
+    it('adopts saved loop PCM, preserves a missing owner, and rejects a present non-audio owner', () => {
         const project = buildValidProjectData();
         const bufferId = 'loop-pcm';
         const track = { ...validTrack, id: 'saved-loop-track', clips: [] };
@@ -718,12 +718,14 @@ describe('isHydratableProjectData', () => {
                 audioBuffers: { [bufferId]: { ...stereo, freezeProjectId: project.meta.createdAt } },
             })
         ).toBe(false);
+        // A concurrently removed owner is preserved so the merged project can open with its committed PCM.
         expect(
             isHydratableProjectData({
                 ...snapshot,
                 loopStation: { slots: [{ ...loop, trackId: 'missing-track' }] },
             })
-        ).toBe(false);
+        ).toBe(true);
+        // A present track with the loop's id but a non-audio kind is still not a valid loop owner.
         expect(
             isHydratableProjectData({
                 ...snapshot,

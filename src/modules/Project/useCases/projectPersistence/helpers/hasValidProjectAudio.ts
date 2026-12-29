@@ -3,7 +3,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { type ProjectExportedAudioBuffer } from '../../../models/ProjectData';
 
-import { hasCommittedLoopTrackOwners } from './hasCommittedLoopTrackOwners';
+import { hasCommittedLoopOnNonAudioTrack } from './hasCommittedLoopOnNonAudioTrack';
 import { type HydratableArrangementSnapshot, type HydratableProjectTrack } from './hydratableProjectDataTypes';
 
 type AudioBufferReferenceCensus = {
@@ -118,7 +118,8 @@ export function hasValidProjectAudio({
 }): boolean {
     if (
         loopStation !== undefined &&
-        (!isCommittedLoopStation(loopStation) || !hasCommittedLoopTrackOwners(loopStation, tracks, arrangements))
+        (!isCommittedLoopStation(loopStation) ||
+            hasCommittedLoopOnNonAudioTrack(loopStation, tracks, arrangements))
     ) {
         return false;
     }

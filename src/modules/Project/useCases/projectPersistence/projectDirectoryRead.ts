@@ -14,7 +14,7 @@ import { collectProjectAllBufferIds } from './helpers/collectProjectAllBufferIds
 import { collectProjectAudioBufferIds } from './helpers/collectProjectAudioBufferIds';
 import { collectProjectOriginalHashes } from './helpers/collectProjectOriginalHashes';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
-import { hasCommittedLoopTrackOwners } from './helpers/hasCommittedLoopTrackOwners';
+import { hasCommittedLoopOnNonAudioTrack } from './helpers/hasCommittedLoopOnNonAudioTrack';
 import { isHydratableProjectData, type HydratableProjectData } from './helpers/isHydratableProjectData';
 
 const { openProjectDirectory } = projectDirectoryBinding;
@@ -151,8 +151,8 @@ function validateDirectoryMediaBindings(
         : null;
     const documentTracks = isRecord(rootMediaSlots.tracks) ? rootMediaSlots.tracks.tracks : null;
     const documentLoopStation = readCommittedLoopStation(rootMediaSlots.loopStation);
-    if (!hasCommittedLoopTrackOwners(documentLoopStation, documentTracks, documentArrangements)) {
-        throw new Error('Project directory document has a loop without an audio track owner');
+    if (hasCommittedLoopOnNonAudioTrack(documentLoopStation, documentTracks, documentArrangements)) {
+        throw new Error('Project directory document has a committed loop assigned to a non-audio track');
     }
     const documentBindings = collectDirectoryMediaBindings(
         documentTracks,
