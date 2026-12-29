@@ -13,6 +13,8 @@ import {
     type CrumbsPersistedParamId,
 } from '../models/CrumbsParameterMap';
 
+import { telemetryOwners, telemetryReservations } from './crumbsTelemetryOwners';
+
 import type {
     EnvelopeParams,
     FilterType,
@@ -381,6 +383,8 @@ export function replaceCrumbsProjectParameters(
 }
 
 export function removeInstance(instanceId: string): void {
+    telemetryOwners.delete(instanceId);
+    telemetryReservations.delete(instanceId);
     activeParamPreviews.delete(instanceId);
     crumbsStore.update((s) => {
         if (!s) {

@@ -206,6 +206,8 @@ const reviewPublicationVerificationSources = [
     'scripts/workspaceManifestFingerprint.ts',
 ] as const;
 
+const diffReportSources = ['scripts/reviewDiffSummary.ts', 'scripts/prSizeMeasurement.ts', 'scripts/uniqueKeyJson.ts'];
+
 export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly string[]> = {
     'pr:supersede': [
         'scripts/trustedGithubWriteBootstrap.ts',
@@ -368,7 +370,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/testInstructionValidation.ts',
         'scripts/stackedLanes.ts',
         'scripts/laneStackForkMarkers.ts',
-        'scripts/reviewDiffSummary.ts',
+        ...diffReportSources,
         'scripts/wasm-artifacts.ts',
         'scripts/wasmToolchainPins.ts',
         'scripts/workspaceManifestFingerprint.ts',
@@ -390,7 +392,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/testInstructionValidation.ts',
         'scripts/stackedLanes.ts',
         'scripts/laneStackForkMarkers.ts',
-        'scripts/reviewDiffSummary.ts',
+        ...diffReportSources,
         'scripts/wasm-artifacts.ts',
         'scripts/wasmToolchainPins.ts',
         'scripts/workspaceManifestFingerprint.ts',

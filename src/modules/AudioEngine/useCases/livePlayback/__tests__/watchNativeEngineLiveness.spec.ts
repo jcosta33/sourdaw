@@ -37,6 +37,7 @@ vi.mock('../../../repositories/engineLifecycle/retireNativeEngine', () => ({
     retireNativeEngine: () => mocks.retireNativeEngine(),
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     forgetRetiredPluginInstances: (instanceIds: readonly string[]) => mocks.forgetRetiredPluginInstances(instanceIds),
     readExternalPluginStatesBeforeEngineRetire: () => Promise.resolve({ commit: () => undefined }),
 }));
