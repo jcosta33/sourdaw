@@ -180,8 +180,9 @@ function snapshotLane(path: string, issue: number, runtime: ResumeRuntime, git: 
     if (!/^[a-z0-9][a-z0-9.+-]{0,39}$/.test(model)) {
         fail('lane:resume requires the recorded author model');
     }
+    const configNames = git(['config', '--null', '--name-only', '--list']).split('\0');
     if (
-        git(['config', '--null', '--name-only', '--list']).split('\0').includes(`branch.${branch}.sourdaw-stack-fork`) ||
+        configNames.includes(`branch.${branch}.sourdaw-stack-fork`) ||
         info(laneStackPath(runtime.primaryRoot, branch)) !== undefined
     ) {
         fail('lane:resume refuses retained stack provenance');
@@ -205,7 +206,11 @@ function snapshotLane(path: string, issue: number, runtime: ResumeRuntime, git: 
     return { path, admin, administration: identity(admin), branch, head: sha, index, model };
 }
 
-function freshDestination(destination: ReturnType<typeof snapshotLane>, runtime: ResumeRuntime, git: ResumeGit): string {
+function freshDestination(
+    destination: ReturnType<typeof snapshotLane>,
+    runtime: ResumeRuntime,
+    git: ResumeGit
+): string {
     const commonDir = runtime.commonDir;
     const checkout = identity(destination.path);
     if (text(join(destination.path, '.git')) !== `gitdir: ${destination.admin}`) {
@@ -234,7 +239,11 @@ function freshDestination(destination: ReturnType<typeof snapshotLane>, runtime:
     if (info(modules) !== undefined && !realpathSync(modules).startsWith(`${destination.path}/`)) {
         fail('lane:resume destination dependencies redirect outside the lane');
     }
-    if (git(['status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=all'], destination.path) !== '') {
+    const status = git(
+        ['status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=all'],
+        destination.path
+    );
+    if (status !== '') {
         fail('lane:resume destination must be clean and fresh');
     }
     const reflog = text(join(commonDir, 'logs', 'refs', 'heads', destination.branch));

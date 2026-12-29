@@ -2008,9 +2008,7 @@ function parseCommand(value: string | undefined): TrustedGithubWriteCommand {
     if (isTrustedCommand(value)) {
         return value;
     }
-    throw new Error(
-        `usage: trustedGithubWriteBootstrap.ts <${Object.keys(commandEntries).join('|')}> [args...]`
-    );
+    throw new Error(`usage: trustedGithubWriteBootstrap.ts <${Object.keys(commandEntries).join('|')}> [args...]`);
 }
 
 async function main(): Promise<number> {

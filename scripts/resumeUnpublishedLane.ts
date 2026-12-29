@@ -98,7 +98,13 @@ function runtimeBinding(): ResumeRuntime {
     assertTrustedExecutingBlob(
         'scripts/resumeUnpublishedLane.ts',
         executingFile,
-        originMainBlob('scripts/resumeUnpublishedLane.ts', primaryRoot, githubAuthorizationGitEnv(), gitPath, originCommit),
+        originMainBlob(
+            'scripts/resumeUnpublishedLane.ts',
+            primaryRoot,
+            githubAuthorizationGitEnv(),
+            gitPath,
+            originCommit
+        ),
         readFileSync(executingFile, 'utf8')
     );
     return { primaryRoot, commonDir, gitPath, ghPath, originCommit };
@@ -165,7 +171,7 @@ function assertUnpublished(branch: string, gh: Gh): void {
             `repos/${REQUIRED_REPOSITORY}/pulls?state=all&head=${encodeURIComponent(`jcosta33:${branch}`)}&per_page=100`,
         ])
     );
-    if (history.length !== 0) {
+    if (history.length > 0) {
         fail('lane:resume refuses a branch with pull request history; preserve existing custody');
     }
 }
@@ -208,7 +214,8 @@ function resumeUnpublishedLaneFromCli(args: string[]): number {
             if (canonicalJson(observe()) !== canonicalJson(before)) {
                 fail('lane:resume custody changed before admission; nothing admitted');
             }
-            const receipt = local.admit(request.issue, before.tracker.commentId, before);
+            const commentId = before.tracker.commentId;
+            const receipt = local.admit(request.issue, commentId, before);
             let after: ReturnType<typeof observe>;
             try {
                 after = observe();
@@ -221,9 +228,8 @@ function resumeUnpublishedLaneFromCli(args: string[]): number {
                     `lane:resume readback changed after receipt creation; preserve ${receipt.path}; admission is unconfirmed`
                 );
             }
-            console.log(
-                `lane:resume ${receipt.replay ? 'replayed' : 'admitted'} issue #${request.issue} under claim comment ${before.tracker.commentId}`
-            );
+            const outcome = receipt.replay ? 'replayed' : 'admitted';
+            console.log(`lane:resume ${outcome} issue #${request.issue} under claim comment ${commentId}`);
             console.log(`private receipt: ${receipt.path}`);
             console.log('Admission only: no patch, index, branch, registration, claim or remote state was changed.');
             console.log(request.lane);

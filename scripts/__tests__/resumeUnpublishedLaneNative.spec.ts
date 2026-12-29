@@ -34,8 +34,7 @@ const repository = resolve(import.meta.dirname, '../..');
 const gitTimeoutMs = 5_000;
 const nativeTimeoutMs = 25_000;
 const fixtureGitCallLimit = 40;
-const caseTimeout = (nativeCalls: number) =>
-    fixtureGitCallLimit * gitTimeoutMs + nativeCalls * nativeTimeoutMs + 10_000;
+const caseTimeout = (runs: number) => fixtureGitCallLimit * gitTimeoutMs + runs * nativeTimeoutMs + 10_000;
 const claim = '11111111-1111-4111-8111-111111111111';
 const otherClaim = '22222222-2222-4222-8222-222222222222';
 const comment = {
@@ -247,41 +246,37 @@ throw Error('unexpected GitHub request '+JSON.stringify(args));
 }
 
 describe('native missing unpublished lane admission', () => {
-    it(
-        'uses the real pinned package entry and replays without changing custody',
-        () => {
-            fixture((f) => {
-                const before = f.preserved();
-                const admitted = f.invoke();
-                expect(admitted.status, admitted.stderr).toBe(0);
-                expect(admitted.stdout).toContain('admitted issue #7 under claim comment 50');
-                const path = join(f.receipts, '7-50.json');
-                const bytes = readFileSync(path, 'utf8');
-                const inode = lstatSync(path).ino;
-                expect(lstatSync(path).mode & 0o777).toBe(0o600);
-                expect(JSON.parse(bytes)).toMatchObject({ source: { head: f.head }, destination: { base: f.base } });
-                expect(f.preserved()).toEqual(before);
-                expect(existsSync(f.source)).toBe(false);
-                const replay = f.invoke();
-                expect(replay.status, replay.stderr).toBe(0);
-                expect(replay.stdout).toContain('replayed issue #7');
-                expect(readFileSync(path, 'utf8')).toBe(bytes);
-                expect(lstatSync(path).ino).toBe(inode);
-                expect(f.preserved()).toEqual(before);
-                const calls: string[][] = JSON.parse(readFileSync(f.callsPath, 'utf8'));
-                expect(
-                    calls.some(
-                        (args) =>
-                            args.includes('POST') ||
-                            args.includes('PATCH') ||
-                            args.includes('DELETE') ||
-                            args.some((arg) => arg.startsWith('query=mutation'))
-                    )
-                ).toBe(false);
-            });
-        },
-        caseTimeout(2)
-    );
+    it('uses the real pinned package entry and replays without changing custody', { timeout: caseTimeout(2) }, () => {
+        fixture((f) => {
+            const before = f.preserved();
+            const admitted = f.invoke();
+            expect(admitted.status, admitted.stderr).toBe(0);
+            expect(admitted.stdout).toContain('admitted issue #7 under claim comment 50');
+            const path = join(f.receipts, '7-50.json');
+            const bytes = readFileSync(path, 'utf8');
+            const inode = lstatSync(path).ino;
+            expect(lstatSync(path).mode & 0o777).toBe(0o600);
+            expect(JSON.parse(bytes)).toMatchObject({ source: { head: f.head }, destination: { base: f.base } });
+            expect(f.preserved()).toEqual(before);
+            expect(existsSync(f.source)).toBe(false);
+            const replay = f.invoke();
+            expect(replay.status, replay.stderr).toBe(0);
+            expect(replay.stdout).toContain('replayed issue #7');
+            expect(readFileSync(path, 'utf8')).toBe(bytes);
+            expect(lstatSync(path).ino).toBe(inode);
+            expect(f.preserved()).toEqual(before);
+            const calls: string[][] = JSON.parse(readFileSync(f.callsPath, 'utf8'));
+            expect(
+                calls.some(
+                    (args) =>
+                        args.includes('POST') ||
+                        args.includes('PATCH') ||
+                        args.includes('DELETE') ||
+                        args.some((arg) => arg.startsWith('query=mutation'))
+                )
+            ).toBe(false);
+        });
+    });
 
     it.each(['mismatched', 'released', 'prior epoch', 'racing', 'wrong status'])(
         'refuses a %s claim without replacing the ordinary tracker claim',
@@ -354,30 +349,27 @@ describe('native missing unpublished lane admission', () => {
         'refuses $kind $subject placement and preserves custody',
         { timeout: caseTimeout(1) },
         (placement) => {
-            fixture(
-                (f) => {
-                    expect(existsSync(f.source)).toBe(false);
-                    expect(existsSync(f.destination)).toBe(true);
-                    expect(f.git(['status', '--porcelain=v1'], f.destination)).toBe('');
-                    mkdirSync(f.receipts, { mode: 0o700 });
-                    writeFileSync(join(f.receipts, '8-77.json'), '{"retained":true}\n', { mode: 0o600 });
-                    const receiptSnapshot = () =>
-                        readdirSync(f.receipts)
-                            .sort()
-                            .map((name) => [name, readFileSync(join(f.receipts, name), 'utf8')]);
-                    const refs = f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)']);
-                    const before = f.preserved();
-                    const receipts = receiptSnapshot();
-                    const result = f.invoke();
-                    expect(result.status).toBe(1);
-                    expect(result.stderr).toContain('default branch-derived managed path');
-                    expect(f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)'])).toBe(refs);
-                    expect(f.preserved()).toEqual(before);
-                    expect(receiptSnapshot()).toEqual(receipts);
-                    expect(existsSync(join(f.receipts, '7-50.json'))).toBe(false);
-                },
-                placement
-            );
+            fixture((f) => {
+                expect(existsSync(f.source)).toBe(false);
+                expect(existsSync(f.destination)).toBe(true);
+                expect(f.git(['status', '--porcelain=v1'], f.destination)).toBe('');
+                mkdirSync(f.receipts, { mode: 0o700 });
+                writeFileSync(join(f.receipts, '8-77.json'), '{"retained":true}\n', { mode: 0o600 });
+                const receiptSnapshot = () =>
+                    readdirSync(f.receipts)
+                        .sort()
+                        .map((name) => [name, readFileSync(join(f.receipts, name), 'utf8')]);
+                const refs = f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)']);
+                const before = f.preserved();
+                const receipts = receiptSnapshot();
+                const result = f.invoke();
+                expect(result.status).toBe(1);
+                expect(result.stderr).toContain('default branch-derived managed path');
+                expect(f.git(['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)'])).toBe(refs);
+                expect(f.preserved()).toEqual(before);
+                expect(receiptSnapshot()).toEqual(receipts);
+                expect(existsSync(join(f.receipts, '7-50.json'))).toBe(false);
+            }, placement);
         }
     );
 
@@ -441,6 +433,7 @@ describe('native missing unpublished lane admission', () => {
 
     it(
         'retains a created receipt on interrupted readback and refuses changed identities on replay',
+        { timeout: caseTimeout(3) },
         () => {
             fixture((f) => {
                 f.update({ interrupted: true });
@@ -459,12 +452,12 @@ describe('native missing unpublished lane admission', () => {
                 expect(result.status).toBe(1);
                 expect(readFileSync(path, 'utf8')).toBe(bytes);
             });
-        },
-        caseTimeout(3)
+        }
     );
 
     it(
         'replays after an unrelated additive main advance while retaining the original source pin',
+        { timeout: caseTimeout(2) },
         () => {
             fixture((f) => {
                 expect(f.invoke().status).toBe(0);
@@ -480,12 +473,12 @@ describe('native missing unpublished lane admission', () => {
                 expect(readFileSync(path, 'utf8')).toBe(bytes);
                 expect(JSON.parse(bytes).sourcePin).toBe(f.base);
             });
-        },
-        caseTimeout(2)
+        }
     );
 
     it(
         'does not introduce a blanket historical guard-receipt veto or remove retained evidence',
+        { timeout: caseTimeout(1) },
         () => {
             fixture((f) => {
                 const directory = join(f.root, '.agents', 'guard-failures');
@@ -497,8 +490,7 @@ describe('native missing unpublished lane admission', () => {
                 expect(result.status, result.stderr).toBe(0);
                 expect(readFileSync(path, 'utf8')).toBe(bytes);
             });
-        },
-        caseTimeout(1)
+        }
     );
 
     it.each(['unknown-command', '__proto__', 'constructor', 'toString'])(
