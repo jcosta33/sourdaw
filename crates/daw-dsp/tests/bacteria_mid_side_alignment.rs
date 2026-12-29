@@ -773,7 +773,6 @@ fn parallel_mix_at_crossover_observes_lr4_phase_and_linear_reconstruction() {
                     let wet_ratio = channel_rms(wet, right) / dry_rms;
                     let mix_ratio = channel_rms(mixed, right) / dry_rms;
                     let context = format!("corrected {corrected}, linear {linear}, {frequency} Hz, right {right}: dry {dry_rms}, wet/dry {wet_ratio}, mix/dry {mix_ratio}");
-                    eprintln!("{context}");
                     assert!(dry_rms > 0.1, "{context}");
                     // LR4's summed response is flat within the existing ±0.5 dB contract.
                     if !linear {
@@ -786,8 +785,8 @@ fn parallel_mix_at_crossover_observes_lr4_phase_and_linear_reconstruction() {
                         } else {
                             assert!(mix_ratio > 0.1, "{context}");
                         }
-                    } else if corrected {
-                        // Corrected Linear recombines to a 63-frame delay, shared by dry.
+                    } else {
+                        // Both Linear revisions sum to the 63-frame delay shared by dry.
                         assert!((wet_ratio - 1.0).abs() < 0.001, "{context}");
                         assert!((mix_ratio - 1.0).abs() < 0.001, "{context}");
                     }
