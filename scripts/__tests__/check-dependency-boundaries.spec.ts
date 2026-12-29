@@ -2862,12 +2862,13 @@ describe('check-dependency-boundaries', () => {
             writeFileSync(join(parent, 'outside.ts'), 'export const outside = 1;\n');
             writeFixtureFiles(repositoryRoot, {
                 'src/use.ts': ["import '/../outside.ts';", "import '/node_modules/pkg/index.ts';"],
+                'src/outside.ts': 'export const outside = 1;\n',
                 'node_modules/pkg/index.ts': 'export const pkg = 1;\n',
             });
-            const warnings = [orphanWarning('../outside.ts'), orphanWarning('node_modules/pkg/index.ts')];
+            const warnings = [orphanWarning('src/outside.ts'), orphanWarning('node_modules/pkg/index.ts')];
             const expectedRows: WarningCensusRow[] = [
-                warningCensusRow('../outside.ts', 'truly-absent', []),
                 warningCensusRow('node_modules/pkg/index.ts', 'truly-absent', []),
+                warningCensusRow('src/outside.ts', 'truly-absent', []),
             ];
 
             try {
@@ -2878,8 +2879,8 @@ describe('check-dependency-boundaries', () => {
                     valid: true,
                     stdout: [
                         'warning census: 2 warning row(s) classified from direct references',
-                        '  warning: ../outside.ts (no-orphans) — truly-absent: no reference found',
                         '  warning: node_modules/pkg/index.ts (no-orphans) — truly-absent: no reference found',
+                        '  warning: src/outside.ts (no-orphans) — truly-absent: no reference found',
                         '✔ warnings: 2 exact census row(s), each classified from direct references',
                     ],
                     stderr: [],
