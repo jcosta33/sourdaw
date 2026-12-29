@@ -1115,7 +1115,7 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
         expect(claim.lgplRecipes).toMatchObject({
             faust: {
                 layout: 'Extract or check out the faust source as <work>/faust and the faustlibraries source into its libraries submodule directory <work>/faust/libraries.',
-                configureAndBuild: 'make -C <work>/faust/build wasmlib',
+                configureAndBuild: 'mkdir -p <work>/faust/build/lib && make -C <work>/faust/build wasmlib',
             },
             lamejs: { build: 'pnpm build', buildEntry: './src/js/index.js' },
         });

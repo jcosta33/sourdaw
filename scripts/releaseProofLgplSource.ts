@@ -17,7 +17,7 @@ export const LGPL_SOURCE_RECIPES = {
         sourceIds: [FAUST_CORE_SOURCE_ID, FAUST_LIBRARIES_SOURCE_ID],
         layout: 'Extract or check out the faust source as <work>/faust and the faustlibraries source into its libraries submodule directory <work>/faust/libraries.',
         prerequisites: 'Emscripten SDK (emcc and em++ on PATH), CMake and GNU make.',
-        configureAndBuild: 'make -C <work>/faust/build wasmlib',
+        configureAndBuild: 'mkdir -p <work>/faust/build/lib && make -C <work>/faust/build wasmlib',
         outputs: [
             '<work>/faust/build/lib/libfaust-wasm.js',
             '<work>/faust/build/lib/libfaust-wasm.wasm',

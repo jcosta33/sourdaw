@@ -54,9 +54,12 @@ source is shipped as `public/legal/faustwasm-0.20.2-corresponding-source.tar.gz`
 
     Install and activate an Emscripten SDK so `emcc` and `em++` are on `PATH`, and install CMake and GNU
     make. Upstream `build/Makefile` (`VERSION := 2.90.19`) and `build/emcc/CMakeLists.txt` (`CMAKE_CXX_COMPILER`
-    set to `em++` and `WASM_LINK_FLAGS`) are authoritative for compiler and linker flags. Run:
+    set to `em++` and `WASM_LINK_FLAGS`) are authoritative for compiler and linker flags. Upstream
+    `build/Makefile` copies `libfaust-wasm.*` into `build/lib` at the end of `wasmlib` but never creates
+    that directory, which is absent from a fresh source checkout, so create it first and run:
 
     ```sh
+    mkdir -p <work>/faust/build/lib
     make -C <work>/faust/build wasmlib
     ```
 
