@@ -31,7 +31,11 @@ import { reportProjectLoadFailure } from '../reportProjectLoadFailure';
 
 import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
-import { loadIncomingProjectSource, type PreparedDirectoryAudio } from './helpers/loadIncomingProjectSource';
+import {
+    type IncomingProjectSourceResult,
+    loadIncomingProjectSource,
+    type PreparedDirectoryAudio,
+} from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
 import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import {
@@ -235,6 +239,17 @@ async function runLegacyChordTrackMigration(
     return true;
 }
 
+function incomingSourceStopped(
+    status: IncomingProjectSourceResult['status'],
+    onUserDeclined: LoadProjectInput['onUserDeclined']
+): boolean {
+    if (status === 'declined') {
+        onUserDeclined?.();
+        return true;
+    }
+    return status === 'aborted';
+}
+
 export async function loadProject({
     directory: providedDirectory,
     transaction: providedTransaction,
@@ -286,11 +301,7 @@ export async function loadProject({
         isTransactionCurrent,
         transaction,
     });
-    if (sourceOutcome.status === 'declined') {
-        onUserDeclined?.();
-        return false;
-    }
-    if (sourceOutcome.status === 'aborted') {
+    if (incomingSourceStopped(sourceOutcome.status, onUserDeclined)) {
         return false;
     }
 

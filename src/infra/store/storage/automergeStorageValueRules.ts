@@ -21,7 +21,7 @@ function isCanonicalJsonValue(value: unknown): boolean {
     if (Array.isArray(value)) {
         return Array.from(value).every(isCanonicalJsonValue);
     }
-    if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) {
+    if (typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) {
         return false;
     }
     return Reflect.ownKeys(value).every((key) => {
