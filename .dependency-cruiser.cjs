@@ -14,13 +14,23 @@
 // Sourdaw TypeScript module architecture enforcement.
 //
 // Each module exposes contract-folder barrels for use cases, stores, events,
-// ports and presentation views, and has no module-root barrel. Cross-module
-// imports may target only a contract-folder barrel; the old root-barrel form
-// is unresolvable. A contract-folder barrel may re-export only from its own
-// folder. Models, repositories, services, validators, transformers, engine,
-// worklets, workers, runtime, errors, handlers and private presentation
-// internals are never importable cross-module. Dependencies flow from
-// presentation to use cases to repositories, stores, validators and services.
+// ports and presentation views, and has no module-root barrel.
+//
+// For example:
+//
+//     import { addTrack }        from '#/modules/Arrangement/useCases';
+//     import { trackStore }      from '#/modules/Arrangement/stores';
+//     import type { FooEvent }   from '#/modules/Arrangement/events';
+//     import { ArrangementView } from '#/modules/Arrangement/presentations/views';
+//     import { configureX }      from '#/modules/Arrangement/ports';
+//
+// Cross-module imports may target only a contract-folder barrel; the old
+// root-barrel form is unresolvable. A contract-folder barrel may re-export
+// only from its own folder. Models, repositories, services, validators,
+// transformers, engine, worklets, workers, runtime, errors, handlers and
+// private presentation internals are never importable cross-module.
+// Dependencies flow from presentation to use cases to repositories, stores,
+// validators and services.
 
 const {
     MODELS_MUST_BE_TITLE_CASE,
