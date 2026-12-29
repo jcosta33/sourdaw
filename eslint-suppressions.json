@@ -623,16 +623,6 @@
       "count": 1
     }
   },
-  "src/modules/WorkspaceShell/presentations/views/Transport/PanelToggles.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    }
-  },
-  "src/modules/WorkspaceShell/presentations/views/Transport/UndoRedoButtons.tsx": {
-    "no-void": {
-      "count": 2
-    }
-  },
   "src/modules/Yeast/presentations/components/StepPatternEditor.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 1
