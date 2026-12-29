@@ -1,8 +1,8 @@
 import { type ReactElement } from 'react';
 
-import { Button } from '#/components/ui/button';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { Grid, Row, Stack } from '#/components/layout';
+import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 
 import { type GrinderEngineMode, GRINDER_NEURAL_LIBRARY, type GrinderPatch } from '../../../models/GrinderPatch';

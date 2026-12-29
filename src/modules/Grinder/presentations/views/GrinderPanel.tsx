@@ -12,9 +12,9 @@ import { GrinderCabSection } from './grinderPanel/GrinderCabSection';
 import { GrinderDriveSection } from './grinderPanel/GrinderDriveSection';
 import { GrinderLabSection } from './grinderPanel/GrinderLabSection';
 import { GrinderNeuralSection } from './grinderPanel/GrinderNeuralSection';
+import { SECTION_TABS } from './grinderPanel/grinderPanelModel';
 import { GrinderStatusStrip } from './grinderPanel/GrinderStatusStrip';
 import { GrinderToneControls } from './grinderPanel/GrinderToneControls';
-import { SECTION_TABS } from './grinderPanel/grinderPanelModel';
 import { type GrinderNeuralLibrary } from './grinderPanel/useGrinderNeuralLibrary';
 import { useGrinderPanel } from './grinderPanel/useGrinderPanel';
 

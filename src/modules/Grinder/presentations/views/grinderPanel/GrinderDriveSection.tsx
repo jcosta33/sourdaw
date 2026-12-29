@@ -1,11 +1,11 @@
 import { type ReactElement } from 'react';
 
-import { CompressorCurve } from '#/components/daw/visualizers/CompressorCurve';
-import { DistortionCurve } from '#/components/daw/visualizers/DistortionCurve';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
+import { CompressorCurve } from '#/components/daw/visualizers/CompressorCurve';
+import { DistortionCurve } from '#/components/daw/visualizers/DistortionCurve';
 import { Grid, Row, Stack } from '#/components/layout';
 
 import {

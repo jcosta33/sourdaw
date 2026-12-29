@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
-import { GrinderTelemetryMeter } from './GrinderPanelPrimitives';
 import { toDbPercent } from './grinderPanelModel';
+import { GrinderTelemetryMeter } from './GrinderPanelPrimitives';
 
 export function GrinderStatusStrip({ deviceId }: { deviceId: string }): ReactElement {
     return (
