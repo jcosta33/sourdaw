@@ -1,5 +1,6 @@
 import { getTrackEligibility, trackStore } from '#/modules/Arrangement/stores';
 import { type HandlerExecutionResult } from '#/utils/handlerContract';
+import { isClipCompatibleWithTrackKind } from '#/utils/isClipCompatibleWithTrackKind';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 import { valuesEqual } from '#/utils/structuralEquality';
 
@@ -14,7 +15,13 @@ function canConnectClapDetector(route: ClapDetectorRoute): boolean {
         return false;
     }
     const source = tracks.find((track) => track.id === route.sourceTrackId);
-    if (!source || !getTrackEligibility(source.kind).acceptsRoutingEndpoint) {
+    // The start binds the key source only while the topology schedules its audio
+    // clips, and only an audio track can hold that clip kind.
+    if (
+        !source ||
+        !getTrackEligibility(source.kind).acceptsRoutingEndpoint ||
+        !isClipCompatibleWithTrackKind('audio', source.kind)
+    ) {
         return false;
     }
     const target = tracks.find((track) => track.id === route.targetTrackId);
