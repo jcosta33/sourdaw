@@ -450,10 +450,7 @@ function resolveBounceEdgeMicroFadeFlags(
         preEdgeMatchesMicroFadeOut: boolean;
     }
 ): BouncedClipMicroFadeFlags {
-    const hasActiveCompRegions =
-        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
-        true;
-    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
+    const edgeCheckClips = resolveClipsWithComping(track.id, track.clips);
     return resolveBouncedClipMicroFadeFlags({
         clips: edgeCheckClips,
         startBeat,

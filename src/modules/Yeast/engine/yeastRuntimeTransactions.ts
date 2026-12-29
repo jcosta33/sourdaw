@@ -1,13 +1,12 @@
-import {
-    workerHoldsProcessorsOf,
-    type BrowserPlayStartup,
-    type ProcessYeastRuntimeTransactionInput,
-    type ProjectionRecord,
-    type YeastRuntimeSession,
-} from './yeastRuntimeSession';
+import { workerHoldsProcessorsOf, type ProjectionRecord } from './yeastRuntimeProjection';
 
 import type { MidiEvent } from '../models/MidiEvent';
 import type { YeastWorkerResult } from './YeastWorkerClient';
+import type {
+    BrowserPlayStartup,
+    ProcessYeastRuntimeTransactionInput,
+    YeastRuntimeSession,
+} from './yeastRuntimeSession';
 
 export type QueuedTransaction = {
     input: ProcessYeastRuntimeTransactionInput;

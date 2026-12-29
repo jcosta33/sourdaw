@@ -1,8 +1,13 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import {
+    yeastRuntimeSession as session,
+    type ActiveOutputNote,
+    type YeastRuntimeSession,
+} from './yeastRuntimeSession';
+
 import type { YeastNotesOffPayload } from '../events/YeastNotesOffPayload';
 import type { MidiEvent } from '../models/MidiEvent';
-import type { ActiveOutputNote, YeastRuntimeSession } from './yeastRuntimeSession';
 
 type OutputNoteState = Pick<
     YeastRuntimeSession,
@@ -25,7 +30,7 @@ function activeOutputNoteKey(trackId: string, channel: number, note: number, not
     return JSON.stringify([trackId, channel, note, noteInstanceId]);
 }
 
-export function emitNotesOff(session: OutputNoteState, notesOff: YeastNotesOffPayload[]): void {
+function emitNotesOff(session: OutputNoteState, notesOff: YeastNotesOffPayload[]): void {
     if (notesOff.length === 0) {
         return;
     }
@@ -41,7 +46,7 @@ export function emitNotesOff(session: OutputNoteState, notesOff: YeastNotesOffPa
     }
 }
 
-export function flushPendingNotesOff(session: OutputNoteState): void {
+function flushPendingNotesOff(session: OutputNoteState): void {
     const handler = session.onNotesOff;
     if (!handler || session.pendingNotesOff.length === 0) {
         return;
@@ -62,7 +67,7 @@ function resolveActiveOutputVoiceCount(voiceCount: number): number {
     return Math.min(voiceCount, MAX_ACTIVE_OUTPUT_VOICES);
 }
 
-export function collectActiveOutputNotes(
+function collectActiveOutputNotes(
     session: OutputNoteState,
     generation: number,
     sampleFrame?: number
@@ -107,7 +112,7 @@ function settleActiveOutputNotes(session: OutputNoteState, generation: number): 
     return notesOff.length > 0;
 }
 
-export function flushPendingOutputPanic(session: OutputNoteState): void {
+function flushPendingOutputPanic(session: OutputNoteState): void {
     if (!session.pendingOutputPanic || !session.onOutputPanic) {
         return;
     }
@@ -125,7 +130,7 @@ function requestOutputPanic(session: OutputNoteState): void {
     flushPendingOutputPanic(session);
 }
 
-export function settleRuntimeOutputNotes(session: OutputNoteState, generation: number): void {
+function settleRuntimeOutputNotes(session: OutputNoteState, generation: number): void {
     if (settleActiveOutputNotes(session, generation)) {
         requestOutputPanic(session);
     }
@@ -161,7 +166,7 @@ function attackOutputVoice(session: OutputNoteState, key: string, note: Omit<Act
     session.activeOutputVoiceCount += 1;
 }
 
-export function recordAcceptedOutputNotes(
+function recordAcceptedOutputNotes(
     session: OutputNoteState,
     events: readonly MidiEvent[],
     generation: number,
@@ -186,7 +191,7 @@ export function recordAcceptedOutputNotes(
     }
 }
 
-export function recordWorkerNotesOff(
+function recordWorkerNotesOff(
     session: OutputNoteState,
     notesOff: readonly YeastNotesOffPayload[],
     generation: number
@@ -261,7 +266,7 @@ function collectStaleRelease(state: StaleReleaseCollection, event: MidiEvent): v
     state.consumed.set(key, count + 1);
 }
 
-export function reconcileStaleReleases(
+function reconcileStaleReleases(
     session: OutputNoteState,
     events: readonly MidiEvent[],
     generation: number,
@@ -289,3 +294,26 @@ export function reconcileStaleReleases(
     }
     emitNotesOff(session, payload);
 }
+
+function setYeastRuntimeNotesOffHandler(handler: (notesOff: YeastNotesOffPayload[]) => void): void {
+    session.onNotesOff = handler;
+    flushPendingNotesOff(session);
+}
+
+function setYeastRuntimeOutputPanicHandler(handler: () => void): void {
+    session.onOutputPanic = handler;
+    flushPendingOutputPanic(session);
+}
+
+export {
+    collectActiveOutputNotes,
+    emitNotesOff,
+    recordAcceptedOutputNotes,
+    reconcileStaleReleases,
+    recordWorkerNotesOff,
+    setYeastRuntimeNotesOffHandler,
+    setYeastRuntimeOutputPanicHandler,
+    settleRuntimeOutputNotes,
+    flushPendingNotesOff,
+    flushPendingOutputPanic,
+};
