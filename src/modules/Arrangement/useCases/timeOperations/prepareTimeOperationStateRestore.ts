@@ -2,7 +2,6 @@ import { type CombinedStateRestorePlan } from './combinedStateRestorePlan';
 import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';
 import { type PreparedHandle } from './preparedHandle';
 import { prepareDisappearingClipTakeRetirement } from './prepareDisappearingClipTakeRetirement';
-import { type PreparedLocalState } from './preparedLocalState';
 import { prepareLocalTimeOperationState } from './prepareLocalTimeOperationState';
 import { prepareTakeLaneStateRestore } from './prepareTakeLaneStateRestore';
 import { prepareTimeOperationOwner } from './prepareTimeOperationOwner';

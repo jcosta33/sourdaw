@@ -78,25 +78,38 @@ function collectPreservedLaneIds(
     return new Set(lanes.filter((lane) => !planOwnedLaneIds.has(lane.id)).map((lane) => lane.id));
 }
 
-function collectPreservedBaseGapAudioSources(takeLanes: TakeLaneTransitionPlan | null): BaseGapAudioSource[] {
+function collectReKeyedBaseGapAudioSources(takeLanes: TakeLaneTransitionPlan): BaseGapAudioSource[] {
     const sources: BaseGapAudioSource[] = [];
-    if (takeLanes === null) {
-        return sources;
-    }
-
     // The joined transition also owns its exact FROM source tiles. Retiring
     // them here makes that owner's later source guard refuse its own replay.
     for (const lane of takeLanes.reKeyedLanes ?? []) {
         const laneSources =
             takeLanes.appliedEffect === 'restore' ? lane.baseGapAudioSourcesAfter : lane.baseGapAudioSourcesBefore;
-        sources.push(...(laneSources ?? []));
-    }
-    if (takeLanes.appliedEffect === 'retire') {
-        for (const snapshot of takeLanes.retiredLanes) {
-            sources.push(...(snapshot.retiredBaseGapAudioSources ?? []));
+        for (const source of laneSources ?? []) {
+            sources.push(source);
         }
     }
     return sources;
+}
+
+function collectRetiredBaseGapAudioSources(takeLanes: TakeLaneTransitionPlan): BaseGapAudioSource[] {
+    if (takeLanes.appliedEffect !== 'retire') {
+        return [];
+    }
+    const sources: BaseGapAudioSource[] = [];
+    for (const snapshot of takeLanes.retiredLanes) {
+        for (const source of snapshot.retiredBaseGapAudioSources ?? []) {
+            sources.push(source);
+        }
+    }
+    return sources;
+}
+
+function collectPreservedBaseGapAudioSources(takeLanes: TakeLaneTransitionPlan | null): BaseGapAudioSource[] {
+    if (takeLanes === null) {
+        return [];
+    }
+    return [...collectReKeyedBaseGapAudioSources(takeLanes), ...collectRetiredBaseGapAudioSources(takeLanes)];
 }
 
 export function prepareDisappearingClipTakeRetirement(

@@ -1,12 +1,13 @@
 import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
 import { type Clip, type Track } from '../../models/Track';
 import { type ClipDragPreview, type ClipPreviewPosition } from '../../stores/clipDragPreviewRef';
-import type { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { type DragState } from '../../useCases/timelineInteractions/beginClipDrag';
 import { clipDropRejectionReason } from '../../useCases/timelineInteractions/clipDropRejectionReason';
 import { isClipDropCompatible } from '../../useCases/timelineInteractions/isClipDropCompatible';
 
 import { previewAudioSource, resolveTrimStartPreviewPosition } from './trimStartPreview';
+
+import type { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 
 export type TimelineClipDragContext = {
     types: Map<string, 'audio' | 'midi'>;
