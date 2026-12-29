@@ -775,6 +775,7 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
         'reviewPublicationRecoveryDocument.ts',
         'reviewPublicationLegacyIncidents.ts',
         'prepareReview.ts',
+        'reviewBundleRecovery.ts',
         'reviewBundleLocator.ts',
         'recoverPublishReviewLock.ts',
         'reviewCommentDiffPreflight.ts',
@@ -965,6 +966,8 @@ function stableRequiredGateSummary(workflow: WorkflowRecord): WorkflowRecord {
 }
 
 describe('interrupted review bundle preparation', () => {
+    type CanonicalEvidence = { kind: 'file' | 'link'; contents: string };
+
     function recoveryPort(root: string, checkProcessAlive: (pid: number) => boolean = () => false): PrepareReviewPort {
         const headSha = 'a'.repeat(40);
         const baseSha = 'b'.repeat(40);
@@ -1105,6 +1108,7 @@ describe('interrupted review bundle preparation', () => {
                 renameSync(destination, previous);
                 const foreignEvidence = join(dirname(destination), 'foreign-evidence');
                 writeFileSync(foreignEvidence, 'Distinct foreign sibling evidence\n');
+                const extraEvidence: { path: string; bytes: Buffer }[] = [];
                 if (condition === 'mismatched') {
                     writeFileSync(
                         join(previous, 'manifest.json'),
@@ -1113,6 +1117,10 @@ describe('interrupted review bundle preparation', () => {
                 }
                 if (condition === 'ambiguous') {
                     cpSync(previous, `${destination}.previous-99998-2000`, { recursive: true });
+                    extraEvidence.push({
+                        path: `${destination}.previous-99998-2000/review.json`,
+                        bytes: Buffer.from('Original caller evidence\n'),
+                    });
                 }
                 if (condition === 'malformed') {
                     writeFileSync(join(previous, 'manifest.json'), '{broken');
@@ -1123,6 +1131,7 @@ describe('interrupted review bundle preparation', () => {
                 if (condition === 'non-directory') {
                     renameSync(previous, `${previous}.saved`);
                     writeFileSync(previous, 'Retain non-directory evidence\n');
+                    extraEvidence.push({ path: previous, bytes: Buffer.from('Retain non-directory evidence\n') });
                 }
                 if (condition === 'patch mismatch') {
                     writeFileSync(join(previous, 'diff.patch'), 'Different comparison bytes\n');
@@ -1184,13 +1193,8 @@ describe('interrupted review bundle preparation', () => {
                     expect(readFileSync(join(preserved, 'review.json'), 'utf8')).toBe('Original caller evidence\n');
                     expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Retain staged evidence\n');
                     expect(readFileSync(foreignEvidence, 'utf8')).toBe('Distinct foreign sibling evidence\n');
-                    if (condition === 'ambiguous') {
-                        expect(readFileSync(`${destination}.previous-99998-2000/review.json`, 'utf8')).toBe(
-                            'Original caller evidence\n'
-                        );
-                    }
-                    if (condition === 'non-directory') {
-                        expect(readFileSync(previous, 'utf8')).toBe('Retain non-directory evidence\n');
+                    for (const evidence of extraEvidence) {
+                        expect(readFileSync(evidence.path)).toEqual(evidence.bytes);
                     }
                 }
             } finally {
@@ -1268,7 +1272,9 @@ describe('interrupted review bundle preparation', () => {
                 const foreign = join(dirname(destination), 'foreign-original');
                 renameSync(destination, foreign);
                 const previous = `${destination}.previous-99999-1000`;
+                const retainedDirectories = [foreign];
                 if (condition !== 'dangling without prior') {
+                    retainedDirectories.push(previous);
                     cpSync(foreign, previous, { recursive: true });
                 }
                 const staging = `${destination}.staging-99997-3000`;
@@ -1291,19 +1297,22 @@ describe('interrupted review bundle preparation', () => {
                     'retain artifacts and inspect its type before retrying'
                 );
 
-                if (originalLink === undefined) {
-                    expect(readFileSync(destination, 'utf8')).toBe('Retained canonical file evidence\n');
-                } else {
-                    expect(lstatSync(destination).isSymbolicLink()).toBe(true);
-                    expect(readlinkSync(destination)).toBe(originalLink);
-                    expect(existsSync(destination)).toBe(condition === 'foreign directory link');
-                }
+                const actualCanonical: CanonicalEvidence = lstatSync(destination).isSymbolicLink()
+                    ? { kind: 'link', contents: readlinkSync(destination) }
+                    : { kind: 'file', contents: readFileSync(destination, 'utf8') };
+                const expectedCanonical: CanonicalEvidence =
+                    originalLink === undefined
+                        ? { kind: 'file', contents: 'Retained canonical file evidence\n' }
+                        : { kind: 'link', contents: originalLink };
+                expect(actualCanonical).toEqual(expectedCanonical);
+                expect(existsSync(destination)).toBe(
+                    condition === 'foreign directory link' || condition === 'regular file'
+                );
                 expect(readFileSync(join(staging, 'review.json'), 'utf8')).toBe('Retained staged caller evidence\n');
                 expect(existsSync(previous)).toBe(condition !== 'dangling without prior');
-                for (const { path, bytes } of originalFiles) {
-                    expect(readFileSync(join(foreign, path))).toEqual(bytes);
-                    if (condition !== 'dangling without prior') {
-                        expect(readFileSync(join(previous, path))).toEqual(bytes);
+                for (const directory of retainedDirectories) {
+                    for (const { path, bytes } of originalFiles) {
+                        expect(readFileSync(join(directory, path))).toEqual(bytes);
                     }
                 }
             } finally {
@@ -1361,42 +1370,46 @@ describe('interrupted review bundle preparation', () => {
         { stage: 'active', previous: false },
         { stage: 'uncertain', previous: true },
         { stage: 'non-directory', previous: false },
-    ])('preserves absent canonical and $stage staging with previous=$previous', ({ stage, previous }) => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-stage-owner-'));
-        const port = recoveryPort(root, (pid) => stage === 'active' && pid === 99997);
-        try {
-            const destination = prepareReview(42, port);
-            writeFileSync(join(destination, 'review.json'), 'Original caller evidence before staging\n');
-            const originalFiles = ['manifest.json', 'diff.patch', 'review.json'].map((path) => ({
-                path,
-                bytes: readFileSync(join(destination, path)),
-            }));
-            let retained = `${destination}.saved`;
-            if (previous) {
-                retained = `${destination}.previous-99999-1000`;
-            }
-            renameSync(destination, retained);
-            const suffix = stage === 'uncertain' ? 'unknown' : '99997-3000';
-            const staging = `${destination}.staging-${suffix}`;
-            let stagedEvidence = staging;
-            if (stage !== 'non-directory') {
-                mkdirSync(staging);
-                stagedEvidence = join(staging, 'evidence.bin');
-            }
-            const stageBytes = Buffer.from([0x53, 0xff, 0x00, 0x0a]);
-            writeFileSync(stagedEvidence, stageBytes);
+    ])(
+        'preserves absent canonical and $stage staging with previous=$previous',
+        ({ stage, previous }) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-stage-owner-'));
+            const port = recoveryPort(root, (pid) => stage === 'active' && pid === 99997);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Original caller evidence before staging\n');
+                const originalFiles = ['manifest.json', 'diff.patch', 'review.json'].map((path) => ({
+                    path,
+                    bytes: readFileSync(join(destination, path)),
+                }));
+                let retained = `${destination}.saved`;
+                if (previous) {
+                    retained = `${destination}.previous-99999-1000`;
+                }
+                renameSync(destination, retained);
+                const suffix = stage === 'uncertain' ? 'unknown' : '99997-3000';
+                const staging = `${destination}.staging-${suffix}`;
+                let stagedEvidence = staging;
+                if (stage !== 'non-directory') {
+                    mkdirSync(staging);
+                    stagedEvidence = join(staging, 'evidence.bin');
+                }
+                const stageBytes = Buffer.from([0x53, 0xff, 0x00, 0x0a]);
+                writeFileSync(stagedEvidence, stageBytes);
 
-            expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
+                expect(() => prepareReview(42, port)).toThrow('inspect preserved siblings before retrying');
 
-            expect(existsSync(destination)).toBe(false);
-            expect(readFileSync(stagedEvidence)).toEqual(stageBytes);
-            for (const { path, bytes } of originalFiles) {
-                expect(readFileSync(join(retained, path))).toEqual(bytes);
+                expect(existsSync(destination)).toBe(false);
+                expect(readFileSync(stagedEvidence)).toEqual(stageBytes);
+                for (const { path, bytes } of originalFiles) {
+                    expect(readFileSync(join(retained, path))).toEqual(bytes);
+                }
+            } finally {
+                removeTemporaryDirectory(root);
             }
-        } finally {
-            removeTemporaryDirectory(root);
-        }
-    }, 30_000);
+        },
+        30_000
+    );
 
     it('repeatedly retains an inactive stage as the sole remaining bundle evidence', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-only-stage-'));
@@ -1423,29 +1436,33 @@ describe('interrupted review bundle preparation', () => {
         }
     }, 30_000);
 
-    it.each(['previous', 'staging'])('preserves canonical and retained exact-name %s evidence', (kind) => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-collision-'));
-        const port = recoveryPort(root);
-        const clock = vi.spyOn(Date, 'now').mockReturnValue(123456789);
-        try {
-            const destination = prepareReview(42, port);
-            writeFileSync(join(destination, 'review.json'), 'Canonical review evidence\n');
-            const manifest = readFileSync(join(destination, 'manifest.json'));
-            const retained = `${destination}.${kind}-${process.pid}-123456789`;
-            mkdirSync(retained);
-            writeFileSync(join(retained, 'review.json'), 'Retained independent evidence\n');
+    it.each(['previous', 'staging'])(
+        'preserves canonical and retained exact-name %s evidence',
+        (kind) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-collision-'));
+            const port = recoveryPort(root);
+            const clock = vi.spyOn(Date, 'now').mockReturnValue(123456789);
+            try {
+                const destination = prepareReview(42, port);
+                writeFileSync(join(destination, 'review.json'), 'Canonical review evidence\n');
+                const manifest = readFileSync(join(destination, 'manifest.json'));
+                const retained = `${destination}.${kind}-${process.pid}-123456789`;
+                mkdirSync(retained);
+                writeFileSync(join(retained, 'review.json'), 'Retained independent evidence\n');
 
-            const target = kind === 'previous' ? 'replacement' : 'staging';
-            expect(() => prepareReview(42, port)).toThrow(`review bundle ${target} target exists`);
+                const target = kind === 'previous' ? 'replacement' : 'staging';
+                expect(() => prepareReview(42, port)).toThrow(`review bundle ${target} target exists`);
 
-            expect(readFileSync(join(destination, 'review.json'), 'utf8')).toBe('Canonical review evidence\n');
-            expect(readFileSync(join(destination, 'manifest.json'))).toEqual(manifest);
-            expect(readFileSync(join(retained, 'review.json'), 'utf8')).toBe('Retained independent evidence\n');
-        } finally {
-            clock.mockRestore();
-            removeTemporaryDirectory(root);
-        }
-    }, 30_000);
+                expect(readFileSync(join(destination, 'review.json'), 'utf8')).toBe('Canonical review evidence\n');
+                expect(readFileSync(join(destination, 'manifest.json'))).toEqual(manifest);
+                expect(readFileSync(join(retained, 'review.json'), 'utf8')).toBe('Retained independent evidence\n');
+            } finally {
+                clock.mockRestore();
+                removeTemporaryDirectory(root);
+            }
+        },
+        30_000
+    );
 });
 
 function liveDeliveryTargetResponse() {
@@ -1802,6 +1819,7 @@ describe('package scripts and gitignore', () => {
             'publishLane.ts',
             'pullRequestReadiness.ts',
             'prepareReview.ts',
+            'reviewBundleRecovery.ts',
             'publishReview.ts',
             'recoverPublishReviewLock.ts',
             'reviewPublicationReceiptAdoption.ts',
@@ -1955,6 +1973,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewFreshAdmission.ts',
             'scripts/reviewGeneralPublication.ts',
             'scripts/prepareReview.ts',
+            'scripts/reviewBundleRecovery.ts',
             'scripts/reviewBundleLocator.ts',
             'scripts/pullRequestMutationLock.ts',
             'scripts/githubAppIdentity.ts',
@@ -2142,6 +2161,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
+                    'scripts/reviewBundleRecovery.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
@@ -2186,6 +2206,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
+                    'scripts/reviewBundleRecovery.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
@@ -2236,6 +2257,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewFreshAdmission.ts',
                     'scripts/reviewGeneralPublication.ts',
                     'scripts/prepareReview.ts',
+                    'scripts/reviewBundleRecovery.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',

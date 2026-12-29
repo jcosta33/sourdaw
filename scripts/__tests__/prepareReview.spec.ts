@@ -574,6 +574,7 @@ describe('review prepare', () => {
             'scripts/prepareReviewEntry.ts',
             'scripts/reconstructReviewRounds.ts',
             'scripts/reviewBundleLocator.ts',
+            'scripts/reviewBundleRecovery.ts',
             'scripts/reviewDiffSummary.ts',
             'scripts/reviewDossier.ts',
             'scripts/reviewDossierBindings.ts',

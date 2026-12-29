@@ -20,6 +20,12 @@ import {
     type PublicReviewComment,
 } from './reconstructReviewRounds.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
+import {
+    bundleSiblingPid,
+    hasCanonicalBundle,
+    recoverInterruptedBundle,
+    type ReviewBundleContext,
+} from './reviewBundleRecovery.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from './reviewDiffSummary.ts';
 import { readGeneralReviewPolicy } from './reviewPolicyMarker.ts';
 import { planReviewRisk } from './reviewRiskPolicy.ts';
@@ -98,12 +104,7 @@ export function parsePrepareReviewArgs(args: string[]): { number?: number; help:
 
 export { reviewBundlePath };
 
-export type ReviewBundleContext = {
-    pr: number;
-    baseRefName: string;
-    baseSha: string;
-    headSha: string;
-};
+export type { ReviewBundleContext } from './reviewBundleRecovery.ts';
 
 export function parseReviewBundleContext(contents: string, label: string): ReviewBundleContext {
     let value: unknown;
@@ -145,17 +146,6 @@ function hasCallerReviewDocuments(destination: string): boolean {
     return ['stances.json', 'review.json', 'discarded.json', 'acceptance.json', 'dossier.json'].some((name) =>
         existsSync(join(destination, name))
     );
-}
-
-function hasCanonicalBundle(destination: string): boolean {
-    const entry = lstatSync(destination, { throwIfNoEntry: false });
-    if (entry === undefined) {
-        return false;
-    }
-    if (!entry.isDirectory()) {
-        fail(`unsafe review bundle destination: ${destination}; retain artifacts and inspect its type before retrying`);
-    }
-    return true;
 }
 
 function assertReusableBundleContext(destination: string, expected: ReviewBundleContext): void {
@@ -535,18 +525,6 @@ export function isProcessAlive(pid: number): boolean {
     }
 }
 
-function bundleSiblingPid(name: string, prefix: string): number | undefined {
-    if (!name.startsWith(prefix)) {
-        return undefined;
-    }
-    const match = name.slice(prefix.length).match(/^(\d+)-\d+$/u);
-    const pid = Number(match?.[1]);
-    if (!Number.isSafeInteger(pid) || pid <= 0) {
-        return undefined;
-    }
-    return pid;
-}
-
 export function sweepStaleBundleSiblings(
     destination: string,
     checkProcessAlive: (pid: number) => boolean = isProcessAlive
@@ -574,115 +552,17 @@ export function sweepStaleBundleSiblings(
     }
 }
 
-function recoverInterruptedBundle(
-    destination: string,
-    files: Record<string, string | Buffer>,
-    checkProcessAlive: (pid: number) => boolean
-): boolean {
-    const parentDir = dirname(destination);
-    if (hasCanonicalBundle(destination) || !existsSync(parentDir)) {
-        return false;
-    }
-    const siblings = readdirSync(parentDir, { withFileTypes: true });
-    const recoveryMessage = `review bundle recovery uncertain: ${destination}; inspect preserved siblings before retrying`;
-    const stagingPrefix = `${basename(destination)}.staging-`;
-    let hasStaging = false;
-    for (const entry of siblings) {
-        if (!entry.name.startsWith(stagingPrefix)) {
-            continue;
-        }
-        hasStaging = true;
-        const pid = bundleSiblingPid(entry.name, stagingPrefix);
-        if (!entry.isDirectory() || pid === undefined || checkProcessAlive(pid)) {
-            fail(recoveryMessage);
-        }
-    }
-    const prefix = `${basename(destination)}.previous-`;
-    const candidates = siblings.filter((entry) => entry.name.startsWith(prefix));
-    if (candidates.length === 0) {
-        if (hasStaging) {
-            fail(recoveryMessage);
-        }
-        return false;
-    }
-    const candidate = candidates[0];
-    if (candidates.length !== 1 || candidate === undefined || !candidate.isDirectory()) {
-        fail(recoveryMessage);
-    }
-    const pid = bundleSiblingPid(candidate.name, prefix);
-    if (pid === undefined || checkProcessAlive(pid)) {
-        fail(recoveryMessage);
-    }
-    const previous = join(parentDir, candidate.name);
-    const manifestPath = join(previous, 'manifest.json');
-    const patchPath = join(previous, 'diff.patch');
-    if (
-        !lstatSync(manifestPath, { throwIfNoEntry: false })?.isFile() ||
-        !lstatSync(patchPath, { throwIfNoEntry: false })?.isFile()
-    ) {
-        fail(recoveryMessage);
-    }
-    const expected = parseReviewBundleContext((files['manifest.json'] ?? '').toString(), destination);
-    const priorManifest = readFileSync(manifestPath, 'utf8');
-    let original: ReviewBundleContext;
-    try {
-        original = parseReviewBundleContext(priorManifest, previous);
-    } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        fail(`${recoveryMessage}: ${detail}`);
-    }
-    const freshPatch = files['diff.patch'];
-    if (
-        original.pr !== expected.pr ||
-        original.baseRefName !== expected.baseRefName ||
-        original.baseSha !== expected.baseSha ||
-        original.headSha !== expected.headSha ||
-        freshPatch === undefined
-    ) {
-        fail(recoveryMessage);
-    }
-    const expectedPatch = typeof freshPatch === 'string' ? Buffer.from(freshPatch) : freshPatch;
-    if (!readFileSync(patchPath).equals(expectedPatch)) {
-        fail(recoveryMessage);
-    }
-    const expectedGenerated = Object.keys(files);
-    const previousGenerated = readBundleGeneratedSet(previous);
-    if (
-        previousGenerated === undefined ||
-        previousGenerated.size !== expectedGenerated.length ||
-        expectedGenerated.some((path) => !previousGenerated.has(path))
-    ) {
-        fail(recoveryMessage);
-    }
-    for (const [path, contents] of Object.entries(files)) {
-        let parent = previous;
-        for (const component of path.split('/').slice(0, -1)) {
-            parent = join(parent, component);
-            if (!lstatSync(parent, { throwIfNoEntry: false })?.isDirectory()) {
-                fail(recoveryMessage);
-            }
-        }
-        if (!lstatSync(join(previous, path), { throwIfNoEntry: false })?.isFile()) {
-            fail(recoveryMessage);
-        }
-        if (path === 'pr.md' || path === 'diff.patch') {
-            continue;
-        }
-        const expectedBytes = typeof contents === 'string' ? Buffer.from(contents) : contents;
-        if (!readFileSync(join(previous, path)).equals(expectedBytes)) {
-            fail(recoveryMessage);
-        }
-    }
-    renameSync(previous, destination);
-    return true;
-}
-
 export function installBundleAtomically(
     destination: string,
     files: Record<string, string | Buffer>,
     checkProcessAlive: (pid: number) => boolean = isProcessAlive
 ): 'recovered' | void {
-    if (recoverInterruptedBundle(destination, files, checkProcessAlive)) {
+    if (
+        recoverInterruptedBundle(destination, files, checkProcessAlive, {
+            parseContext: parseReviewBundleContext,
+            readGeneratedSet: readBundleGeneratedSet,
+        })
+    ) {
         return 'recovered';
     }
     const staging = `${destination}.staging-${process.pid}-${Date.now()}`;
