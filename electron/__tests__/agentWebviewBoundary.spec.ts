@@ -98,10 +98,10 @@ describe('the exposed command surface and the shell channels stay disjoint', () 
     });
 
     it('gives no named shell channel the same wire name as an exposed command channel', () => {
-        // Every runtime export is a channel string; its
+        // Every runtime export of `shellChannels` is a channel string; its
         // type exports do not survive to runtime, so this needs no hand-kept
         // list.
-        // Widened to `unknown` first: its own inferred literal-union
+        // Widened to `unknown` first: the namespace's inferred literal-union
         // type would make a `value is string` guard narrower than its input.
         const shellChannelValues: readonly unknown[] = Object.values(shellChannels);
         const namedChannels = shellChannelValues.filter((value): value is string => typeof value === 'string');

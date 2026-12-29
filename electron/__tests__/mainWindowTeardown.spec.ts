@@ -3,8 +3,8 @@
  *
  * Pins the bind that `createWindow` must perform and the crash destroy that
  * must use the captured detach-first path instead of CloseImmediately.
- * This file only stubs the `OwnerWindow` / `PluginWindowHost` surface those
- * helpers call.
+ * This file only stubs the `OwnerWindow` / `PluginWindowHost` surface the
+ * imported teardown functions call.
  */
 import { describe, expect, it, vi } from 'vitest';
 

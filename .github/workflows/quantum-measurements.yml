@@ -160,8 +160,6 @@ jobs:
       # install would report it already installed and measure the image's
       # older build.
       #
-      # The 5m deadline still fails a genuine stall within minutes.
-      #
       # One root install owns its full process lifetime under the 5m deadline.
       - name: Install Google Chrome
         timeout-minutes: 20

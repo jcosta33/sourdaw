@@ -64,7 +64,7 @@ const parseLoopbackDevServerUrl = (raw: string | undefined): string | undefined 
  * `SOURDAW_DESKTOP_PROBE_EXIT_MS` in a packaged app would let an external
  * environment redirect a signed, fuse-hardened binary outside the packaged
  * archive, admit that origin into the allowed origins (granting native IPC,
- * microphone, MIDI, and filesystem access), skip the production policy, and
+ * microphone, MIDI, and filesystem access), skip `PRODUCTION_CSP`, and
  * execute the isolation probe.
  *
  * Unpackaged builds honor these variables only when `SOURDAW_DESKTOP_DEV=1` and
