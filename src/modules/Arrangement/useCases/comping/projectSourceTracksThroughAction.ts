@@ -183,6 +183,7 @@ const sourceTrackStepByActionType: {
     removeShortMidiOverlaps: keepTracks,
     createDrumPreviewBranches: keepTracks,
     deleteDrumPreviewBranches: keepTracks,
+    pruneUnreachableYeastRacks: keepTracks,
     copyMidiArticulations: keepTracks,
     restoreMidiClipNotes: keepTracks,
     quantizeNoteLengths: keepTracks,

@@ -218,6 +218,7 @@ export const trackNameProjectionByActionType: {
     removeShortMidiOverlaps: keepTrackNames,
     createDrumPreviewBranches: keepTrackNames,
     deleteDrumPreviewBranches: keepTrackNames,
+    pruneUnreachableYeastRacks: keepTrackNames,
     copyMidiArticulations: keepTrackNames,
     restoreMidiClipNotes: keepTrackNames,
     quantizeNoteLengths: keepTrackNames,

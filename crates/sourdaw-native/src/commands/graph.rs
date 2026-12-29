@@ -4656,10 +4656,9 @@ fn map_device(
     // registration.
     //
     // For bacteria the thread is not only a budget: one of its names allocates
-    // when it lands (`BACTERIA_CONTROL_THREAD_ONLY`,
-    // `crates/daw-engine/src/scheduler.rs`), and `BacteriaBody::load_patch`
-    // here is the only door that applies it — its audio-thread `set_param`
-    // drops it.
+    // when it lands (`BACTERIA_CONTROL_THREAD_ONLY`), and
+    // `BacteriaBody::load_patch` here is the only door that applies it — its
+    // audio-thread `set_param` drops it.
     //
     // For proof the record carries something no `SetParam` behind it could
     // stand in for either: the five `chain_order_{n}` keys spelling the module
@@ -4860,9 +4859,8 @@ fn map_device(
         //
         // A device that names no bank, or names one this process does not hold
         // committed, is refused rather than built: a body with no bank renders
-        // digital silence (`PluginCore::builtin`,
-        // `crates/daw-engine/src/scheduler.rs`), so splicing one in would put a
-        // mute device on the strip and leave the player looking for the fault
+        // digital silence (`PluginCore::builtin`), so splicing one in would put
+        // a mute device on the strip and leave the player looking for the fault
         // in their own project. The refusal travels the same door every other
         // unbuildable device takes — audible strips carry the reason back and
         // silent ones drop the device ([`refuse_or_degrade`]) — so a muted or
@@ -4935,8 +4933,8 @@ fn map_device(
     // ring applies commands in the order they are pushed.
     //
     // No dry line goes with it. A dry line is read on the bypassed pass alone
-    // (`run_dry_delay`, `crates/daw-engine/src/scheduler.rs`), and that is the
-    // pass on which this body declares 0: the pass hands the block on
+    // (`run_dry_delay`), and that is the pass on which this body declares 0:
+    // the pass hands the block on
     // untouched, which is exactly the identity a line aimed at 0 would be. So
     // there is no pass on which a line here could hold anything, and shipping
     // one would only feed a ring the mix never reads.
@@ -22541,7 +22539,7 @@ mod tests {
     /// record is its globals plus six bands' worth of band-prefixed names. It
     /// carries one more reason of its own — one of the engine's names allocates
     /// when it lands, and this thread is the only one allowed to run it
-    /// (`BACTERIA_CONTROL_THREAD_ONLY`, `crates/daw-engine/src/scheduler.rs`).
+    /// (`BACTERIA_CONTROL_THREAD_ONLY`).
     ///
     /// The render is what says the patch was applied rather than merely not
     /// sent, and the oracle is the largest sample-by-sample difference between
@@ -24654,9 +24652,9 @@ mod tests {
     /// render, built with `parameter_values` as its patch.
     ///
     /// The note is 60, which is the first pad of the machine's high bank
-    /// (`toaster_pad_for_note`, `crates/daw-engine/src/scheduler.rs`), so the
-    /// hit lands on pad 0 and what the patch did to that pad is audible here —
-    /// or the patch never reached the instance the mapper built.
+    /// (`toaster_pad_for_note`), so the hit lands on pad 0 and what the patch
+    /// did to that pad is audible here — or the patch never reached the
+    /// instance the mapper built.
     fn render_patched_toaster(parameter_values: Value) -> Vec<f32> {
         const SAMPLE_RATE: f32 = 48_000.0;
         const FRAMES: usize = 1_440;
