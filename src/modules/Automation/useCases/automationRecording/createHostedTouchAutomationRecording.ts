@@ -66,6 +66,7 @@ export function createHostedTouchAutomationRecording(
     if (!root || !lane) {
         return undefined;
     }
+    const laneId = lane.id;
     const authority = captureTouchAutomationRecordingAuthority(trackId, parameterId);
     let closed = false;
     let terminalStarted = false;
@@ -76,7 +77,7 @@ export function createHostedTouchAutomationRecording(
             !track.frozen &&
             automationStore.value?.lanes.some(
                 (candidate) =>
-                    candidate.id === lane.id && candidate.trackId === trackId && candidate.parameterId === parameterId
+                    candidate.id === laneId && candidate.trackId === trackId && candidate.parameterId === parameterId
             ) === true
         );
     }
@@ -91,7 +92,7 @@ export function createHostedTouchAutomationRecording(
         );
     }
 
-    const claim = { trackId, parameterId, laneId: lane.id, authority, isCurrent };
+    const claim = { trackId, parameterId, laneId, authority, isCurrent };
     return {
         sample: (value: number, beat: number, loopWraps: number) => {
             if (terminalStarted) {
