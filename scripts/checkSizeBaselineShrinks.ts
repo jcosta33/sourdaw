@@ -37,43 +37,43 @@ function git(root: string, args: string[]): string {
     });
 }
 
-function resolveMergeBase(root: string): string {
+function resolveMergeBase(root: string, readGit: typeof git): string {
     try {
-        git(root, ['rev-parse', '--verify', '--quiet', BASE_REF]);
+        readGit(root, ['rev-parse', '--verify', '--quiet', BASE_REF]);
     } catch {
         throw new Error(
             `${BASE_REF} is missing; fetch origin/main with full history so the size baseline can be compared.`
         );
     }
     try {
-        return git(root, ['merge-base', 'HEAD', BASE_REF]).trim();
+        return readGit(root, ['merge-base', 'HEAD', BASE_REF]).trim();
     } catch {
         throw new Error(`no merge base between HEAD and ${BASE_REF}; fetch full history.`);
     }
 }
 
-function resolveExplicitBase(root: string, revision: string): string {
+function resolveExplicitBase(root: string, revision: string, readGit: typeof git): string {
     const requested = revision.trim();
     if (requested === '') {
         throw new Error('SOURDAW_SIZE_BASELINE_BASE must name a commit, but it is empty.');
     }
     let base: string;
     try {
-        base = git(root, ['rev-parse', '--verify', '--quiet', `${requested}^{commit}`]).trim();
+        base = readGit(root, ['rev-parse', '--verify', '--quiet', `${requested}^{commit}`]).trim();
     } catch {
         throw new Error(`SOURDAW_SIZE_BASELINE_BASE ${JSON.stringify(requested)} does not resolve to a commit.`);
     }
     if (base === '') {
         throw new Error(`SOURDAW_SIZE_BASELINE_BASE ${JSON.stringify(requested)} does not resolve to a commit.`);
     }
-    const head = git(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+    const head = readGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
     if (base === head) {
         throw new Error(
             `SOURDAW_SIZE_BASELINE_BASE ${JSON.stringify(requested)} must be a strict ancestor of HEAD, but it resolves to HEAD.`
         );
     }
     try {
-        git(root, ['merge-base', '--is-ancestor', base, head]);
+        readGit(root, ['merge-base', '--is-ancestor', base, head]);
     } catch {
         throw new Error(
             `SOURDAW_SIZE_BASELINE_BASE ${JSON.stringify(requested)} (${base}) is not an ancestor of HEAD.`
@@ -82,8 +82,8 @@ function resolveExplicitBase(root: string, revision: string): string {
     return base;
 }
 
-function resolveBase(root: string, explicitBase: string | undefined): string {
-    return explicitBase === undefined ? resolveMergeBase(root) : resolveExplicitBase(root, explicitBase);
+function resolveBase(root: string, explicitBase: string | undefined, readGit: typeof git = git): string {
+    return explicitBase === undefined ? resolveMergeBase(root, readGit) : resolveExplicitBase(root, explicitBase, readGit);
 }
 
 function existsAtCommit(root: string, commit: string, path: string): boolean {
@@ -244,9 +244,17 @@ export async function runSizeBaselineCheck(
             return 1;
         }
         if (reportFileSizeGrowth) {
-            const head = git(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
-            const { reportProductionFileSizeGrowth } = await import('./fileSizeRatchet.ts');
-            process.stdout.write(`${reportProductionFileSizeGrowth(root, base, head).join('\n')}\n`);
+            try {
+                const { readAdvisoryGit, reportProductionFileSizeGrowth } = await import('./fileSizeRatchet.ts');
+                const readGit = (cwd: string, args: string[]) => readAdvisoryGit(cwd, args).toString('utf8');
+                const advisoryBase = resolveBase(root, explicitBase, readGit);
+                const head = readGit(root, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+                process.stdout.write(`${reportProductionFileSizeGrowth(root, advisoryBase, head).join('\n')}\n`);
+            } catch (error) {
+                process.stderr.write(
+                    `Production file size advisory unavailable: ${error instanceof Error ? error.message : String(error)}\n`
+                );
+            }
         }
         process.stdout.write('Size and lint quality baselines only shrink against the merge base.\n');
         return 0;

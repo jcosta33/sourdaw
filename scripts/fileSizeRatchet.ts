@@ -9,7 +9,10 @@ export function countJavaScriptSourceLines(path: string, source: string): number
     try {
         ast = parse(source, { filePath: path, comment: true, range: true });
     } catch (error) {
-        throw new Error(`Cannot parse source ${JSON.stringify(path)}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        throw new Error(
+            `Cannot parse source ${JSON.stringify(path)}: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error }
+        );
     }
     if (ast.comments === undefined) {
         throw new Error(`Parser did not return comments for ${JSON.stringify(path)}.`);
@@ -32,9 +35,9 @@ export function evaluateFileGrowth(
     after: number,
     previous: number | undefined,
     limits: { warning: number; hard: number }
-): 'block' | 'warn' | 'pass' {
+): 'over-limit' | 'warn' | 'pass' {
     if (after > Math.max(limits.hard, previous ?? 0)) {
-        return 'block';
+        return 'over-limit';
     }
     if (after > limits.warning) {
         return 'warn';
@@ -61,27 +64,31 @@ export function productionFileLimits(path: string): { warning: number; hard: num
     return undefined;
 }
 
+export function readAdvisoryGit(root: string, args: string[]): Buffer {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)));
+    return execFileSync('git', args, {
+        cwd: root,
+        env: {
+            ...env,
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_NO_REPLACE_OBJECTS: '1',
+            GIT_NO_LAZY_FETCH: '1',
+            GIT_TERMINAL_PROMPT: '0',
+        },
+        maxBuffer: 128 * 1024 * 1024,
+    });
+}
+
 export function reportProductionFileSizeGrowth(root: string, base: string, head: string): string[] {
     const trees = readSizeTrees(base, head, root);
     const previous = new Map(trees.base.entries.map((entry) => [entry.path, entry]));
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)));
     const readSource = (path: string, oid: string): string => {
         if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(oid)) {
             throw new Error(`Invalid blob ID for ${JSON.stringify(path)}.`);
         }
         try {
-            const bytes = execFileSync('git', ['cat-file', 'blob', oid], {
-                cwd: root,
-                env: {
-                    ...env,
-                    GIT_CONFIG_NOSYSTEM: '1',
-                    GIT_CONFIG_GLOBAL: '/dev/null',
-                    GIT_NO_REPLACE_OBJECTS: '1',
-                    GIT_NO_LAZY_FETCH: '1',
-                    GIT_TERMINAL_PROMPT: '0',
-                },
-                maxBuffer: 128 * 1024 * 1024,
-            });
+            const bytes = readAdvisoryGit(root, ['cat-file', 'blob', oid]);
             return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         } catch (error) {
             throw new Error(
@@ -112,9 +119,9 @@ export function reportProductionFileSizeGrowth(root: string, base: string, head:
             before = countJavaScriptSourceLines(old.path, readSource(old.path, old.oid));
         }
         const result = evaluateFileGrowth(after, before, limits);
-        if (result === 'block') {
+        if (result === 'over-limit') {
             findings.push(
-                `candidate block ${label}: ${after} source lines; hard limit ${limits.hard}; previous ${before ?? 'absent'}`
+                `growth advice ${label}: ${after} source lines; size limit ${limits.hard}; previous ${before ?? 'absent'}`
             );
         } else if (result === 'warn') {
             findings.push(
