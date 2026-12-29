@@ -6,8 +6,11 @@ import { padStore, removePadInstance } from '../stores/padStore';
 import { retireCrumbsPairedReconciles } from '../stores/sampleLoadGate';
 import { sliceStore, removeSliceInstance } from '../stores/sliceStore';
 
+import { retireCrumbsTelemetry } from './retireCrumbsTelemetry';
+
 /** Retire session state before a newly installed project is projected. */
 export function retireCrumbsProjectSessions(): void {
+    retireCrumbsTelemetry();
     notifyCrumbsProjectRetirement();
     retireCrumbsPairedReconciles();
     const ids = new Set([

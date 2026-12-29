@@ -1,12 +1,12 @@
 /**
- * Affected-unit selection planner for the shadow PR CI increment.
+ * Affected-unit selection planner for the required PR CI execution.
  *
  * It consumes the validated v2 `pr-validation-scope.json` artifact and the resolved Vitest
  * module graph (through `prAffectedUnitGraph.ts`) and records exactly one of four outcomes:
- * affected (a non-empty, budgeted selection), full (an explicit safety fallback; this increment
- * does not execute it), not-applicable (documentation-only inputs), or error (fail the job).
- *
- * No outcome means "the unit tests passed": this increment records a plan and runs no tests.
+ * affected (a non-empty, budgeted selection), full (an explicit safety fallback whose remaining
+ * complete unit suite is covered by Nightly), not-applicable (documentation-only inputs), or
+ * error (fail the job). `prAffectedUnitExecute.ts` validates the sealed manifest and runs only
+ * an affected selection.
  */
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';

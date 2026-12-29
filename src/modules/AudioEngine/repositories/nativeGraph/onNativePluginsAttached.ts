@@ -8,8 +8,8 @@ type PluginsAttachedPayload = Readonly<{ instance_ids: readonly string[] }>;
 
 /**
  * One re-attach takes at most the session's hosted-plugin ceiling, the engine's
- * `HOSTED_PLUGIN_RESERVE` (`crates/daw-engine/src/scheduler/effects/table.rs`), so a payload
- * naming more is not one the native host sent.
+ * `HOSTED_PLUGIN_RESERVE`, so a payload naming more is not one the native host
+ * sent.
  */
 const MAX_ATTACHED_INSTANCES = 128;
 

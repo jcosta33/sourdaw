@@ -89,7 +89,6 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         setClipAudioAssetStager: vi.fn(),
         stageAudioBufferAsset: vi.fn(),
         acceptsExternalPluginAutomationParameter: vi.fn(),
-        addMidiFx: actual.addMidiFx,
         addTake: vi.fn(),
         addTakeLane: vi.fn(),
         addTrack: vi.fn(),
@@ -488,6 +487,7 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        captureExternalPluginAttachment: () => null,
         listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,

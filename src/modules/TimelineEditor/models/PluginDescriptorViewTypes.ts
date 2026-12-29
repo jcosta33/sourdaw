@@ -1,7 +1,8 @@
 /**
- * Workspace-local view shape of Arrangement's PluginDescriptor / DeviceParameter
- * (AGENTS.md §95 — model isolation). These are NOT re-exports; Workspace owns
- * its own types here containing the fields its views render.
+ * TimelineEditor-local view shape of Arrangement's PluginDescriptor /
+ * DeviceParameter.
+ * These are NOT re-exports; TimelineEditor owns its own types here containing
+ * the fields its views render.
  */
 
 export type DeviceParameterTypeView = 'float' | 'int' | 'bool' | 'choice';

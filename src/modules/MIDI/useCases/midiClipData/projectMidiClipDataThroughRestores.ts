@@ -447,6 +447,10 @@ const controllerRestoresByActionType: {
     discardRecording: noControllerRestores,
     restoreRecording: noControllerRestores,
     appendOverdubControllers: noControllerRestores,
+    addMidiFx: noControllerRestores,
+    removeMidiFx: noControllerRestores,
+    bypassMidiFx: noControllerRestores,
+    updateMidiFxParam: noControllerRestores,
     removeOverdubControllers: noControllerRestores,
 };
 

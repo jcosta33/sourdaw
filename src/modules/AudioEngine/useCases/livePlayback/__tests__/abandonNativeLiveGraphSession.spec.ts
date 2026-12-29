@@ -1,11 +1,9 @@
 /**
  * Abandoning a native session the engine itself has stopped rendering for
- * (#3635, ADR 0044).
  *
  * The gate release, the writer and feed shutdown, the handle drop, and the
  * notice are all proven here against the real function; the mocks below
- * stand in only for the leaves it calls into, mirroring
- * `nativeLiveGraphSession.spec.ts`'s own doubles for the same modules.
+ * stand in only for the leaves it calls into.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +37,7 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: { error: vi.fn(), warn: mocks.warn, info: vi.fn(), debug: vi.fn() },
 }));
 
-/** A minimal armed midi pass — only `pass` and `epoch` are read by this spec. */
+/** A minimal armed MIDI pass; only `pass` and `epoch` matter here. */
 function armedMidiPass(): LiveMidiWriterPass {
     return {
         stripTracks: [],
@@ -55,7 +53,7 @@ function armedMidiPass(): LiveMidiWriterPass {
     };
 }
 
-/** A minimal armed automation pass — only `pass` and `epoch` are read by this spec. */
+/** A minimal armed automation pass; only `pass` and `epoch` matter here. */
 function armedAutomationPass(): LiveAutomationWriterPass {
     return {
         inputs: {
@@ -137,9 +135,9 @@ describe('abandonNativeLiveGraphSession', () => {
         abandonNativeLiveGraphSession('the output stream stopped calling back');
 
         expect(mocks.setNativeCarriedTracks).toHaveBeenCalledWith(new Set());
-        // The gate reopens before the handle is dropped from `backend`, per
-        // ADR 0044 — a reordered release would leave a carried strip silent
-        // on no carrier at all for however long the rest below takes.
+        // The gate reopens before the handle is dropped from `backend` —
+        // a reordered release would leave a carried strip silent on no
+        // carrier at all for however long the rest below takes.
         const claimOrder = mocks.setNativeCarriedTracks.mock.invocationCallOrder[0];
         const notifyOrder = mocks.notifyUser.mock.invocationCallOrder[0];
         expect(claimOrder).toBeLessThan(notifyOrder as number);
@@ -192,8 +190,7 @@ describe('abandonNativeLiveGraphSession', () => {
         }).not.toThrow();
 
         // The first call already nulled the handle, so the second returns at
-        // the backend guard — not at a remembered notice text, which no
-        // longer exists to compare against.
+        // the backend guard.
         expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
         expect(backend.dispose).not.toHaveBeenCalled();
         expect(nativeLiveGraphSession.orphanedBackend).toBe(backend);

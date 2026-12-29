@@ -433,6 +433,10 @@ export const masterGainProjectionByActionType: {
     discardRecording: keepMasterPercent,
     restoreRecording: keepMasterPercent,
     appendOverdubControllers: keepMasterPercent,
+    addMidiFx: keepMasterPercent,
+    removeMidiFx: keepMasterPercent,
+    bypassMidiFx: keepMasterPercent,
+    updateMidiFxParam: keepMasterPercent,
     removeOverdubControllers: keepMasterPercent,
 };
 

@@ -59,10 +59,16 @@ actions require authority, full information and a durable record.
 
 One change, one owned lane, one PR. Survey live claims and overlaps first. Use
 [`lane:open`](.agents/skills/delivery-orchestration/SKILL.md#a-claim), claim bound issues
-immediately and edit tracked files and run local checks only in your lane.
+immediately and edit tracked files only in your lane.
 Stage only your changes. Use the [checkpoint commands](.agents/skills/delivery-orchestration/references/lane-operations.md#checkpoint-receipts).
 Reserve the protected primary for trusted operations, their credentials and ignored review
 files, and safe fast-forward synchronization with `origin/main`. Keep loose files out.
+
+Plan reviewable changes by responsibility, keeping behavior and its tests together. Check the
+complete merge-base-to-head diff, counting production additions and deletions and reviewing
+tests separately. Inspect resulting file sizes and direct source-file counts in affected
+folders. Keep stricter existing limits and avoid artificial splits that harm cohesion.
+Comply with existing gates without undertaking unrelated remediation solely for size.
 
 ## Architecture
 
@@ -84,46 +90,37 @@ files, and safe fast-forward synchronization with `origin/main`. Keep loose file
 
 Use `type`, named exports, explicit control flow, real types and meaningful assertions.
 Prefer small pure functions, immutable data, composition and early returns. Extract blocks
-that need explanation. Comment on non-obvious mechanics or reasons. Choose clear,
-conventional constructs over clever shortcuts. React Compiler owns memoization.
+that need explanation. Comment only for non-obvious reasons, invariants, safety constraints
+or necessary interface documentation; keep comments minimal and never name another file,
+path, skill, spec or decision record. Choose clear, conventional constructs over clever
+shortcuts. React Compiler owns memoization.
 Do not add `useMemo`, `useCallback`, `React.memo` or `forwardRef`.
 
 A port, migration or automated rewrite of audio, timing or project-format behavior preserves
 the old behavior, edge cases and public types unless the task changes them. Do not silently
-drop a throw, title, label or locale key. Run the rewritten code and compare behavior and
-public types before and after through the entry point callers use.
+drop a throw, title, label or locale key. PR CI exercises the rewritten code through the entry
+point callers use and compares behavior and public types before and after.
 
 ## Resource Safety
 
 All lanes share RAM, disk, processes, stash and author locks. Run commands sequentially
-within a lane. Use the resource guard (`pnpm guard --profile <focused|broad|extended> -- <command>`)
-for every compute-heavy run. Never bypass it. Follow its install and recovery rules before
-continuing after a stop. Other lanes may validate concurrently only when admitted.
-
-In a fresh or pruned lane, `node_modules` may be absent: run the guard directly with
-`node scripts/resourceGuard.ts --profile focused -- pnpm install --offline --frozen-lockfile`.
-If the store lacks a package, omit only `--offline`. A timeout, RSS kill or failed memory monitor
-stops guarded work in that lane. A failure receipt blocks further runs until a relevant commit
-lands or `pnpm guard:recover` reruns the recorded command successfully in the lane. If a failed
-install left a receipt and no `node_modules`, use `node scripts/resourceGuard.ts --recover`. The
-guard retains the output tail by default; `--show-output` prints it in full.
+within a lane. Checking is owned by pull request CI and Nightly: do not run local test, lint,
+typecheck, format, build, preflight or resource-guard checks. Fix the named cause and push for
+exact-head CI.
 
 ## Checks
 
-Run exact affected tests and format owned changes. Never guess broader scope for shared
-code. Name exact affected test files or a filtered Rust test; shared code alone never
-justifies widening the run. Let CI do its job: do not waste local resources on checks it
-will run. Inspect those results, including boundaries on cross-module changes. Never
-verify in watch mode. Start a server only when needed, use at most two test workers and
-one for Playwright, and run local browser, build or measurement diagnostics only for an
-explicit targeted debugging need.
-Follow the
+Pull request CI owns checking. Push the lane and let the exact-head required `Health gates` decide
+the result; Nightly owns the complete unit suite. Do not run local test, lint, typecheck, format,
+unit, end-to-end, build, preflight or resource-guard checks, and do not reproduce a CI failure
+locally. Fix the named cause and push the lane for fresh CI. Optional human verification may
+inform the PR but is never a delivery gate. Follow the
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
 
-Demonstrate changed behavior through its normal entry point. Measure audio where the
+PR CI exercises changed behavior through its normal entry point. Measure audio where the
 claim is made. Distinguish simulations, browser output, native callbacks, packaged builds
-and physical devices. State what you observed and what remains unverified.
+and physical devices. State what CI observed and what remains unverified.
 
 | Need                      | Command                            |
 | ------------------------- | ---------------------------------- |
@@ -132,10 +129,8 @@ and physical devices. State what you observed and what remains unverified.
 | Restamp a dependency bump | `pnpm release:restamp`             |
 
 The claim-versus-state advisory checks an operator-facing message's claims across an enumerated
-state table before dispatch: `zsh -c 'pnpm claims:check <input.json>'`. Its per-claim readings are
-advice for the orchestrator, never a gate, and a live run spends against the operator's TypeSafe
-account. `TYPESAFE_API_KEY` is exported from the operator's `~/.zshenv`; zsh reads that file on every
-invocation, including `zsh -c`, while a plain non-interactive bash does not. See
+state table before dispatch. Its per-claim readings are advice for the orchestrator, never a gate,
+and a live run spends against the operator's TypeSafe account. See
 [claim-versus-state advisory](.agents/skills/delivery-orchestration/references/claim-state-advisory.md).
 
 ## Review
@@ -174,9 +169,9 @@ Keep author and reviewer identities separate. Fix the named cause of a refusal a
 Never rerun to obtain green or bump a head to reroll CI. Preserve failures, including
 infrastructure failures and flaky passes. Follow [Gate recovery](.agents/skills/delivery-orchestration/SKILL.md#recovering-a-blocked-gate).
 Before approval and delivery require the whole exact-head `Health gates` workflow to succeed.
-Check mergeability and resolve every thread. After approval, [manually verify the approved head](.agents/skills/delivery-orchestration/SKILL.md#l-gate-and-deliver).
-Only `pnpm deliver` may squash-merge to `main`, with an exact-head reviewer App approval,
-its recorded authorization and a matching manual test report. Merge promptly when eligible.
+Check mergeability and resolve every thread. Only `pnpm deliver` may squash-merge to `main`, with
+an exact-head reviewer App approval and its recorded authorization. Optional human verification is
+never a delivery gate. Merge promptly when eligible.
 Verify the receipt, tracker outcome and [cleanup](.agents/skills/delivery-orchestration/SKILL.md#m-after-delivery).
 
 ## Artifacts

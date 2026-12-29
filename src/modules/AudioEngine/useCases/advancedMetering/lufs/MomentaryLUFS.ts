@@ -6,12 +6,11 @@ import { LOUDNESS_OFFSET } from '#/utils/audioMetering/loudnessScale';
  * 400 ms window, streamed through persistent filter state.
  *
  * The K-weighting biquads come from `createKWeightingFilters`, the shared
- * source of truth in `#/utils/audioMetering` that derives both stages from the
- * recommendation's parameters at the actual sample rate; this module owns the
- * streaming that the batch (`measureIntegratedLoudness`, offline) paths do not
- * need. It is the TypeScript twin of `MomentaryLufs` in
- * `crates/daw-dsp/src/proof/metering.rs`, which the built-in LUFS meter device
- * reads — the two must stay one measurement.
+ * source of truth that derives both stages from the recommendation's parameters
+ * at the actual sample rate; this module owns the streaming that the batch
+ * (`measureIntegratedLoudness`, offline) paths do not need. It is the
+ * TypeScript twin of the Rust `MomentaryLufs`, which the built-in LUFS meter
+ * device reads — the two must stay one measurement.
  */
 
 /** BS.1770-4 momentary window: 400 ms. */

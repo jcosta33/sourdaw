@@ -28,14 +28,14 @@ describe('MidiSection', () => {
     it('selects "All Channels" when midiInputChannel is "all"', () => {
         render(<MidiSection prefs={{ ...defaultPreferences, midiInputChannel: 'all' }} update={vi.fn()} />);
 
-        const select = screen.getByRole('combobox', { name: 'MIDI input channel' }) as HTMLSelectElement;
+        const select = screen.getByRole<HTMLSelectElement>('combobox', { name: 'MIDI input channel' });
         expect(select.value).toBe('all');
     });
 
     it('selects the numeric channel when midiInputChannel is a number', () => {
         render(<MidiSection prefs={{ ...defaultPreferences, midiInputChannel: 5 }} update={vi.fn()} />);
 
-        const select = screen.getByRole('combobox', { name: 'MIDI input channel' }) as HTMLSelectElement;
+        const select = screen.getByRole<HTMLSelectElement>('combobox', { name: 'MIDI input channel' });
         expect(select.value).toBe('5');
     });
 

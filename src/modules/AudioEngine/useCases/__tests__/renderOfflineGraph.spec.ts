@@ -149,6 +149,7 @@ vi.mock('../../stores/audioBufferCache', () => ({
     },
 }));
 vi.mock('#/modules/Routing/stores', () => ({
+    isSavedClapDetectorRoute: () => false,
     clapAuxReturnKey: () => 'null',
     getClapAuxReturns: () => [],
     readPersistedClapAuxReturn: () => undefined,
@@ -520,7 +521,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         restoreTransportSnapshot({ ...defaultTransportState, scheduleGrainMs: 10 });
         try {
             await renderOffline({ durationBeats: 8 });
-            expect(mocks.scheduleTrackClips.mock.calls[0]?.[0].projections?.beatAtSecondsFromAnchor).toBe(inverse);
+            expect(mocks.scheduleTrackClips.mock.calls[0]?.[0].projections.beatAtSecondsFromAnchor).toBe(inverse);
             expect(inverse).toHaveBeenCalledWith(changes, 0, 0.01, 120);
             const beat = (100 * Math.exp(0.01 / 4.8) - 100) / 12.5;
             expect(strip.faderNode.gain.setValueAtTime).toHaveBeenCalledWith(

@@ -441,6 +441,10 @@ const stampByActionType: Stamp = {
     discardRecording: leaveUnstamped,
     restoreRecording: leaveUnstamped,
     appendOverdubControllers: leaveUnstamped,
+    addMidiFx: leaveUnstamped,
+    removeMidiFx: leaveUnstamped,
+    bypassMidiFx: leaveUnstamped,
+    updateMidiFxParam: leaveUnstamped,
     removeOverdubControllers: leaveUnstamped,
 };
 

@@ -1,34 +1,23 @@
 /**
- * ═══════════════════════════════════════════════════════════════════════════
- *  Offline context preparation census — SPEC-offline-live-collapse AC-1
- * ═══════════════════════════════════════════════════════════════════════════
+ * Every offline render that builds a device strip prepares its context through
+ * the one shared `prepareOfflineContext`, and that function registers a module
+ * for every device type whose offline construction needs one no device factory
+ * registers.
  *
- * **What this asserts.** Every offline render that builds a device strip
- * prepares its context through the one shared `prepareOfflineContext`, and that
- * function registers a module for every device type whose offline construction
- * needs one no device factory registers.
+ * Both halves are enumerated from two independently sourced places — the whole
+ * difference between a check and a table compared against itself: the
+ * population is the device types in `OUT_OF_BAND_OFFLINE_MODULE_DEVICE_TYPES`,
+ * read off the prepare module, and the expectation is every render-context
+ * constructor whose relative import graph reaches an offline strip builder.
+ * Neither list is written in this test, so extracting construction and strip
+ * building into separate files cannot make the census lose that route.
  *
- * **Why it is a census and not three hand-written assertions.** Both halves are
- * enumerated, and from *two independently sourced places* — which is the whole
- * difference between a check and a table compared against itself:
+ * A fourth render path would construct a context and reach a strip builder,
+ * possibly through an extracted backend; following relative imports catches that
+ * route before it ships. The named paths below are only a non-vacuity floor.
  *
- *   population    the device types in `OUT_OF_BAND_OFFLINE_MODULE_DEVICE_TYPES`,
- *                 read off the prepare module itself.
- *   expectation   every render-context constructor whose relative import graph
- *                 reaches an offline strip builder. Neither list is written in
- *                 this file, so extracting construction and strip building into
- *                 separate files cannot make the census lose that route.
- *
- * **Why source plus the import graph.** A fourth render path would construct a
- * context and reach a strip builder, possibly through an extracted backend.
- * Following relative imports catches that route before it ships. The named
- * paths below are only a non-vacuity floor; they do not bound the discovered
- * population, and every additional discovered route receives the same prepare
- * assertion.
- *
- * **Limit.** This proves the module is *registered*, not that the resulting
- * node renders the same audio as live. That is AC-0's null, which this spec
- * does not carry.
+ * This proves the module is *registered*, not that the resulting node renders
+ * the same audio as live.
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -140,10 +129,8 @@ describe('offline context preparation census', () => {
         const renderRoutes = cachedRenderRoutes;
         const renderOwners = renderRoutes.map(({ owner }) => owner);
 
-        // Pinned so the enumeration itself cannot go blind. A scan that matched
-        // nothing would satisfy the per-file assertion below vacuously — the
-        // failure mode ADR 0015's Context describes, where a census spent 41
-        // commits comparing an empty extraction against an expectation.
+        // Pinned so the enumeration itself cannot go blind: a scan that matched
+        // nothing would satisfy the per-file assertion below vacuously.
         expect(renderRoutes.length).toBeGreaterThanOrEqual(3);
         expect(renderOwners).toEqual(
             expect.arrayContaining([
@@ -157,9 +144,7 @@ describe('offline context preparation census', () => {
     it('routes every one of them through the shared prepare', () => {
         // The *call*, not the mention. Matching the bare identifier passes on a
         // file whose call was deleted and whose import survived — which is what
-        // the mutation for this assertion actually produces, and it left the
-        // first draft of this census green over a freeze path that prepared
-        // nothing.
+        // the mutation for this assertion actually produces.
         const callsPrepare = /\bawait\s+prepareOfflineContext\s*\(/;
         const offenders = cachedRenderRoutes
             .filter(({ files: routeFiles }) =>
