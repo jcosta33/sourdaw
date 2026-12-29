@@ -887,6 +887,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     getExternalPluginContractVersionForCommand: callbackWiring.getExternalPluginContractVersionForCommand,
     getPluginHostHandlers: sentinelHandlers('PluginHost'),
     registerReleasedStripReportSink: registerReleasedStripReportSinkMock,

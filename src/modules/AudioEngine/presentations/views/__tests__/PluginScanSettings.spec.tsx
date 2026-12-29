@@ -33,6 +33,7 @@ vi.mock('#/modules/PluginHost/stores', async (importOriginal) => ({
 }));
 
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     removeScanPath: vi.fn(),
     addPluginFolder: vi.fn(),
     removePluginFolder: vi.fn(),
