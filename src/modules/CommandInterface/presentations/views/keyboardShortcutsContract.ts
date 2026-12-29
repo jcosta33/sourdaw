@@ -181,6 +181,10 @@ function dispatchShortcut(event: KeyboardEvent, pointerButton: Element | null): 
     }
 }
 
+function isWithinControlledPopup(id: string, target: EventTarget | null): boolean {
+    return target instanceof Node && document.getElementById(id)?.contains(target) === true;
+}
+
 function getPointerOpenedPopup(
     trigger: HTMLButtonElement | null,
     target: EventTarget | null
@@ -189,7 +193,7 @@ function getPointerOpenedPopup(
         return null;
     }
     const id = trigger.getAttribute('aria-controls');
-    if (!id || !document.getElementById(id)?.contains(target)) {
+    if (!id || !isWithinControlledPopup(id, target)) {
         return null;
     }
     return { trigger, id };
@@ -233,7 +237,7 @@ function focusinHandler(state: PointerFocusState, event: FocusEvent): void {
         state.pendingTrigger = null;
         return;
     }
-    if (state.popup && target instanceof Node && document.getElementById(state.popup.id)?.contains(target)) {
+    if (state.popup && isWithinControlledPopup(state.popup.id, target)) {
         state.pendingTrigger = null;
         return;
     }
