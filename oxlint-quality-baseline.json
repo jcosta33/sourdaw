@@ -10082,20 +10082,6 @@
             "count": 1
         }
     },
-    "src/modules/CommandInterface/useCases/keyboardShortcutActions/handleKeyboardShortcut/handleKeydown.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-depth": {
-            "count": 9
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
     "src/modules/CommandInterface/useCases/patternInstance/createPatternInstanceFromSelection.ts": {
         "eslint/complexity": {
             "count": 1
