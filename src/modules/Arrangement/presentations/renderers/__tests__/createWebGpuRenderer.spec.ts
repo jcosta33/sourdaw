@@ -3539,7 +3539,9 @@ describe('createWebGpuRenderer frame composition', () => {
                     {
                         id: 'lane-t',
                         trackId: 't',
-                        takes: [{ id: 'take', name: 'Take', startBeat: 0, endBeat: 4, selected: true }],
+                        takes: [
+                            { id: 'take', clipId: 'missing', name: 'Take', startBeat: 0, endBeat: 4, selected: true },
+                        ],
                         activeCompRegions: [],
                     },
                 ],
@@ -3602,7 +3604,16 @@ describe('createWebGpuRenderer frame composition', () => {
                         {
                             id: 'lane-t',
                             trackId: 't',
-                            takes: [{ id: 'take', name: 'Take', startBeat: 0, endBeat: 4, selected: true }],
+                            takes: [
+                                {
+                                    id: 'take',
+                                    clipId: 'missing',
+                                    name: 'Take',
+                                    startBeat: 0,
+                                    endBeat: 4,
+                                    selected: true,
+                                },
+                            ],
                             activeCompRegions: [],
                         },
                     ],

@@ -579,6 +579,13 @@ function overBox(ink: Rgba, alpha: number, box: GroundBox): GroundBox {
     return { lo: over(ink, alpha, box.lo), hi: over(ink, alpha, box.hi) };
 }
 
+/** The eight corners of `box`, where its channel-wise extremes meet. */
+function boxCorners({ lo, hi }: GroundBox): Rgba[] {
+    return [lo[0], hi[0]].flatMap((red) =>
+        [lo[1], hi[1]].flatMap((green) => [lo[2], hi[2]].map((blue): Rgba => [red, green, blue, 1]))
+    );
+}
+
 /** The box covering every ground a level's paints make over `box`. */
 function paintBox(box: GroundBox, paints: readonly StackPaint[], bodiesOnly: boolean): GroundBox {
     let result = groundBox([]);
@@ -646,6 +653,30 @@ function stackNameFrontier(palette: TimelinePalette, stack: readonly string[]): 
         );
     });
     return grounds;
+}
+
+/**
+ * The name box the cap keeps: exact thinned frontiers until one exceeds 1024, then one box carried
+ * through the remaining clips by its corners.
+ */
+function nameBoxAtCap(palette: TimelinePalette, stack: readonly string[]): GroundBox {
+    const lightName = luminance(palette[TAKE_NAME_INK].rgba) > luminance(palette.lane.rgba);
+    let grounds = [palette.lane.rgba];
+    for (const [index, color] of stack.entries()) {
+        grounds = hardestGrounds(
+            composeGroundPoints(grounds, stackPaints(palette, color, index, true), false),
+            lightName
+        );
+        if (grounds.length > 1024) {
+            let box = groundBox(grounds);
+            for (const [offset, rest] of stack.slice(index + 1).entries()) {
+                const paints = stackPaints(palette, rest, index + 1 + offset, true);
+                box = groundBox(boxCorners(box).flatMap((corner) => composeGroundPoints([corner], paints, false)));
+            }
+            return box;
+        }
+    }
+    return groundBox(grounds);
 }
 
 /** Whether `line` sits outside `box`'s light range and reads at its nearest end. */
@@ -1448,6 +1479,47 @@ describe('deep offered stacks beyond the name-ground cap in the light theme', ()
         expect(channels(take.fill.rgba)).toEqual([191, 143, 85]);
         expect(channels(nameOnly)).toEqual([190, 142, 83]);
         expect(channels(take.fill.rgba)).not.toEqual(channels(nameOnly));
+    });
+});
+
+describe('deep custom stacks beyond the name-ground cap in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it('reads the chosen name at the covering box light end and records the box fill', () => {
+        const palette = readTimelinePalette();
+        const trackColor = '#ffffff';
+        const stack = [
+            'oklch(0.9 0.15 90)',
+            'oklch(0.9 0.15 95)',
+            'oklch(0.9 0.15 165)',
+            'oklch(0.9 0.15 320)',
+            'oklch(0.9 0.15 160)',
+            'oklch(0.9 0.15 160)',
+            'oklch(0.9 0.15 175)',
+            'oklch(0.9 0.15 355)',
+            'oklch(0.9 0.15 195)',
+            'oklch(0.9 0.15 205)',
+            'oklch(0.9 0.15 100)',
+            'oklch(0.9 0.15 295)',
+        ];
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const frontier = stackNameFrontier(palette, stack);
+        const nameBox = mergeGroundBoxes(nameBoxAtCap(palette, stack), groundBox(lanes));
+        const take = palette.takeInk(trackColor, [stack], true);
+        const exactNameOnly = nameOnlyFillFromGrounds(palette, 'dark', trackColor, [...frontier, ...lanes]);
+        const name = palette[TAKE_NAME_INK].rgba;
+        const behind = over(take.fill.rgba, take.fillAlpha, nameBox.hi);
+        const tinted = over(palette.comp.rgba, COMP_REGION_ALPHA, behind);
+
+        // The exact frontier reaches 1669 on the twelfth clip, so the palette uses the covering box.
+        expect(frontier.length).toBe(1669);
+        expect(frontier.length).toBeGreaterThan(1024);
+        expect(channels(nameBox.hi)).toEqual([146, 152, 157]);
+        expect(channels(take.fill.rgba)).toEqual([73, 73, 73]);
+        expect(channels(exactNameOnly)).toEqual([74, 74, 74]);
+        expect(channels(take.fill.rgba)).not.toEqual(channels(exactNameOnly));
+        expect(contrast(name, behind)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(name, tinted)).toBeGreaterThanOrEqual(4.5);
     });
 });
 
