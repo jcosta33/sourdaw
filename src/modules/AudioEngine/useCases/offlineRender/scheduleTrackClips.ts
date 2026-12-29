@@ -184,6 +184,7 @@ export type ScheduleTrackClipsInput = {
 };
 
 type OfflineAutomationLanes = NonNullable<(typeof automationStore)['value']>['lanes'];
+type OfflineAutomationContext = Pick<Parameters<typeof scheduleTrackAutomation>[0], 'lanes' | 'deviceParameterLaw'>;
 
 function checkCallerAbort(abortSignal: AbortSignal | undefined): void {
     if (abortSignal?.aborted) {
@@ -274,7 +275,7 @@ function prepareOfflineTrackAutomation(
     input: ScheduleTrackClipsInput,
     clock: OfflineTrackClock,
     deviceEntries: DeviceNodeEntry[],
-    deviceParameterLaw: ReturnType<typeof createOfflineDeviceAutomationLaw>
+    { lanes, deviceParameterLaw }: OfflineAutomationContext
 ): ReturnType<typeof buildOfflineModulatorPlans> {
     const track = input.track;
     // Apply the same region/latency corrections clip scheduling gets, so automation lands on the audio it shapes (M-038).
@@ -291,7 +292,7 @@ function prepareOfflineTrackAutomation(
     let modulatorPlans: ReturnType<typeof buildOfflineModulatorPlans> = [];
     if (input.includeAutomation ?? true) {
         modulatorPlans = resolveOfflineModulatorPlans(input, track);
-        let scheduledLanes = resolveOfflineAutomationLanes(input);
+        let scheduledLanes = lanes;
         // The mode gate stops the track's own lanes; passing none is how the scheduler skips them while the
         // modulator plans — grouped independently of the lanes below — still schedule.
         if (!trackReadsAutomation) {
@@ -355,6 +356,7 @@ async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput) {
     // Arrangement's own law, injected at the composition root — the audio engine may not import it (see
     // `offlineDeviceParameterLawState`). Device lanes and the built-in synth's lanes share it.
     const deviceParameterLaw = createOfflineDeviceAutomationLaw(input.track.devices, parameterLaw);
+    const automationContext: OfflineAutomationContext = { lanes: automationLanes, deviceParameterLaw };
     const playedFrozenBufferId = readPlayedFrozenBufferId(input.track);
     const deviceEntries = await prepareOfflineTrackChain(input, clock, playedFrozenBufferId);
     hydrateOfflineKneadState({
@@ -367,7 +369,7 @@ async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput) {
         regionStartSeconds: clock.regionStartSeconds,
         warmupDelaySeconds: input.warmupDelaySeconds,
     });
-    const modulatorPlans = prepareOfflineTrackAutomation(input, clock, deviceEntries, deviceParameterLaw);
+    const modulatorPlans = prepareOfflineTrackAutomation(input, clock, deviceEntries, automationContext);
     return {
         clock,
         playedFrozenBufferId,
