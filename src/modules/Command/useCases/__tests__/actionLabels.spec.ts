@@ -40,8 +40,9 @@ describe('ACTION_LABELS', () => {
 
         // Callback definitions whose handler settles into an executeUserAppAction
         // dispatch. Keyed by callback id; keep in sync with the callback shortcut
-        // tables. A callback that dispatches through executeUserAppAction needs an
-        // entry here; callbacks that stay off the action seam need no label.
+        // tables. The table is not exhaustive: the `duplicateTrack` callback
+        // dispatches through executeUserAppAction but is missing here and has no
+        // label yet. Callbacks that stay off the action seam need no label.
         const callbackAppActionTypes: Record<string, string[]> = {
             // `deleteSelection` deletes selected clips (`removeClip`) or a
             // marquee range (`deleteTime`).
