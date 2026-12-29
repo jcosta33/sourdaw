@@ -214,8 +214,8 @@ impl RetrospectiveControl {
         };
 
         // Keep one command slot free so [`Self::disarm`] can always deliver.
-        // Filling the ring with Arms would drop Disarm while this side still
-        // claimed stopped.
+        // Filling the ring with Arms would refuse Disarm, leaving this side
+        // still aimed at the last target and the writer armed.
         if self.commands.slots() < 2 {
             return;
         }
@@ -575,7 +575,8 @@ mod tests {
         let (mut control, mut writer) = retrospective_capture();
 
         // Without the reserved slot, the loop's eight undrained Arms would fill
-        // the ring and drop Disarm while control still cleared its target.
+        // the ring and refuse Disarm, leaving control still claiming the last
+        // target and the writer armed.
         for track_id in 0..COMMAND_CAPACITY {
             control.arm(track_id, RATE, CHANNELS);
         }

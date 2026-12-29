@@ -1989,8 +1989,8 @@ mod tests {
     }
 
     /// `close_gui` is what reaches VST3 `removed` and CLAP `gui.destroy`, both
-    /// as thread-affine as the open, and it runs from a different command with
-    /// a different control claim.
+    /// as thread-affine as the open, and it runs from a different command whose
+    /// owner lookup waits out an attach transit.
     #[test]
     fn closing_an_editor_runs_the_plugins_gui_lifecycle_on_the_shell_thread() {
         let state = AppState::default();
