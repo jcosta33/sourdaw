@@ -12,7 +12,7 @@ import { type GrandBouleState } from '../stores/grandBouleStore';
 type SetGrandBouleSustainInput = {
     /**
      * Absent when the position was already delivered to the bodies by the
-     * pedal route (`routePedalToBodies.ts`); the store alone follows.
+     * pedal route; the store alone follows.
      */
     engine?: GrandBouleEngineHandle;
     position: number;

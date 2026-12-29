@@ -26,8 +26,7 @@ export type GrandBoulePedalState = {
 
 /**
  * Historical temperament index. Defined beside the persisted device state it
- * is saved with (`models/GrandBouleDeviceState.ts`); re-exported here because
- * the panel reads it off the store.
+ * is saved with; re-exported here because the panel reads it off the store.
  */
 export type { TemperamentIndex };
 
