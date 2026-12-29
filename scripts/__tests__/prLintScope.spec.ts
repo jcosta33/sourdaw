@@ -17,6 +17,7 @@ const README = 'README.md';
 const RUST = 'crates/daw-engine/src/lib.rs';
 const PACKAGE = 'package.json';
 const ROUTE_TREE = 'src/routeTree.gen.ts';
+const DOT_TARGET = 'src/helpers/.eslint-only.ts';
 const WASM = 'src/modules/AudioEngine/wasm/probe.js';
 const WASM_KEEP = 'src/modules/AudioEngine/wasm/keep.js';
 const WASM_IGNORE = 'src/modules/AudioEngine/wasm/*.js';
@@ -31,17 +32,21 @@ const SPEC_AFTER = SPEC_BEFORE.replace('expect(1).toBe(1)', 'expect(2).toBe(2)')
 const GIT_PLANNER_CASE_TIMEOUT_MS = 30_000;
 const DEFAULT_CONFIGS = {
     '.oxlintrc.json': `${JSON.stringify(
-        { ignorePatterns: [ROUTE_TREE, WASM_IGNORE, 'scripts/**/*.mjs', KEPT_BY_PLUGINS, KEPT_BY_QUALITY] },
+        {
+            ignorePatterns: [ROUTE_TREE, DOT_TARGET, WASM_IGNORE, 'scripts/**/*.mjs', KEPT_BY_PLUGINS, KEPT_BY_QUALITY],
+        },
         null,
         4
     )}\n`,
     '.oxlint-plugins.json': `${JSON.stringify(
-        { ignorePatterns: [ROUTE_TREE, WASM_IGNORE, KEPT_BY_RC, KEPT_BY_QUALITY] },
+        { ignorePatterns: [ROUTE_TREE, DOT_TARGET, WASM_IGNORE, KEPT_BY_RC, KEPT_BY_QUALITY] },
         null,
         4
     )}\n`,
     '.oxlint-quality.json': `${JSON.stringify(
-        { ignorePatterns: [ROUTE_TREE, WASM_IGNORE, 'scripts/**/*.mjs', KEPT_BY_RC, KEPT_BY_PLUGINS] },
+        {
+            ignorePatterns: [ROUTE_TREE, DOT_TARGET, WASM_IGNORE, 'scripts/**/*.mjs', KEPT_BY_RC, KEPT_BY_PLUGINS],
+        },
         null,
         4
     )}\n`,
@@ -341,6 +346,28 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             files: [ROUTE_TREE],
             skipped: [],
         });
+    });
+
+    it('lints an ESLint-scope dotfile target that all three Oxlint passes ignore', () => {
+        const fixture = integrationFixture(
+            { [DOT_TARGET]: 'export const dot = 1;\n' },
+            { [DOT_TARGET]: 'export const dot = 2;\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path: DOT_TARGET, status: 'M' }],
+            files: [DOT_TARGET],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${DOT_TARGET}\n`);
     });
 
     it('skips a non-ESLint-scope source file that all three lint passes ignore', () => {
@@ -694,7 +721,10 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
     it('gives ESLint only its full-scope files in a PR-focused lint run', () => {
         const targets = [
             'src/a.ts',
+            'src/.hidden/foo.ts',
+            DOT_TARGET,
             'electron/main.ts',
+            'scripts/.hidden/tool.ts',
             'scripts/runLint.ts',
             'tests/e2e/flow.spec.ts',
             'server/index.ts',
@@ -712,7 +742,10 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
 
         for (const target of [
             'src/a.ts',
+            'src/.hidden/foo.ts',
+            DOT_TARGET,
             'electron/main.ts',
+            'scripts/.hidden/tool.ts',
             'scripts/runLint.ts',
             'tests/e2e/flow.spec.ts',
             'server/index.ts',

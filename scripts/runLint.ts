@@ -228,8 +228,16 @@ export const FULL_ESLINT_PASSES: readonly EslintPass[] = [
 
 export const PR_LINT_SCOPE_ENV = 'SOURDAW_PR_LINT_SCOPE';
 
-function isEslintTarget(file: string): boolean {
-    return FULL_ESLINT_TARGETS.some((pattern) => matchesGlob(file, pattern));
+const GLOB_DOT_SENTINEL = '\u0000';
+
+// Node's glob matcher leaves leading dots unmatched, while the full target globs include dotfiles.
+function encodeGlobDots(value: string): string {
+    return value.replace(/(^|\/)\./gu, (_match: string, lead: string) => `${lead}${GLOB_DOT_SENTINEL}`);
+}
+
+export function isEslintTarget(file: string): boolean {
+    const encoded = encodeGlobDots(file);
+    return FULL_ESLINT_TARGETS.some((pattern) => matchesGlob(encoded, encodeGlobDots(pattern)));
 }
 
 function eslintPasses(

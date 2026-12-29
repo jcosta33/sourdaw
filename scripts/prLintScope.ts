@@ -1,11 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
-import { matchesGlob, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { FULL_ESLINT_TARGETS, FULL_OXLINT_TARGETS } from './lintTargets.ts';
+import { FULL_OXLINT_TARGETS } from './lintTargets.ts';
 import { canonicalChangedRecords, parseChangedRecords } from './prValidationScopeCheckout.ts';
-import { isIgnoredByPattern, PR_LINT_SCOPE_ENV, readOxlintConfig } from './runLint.ts';
+import { isEslintTarget, isIgnoredByPattern, PR_LINT_SCOPE_ENV, readOxlintConfig } from './runLint.ts';
 
 export const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
 export const LINT_SOURCE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u;
@@ -165,7 +165,7 @@ export function isLintTargetPath(root: string, path: string): boolean {
         return false;
     }
     const passes = lintIgnorePatterns(root);
-    if (FULL_ESLINT_TARGETS.some((pattern) => matchesGlob(path, pattern)) || passes === undefined) {
+    if (isEslintTarget(path) || passes === undefined) {
         return true;
     }
     return passes.some((ignorePatterns) => !ignorePatterns.some((pattern) => isIgnoredByPattern(path, pattern)));
