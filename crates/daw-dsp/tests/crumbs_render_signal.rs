@@ -649,10 +649,9 @@ fn the_knobs_ends_land_on_the_q_range_the_filter_documents() {
     // the Q each end resolved: Q 0.5 halves the tone (measured 0.50×) and Q 20
     // lifts it twentyfold (measured 19.9×).
     //
-    // The top used to read 9.99×, half of its Q, because the SVF's 2×
-    // oversampling path — engaged above Q 10 — halved its input. These are
-    // re-measurements against the corrected filter, not a widened band: the
-    // numbers moved because the level did.
+    // The top must read its Q, not half of it: the SVF's 2× oversampling
+    // path — engaged above Q 10 — must not halve its input. These are
+    // re-measurements against the corrected filter, not a widened band.
     let floor_lift = peak_at_resonance_knob(RESO_KNOB_MIN) / out_of_circuit;
     assert!(
         (0.4..0.65).contains(&floor_lift),

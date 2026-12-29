@@ -233,8 +233,7 @@ mod tests {
     /// Round-trip DC gain. An interpolator normalized to L=2 followed by a
     /// decimator normalized to 1 is unity by construction, at every factor.
     ///
-    /// Measured 1.00000000 at 1x, 2x and 4x. Before the normalization fix this
-    /// read 2.0625 at 2x (+6.29 dB) and compounded through the 4x cascade.
+    /// Measured 1.00000000 at 1x, 2x and 4x.
     #[test]
     fn round_trip_dc_gain_is_unity_at_every_factor() {
         for rate in [1_u8, 2, 4] {

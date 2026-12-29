@@ -74,8 +74,9 @@ pub struct MasterSynth {
     /// different slot and glide from whatever pitch that slot was last left
     /// holding. It is also above the playability filter: a per-layer record
     /// would mean "what was *this layer* last audible for", not "what did the
-    /// player last play", because the layer fan-out skips muted, non-solo and
-    /// out-of-range layers.
+    /// player last play", because the layer fan-out skips muted layers,
+    /// non-solo layers while any layer is soloed, layers outside
+    /// `num_active_layers`, and layers past the per-note voice ceiling.
     ///
     /// A layer brought into range inherits this history, so its first note
     /// *glides* rather than snapping. That is deliberate: the field means the

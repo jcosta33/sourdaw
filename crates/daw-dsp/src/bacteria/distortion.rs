@@ -242,9 +242,7 @@ impl DistortionProcessor {
         }
     }
 
-    /// Sine wavefold.
     fn wavefold(&self, x: f32) -> f32 {
-        // Sine-based wavefold for dense harmonics
         (x * std::f32::consts::PI).sin()
     }
 

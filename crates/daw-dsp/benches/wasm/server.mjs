@@ -18,7 +18,7 @@
  *    not for the per-quantum figures, which never touch `performance`.
  * 2. **Serve the repo root**, because the worklet imports the *generated*
  *    wasm-bindgen glue — the copy that carries the `AudioWorkletGlobalScope`
- *    TextDecoder/TextEncoder polyfills — while the `_bg.wasm` binaries are
+ *    TextDecoder/TextEncoder polyfills — while the wasm binaries are
  *    served from a separate URL. Both are the committed artifacts production
  *    ships; nothing here is rebuilt.
  * 3. **Strip TypeScript types on the way out**, so the harness can import the

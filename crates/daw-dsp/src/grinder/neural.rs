@@ -379,7 +379,7 @@ impl NeuralCapture {
         let processed = match self.tier {
             // Every convolutional tier takes its depth from
             // `active_layer_count`, which folds the tier and the CPU budget
-            // together. Hardcoding the Lite and Nano depths here left
+            // together. Hardcoding the Lite and Nano depths here would leave
             // `neuralCpuBudget` with no effect outside the Standard tier.
             ModelTier::Standard | ModelTier::Lite | ModelTier::Nano => {
                 let mut signal = shaped_input;

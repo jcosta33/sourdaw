@@ -6,18 +6,12 @@
 
 use serde::{Deserialize, Serialize};
 
-// ---------------------------------------------------------------------------
-// Identifiers (dense indices for O(1) lookup)
-// ---------------------------------------------------------------------------
+// Identifiers are dense indices for O(1) lookup.
 
 pub type SampleId = u32;
 pub type ZoneId = u32;
 pub type ArticulationId = u16;
 pub type MicId = u8;
-
-// ---------------------------------------------------------------------------
-// Ranges
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct KeyRange {
@@ -42,10 +36,6 @@ impl VelRange {
         vel >= self.lo && vel <= self.hi
     }
 }
-
-// ---------------------------------------------------------------------------
-// Enumerations
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InstrumentFamily {
@@ -274,10 +264,6 @@ impl ArticulationType {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Sample and Zone structures
-// ---------------------------------------------------------------------------
-
 /// Reference to a loaded sample in the sample pool.
 #[derive(Debug, Clone, Copy)]
 pub struct SampleRef {
@@ -400,10 +386,6 @@ pub fn macro_time_scale(position: f32) -> f32 {
     (centred * 4.0).exp2()
 }
 
-// ---------------------------------------------------------------------------
-// Mic position
-// ---------------------------------------------------------------------------
-
 /// One mic position's mix settings: level, pan, and whether it sounds.
 #[derive(Debug, Clone, Copy)]
 pub struct MicPosition {
@@ -436,10 +418,6 @@ impl Default for MicPosition {
         pos
     }
 }
-
-// ---------------------------------------------------------------------------
-// Dynamic layer and articulation structures
-// ---------------------------------------------------------------------------
 
 /// One dynamic layer within an articulation (e.g., pp, mf, ff).
 #[derive(Debug, Clone, Copy)]
@@ -488,10 +466,6 @@ pub enum CcCurve {
     Logarithmic,
 }
 
-// ---------------------------------------------------------------------------
-// Expression configuration
-// ---------------------------------------------------------------------------
-
 /// Per-instrument expression and control mapping.
 #[derive(Debug, Clone, Copy)]
 pub struct ExpressionConfig {
@@ -522,10 +496,6 @@ impl Default for ExpressionConfig {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Humanization
-// ---------------------------------------------------------------------------
-
 /// Humanization parameters — all scaled by a single 0-1 "humanize" amount.
 #[derive(Debug, Clone, Copy)]
 pub struct HumanizeConfig {
@@ -552,10 +522,6 @@ impl Default for HumanizeConfig {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Release trigger info
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy)]
 pub struct ReleaseTriggerInfo {

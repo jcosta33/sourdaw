@@ -120,7 +120,6 @@ impl TptSvf {
         self.ic2eq = 0.0;
     }
 
-    /// Core TPT SVF tick — processes one sample through the filter.
     fn tick(&self, input: f32, s1: &mut f32, s2: &mut f32) -> SvfOutput {
         let v0 = input;
         let v3 = v0 - *s2;

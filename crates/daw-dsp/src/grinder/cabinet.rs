@@ -182,7 +182,6 @@ impl CabinetConvolver {
             }
         }
 
-        // Apply position-based filters.
         // More off-axis/edge or farther distance means less direct high end.
         let cut1 = ((1.0 - (self.mic_1_pos_x * 0.3 + self.mic_1_pos_y * 0.5).min(0.8))
             * (1.0 - self.mic_1_distance * 0.55))
