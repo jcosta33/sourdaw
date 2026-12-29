@@ -772,11 +772,11 @@ jobs:
           PR_LINT_PLAN: ${{ inputs.lint }}
         run: node scripts/prLintScope.ts
 
-  # Required affected-unit execution: this job validates the sealed affected-unit plan and, for
-  # outcome=affected, runs only the selected v1 unit specs; a failure fails validation-gate/Gate.
-  # not-applicable runs no tests. full runs no tests and states explicitly that Nightly covers the
-  # complete unit suite; error fails closed. No full suite is launched here; Nightly owns the
-  # complete unit suite and coverage.
+  # Required affected-unit execution: this job validates the sealed affected-unit plan and runs
+  # only the selected v1 unit specs for outcome=affected or partial; a failure fails the Gate.
+  # full and not-applicable skip the runner, and the validation gate records that Nightly owns
+  # the complete unit suite or that no v1 specs are affected. error fails closed. No full suite
+  # is launched here; Nightly owns the complete unit suite and coverage.
   affected-unit:
     name: Affected unit tests
     needs: decide
