@@ -35,34 +35,6 @@ import { registerProjectSlotProjections } from '../registerProjectSlotProjection
 import { fillActionDispatchRegisteredPorts } from './fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from './fillAudioEngineToken';
 
-// Only the carrier construction is substituted; graph admission and projection are real.
-vi.mock('#/modules/AudioEngine/engine/CrumbsNode', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/AudioEngine/engine/CrumbsNode')>();
-    return {
-        ...actual,
-        createCrumbsNode: async (context: AudioContext) => {
-            const node = context.createGain();
-            Object.assign(node, { port: { postMessage: vi.fn(), close: vi.fn() } });
-            const noop = () => {};
-            return {
-                workletNode: node,
-                ready: Promise.resolve({}),
-                noteOn: noop,
-                noteOff: noop,
-                startPadAudition: () => undefined,
-                allNotesOff: noop,
-                allSoundOff: noop,
-                setParam: noop,
-                setMode: noop,
-                setBypass: noop,
-                connect: noop,
-                disconnect: noop,
-                destroy: noop,
-            };
-        },
-    };
-});
-
 type Root = {
     tracks: { selectedTrackId: string | null; tracks: Track[] };
     timeSignatureMap: { changes: Array<{ beat: number; denominator: number; id: string; numerator: number }> };
@@ -102,11 +74,25 @@ it('retries a blocked Crumbs slot after an actual same-root change without rebui
     vi.stubGlobal(
         'AudioWorkletNode',
         class {
-            port = { postMessage: vi.fn(), close: vi.fn(), onmessage: null };
+            port = {
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                postMessage: vi.fn((message: { type?: string }) => {
+                    if (message.type === 'init') {
+                        queueMicrotask(() =>
+                            this.port.onmessage?.(new MessageEvent('message', { data: { type: 'ready' } }))
+                        );
+                    }
+                }),
+                close: vi.fn(),
+            };
             parameters = new Map<string, AudioParam>();
             connect = vi.fn();
             disconnect = vi.fn();
         }
+    );
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])))
     );
     const context = createMockAudioContext();
     vi.stubGlobal('AudioContext', function AudioContextFixture() {

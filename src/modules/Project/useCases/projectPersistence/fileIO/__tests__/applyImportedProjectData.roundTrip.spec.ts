@@ -181,6 +181,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     syncActionReplayMetadata: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    subscribeToProjectStoreProjections: vi.fn(() => () => undefined),
     getBranchesLostOnReplacement: () => ({ lost: [] }),
     projectRevisionMatchesLiveWithinProjection: vi.fn(() => {
         throw new Error('Unexpected selection render admission in this fixture');

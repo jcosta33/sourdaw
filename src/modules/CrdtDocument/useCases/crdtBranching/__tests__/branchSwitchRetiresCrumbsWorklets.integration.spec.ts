@@ -15,18 +15,6 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink, createAudioEngine } from '#/modules/AudioEngine/useCases';
-import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
-import {
-    agentProjectInspectionPort,
-    captureProjectRootIdentity,
-    getCrdtDoc,
-    inspectCurrentAgentProjectRepairState,
-    mutateCrdtDoc,
-    projectCrdtToStores,
-    registerCrdtStorageRuntime,
-    removeCrdtDoc,
-    resetCrdtProjectAuthority,
-} from '#/modules/CrdtDocument/useCases';
 import {
     captureCrumbsEngine,
     ensureCrumbsInstanceFromProject,
@@ -36,6 +24,16 @@ import {
 } from '#/modules/Crumbs/useCases';
 
 import { BRANCH_STATE_TRANSACTION_LOCK_NAME } from '../../../repositories/withBranchStateLock';
+import { agentProjectRepairStateStore } from '../../../stores/agentProjectRepairStateStore';
+import { agentProjectInspectionPort } from '../../agentProjectInspectionPort';
+import { captureProjectRootIdentity } from '../../captureProjectRootIdentity';
+import { getCrdtDoc } from '../../getCrdtDoc';
+import { inspectCurrentAgentProjectRepairState } from '../../inspectCurrentAgentProjectRepairState';
+import { mutateCrdtDoc } from '../../mutateCrdtDoc';
+import { projectCrdtToStores } from '../../projection/projectProjection';
+import { registerCrdtStorageRuntime } from '../../registerCrdtStorageRuntime';
+import { removeCrdtDoc } from '../../removeCrdtDoc';
+import { resetCrdtProjectAuthority } from '../../resetCrdtProjectAuthority';
 import { runCrdtPersistenceOperation } from '../../runCrdtPersistenceOperation';
 import { forkProjectBranch } from '../forkProjectBranch';
 import { switchBranch } from '../switchBranch';
@@ -46,34 +44,6 @@ vi.mock('../../compactProject', () => ({
 vi.mock('../../runCrdtPersistenceOperation', () => ({
     runCrdtPersistenceOperation: vi.fn(() => Promise.resolve()),
 }));
-
-// Only carrier construction is substituted; graph admission, strip projection and the runtime sink stay real.
-vi.mock('#/modules/AudioEngine/engine/CrumbsNode', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/AudioEngine/engine/CrumbsNode')>();
-    return {
-        ...actual,
-        createCrumbsNode: async (context: AudioContext) => {
-            const node = context.createGain();
-            Object.assign(node, { port: { postMessage: vi.fn(), close: vi.fn() } });
-            const noop = () => {};
-            return {
-                workletNode: node,
-                ready: Promise.resolve({}),
-                noteOn: noop,
-                noteOff: noop,
-                startPadAudition: () => undefined,
-                allNotesOff: noop,
-                allSoundOff: noop,
-                setParam: noop,
-                setMode: noop,
-                setBypass: noop,
-                connect: noop,
-                disconnect: noop,
-                destroy: noop,
-            };
-        },
-    };
-});
 
 registerDeviceEnginePorts();
 registerKernelPorts();
@@ -178,11 +148,25 @@ it('keeps Crumbs live across fork and rollback and projects incoming branches be
     vi.stubGlobal(
         'AudioWorkletNode',
         class {
-            port = { postMessage: vi.fn(), close: vi.fn(), onmessage: null };
+            port = {
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                postMessage: vi.fn((message: { type?: string }) => {
+                    if (message.type === 'init') {
+                        queueMicrotask(() =>
+                            this.port.onmessage?.(new MessageEvent('message', { data: { type: 'ready' } }))
+                        );
+                    }
+                }),
+                close: vi.fn(),
+            };
             parameters = new Map<string, AudioParam>();
             connect = vi.fn();
             disconnect = vi.fn();
         }
+    );
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])))
     );
     const context = createMockAudioContext();
     vi.stubGlobal('AudioContext', function AudioContextFixture() {
@@ -250,12 +234,12 @@ it('keeps Crumbs live across fork and rollback and projects incoming branches be
     forkPersistence.reject(new Error('quota exceeded'));
     await forkOutcome;
     expect(captureProjectRootIdentity()).not.toBe(failedForkRoot);
-    expect(engine?.getTrackStrip(TRACK_ID)?.deviceNodes[0]).toBe(sampleNode);
+    expect(engine.getTrackStrip(TRACK_ID)?.deviceNodes[0]).toBe(sampleNode);
     expect(sampleNode?.crumbsControls?.ready).toBe(true);
     expect(capturedSamples).toEqual([]);
 
     await forkProjectBranch('Live Crumbs fork');
-    expect(engine?.getTrackStrip(TRACK_ID)?.deviceNodes[0]).toBe(sampleNode);
+    expect(engine.getTrackStrip(TRACK_ID)?.deviceNodes[0]).toBe(sampleNode);
     expect(sampleNode?.crumbsControls?.ready).toBe(true);
     expect(capturedSamples).toEqual([]);
 
