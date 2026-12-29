@@ -1,5 +1,6 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
+import { validateMidiOutputRoute } from '#/utils/midiOutputRouting';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { updateTrack } from '../../useCases/updateTrack';
@@ -95,11 +96,11 @@ export const handleRestoreMidiOutput = createHandler<'restoreMidiOutput'>({
         return plannedMidiOutputTrackId === action.payload.expected;
     },
     execute: (action) => {
-        const tracks = getTrackStoreState()?.tracks;
-        const track = tracks?.find((candidate) => candidate.id === action.payload.trackId);
+        const tracks = getTrackStoreState()?.tracks ?? [];
+        const track = tracks.find((candidate) => candidate.id === action.payload.trackId);
         let destination;
         if (action.payload.replacement !== null) {
-            destination = tracks?.find((candidate) => candidate.id === action.payload.replacement);
+            destination = tracks.find((candidate) => candidate.id === action.payload.replacement);
         }
         if (!track || isVcaMidiRoute(track, destination) || track.midiOutputTrackId !== action.payload.expected) {
             return { status: 'conflict' };
@@ -107,16 +108,26 @@ export const handleRestoreMidiOutput = createHandler<'restoreMidiOutput'>({
         if (track.midiOutputTrackId === action.payload.replacement) {
             return { status: 'no-write' };
         }
+        if (action.payload.replacement !== null) {
+            const validation = validateMidiOutputRoute({
+                sourceTrackId: track.id,
+                destinationTrackId: action.payload.replacement,
+                tracks,
+            });
+            if (!validation.ok) {
+                return { status: 'conflict', reason: validation.reason };
+            }
+        }
         updateTrack(track.id, (candidate) => ({ ...candidate, midiOutputTrackId: action.payload.replacement }));
         return { status: 'written' };
     },
     describe: () => ({ label: 'Restore MIDI output routing', inverseAction: null }),
     isNoop: (action) => {
-        const tracks = getTrackStoreState()?.tracks;
-        const track = tracks?.find((candidate) => candidate.id === action.payload.trackId);
+        const tracks = getTrackStoreState()?.tracks ?? [];
+        const track = tracks.find((candidate) => candidate.id === action.payload.trackId);
         let destination;
         if (action.payload.replacement !== null) {
-            destination = tracks?.find((candidate) => candidate.id === action.payload.replacement);
+            destination = tracks.find((candidate) => candidate.id === action.payload.replacement);
         }
         if (!track || isVcaMidiRoute(track, destination)) {
             return false;

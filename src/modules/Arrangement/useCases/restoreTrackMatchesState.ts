@@ -10,6 +10,7 @@ type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload
 export type RoutingState = {
     readonly outputId: string;
     readonly sends: readonly { readonly busId: string; readonly level: number; readonly preFader: boolean }[];
+    readonly midiOutputTrackId?: string | null;
 };
 
 function collectLiveHeldClipIds(liveTracks: readonly Track[]): Set<string> {
@@ -42,7 +43,11 @@ function lanesSpareLiveClips(
 }
 
 function hasExpectedRoutingState(current: RoutingState, expected: RoutingState): boolean {
-    if (current.outputId !== expected.outputId || current.sends.length !== expected.sends.length) {
+    if (
+        current.outputId !== expected.outputId ||
+        (current.midiOutputTrackId ?? null) !== (expected.midiOutputTrackId ?? null) ||
+        current.sends.length !== expected.sends.length
+    ) {
         return false;
     }
     const expectedBusIds = new Set(expected.sends.map((send) => send.busId));

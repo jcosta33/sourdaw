@@ -68,6 +68,9 @@ describe('projectTrackAction', () => {
                 'muteTrack',
                 'soloTrack',
                 'setTrackOutput',
+                'setMidiOutput',
+                'clearMidiOutput',
+                'restoreMidiOutput',
                 'addSend',
                 'setSend',
                 'setClipGain',
@@ -115,6 +118,22 @@ describe('projectTrackAction', () => {
             soloed: true,
             outputId: 'out',
         });
+    });
+
+    it('projects MIDI output routing set, clear and restore actions', () => {
+        expect(
+            project([{ type: 'setMidiOutput', payload: { trackId: 't', destinationTrackId: 'destination' } }])
+                .midiOutputTrackId
+        ).toBe('destination');
+        expect(project([{ type: 'clearMidiOutput', payload: { trackId: 't' } }]).midiOutputTrackId).toBeNull();
+        expect(
+            project([
+                {
+                    type: 'restoreMidiOutput',
+                    payload: { trackId: 't', expected: 'destination', replacement: 'previous-destination' },
+                },
+            ]).midiOutputTrackId
+        ).toBe('previous-destination');
     });
 
     it('projects a freeze and an unfreeze onto the track', () => {
@@ -373,8 +392,9 @@ describe('projectTrackAction', () => {
                     routingPatches: [
                         {
                             trackId: 't',
-                            expected: { outputId: 'master', sends: base.sends },
+                            expected: { midiOutputTrackId: null, outputId: 'master', sends: base.sends },
                             replacement: {
+                                midiOutputTrackId: null,
                                 outputId: 'gone',
                                 sends: [{ busId: 'gone', level: 0.75, preFader: true }],
                             },
