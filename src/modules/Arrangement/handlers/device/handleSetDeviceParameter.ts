@@ -272,10 +272,6 @@ function recordedLinkedValues(
     return linkedValues;
 }
 
-function skipLinkedReplayOption(payload: { skipLinkedParameters?: boolean }): { skipLinkedParameters?: boolean } {
-    return payload.skipLinkedParameters === true ? { skipLinkedParameters: true } : {};
-}
-
 function handleGuardedSetDeviceParameter(
     action: {
         payload: {
@@ -298,7 +294,6 @@ function handleGuardedSetDeviceParameter(
         return { status: 'conflict' as const };
     }
     const skipLinkedParameters = action.payload.skipLinkedParameters === true;
-    const skipLinkedOption = skipLinkedReplayOption(action.payload);
     const runtimeAuthority = runtimeAuthorityForParameter(action, context);
     const didWrite = setDeviceParameter(
         action.payload.deviceId,
@@ -307,7 +302,7 @@ function handleGuardedSetDeviceParameter(
         {
             ...(action.payload.deleteParameter ? { deleteParameter: true } : {}),
             linkedValues: recordedLinkedValues(action.payload.linkedValues, context, skipLinkedParameters),
-            ...skipLinkedOption,
+            ...(skipLinkedParameters ? { skipLinkedParameters: true } : {}),
             ...(context?.executionMode === 'isolated-preview' || (runtimeAuthority && !runtimeAuthority.isCurrent())
                 ? { projectOnly: true }
                 : {}),
@@ -452,7 +447,7 @@ type ReplayActionPayload = {
 };
 
 function buildParameterReplayActions(payload: DescribePayload, snapshot: DescribeSnapshot) {
-    const skipLinkedOption = skipLinkedReplayOption(payload);
+    const skipLinkedOption = payload.skipLinkedParameters === true ? { skipLinkedParameters: true } : {};
     const {
         expectedTrackId,
         expectedDeviceType,
