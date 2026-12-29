@@ -77,11 +77,7 @@ fn a_grand_boule_honours_scheduled_cc64_sustain_at_exact_offset() {
             ));
         }
         if RELEASE_FRAME >= run_start && RELEASE_FRAME < run_end {
-            assert!(instance.push_note_off_on_channel(
-                NOTE,
-                0,
-                (RELEASE_FRAME - run_start) as u32
-            ));
+            assert!(instance.push_note_off_on_channel(NOTE, 0, (RELEASE_FRAME - run_start) as u32));
         }
         if PEDAL_UP_FRAME >= run_start && PEDAL_UP_FRAME < run_end {
             assert!(instance.push_sustain(0.0, (PEDAL_UP_FRAME - run_start) as u32));
@@ -94,11 +90,7 @@ fn a_grand_boule_honours_scheduled_cc64_sustain_at_exact_offset() {
             assert!(instance.push_note_on(NOTE, grand_boule_velocity(), 0, 0));
         }
         if RELEASE_FRAME >= run_start && RELEASE_FRAME < run_end {
-            assert!(instance.push_note_off_on_channel(
-                NOTE,
-                0,
-                (RELEASE_FRAME - run_start) as u32
-            ));
+            assert!(instance.push_note_off_on_channel(NOTE, 0, (RELEASE_FRAME - run_start) as u32));
         }
     });
 
@@ -288,8 +280,7 @@ fn a_grand_boule_stop_and_loop_wrap_lift_stored_cc64_but_spare_live_send_midi_co
 }
 
 #[test]
-fn a_grand_boule_channel_agnostic_live_control_spares_stored_cc64_on_ch9_across_stop_and_wrap()
-{
+fn a_grand_boule_channel_agnostic_live_control_spares_stored_cc64_on_ch9_across_stop_and_wrap() {
     const CALLBACK: usize = 256;
     const NOTE: u8 = 60;
 

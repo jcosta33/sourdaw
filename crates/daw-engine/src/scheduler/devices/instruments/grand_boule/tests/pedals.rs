@@ -109,16 +109,12 @@ fn a_grand_boule_damps_a_released_note_when_the_damper_is_up() {
         GRAND_BOULE_ID,
         &[(0, NOTE, true), (RELEASE_FRAME, NOTE, false)],
     ));
-    let (hosted_left, hosted_right) = render_master_at_callback_heads(
-        &mut harness,
-        CALLBACK,
-        CALLBACKS,
-        |callback, harness| {
+    let (hosted_left, hosted_right) =
+        render_master_at_callback_heads(&mut harness, CALLBACK, CALLBACKS, |callback, harness| {
             if callback == LIFT_CALLBACK {
                 harness.send(pedal(CC_SUSTAIN, 0));
             }
-        },
-    );
+        });
 
     let reference = |lifted: bool| {
         render_grand_boule_reference(RUNS, move |run, instance| {

@@ -57,11 +57,8 @@ fn a_loop_wrap_leaves_the_grand_boule_damper_down() {
     }));
     harness.playing();
     harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
-    let (hosted_left, hosted_right) = render_master_at_callback_heads(
-        &mut harness,
-        CALLBACK,
-        CALLBACKS,
-        |callback, harness| {
+    let (hosted_left, hosted_right) =
+        render_master_at_callback_heads(&mut harness, CALLBACK, CALLBACKS, |callback, harness| {
             if callback == PEDAL_CALLBACK {
                 harness.send(pedal(CC_SUSTAIN, 127));
                 harness.send(GraphCommand::SendMidiNote(
@@ -69,8 +66,7 @@ fn a_loop_wrap_leaves_the_grand_boule_damper_down() {
                     grand_boule_release(NOTE),
                 ));
             }
-        },
-    );
+        });
 
     let reference = |lifted_at_seam: bool| {
         render_grand_boule_reference(RUNS, move |run, instance| {
@@ -148,23 +144,21 @@ fn a_hosted_grand_boule_renders_the_worklet_samples_for_a_damper_sweep() {
         GRAND_BOULE_ID,
         &[(0, NOTE, true), (RELEASE_FRAME, NOTE, false)],
     ));
-    let (hosted_left, hosted_right) = render_master_at_callback_heads(
-        &mut harness,
-        CALLBACK,
-        CALLBACKS,
-        |callback, harness| match callback {
-            PRESS_CALLBACK => {
-                harness.send(pedal(CC_SUSTAIN, 127));
+    let (hosted_left, hosted_right) =
+        render_master_at_callback_heads(&mut harness, CALLBACK, CALLBACKS, |callback, harness| {
+            match callback {
+                PRESS_CALLBACK => {
+                    harness.send(pedal(CC_SUSTAIN, 127));
+                }
+                HALF_CALLBACK => {
+                    harness.send(pedal(CC_SUSTAIN, HALF));
+                }
+                LIFT_CALLBACK => {
+                    harness.send(pedal(CC_SUSTAIN, 0));
+                }
+                _ => {}
             }
-            HALF_CALLBACK => {
-                harness.send(pedal(CC_SUSTAIN, HALF));
-            }
-            LIFT_CALLBACK => {
-                harness.send(pedal(CC_SUSTAIN, 0));
-            }
-            _ => {}
-        },
-    );
+        });
 
     let sweep = |positions: [f32; 3]| {
         render_grand_boule_reference(RUNS, move |run, instance| {

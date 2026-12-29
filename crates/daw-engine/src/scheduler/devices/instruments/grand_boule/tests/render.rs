@@ -122,8 +122,7 @@ fn a_hosted_grand_boule_off_grid_span_renders_the_worklet_samples() {
     const RELEASE_FRAME: u64 = 1_000;
     /// The worklet's own block and offset for frame 200: 200 = 1 * 128 + 72.
     const ONSET_BLOCK: usize = 1;
-    const ONSET_OFFSET: u32 =
-        ONSET_FRAME as u32 - (ONSET_BLOCK * GRAND_BOULE_RUN_FRAMES) as u32;
+    const ONSET_OFFSET: u32 = ONSET_FRAME as u32 - (ONSET_BLOCK * GRAND_BOULE_RUN_FRAMES) as u32;
     /// And for frame 1000: 1000 = 7 * 128 + 104.
     const RELEASE_BLOCK: usize = 7;
     const RELEASE_OFFSET: u32 =
@@ -300,14 +299,12 @@ fn a_grand_boule_span_that_the_run_does_not_divide_renders_its_partial_tail() {
         // `a_grand_boule_instance_buffers_exactly_the_frames_the_host_trusts`
         // pins — and `run_frames` never exceeds that. Both pointers are
         // read and copied here, before the instance is mutated again.
-        reference_left.extend_from_slice(unsafe {
-            std::slice::from_raw_parts(rendered_left, run_frames)
-        });
+        reference_left
+            .extend_from_slice(unsafe { std::slice::from_raw_parts(rendered_left, run_frames) });
         // SAFETY: `rendered_right` names the separate right buffer of that
         // pair, rendered and sized exactly as the left one above.
-        reference_right.extend_from_slice(unsafe {
-            std::slice::from_raw_parts(rendered_right, run_frames)
-        });
+        reference_right
+            .extend_from_slice(unsafe { std::slice::from_raw_parts(rendered_right, run_frames) });
     }
 
     assert!(

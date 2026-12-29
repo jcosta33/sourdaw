@@ -118,8 +118,7 @@ fn a_hosted_gluten_renders_the_worklet_samples_for_the_same_material() {
     // The hosted body takes the same entries reversed: parity only
     // holds if `GlutenBody::load_patch` restores the macros to the
     // front regardless of where the record put them.
-    let reversed_patch: Vec<(BuiltinParamName, f32)> =
-        gluten_patch().into_iter().rev().collect();
+    let reversed_patch: Vec<(BuiltinParamName, f32)> = gluten_patch().into_iter().rev().collect();
 
     let mut harness = Harness::new(32);
     track_with_gluten(&mut harness, RENDERED, &reversed_patch);

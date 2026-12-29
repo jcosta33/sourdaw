@@ -25,7 +25,11 @@ pub(in crate::scheduler) const FERMENTER_RATE: f32 = 48_000.0;
 ///
 /// The track holds no clip, so every non-zero sample the master carries
 /// came out of the instrument.
-pub(in crate::scheduler) fn track_with_fermenter(harness: &mut Harness, track_id: usize, effect_id: usize) {
+pub(in crate::scheduler) fn track_with_fermenter(
+    harness: &mut Harness,
+    track_id: usize,
+    effect_id: usize,
+) {
     track_with_patched_fermenter(harness, track_id, effect_id, &[]);
 }
 

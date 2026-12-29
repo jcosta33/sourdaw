@@ -1,14 +1,14 @@
 //! Tests for this built-in body, grouped by its render and control subjects.
 
-mod fixtures;
-mod preview;
-mod render;
-mod pedals;
-mod damper;
-mod panic;
-mod scheduled_cc;
-mod live_control;
 #[cfg(debug_assertions)]
 mod alloc_guards;
+mod damper;
+mod fixtures;
+mod live_control;
+mod panic;
+mod pedals;
+mod preview;
+mod render;
+mod scheduled_cc;
 
 use fixtures::*;

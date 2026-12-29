@@ -106,13 +106,7 @@ fn a_bypassed_bacteria_declares_no_latency_and_releases_the_mix() {
 
     let mut harness = Harness::new(32);
     harness.playing();
-    silent_track_declaring_bacteria(
-        &mut harness,
-        1,
-        7,
-        &[("band0_oversampling", 2.0)],
-        DECLARED,
-    );
+    silent_track_declaring_bacteria(&mut harness, 1, 7, &[("band0_oversampling", 2.0)], DECLARED);
     track_with_ramp_clip(&mut harness, 2, 102, 128);
 
     let (left, _) = harness.render(16);

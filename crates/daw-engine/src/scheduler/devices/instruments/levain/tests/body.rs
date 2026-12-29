@@ -98,8 +98,7 @@ fn a_levain_cc121_resets_sustain_and_expression_controllers() {
             },
         ]),
     });
-    let (hosted_left, hosted_right) =
-        render_master(&mut scheduled_harness, CALLBACK, CALLBACKS);
+    let (hosted_left, hosted_right) = render_master(&mut scheduled_harness, CALLBACK, CALLBACKS);
 
     let expected = render_levain_reference(RENDERED, |run, instance| {
         let start = run * LEVAIN_RUN_FRAMES;

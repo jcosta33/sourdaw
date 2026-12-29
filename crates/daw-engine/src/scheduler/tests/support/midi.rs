@@ -42,7 +42,10 @@ pub(in crate::scheduler) fn schedule_notes(plugin_id: usize, frames: &[u64]) -> 
 
 /// The same command for a phrase that names its own notes and releases:
 /// `(frame, note, is_note_on)`, already in the frame order the store keeps.
-pub(in crate::scheduler) fn schedule_phrase(plugin_id: usize, events: &[(u64, u8, bool)]) -> GraphCommand {
+pub(in crate::scheduler) fn schedule_phrase(
+    plugin_id: usize,
+    events: &[(u64, u8, bool)],
+) -> GraphCommand {
     let notes: Vec<TimedMidiNote> = events
         .iter()
         .map(|(frame, note, is_note_on)| {
@@ -61,7 +64,10 @@ pub(in crate::scheduler) fn schedule_phrase(plugin_id: usize, events: &[(u64, u8
 /// control-side step [`crate::EngineHandle::schedule_midi_notes`] takes —
 /// which is what a scheduler test drives when the authoring order is the
 /// thing under test.
-pub(in crate::scheduler) fn schedule_authored(plugin_id: usize, events: &[(u64, u8)]) -> GraphCommand {
+pub(in crate::scheduler) fn schedule_authored(
+    plugin_id: usize,
+    events: &[(u64, u8)],
+) -> GraphCommand {
     let mut notes: Vec<TimedMidiNote> = events
         .iter()
         .map(|(frame, note)| timed_note(*frame, *note))
@@ -75,7 +81,9 @@ pub(in crate::scheduler) fn schedule_authored(plugin_id: usize, events: &[(u64, 
 
 /// What an instrument received, without the channel each note was
 /// addressed to — the reading nearly every assertion here wants.
-pub(in crate::scheduler) fn received_notes(received: &Arc<Mutex<Vec<AddressedNote>>>) -> Vec<RecordedNote> {
+pub(in crate::scheduler) fn received_notes(
+    received: &Arc<Mutex<Vec<AddressedNote>>>,
+) -> Vec<RecordedNote> {
     received_addressed_notes(received)
         .into_iter()
         .map(|(frame, note, _, is_note_on)| (frame, note, is_note_on))
@@ -84,7 +92,9 @@ pub(in crate::scheduler) fn received_notes(received: &Arc<Mutex<Vec<AddressedNot
 
 /// The same log with the channel kept, for the assertions that turn on the
 /// address a release names.
-pub(in crate::scheduler) fn received_addressed_notes(received: &Arc<Mutex<Vec<AddressedNote>>>) -> Vec<AddressedNote> {
+pub(in crate::scheduler) fn received_addressed_notes(
+    received: &Arc<Mutex<Vec<AddressedNote>>>,
+) -> Vec<AddressedNote> {
     received.lock().expect("the received note log").clone()
 }
 

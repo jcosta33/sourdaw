@@ -22,12 +22,7 @@ pub(in crate::scheduler) struct ParameterRecordingPlugin {
 impl NativePlugin for ParameterRecordingPlugin {
     fn process_audio(&mut self, _left: &mut [f32], _right: &mut [f32], _num_samples: usize) {}
 
-    fn apply_parameter_on_audio_thread(
-        &mut self,
-        id: u32,
-        value: f64,
-        sample_offset: u32,
-    ) -> bool {
+    fn apply_parameter_on_audio_thread(&mut self, id: u32, value: f64, sample_offset: u32) -> bool {
         self.queued
             .lock()
             .expect("the parameter log")
@@ -52,7 +47,9 @@ impl NativePlugin for ParameterRecordingPlugin {
     }
 }
 
-pub(in crate::scheduler) fn parameter_recording_plugin(accepts: bool) -> (Box<dyn NativePlugin>, QueuedParameters) {
+pub(in crate::scheduler) fn parameter_recording_plugin(
+    accepts: bool,
+) -> (Box<dyn NativePlugin>, QueuedParameters) {
     let (plugin, queued, _offsets) = offset_recording_plugin(accepts);
     (plugin, queued)
 }
@@ -195,7 +192,8 @@ pub(in crate::scheduler) struct FrameRecordingInstrument {
 }
 
 impl FrameRecordingInstrument {
-    pub(in crate::scheduler) fn with_log() -> (Box<dyn NativePlugin>, Arc<Mutex<Vec<AddressedNote>>>) {
+    pub(in crate::scheduler) fn with_log() -> (Box<dyn NativePlugin>, Arc<Mutex<Vec<AddressedNote>>>)
+    {
         let received = Arc::new(Mutex::new(Vec::with_capacity(RECORDED_NOTE_CAPACITY)));
         let instrument = Box::new(Self {
             processed: 0,

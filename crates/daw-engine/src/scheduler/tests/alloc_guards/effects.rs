@@ -242,10 +242,7 @@ fn a_live_channel_message_reaches_a_chained_body_without_allocating() {
     command_tx
         .push(GraphCommand::SendMidiNote(
             7,
-            MidiNoteEvent::channel_message(
-                1,
-                MidiChannelMessage::PitchBend { value: 9_000 },
-            ),
+            MidiNoteEvent::channel_message(1, MidiChannelMessage::PitchBend { value: 9_000 }),
         ))
         .unwrap();
     // A chase banked in the same drain: banked, superseded-checked

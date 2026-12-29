@@ -223,15 +223,14 @@ fn a_toaster_delay_time_arrives_in_milliseconds() {
     ]);
     let (body_left, body_right) = toaster_render(&mut body, FRAMES, &events);
 
-    let (converted_left, converted_right) =
-        render_toaster_reference(FRAMES, |run, instance| {
-            if run == 0 {
-                instance.set_pad_param(0, "send_delay", 1.0);
-                instance.set_param("delay_mix", 1.0);
-                instance.set_param("delay_time", DELAY_SECONDS);
-                instance.note_on(0, 100.0, TOASTER_REFERENCE_MIDI_NOTE);
-            }
-        });
+    let (converted_left, converted_right) = render_toaster_reference(FRAMES, |run, instance| {
+        if run == 0 {
+            instance.set_pad_param(0, "send_delay", 1.0);
+            instance.set_param("delay_mix", 1.0);
+            instance.set_param("delay_time", DELAY_SECONDS);
+            instance.note_on(0, 100.0, TOASTER_REFERENCE_MIDI_NOTE);
+        }
+    });
     let (unconverted_left, _) = render_toaster_reference(FRAMES, |run, instance| {
         if run == 0 {
             instance.set_pad_param(0, "send_delay", 1.0);

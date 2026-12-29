@@ -145,8 +145,7 @@ fn a_bacteria_body_renders_the_same_whatever_the_callback_length() {
 /// is exercised on every sample of an 8192-frame burst rather than
 /// depending on when the render happens to sample its phase.
 #[test]
-fn a_bacteria_mod_assignment_modulates_the_render_and_an_empty_table_matches_the_untouched_one()
-{
+fn a_bacteria_mod_assignment_modulates_the_render_and_an_empty_table_matches_the_untouched_one() {
     const FRAMES: usize = 8192;
 
     let patch = bacteria_patch(&[("bandCount", 1.0)]);

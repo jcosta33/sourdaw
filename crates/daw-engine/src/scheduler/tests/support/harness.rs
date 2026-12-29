@@ -113,7 +113,9 @@ impl Harness {
         (left, right)
     }
 
-    pub(in crate::scheduler) fn diagnostics(&self) -> crate::timeline::TimelineRtDiagnosticsSnapshot {
+    pub(in crate::scheduler) fn diagnostics(
+        &self,
+    ) -> crate::timeline::TimelineRtDiagnosticsSnapshot {
         self.scheduler.timeline().diagnostics()
     }
 }

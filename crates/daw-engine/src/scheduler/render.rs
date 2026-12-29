@@ -97,13 +97,17 @@ impl AudioScheduler {
                     receives_no_block,
                 ) {
                     DeviceParamWrite::Hosted | DeviceParamWrite::Dropped => {}
-                    DeviceParamWrite::Builtin { retired_grinder_model } => {
+                    DeviceParamWrite::Builtin {
+                        retired_grinder_model,
+                    } => {
                         wrote_builtin = true;
                         if retired_grinder_model.is_some() {
                             retired_model = retired_grinder_model;
                         }
                     }
-                    DeviceParamWrite::Unmapped { retired_grinder_model } => {
+                    DeviceParamWrite::Unmapped {
+                        retired_grinder_model,
+                    } => {
                         self.midi_rt_diagnostics.record_unmapped_set_param_call(1);
                         if retired_grinder_model.is_some() {
                             retired_model = retired_grinder_model;

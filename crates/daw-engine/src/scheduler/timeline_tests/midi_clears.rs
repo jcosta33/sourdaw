@@ -228,8 +228,7 @@ fn a_refused_replacement_in_one_batch_leaves_the_clear_applied() {
 
     harness.render(BLOCK);
 
-    let over_capacity: Vec<u64> = (0..crate::midi::note_store::MIDI_NOTE_STORE_CAPACITY as u64
-        + 1)
+    let over_capacity: Vec<u64> = (0..crate::midi::note_store::MIDI_NOTE_STORE_CAPACITY as u64 + 1)
         .map(|offset| 1_000 + offset)
         .collect();
     harness.send_in_one_drain([

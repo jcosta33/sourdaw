@@ -51,18 +51,13 @@ fn a_levain_body_releases_every_voice_at_a_pitch_for_an_unaddressable_channel() 
         LEVAIN_PARITY_FRAMES,
         &events(UNADDRESSABLE),
     );
-    let (narrow_left, _) =
-        levain_render(&mut levain_body(&[]), LEVAIN_PARITY_FRAMES, &events(0));
+    let (narrow_left, _) = levain_render(&mut levain_body(&[]), LEVAIN_PARITY_FRAMES, &events(0));
 
     let reference = |release: fn(&mut LevainInstance)| {
         render_levain_reference(LEVAIN_PARITY_FRAMES, move |run, instance| {
             if run == 0 {
                 instance.note_on_with_channel(LEVAIN_SPEC_NOTE, LEVAIN_SPEC_VELOCITY, 0);
-                instance.note_on_with_channel(
-                    LEVAIN_SPEC_NOTE,
-                    LEVAIN_SPEC_VELOCITY,
-                    OTHER as u8,
-                );
+                instance.note_on_with_channel(LEVAIN_SPEC_NOTE, LEVAIN_SPEC_VELOCITY, OTHER as u8);
             }
             if run == LEVAIN_RELEASE_RUN {
                 release(instance);

@@ -260,8 +260,7 @@ fn plain_str_name<'a>(name: &'a &'a str) -> Option<&'a str> {
 fn precedence_first_yields_the_law_keys_in_law_order_then_the_rest_in_patch_order() {
     let patch: [(&str, f32); 5] = [("c", 1.0), ("a", 2.0), ("b", 3.0), ("a", 4.0), ("d", 5.0)];
 
-    let ordered: Vec<(&str, f32)> =
-        precedence_first(&patch, plain_str_name, &["b", "a"]).collect();
+    let ordered: Vec<(&str, f32)> = precedence_first(&patch, plain_str_name, &["b", "a"]).collect();
 
     assert_eq!(
         ordered,

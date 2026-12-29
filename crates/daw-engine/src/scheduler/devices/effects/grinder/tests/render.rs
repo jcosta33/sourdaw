@@ -51,8 +51,7 @@ fn a_hosted_grinder_renders_the_worklet_samples_for_the_same_material() {
     // The hosted body takes the same entries reversed: parity only holds
     // if `GrinderBody::load_patch` restores `neuralEnabled` to the front
     // regardless of where the record put it.
-    let reversed_patch: Vec<(BuiltinParamName, f32)> =
-        grinder_patch().into_iter().rev().collect();
+    let reversed_patch: Vec<(BuiltinParamName, f32)> = grinder_patch().into_iter().rev().collect();
 
     let mut harness = Harness::new(32);
     let material = grinder_burst_material(RENDERED);

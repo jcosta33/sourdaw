@@ -249,8 +249,7 @@ fn a_bacteria_body_takes_named_writes_on_the_audio_thread_without_allocating() {
 /// `Vec` already sized to [`MAX_MOD_ASSIGNMENTS`] — this guards that
 /// claim rather than trusting the doc comment.
 #[test]
-fn a_bacteria_body_replaces_its_mod_assignment_table_on_the_audio_thread_without_allocating(
-) {
+fn a_bacteria_body_replaces_its_mod_assignment_table_on_the_audio_thread_without_allocating() {
     const FRAMES: usize = 512;
     const ROWS: usize = 64;
 

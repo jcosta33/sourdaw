@@ -20,7 +20,11 @@ use crate::timeline::TimelineClip;
 use crate::timeline::TimelineTrack;
 // @generated-imports-end
 
-pub(in crate::scheduler) fn placement(start_frame: u64, source_offset_frames: u64, length_frames: u64) -> ClipPlacement {
+pub(in crate::scheduler) fn placement(
+    start_frame: u64,
+    source_offset_frames: u64,
+    length_frames: u64,
+) -> ClipPlacement {
     ClipPlacement {
         start_frame,
         source_offset_frames,
@@ -47,7 +51,11 @@ pub(in crate::scheduler) fn generator(effect_id: usize) -> ChainEntry {
 /// The splice the control thread builds for a track chain: the entry and
 /// the input hold a generator waits on travel together, so no test can
 /// place an instrument on a group without the line that aligns it.
-pub(in crate::scheduler) fn insert_track_device(track_id: usize, entry: ChainEntry, index: usize) -> GraphCommand {
+pub(in crate::scheduler) fn insert_track_device(
+    track_id: usize,
+    entry: ChainEntry,
+    index: usize,
+) -> GraphCommand {
     GraphCommand::InsertTrackDevice {
         track_id,
         entry,
@@ -57,7 +65,11 @@ pub(in crate::scheduler) fn insert_track_device(track_id: usize, entry: ChainEnt
 }
 
 /// The same splice for a bus chain, on the same contract.
-pub(in crate::scheduler) fn insert_bus_device(bus_id: usize, entry: ChainEntry, index: usize) -> GraphCommand {
+pub(in crate::scheduler) fn insert_bus_device(
+    bus_id: usize,
+    entry: ChainEntry,
+    index: usize,
+) -> GraphCommand {
     GraphCommand::InsertBusDevice {
         bus_id,
         entry,
@@ -195,7 +207,12 @@ pub(in crate::scheduler) fn insert_bus_generator(
 /// A constant clip cannot show a delay past its own onset — every frame of
 /// it looks like every other — so any assertion about an alignment that
 /// changes mid-render needs material that names its own frame.
-pub(in crate::scheduler) fn track_with_ramp_clip(harness: &mut Harness, track_id: usize, clip_id: usize, frames: usize) {
+pub(in crate::scheduler) fn track_with_ramp_clip(
+    harness: &mut Harness,
+    track_id: usize,
+    clip_id: usize,
+    frames: usize,
+) {
     let ramp: Vec<f32> = (0..frames).map(|frame| frame as f32 + 1.0).collect();
     harness.send(GraphCommand::AddTrack(TimelineTrack::new(track_id)));
     harness.send(GraphCommand::AddClip(

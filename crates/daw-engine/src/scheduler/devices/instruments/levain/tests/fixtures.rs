@@ -78,7 +78,8 @@ pub(in crate::scheduler) const LEVAIN_SPEC_ARTICULATION: u16 = 10;
 /// the instrument degrades the strike back to the articulation the channel
 /// already stands on — which would make an articulated render equal to an
 /// unarticulated one and every claim below vacuous.
-pub(in crate::scheduler) const LEVAIN_SPEC_ARTICULATION_COUNT: u32 = LEVAIN_SPEC_ARTICULATION as u32 + 1;
+pub(in crate::scheduler) const LEVAIN_SPEC_ARTICULATION_COUNT: u32 =
+    LEVAIN_SPEC_ARTICULATION as u32 + 1;
 
 /// The controller the gesture fixture moves. 11 is expression, which the
 /// instrument carries as a gain on what it renders, so closing it is
@@ -216,8 +217,7 @@ pub(in crate::scheduler) fn levain_name(name: &str) -> BuiltinParamName {
 /// The body [`PluginCore::levain_with_patch`] built around a loaded
 /// instance, unwrapped so a spec can render through it directly.
 pub(in crate::scheduler) fn levain_body(patch: &[(BuiltinParamName, f32)]) -> Box<LevainBody> {
-    let PluginCore::Levain(body) = PluginCore::levain_with_patch(levain_instance(), patch)
-    else {
+    let PluginCore::Levain(body) = PluginCore::levain_with_patch(levain_instance(), patch) else {
         unreachable!("levain_with_patch builds the levain variant");
     };
     body
@@ -236,7 +236,11 @@ pub(in crate::scheduler) const LEVAIN_TRACK: usize = 1;
 /// The instance carries the fixture's committed bank ([`levain_instance`]),
 /// and the track holds no clip, so every non-zero sample the master
 /// carries came out of the instrument.
-pub(in crate::scheduler) fn track_with_levain(harness: &mut Harness, track_id: usize, effect_id: usize) {
+pub(in crate::scheduler) fn track_with_levain(
+    harness: &mut Harness,
+    track_id: usize,
+    effect_id: usize,
+) {
     for command in [
         GraphCommand::AddTrack(TimelineTrack::new(track_id)),
         GraphCommand::AddDetachedEffect(
@@ -325,14 +329,10 @@ pub(in crate::scheduler) fn render_levain_reference(
         // buffers are separate allocations, so the reads alias nothing.
         // Nothing mutates the instrument between the render and these
         // reads.
-        left.extend_from_slice(unsafe {
-            std::slice::from_raw_parts(rendered_left, run_frames)
-        });
+        left.extend_from_slice(unsafe { std::slice::from_raw_parts(rendered_left, run_frames) });
         // SAFETY: `rendered_right` names the instrument's separate right
         // buffer, sized and bounded exactly as the left one above.
-        right.extend_from_slice(unsafe {
-            std::slice::from_raw_parts(rendered_right, run_frames)
-        });
+        right.extend_from_slice(unsafe { std::slice::from_raw_parts(rendered_right, run_frames) });
         rendered += run_frames;
         run += 1;
     }

@@ -25,8 +25,11 @@ fn grand_boule_preview_and_midi_c4_release_independently_in_both_orders() {
         let midi_release = if preview_first { 12 } else { 4 };
         let preview_release = if preview_first { 4 } else { 12 };
         let actual =
-            render_master_at_callback_heads(&mut harness, RUN, BLOCKS, |block, graph| {
-                match block {
+            render_master_at_callback_heads(
+                &mut harness,
+                RUN,
+                BLOCKS,
+                |block, graph| match block {
                     0 => {
                         graph.send_in_one_drain([
                             GraphCommand::SendMidiNote(ID, note_on(C4)),
@@ -43,8 +46,8 @@ fn grand_boule_preview_and_midi_c4_release_independently_in_both_orders() {
                         graph.send(GraphCommand::SendMidiNote(ID, grand_boule_release(C4)));
                     }
                     _ => {}
-                }
-            });
+                },
+            );
         let expected = render_grand_boule_reference(BLOCKS, |block, piano| match block {
             0 => {
                 assert!(piano.push_note_on(C4, grand_boule_velocity(), 0, 0));
@@ -150,15 +153,14 @@ fn grand_boule_preview_rejects_unplaced_and_bypassed_attacks_but_keeps_an_admitt
         let resumed = render_master(&mut harness, RUN, 8);
         left.extend(resumed.0);
         right.extend(resumed.1);
-        let expected =
-            render_grand_boule_reference(8 + rendered_before_bypass, |block, piano| {
-                if block == 0 {
-                    assert!(piano.push_preview_note_on(2, 60, 0.6, 0));
-                }
-                if block == rendered_before_bypass {
-                    assert!(piano.push_preview_note_off(2, 0));
-                }
-            });
+        let expected = render_grand_boule_reference(8 + rendered_before_bypass, |block, piano| {
+            if block == 0 {
+                assert!(piano.push_preview_note_on(2, 60, 0.6, 0));
+            }
+            if block == rendered_before_bypass {
+                assert!(piano.push_preview_note_off(2, 0));
+            }
+        });
 
         assert_eq!(
             (left, right),
@@ -181,35 +183,30 @@ fn grand_boule_preview_park_releases_prior_strikes_and_preserves_midi_stop_law()
             harness.playing();
         }
         let actual =
-            render_master_at_callback_heads(
-                &mut harness,
-                RUN,
-                12,
-                |block, graph| match block {
-                    0 => {
-                        graph.send_in_one_drain([
-                            GraphCommand::SendMidiNote(ID, note_on(F5)),
-                            grand_boule_preview_attack(ID, 1, 60),
-                        ]);
-                    }
-                    2 => {
-                        graph.send_in_one_drain([
-                            GraphCommand::SetTransportPlayback {
-                                is_playing: false,
-                                song_pos_seconds: 0.0,
-                            },
-                            grand_boule_preview_attack(ID, 2, 64),
-                        ]);
-                    }
-                    4 => {
-                        graph.send(grand_boule_preview_release(ID, 1));
-                    }
-                    6 => {
-                        graph.send(grand_boule_preview_release(ID, 2));
-                    }
-                    _ => {}
-                },
-            );
+            render_master_at_callback_heads(&mut harness, RUN, 12, |block, graph| match block {
+                0 => {
+                    graph.send_in_one_drain([
+                        GraphCommand::SendMidiNote(ID, note_on(F5)),
+                        grand_boule_preview_attack(ID, 1, 60),
+                    ]);
+                }
+                2 => {
+                    graph.send_in_one_drain([
+                        GraphCommand::SetTransportPlayback {
+                            is_playing: false,
+                            song_pos_seconds: 0.0,
+                        },
+                        grand_boule_preview_attack(ID, 2, 64),
+                    ]);
+                }
+                4 => {
+                    graph.send(grand_boule_preview_release(ID, 1));
+                }
+                6 => {
+                    graph.send(grand_boule_preview_release(ID, 2));
+                }
+                _ => {}
+            });
         let expected = render_grand_boule_reference(12, |block, piano| match block {
             0 => {
                 assert!(piano.push_preview_note_on(1, 60, 0.6, 0));
@@ -267,8 +264,7 @@ fn grand_boule_preview_reserves_admitted_releases_and_keeps_all_128_midi_slots()
                             grand_boule_preview_release(ID, 2),
                         ])
                         .chain(
-                            (0..127)
-                                .map(|_| GraphCommand::SendMidiNote(ID, note_on(EMPTY_NOTE))),
+                            (0..127).map(|_| GraphCommand::SendMidiNote(ID, note_on(EMPTY_NOTE))),
                         )
                         .chain([GraphCommand::SendMidiNote(ID, note_on(F5))]),
                 );

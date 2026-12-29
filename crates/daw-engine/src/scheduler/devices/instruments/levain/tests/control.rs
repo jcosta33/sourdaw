@@ -151,22 +151,17 @@ fn assert_a_transport_stop_silences_a_pedalled_levain_body(pedal_down: u8) {
             LEVAIN_ID,
             levain_hit(LEVAIN_SPEC_NOTE, 0, 0),
         ));
-        render_master_at_callback_heads(
-            &mut harness,
-            CALLBACK,
-            CALLBACKS,
-            |callback, harness| {
-                if callback == RELEASE_CALLBACK {
-                    harness.send(GraphCommand::SendMidiNote(
-                        LEVAIN_ID,
-                        levain_release(LEVAIN_SPEC_NOTE, 0, 0),
-                    ));
-                }
-                if stops && callback == EDGE_CALLBACK {
-                    harness.send(stop_transport());
-                }
-            },
-        )
+        render_master_at_callback_heads(&mut harness, CALLBACK, CALLBACKS, |callback, harness| {
+            if callback == RELEASE_CALLBACK {
+                harness.send(GraphCommand::SendMidiNote(
+                    LEVAIN_ID,
+                    levain_release(LEVAIN_SPEC_NOTE, 0, 0),
+                ));
+            }
+            if stops && callback == EDGE_CALLBACK {
+                harness.send(stop_transport());
+            }
+        })
     }
 
     let (killed_left, killed_right) = render_levain_reference(RENDERED, |run, instance| {
@@ -349,8 +344,7 @@ fn a_levain_honours_scheduled_cc64_and_expression_cc_via_schedule_and_chase() {
             },
         ]),
     });
-    let (hosted_left, hosted_right) =
-        render_master(&mut scheduled_harness, CALLBACK, CALLBACKS);
+    let (hosted_left, hosted_right) = render_master(&mut scheduled_harness, CALLBACK, CALLBACKS);
 
     let expected = render_levain_reference(RENDERED, |run, instance| {
         if run == 0 {

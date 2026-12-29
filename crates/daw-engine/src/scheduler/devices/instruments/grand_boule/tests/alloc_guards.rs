@@ -296,10 +296,7 @@ fn a_grand_boule_scheduled_controller_allocates_nothing() {
     };
     let cc = |controller: u8, value: u8, offset: u32| MidiNoteEvent {
         frame_offset: offset,
-        ..MidiNoteEvent::channel_message(
-            9,
-            MidiChannelMessage::ControlChange { controller, value },
-        )
+        ..MidiNoteEvent::channel_message(9, MidiChannelMessage::ControlChange { controller, value })
     };
 
     let mut held = GrandBouleBody::new(48_000.0);

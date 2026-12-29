@@ -409,10 +409,8 @@ fn a_partial_fermenter_run_advances_the_block_smoothers_one_extra_step() {
         // frames into the instance's own left buffer, which is exactly
         // that long and is never resized.
         unsafe {
-            worklet_left.extend_from_slice(std::slice::from_raw_parts(
-                rendered,
-                FERMENTER_BLOCK_FRAMES,
-            ));
+            worklet_left
+                .extend_from_slice(std::slice::from_raw_parts(rendered, FERMENTER_BLOCK_FRAMES));
         }
     }
 

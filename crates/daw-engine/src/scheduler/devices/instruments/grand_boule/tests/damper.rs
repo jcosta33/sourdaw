@@ -178,16 +178,12 @@ fn a_transport_stop_soft_releases_an_unpedalled_grand_boule() {
     track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
     harness.playing();
     harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
-    let (hosted_left, hosted_right) = render_master_at_callback_heads(
-        &mut harness,
-        CALLBACK,
-        CALLBACKS,
-        |callback, harness| {
+    let (hosted_left, hosted_right) =
+        render_master_at_callback_heads(&mut harness, CALLBACK, CALLBACKS, |callback, harness| {
             if callback == STOP_CALLBACK {
                 harness.send(stop_transport());
             }
-        },
-    );
+        });
 
     let reference = |kills: bool| {
         render_grand_boule_reference(RUNS, move |run, instance| {
@@ -256,8 +252,7 @@ fn a_bypassed_grand_boule_takes_a_controller_it_reads_on_resume() {
     /// Where it comes back, which is where the banked release is paid.
     const RESUME_CALLBACK: usize = 12;
     /// What that release left, past its own transient.
-    const AFTER: std::ops::Range<usize> =
-        (RESUME_CALLBACK + 2) * CALLBACK..CALLBACKS * CALLBACK;
+    const AFTER: std::ops::Range<usize> = (RESUME_CALLBACK + 2) * CALLBACK..CALLBACKS * CALLBACK;
 
     let render = |lift_while_bypassed: bool| {
         let mut harness = Harness::new(32);
@@ -464,8 +459,7 @@ fn a_damper_pressed_between_a_stop_and_its_payment_does_not_hold_the_grand_boule
 /// tail is the discriminating read; the unpedalled one is the oracle for
 /// what a damped release leaves behind.
 #[test]
-fn an_un_bypassed_grand_boule_with_no_transport_edge_still_pays_its_releases_under_the_damper()
-{
+fn an_un_bypassed_grand_boule_with_no_transport_edge_still_pays_its_releases_under_the_damper() {
     const CALLBACK: usize = 256;
     const CALLBACKS: usize = 24;
     const NOTE: u8 = 60;
@@ -476,8 +470,7 @@ fn an_un_bypassed_grand_boule_with_no_transport_edge_still_pays_its_releases_und
     /// Where it comes back, which is where the banked release is paid.
     const RESUME_CALLBACK: usize = 12;
     /// What that release left, past its own transient.
-    const AFTER: std::ops::Range<usize> =
-        (RESUME_CALLBACK + 2) * CALLBACK..CALLBACKS * CALLBACK;
+    const AFTER: std::ops::Range<usize> = (RESUME_CALLBACK + 2) * CALLBACK..CALLBACKS * CALLBACK;
     /// The loudest sample a silenced body would leave there, spelled the
     /// way the stop specs spell it.
     const SILENT: f32 = 1.0e-7;

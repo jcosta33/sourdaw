@@ -243,8 +243,7 @@ fn a_dutch_oven_patch_renders_the_same_in_either_order() {
     let mut authored = dutch_oven_body(AUTHORED);
     let (authored_left, authored_right) = dutch_oven_render(&mut authored, &left, &right);
     let mut drawn_backwards = dutch_oven_body(&reversed);
-    let (backwards_left, backwards_right) =
-        dutch_oven_render(&mut drawn_backwards, &left, &right);
+    let (backwards_left, backwards_right) = dutch_oven_render(&mut drawn_backwards, &left, &right);
 
     assert_eq!(
         authored_left, backwards_left,

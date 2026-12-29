@@ -142,13 +142,11 @@ fn a_proof_body_ab_compare_bypasses_chain_and_output_gain_after_wet_processing()
 
     let tone_l = |n: usize| -> f32 {
         AMPLITUDE_L
-            * (2.0 * std::f64::consts::PI * TONE_L_HZ * n as f64 / PROOF_RATE as f64).sin()
-                as f32
+            * (2.0 * std::f64::consts::PI * TONE_L_HZ * n as f64 / PROOF_RATE as f64).sin() as f32
     };
     let tone_r = |n: usize| -> f32 {
         AMPLITUDE_R
-            * (2.0 * std::f64::consts::PI * TONE_R_HZ * n as f64 / PROOF_RATE as f64).sin()
-                as f32
+            * (2.0 * std::f64::consts::PI * TONE_R_HZ * n as f64 / PROOF_RATE as f64).sin() as f32
     };
 
     let patch: Vec<(&str, f32)> = PROOF_SHELF_INTO_CEILING

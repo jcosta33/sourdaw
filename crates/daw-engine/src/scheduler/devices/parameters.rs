@@ -78,16 +78,22 @@ impl PluginCore {
                 if plugin.apply_parameter_on_audio_thread(id, value, sample_offset) {
                     DeviceParamWrite::Hosted
                 } else {
-                    DeviceParamWrite::Unmapped { retired_grinder_model: None }
+                    DeviceParamWrite::Unmapped {
+                        retired_grinder_model: None,
+                    }
                 }
             }
             (instance, DeviceParamTarget::Builtin(param)) => {
                 let retired_grinder_model =
                     take_cleared_grinder_model(instance, param, value as f32);
                 if apply_builtin_param(instance, param, value as f32) {
-                    DeviceParamWrite::Builtin { retired_grinder_model }
+                    DeviceParamWrite::Builtin {
+                        retired_grinder_model,
+                    }
                 } else {
-                    DeviceParamWrite::Unmapped { retired_grinder_model }
+                    DeviceParamWrite::Unmapped {
+                        retired_grinder_model,
+                    }
                 }
             }
             // A stamp addressed at the other kind of body: the mapper resolves

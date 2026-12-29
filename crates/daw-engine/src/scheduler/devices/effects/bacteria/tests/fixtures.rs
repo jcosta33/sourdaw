@@ -25,7 +25,9 @@ pub(in crate::scheduler) fn bacteria_name(name: &str) -> BuiltinParamName {
 
 /// Engine-spelled Bacteria names in the carrier
 /// [`PluginCore::bacteria_with_patch`] takes.
-pub(in crate::scheduler) fn bacteria_patch(entries: &[(&str, f32)]) -> Vec<(BuiltinParamName, f32)> {
+pub(in crate::scheduler) fn bacteria_patch(
+    entries: &[(&str, f32)],
+) -> Vec<(BuiltinParamName, f32)> {
     entries
         .iter()
         .map(|(name, value)| (bacteria_name(name), *value))

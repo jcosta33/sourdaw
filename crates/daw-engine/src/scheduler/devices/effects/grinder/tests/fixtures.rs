@@ -95,4 +95,5 @@ pub(in crate::scheduler) fn track_with_grinder(
     harness.send(insert_track_device(1, effect(7), 0));
 }
 
-pub(in crate::scheduler) static NATIVE_GRINDER_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(in crate::scheduler) static NATIVE_GRINDER_TEST: std::sync::Mutex<()> =
+    std::sync::Mutex::new(());

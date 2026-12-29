@@ -44,7 +44,11 @@ pub(in crate::scheduler) fn grand_boule_velocity() -> f32 {
 ///
 /// The track holds no clip, so every non-zero sample the master carries
 /// came out of the instrument.
-pub(in crate::scheduler) fn track_with_grand_boule(harness: &mut Harness, track_id: usize, effect_id: usize) {
+pub(in crate::scheduler) fn track_with_grand_boule(
+    harness: &mut Harness,
+    track_id: usize,
+    effect_id: usize,
+) {
     for command in [
         GraphCommand::AddTrack(TimelineTrack::new(track_id)),
         register_grand_boule(effect_id),
@@ -94,7 +98,11 @@ pub(in crate::scheduler) fn render_grand_boule_reference(
     (left, right)
 }
 
-pub(in crate::scheduler) fn grand_boule_preview_attack(id: usize, strike: u32, note: u8) -> GraphCommand {
+pub(in crate::scheduler) fn grand_boule_preview_attack(
+    id: usize,
+    strike: u32,
+    note: u8,
+) -> GraphCommand {
     GraphCommand::SendGrandBoulePreview(
         id,
         GrandBoulePreviewEvent::Attack {
@@ -183,7 +191,9 @@ pub(in crate::scheduler) type StereoRender = (Vec<f32>, Vec<f32>);
 /// and the reference pair for the other switch pedal. Both references run
 /// the same programme and engage exactly one pedal, so the pair of them
 /// separates CC66 from CC67 rather than a pedal from no pedal.
-pub(in crate::scheduler) fn render_one_grand_boule_pedal(controller: u8) -> (StereoRender, StereoRender, StereoRender) {
+pub(in crate::scheduler) fn render_one_grand_boule_pedal(
+    controller: u8,
+) -> (StereoRender, StereoRender, StereoRender) {
     const CALLBACK: usize = SINGLE_PEDAL_CALLBACK_FRAMES;
     const CALLBACKS: usize = 16;
     const RUNS: usize = CALLBACK * CALLBACKS / GRAND_BOULE_RUN_FRAMES;

@@ -29,7 +29,10 @@ pub(in crate::scheduler) fn automate_hosted(
 
 /// A hosted plugin on a track chain, whose writes the returned log records
 /// with their sample offsets.
-pub(in crate::scheduler) fn hosted_on_a_track(harness: &mut Harness, effect_id: usize) -> QueuedOffsets {
+pub(in crate::scheduler) fn hosted_on_a_track(
+    harness: &mut Harness,
+    effect_id: usize,
+) -> QueuedOffsets {
     let (plugin, _queued, offsets) = offset_recording_plugin(true);
     harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
     harness.send(GraphCommand::AddPlugin(effect_id, plugin, None));
@@ -40,7 +43,11 @@ pub(in crate::scheduler) fn hosted_on_a_track(harness: &mut Harness, effect_id: 
 /// A track carrying a clip whose every sample names its own timeline
 /// frame, so a rendered buffer reads back as the sequence of frames the
 /// engine actually played.
-pub(in crate::scheduler) fn track_with_frame_stamped_clip(harness: &mut Harness, track_id: usize, frames: usize) {
+pub(in crate::scheduler) fn track_with_frame_stamped_clip(
+    harness: &mut Harness,
+    track_id: usize,
+    frames: usize,
+) {
     let material: Arc<[f32]> = (0..frames).map(|frame| (frame + 1) as f32).collect();
     harness.send(GraphCommand::AddTrack(TimelineTrack::new(track_id)));
     harness.send(GraphCommand::AddClip(

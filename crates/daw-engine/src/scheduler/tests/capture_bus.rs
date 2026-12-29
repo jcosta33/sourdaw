@@ -258,10 +258,7 @@ fn assert_removal_prunes_the_capture_bus(placement: Vec<GraphCommand>, removal: 
 
 #[test]
 fn removing_a_plugin_takes_it_off_the_capture_bus() {
-    assert_removal_prunes_the_capture_bus(
-        Vec::new(),
-        GraphCommand::RemovePlugin(TAP_CONSUMER_ID),
-    );
+    assert_removal_prunes_the_capture_bus(Vec::new(), GraphCommand::RemovePlugin(TAP_CONSUMER_ID));
 }
 
 /// The bus admits an id before the graph holds it, so a registration whose

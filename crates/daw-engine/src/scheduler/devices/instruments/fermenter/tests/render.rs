@@ -104,8 +104,7 @@ fn a_live_fermenter_note_publishes_voices_peaks_and_the_scope_it_rendered() {
         let left = unsafe { std::slice::from_raw_parts(rendered_left, FERMENTER_BLOCK_FRAMES) };
         // SAFETY: `rendered_right` names the separate right buffer of that
         // pair, rendered and sized exactly as the left one above.
-        let right =
-            unsafe { std::slice::from_raw_parts(rendered_right, FERMENTER_BLOCK_FRAMES) };
+        let right = unsafe { std::slice::from_raw_parts(rendered_right, FERMENTER_BLOCK_FRAMES) };
         last_left.copy_from_slice(left);
         last_right.copy_from_slice(right);
     }

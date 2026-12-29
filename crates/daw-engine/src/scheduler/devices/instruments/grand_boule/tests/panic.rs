@@ -56,8 +56,7 @@ fn a_grand_boule_un_bypassed_after_a_spent_transport_edge_still_pays_under_the_d
     const BEFORE: std::ops::Range<usize> =
         (SECOND_NOTE_CALLBACK + 2) * CALLBACK..BYPASS_CALLBACK * CALLBACK;
     /// What the resume left, past its own transient.
-    const AFTER: std::ops::Range<usize> =
-        (RESUME_CALLBACK + 2) * CALLBACK..CALLBACKS * CALLBACK;
+    const AFTER: std::ops::Range<usize> = (RESUME_CALLBACK + 2) * CALLBACK..CALLBACKS * CALLBACK;
     /// The loudest sample a silenced body would leave there, spelled the
     /// way the stop specs spell it.
     const SILENT: f32 = 1.0e-7;
@@ -66,32 +65,30 @@ fn a_grand_boule_un_bypassed_after_a_spent_transport_edge_still_pays_under_the_d
     track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
     harness.playing();
     harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
-    let (left, _right) = render_master_at_callback_heads(
-        &mut harness,
-        CALLBACK,
-        CALLBACKS,
-        |callback, harness| match callback {
-            FIRST_STOP_CALLBACK => {
-                harness.send(stop_transport());
+    let (left, _right) =
+        render_master_at_callback_heads(&mut harness, CALLBACK, CALLBACKS, |callback, harness| {
+            match callback {
+                FIRST_STOP_CALLBACK => {
+                    harness.send(stop_transport());
+                }
+                ROLL_CALLBACK => {
+                    harness.playing();
+                }
+                SECOND_NOTE_CALLBACK => {
+                    harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+                }
+                PEDAL_CALLBACK => {
+                    harness.send(pedal(CC_SUSTAIN, 127));
+                }
+                BYPASS_CALLBACK => {
+                    harness.send(GraphCommand::SetBypass(GRAND_BOULE_ID, true));
+                }
+                RESUME_CALLBACK => {
+                    harness.send(GraphCommand::SetBypass(GRAND_BOULE_ID, false));
+                }
+                _ => {}
             }
-            ROLL_CALLBACK => {
-                harness.playing();
-            }
-            SECOND_NOTE_CALLBACK => {
-                harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
-            }
-            PEDAL_CALLBACK => {
-                harness.send(pedal(CC_SUSTAIN, 127));
-            }
-            BYPASS_CALLBACK => {
-                harness.send(GraphCommand::SetBypass(GRAND_BOULE_ID, true));
-            }
-            RESUME_CALLBACK => {
-                harness.send(GraphCommand::SetBypass(GRAND_BOULE_ID, false));
-            }
-            _ => {}
-        },
-    );
+        });
 
     assert!(
         peak(&left[BEFORE]) > 0.0,
@@ -159,29 +156,27 @@ fn a_second_stop_pays_nothing_for_a_live_grand_boule_key_the_first_stop_forgot()
     track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
     harness.playing();
     harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
-    let (hosted_left, hosted_right) = render_master_at_callback_heads(
-        &mut harness,
-        CALLBACK,
-        CALLBACKS,
-        |callback, harness| match callback {
-            PEDAL_CALLBACK => {
-                harness.send(pedal(CC_SOSTENUTO, 127));
+    let (hosted_left, hosted_right) =
+        render_master_at_callback_heads(&mut harness, CALLBACK, CALLBACKS, |callback, harness| {
+            match callback {
+                PEDAL_CALLBACK => {
+                    harness.send(pedal(CC_SOSTENUTO, 127));
+                }
+                FIRST_STOP_CALLBACK => {
+                    harness.send(stop_transport());
+                }
+                LIFT_CALLBACK => {
+                    harness.send(pedal(CC_SOSTENUTO, 0));
+                }
+                ROLL_CALLBACK => {
+                    harness.playing();
+                }
+                SECOND_STOP_CALLBACK => {
+                    harness.send(stop_transport());
+                }
+                _ => {}
             }
-            FIRST_STOP_CALLBACK => {
-                harness.send(stop_transport());
-            }
-            LIFT_CALLBACK => {
-                harness.send(pedal(CC_SOSTENUTO, 0));
-            }
-            ROLL_CALLBACK => {
-                harness.playing();
-            }
-            SECOND_STOP_CALLBACK => {
-                harness.send(stop_transport());
-            }
-            _ => {}
-        },
-    );
+        });
 
     assert!(
         peak(&hosted_left[BEFORE]) > 0.0,
@@ -362,39 +357,34 @@ fn a_grand_boule_panel_panic_silences_only_the_addressed_piano() {
         if target != Target::Silent {
             harness.send(GraphCommand::SendMidiNote(TARGET, note_on(TARGET_NOTE)));
         }
-        render_master_at_callback_heads(
-            &mut harness,
-            CALLBACK,
-            CALLBACKS,
-            |callback, harness| {
-                if target != Target::Silent && callback == 1 {
-                    harness.send(GraphCommand::SendMidiControl(
-                        TARGET,
-                        MidiControlEvent {
-                            controller: CC_SUSTAIN,
-                            value: 127,
-                            channel: 0,
-                        },
-                    ));
-                }
-                if target != Target::Silent && released && callback == 2 {
-                    harness.send(GraphCommand::SendMidiNote(
-                        TARGET,
-                        grand_boule_release(TARGET_NOTE),
-                    ));
-                }
-                if target == Target::Panicked && callback == PANIC_CALLBACK {
-                    harness.send(GraphCommand::SendMidiControl(
-                        TARGET,
-                        MidiControlEvent {
-                            controller: CC_PANIC_ALL_SOUND_OFF,
-                            value: 0,
-                            channel: 0,
-                        },
-                    ));
-                }
-            },
-        )
+        render_master_at_callback_heads(&mut harness, CALLBACK, CALLBACKS, |callback, harness| {
+            if target != Target::Silent && callback == 1 {
+                harness.send(GraphCommand::SendMidiControl(
+                    TARGET,
+                    MidiControlEvent {
+                        controller: CC_SUSTAIN,
+                        value: 127,
+                        channel: 0,
+                    },
+                ));
+            }
+            if target != Target::Silent && released && callback == 2 {
+                harness.send(GraphCommand::SendMidiNote(
+                    TARGET,
+                    grand_boule_release(TARGET_NOTE),
+                ));
+            }
+            if target == Target::Panicked && callback == PANIC_CALLBACK {
+                harness.send(GraphCommand::SendMidiControl(
+                    TARGET,
+                    MidiControlEvent {
+                        controller: CC_PANIC_ALL_SOUND_OFF,
+                        value: 0,
+                        channel: 0,
+                    },
+                ));
+            }
+        })
     };
 
     for released in [false, true] {

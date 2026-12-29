@@ -110,15 +110,11 @@ pub(in crate::scheduler) fn render_toaster_reference(
         // well inside that, and the right channel starts one such channel
         // past the left. Nothing mutates the instrument between the render
         // and these reads.
-        left.extend_from_slice(unsafe {
-            std::slice::from_raw_parts(rendered_left, run_frames)
-        });
+        left.extend_from_slice(unsafe { std::slice::from_raw_parts(rendered_left, run_frames) });
         // SAFETY: `rendered_right` is the right channel one 4096-frame
         // channel past the left in that same buffer, so `run_frames` from it
         // stay inside the allocation, untouched since the render.
-        right.extend_from_slice(unsafe {
-            std::slice::from_raw_parts(rendered_right, run_frames)
-        });
+        right.extend_from_slice(unsafe { std::slice::from_raw_parts(rendered_right, run_frames) });
         rendered += run_frames;
         run += 1;
     }
@@ -153,7 +149,10 @@ pub(in crate::scheduler) const TOASTER_PARITY_RIM_RUN: usize = 5;
 /// the worklet drives the instrument — the pad index and the pad-side name
 /// apart, never as one `pad5_pan` string — so the body's own reading of
 /// those names is what an equality against this reference tests.
-pub(in crate::scheduler) fn drive_toaster_parity_reference(run: usize, instance: &mut ToasterInstance) {
+pub(in crate::scheduler) fn drive_toaster_parity_reference(
+    run: usize,
+    instance: &mut ToasterInstance,
+) {
     if run == 0 {
         instance.set_param("master_gain", 0.9);
         instance.set_pad_param(0, "tune", 3.0);

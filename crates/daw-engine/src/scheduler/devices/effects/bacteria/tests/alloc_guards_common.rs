@@ -35,7 +35,9 @@ pub(in crate::scheduler) const BACTERIA_SMUDGE_MODE: f32 = 7.0;
 /// is a copy into a fixed buffer and the `Vec` that holds the results
 /// is not: a name parsed inside a guard would be the allocation the
 /// guard exists to catch rather than anything the body did.
-pub(in crate::scheduler) fn bacteria_guard_writes(entries: &[(&str, f32)]) -> Vec<(BuiltinParamName, f32)> {
+pub(in crate::scheduler) fn bacteria_guard_writes(
+    entries: &[(&str, f32)],
+) -> Vec<(BuiltinParamName, f32)> {
     entries
         .iter()
         .map(|(name, value)| {
@@ -81,7 +83,10 @@ pub(in crate::scheduler) fn bacteria_guard_material(frames: usize) -> Vec<f32> {
 /// Every callback is inside the guard, the first one included: a
 /// warm-up run outside it would be exactly where a lazily sized
 /// buffer grew.
-pub(in crate::scheduler) fn render_bacteria_patch(patch: &[(BuiltinParamName, f32)], material: &[f32]) -> Vec<f32> {
+pub(in crate::scheduler) fn render_bacteria_patch(
+    patch: &[(BuiltinParamName, f32)],
+    material: &[f32],
+) -> Vec<f32> {
     const FRAMES: usize = 512;
     let frame_total = material.len();
     assert!(

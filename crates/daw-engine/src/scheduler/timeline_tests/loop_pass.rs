@@ -346,12 +346,7 @@ mod loop_pass_scope {
                     [
                         level_clip(4, EVERY_AT, EVERY_LEVEL, ClipPassScope::EveryPass),
                         level_clip(5, ENTRY_AT, ENTRY_LEVEL, ClipPassScope::EntryPass),
-                        level_clip(
-                            6,
-                            AFTER_WRAP_AT,
-                            AFTER_WRAP_LEVEL,
-                            ClipPassScope::AfterWrap,
-                        ),
+                        level_clip(6, AFTER_WRAP_AT, AFTER_WRAP_LEVEL, ClipPassScope::AfterWrap),
                     ]
                     .map(|clip| GraphCommand::AddClip(1, clip)),
                 ),

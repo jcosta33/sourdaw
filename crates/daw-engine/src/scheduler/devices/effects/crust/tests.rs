@@ -91,11 +91,7 @@ fn crust_patch() -> Vec<(BuiltinParamName, f32)> {
 /// A track carrying a ramp clip through a Crust insert, placed the way
 /// `commands/graph.rs` places a built-in effect: registered detached with
 /// no note store, then spliced at the head of the chain.
-fn track_with_crust(
-    harness: &mut Harness,
-    material: Vec<f32>,
-    patch: &[(BuiltinParamName, f32)],
-) {
+fn track_with_crust(harness: &mut Harness, material: Vec<f32>, patch: &[(BuiltinParamName, f32)]) {
     track_with_material_clip(harness, 1, 101, material);
     harness.send(GraphCommand::AddDetachedEffect(
         7,
@@ -151,8 +147,7 @@ fn a_hosted_crust_renders_the_worklet_samples_for_the_same_material() {
     // The hosted body takes the same entries reversed: parity only holds
     // if `CrustBody::load_patch` restores `style` to the front regardless
     // of where the record put it.
-    let reversed_patch: Vec<(BuiltinParamName, f32)> =
-        crust_patch().into_iter().rev().collect();
+    let reversed_patch: Vec<(BuiltinParamName, f32)> = crust_patch().into_iter().rev().collect();
 
     let mut harness = Harness::new(32);
     let material = crust_burst_material(RENDERED);

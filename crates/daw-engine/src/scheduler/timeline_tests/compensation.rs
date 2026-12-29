@@ -172,8 +172,7 @@ fn a_device_bypassed_again_after_running_reads_current_audio_rather_than_the_las
 /// rather than one strip's signal. A line left standing there replays the
 /// last bypass exactly as one on a track chain does.
 #[test]
-fn a_master_insert_bypassed_again_after_running_reads_current_audio_rather_than_the_last_bypass(
-) {
+fn a_master_insert_bypassed_again_after_running_reads_current_audio_rather_than_the_last_bypass() {
     const LATENCY: usize = 7;
     const ONSET: u64 = 64;
     let mut harness = Harness::new(32);
@@ -245,8 +244,8 @@ impl NativePlugin for BlockLengthRecordingPlugin {
 /// over exactly those frames — the unclamped ask would process a tail the
 /// timeline never wrote.
 #[test]
-fn a_master_insert_processes_exactly_the_clamped_frames_when_the_ask_exceeds_the_callback_ceiling(
-) {
+fn a_master_insert_processes_exactly_the_clamped_frames_when_the_ask_exceeds_the_callback_ceiling()
+{
     const ASK: usize = MAX_CALLBACK_FRAMES + 64;
     let mut harness = Harness::new(32);
     harness.playing();

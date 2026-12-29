@@ -55,9 +55,7 @@ fn native_grinder_model_actual_scheduler_matches_direct_network_and_retires_on_c
     harness.playing();
     harness.send(GraphCommand::AutomateDeviceParam {
         effect_id: 7,
-        param: DeviceParamTarget::Builtin(DeviceParam::BuiltinNamed(grinder_name(
-            "outputGain",
-        ))),
+        param: DeviceParamTarget::Builtin(DeviceParam::BuiltinNamed(grinder_name("outputGain"))),
         value: -3.0,
         at_frame: 4096,
     });
@@ -261,7 +259,8 @@ fn native_grinder_model_retired_queue_retains_budget_and_stale_incoming_ownershi
     let _serial = NATIVE_GRINDER_TEST.lock().unwrap();
     use daw_dsp::grinder::nam::native_admission::*;
     use std::sync::atomic::{AtomicU64, Ordering};
-    let text = r#"{"architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[0.5]}"#;
+    let text =
+        r#"{"architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[0.5]}"#;
     let authority = Arc::new(AtomicU64::new(1));
     let mut harness = Harness::new(128);
     track_with_grinder(&mut harness, grinder_burst_material(4096), &grinder_patch());
@@ -327,11 +326,11 @@ fn native_grinder_model_retired_queue_retains_budget_and_stale_incoming_ownershi
 }
 
 #[test]
-fn native_grinder_scheduled_clear_waits_for_retirement_capacity_and_shutdown_keeps_pending_owner(
-) {
+fn native_grinder_scheduled_clear_waits_for_retirement_capacity_and_shutdown_keeps_pending_owner() {
     let _serial = NATIVE_GRINDER_TEST.lock().unwrap();
     use std::sync::atomic::AtomicU64;
-    let text = r#"{"architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[0.5]}"#;
+    let text =
+        r#"{"architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[0.5]}"#;
     let authority = Arc::new(AtomicU64::new(1));
     let mut harness = Harness::new(4);
     track_with_grinder(&mut harness, grinder_burst_material(4096), &grinder_patch());

@@ -84,7 +84,11 @@ pub(in crate::scheduler) fn capture_tap_plugin(tap: &Arc<CaptureTap>) -> Box<dyn
     })
 }
 
-pub(in crate::scheduler) fn capture_block<'a>(left: &'a [f32], right: &'a [f32], served: bool) -> CaptureInputBlock<'a> {
+pub(in crate::scheduler) fn capture_block<'a>(
+    left: &'a [f32],
+    right: &'a [f32],
+    served: bool,
+) -> CaptureInputBlock<'a> {
     CaptureInputBlock {
         left,
         right,

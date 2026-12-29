@@ -101,8 +101,7 @@ fn saturated_queue_reserves_shutdown_retirement_off_the_callback_thread() {
     push_drop_tracking_plugin(&mut command_tx, 45, &dropped_tx, false);
     drop(command_tx);
     assert_eq!(dropped_rx.try_recv(), Err(mpsc::TryRecvError::Empty));
-    let live_reclaimer =
-        reclaim_on_background_thread(retired_rx.pop().expect("live retirement"));
+    let live_reclaimer = reclaim_on_background_thread(retired_rx.pop().expect("live retirement"));
     let shutdown_reclaimer =
         reclaim_on_background_thread(retired_rx.pop().expect("shutdown retirement"));
     for _ in 0..5 {
