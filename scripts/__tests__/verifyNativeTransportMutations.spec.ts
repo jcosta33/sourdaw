@@ -15,6 +15,7 @@ import {
     assertNativeSourceBinding,
     assertNativeTestResult,
     assertNativeWarmGraph,
+    assertNightlyNativeSourceBinding,
     hostedProbe,
     mutateTransportSource,
     NativeCommandOwnershipError,
@@ -205,6 +206,23 @@ describe('source and warm-graph admission', () => {
         expect(() => assertNativeWarmGraph('same', 'same')).not.toThrow();
         expect(() => assertNativeWarmGraph('candidate-graph', 'integration-graph')).toThrow('already-warm');
     });
+    const nightlyInput = {
+        commit: 'd'.repeat(40),
+        checkout: 'd'.repeat(40),
+        status: '',
+    };
+    it('binds a clean Nightly checkout to the exact commit it tests', () => {
+        expect(assertNightlyNativeSourceBinding(nightlyInput)).toEqual({ commit: nightlyInput.commit });
+    });
+    it.each([
+        { commit: undefined },
+        { commit: 'main' },
+        { commit: '--help' },
+        { checkout: 'e'.repeat(40) },
+        { status: ' M source.rs' },
+    ])('refuses incomplete, redirected or dirty nightly source %j', (change) => {
+        expect(() => assertNightlyNativeSourceBinding({ ...nightlyInput, ...change })).toThrow();
+    });
 });
 
 function hostedSourceFixture(
@@ -213,6 +231,7 @@ function hostedSourceFixture(
         mainGraph?: boolean;
         featureTransport?: boolean;
         unrelatedBase?: boolean;
+        nightly?: boolean;
     } = {}
 ) {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-native-feature-scope-'));
@@ -273,20 +292,25 @@ function hostedSourceFixture(
     if (options.unrelatedBase) {
         base = git('commit-tree', `${original}^{tree}`, '-m', 'unrelated event base');
     }
+    const hostedEnvironment: NodeJS.ProcessEnv = {
+        ...environment,
+        GITHUB_ACTIONS: 'true',
+        GITHUB_JOB: 'native-macos',
+        GITHUB_WORKSPACE: root,
+        GITHUB_SHA: integration,
+        GITHUB_OUTPUT: output,
+    };
+    if (options.nightly) {
+        hostedEnvironment.SOURDAW_NATIVE_TRANSPORT_NIGHTLY = '1';
+    } else {
+        hostedEnvironment.HEAD_SHA = head;
+        hostedEnvironment.BASE_SHA = base;
+    }
     return {
         root,
         output,
         summary: join(root, '.agents/artifacts/native-transport-mutations/summary.json'),
-        environment: {
-            ...environment,
-            GITHUB_ACTIONS: 'true',
-            GITHUB_JOB: 'native-macos',
-            GITHUB_WORKSPACE: root,
-            HEAD_SHA: head,
-            BASE_SHA: base,
-            GITHUB_SHA: integration,
-            GITHUB_OUTPUT: output,
-        },
+        environment: hostedEnvironment,
         platform: 'darwin' as const,
     };
 }
@@ -355,6 +379,103 @@ describe('hosted feature scope', () => {
             restored: false,
         });
         expect(existsSync(fixture.output)).toBe(false);
+    });
+});
+
+describe('nightly hosted source scope', () => {
+    it('runs the proof for an unchanged main checkout instead of scoping it away', async () => {
+        const fixture = hostedSourceFixture({ nightly: true });
+        await expect(hostedProbe(fixture)).rejects.toThrow('Missing job-private already-warm native target');
+        expect(JSON.parse(readFileSync(fixture.summary, 'utf8'))).toMatchObject({
+            mode: 'nightly',
+            headSha: fixture.environment.GITHUB_SHA,
+            integrationSha: fixture.environment.GITHUB_SHA,
+            result: 'incomplete',
+            restored: false,
+            error: 'Missing job-private already-warm native target',
+        });
+        expect(existsSync(fixture.output)).toBe(false);
+    });
+    it('refuses a nightly checkout that is not the revision under test', async () => {
+        const fixture = hostedSourceFixture({ nightly: true });
+        fixture.environment.GITHUB_SHA = 'f'.repeat(40);
+        await expect(hostedProbe(fixture)).rejects.toThrow(
+            'Expected clean native-macos nightly checkout and immutable commit SHA'
+        );
+        expect(JSON.parse(readFileSync(fixture.summary, 'utf8'))).toMatchObject({
+            mode: 'nightly',
+            result: 'incomplete',
+            restored: false,
+        });
+        expect(existsSync(fixture.output)).toBe(false);
+    });
+    it('refuses a dirty nightly checkout', async () => {
+        const fixture = hostedSourceFixture({ nightly: true });
+        writeFileSync(join(fixture.root, 'uncommitted.txt'), 'dirty\n');
+        await expect(hostedProbe(fixture)).rejects.toThrow(
+            'Expected clean native-macos nightly checkout and immutable commit SHA'
+        );
+        expect(existsSync(fixture.output)).toBe(false);
+    });
+});
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isRecordList(value: unknown): value is Array<Record<string, unknown>> {
+    return Array.isArray(value) && value.every(isRecord);
+}
+
+function readNightlyNativeMacosSteps(): Array<Record<string, unknown>> {
+    const parsed: unknown = parseDocument(
+        readFileSync(join(import.meta.dirname, '../../.github/workflows/nightly.yml'), 'utf8')
+    ).toJS();
+    if (!isRecord(parsed) || !isRecord(parsed.jobs)) {
+        throw new Error('nightly.yml must define the native-macos job');
+    }
+    const job = parsed.jobs['native-macos'];
+    if (!isRecord(job) || !isRecordList(job.steps)) {
+        throw new Error('nightly.yml must define the native-macos steps');
+    }
+    return job.steps;
+}
+
+describe('nightly native transport workflow wiring', () => {
+    it('runs the proof on every native-macos run and uploads its evidence', () => {
+        const steps = readNightlyNativeMacosSteps();
+        const names = steps.map((step) => (typeof step.name === 'string' ? step.name : ''));
+        const warmIndex = names.indexOf('Test the native crate');
+        const setupIndex = names.indexOf('Set up Node for native mutation proof');
+        const proofIndex = names.indexOf('Verify native transport mutation sensitivity');
+        const uploadIndex = names.indexOf('Upload native transport mutation evidence');
+        expect(warmIndex).toBeGreaterThanOrEqual(0);
+        expect(setupIndex).toBeGreaterThan(warmIndex);
+        expect(proofIndex).toBeGreaterThan(setupIndex);
+        expect(uploadIndex).toBeGreaterThan(proofIndex);
+
+        const setup = steps[setupIndex];
+        expect(setup?.uses).toMatch(/^actions\/setup-node@[0-9a-f]{40}$/u);
+        expect(setup?.with).toEqual({ 'node-version': '${{ env.NODE_VERSION }}' });
+
+        const proof = steps[proofIndex];
+        expect(proof?.id).toBe('native-mutations');
+        expect(proof?.run).toBe('node scripts/verifyNativeTransportMutations.ts');
+        expect(proof?.env).toEqual({ SOURDAW_NATIVE_TRANSPORT_NIGHTLY: '1' });
+        expect(proof?.['timeout-minutes']).toBe(20);
+        expect(proof?.if).toBeUndefined();
+
+        const upload = steps[uploadIndex];
+        expect(upload?.uses).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/u);
+        expect(upload?.if).toBe(
+            "${{ !cancelled() && (steps.native-mutations.outcome == 'success' || steps.native-mutations.outcome == 'failure') }}"
+        );
+        expect(upload?.with).toEqual({
+            name: 'native-transport-mutations-${{ github.sha }}-${{ github.run_attempt }}',
+            path: '.agents/artifacts/native-transport-mutations/',
+            'if-no-files-found': 'error',
+            'retention-days': 7,
+        });
     });
 });
 
