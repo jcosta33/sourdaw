@@ -224,6 +224,7 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     thinAutomation: false,
     quantizeAutomation: false,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,

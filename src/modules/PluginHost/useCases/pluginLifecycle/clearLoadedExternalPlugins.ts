@@ -1,3 +1,5 @@
+import { externalPluginEditorTouchState } from './externalPluginEditorTouchState';
+import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import {
     defaultExternalPluginActivationState,
     externalPluginActivationStore,
@@ -42,6 +44,9 @@ import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
  * pushes into a registry entry for a device that no longer exists.
  */
 export function clearLoadedExternalPlugins(): void {
+    for (const instanceId of externalPluginEditorTouchState.activations.keys()) {
+        setExternalPluginEditorTouchActivation(instanceId, undefined);
+    }
     externalPluginStateCaptureAuthority.invalidateAll();
     loadedExternalInstances.clear();
     loadedExternalInstancePluginIds.clear();

@@ -241,6 +241,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     thinAutomation: noFallbackScope,
     quantizeAutomation: noFallbackScope,
     restoreAutomationLanePoints: noFallbackScope,
+    recordHostedParameterTouch: noFallbackScope,
     restoreAutomationPointPresence: noFallbackScope,
     loadPreset: noFallbackScope,
     restorePresetDeviceChain: noFallbackScope,

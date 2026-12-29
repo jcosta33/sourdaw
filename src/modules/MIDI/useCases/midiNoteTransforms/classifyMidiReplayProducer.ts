@@ -246,6 +246,7 @@ const midiReplayProducerByActionType: {
     thinAutomation: producesNothing,
     quantizeAutomation: producesNothing,
     restoreAutomationLanePoints: producesNothing,
+    recordHostedParameterTouch: producesNothing,
     restoreAutomationPointPresence: producesNothing,
     loadPreset: producesNothing,
     restorePresetDeviceChain: producesNothing,

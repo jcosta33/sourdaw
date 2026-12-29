@@ -231,6 +231,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     thinAutomation: noApplicationIdRule,
     quantizeAutomation: noApplicationIdRule,
     restoreAutomationLanePoints: noApplicationIdRule,
+    recordHostedParameterTouch: noApplicationIdRule,
     restoreAutomationPointPresence: noApplicationIdRule,
     loadPreset: noApplicationIdRule,
     restorePresetDeviceChain: noApplicationIdRule,

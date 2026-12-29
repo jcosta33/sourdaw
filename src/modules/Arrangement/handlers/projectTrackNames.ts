@@ -294,6 +294,7 @@ export const trackNameProjectionByActionType: {
     thinAutomation: keepTrackNames,
     quantizeAutomation: keepTrackNames,
     restoreAutomationLanePoints: keepTrackNames,
+    recordHostedParameterTouch: keepTrackNames,
     restoreAutomationPointPresence: keepTrackNames,
     loadPreset: keepTrackNames,
     restorePresetDeviceChain: keepTrackNames,

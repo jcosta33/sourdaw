@@ -238,6 +238,7 @@ export const automationReferenceByActionType: {
     thinAutomation: automationReferenceRules.namesLaneOrContent,
     quantizeAutomation: automationReferenceRules.namesLaneOrContent,
     restoreAutomationLanePoints: automationReferenceRules.namesLaneOrContent,
+    recordHostedParameterTouch: automationReferenceRules.namesLaneOrContent,
     restoreAutomationPointPresence: automationReferenceRules.namesLaneOrContent,
     loadPreset: automationReferenceRules.namesLaneOrContent,
     restorePresetDeviceChain: automationReferenceRules.namesLaneOrContent,

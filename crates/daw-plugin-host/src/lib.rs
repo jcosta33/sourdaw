@@ -65,8 +65,8 @@ pub use traits::{
     signal_pending_process_refusal, signal_pending_service_change,
     take_pending_process_refusal_signal, take_pending_service_change_signal, AudioPlugin,
     EditorClosed, EditorVisibility, EditorWindowAsks, EditorWindowHost, EditorWindowResizer,
-    HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostTransport, HostedDetectorBinding,
-    HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequest,
+    HostMidiEvent, HostMidiMessage, HostParameterOrigin, HostParameterUpdate, HostTransport,
+    HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequest,
     PluginHostRequestNotifier, ProcessMode, ProcessingGate, ServiceChange, SharedEditorWindow,
     DEFAULT_EDITOR_CONTENT_SCALE, PROCESSING_START_REFUSED_REASON,
 };

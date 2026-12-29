@@ -126,6 +126,10 @@ pub struct PluginParameterEventDto {
     pub kind: PluginParameterEventKindDto,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub editor: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancelled: Option<bool>,
 }
 
 /// Payload of `plugin-parameter-events`: one instance's edits, in the order the
@@ -137,6 +141,8 @@ pub struct PluginParameterEventDto {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PluginParameterEvents {
     pub instance_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
     pub events: Vec<PluginParameterEventDto>,
 }
 
@@ -150,22 +156,28 @@ static DRAIN_STARTED: AtomicBool = AtomicBool::new(false);
 /// A gesture opens in one block and closes in another, so the pairing rule needs
 /// memory across drains: without it every tick would see an unbalanced fragment
 /// and either drop the close or invent an open.
-type OpenGestures = HashMap<String, HashSet<u32>>;
+type OpenGestures = HashMap<String, (u64, HashSet<u32>)>;
 
 fn to_dto(event: PluginParameterEvent) -> PluginParameterEventDto {
     match event.kind {
         PluginParameterEventKind::GestureBegin => PluginParameterEventDto {
             param_id: event.param_id,
+            editor: event.editor.then_some(true),
+            cancelled: event.cancelled.then_some(true),
             kind: PluginParameterEventKindDto::GestureBegin,
             value: None,
         },
         PluginParameterEventKind::Value => PluginParameterEventDto {
             param_id: event.param_id,
+            editor: event.editor.then_some(true),
+            cancelled: event.cancelled.then_some(true),
             kind: PluginParameterEventKindDto::Value,
             value: Some(event.value),
         },
         PluginParameterEventKind::GestureEnd => PluginParameterEventDto {
             param_id: event.param_id,
+            editor: event.editor.then_some(true),
+            cancelled: event.cancelled.then_some(true),
             kind: PluginParameterEventKindDto::GestureEnd,
             value: None,
         },
@@ -188,6 +200,7 @@ pub fn parameter_events_payload(
 
     Some(PluginParameterEvents {
         instance_id: instance_id.to_string(),
+        generation: None,
         events: batch.events.into_iter().map(to_dto).collect(),
     })
 }
@@ -213,7 +226,7 @@ fn drain_instance(
 /// the map locked would block every plugin command for as long as it ran.
 fn queues_to_drain(
     engine_plugins: &EnginePlugins,
-) -> Vec<(String, Arc<PluginParameterEventQueue>)> {
+) -> Vec<(String, u64, Arc<PluginParameterEventQueue>)> {
     let Ok(guard) = engine_plugins.lock() else {
         eprintln!("[Plugin] parameter-event drain failed to lock engine_plugins");
         return Vec::new();
@@ -225,7 +238,13 @@ fn queues_to_drain(
             instance
                 .parameter_events
                 .as_ref()
-                .map(|queue| (instance_id.clone(), Arc::clone(queue)))
+                .map(|queue| {
+                    (
+                        instance_id.clone(),
+                        instance.runtime.parameter_event_generation(),
+                        Arc::clone(queue),
+                    )
+                })
         })
         .collect()
 }
@@ -237,11 +256,14 @@ fn drain_once(
     events: &dyn EventSink,
 ) {
     let queues = queues_to_drain(engine_plugins);
-    open_gestures.retain(|instance_id, _| queues.iter().any(|(id, _)| id == instance_id));
+    open_gestures.retain(|instance_id, _| queues.iter().any(|(id, _, _)| id == instance_id));
 
-    for (instance_id, queue) in queues {
-        let open = open_gestures.entry(instance_id.clone()).or_default();
-        let batch = drain_instance(&queue, open);
+    for (instance_id, generation, queue) in queues {
+        let entry = open_gestures.entry(instance_id.clone()).or_default();
+        if entry.0 != generation {
+            *entry = (generation, HashSet::new());
+        }
+        let batch = drain_instance(&queue, &mut entry.1);
 
         if batch.dropped > 0 {
             eprintln!(
@@ -250,7 +272,8 @@ fn drain_once(
             );
         }
 
-        if let Some(payload) = parameter_events_payload(&instance_id, batch) {
+        if let Some(mut payload) = parameter_events_payload(&instance_id, batch) {
+            payload.generation = Some(generation);
             events.emit(PLUGIN_PARAMETER_EVENTS_EVENT, payload);
         }
     }
@@ -1032,6 +1055,7 @@ mod tests {
                 PLUGIN_PARAMETER_EVENTS_EVENT.to_string(),
                 serde_json::json!({
                     "instance_id": "inst-1",
+                    "generation": queue.generation(),
                     "events": [{ "param_id": 3, "kind": "value", "value": 0.25 }],
                 }),
             )]
@@ -1080,6 +1104,7 @@ mod tests {
                 PLUGIN_PARAMETER_EVENTS_EVENT.to_string(),
                 serde_json::json!({
                     "instance_id": "inst-1",
+                    "generation": queue.generation(),
                     "events": [{ "param_id": 5, "kind": "value", "value": 0.75 }],
                 }),
             )]
@@ -1541,8 +1566,11 @@ mod tests {
                 paired(vec![PluginParameterEvent::value(3, 0.25)], 0)
             ),
             Some(PluginParameterEvents {
+                generation: None,
                 instance_id: "inst-1".to_string(),
                 events: vec![PluginParameterEventDto {
+                    editor: None,
+                    cancelled: None,
                     param_id: 3,
                     kind: PluginParameterEventKindDto::Value,
                     value: Some(0.25),
@@ -1583,16 +1611,22 @@ mod tests {
             payload.events,
             vec![
                 PluginParameterEventDto {
+                    editor: None,
+                    cancelled: None,
                     param_id: 4,
                     kind: PluginParameterEventKindDto::GestureBegin,
                     value: None,
                 },
                 PluginParameterEventDto {
+                    editor: None,
+                    cancelled: None,
                     param_id: 4,
                     kind: PluginParameterEventKindDto::Value,
                     value: Some(0.6),
                 },
                 PluginParameterEventDto {
+                    editor: None,
+                    cancelled: None,
                     param_id: 4,
                     kind: PluginParameterEventKindDto::GestureEnd,
                     value: None,
@@ -1606,8 +1640,11 @@ mod tests {
     #[test]
     fn a_gesture_boundary_carries_no_value_on_the_wire() {
         let json = serde_json::to_string(&PluginParameterEvents {
+            generation: None,
             instance_id: "inst-7".to_string(),
             events: vec![PluginParameterEventDto {
+                editor: None,
+                cancelled: None,
                 param_id: 2,
                 kind: PluginParameterEventKindDto::GestureBegin,
                 value: None,
@@ -1624,8 +1661,11 @@ mod tests {
     #[test]
     fn the_payload_serialises_with_the_snake_case_wire_names_the_frontend_reads() {
         let json = serde_json::to_string(&PluginParameterEvents {
+            generation: None,
             instance_id: "inst-7".to_string(),
             events: vec![PluginParameterEventDto {
+                editor: None,
+                cancelled: None,
                 param_id: 2,
                 kind: PluginParameterEventKindDto::Value,
                 value: Some(0.5),

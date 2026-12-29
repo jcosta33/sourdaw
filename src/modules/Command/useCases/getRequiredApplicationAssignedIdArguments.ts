@@ -270,6 +270,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     thinAutomation: ruleDrivenArguments,
     quantizeAutomation: ruleDrivenArguments,
     restoreAutomationLanePoints: ruleDrivenArguments,
+    recordHostedParameterTouch: ruleDrivenArguments,
     restoreAutomationPointPresence: ruleDrivenArguments,
     loadPreset: ruleDrivenArguments,
     restorePresetDeviceChain: ruleDrivenArguments,

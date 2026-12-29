@@ -229,6 +229,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     thinAutomation: true,
     quantizeAutomation: true,
     restoreAutomationLanePoints: true,
+    recordHostedParameterTouch: true,
     restoreAutomationPointPresence: true,
     loadPreset: true,
     restorePresetDeviceChain: true,

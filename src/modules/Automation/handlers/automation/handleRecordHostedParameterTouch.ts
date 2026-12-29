@@ -1,0 +1,59 @@
+import { createHandler } from '#/utils/createHandler';
+
+import { pendingAutoMatch } from '../../useCases/automationRecording/autoMatchState';
+import { captureAutomationRecordingRollback } from '../../useCases/automationRecording/captureAutomationRecordingRollback';
+import { makeKey } from '../../useCases/automationRecording/makeKey';
+import { pendingHostedTouchRecordings } from '../../useCases/automationRecording/pendingHostedTouchRecordings';
+import { recordAutomationValue } from '../../useCases/automationRecording/recordAutomationValue';
+
+export const handleRecordHostedParameterTouch = createHandler<'recordHostedParameterTouch'>({
+    prepareAbort: (action) => {
+        const restoreRecording = captureAutomationRecordingRollback();
+        const key = makeKey(action.payload.trackId, action.payload.parameterId);
+        const previous = pendingAutoMatch.get(key);
+        const snapshot = previous ? { ...previous } : undefined;
+        return () => {
+            restoreRecording();
+            if (snapshot) {
+                pendingAutoMatch.set(key, { ...snapshot });
+            } else {
+                pendingAutoMatch.delete(key);
+            }
+        };
+    },
+    execute: (action, context) => {
+        const request = pendingHostedTouchRecordings.requests.get(action.payload.receiptId);
+        if (
+            !request ||
+            request.consumed ||
+            request.dispatchId !== context?.undoEntryId ||
+            request.trackId !== action.payload.trackId ||
+            request.parameterId !== action.payload.parameterId ||
+            request.laneId !== action.payload.laneId ||
+            (request.phase !== 'cancel' && !request.isCurrent())
+        ) {
+            return { status: 'no-write' };
+        }
+        pendingHostedTouchRecordings.requests.delete(action.payload.receiptId);
+        request.consumed = true;
+        if (request.phase === 'sample') {
+            recordAutomationValue(
+                request.trackId,
+                request.parameterId,
+                request.value,
+                request.beat,
+                request.authority.owner,
+                request.loopWraps
+            );
+        } else if (request.phase === 'release') {
+            request.authority.release();
+        } else {
+            request.authority.discard();
+        }
+        return { status: 'written' };
+    },
+    describe: () => ({ label: 'Record plugin Touch automation' }),
+    previewExecution: 'unsupported-external',
+    requiresAbortCompensation: false,
+    undoable: false,
+});

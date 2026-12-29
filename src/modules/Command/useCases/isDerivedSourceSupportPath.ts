@@ -250,6 +250,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     thinAutomation: noSupportPath,
     quantizeAutomation: noSupportPath,
     restoreAutomationLanePoints: noSupportPath,
+    recordHostedParameterTouch: noSupportPath,
     restoreAutomationPointPresence: noSupportPath,
     loadPreset: noSupportPath,
     restorePresetDeviceChain: noSupportPath,

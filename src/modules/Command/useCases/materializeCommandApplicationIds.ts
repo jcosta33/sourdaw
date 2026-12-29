@@ -395,6 +395,7 @@ const applicationIdMaterializerByActionType: {
     thinAutomation: materializeByIdRule,
     quantizeAutomation: materializeByIdRule,
     restoreAutomationLanePoints: materializeByIdRule,
+    recordHostedParameterTouch: materializeByIdRule,
     restoreAutomationPointPresence: materializeByIdRule,
     loadPreset: materializeByIdRule,
     restorePresetDeviceChain: materializeByIdRule,

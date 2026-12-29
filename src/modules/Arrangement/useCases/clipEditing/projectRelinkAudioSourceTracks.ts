@@ -349,6 +349,7 @@ const relinkPrefixStepByActionType: {
     thinAutomation: keepTracks,
     quantizeAutomation: keepTracks,
     restoreAutomationLanePoints: keepTracks,
+    recordHostedParameterTouch: keepTracks,
     restoreAutomationPointPresence: keepTracks,
     loadPreset: keepTracks,
     restorePresetDeviceChain: keepTracks,

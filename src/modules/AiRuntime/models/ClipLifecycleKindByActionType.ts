@@ -229,6 +229,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     thinAutomation: 'none',
     quantizeAutomation: 'none',
     restoreAutomationLanePoints: 'none',
+    recordHostedParameterTouch: 'none',
     restoreAutomationPointPresence: 'none',
     loadPreset: 'none',
     restorePresetDeviceChain: 'none',

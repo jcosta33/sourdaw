@@ -34,6 +34,9 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type AutomationLane, type AutomationPoint } from '../../../models/Automation';
 import { automationStore, type AutomationStoreState } from '../../../stores/automationStore';
 import { getAutomationHandlers } from '../../getAutomationHandlers';
+import { pendingAutoMatch } from '../autoMatchState';
+import { createHostedTouchAutomationRecording } from '../createHostedTouchAutomationRecording';
+import { pendingHostedTouchRecordings } from '../pendingHostedTouchRecordings';
 import { isRecordingAutomation } from '../isRecordingAutomation';
 import { makeKey } from '../makeKey';
 import { recordAutomationValue } from '../recordAutomationValue';
@@ -212,6 +215,105 @@ describe('recorded automation ride project authority and guarded action history'
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    it('consumes hosted claims once through Command and retains the recorded pass Undo', async () => {
+        const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
+        const keeper = createTrack({ id: 'keeper-track', name: 'Keeper', kind: 'audio', withoutDefaultDevice: true });
+        trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }, keeper], selectedTrackId: track.id, ghostClips: [] });
+        automationStore.set({ lanes: structuredClone([rideLane, keeperLane]) });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+        flushAutomergeStorageWrites();
+        startAutomationRecording();
+        let nativeCurrent = true;
+        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => nativeCurrent);
+        expect(recorder).toBeDefined();
+        if (!recorder) {
+            throw new Error('Expected the hosted recording owner');
+        }
+        const previousMetadata = structuredClone(actionHistoryStore.value);
+        const staleReceipt = pendingHostedTouchRecordings.nextReceipt;
+        expect(await recorder.sample(0.8, 2, 0)).toBe(true);
+        expect(pendingHostedTouchRecordings.requests.size).toBe(0);
+        await executeAppAction({ type: 'recordHostedParameterTouch', payload: {
+            receiptId: staleReceipt, trackId: track.id, parameterId: 'gain', laneId: rideLane.id,
+        } });
+        expect(await recorder.sample(0.2, 3, 0)).toBe(true);
+        expect(await recorder.sample(0.8, 4, 0)).toBe(true);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expectLanes(baseline, true);
+        expect(await recorder.release()).toBe(true);
+        expect(await recorder.release()).toBe(false);
+        expectLanes(touched, true);
+        stopAutomationRecording(8);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(actionHistoryStore.value).toStrictEqual(previousMetadata);
+        await undo();
+        expectLanes(baseline, true);
+        await redo();
+        expectLanes(touched, true);
+        nativeCurrent = false;
+        const expired = createHostedTouchAutomationRecording(track.id, 'gain', () => nativeCurrent);
+        expect(await expired?.sample(0.9, 5, 0)).toBe(false);
+        expect(pendingHostedTouchRecordings.requests.size).toBe(0);
+        expectLanes(touched, true);
+    });
+
+    it('refuses a consumed finish whose commit is withdrawn and restores pending samples and AutoMatch', async () => {
+        const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
+        const keeper = createTrack({ id: 'keeper-track', name: 'Keeper', kind: 'audio', withoutDefaultDevice: true });
+        trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }, keeper], selectedTrackId: track.id, ghostClips: [] });
+        automationStore.set({ lanes: structuredClone([rideLane, keeperLane]) });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+        flushAutomergeStorageWrites();
+        startAutomationRecording();
+        let nativeCurrent = true;
+        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => nativeCurrent);
+        if (!recorder) {
+            throw new Error('Expected the hosted recorder');
+        }
+        expect(await recorder.sample(0.8, 2, 0)).toBe(true);
+        const key = makeKey(track.id, 'gain');
+        const samplesBefore = structuredClone(pendingPoints.get(key));
+        pendingAutoMatch.set(key, { releasedValue: 0.25, startedAtSeconds: 1 });
+        const handler = getAutomationHandlers().recordHostedParameterTouch;
+        const execute = handler.execute;
+        const withdraw = vi.spyOn(handler, 'execute').mockImplementationOnce((action, context) => {
+            const result = execute(action, context);
+            nativeCurrent = false;
+            return result;
+        });
+        expect(await recorder.release()).toBe(false);
+        withdraw.mockRestore();
+        expectLanes(baseline, true);
+        expect(pendingPoints.get(key)).toEqual(samplesBefore);
+        expect(pendingAutoMatch.get(key)).toEqual({ releasedValue: 0.25, startedAtSeconds: 1 });
+        expect(touchActive.has(key)).toBe(true);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(pendingHostedTouchRecordings.requests.size).toBe(0);
+        await recorder.discard();
+    });
+
+    it('ends a native pass when wraps advance even if the next raw beat is higher', async () => {
+        const track = createTrack({ id: 'recording-track', name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
+        trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: track.id, ghostClips: [] });
+        automationStore.set({ lanes: [structuredClone(rideLane)] });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+        flushAutomergeStorageWrites();
+        startAutomationRecording();
+        const recorder = createHostedTouchAutomationRecording(track.id, 'gain', () => true);
+        if (!recorder) {
+            throw new Error('Expected the native pass recorder');
+        }
+        expect(await recorder.sample(0.8, 2, 0)).toBe(true);
+        expect(await recorder.sample(0.2, 3, 2)).toBe(true);
+        expect(automationStore.value?.lanes[0]?.points).toContainEqual({
+            beat: 1.5, value: 0.8, curve: 'linear', tension: 0,
+        });
+        expect(pendingPoints.get(makeKey(track.id, 'gain'))).toEqual([
+            { beat: 2.5, value: 0.2, curve: 'linear', tension: 0 },
+        ]);
+        await recorder.discard();
     });
 
     it.each(cases)(

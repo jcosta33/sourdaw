@@ -224,6 +224,7 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     thinAutomation: false,
     quantizeAutomation: false,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,

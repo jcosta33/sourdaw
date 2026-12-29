@@ -229,6 +229,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     thinAutomation: 'content',
     quantizeAutomation: 'content',
     restoreAutomationLanePoints: 'content',
+    recordHostedParameterTouch: 'content',
     restoreAutomationPointPresence: 'content',
     loadPreset: 'content',
     restorePresetDeviceChain: 'content',

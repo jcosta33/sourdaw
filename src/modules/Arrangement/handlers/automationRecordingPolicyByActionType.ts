@@ -238,6 +238,7 @@ export const automationRecordingPolicyByActionType: {
     thinAutomation: noPolicy,
     quantizeAutomation: noPolicy,
     restoreAutomationLanePoints: noPolicy,
+    recordHostedParameterTouch: noPolicy,
     restoreAutomationPointPresence: noPolicy,
     loadPreset: noPolicy,
     restorePresetDeviceChain: noPolicy,

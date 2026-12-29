@@ -50,6 +50,7 @@ export type RecordingSession = {
      * Absent/`null` until the first value lands.
      */
     lastRawBeat?: number | null;
+    lastNativeLoopWraps?: number;
     /**
      * The compensated beat of the FIRST gesture of the current writing span —
      * where latch's overwrite begins. Tracked on the session rather than read

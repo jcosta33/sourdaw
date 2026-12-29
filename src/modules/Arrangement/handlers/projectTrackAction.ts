@@ -451,6 +451,7 @@ export const trackProjectionByActionType: {
     thinAutomation: keepTrack,
     quantizeAutomation: keepTrack,
     restoreAutomationLanePoints: keepTrack,
+    recordHostedParameterTouch: keepTrack,
     restoreAutomationPointPresence: keepTrack,
     loadPreset: keepTrack,
     restorePresetDeviceChain: keepTrack,

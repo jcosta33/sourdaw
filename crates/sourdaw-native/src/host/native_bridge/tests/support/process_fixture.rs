@@ -61,6 +61,10 @@ impl HostedPluginRuntime for ProcessRecordingPlugin {
 
     fn sync_processing_state(&mut self) {}
 
+    fn acquire_parameter_on_audio_thread(&mut self, _param_id: u32) -> bool {
+        true
+    }
+
     fn set_transport(&mut self, _transport: HostTransport) {}
 
     fn process_with_parameter_updates(

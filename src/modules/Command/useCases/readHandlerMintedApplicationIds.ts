@@ -304,6 +304,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     thinAutomation: noHandlerMintedIds,
     quantizeAutomation: noHandlerMintedIds,
     restoreAutomationLanePoints: noHandlerMintedIds,
+    recordHostedParameterTouch: noHandlerMintedIds,
     restoreAutomationPointPresence: noHandlerMintedIds,
     loadPreset: noHandlerMintedIds,
     restorePresetDeviceChain: noHandlerMintedIds,

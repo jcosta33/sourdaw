@@ -243,6 +243,7 @@ export const plannedOwnerProjectorByActionType: {
     thinAutomation: projectEveryOwner,
     quantizeAutomation: projectEveryOwner,
     restoreAutomationLanePoints: projectEveryOwner,
+    recordHostedParameterTouch: projectEveryOwner,
     restoreAutomationPointPresence: projectEveryOwner,
     loadPreset: projectEveryOwner,
     restorePresetDeviceChain: projectEveryOwner,

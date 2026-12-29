@@ -237,6 +237,7 @@ export const rangeOverlapByActionType: {
     thinAutomation: rangeOverlapRules.none,
     quantizeAutomation: rangeOverlapRules.none,
     restoreAutomationLanePoints: rangeOverlapRules.none,
+    recordHostedParameterTouch: rangeOverlapRules.none,
     restoreAutomationPointPresence: rangeOverlapRules.none,
     loadPreset: rangeOverlapRules.none,
     restorePresetDeviceChain: rangeOverlapRules.none,

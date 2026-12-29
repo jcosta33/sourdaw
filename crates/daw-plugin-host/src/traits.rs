@@ -257,6 +257,14 @@ pub struct HostParameterUpdate {
     pub sample_offset: u32,
 }
 
+/// The producer of a parameter value, preserved while a processor defers it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HostParameterOrigin {
+    #[default]
+    Live,
+    Scheduled,
+}
+
 /// One MIDI note event handed to a plugin with a block.
 ///
 /// Its own type rather than the engine's, for the reason [`HostTransport`]
@@ -920,6 +928,15 @@ pub trait HostedPluginRuntime: AudioPlugin {
 
     /// Stage the transport handed to the plugin with the next block.
     fn set_transport(&mut self, transport: HostTransport);
+
+    /// Origins aligned with the next process call's parameter slice. RT-safe.
+    fn set_parameter_update_origins(&mut self, _origins: &[HostParameterOrigin]) {}
+
+    /// Refuse without mutation, or remove only this parameter's deferred scheduled
+    /// values. Called under exclusive audio access before a Touch acquisition.
+    fn acquire_parameter_on_audio_thread(&mut self, _param_id: u32) -> bool {
+        false
+    }
 
     /// Process a block with pending host-side parameter writes applied.
     fn process_with_parameter_updates(

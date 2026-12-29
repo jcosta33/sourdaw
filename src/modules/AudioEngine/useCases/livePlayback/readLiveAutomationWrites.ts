@@ -67,6 +67,7 @@ import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAu
 
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
 import { isNativeGlutenAutomationLeaf } from './isNativeGlutenAutomationLeaf';
+import { isNativeHostedTouchHeld } from './isNativeHostedTouchHeld';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
 import { nativeBuiltinAutomation } from './nativeBuiltinAutomation';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
@@ -168,6 +169,7 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
     return {
         ...projected,
         entries: projected.entries
+            .filter(({ target }) => !isNativeHostedTouchHeld(target))
             .filter(
                 ({ target }) =>
                     target.kind !== 'device-parameter' ||

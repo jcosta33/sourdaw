@@ -236,6 +236,7 @@ const runtimeActionMembershipByActionType = {
     removeYeastProcessor: true,
     reorderYeastProcessor: true,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreClip: false,
     restoreProjectVersion: false,
     restoreTrack: false,

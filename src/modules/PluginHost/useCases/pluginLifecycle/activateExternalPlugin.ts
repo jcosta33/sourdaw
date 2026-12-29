@@ -13,6 +13,7 @@ import {
 import { reviseExternalPluginTail, writeExternalPluginTail } from '../../stores/externalPluginTailStore';
 
 import { locallyEditedExternalInstances } from './acceptedExternalPluginStates';
+import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { activationFailureMessage } from './activationFailureMessage';
 import { type CarriedExternalPluginState } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
@@ -105,6 +106,7 @@ function publishLoadedInstance(
     instance: PluginInstance,
     onLatencyMs: ((latencyMs: number) => void) | undefined
 ): ExternalPluginActivationResult {
+    setExternalPluginEditorTouchActivation(instanceId, instance.parameter_event_generation);
     // Before anything else reads it. The metadata is in hand here, so the automation menu is populated
     // without a second round trip; a plugin that re-declares its parameters later is picked up by
     // `refreshExternalPluginParameters`.
@@ -311,6 +313,7 @@ function prepareActivationProjection({
     instanceId,
     onLatencyMs,
 }: ActivateExternalPluginInput): void {
+    setExternalPluginEditorTouchActivation(instanceId, undefined);
     loadedExternalInstances.add(instanceId);
     loadedExternalInstancePluginIds.set(instanceId, pluginId);
     if (pluginName === undefined) {

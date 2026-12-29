@@ -323,6 +323,7 @@ export const macroReplayPayloadResetByActionType: {
     thinAutomation: keepRecordedPayload,
     quantizeAutomation: keepRecordedPayload,
     restoreAutomationLanePoints: keepRecordedPayload,
+    recordHostedParameterTouch: keepRecordedPayload,
     restoreAutomationPointPresence: keepRecordedPayload,
     loadPreset: keepRecordedPayload,
     restorePresetDeviceChain: keepRecordedPayload,

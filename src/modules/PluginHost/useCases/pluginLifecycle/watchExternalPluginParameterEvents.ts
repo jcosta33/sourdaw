@@ -5,6 +5,7 @@ import { type PluginParameterEvents } from '../../repositories/pluginBridge/type
 
 import { type ExternalPluginParameterEdit } from './externalPluginParameterEditObservers';
 import { publishExternalPluginParameterEdit } from './publishExternalPluginParameterEdit';
+import { publishExternalPluginEditorTouches } from './publishExternalPluginEditorTouches';
 
 /**
  * The single live subscription, or `null` when none is running. Held as the
@@ -39,6 +40,7 @@ export function watchExternalPluginParameterEvents(): void {
     }
 
     subscription = onPluginParameterEvents((batch) => {
+        publishExternalPluginEditorTouches(batch);
         for (const event of batch.events) {
             publishExternalPluginParameterEdit(toEdit(batch.instance_id, event));
         }

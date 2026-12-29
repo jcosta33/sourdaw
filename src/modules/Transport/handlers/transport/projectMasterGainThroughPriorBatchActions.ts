@@ -256,6 +256,7 @@ export const masterGainProjectionByActionType: {
     thinAutomation: keepMasterPercent,
     quantizeAutomation: keepMasterPercent,
     restoreAutomationLanePoints: keepMasterPercent,
+    recordHostedParameterTouch: keepMasterPercent,
     restoreAutomationPointPresence: keepMasterPercent,
     loadPreset: keepMasterPercent,
     restorePresetDeviceChain: keepMasterPercent,

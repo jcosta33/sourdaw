@@ -1,0 +1,330 @@
+import { logger } from '#/infra/logger/appLogger';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { applyNativeHostedParameterTouch } from '#/modules/AudioEngine/useCases';
+import { automationStore } from '#/modules/Automation/stores';
+import { createHostedTouchAutomationRecording } from '#/modules/Automation/useCases';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import {
+    isExternalPluginEditorActivationCurrent,
+    observeExternalPluginEditorTouches,
+} from '#/modules/PluginHost/useCases';
+import { transportStore } from '#/modules/Transport/stores';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+type Touch = Parameters<Parameters<typeof observeExternalPluginEditorTouches>[0]>[0];
+type Command = Parameters<typeof applyNativeHostedParameterTouch>[0];
+type Target = Command['target'];
+type Recorder = NonNullable<ReturnType<typeof createHostedTouchAutomationRecording>>;
+type Current = {
+    event: Touch;
+    target: Target;
+    root: string;
+    status: 'held' | 'refused' | 'unobserved';
+    owesNativeRetirement: boolean;
+    finishRefused?: true;
+    recorder?: Recorder;
+};
+type Actor = {
+    queue: Touch[];
+    current?: Current;
+    draining: Promise<void> | null;
+    saturated: boolean;
+};
+const MAX_PENDING_EVENTS = 128;
+
+function sameGesture(left: Touch, right: Touch): boolean {
+    return left.generation === right.generation && left.gesture === right.gesture;
+}
+
+function findTarget(event: Touch): Target | undefined {
+    if (!transportStore.value?.isPlaying) {
+        return undefined;
+    }
+    for (const track of trackStore.value?.tracks ?? []) {
+        if (track.automationMode !== 'touch' || track.frozen || track.disabled) {
+            continue;
+        }
+        const device = track.devices.find((candidate) => candidate.externalInstanceId === event.instanceId);
+        if (!device || device.bypassed) {
+            continue;
+        }
+        const parameterId = String(event.parameterId);
+        const laneParameter = `${device.id}:${parameterId}`;
+        const hasLane = automationStore.value?.lanes.some(
+            (lane) => lane.trackId === track.id && lane.parameterId === laneParameter && lane.enabled
+        );
+        if (hasLane) {
+            return { kind: 'device-parameter', trackId: track.id, deviceId: device.id, parameterId };
+        }
+    }
+    return undefined;
+}
+
+function command(current: Current, operation: 'acquire' | 'write' | 'release', value?: number): Command {
+    const identity = {
+        kind: 'hosted-parameter-touch' as const,
+        target: current.target,
+        instanceId: current.event.instanceId,
+        generation: current.event.generation,
+        gesture: current.event.gesture,
+    };
+    if (operation === 'release') {
+        return { ...identity, operation };
+    }
+    if (value === undefined) {
+        throw new Error('A hosted Touch value is required');
+    }
+    return { ...identity, operation, value };
+}
+
+function sourceCurrent(current: Current): boolean {
+    const target = findTarget(current.event);
+    return (
+        captureProjectRootIdentity() === current.root &&
+        target?.trackId === current.target.trackId &&
+        target.deviceId === current.target.deviceId &&
+        isExternalPluginEditorActivationCurrent(current.event.instanceId, current.event.generation)
+    );
+}
+
+function report(reason: string): void {
+    logger.warn(reason);
+    notifyUser(`Plugin Touch automation: ${reason}`, 'warning');
+}
+
+async function finishRecording(current: Current, deliberate: boolean): Promise<boolean> {
+    if (!current.recorder) {
+        return true;
+    }
+    if (!deliberate || !sourceCurrent(current)) {
+        await current.recorder.discard();
+        return true;
+    }
+    let committed = false;
+    try {
+        committed = await current.recorder.release();
+    } catch (error) {
+        current.finishRefused = true;
+        current.status = 'unobserved';
+        logger.warn(String(error));
+        report(
+            'The recording finish could not be confirmed and return to automation is suspended. Stop playback or change automation mode to cancel the pending gesture.'
+        );
+        return false;
+    }
+    if (committed) {
+        return true;
+    }
+    current.finishRefused = true;
+    current.status = 'unobserved';
+    report(
+        'The pending ride was not saved and return to automation is suspended. Stop playback or change automation mode to cancel the unsaved ride.'
+    );
+    return false;
+}
+
+async function terminate(current: Current, deliberate: boolean): Promise<boolean> {
+    if (deliberate && current.finishRefused) {
+        return false;
+    }
+    if (!(await finishRecording(current, deliberate))) {
+        return false;
+    }
+    if (!current.owesNativeRetirement || captureProjectRootIdentity() !== current.root) {
+        return true;
+    }
+    const result = await applyNativeHostedParameterTouch(
+        command(current, 'release'),
+        () => captureProjectRootIdentity() === current.root
+    );
+    if (result.disposition === 'unobserved') {
+        report(
+            'The native return to automation could not be confirmed. The target remains held until its owner is resolved.'
+        );
+    } else if (result.disposition === 'refused' && (!('ownership' in result) || result.ownership !== 'none')) {
+        report(result.reason);
+    }
+    return true;
+}
+
+async function consumeTerminal(actor: Actor, event: Touch): Promise<void> {
+    if (!actor.current || !sameGesture(actor.current.event, event)) {
+        return;
+    }
+    const current = actor.current;
+    actor.current = undefined;
+    if (await terminate(current, event.kind === 'release')) {
+        return;
+    }
+    if (sourceCurrent(current)) {
+        actor.current = current;
+    } else {
+        await terminate(current, false);
+    }
+}
+
+type Accepted = Extract<Awaited<ReturnType<typeof applyNativeHostedParameterTouch>>, { disposition: 'applied' }>;
+type ValueTouch = Extract<Touch, { kind: 'value' }>;
+
+async function recordAcceptedSample(actor: Actor, current: Current, event: ValueTouch, result: Accepted): Promise<void> {
+    if (!result.isCurrent) {
+        current.status = 'unobserved';
+        report('The native sample did not retain its recording authority.');
+        return;
+    }
+    const target = current.target;
+    current.recorder ??= createHostedTouchAutomationRecording(
+        target.trackId,
+        `${target.deviceId}:${target.parameterId}`,
+        result.isCurrent
+    );
+    if (!current.recorder || !(await current.recorder.sample(event.value, result.beat, result.loopWraps))) {
+        await terminate(current, false);
+        actor.current = undefined;
+    }
+}
+
+async function consumeValue(actor: Actor, event: ValueTouch): Promise<void> {
+    if (actor.current && !sameGesture(actor.current.event, event)) {
+        const previous = actor.current;
+        actor.current = undefined;
+        await terminate(previous, false);
+    }
+    const target = findTarget(event);
+    if (!target || !isExternalPluginEditorActivationCurrent(event.instanceId, event.generation)) {
+        return;
+    }
+    const acquiring = actor.current === undefined;
+    const current: Current = actor.current ?? {
+        event,
+        target,
+        root: captureProjectRootIdentity(),
+        status: 'held',
+        owesNativeRetirement: false,
+    };
+    actor.current = current;
+    if (current.status !== 'held') {
+        return;
+    }
+    const result = await applyNativeHostedParameterTouch(
+        command(current, acquiring ? 'acquire' : 'write', event.value),
+        () => sourceCurrent(current)
+    );
+    if (acquiring) {
+        current.owesNativeRetirement = result.disposition !== 'refused';
+    }
+    if (result.disposition !== 'applied') {
+        current.status = result.disposition;
+        if (current.recorder) {
+            await current.recorder.discard();
+            current.recorder = undefined;
+        }
+        report(result.reason);
+        return;
+    }
+    await recordAcceptedSample(actor, current, event, result);
+}
+
+async function consume(actor: Actor, event: Touch): Promise<void> {
+    if (event.kind === 'value') {
+        await consumeValue(actor, event);
+    } else {
+        await consumeTerminal(actor, event);
+    }
+}
+
+function appendEvent(actor: Actor, event: Touch): void {
+    if (event.kind !== 'value') {
+        actor.saturated = false;
+    }
+    const last = actor.queue.at(-1);
+    if (event.kind === 'value' && last?.kind === 'value' && sameGesture(last, event)) {
+        actor.queue[actor.queue.length - 1] = event;
+    } else {
+        actor.queue.push(event);
+    }
+    if (actor.queue.length > MAX_PENDING_EVENTS) {
+        actor.saturated = true;
+        actor.queue = [{ ...(actor.current?.event ?? event), kind: 'cancel' }];
+        report('The editor event backlog exceeded its bound; the pending ride was cancelled.');
+    }
+}
+
+async function drain(actor: Actor): Promise<void> {
+    try {
+        while (actor.queue.length > 0) {
+            const next = actor.queue.shift();
+            if (next) {
+                await consume(actor, next);
+            }
+        }
+    } catch (error) {
+        report(String(error));
+        if (actor.current) {
+            const current = actor.current;
+            actor.current = undefined;
+            await terminate(current, false);
+        }
+        actor.queue = [];
+    }
+}
+
+export function initHostedPluginTouchRecording(): () => Promise<void> {
+    const actors = new Map<string, Actor>();
+    let disposed = false;
+    function enqueue(event: Touch): void {
+        if (disposed) {
+            return;
+        }
+        const key = JSON.stringify([event.instanceId, event.parameterId]);
+        const actor: Actor = actors.get(key) ?? { queue: [], draining: null, saturated: false };
+        actors.set(key, actor);
+        if (actor.saturated && event.kind === 'value') {
+            return;
+        }
+        appendEvent(actor, event);
+        if (actor.draining) {
+            return;
+        }
+        actor.draining = drain(actor).finally(() => {
+            actor.draining = null;
+            if (!actor.current && !actor.saturated) {
+                actors.delete(key);
+            }
+        });
+        void actor.draining.catch((error: unknown) => report(String(error)));
+    }
+    const unobserve = observeExternalPluginEditorTouches(enqueue);
+    function retireLostSources(): void {
+        for (const actor of actors.values()) {
+            if (actor.current && !sourceCurrent(actor.current)) {
+                enqueue({ ...actor.current.event, kind: 'cancel' });
+            }
+        }
+    }
+    const subscriptions = [
+        trackStore.subscribe(retireLostSources),
+        transportStore.subscribe(retireLostSources),
+        automationStore.subscribe(retireLostSources),
+    ];
+    return async () => {
+        unobserve();
+        for (const unsubscribe of subscriptions) {
+            unsubscribe();
+        }
+        for (const actor of actors.values()) {
+            if (actor.current) {
+                enqueue({ ...actor.current.event, kind: 'cancel' });
+            }
+        }
+        disposed = true;
+        await Promise.all([...actors.values()].map((actor) => actor.draining));
+        for (const actor of actors.values()) {
+            if (actor.current) {
+                await terminate(actor.current, false);
+                actor.current = undefined;
+            }
+        }
+        actors.clear();
+    };
+}

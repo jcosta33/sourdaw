@@ -27,6 +27,7 @@ pub mod retrospective;
 pub use device::InputOpenRefusal;
 pub mod engine_events;
 mod float_mode;
+pub mod hosted_touch;
 mod meter;
 pub mod midi;
 pub mod midi_fx;

@@ -4,6 +4,13 @@ import { type PluginParameterEvent, type PluginParameterEventKind, type PluginPa
 
 const PARAMETER_EVENT_KINDS: readonly PluginParameterEventKind[] = ['gesture_begin', 'value', 'gesture_end'];
 
+function hasValidProvenance(candidate: Partial<PluginParameterEvent>): boolean {
+    if (candidate.editor !== undefined && candidate.editor !== true) {
+        return false;
+    }
+    return candidate.cancelled === undefined || (candidate.cancelled === true && candidate.kind === 'gesture_end');
+}
+
 function isPluginParameterEvent(value: unknown): value is PluginParameterEvent {
     if (typeof value !== 'object' || value === null) {
         return false;
@@ -13,6 +20,9 @@ function isPluginParameterEvent(value: unknown): value is PluginParameterEvent {
         return false;
     }
     if (!PARAMETER_EVENT_KINDS.includes(candidate.kind as PluginParameterEventKind)) {
+        return false;
+    }
+    if (!hasValidProvenance(candidate)) {
         return false;
     }
     // A gesture boundary carries no setting, and a value event that lost its
@@ -30,6 +40,12 @@ function isPluginParameterEvents(value: unknown): value is PluginParameterEvents
     }
     const candidate = value as Partial<PluginParameterEvents>;
     if (typeof candidate.instance_id !== 'string' || !Array.isArray(candidate.events)) {
+        return false;
+    }
+    if (
+        candidate.generation !== undefined &&
+        (!Number.isSafeInteger(candidate.generation) || candidate.generation <= 0)
+    ) {
         return false;
     }
     return candidate.events.every(isPluginParameterEvent);

@@ -233,6 +233,7 @@ export const clipSatelliteReplacementByActionType: {
     thinAutomation: noReplacements,
     quantizeAutomation: noReplacements,
     restoreAutomationLanePoints: noReplacements,
+    recordHostedParameterTouch: noReplacements,
     restoreAutomationPointPresence: noReplacements,
     loadPreset: noReplacements,
     restorePresetDeviceChain: noReplacements,

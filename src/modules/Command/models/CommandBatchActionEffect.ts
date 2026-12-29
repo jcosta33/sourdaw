@@ -318,6 +318,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     thinAutomation: { delete: true, deletedObjects: countZero },
     quantizeAutomation: { delete: true },
     restoreAutomationLanePoints: NONE,
+    recordHostedParameterTouch: NONE,
     restoreAutomationPointPresence: NONE,
     loadPreset: NONE,
     restorePresetDeviceChain: NONE,

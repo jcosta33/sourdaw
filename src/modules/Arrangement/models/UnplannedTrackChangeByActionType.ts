@@ -224,6 +224,7 @@ export const unplannedTrackChangeByActionType: { readonly [Type in AppActionType
     thinAutomation: false,
     quantizeAutomation: false,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: true,
     restorePresetDeviceChain: true,

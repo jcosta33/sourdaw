@@ -264,6 +264,7 @@ const stampByActionType: Stamp = {
     thinAutomation: leaveUnstamped,
     quantizeAutomation: leaveUnstamped,
     restoreAutomationLanePoints: leaveUnstamped,
+    recordHostedParameterTouch: leaveUnstamped,
     restoreAutomationPointPresence: leaveUnstamped,
     loadPreset: leaveUnstamped,
     restorePresetDeviceChain: leaveUnstamped,

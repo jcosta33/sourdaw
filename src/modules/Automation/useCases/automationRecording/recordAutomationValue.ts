@@ -43,7 +43,8 @@ export function recordAutomationValue(
     parameterId: string,
     value: number,
     beat: number,
-    recordingOwner?: symbol
+    recordingOwner?: symbol,
+    nativeLoopWraps?: number
 ): void {
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
     if (!track || !RECORDING_MODES.has(track.automationMode)) {
@@ -103,7 +104,10 @@ export function recordAutomationValue(
     // gesture-driven detection can name, and equal to the last gesture, so the
     // boundary hold collapses to what the clear already covered.
     const previousRawBeat = session.lastRawBeat;
-    if (previousRawBeat !== undefined && previousRawBeat !== null && beat < previousRawBeat) {
+    const previousNativeLoopWraps = session.lastNativeLoopWraps;
+    const nativePassChanged = nativeLoopWraps !== undefined && previousNativeLoopWraps !== undefined &&
+        nativeLoopWraps > previousNativeLoopWraps;
+    if (previousRawBeat !== undefined && previousRawBeat !== null && (beat < previousRawBeat || nativePassChanged)) {
         commitRecordedPass(
             key,
             track.automationMode === 'write' || track.automationMode === 'latch' ? track.automationMode : 'touch',
@@ -114,6 +118,7 @@ export function recordAutomationValue(
         session.passWriteStartBeat = null;
     }
     session.lastRawBeat = beat;
+    session.lastNativeLoopWraps = nativeLoopWraps;
 
     // The session may have been seeded above with the raw `beat`; the
     // latency-compensated beat is the real start, so anchor it on first value.

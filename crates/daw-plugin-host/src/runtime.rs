@@ -15,8 +15,9 @@ use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
     AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
-    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
-    HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterOrigin,
+    HostParameterUpdate, HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier,
+    PluginError,
     PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
     Vst3LiveAudioPortId,
 };
@@ -264,6 +265,14 @@ impl HostedPluginRuntime for HostedRuntime {
 
     fn set_transport(&mut self, transport: HostTransport) {
         delegate!(self, backend => backend.set_transport(transport))
+    }
+
+    fn set_parameter_update_origins(&mut self, origins: &[HostParameterOrigin]) {
+        delegate!(self, backend => backend.set_parameter_update_origins(origins))
+    }
+
+    fn acquire_parameter_on_audio_thread(&mut self, param_id: u32) -> bool {
+        delegate!(self, backend => backend.acquire_parameter_on_audio_thread(param_id))
     }
 
     fn process_with_parameter_updates(

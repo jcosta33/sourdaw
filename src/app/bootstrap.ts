@@ -1,5 +1,6 @@
 // registerDependencies owns app singleton construction; bootstrap wires those
 // instances into module-owned dependency ports before runtime subscribers start.
+import { initHostedPluginTouchRecording } from './initHostedPluginTouchRecording';
 import { setRuntimeLogger } from '#/infra/logger/runtimeLogger';
 import { flushDeferredStorageNotice } from '#/infra/store/storage/storageFullNotice';
 import { externalClientManifestPort } from '#/modules/AgentAdapters/useCases';
@@ -547,6 +548,7 @@ export function bootstrapApplication(): void {
     initInputMonitoringProjectAccess();
     installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor);
     configureDeviceControlDependencies();
+    initHostedPluginTouchRecording();
     configureDeviceRuntimeSink();
     registerCommandHandlers();
     startDeviceStateSubscribers();

@@ -392,6 +392,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     thinAutomation: unaffected,
     quantizeAutomation: unaffected,
     restoreAutomationLanePoints: unaffected,
+    recordHostedParameterTouch: unaffected,
     restoreAutomationPointPresence: unaffected,
     loadPreset: unaffected,
     restorePresetDeviceChain: unaffected,

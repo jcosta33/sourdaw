@@ -58,6 +58,7 @@ import { readNativeEngineIncarnation } from '../nativeEngineIncarnation';
 import { type NativeGraphTransport } from './nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from './nativeTimelineMaterialLeases';
 import { readNativeStripReports } from './readNativeStripReports';
+import { readHostedParameterTouchReceipts } from './readHostedParameterTouchReceipts';
 import { registerNativeSampleBanks, type AcquireNativeSampleBank } from './registerNativeSampleBanks';
 import { releaseNativeSampleBankClaims } from './releaseNativeSampleBankClaims';
 import { type NativeGraphWireCommand } from './serializeAudioGraphCommand';
@@ -372,6 +373,7 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
             ...readOptionalLoopEnabled(payload.loopEnabled),
             ...identity,
             reports,
+            ...readHostedParameterTouchReceipts(payload.hostedParameterTouches, batch),
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
             attachedCrumbs: readAttachedCrumbsInstances(payload.attachedCrumbs),
         };

@@ -22,8 +22,9 @@ use crate::params::PluginParameter;
 use crate::traits::{
     signal_pending_process_refusal, signal_pending_service_change, AudioPlugin, AudioPort,
     AudioPortConnection, AudioPortDirection, AudioPortIdentity, AudioPortLayoutUnavailable,
-    AudioPortRole, EditorWindowResizer, HostMidiEvent, HostMidiMessage, HostParameterUpdate,
-    HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
+    AudioPortRole, EditorWindowResizer, HostMidiEvent, HostMidiMessage, HostParameterOrigin,
+    HostParameterUpdate, HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier,
+    PluginError,
     PluginHostRequestNotifier, ProcessMode, ProcessingGate, ProgrammeBinding, ServiceChange,
     Vst3LiveAudioPortId, DEFAULT_EDITOR_CONTENT_SCALE, MAX_MIDI_EVENTS_PER_BLOCK,
 };

@@ -244,6 +244,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     thinAutomation: anyArguments,
     quantizeAutomation: anyArguments,
     restoreAutomationLanePoints: anyArguments,
+    recordHostedParameterTouch: neverDeterministic,
     restoreAutomationPointPresence: anyArguments,
     loadPreset: anyArguments,
     restorePresetDeviceChain: anyArguments,

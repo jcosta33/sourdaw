@@ -232,6 +232,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     thinAutomation: ownControl,
     quantizeAutomation: ownControl,
     restoreAutomationLanePoints: ownControl,
+    recordHostedParameterTouch: ownControl,
     restoreAutomationPointPresence: ownControl,
     loadPreset: ownControl,
     restorePresetDeviceChain: ownControl,

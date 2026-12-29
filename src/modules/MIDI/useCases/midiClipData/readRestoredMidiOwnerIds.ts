@@ -240,6 +240,7 @@ const restoredMidiOwnerIdsByActionType: {
     thinAutomation: noOwnerIds,
     quantizeAutomation: noOwnerIds,
     restoreAutomationLanePoints: noOwnerIds,
+    recordHostedParameterTouch: noOwnerIds,
     restoreAutomationPointPresence: noOwnerIds,
     loadPreset: noOwnerIds,
     restorePresetDeviceChain: noOwnerIds,

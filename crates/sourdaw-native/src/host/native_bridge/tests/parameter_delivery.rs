@@ -309,3 +309,20 @@ fn an_audio_thread_write_refuses_a_non_finite_value() {
         "the refused write reached neither the queue nor the plugin"
     );
 }
+
+#[test]
+fn touch_takes_over_a_write_retained_by_an_unserved_hosted_block() {
+    let (mut slot, shared, processed) = process_recording_slot();
+    assert!(slot.apply_parameter_on_audio_thread(4, 0.1, 200));
+    shared.enqueue_parameter(9, 0.5).expect("live write admitted");
+    assert!(slot.apply_parameter_on_audio_thread(8, 0.8, 100));
+    let control = shared.try_claim_control().expect("idle seam");
+    slot.process_audio(&mut [0.0; 256], &mut [0.0; 256], 256);
+    assert!(!slot.acquire_parameter_on_audio_thread(4, 0.7));
+    drop(control);
+    assert!(slot.acquire_parameter_on_audio_thread(4, 0.7));
+    render_one_block(&mut slot);
+    assert_eq!(*processed.lock().expect("process log"), vec![vec![
+        (9, 0.5, 0), (8, 0.8, 0), (4, 0.7, 0),
+    ]]);
+}

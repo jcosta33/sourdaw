@@ -387,6 +387,7 @@ const projectTakeLaneActionByActionType: {
     thinAutomation: keepLanes,
     quantizeAutomation: keepLanes,
     restoreAutomationLanePoints: keepLanes,
+    recordHostedParameterTouch: keepLanes,
     restoreAutomationPointPresence: keepLanes,
     loadPreset: keepLanes,
     restorePresetDeviceChain: keepLanes,

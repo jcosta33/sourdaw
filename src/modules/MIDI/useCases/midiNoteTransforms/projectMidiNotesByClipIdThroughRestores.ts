@@ -437,6 +437,7 @@ const notesProjectionByActionType: {
     thinAutomation: noNotesProjection,
     quantizeAutomation: noNotesProjection,
     restoreAutomationLanePoints: noNotesProjection,
+    recordHostedParameterTouch: noNotesProjection,
     restoreAutomationPointPresence: noNotesProjection,
     loadPreset: noNotesProjection,
     restorePresetDeviceChain: noNotesProjection,

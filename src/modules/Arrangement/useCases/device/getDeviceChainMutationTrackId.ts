@@ -257,6 +257,7 @@ export const deviceChainMutationTrackIdByActionType: {
     thinAutomation: noMutatedTrack,
     quantizeAutomation: noMutatedTrack,
     restoreAutomationLanePoints: noMutatedTrack,
+    recordHostedParameterTouch: noMutatedTrack,
     restoreAutomationPointPresence: noMutatedTrack,
     loadPreset: payloadTrackId,
     restorePresetDeviceChain: payloadTrackId,

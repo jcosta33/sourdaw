@@ -266,6 +266,7 @@ const seedMaterializerByActionType: {
     thinAutomation: leaveSeedUnminted,
     quantizeAutomation: leaveSeedUnminted,
     restoreAutomationLanePoints: leaveSeedUnminted,
+    recordHostedParameterTouch: leaveSeedUnminted,
     restoreAutomationPointPresence: leaveSeedUnminted,
     loadPreset: leaveSeedUnminted,
     restorePresetDeviceChain: leaveSeedUnminted,

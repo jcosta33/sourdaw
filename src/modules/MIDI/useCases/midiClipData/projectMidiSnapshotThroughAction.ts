@@ -399,6 +399,7 @@ const midiSnapshotByActionType: {
     thinAutomation: unchangedSnapshot,
     quantizeAutomation: unchangedSnapshot,
     restoreAutomationLanePoints: unchangedSnapshot,
+    recordHostedParameterTouch: unchangedSnapshot,
     restoreAutomationPointPresence: unchangedSnapshot,
     loadPreset: unchangedSnapshot,
     restorePresetDeviceChain: unchangedSnapshot,

@@ -291,6 +291,7 @@ export const macroGeneratedIdByActionType: {
     thinAutomation: noGeneratedId,
     quantizeAutomation: noGeneratedId,
     restoreAutomationLanePoints: noGeneratedId,
+    recordHostedParameterTouch: noGeneratedId,
     restoreAutomationPointPresence: noGeneratedId,
     loadPreset: noGeneratedId,
     restorePresetDeviceChain: noGeneratedId,

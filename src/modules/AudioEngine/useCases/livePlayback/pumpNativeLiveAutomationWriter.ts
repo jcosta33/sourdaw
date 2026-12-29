@@ -43,6 +43,7 @@
  * the whole pass, and the tick path has already stood down on a carried device.
  */
 
+import { isNativeHostedTouchHeld } from './isNativeHostedTouchHeld';
 import { logger } from '#/infra/logger/appLogger';
 
 import {
@@ -569,6 +570,7 @@ function admitWindow(input: {
     const depths = queuedByGroup(pass);
     const drafts = pass.targets
         .filter(engineStillHoldsSlotDevice)
+        .filter((slot) => !isNativeHostedTouchHeld(slot.target))
         .map((slot): SlotDraft => ({ slot, writes: [], queued: slot.queued, cursorAdvance: 0, newStamps: [] }));
     for (const target of input.holds) {
         const draft = drafts.find((row) => targetKey(row.slot.target) === targetKey(target));

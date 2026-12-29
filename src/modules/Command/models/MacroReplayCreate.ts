@@ -404,6 +404,7 @@ export const macroReplayCreateByActionType: {
     thinAutomation: notAGeneratedCreate,
     quantizeAutomation: notAGeneratedCreate,
     restoreAutomationLanePoints: notAGeneratedCreate,
+    recordHostedParameterTouch: notAGeneratedCreate,
     restoreAutomationPointPresence: notAGeneratedCreate,
     loadPreset: notAGeneratedCreate,
     restorePresetDeviceChain: notAGeneratedCreate,
