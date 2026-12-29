@@ -44,11 +44,12 @@ export const MixerLevelReadout = ({
     valueSize = 'md',
 }: MixerLevelReadoutProps): ReactElement => {
     const rowRef = useRef<HTMLDivElement>(null);
-    const { columnRef, clipDb, reset } = usePeakHold(trackId);
+    const { peakRef, peakDescriptionRef, peakDescriptionId, clipDb, reset } = usePeakHold(trackId);
 
-    // The reset itself is the column's click, which this button's click bubbles into.
-    const focusGainSlider = () => {
+    // The clip mark clears the peak and returns focus to the gain slider.
+    const clearClipping = () => {
         rowRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
+        reset();
     };
 
     return (
@@ -57,23 +58,16 @@ export const MixerLevelReadout = ({
                 ref={rowRef}
                 align="stretch"
                 justify="center"
-                className={cn('min-h-[70px] w-full flex-1 gap-[5px]', clusterClassName)}
+                className={cn('relative min-h-[70px] w-full flex-1 gap-[5px]', clusterClassName)}
             >
                 <Stack className="w-[34px]">{control}</Stack>
-                {/* The pseudo-element widens the 5px column to a 24px click area that stays inside the strip
-                    and clear of the fader's cap. */}
-                <Stack
-                    ref={columnRef}
-                    onClick={reset}
-                    title={UNMEASURED_TITLE}
-                    className="relative w-[5px] cursor-pointer after:absolute after:inset-y-0 after:-left-[9px] after:w-6"
-                >
+                <Stack className="relative w-[5px]">
                     <LevelMeter trackId={trackId} />
                     {clipDb === null ? null : (
                         <button
                             type="button"
                             aria-label={`Clear clipping on ${channelName}`}
-                            onClick={focusGainSlider}
+                            onClick={clearClipping}
                             className="group absolute top-0 -left-[9px] z-10 size-6 cursor-pointer outline-none"
                         >
                             <span
@@ -87,6 +81,19 @@ export const MixerLevelReadout = ({
                         {clipDb === null ? '' : `${channelName} clipped`}
                     </span>
                 </Stack>
+                {/* The centered 44px control-and-meter group puts the meter's existing
+                    24px hit area 8px right of center. This transparent control covers it
+                    without changing the 5px visuals. */}
+                <button
+                    ref={peakRef}
+                    type="button"
+                    aria-label={`Reset peak on ${channelName}`}
+                    aria-describedby={peakDescriptionId}
+                    title={UNMEASURED_TITLE}
+                    onClick={reset}
+                    className="absolute inset-y-0 left-[calc(50%+8px)] w-6 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring forced-colors:focus-visible:outline-[CanvasText]"
+                />
+                <span ref={peakDescriptionRef} id={peakDescriptionId} className="sr-only">{UNMEASURED_TITLE}</span>
             </Row>
             {/* The line is as high as the value: an armed key overhangs it without moving what is under it. */}
             <Row justify="center" shrink={false} className={cn('h-3.5', tightMarks ? 'gap-0.5' : 'gap-[5px]')}>
