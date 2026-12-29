@@ -1,5 +1,6 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
 
+import { retireCrumbsTelemetry } from '../stores/crumbsTelemetryLease';
 import { notifyCrumbsProjectRetirement } from '../stores/crumbsProjectRetirement';
 import { crumbsStore, removeInstance } from '../stores/crumbsStore';
 import { padStore, removePadInstance } from '../stores/padStore';
@@ -8,6 +9,7 @@ import { sliceStore, removeSliceInstance } from '../stores/sliceStore';
 
 /** Retire session state before a newly installed project is projected. */
 export function retireCrumbsProjectSessions(): void {
+    retireCrumbsTelemetry();
     notifyCrumbsProjectRetirement();
     retireCrumbsPairedReconciles();
     const ids = new Set([

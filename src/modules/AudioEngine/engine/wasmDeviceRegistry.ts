@@ -23,7 +23,8 @@ import {
     grandBouleDescriptor,
     toasterDescriptor,
 } from './wasmDeviceDescriptors/noteSourceInstruments';
-import { crumbsDescriptor, levainDescriptor } from './wasmDeviceDescriptors/samplers';
+import { crumbsDescriptor } from './wasmDeviceDescriptors/crumbs';
+import { levainDescriptor } from './wasmDeviceDescriptors/samplers';
 import { type WasmDeviceDescriptor } from './wasmDeviceDescriptorSupport';
 
 export type { WasmDeviceCreateDeps, WasmDeviceDescriptor } from './wasmDeviceDescriptorSupport';
