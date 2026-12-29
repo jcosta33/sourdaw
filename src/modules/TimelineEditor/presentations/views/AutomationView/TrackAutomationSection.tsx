@@ -10,6 +10,8 @@ import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
 import { cn } from '#/utils/Styles/cn';
 
+import { useTracks } from '../../hooks/useTracks';
+
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type AutomationMode } from '../../../models/TrackViewTypes';
 import { addAutomationLaneWithBaseValue } from '../../helpers/addBuiltinAutomationLane';
@@ -104,6 +106,7 @@ export const TrackAutomationSection = ({
 }: TrackAutomationSectionProps): ReactElement => {
     const [isExpanded, setIsExpanded] = useState(true);
 
+    useTracks();
     const autoState = useStore<TrackAutomationState>(automationStore, { lanes: [] });
 
     const trackLanes = autoState.lanes.filter((length) => length.trackId === trackId && !length.clipId);

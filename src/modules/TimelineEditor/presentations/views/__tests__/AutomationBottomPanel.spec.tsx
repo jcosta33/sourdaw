@@ -495,6 +495,25 @@ describe('AutomationBottomPanel', () => {
         expect(screen.getByTestId('mode-control')).toHaveAttribute('data-count', '0');
     });
 
+    it('adds the selected send target from the bottom panel picker', () => {
+        mocks.getAutomationParameterOptions.mockReturnValue([{ id: 'send:room', name: 'Send: Room' }]);
+        renderSelectedTrack();
+        fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+        fireEvent.click(within(screen.getByRole('menu')).getByRole('button', { name: 'Send: Room' }));
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: 'track-1',
+                    parameterId: 'send:room',
+                    parameterName: 'Send: Room',
+                    laneId: expect.stringMatching(/^auto-/),
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
+    });
+
     it('puts the add-lane action inside the empty state it explains', () => {
         const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
         try {

@@ -4,6 +4,7 @@ import {
     getAutomationDeviceDescriptor,
 } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
+import { getSendAutomationBusId } from '#/modules/Automation/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import {
     createDeviceAutomationTargetId,
@@ -30,7 +31,15 @@ export const getAutomationParameterOptions = (
         { id: 'pan', name: 'Pan', min: -1, max: 1 },
     ];
 
-    const trackDevices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
+    const tracks = trackStore.value?.tracks ?? [];
+    const track = tracks.find((candidate) => candidate.id === trackId);
+    const trackDevices = track?.devices ?? [];
+    for (const send of track?.sends ?? []) {
+        const bus = tracks.find((candidate) => candidate.id === send.busId && candidate.kind === 'bus');
+        if (bus) {
+            params.push({ id: `send:${bus.id}`, name: `Send: ${bus.name}`, min: 0, max: 1 });
+        }
+    }
     for (let index = 0; index < devices.length; index++) {
         const device = devices[index]!;
         const deviceId = device.id ?? trackDevices[index]?.id;
@@ -52,6 +61,9 @@ export const getAutomationParameterOptions = (
                     min: param.minValue,
                     max: param.maxValue,
                 };
+                if (getSendAutomationBusId(option.id) !== null) {
+                    continue;
+                }
                 if (!param.automatable) {
                     option.unavailableReason = param.automationUnavailableReason;
                 }
@@ -68,7 +80,7 @@ export const getAutomationParameterOptions = (
             return true;
         }
         const exactLane = trackLanes.some((lane) => lane.parameterId === param.id);
-        if (exactLane || param.id === 'gain' || param.id === 'pan') {
+        if (exactLane || param.id === 'gain' || param.id === 'pan' || param.id.startsWith('send:')) {
             return !exactLane;
         }
         return !findEquivalentAutomationLane(param.id, trackLanes, devices, trackId);

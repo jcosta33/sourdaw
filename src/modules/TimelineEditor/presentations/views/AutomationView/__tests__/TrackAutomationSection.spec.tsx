@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
 import { addAutomationLane, toggleLaneCollapsed } from '#/modules/Automation/useCases';
-import { executeUserAppActionBatch } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 
 import { getAutomationParameterOptions } from '../../../helpers/automationViewHelpers';
 import { TrackAutomationSection } from '../TrackAutomationSection';
@@ -95,6 +95,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: vi.fn(() => Promise.resolve()),
     executeUserAppActionBatch: vi.fn(() => Promise.resolve()),
 }));
 
@@ -206,6 +207,26 @@ describe('TrackAutomationSection', () => {
         const modeControl = screen.getByTestId('mode-control');
         expect(modeControl).toHaveAttribute('data-mode', 'read');
         expect(modeControl).toHaveAttribute('data-count', '0');
+    });
+
+    it('adds the selected send target from the track picker', () => {
+        vi.mocked(getAutomationParameterOptions).mockReturnValue([
+            { id: 'send:room', name: 'Send: Room', min: 0, max: 1 },
+        ]);
+        render(<TrackAutomationSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add Send: Room' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: 'track-1',
+                    parameterId: 'send:room',
+                    parameterName: 'Send: Room',
+                    laneId: expect.stringMatching(/^auto-/),
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('batches a missing built-in device base value with addAutomationLane', () => {
