@@ -1025,7 +1025,7 @@ describe('TrackContextMenu', () => {
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText('Import Audio...'));
-        const fileInputs = Array.from(document.querySelectorAll('input[type=file]')) as HTMLInputElement[];
+        const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const audioInput = fileInputs.find((i) => i.accept === 'audio/*')!;
         const file = new File(['data'], 'clip.wav', { type: 'audio/wav' });
         Object.defineProperty(audioInput, 'files', { value: [file], configurable: true });
@@ -1068,7 +1068,7 @@ describe('TrackContextMenu', () => {
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText('Import MIDI...'));
-        const fileInputs = Array.from(document.querySelectorAll('input[type=file]')) as HTMLInputElement[];
+        const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type=file]'));
         const midiInput = fileInputs.find((i) => i.accept.includes('.mid'))!;
         const file = new File(['data'], 'song.mid', { type: 'audio/midi' });
         Object.defineProperty(midiInput, 'files', { value: [file], configurable: true });

@@ -35,7 +35,7 @@ import { defaultExternalPluginParameterState, externalPluginParameterStore } fro
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
 import { addAutomationLaneWithBaseValue } from '../../../helpers/addBuiltinAutomationLane';
-import { getAutomatableParams } from '../../../helpers/automationViewHelpers';
+import { getAutomationParameterOptions } from '../../../helpers/automationViewHelpers';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
 beforeEach(() => {
@@ -164,9 +164,9 @@ describe('Built-in automation lane missing base value reconciliation', () => {
     it('seeds a missing built-in parameter default when adding a lane and undoes/redoes atomically', async () => {
         const track = trackStore.value!.tracks[0]!;
         expect(Object.hasOwn(track.devices[0]!.parameterValues, MISSING_PARAM_ID)).toBe(false);
-        expect(getAutomatableParams(TRACK_ID, track.devices).some((param) => param.id === MISSING_TARGET_ID)).toBe(
-            true
-        );
+        expect(
+            getAutomationParameterOptions(TRACK_ID, track.devices).some((param) => param.id === MISSING_TARGET_ID)
+        ).toBe(true);
 
         const initial = readRoot();
         render(<Inspector />);

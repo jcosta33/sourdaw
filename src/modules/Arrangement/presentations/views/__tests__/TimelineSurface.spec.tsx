@@ -762,7 +762,7 @@ describe('TimelineSurface — marquee selection box', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
         // The marquee box is the only absolutely-positioned div with a numeric
         // left/top style derived from the selection.
-        const marquee = container.querySelector('[style*="left: 20px"]') as HTMLElement | null;
+        const marquee = container.querySelector<HTMLElement>('[style*="left: 20px"]');
         expect(marquee).not.toBeNull();
         // 40px (track a) + 60px (track b) = 100px tall; left=20px (2 beats * 10ppb).
         expect(marquee!.style.height).toBe('100px');
@@ -786,7 +786,7 @@ describe('TimelineSurface — marquee selection box', () => {
         });
 
         const { container } = renderWithTooltip(<TimelineSurface />);
-        const marquee = container.querySelector('[style*="left: 0px"]') as HTMLElement | null;
+        const marquee = container.querySelector<HTMLElement>('[style*="left: 0px"]');
         expect(marquee).not.toBeNull();
         // Row a 40 + two 24px lanes, then row b 50.
         expect(marquee!.style.height).toBe('138px');
@@ -807,7 +807,7 @@ describe('TimelineSurface — marquee selection box', () => {
         });
 
         const { container } = renderWithTooltip(<TimelineSurface />);
-        const marquee = container.querySelector('[style*="left: 0px"]') as HTMLElement | null;
+        const marquee = container.querySelector<HTMLElement>('[style*="left: 0px"]');
         expect(marquee!.style.height).toBe('64px');
     });
 
@@ -829,7 +829,7 @@ describe('TimelineSurface — marquee selection box', () => {
         });
 
         const { container } = renderWithTooltip(<TimelineSurface />);
-        const marquee = container.querySelector('[style*="left: 0px"]') as HTMLElement | null;
+        const marquee = container.querySelector<HTMLElement>('[style*="left: 0px"]');
         expect(marquee).not.toBeNull();
         expect(marquee!.style.top).toBe('64px');
         expect(marquee!.style.height).toBe('50px');
