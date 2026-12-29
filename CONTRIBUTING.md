@@ -19,23 +19,19 @@ less likely to make the DAW behave like a different DAW by accident.
 
 ## Checks
 
-Run only checks that can fail because of the files you changed. Examples:
+Pull request CI owns checking. Push the branch and let the exact-head required `Health gates` run
+decide the result; Nightly owns the complete unit suite, end-to-end train and coverage. Do not run
+local test, lint, typecheck, format, build, preflight or resource-guard checks. Include the CI
+result in the pull request evidence and describe known limitations plainly.
 
-- Markdown or other formatting: `pnpm format <changed-files>`
-- A focused test: `pnpm guard --profile focused -- pnpm test:run <file-or-narrow-directory>`
-- E2E code: the nightly owns the E2E suite.
-- Rust code: `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` and
-  `pnpm cargo:fmt --package <crate>`
-
-There is no generic `pnpm test` script. A broad check is not a substitute for
-choosing the checks affected by the change.
+There is no generic `pnpm test` script. Required CI selects its scope from the changed paths.
 
 ## Pull requests
 
 Create a focused branch and open a focused GitHub pull request. Complete the
 [pull request template](./.github/pull_request_template.md), link the relevant
-issue when one exists, and include evidence from the affected checks. Describe
-known limitations plainly.
+issue when one exists, and include the CI result (and any optional human
+verification). Describe known limitations plainly.
 
 For security issues, use the process in [SECURITY.md](./SECURITY.md), not a public
 issue.

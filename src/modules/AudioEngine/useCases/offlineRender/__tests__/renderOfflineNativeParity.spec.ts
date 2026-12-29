@@ -15,7 +15,8 @@
  *   - **Native leg** — the probe answers an in-process transport over the
  *     built addon (`crates/sourdaw-native/sourdaw-native.node`), so the render
  *     goes through `selectOfflineRenderEngine` → `renderOfflineWithNativeEngine`
- *     → `createNativeOfflineGraphBackend` → `render_graph_offline`, the exact
+ *     → `createNativeOfflineGraphBackend` → the sectioned
+ *     `begin_graph_offline` / `next_graph_offline_section` protocol, the exact
  *     production chain minus the Electron wire.
  *   - **Web leg** — the probe answers `available: false`, so the render takes
  *     the Web Audio path against the shared null-test harness
@@ -77,6 +78,7 @@
  */
 
 import { Buffer as NodeBuffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -281,7 +283,12 @@ function requireNativeHost(): NativeHostAddon {
 }
 
 /** What the export actually asked the engine to render, kept for the live-writer legs. */
-type CapturedRender = Readonly<{ batch: NativeGraphWireBatch; frames: number; sampleRate: number }>;
+type CapturedRender = Readonly<{
+    batch: NativeGraphWireBatch;
+    frames: number;
+    sampleRate: number;
+    printsCompensationHead: boolean;
+}>;
 
 const capturedRenders: CapturedRender[] = [];
 
@@ -311,7 +318,12 @@ function inProcessNativeTransport(host: NativeHostAddon): NativeGraphTransport {
             );
         },
         async renderGraphOffline(input) {
-            capturedRenders.push({ batch: input.batch, frames: input.frames, sampleRate: input.sampleRate });
+            capturedRenders.push({
+                batch: input.batch,
+                frames: input.frames,
+                sampleRate: input.sampleRate,
+                printsCompensationHead: input.printsCompensationHead ?? false,
+            });
             return host.renderGraphOffline(
                 input.batch,
                 input.frames,
@@ -321,7 +333,12 @@ function inProcessNativeTransport(host: NativeHostAddon): NativeGraphTransport {
             );
         },
         async beginGraphOffline(input) {
-            capturedRenders.push({ batch: input.batch, frames: input.frames, sampleRate: input.sampleRate });
+            capturedRenders.push({
+                batch: input.batch,
+                frames: input.frames,
+                sampleRate: input.sampleRate,
+                printsCompensationHead: input.printsCompensationHead ?? false,
+            });
             return host.beginGraphOffline(
                 input.batch,
                 input.frames,
@@ -787,6 +804,67 @@ function withWriterAutomation(
     return { ...render.batch, commands: [...withoutAutomation, ...commands] };
 }
 
+/**
+ * The live writer's batch through the same sectioned protocol the printed-head
+ * export uses. Empty sections are progress through the compensation head; a
+ * reply that is not whole stereo f32 frames or that over-delivers refuses the
+ * comparison. The writer's render id is its own, so cancelling it on failure
+ * cannot name the export's session.
+ */
+async function renderWriterThroughSections(
+    host: NativeHostAddon,
+    render: CapturedRender,
+    commands: readonly AudioGraphWriteParameterCommand[]
+): Promise<Uint8Array> {
+    const renderId = randomUUID();
+    const pcm = new Uint8Array(render.frames * 2 * 4);
+    let deliveredFrames = 0;
+    let opened = false;
+    try {
+        await host.beginGraphOffline(
+            withWriterAutomation(render, commands),
+            render.frames,
+            render.sampleRate,
+            renderId,
+            render.printsCompensationHead
+        );
+        opened = true;
+        while (deliveredFrames < render.frames) {
+            const bytes = await host.nextGraphOfflineSection(renderId);
+            if (bytes.byteLength === 0) {
+                continue;
+            }
+            if (bytes.byteLength % 8 !== 0) {
+                throw new Error(
+                    `the live-writer sectioned native render answered ${String(bytes.byteLength)} bytes; ` +
+                        'interleaved stereo f32 frames are 8 bytes each'
+                );
+            }
+            const replyFrames = bytes.byteLength / 8;
+            if (deliveredFrames + replyFrames > render.frames) {
+                throw new Error(
+                    `the live-writer sectioned native render answered ${String(replyFrames)} frames ` +
+                        `after ${String(deliveredFrames)} of ${String(render.frames)}`
+                );
+            }
+            pcm.set(bytes, deliveredFrames * 2 * 4);
+            deliveredFrames += replyFrames;
+        }
+    } catch (error: unknown) {
+        if (opened) {
+            try {
+                await host.cancelGraphOffline(renderId);
+            } catch (cancelError: unknown) {
+                process.stderr.write(
+                    `[live writer] cancel_graph_offline failed for ${renderId}: ${String(cancelError)}\n`
+                );
+            }
+        }
+        throw error;
+    }
+    return pcm;
+}
+
 /** The engine's interleaved f32 answer, as something `nullTest` can read. */
 function toRenderedBuffer(pcm: Uint8Array, render: CapturedRender): StubAudioBuffer {
     // Copied rather than viewed: a napi buffer carries no alignment guarantee,
@@ -1186,39 +1264,89 @@ describe('renderOffline — native/web export parity (#2225)', () => {
 
             const host = requireNativeHost();
             const transport = inProcessNativeTransport(host);
-            const comparison: {
-                rendered?: Readonly<{
-                    render: CapturedRender;
-                    fromExport: Uint8Array;
-                    fromWriter: Uint8Array;
-                }>;
-            } = {};
+            const observation: {
+                protocols: Array<'sectioned' | 'one-shot'>;
+                oneShotCalls: number;
+                sectionedBegins: number;
+                sectionPulls: number;
+                exportSections: Uint8Array[];
+                render?: CapturedRender;
+                fromWriter?: Uint8Array;
+            } = {
+                protocols: [],
+                oneShotCalls: 0,
+                sectionedBegins: 0,
+                sectionPulls: 0,
+                exportSections: [],
+            };
             mocks.probe.transport = {
                 ...transport,
                 async renderGraphOffline(input: Parameters<NativeGraphTransport['renderGraphOffline']>[0]) {
-                    // Both renders borrow the backend's admitted lease, before
-                    // renderOffline's finally disposes that backend.
-                    const fromExport = await transport.renderGraphOffline(input);
+                    observation.protocols.push('one-shot');
+                    observation.oneShotCalls += 1;
+                    return transport.renderGraphOffline(input);
+                },
+                async beginGraphOffline(input: Parameters<NativeGraphTransport['beginGraphOffline']>[0]) {
                     const render: CapturedRender = {
                         batch: input.batch,
                         frames: input.frames,
                         sampleRate: input.sampleRate,
+                        printsCompensationHead: input.printsCompensationHead ?? false,
                     };
+                    // Both renders borrow the backend's admitted lease, before
+                    // renderOffline's finally disposes that backend. The writer
+                    // renders before the export's native session opens, so a
+                    // writer failure leaves no export session to cancel.
                     const written = await runLiveAutomationPass({ endSeconds: RENDER_SECONDS });
-                    const fromWriter = await host.renderGraphOffline(
-                        withWriterAutomation(render, written),
-                        render.frames,
-                        render.sampleRate
-                    );
-                    comparison.rendered = { render, fromExport, fromWriter };
-                    return fromExport;
+                    const fromWriter = await renderWriterThroughSections(host, render, written);
+                    observation.render = render;
+                    observation.fromWriter = fromWriter;
+
+                    const answer = await transport.beginGraphOffline(input);
+                    observation.protocols.push('sectioned');
+                    observation.sectionedBegins += 1;
+                    return answer;
+                },
+                async nextGraphOfflineSection(input: Parameters<NativeGraphTransport['nextGraphOfflineSection']>[0]) {
+                    const section = await transport.nextGraphOfflineSection(input);
+                    observation.sectionPulls += 1;
+                    observation.exportSections.push(section);
+                    return section;
                 },
             };
             await runLeg('native');
-            if (!comparison.rendered) {
-                throw new Error('the native leg rendered nothing to compare against');
+
+            if (
+                observation.render === undefined ||
+                observation.fromWriter === undefined ||
+                observation.sectionedBegins !== 1 ||
+                observation.sectionPulls === 0
+            ) {
+                throw new Error(
+                    'the sectioned native export comparison is incomplete: observed ' +
+                        `protocols=[${observation.protocols.join(', ')}], ` +
+                        `beginGraphOffline=${String(observation.sectionedBegins)}, ` +
+                        `nextGraphOfflineSection=${String(observation.sectionPulls)}, ` +
+                        `one-shot renderGraphOffline=${String(observation.oneShotCalls)}; ` +
+                        'expected a printed-head export on beginGraphOffline then nextGraphOfflineSection'
+                );
             }
-            const { render, fromExport, fromWriter } = comparison.rendered;
+            const { render, fromWriter } = observation;
+            const expectedBytes = render.frames * 2 * 4;
+            const fromExport = new Uint8Array(
+                observation.exportSections.reduce((total, section) => total + section.byteLength, 0)
+            );
+            let offset = 0;
+            for (const section of observation.exportSections) {
+                fromExport.set(section, offset);
+                offset += section.byteLength;
+            }
+
+            expect(observation.protocols).toEqual(['sectioned']);
+            expect(observation.oneShotCalls).toBe(0);
+            expect(render.printsCompensationHead).toBe(true);
+            expect(fromExport.byteLength, 'export PCM').toBe(expectedBytes);
+            expect(fromWriter.byteLength, 'writer PCM').toBe(expectedBytes);
 
             const result = nullTest({
                 a: toRenderedBuffer(fromExport, render),

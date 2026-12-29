@@ -9,7 +9,8 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { createAiGenerationError } from '../errors/AiGenerationError';
 import { readBalancedObject } from '../services/readBalancedObject';
 
-// Consumer-local shape (AGENTS.md §95 — model isolation). Only the fields used here.
+// Consumer-local shape (docs/architecture/03-typescript-module.md
+// §Model isolation across modules). Only the fields used here.
 type Clip = {
     id: string;
     name: string;

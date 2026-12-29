@@ -587,11 +587,21 @@ type PanelBinding = {
      * `panel.actions.setX`. Only an explicit literal resolves.
      */
     readonly actionSource?: string;
+    /**
+     * Model table whose `knob(...)` rows render through one generic element and
+     * carry their bounds only in data, naming per-processor parameters rather
+     * than device descriptor parameters, so they remain unbound.
+     */
+    readonly unboundKnobTableSource?: string;
     readonly translation:
         | { readonly kind: 'identity' }
         | { readonly kind: 'table'; readonly source: string }
         | { readonly kind: 'proof'; readonly source: string; readonly panel: string };
 };
+
+// Rows of this table are rendered per-processor knobs whose ids are not device
+// descriptor parameters.
+const YEAST_PROCESSOR_KNOB_TABLE = 'src/modules/Yeast/models/ProcessorScalarControls.ts';
 
 const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     'builtin-crumbs': {
@@ -648,6 +658,7 @@ const PANEL_BINDINGS: Readonly<Record<string, PanelBinding>> = {
     },
     yeast: {
         presentationRoot: 'src/modules/Yeast/presentations',
+        unboundKnobTableSource: YEAST_PROCESSOR_KNOB_TABLE,
         translation: { kind: 'identity' },
     },
     crust: {
@@ -951,6 +962,16 @@ function buildPanelTranslator(binding: PanelBinding): (id: string) => string {
     return (id) => table.get(id) ?? id;
 }
 
+/**
+ * Counts the `knob(...)` rows of a model table whose bounds live only in data.
+ * They stay in the unbound census because a generic element renders them and
+ * their ids name per-processor parameters, not device descriptor parameters.
+ */
+function readUnboundKnobTableCount(source: string): number {
+    const text = stripComments(readFileSync(join(REPO_ROOT, source), 'utf8'));
+    return [...text.matchAll(/^[ \t]+knob\(\s*'/gm)].length;
+}
+
 function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTravel[]>; unbound: number } {
     const binding = PANEL_BINDINGS[deviceId]!;
     const translate = buildPanelTranslator(binding);
@@ -971,6 +992,9 @@ function readPanelKnobs(deviceId: string): { byParam: ReadonlyMap<string, KnobTr
             }
             existing.push({ ...knob, paramId: id });
         }
+    }
+    if (binding.unboundKnobTableSource !== undefined) {
+        unbound += readUnboundKnobTableCount(binding.unboundKnobTableSource);
     }
     return { byParam, unbound };
 }
@@ -2940,15 +2964,20 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             bacteria: 3,
             grinder: 0,
             proof: 10,
-            // Yeast's `ProcessorParams.tsx` renders one control per MIDI
-            // processor kind from a switch, and none of them names a descriptor
-            // parameter — the rack's per-processor params are not device
-            // parameters and the descriptor declares none (#4650). This is the
-            // largest single blind spot in the file and it is 48 controls wide.
+            // Yeast has two blind shapes (#4650): six inline knobs — five
+            // arpeggiator knobs in YeastPanel plus the groove amount — and 42
+            // table-driven per-processor knobs in ProcessorScalarControls, which
+            // render through a generic element and carry bounds only in data.
+            // None names a descriptor parameter, so this remains 48 unbound.
             yeast: 48,
             crust: 2,
             'grand-boule': 9,
         });
+
+        // The table rows render through one generic `<K>` and are pinned
+        // separately so a move between inline and table-driven controls cannot
+        // cancel out the 48 total.
+        expect(readUnboundKnobTableCount(YEAST_PROCESSOR_KNOB_TABLE)).toBe(42);
     });
 
     it('states the third leg’s coverage rather than implying it', () => {

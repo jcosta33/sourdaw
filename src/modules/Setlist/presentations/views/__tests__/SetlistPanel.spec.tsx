@@ -324,7 +324,7 @@ describe('SetlistPanel', () => {
         it('reflects the store countInBars value in a disabled spinbutton', () => {
             seed({ countInBars: 4 });
             render(<SetlistPanel />);
-            const input = screen.getByRole('spinbutton', { name: 'Count-in bars' }) as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Count-in bars' });
             expect(input.value).toBe('4');
             expect(input).toBeDisabled();
         });
@@ -341,7 +341,7 @@ describe('SetlistPanel', () => {
         it('does not call setCountIn when a change event fires on the disabled spinbutton', () => {
             seed({ countInBars: 2 });
             render(<SetlistPanel />);
-            const input = screen.getByLabelText('Count-in bars') as HTMLInputElement;
+            const input = screen.getByLabelText<HTMLInputElement>('Count-in bars');
             fireEvent.change(input, { target: { value: '5' } });
             expect(setCountIn).not.toHaveBeenCalled();
             expect(input.value).toBe('2');
@@ -390,7 +390,7 @@ describe('SetlistPanel', () => {
             seed({ name: 'Tour 2026' });
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Tour 2026' }));
-            const input = screen.getByRole('textbox') as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('textbox');
             fireEvent.change(input, { target: { value: '  Encore  ' } });
             fireEvent.blur(input);
             expect(renameSetlist).toHaveBeenCalledWith('Encore');
@@ -400,7 +400,7 @@ describe('SetlistPanel', () => {
             seed({ name: 'Tour 2026' });
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Tour 2026' }));
-            const input = screen.getByRole('textbox') as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('textbox');
             fireEvent.change(input, { target: { value: '   ' } });
             fireEvent.blur(input);
             expect(renameSetlist).not.toHaveBeenCalled();
@@ -410,7 +410,7 @@ describe('SetlistPanel', () => {
             seed({ name: 'Tour 2026' });
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Tour 2026' }));
-            const input = screen.getByRole('textbox') as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('textbox');
             fireEvent.change(input, { target: { value: 'Discarded' } });
             fireEvent.keyDown(input, { key: 'Escape' });
             expect(renameSetlist).not.toHaveBeenCalled();
@@ -422,7 +422,7 @@ describe('SetlistPanel', () => {
             seed({ items: [makeItem({ id: 'a', name: 'Opener' })] });
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Opener' }));
-            const input = screen.getByRole('textbox') as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('textbox');
             fireEvent.change(input, { target: { value: '  New Title  ' } });
             fireEvent.blur(input);
             expect(updateSetlistItem).toHaveBeenCalledWith('a', { name: 'New Title' });
@@ -432,7 +432,7 @@ describe('SetlistPanel', () => {
             seed({ items: [makeItem({ id: 'a', name: 'Opener' })] });
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Opener' }));
-            const input = screen.getByRole('textbox') as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('textbox');
             fireEvent.change(input, { target: { value: '' } });
             fireEvent.blur(input);
             expect(updateSetlistItem).not.toHaveBeenCalled();
@@ -442,7 +442,7 @@ describe('SetlistPanel', () => {
             seed({ items: [makeItem({ id: 'a', name: 'Opener' })] });
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Opener' }));
-            const input = screen.getByRole('textbox') as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('textbox');
             fireEvent.change(input, { target: { value: '  Encore  ' } });
             fireEvent.keyDown(input, { key: 'Enter' });
             expect(updateSetlistItem).toHaveBeenCalledWith('a', { name: 'Encore' });
@@ -456,7 +456,7 @@ describe('SetlistPanel', () => {
             seed({ items: [makeItem({ id: 'a', name: 'Opener' })] });
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Opener' }));
-            const input = screen.getByRole('textbox') as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('textbox');
             fireEvent.change(input, { target: { value: 'Discarded' } });
             fireEvent.keyDown(input, { key: 'Escape' });
             expect(updateSetlistItem).not.toHaveBeenCalled();
@@ -479,7 +479,7 @@ describe('SetlistPanel', () => {
             seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 125 })] });
             render(<SetlistPanel />);
             fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 2:05' }));
-            const input = screen.getByRole('textbox', { name: 'Duration for Opener' }) as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Duration for Opener' });
             expect(input.value).toBe('2:05');
             expect(goToItem).not.toHaveBeenCalled();
         });
@@ -491,7 +491,7 @@ describe('SetlistPanel', () => {
             fireEvent.doubleClick(button);
             expect(goToItem).not.toHaveBeenCalled();
             fireEvent.click(button);
-            const input = screen.getByRole('textbox', { name: 'Duration for Opener' }) as HTMLInputElement;
+            const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Duration for Opener' });
             expect(input.value).toBe('2:05');
             fireEvent.doubleClick(input);
             expect(goToItem).not.toHaveBeenCalled();

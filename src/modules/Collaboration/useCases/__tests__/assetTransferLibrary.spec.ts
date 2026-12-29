@@ -205,7 +205,11 @@ function armKnownFile(file: File) {
 }
 
 function admittedRecovery(transfer: AssetTransfer, hash: string): Promise<unknown> {
-    const attempts: unknown = Reflect.get(transfer, 'receiveAttempts');
+    const state: unknown = Reflect.get(transfer, 'state');
+    if (!isRecord(state)) {
+        throw new TypeError('Expected the transfer state owner');
+    }
+    const attempts: unknown = Reflect.get(state, 'receiveAttempts');
     if (!(attempts instanceof Map)) {
         throw new TypeError('Expected admitted receive attempts');
     }
@@ -989,7 +993,11 @@ describe('local library fulfillment through the real asset request boundary', ()
         await vi.waitFor(() => expect(getCachedAudioBuffer({ bufferId: firstBufferId })).toBe(firstPCM));
         expect(read).toHaveBeenCalledTimes(1);
         expect(installed.decode).toHaveBeenCalledTimes(1);
-        const callbacks: unknown = Reflect.get(transfer, 'callbacks');
+        const state: unknown = Reflect.get(transfer, 'state');
+        if (!isRecord(state)) {
+            throw new TypeError('Expected the transfer state owner');
+        }
+        const callbacks: unknown = Reflect.get(state, 'callbacks');
         if (!hasAvailabilityCallback(callbacks)) {
             throw new TypeError('Expected the actual installed availability callback');
         }
