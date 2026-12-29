@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import { createTrack, getPlannedTrackState } from '#/modules/Arrangement/useCases';
 
 import { type Modulator } from '../../../models/Modulator';
 import { modulationStore } from '../../../stores/modulationStore';
@@ -58,6 +58,22 @@ describe('modulation mapping history labels', () => {
         expect(handleAddMapping.describe(action, { actions: [remove, action], actionIndex: 1 }).label).toBe(
             'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
         );
+        const removeAll = { type: 'removeAllTracks' } as const;
+        const discard = { type: 'discardCreatedTrack', payload: { trackId: 'track-1' } } as const;
+        const discardMany = { type: 'discardCreatedTracks', payload: { trackIds: ['track-1'] } } as const;
+        for (const removal of [removeAll, discard, discardMany]) {
+            expect(handleAddMapping.describe(action, { actions: [removal, action], actionIndex: 1 }).label).toBe(
+                'Map Filter wobble to track-1 · device-1 · filter-cutoff (unresolved)'
+            );
+        }
+    });
+
+    it('retains the master after removing all tracks', () => {
+        const master = createTrack({ id: 'master', name: 'Master', kind: 'master' });
+        const tracks = trackStore.value?.tracks ?? [];
+        trackStore.set({ tracks: [...tracks, master], selectedTrackId: null });
+        const actions = [{ type: 'removeAllTracks' }, { type: 'selectTrack', payload: { trackId: 'master' } }] as const;
+        expect(getPlannedTrackState({ actions, actionIndex: 1 }, 'master')?.id).toBe('master');
     });
 
     it('names the source and destination on add and remove while preserving the mapping in replay actions', () => {

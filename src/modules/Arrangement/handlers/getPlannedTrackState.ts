@@ -560,8 +560,16 @@ function lookup<Type extends AppActionType>(
 export function getPlannedTrackState(context: HandlerValidationContext, trackId: string): Track | null {
     let present = getTrackStoreState()?.tracks.some((track) => track.id === trackId) ?? false;
     let planned: Track | null = null;
+    const live = getTrackStoreState()?.tracks.find((track) => track.id === trackId);
     for (const [actionIndex, action] of context.actions.slice(0, context.actionIndex).entries()) {
-        if (action.type === 'removeTrack' && action.payload.trackId === trackId) {
+        const removesTrack =
+            ((action.type === 'removeTrack' || action.type === 'discardCreatedTrack') &&
+                action.payload.trackId === trackId) ||
+            (action.type === 'discardCreatedTracks' && action.payload.trackIds.includes(trackId)) ||
+            (action.type === 'discardImportedStemSet' &&
+                (action.payload.folderId === trackId || action.payload.stemTrackIds.includes(trackId))) ||
+            (action.type === 'removeAllTracks' && (planned ?? live)?.kind !== 'master');
+        if (removesTrack) {
             present = false;
             planned = null;
             continue;
@@ -575,7 +583,7 @@ export function getPlannedTrackState(context: HandlerValidationContext, trackId:
     if (planned) {
         return planned;
     }
-    const current = present ? getTrackStoreState()?.tracks.find((track) => track.id === trackId) : undefined;
+    const current = present ? live : undefined;
     if (!current) {
         return null;
     }
