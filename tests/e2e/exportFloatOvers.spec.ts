@@ -201,12 +201,9 @@ function expectSamples(actual: Float32Array[], source: Float32Array[], gain: num
     for (const [channel, samples] of actual.entries()) {
         expect(samples).toHaveLength(FRAME_COUNT);
         const expected = source[channel];
-        if (!expected) {
-            throw new Error(`Missing source channel ${channel}`);
-        }
         let maxError = 0;
         for (let frame = 0; frame < FRAME_COUNT; frame += 1) {
-            maxError = Math.max(maxError, Math.abs(samples[frame]! - expected[frame]! * gain));
+            maxError = Math.max(maxError, Math.abs(samples[frame] - expected[frame] * gain));
         }
         expect(maxError, `channel ${channel} maximum sample error`).toBeLessThanOrEqual(tolerance);
     }
@@ -233,9 +230,6 @@ test('app export preserves signed float overs and lowers the complete integer mi
         const float = await decodedExport(floatPath, 32);
         expectSamples(float, source, gain, 0.000002);
         const [left, right] = float;
-        if (!left || !right) {
-            throw new Error('Export must have both stereo channels');
-        }
         const peak = float.reduce(
             (largest, samples) => samples.reduce((value, sample) => Math.max(value, Math.abs(sample)), largest),
             0
