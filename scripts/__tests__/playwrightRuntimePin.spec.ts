@@ -23,27 +23,41 @@ function nightlyE2eJob(): NightlyJob {
     return job;
 }
 
-function resolvedPlaywrightVersion(): string {
-    const packagePath = createRequire(import.meta.url).resolve('playwright/package.json');
-    const packageData: unknown = JSON.parse(readFileSync(packagePath, 'utf8'));
-    if (
-        typeof packageData !== 'object' ||
-        packageData === null ||
-        !('version' in packageData) ||
-        typeof packageData.version !== 'string'
-    ) {
-        throw new Error('Resolved Playwright package has no version');
-    }
-    return packageData.version;
+type ResolvedPlaywrightVersions = { runner: string; runtime: string };
+
+function resolvedPlaywrightVersions(): ResolvedPlaywrightVersions {
+    const require = createRequire(import.meta.url);
+    const readVersion = (packageName: string): string => {
+        const packagePath = require.resolve(`${packageName}/package.json`);
+        const packageData: unknown = JSON.parse(readFileSync(packagePath, 'utf8'));
+        if (
+            typeof packageData !== 'object' ||
+            packageData === null ||
+            !('version' in packageData) ||
+            typeof packageData.version !== 'string'
+        ) {
+            throw new Error(`Resolved ${packageName} package has no version`);
+        }
+        return packageData.version;
+    };
+    return {
+        runner: readVersion('@playwright/test'),
+        runtime: readVersion('playwright'),
+    };
 }
 
 describe('nightly Playwright runtime pin', () => {
+    it('resolves the E2E runner and Playwright runtime to one version', () => {
+        const { runner, runtime } = resolvedPlaywrightVersions();
+        expect(runner).toBe(runtime);
+    });
+
     it('pins the E2E container image to the resolved Playwright version and a digest', () => {
         const image = nightlyE2eJob().container?.image;
         const match = /^mcr\.microsoft\.com\/playwright:v(\d+\.\d+\.\d+)-noble@sha256:[0-9a-f]{64}$/.exec(
             String(image)
         );
-        expect(match?.[1]).toBe(resolvedPlaywrightVersion());
+        expect(match?.[1]).toBe(resolvedPlaywrightVersions().runtime);
     });
 
     it('passes the resolved Playwright version to the preinstalled runtime verifier', () => {
@@ -51,6 +65,8 @@ describe('nightly Playwright runtime pin', () => {
         const runtimeCommands = steps
             .map((step) => step.run)
             .filter((run): run is string => typeof run === 'string' && run.includes('verifyPlaywrightRuntime.ts'));
-        expect(runtimeCommands).toEqual([`node scripts/verifyPlaywrightRuntime.ts ${resolvedPlaywrightVersion()}`]);
+        expect(runtimeCommands).toEqual([
+            `node scripts/verifyPlaywrightRuntime.ts ${resolvedPlaywrightVersions().runtime}`,
+        ]);
     });
 });
