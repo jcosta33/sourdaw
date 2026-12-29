@@ -18,6 +18,7 @@ const LINT_RULE_CONFIG_BASELINE_PATHS = new Set([
     '.oxlint-preflight-quality.json',
     'eslint.config.mjs',
     'eslint-suppressions.json',
+    'oxlint-suppressions.json',
     'oxlint-quality-baseline.json',
     'eslint.size-baseline.mjs',
     'eslint.size-baseline.d.mts',
@@ -34,11 +35,14 @@ const LINT_CONFIG_BASENAMES = new Set([
     '.oxlintrc.json',
     '.oxlint-plugins.json',
     '.oxlint-quality.json',
+    '.prettierrc',
 ]);
 const LINT_CONFIG_BASENAME_PATTERNS = [
     /^tsconfig\..+\.json$/u,
     /^\.oxlint-preflight-.*\.json$/u,
     /^eslint\.config\..+$/u,
+    /^\.prettierrc\..+$/u,
+    /^prettier\.config\..+$/u,
 ];
 
 function isLintConfigBasename(path: string): boolean {

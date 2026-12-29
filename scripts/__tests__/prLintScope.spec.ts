@@ -334,6 +334,38 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(result.stdout).not.toContain('lint:full');
     });
 
+    it('keeps prettier ignore and editor config as declared non-lint skips', () => {
+        const ignore = '.prettierignore';
+        const editor = '.editorconfig';
+        const fixture = integrationFixture(
+            { [ignore]: 'dist/\n', [editor]: 'root = true\n' },
+            { [ignore]: 'build/\n', [editor]: 'root = true\n\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'skipped',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: sortByPath([
+                { path: ignore, status: 'M' },
+                { path: editor, status: 'M' },
+            ]),
+            skipped: sortByPath([
+                { path: ignore, reason: 'not-a-lint-target' },
+                { path: editor, reason: 'not-a-lint-target' },
+            ]),
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.invoked).toBe('');
+        expect(result.stdout).toContain(`lint: skip ${ignore} (not-a-lint-target)`);
+        expect(result.stdout).toContain(`lint: skip ${editor} (not-a-lint-target)`);
+        expect(result.stdout).toContain('lint: no changed or added lint targets');
+    });
+
     it('treats a rename source as deleted and lints the renamed target', () => {
         const oldPath = 'src/helpers/oldScore.ts';
         const newPath = 'src/helpers/newScore.ts';
@@ -425,6 +457,15 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         ['the eslint config', 'eslint.config.mjs', 'export default [];\n', 'export default [{ rules: {} }];\n'],
         ['the oxlint quality baseline', 'oxlint-quality-baseline.json', '{"rules":[]}\n', '{"rules":["x"]}\n'],
         ['the eslint suppressions', 'eslint-suppressions.json', '{}\n', '{"rule":1}\n'],
+        ['the oxlint suppressions', 'oxlint-suppressions.json', '{}\n', '{"rule":1}\n'],
+        ['the prettier config', '.prettierrc', '{"singleQuote":true}\n', '{"singleQuote":false}\n'],
+        ['a prettier config file', '.prettierrc.json', '{"singleQuote":true}\n', '{"singleQuote":false}\n'],
+        [
+            'a prettier config module',
+            'prettier.config.mjs',
+            'export default {};\n',
+            'export default { singleQuote: false };\n',
+        ],
         ['the root tsconfig', 'tsconfig.json', '{"compilerOptions":{}}\n', '{"compilerOptions":{"strict":true}}\n'],
         [
             'the tests tsconfig',
@@ -508,6 +549,30 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             { '.oxlintrc.json': DEFAULT_CONFIGS['.oxlintrc.json'] },
             {},
             { deleted: ['.oxlintrc.json'] }
+        );
+
+        expect(fixture.plan()).toEqual({ mode: 'full', reason: LINT_FULL_REASON });
+    });
+
+    it('requires the explicit full-lint exception when the oxlint suppression file is added alone', () => {
+        const fixture = integrationFixture({}, { 'oxlint-suppressions.json': '{}\n' });
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({ mode: 'full', reason: LINT_FULL_REASON });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe('lint:full\n');
+        expect(result.stdout).not.toContain('lint: skip');
+        expect(result.stdout).not.toContain('lint: no changed or added lint targets');
+    });
+
+    it('requires the explicit full-lint exception when the oxlint suppression file is deleted', () => {
+        const fixture = integrationFixture(
+            { 'oxlint-suppressions.json': '{}\n' },
+            {},
+            { deleted: ['oxlint-suppressions.json'] }
         );
 
         expect(fixture.plan()).toEqual({ mode: 'full', reason: LINT_FULL_REASON });
