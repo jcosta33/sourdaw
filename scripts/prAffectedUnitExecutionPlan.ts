@@ -495,7 +495,8 @@ export function resolveSelectedSpecPaths(root: string, selectedSpecs: readonly s
             );
         }
         seenRealPaths.add(real);
-        absoluteSpecs.push(resolve(root, spec));
+        // Vitest canonicalizes its root; a filter spelled through a symlinked checkout would collect nothing.
+        absoluteSpecs.push(resolve(canonicalRoot, spec));
     }
     return absoluteSpecs;
 }

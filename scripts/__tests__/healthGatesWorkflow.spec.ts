@@ -1913,6 +1913,7 @@ print('fixture passed')
                 throw new Error('missing affected-unit upload step');
             }
             expect(uploadStep.if).toBe('${{ always() }}');
+            expect(uploadStep['continue-on-error']).toBeUndefined();
             expect(toObject(uploadStep.with, 'affected-unit upload input')).toMatchObject({
                 name: 'pr-affected-unit-scope',
                 path: 'pr-affected-unit-scope.json',

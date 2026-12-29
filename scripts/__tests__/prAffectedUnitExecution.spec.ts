@@ -1,5 +1,14 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+    chmodSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -65,10 +74,11 @@ function git(root: string, ...args: string[]): string {
 function temporaryGitRoot(rootName?: string): { root: string; head: string } {
     const base = mkdtempSync(join(tmpdir(), 'pr-affected-unit-exec-'));
     folders.push(base);
-    const root = rootName === undefined ? base : join(base, rootName);
+    const rootCandidate = rootName === undefined ? base : join(base, rootName);
     if (rootName !== undefined) {
-        mkdirSync(root);
+        mkdirSync(rootCandidate);
     }
+    const root = realpathSync(rootCandidate);
     git(root, 'init', '-q', '-b', 'main');
     git(root, 'config', 'user.email', 'ci@example.invalid');
     git(root, 'config', 'user.name', 'Affected unit execution test');
@@ -229,6 +239,31 @@ describe('affected unit execution', () => {
         expect(result.summary).toContain(`- **Head:** \`${identity.head}\``);
         expect(result.summary).toContain(`- **Checkout:** \`${identity.checkout}\``);
     });
+
+    it.skipIf(process.platform === 'win32')(
+        'canonicalizes a checkout root reached through a symlink for collection and runner filters',
+        async () => {
+            const { root, head } = temporaryGitRoot();
+            writeSpec(root, ALPHA);
+            writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
+            const linkBase = mkdtempSync(join(tmpdir(), 'pr-affected-unit-exec-link-'));
+            folders.push(linkBase);
+            const symlinkedRoot = join(linkBase, 'symlinked-checkout');
+            symlinkSync(root, symlinkedRoot, 'dir');
+            expect(realpathSync(symlinkedRoot)).toBe(root);
+            expect(resolve(symlinkedRoot, ALPHA)).not.toBe(resolve(root, ALPHA));
+            const { runner, calls } = createRunner();
+
+            const result = await executeAffectedUnitPlan(symlinkedRoot, environmentFor(head), runner);
+
+            expect(result.exitCode).toBe(0);
+            expect(result.status).toBe('success');
+            expect(calls).toHaveLength(1);
+            expect(calls[0]?.args).toEqual(['test:run', resolve(root, ALPHA), '--maxWorkers=2']);
+            expect(calls[0]?.options.cwd).toBe(symlinkedRoot);
+        },
+        60_000
+    );
 
     it('rejects malformed, empty, inconsistent and non-affected selections before any runner call', async () => {
         const malformedCases: { name: string; write: (root: string, head: string) => void }[] = [

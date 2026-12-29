@@ -13,6 +13,8 @@ import {
     classifyAffectedUnitChanges,
     estimateAffectedUnitCostMs,
     planAffectedUnits,
+    renderAffectedUnitAnnotations,
+    renderAffectedUnitStepSummary,
     sealAffectedUnitPlan,
     validateValidationScopeManifest,
     type AffectedUnitPlanContent,
@@ -429,6 +431,40 @@ describe('affected unit plan classification', () => {
         const tampered = { ...first.content, selectedSpecs: [SPEC_A] };
         expect(manifestDigest(tampered)).not.toBe(sealed.digest);
     });
+
+    it('renders full and error summaries and annotations with fail-closed copy', async () => {
+        const { content: fullContent } = await planFor([change('src/modules/Sample/models/unreferenced.ts')], {
+            unitSpecs: [SPEC_A],
+            combined: [],
+        });
+        const full = sealAffectedUnitPlan(fullContent);
+        expect(full.outcome).toBe('full');
+        expect(renderAffectedUnitStepSummary(full)).toContain(
+            'A full-suite safety fallback is required. The execution step fails closed: it runs no unit tests and launches no full suite.'
+        );
+        const fullAnnotations = renderAffectedUnitAnnotations(full);
+        expect(fullAnnotations).toHaveLength(1);
+        expect(fullAnnotations[0]).toContain('::warning title=Affected unit tests (non-gating)::');
+        expect(fullAnnotations[0]).toContain(
+            'The execution step fails closed: no unit tests will run and no full suite will be launched.'
+        );
+
+        const { content: errorContent } = await planFor([change(SOURCE)], {
+            unitSpecs: [SPEC_A],
+            failSelection: true,
+        });
+        const error = sealAffectedUnitPlan(errorContent);
+        expect(error.outcome).toBe('error');
+        expect(renderAffectedUnitStepSummary(error)).toContain(
+            'The plan reported an error. The execution step fails closed: it runs no unit tests, launches no full suite, and the condition is not converted into a fallback or a pass.'
+        );
+        const errorAnnotations = renderAffectedUnitAnnotations(error);
+        expect(errorAnnotations).toHaveLength(1);
+        expect(errorAnnotations[0]).toContain('::error title=Affected unit tests (non-gating)::');
+        expect(errorAnnotations[0]).toContain(
+            'Fail closed: the execution step runs no unit tests and launches no full suite.'
+        );
+    });
 });
 
 describe('validation scope manifest validation and error outcomes', () => {
@@ -562,6 +598,9 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(readFileSync(output, 'utf8')).toContain('totalUnitSpecs=\n');
         expect(readFileSync(summary, 'utf8')).toContain('The plan reported an error. The execution step fails closed');
         expect(result.stdout).toContain('::error title=Affected unit tests (non-gating)::');
+        expect(result.stdout).toContain(
+            'Fail closed: the execution step runs no unit tests and launches no full suite.'
+        );
     });
 
     it('writes a sealed not-applicable plan, outputs and summary and exits zero', () => {

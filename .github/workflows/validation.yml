@@ -990,8 +990,10 @@ jobs:
   # unexpected failure from failing the reusable workflow and Gate, but a failed job still blocks
   # delivery admission. The plan and execution steps therefore also carry step-level
   # continue-on-error: expected full/error/test failures remain visible as failed steps and error
-  # annotations while the job and its check stay successful. A passing selected run makes no
-  # full-suite or coverage claim; Nightly remains the complete unit-suite and coverage authority.
+  # annotations while the job and its check stay successful. The artifact upload remains blocking,
+  # so a missing sealed plan is a real failure rather than a soft advisory outcome. A passing
+  # selected run makes no full-suite or coverage claim; Nightly remains the complete unit-suite and
+  # coverage authority.
   affected-unit:
     name: Affected unit tests (non-gating)
     needs: decide
