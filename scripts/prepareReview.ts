@@ -631,8 +631,15 @@ function recoverInterruptedBundle(
     ) {
         fail(recoveryMessage);
     }
-    for (const path of expectedGenerated) {
+    for (const [path, contents] of Object.entries(files)) {
         if (!lstatSync(join(previous, path), { throwIfNoEntry: false })?.isFile()) {
+            fail(recoveryMessage);
+        }
+        if (path === 'pr.md' || path === 'diff.patch') {
+            continue;
+        }
+        const expectedBytes = typeof contents === 'string' ? Buffer.from(contents) : contents;
+        if (!readFileSync(join(previous, path)).equals(expectedBytes)) {
             fail(recoveryMessage);
         }
     }

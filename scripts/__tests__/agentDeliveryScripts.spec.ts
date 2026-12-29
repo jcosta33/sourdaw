@@ -1080,7 +1080,16 @@ describe('interrupted review bundle preparation', () => {
         }
     }, 30_000);
 
-    it.each(['mismatched', 'ambiguous', 'alive', 'malformed', 'non-directory', 'patch mismatch', 'wrong inventory'])(
+    it.each([
+        'mismatched',
+        'ambiguous',
+        'alive',
+        'malformed',
+        'non-directory',
+        'patch mismatch',
+        'wrong inventory',
+        'altered contract',
+    ])(
         'preserves all artifacts when the interrupted backup is %s',
         (condition) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-uncertain-'));
@@ -1090,6 +1099,8 @@ describe('interrupted review bundle preparation', () => {
                 writeFileSync(join(destination, 'review.json'), 'Original caller evidence\n');
                 const previous = `${destination}.previous-99999-1000`;
                 renameSync(destination, previous);
+                const foreignEvidence = join(dirname(destination), 'foreign-evidence');
+                writeFileSync(foreignEvidence, 'Distinct foreign sibling evidence\n');
                 if (condition === 'mismatched') {
                     writeFileSync(
                         join(previous, 'manifest.json'),
@@ -1112,14 +1123,29 @@ describe('interrupted review bundle preparation', () => {
                 if (condition === 'wrong inventory') {
                     writeFileSync(
                         join(previous, 'manifest.json'),
-                        JSON.stringify({
-                            pr: 42,
-                            baseRefName: 'main',
-                            baseSha: 'b'.repeat(40),
-                            headSha: 'a'.repeat(40),
-                            generated: ['../foreign-evidence'],
-                        })
+                        `${JSON.stringify(
+                            {
+                                pr: 42,
+                                baseRefName: 'main',
+                                baseSha: 'b'.repeat(40),
+                                headSha: 'a'.repeat(40),
+                                generated: [
+                                    '../foreign-evidence',
+                                    'contracts/CLAUDE.md',
+                                    'diff.patch',
+                                    'manifest.json',
+                                    'pr.md',
+                                    'review-size.json',
+                                ],
+                                reviewPolicy: 'general-v1',
+                            },
+                            null,
+                            4
+                        )}\n`
                     );
+                }
+                if (condition === 'altered contract') {
+                    writeFileSync(join(previous, 'contracts', 'AGENTS.md'), 'Truncated governing contract\n');
                 }
                 const staging = `${destination}.staging-99997-3000`;
                 mkdirSync(staging);
@@ -1127,6 +1153,7 @@ describe('interrupted review bundle preparation', () => {
                 const preserved = condition === 'non-directory' ? `${previous}.saved` : previous;
                 const manifest = readFileSync(join(preserved, 'manifest.json'));
                 const patch = readFileSync(join(preserved, 'diff.patch'));
+                const governingContract = readFileSync(join(preserved, 'contracts', 'AGENTS.md'));
 
                 const expectedError =
                     condition === 'malformed' ? 'invalid review bundle manifest' : 'review bundle recovery uncertain';
@@ -1135,8 +1162,10 @@ describe('interrupted review bundle preparation', () => {
                 expect(existsSync(destination)).toBe(false);
                 expect(readFileSync(join(preserved, 'manifest.json'))).toEqual(manifest);
                 expect(readFileSync(join(preserved, 'diff.patch'))).toEqual(patch);
+                expect(readFileSync(join(preserved, 'contracts', 'AGENTS.md'))).toEqual(governingContract);
                 expect(readFileSync(join(preserved, 'review.json'), 'utf8')).toBe('Original caller evidence\n');
                 expect(readFileSync(join(staging, 'evidence.txt'), 'utf8')).toBe('Retain staged evidence\n');
+                expect(readFileSync(foreignEvidence, 'utf8')).toBe('Distinct foreign sibling evidence\n');
                 if (condition === 'ambiguous') {
                     expect(readFileSync(`${destination}.previous-99998-2000/review.json`, 'utf8')).toBe(
                         'Original caller evidence\n'
