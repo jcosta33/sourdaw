@@ -581,7 +581,8 @@ export function registerReviewReapprovalScenarios(): void {
                 f.state.beforeFence = () => moveContext(f, movement);
                 await expect(f.publish()).rejects.toThrow();
                 expect(f.state.posts).toBe(0);
-            }));
+            })
+        );
 
         it.each([
             'head',
