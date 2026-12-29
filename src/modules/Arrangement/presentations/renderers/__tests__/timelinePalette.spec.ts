@@ -1295,6 +1295,25 @@ describe.each(['dark', 'light'] as const)('the cause-based take fill gate in the
     });
 });
 
+describe('the chosen take outline after a clamped fade in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it('reads the emitted chosen line at 3:1 over every chosen outline ground', () => {
+        const palette = readTimelinePalette();
+        const clipColor = 'oklch(0.40 0.08 250)';
+        const take = palette.takeInk('#00ff00', [[clipColor]], true);
+        const grounds = outlineGrounds(palette, take, clipGrounds(palette, clipColor), true);
+        const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
+        const ratios = grounds.flatMap((ground) => [
+            contrast(take.line.rgba, ground),
+            contrast(comp(take.line.rgba), comp(ground)),
+        ]);
+
+        expect(take.line.rgba.every((channel) => channel >= 0 && channel <= 1)).toBe(true);
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
+    });
+});
+
 describe.each(['dark', 'light'] as const)('deep overlapping take stacks in the %s theme', (theme) => {
     beforeEach(() => applyTheme(theme));
 

@@ -331,9 +331,12 @@ function cacheValue<T>(cache: Map<string, T>, key: string, make: () => T): T {
 }
 
 function createClipInkCache(mixClipInk: TimelinePalette['clipInk']): TimelinePalette['clipInk'] {
-    const caches = Object.fromEntries(
-        CLIP_VARIANTS.map((variant) => [variant, new Map<string, ClipInk>()])
-    ) as Record<ClipInkVariant, Map<string, ClipInk>>;
+    const caches: Record<ClipInkVariant, Map<string, ClipInk>> = {
+        rest: new Map(),
+        selected: new Map(),
+        muted: new Map(),
+        mutedSelected: new Map(),
+    };
     return (color, variant) => cacheValue(caches[variant], color, () => mixClipInk(color, variant));
 }
 
@@ -345,7 +348,7 @@ function over(ink: Rgba, alpha: number, ground: Rgba): Rgba {
 
 /** `ink` if every ground lets it read, faded as far towards `fade` as that allows. */
 function fadedTo(ink: Rgba, fade: Rgba, reads: (candidate: Rgba) => boolean): Rgba {
-    const towards = (share: number): Rgba => mixOklab(fade, share, ink);
+    const towards = (share: number): Rgba => clampRgba(mixOklab(fade, share, ink));
     return towards(largestThatHolds((share) => reads(towards(share))));
 }
 
