@@ -250,7 +250,7 @@ function classifyDeliveryRefPath(primaryRoot: string, ref: string, number: numbe
     if (refStats.isFile()) {
         return 'regular';
     }
-    fail(`PR #${number} ${label} cannot be verified`);
+    return fail(`PR #${number} ${label} cannot be verified`);
 }
 
 function readDeliveryRefEntry(

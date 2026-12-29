@@ -476,7 +476,7 @@ function readCurrentAuthorityDeliveryReceiptCandidate(
             expectedReceipt: expected,
         };
     } catch {
-        fail(`PR #${pullRequest.number} delivery receipt was not durably verified`);
+        return fail(`PR #${pullRequest.number} delivery receipt was not durably verified`);
     }
 }
 
