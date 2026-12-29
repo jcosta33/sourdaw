@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { getTrackPeakLevel, getMasterPeakLevel, VUMeter } from '#/modules/AudioEngine/useCases';
 import { METER_CLIP_DB, METER_FLOOR_DB, METER_HOT_DB } from '#/utils/audioLevelLaw';
@@ -35,94 +35,106 @@ const METER_FILL_STYLE: CSSProperties = { clipPath: 'inset(var(--meter-covered, 
 const METER_GAPS_CLASS_NAME =
     'absolute inset-0 [background:repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px)] forced-colors:hidden';
 
-export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
-    const [schedulerId] = useState(() => `meter-${crypto.randomUUID()}`);
-    /** The `role="meter"` element, updated imperatively by the tick. */
-    const meterRef = useRef<HTMLDivElement>(null);
-    /** The VU, peak, gap and hold layers. Hidden while nobody measures, so `null` does not look like silence. */
-    const barRef = useRef<HTMLDivElement>(null);
-    /** The smoothed VU fill. Its own local `--meter-covered` keeps it independent of the peak cover. */
-    const vuRef = useRef<HTMLDivElement>(null);
-    /** The peak-hold line; its top position is the held level. */
-    const holdRef = useRef<HTMLDivElement>(null);
+type MeterRefs = {
+    meter: RefObject<HTMLDivElement | null>;
+    bar: RefObject<HTMLDivElement | null>;
+    vu: RefObject<HTMLDivElement | null>;
+    hold: RefObject<HTMLDivElement | null>;
+};
+
+type MeterPainters = {
+    announceMeterValue: (valueText: string, valueNow: number) => void;
+    paintBar: (covered: string | null) => void;
+    paintVu: (covered: string) => void;
+    paintHold: (top: string | null) => void;
+};
+
+function createMeterPainters({ meter: meterRef, bar: barRef, vu: vuRef, hold: holdRef }: MeterRefs): MeterPainters {
+    let announcedText = '';
+    let coveredText = '';
+    let vuCoveredText = '';
+    let holdTopText = '';
+
+    /**
+     * `aria-valuetext` is what a screen reader announces in place of `aria-valuenow`, so
+     * "unavailable" can be said without leaving `role="meter"` non-conformant or asserting
+     * a level nobody measured.
+     */
+    const announceMeterValue = (valueText: string, valueNow: number): void => {
+        const meter = meterRef.current;
+        if (announcedText === valueText || !meter) {
+            return;
+        }
+        announcedText = valueText;
+        meter.setAttribute('aria-valuetext', valueText);
+        meter.setAttribute('aria-valuenow', valueNow.toFixed(1));
+    };
+
+    /** `null` removes the bar; a share paints it with that much still covered. */
+    const paintBar = (covered: string | null): void => {
+        const bar = barRef.current;
+        const meter = meterRef.current;
+        if (!bar || !meter) {
+            return;
+        }
+        if (covered === null) {
+            coveredText = '';
+            if (!bar.hidden) {
+                bar.hidden = true;
+            }
+            return;
+        }
+        if (covered === coveredText) {
+            return;
+        }
+        coveredText = covered;
+        meter.style.setProperty('--meter-covered', covered);
+        bar.hidden = false;
+    };
+
+    /** The VU layer owns its local cover, so its ballistics never move the peak fill. */
+    const paintVu = (covered: string): void => {
+        const vu = vuRef.current;
+        if (!vu || covered === vuCoveredText) {
+            return;
+        }
+        vuCoveredText = covered;
+        vu.style.setProperty('--meter-covered', covered);
+    };
+
+    /** `null` hides the hold line; a top share places it at the held level. */
+    const paintHold = (top: string | null): void => {
+        const hold = holdRef.current;
+        if (!hold) {
+            return;
+        }
+        if (top === null) {
+            holdTopText = '';
+            if (!hold.hidden) {
+                hold.hidden = true;
+            }
+            return;
+        }
+        if (top === holdTopText && !hold.hidden) {
+            return;
+        }
+        holdTopText = top;
+        hold.style.setProperty('top', top);
+        hold.hidden = false;
+    };
+
+    return { announceMeterValue, paintBar, paintVu, paintHold };
+}
+
+function useMeterFrame(trackId: string | null, schedulerId: string, refs: MeterRefs): void {
+    const { meter, bar, vu, hold } = refs;
 
     useEffect(() => {
         const vuMeter = new VUMeter();
         const vuSample = new Float32Array(1);
         let heldPeak = 0;
         let heldPeakTime = 0;
-        let announcedText = '';
-        let coveredText = '';
-        let vuCoveredText = '';
-        let holdTopText = '';
-
-        /**
-         * `aria-valuetext` is what a screen reader announces in place of `aria-valuenow`, so
-         * "unavailable" can be said without leaving `role="meter"` non-conformant or asserting
-         * a level nobody measured.
-         */
-        const announceMeterValue = (valueText: string, valueNow: number): void => {
-            const meter = meterRef.current;
-            if (announcedText === valueText || !meter) {
-                return;
-            }
-            announcedText = valueText;
-            meter.setAttribute('aria-valuetext', valueText);
-            meter.setAttribute('aria-valuenow', valueNow.toFixed(1));
-        };
-
-        /** `null` removes the bar; a share paints it with that much still covered. */
-        const paintBar = (covered: string | null): void => {
-            const bar = barRef.current;
-            const meter = meterRef.current;
-            if (!bar || !meter) {
-                return;
-            }
-            if (covered === null) {
-                coveredText = '';
-                if (!bar.hidden) {
-                    bar.hidden = true;
-                }
-                return;
-            }
-            if (covered === coveredText) {
-                return;
-            }
-            coveredText = covered;
-            meter.style.setProperty('--meter-covered', covered);
-            bar.hidden = false;
-        };
-
-        /** The VU layer owns its local cover, so its ballistics never move the peak fill. */
-        const paintVu = (covered: string): void => {
-            const vu = vuRef.current;
-            if (!vu || covered === vuCoveredText) {
-                return;
-            }
-            vuCoveredText = covered;
-            vu.style.setProperty('--meter-covered', covered);
-        };
-
-        /** `null` hides the hold line; a top share places it at the held level. */
-        const paintHold = (top: string | null): void => {
-            const hold = holdRef.current;
-            if (!hold) {
-                return;
-            }
-            if (top === null) {
-                holdTopText = '';
-                if (!hold.hidden) {
-                    hold.hidden = true;
-                }
-                return;
-            }
-            if (top === holdTopText && !hold.hidden) {
-                return;
-            }
-            holdTopText = top;
-            hold.style.setProperty('top', top);
-            hold.hidden = false;
-        };
+        const { announceMeterValue, paintBar, paintVu, paintHold } = createMeterPainters({ meter, bar, vu, hold });
 
         const tick = (currentTime: DOMHighResTimeStamp, deltaMs: number) => {
             const rawPeak = trackId ? getTrackPeakLevel(trackId, currentTime) : getMasterPeakLevel(currentTime);
@@ -165,7 +177,21 @@ export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
         return () => {
             animationScheduler.unregister(schedulerId);
         };
-    }, [schedulerId, trackId]);
+    }, [schedulerId, trackId, meter, bar, vu, hold]);
+}
+
+export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
+    const [schedulerId] = useState(() => `meter-${crypto.randomUUID()}`);
+    /** The `role="meter"` element, updated imperatively by the tick. */
+    const meterRef = useRef<HTMLDivElement>(null);
+    /** The VU, peak, gap and hold layers. Hidden while nobody measures, so `null` does not look like silence. */
+    const barRef = useRef<HTMLDivElement>(null);
+    /** The smoothed VU fill. Its own local `--meter-covered` keeps it independent of the peak cover. */
+    const vuRef = useRef<HTMLDivElement>(null);
+    /** The peak-hold line; its top position is the held level. */
+    const holdRef = useRef<HTMLDivElement>(null);
+
+    useMeterFrame(trackId, schedulerId, { meter: meterRef, bar: barRef, vu: vuRef, hold: holdRef });
 
     return (
         <div
