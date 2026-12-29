@@ -349,7 +349,7 @@ describe('TimelineSurface', () => {
         const { container } = renderWithTooltip(<TimelineSurface />);
         const canvas = container.querySelector('canvas')!;
 
-        canvas.focus();
+        act(() => canvas.focus());
         expect(canvas).toHaveClass('focus-visible:outline-ring', 'forced-colors:focus-visible:daw-forced-focus');
 
         fireEvent.pointerDown(canvas, { pointerType: 'mouse' });
@@ -361,8 +361,8 @@ describe('TimelineSurface', () => {
         expect(canvas).toHaveClass('focus-visible:outline-ring');
 
         fireEvent.pointerDown(canvas, { pointerType: 'touch' });
-        canvas.blur();
-        canvas.focus();
+        act(() => canvas.blur());
+        act(() => canvas.focus());
         expect(canvas).toHaveClass('focus-visible:outline-ring');
     });
 
@@ -376,12 +376,12 @@ describe('TimelineSurface', () => {
         const canvas = container.querySelector('canvas')!;
         const button = screen.getByRole('button', { name: 'Other control' });
 
-        button.focus();
+        act(() => button.focus());
         fireEvent.pointerDown(canvas, { pointerType: 'touch' });
         expect(button).toHaveFocus();
         expect(canvas).not.toHaveClass('focus-visible:outline-ring');
 
-        canvas.focus();
+        act(() => canvas.focus());
         expect(canvas).toHaveFocus();
         expect(canvas).toHaveClass('focus-visible:outline-ring', 'forced-colors:focus-visible:daw-forced-focus');
     });
