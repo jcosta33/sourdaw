@@ -88,6 +88,11 @@ macro_rules! fake_controller_impls {
                     .controller_saw_component_chunk
                     .lock()
                     .expect("chunk mutex") = bytes;
+                self.state
+                    .state_calls
+                    .lock()
+                    .expect("state calls")
+                    .push(StateCall::ControllerComponent);
                 kResultOk
             }
 
@@ -99,6 +104,11 @@ macro_rules! fake_controller_impls {
                 // SAFETY: `stream` is the live stream just wrapped, valid for the whole call.
                 let bytes = unsafe { read_all(stream) };
                 *self.state.controller_chunk.lock().expect("chunk mutex") = bytes;
+                self.state
+                    .state_calls
+                    .lock()
+                    .expect("state calls")
+                    .push(StateCall::Controller);
                 kResultOk
             }
 

@@ -23,6 +23,7 @@ import {
 } from './githubAppIdentity.ts';
 import { laneIsActive } from './laneActivity.ts';
 import {
+    absentLaneIndexIsDirty,
     administrationDirectory,
     CREDENTIAL_GLOBS,
     credentialShaped,
@@ -91,7 +92,7 @@ export type LaneRemovalPort = {
     worktrees: () => Worktree[];
     active: (path: string) => boolean;
     processAlive: (pid: number) => boolean;
-    dirty: (path: string) => boolean;
+    dirty: (path: string, head: string) => boolean;
     ignored: (path: string) => string[];
     operation: (path: string) => string | undefined;
     administrationDirectory?: (path: string) => string;
@@ -542,7 +543,7 @@ function validateOwnership(
     ) {
         refuse('worktree identity changed during removal');
     }
-    if (port.dirty(target)) {
+    if (port.dirty(target, expected.head)) {
         refuse('worktree is dirty');
     }
     if (port.active(target)) {
@@ -564,7 +565,7 @@ function validateOwnership(
             refuse('worktree ownership is unknown');
         }
         const proof = validateDetachedReviewPullRequestOwnership(target, expected.head, repository, port);
-        if (port.dirty(target) || port.active(target)) {
+        if (port.dirty(target, expected.head) || port.active(target)) {
             refuse('worktree changed during removal');
         }
         return { head: current.head, branch: null, ignored: [...ignored].sort(), ...proof };
@@ -575,7 +576,7 @@ function validateOwnership(
         refuse('worktree ownership is unknown');
     }
     const proof = validateBranchPullRequestOwnership(branch, expected.head, repository, port);
-    if (port.dirty(target) || port.active(target)) {
+    if (port.dirty(target, expected.head) || port.active(target)) {
         refuse('worktree changed during removal');
     }
     return { head: current.head, branch, ignored: [...ignored].sort(), ...proof };
@@ -642,7 +643,7 @@ function assertLocalRemovalState(target: string, expected: LocatedLane, port: La
         refuse('worktree identity changed during removal');
     }
     if (
-        port.dirty(target) ||
+        port.dirty(target, expected.head) ||
         port.active(target) ||
         port.operation(target) !== undefined ||
         port.ignored(target).some((path) => !disposableIgnored(path))
@@ -886,7 +887,7 @@ function validateStrand(target: string, expected: Worktree, port: LaneRemovalPor
     ) {
         refuse('worktree identity changed during stranding');
     }
-    if (port.dirty(target)) {
+    if (port.dirty(target, expected.head)) {
         refuse('worktree is dirty');
     }
     if (port.active(target)) {
@@ -910,7 +911,7 @@ function validateStrand(target: string, expected: Worktree, port: LaneRemovalPor
     if (open !== undefined) {
         refuse(`PR #${open.number} is still active`);
     }
-    if (port.dirty(target) || port.active(target)) {
+    if (port.dirty(target, expected.head) || port.active(target)) {
         refuse('worktree changed during stranding');
     }
     return { head: current.head, branch: expected.branch, ignored: [...ignored].sort() };
@@ -974,6 +975,7 @@ function preserveStrandedHead(ref: string, head: string, port: LaneStrandPort): 
 export function strandLane(target: string, reason: string, port: LaneStrandPort): void {
     port.fetch();
     const lane = identifyStrandLane(target, port);
+    const startedAbsent = folderIsAbsent(target);
     const authorLocked = lane.locked && lane.lockReason === AUTHOR_LOCK_REASON;
     if (!authorLocked) {
         port.lock(target);
@@ -1006,7 +1008,7 @@ export function strandLane(target: string, reason: string, port: LaneStrandPort)
         port.unlock(target);
         releaseOnFailure = false;
         try {
-            if (lane.customLane !== undefined) {
+            if (lane.customLane !== undefined || startedAbsent || folderIsAbsent(target)) {
                 assertLocalRemovalState(target, lane, port);
             }
             port.remove(target);
@@ -1136,9 +1138,9 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
                 return error instanceof Error && 'code' in error && error.code !== 'ESRCH';
             }
         },
-        dirty: (path) => {
+        dirty: (path, head) => {
             if (folderIsAbsent(path)) {
-                return false;
+                return absentLaneIndexIsDirty(path, head, shell, primaryRoot);
             }
             assertValidWorktreeCheckout(path, false);
             return shell.capture('git', ['-C', path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '';

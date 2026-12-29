@@ -709,7 +709,7 @@ describe('sendChatMessage retained-provider selection', () => {
         mocks.captureProjectRevision.mockReturnValue('revision-fixture');
         mocks.settlePendingProjectWritesAndCaptureRevision.mockReturnValue('revision-fixture');
         // Revisions here are labels with no document behind them, so the save-insensitive question is
-        // answered as equality with the live label; answerAfterSave.spec.ts asks it over a real save.
+        // answered as equality with the live label.
         mocks.projectRevisionMatchesLiveIgnoringSaveWrites.mockImplementation(
             (expectedRevision) => expectedRevision === mocks.captureProjectRevision()
         );
@@ -1660,12 +1660,14 @@ describe('sendChatMessage retained-provider selection', () => {
             const cleanupStarted = new Promise<void>((resolve) => {
                 markCleanupStarted = resolve;
             });
-            const releasePreparedStems = vi
-                .spyOn(preparedStemImportCleanup, 'discardBestEffort')
-                .mockImplementation(() => {
-                    markCleanupStarted();
-                    return cleanupCompletion;
-                });
+            const releasePreparedStems = vi.fn(() => {
+                markCleanupStarted();
+                return cleanupCompletion;
+            });
+            const createCleanup = vi.spyOn(preparedStemImportCleanup, 'createRetryableCleanup').mockReturnValue({
+                discard: vi.fn(async () => undefined),
+                discardBestEffort: releasePreparedStems,
+            });
             const expectedMessage =
                 mode === 'plan'
                     ? 'Choose one before I continue:\n\n- Import each stem as a take'
@@ -1722,13 +1724,14 @@ describe('sendChatMessage retained-provider selection', () => {
                 expect(mocks.executeVersionedCommandBatchEnvelope).not.toHaveBeenCalled();
                 expect(mocks.executePlannedActions).not.toHaveBeenCalled();
                 expect(mocks.proposePendingActionConfirmation).not.toHaveBeenCalled();
-                expect(releasePreparedStems).toHaveBeenCalledWith(action.payload.stems, undefined);
+                expect(createCleanup).toHaveBeenCalledWith(action.payload.stems, undefined);
+                expect(releasePreparedStems).toHaveBeenCalledOnce();
                 expect(mocks.updateChatMessage).toHaveBeenCalledWith(
                     expect.any(String),
                     expect.objectContaining({ isStreaming: false, content: expectedMessage })
                 );
             } finally {
-                releasePreparedStems.mockRestore();
+                createCleanup.mockRestore();
             }
         }
     );
@@ -1854,14 +1857,16 @@ describe('sendChatMessage retained-provider selection', () => {
             markCleanupStarted = resolve;
         });
         const ordering: string[] = [];
-        const releasePreparedStems = vi
-            .spyOn(preparedStemImportCleanup, 'discardBestEffort')
-            .mockImplementation(async () => {
-                ordering.push('cleanup-started');
-                markCleanupStarted();
-                await cleanupCompletion;
-                ordering.push('cleanup-finished');
-            });
+        const releasePreparedStems = vi.fn(async () => {
+            ordering.push('cleanup-started');
+            markCleanupStarted();
+            await cleanupCompletion;
+            ordering.push('cleanup-finished');
+        });
+        const createCleanup = vi.spyOn(preparedStemImportCleanup, 'createRetryableCleanup').mockReturnValue({
+            discard: vi.fn(async () => undefined),
+            discardBestEffort: releasePreparedStems,
+        });
         mocks.updateChatMessage.mockImplementation((_messageId, update) => {
             // An update may stamp identity alone, with no content.
             if (typeof update.content === 'string' && update.content.startsWith('Planned without changing')) {
@@ -1878,6 +1883,7 @@ describe('sendChatMessage retained-provider selection', () => {
 
             expect(resolved).toBe(false);
             expect(ordering).toEqual(['cleanup-started']);
+            expect(createCleanup).toHaveBeenCalledWith(action.payload.stems, undefined);
             expect(mocks.updateChatMessage).not.toHaveBeenCalledWith(
                 expect.any(String),
                 expect.objectContaining({ content: expect.stringContaining('Planned without changing') })
@@ -1895,7 +1901,7 @@ describe('sendChatMessage retained-provider selection', () => {
                 })
             );
         } finally {
-            releasePreparedStems.mockRestore();
+            createCleanup.mockRestore();
         }
     });
 

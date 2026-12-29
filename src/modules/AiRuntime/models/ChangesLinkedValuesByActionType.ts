@@ -153,6 +153,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     removeShortMidiOverlaps: true,
     createDrumPreviewBranches: true,
     deleteDrumPreviewBranches: true,
+    pruneUnreachableYeastRacks: true,
     copyMidiArticulations: true,
     restoreMidiClipNotes: true,
     quantizeNoteLengths: true,
@@ -406,5 +407,9 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     discardRecording: true,
     restoreRecording: true,
     appendOverdubControllers: true,
+    addMidiFx: true,
+    removeMidiFx: true,
+    bypassMidiFx: true,
+    updateMidiFxParam: true,
     removeOverdubControllers: true,
 };

@@ -35,6 +35,19 @@ describe('DawContextMenuSurface', () => {
         expect(screen.getByRole('menu')).toHaveFocus();
     });
 
+    it('draws the menu panel with the shared menu shape', () => {
+        render(
+            <DawContextMenuSurface role="menu" x={10} y={20}>
+                <span>Item</span>
+            </DawContextMenuSurface>
+        );
+
+        const menu = screen.getByRole('menu');
+        expect(menu).toHaveClass('rounded-[5px]', 'p-1');
+        expect(menu).not.toHaveClass('rounded-lg');
+        expect(menu).not.toHaveClass('py-1');
+    });
+
     it('draws a keyboard focus ring on the menu surface', () => {
         render(
             <DawContextMenuSurface role="menu" x={10} y={20}>
@@ -43,9 +56,25 @@ describe('DawContextMenuSurface', () => {
         );
 
         const menu = screen.getByRole('menu');
-        expect(menu).toHaveClass('focus-visible:outline-1');
-        expect(menu).toHaveClass('focus-visible:-outline-offset-1');
-        expect(menu).toHaveClass('focus-visible:outline-ring');
+        expect(menu).toHaveFocus();
+        expect(menu).toHaveClass(
+            'focus-visible:outline-1',
+            'focus-visible:-outline-offset-1',
+            'focus-visible:outline-ring'
+        );
+        expect(menu).not.toHaveClass('outline-none');
+    });
+
+    it('leaves the focused entry its own outline, so keyboard focus stays visible', () => {
+        render(
+            <DawContextMenuSurface role="menu" x={10} y={20}>
+                <button role="menuitem" type="button">
+                    Item
+                </button>
+            </DawContextMenuSurface>
+        );
+
+        expect(screen.getByRole('menuitem').className).not.toMatch(/outline-none|outline-hidden/);
     });
 
     it('returns focus to the previously focused element when the menu closes', () => {

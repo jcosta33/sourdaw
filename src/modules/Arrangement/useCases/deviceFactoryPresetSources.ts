@@ -23,9 +23,8 @@ function findFirstChangedSource(
 
 /**
  * The device modules whose factory presets join the library, in library order.
- * Arrangement may not import a device module, so the composition root
- * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before anything
- * can list presets.
+ * Arrangement may not import a device module, so the composition root fills
+ * this once at boot, before anything can list presets.
  */
 export const deviceFactoryPresetSources = {
     /**

@@ -31,7 +31,7 @@ import {
     type GhSession,
 } from '../githubAppIdentity.ts';
 import { AUTHOR_MODEL_PATTERN as OPEN_LANE_MODEL_PATTERN, AUTHOR_MODEL_RULE } from '../openLane.ts';
-import { composePublishBody, readGuardFailureReceipt, type GuardFailureReceipt } from '../prContract.ts';
+import { composePublishBody, type GuardFailureReceipt } from '../prContract.ts';
 import {
     AUTHOR_MODEL_PATTERN,
     addPullRequestProjectsArgs,
@@ -293,8 +293,6 @@ type FakeInput = {
     /** Classified changed paths the lane's diff read answers; defaults to no paths at all. */
     changedPaths?: ReviewChangedPath[];
     issueExists?: boolean;
-    guardFailureReceipt?: GuardFailureReceipt;
-    guardFailure?: (laneName: string) => GuardFailureReceipt | undefined;
     /** `branch.<branch>.sourdaw-author-model` as publish reads it back; `null` records no model. */
     authorModel?: string | null;
     /** Raw `gh issue view` rows for the tracker metadata fixture. */
@@ -454,13 +452,50 @@ function fakePort(input: FakeInput = {}) {
             calls.push(`log:${message}`);
             logs.push(message);
         },
-        guardFailure: (laneName) => {
-            calls.push(`guardFailure:${laneName}`);
-            return input.guardFailure !== undefined ? input.guardFailure(laneName) : input.guardFailureReceipt;
-        },
     };
     return { port, calls, logs, bodies };
 }
+
+describe('opening size advisory selection', () => {
+    it('does not measure an existing pull-request update', () => {
+        const f = fakePort({ existing: 41 });
+        f.port.reportOpeningSize = vi.fn();
+
+        expect(publishLane(12, f.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(41);
+        expect(f.port.reportOpeningSize).not.toHaveBeenCalled();
+        expect(f.calls).toContain('edit:41');
+        expect(f.logs.some((message) => message.includes('size advisory'))).toBe(false);
+    });
+
+    it('opens against an open parent with unavailable advice and no measurement', () => {
+        const f = fakePort();
+        let created = false;
+        f.port.reportOpeningSize = vi.fn();
+        f.port.stackBase = () => ({
+            branch: 'agent/parent',
+            head: 'parent',
+            parentNumber: 10,
+            parentState: 'OPEN',
+            parentHead: 'parent',
+        });
+        f.port.existingOpenPullRequest = () => {
+            if (!created) {
+                return undefined;
+            }
+            return { number: 88, title: DEFAULT_SUBJECT, body: '', baseRefName: 'agent/parent', headRefOid: 'abc' };
+        };
+        f.port.createPullRequest = (input) => {
+            expect(input.base).toBe('agent/parent');
+            created = true;
+            return 88;
+        };
+
+        expect(publishLane(12, f.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
+        expect(f.port.reportOpeningSize).not.toHaveBeenCalled();
+        expect(f.logs).toContain('PR size advisory unavailable for an open parent target. Publication will continue.');
+        expect(f.calls).toContain('push:agent/12/work');
+    });
+});
 
 describe('stack publication fencing', () => {
     it('updates an existing reconciled child retargeted to main without creating a replacement', () => {
@@ -791,6 +826,7 @@ describe('lane publish', () => {
             const hostileLane = join(fixtureRoot, 'hostile-lane');
             const bin = join(fixtureRoot, 'bin');
             const pushLog = join(fixtureRoot, 'push.json');
+            const labelLog = join(fixtureRoot, 'labels.log');
             const mintLog = join(fixtureRoot, 'mint.json');
             const eventLog = join(fixtureRoot, 'events.log');
             const pullRequestLog = join(fixtureRoot, 'pull-requests.json');
@@ -799,6 +835,7 @@ describe('lane publish', () => {
             const snapshotLogs = () => ({
                 mint: readLog(mintLog),
                 events: readLog(eventLog),
+                label: readLog(labelLog),
                 push: readLog(pushLog),
                 pullRequest: readLog(pullRequestLog),
             });
@@ -964,6 +1001,7 @@ describe('lane publish', () => {
                         'elif [ "$cmd1" = "label" ] && [ "$cmd2" = "list" ]; then',
                         '    printf \'[{"name":"glm-5.3","description":"Authored by glm-5.3"}]\\n\'',
                         'elif [ "$cmd1" = "label" ] && [ "$cmd2" = "create" ]; then',
+                        '    echo label-create >> "$TEST_LABEL_LOG"',
                         '    exit 0',
                         'elif [ "$cmd1" = "pr" ] && [ "$cmd2" = "list" ]; then',
                         "    printf '[]\\n'",
@@ -989,6 +1027,7 @@ describe('lane publish', () => {
                     PATH: `${bin}:${process.env.PATH ?? ''}`,
                     GIT_DIR: join(hostilePrimary, '.git'),
                     GIT_WORK_TREE: hostileLane,
+                    TEST_LABEL_LOG: labelLog,
                     TEST_PUSH_LOG: pushLog,
                     TEST_MINT_LOG: mintLog,
                     TEST_EVENT_LOG: eventLog,
@@ -1034,6 +1073,7 @@ describe('lane publish', () => {
                     launcherEnv
                 );
 
+                expect(logLines(labelLog)).toEqual(['label-create']);
                 const createdPullRequest = JSON.parse(logLines(pullRequestLog)[0]!) as string[];
                 expect(createdPullRequest.slice(0, 2)).toEqual(['pr', 'create']);
                 expect(createdPullRequest[createdPullRequest.indexOf('--title') + 1]).toBe(explicitTitle);
@@ -1103,11 +1143,19 @@ describe('lane publish', () => {
                             TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'pre-push-base-counter'),
                         }
                     )
-                ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
+                ).toThrow(
+                    new RegExp(
+                        `before the branch push.*agent/12/authorized.*${authorizedHead}.*` +
+                            `${fixtureBase}.*${changedBase}.*No remote publication write.*` +
+                            'protected pnpm lane:publish'
+                    )
+                );
                 const afterPrePushRace = snapshotLogs();
+                expect(afterPrePushRace.label).toBe(beforePrePushRace.label);
                 expect(afterPrePushRace.push).toBe(beforePrePushRace.push);
                 expect(afterPrePushRace.pullRequest).toBe(beforePrePushRace.pullRequest);
 
+                const labelsBeforePostPushRace = readLog(labelLog);
                 const pushesBeforePostPushRace = logLines(pushLog).length;
                 const pullRequestsBeforePostPushRace = readLog(pullRequestLog);
                 expect(() =>
@@ -1120,7 +1168,15 @@ describe('lane publish', () => {
                             TEST_BASE_SHA_COUNTER: join(fixtureRoot, 'post-push-base-counter'),
                         }
                     )
-                ).toThrow(/origin\/main changed after its permission-scoped token was minted/);
+                ).toThrow(
+                    new RegExp(
+                        `after the remote branch step.*agent/12/authorized.*${authorizedHead}.*` +
+                            `${fixtureBase}.*${changedBase}.*pushed or confirmed the exact head.*stopped before label or pull request writes.*` +
+                            'Before rerunning, reconcile the remote source ref and exact PR state, head and base.*' +
+                            'stop on ambiguity'
+                    )
+                );
+                expect(readLog(labelLog)).toBe(labelsBeforePostPushRace);
                 expect(logLines(pushLog)).toHaveLength(pushesBeforePostPushRace + 1);
                 expect(readLog(pullRequestLog)).toBe(pullRequestsBeforePostPushRace);
 
@@ -3964,7 +4020,7 @@ describe('lane publish', () => {
         });
     });
 
-    describe('guard failure receipt check', () => {
+    describe('historical guard-failure receipts', () => {
         const failureReceipt: GuardFailureReceipt = {
             version: 1,
             lane: 'agent-12-work',
@@ -3980,81 +4036,96 @@ describe('lane publish', () => {
             durationMs: 1500,
         };
 
-        it('refuses publish when an unresolved guard-failure receipt exists for the lane', () => {
-            const { port, calls } = fakePort({ guardFailureReceipt: failureReceipt });
-
-            expect(() => publishLane(12, port)).toThrow(
-                "refusing publish: lane agent/12/work has an unresolved guard-failure receipt (memory at 123456789 during 'pnpm test:run src/app.spec.ts'): prove it resolved under pnpm guard or run 'pnpm guard --recover' before publishing"
-            );
-            expect(calls).toContain('guardFailure:agent-12-work');
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        });
-
-        it('honors a guard receipt only for its registered external lane when basenames match', () => {
+        function externalLanes() {
             const systemTemporaryDirectory = process.platform === 'win32' ? tmpdir() : '/tmp';
             const workspace = realpathSync(mkdtempSync(join(systemTemporaryDirectory, 'sourdaw-publish-external-')));
-            try {
-                const root = join(workspace, 'primary');
-                mkdirSync(root);
-                const env = githubAuthorizationGitEnv();
-                const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' });
-                git('init', '-b', 'main');
-                git('config', 'user.name', 'Fixture');
-                git('config', 'user.email', 'fixture@example.test');
-                git('commit', '--allow-empty', '-m', 'chore: primary');
-                const first = join(workspace, 'first', 'sourdaw');
-                const second = join(workspace, 'second', 'sourdaw');
-                for (const [slug, path] of [
-                    ['first', first],
-                    ['second', second],
-                ] as const) {
-                    git('worktree', 'add', '-b', `fix/${slug}`, path);
-                    git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, path);
-                    registerCustomLane(root, path);
-                }
-                const failed = detectAuthorLane(first);
-                if (failed === undefined) {
-                    throw new Error('guard did not recognize the failed lane');
-                }
-                writeGuardFailureReceipt(root, {
-                    ...failureReceipt,
-                    lane: failed.laneName,
-                    branch: failed.branch,
-                    headSha: failed.headSha,
-                    cwd: failed.worktreePath,
-                });
-
-                const trees = parsePublishWorktrees(git('worktree', 'list', '--porcelain', '-z'));
-                const blocked = fakePort({
-                    trees,
+            const root = join(workspace, 'primary');
+            mkdirSync(root);
+            const env = githubAuthorizationGitEnv();
+            const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' });
+            git('init', '-b', 'main');
+            git('config', 'user.name', 'Fixture');
+            git('config', 'user.email', 'fixture@example.test');
+            git('commit', '--allow-empty', '-m', 'chore: primary');
+            const first = join(workspace, 'first', 'sourdaw');
+            const second = join(workspace, 'second', 'sourdaw');
+            for (const [slug, path] of [
+                ['first', first],
+                ['second', second],
+            ] as const) {
+                git('worktree', 'add', '-b', `fix/${slug}`, path);
+                git('worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, path);
+                registerCustomLane(root, path);
+            }
+            const failed = detectAuthorLane(first);
+            if (failed === undefined) {
+                throw new Error('guard did not recognize the failed lane');
+            }
+            writeGuardFailureReceipt(root, {
+                ...failureReceipt,
+                lane: failed.laneName,
+                branch: failed.branch,
+                headSha: failed.headSha,
+                cwd: failed.worktreePath,
+            });
+            return {
+                workspace,
+                root,
+                first,
+                second,
+                firstGitDir: execFileSync('git', ['rev-parse', '--absolute-git-dir'], {
                     cwd: first,
-                    dirty: true,
-                    guardFailure: (name) => readGuardFailureReceipt(root, name),
-                });
-                expect(() => publishLane(undefined, blocked.port)).toThrow(
-                    /lane fix\/first has an unresolved guard-failure receipt/
-                );
-                const sibling = fakePort({
-                    trees,
-                    cwd: second,
-                    dirty: true,
-                    guardFailure: (name) => readGuardFailureReceipt(root, name),
-                });
-                expect(() => publishLane(undefined, sibling.port)).toThrow(/fix\/second has uncommitted changes/);
-                expect(blocked.calls.some((call) => call.startsWith('push:'))).toBe(false);
-                expect(sibling.calls.some((call) => call.startsWith('push:'))).toBe(false);
+                    env,
+                    encoding: 'utf8',
+                }).trim(),
+                trees: parsePublishWorktrees(git('worktree', 'list', '--porcelain', '-z')),
+                firstLaneName: failed.laneName,
+            };
+        }
+
+        it('publishes a lane whose historical guard-failure receipt is unresolved', () => {
+            const fixture = externalLanes();
+            try {
+                const receiptPath = join(fixture.root, '.agents', 'guard-failures', `${fixture.firstLaneName}.json`);
+                expect(existsSync(receiptPath)).toBe(true);
+                const clean = fakePort({ trees: fixture.trees, cwd: fixture.first });
+
+                expect(publishLane(undefined, clean.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
+                expect(clean.calls.some((call) => call.startsWith('push:'))).toBe(true);
+                expect(existsSync(receiptPath)).toBe(true);
             } finally {
-                rmSync(workspace, { recursive: true, force: true });
+                rmSync(fixture.workspace, { recursive: true, force: true });
             }
         });
 
-        it('proceeds with publish when guardFailure returns undefined', () => {
-            const { port, calls } = fakePort({ guardFailureReceipt: undefined });
+        it('keeps the dirty-lane and explicit-lane-binding refusals for receipt-bearing lanes', () => {
+            const fixture = externalLanes();
+            try {
+                const dirty = fakePort({ trees: fixture.trees, cwd: fixture.first, dirty: true });
+                expect(() => publishLane(undefined, dirty.port)).toThrow(/fix\/first has uncommitted changes/);
+                expect(dirty.calls.some((call) => call.startsWith('push:'))).toBe(false);
 
-            const pr = publishLane(12, port, 'closes', TEST_INSTRUCTIONS, DEFAULT_SUMMARY);
-            expect(pr).toBe(88);
-            expect(calls).toContain('guardFailure:agent-12-work');
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(true);
+                const sibling = fakePort({ trees: fixture.trees, cwd: fixture.second, dirty: true });
+                expect(() => publishLane(undefined, sibling.port)).toThrow(/fix\/second has uncommitted changes/);
+                expect(sibling.calls.some((call) => call.startsWith('push:'))).toBe(false);
+
+                const recordPath = join(fixture.firstGitDir, 'sourdaw-custom-lane.json');
+                const record = parseJson<{ binding: Record<string, unknown> }>(
+                    readFileSync(recordPath, 'utf8'),
+                    'custom lane record'
+                );
+                writeFileSync(
+                    recordPath,
+                    `${JSON.stringify({ ...record, binding: { ...record.binding, path: fixture.second } })}\n`
+                );
+                const forged = fakePort({ trees: fixture.trees, cwd: fixture.first });
+                expect(() => publishLane(undefined, forged.port)).toThrow(
+                    /explicit lane registration does not match the live worktree/
+                );
+                expect(forged.calls.some((call) => call.startsWith('push:'))).toBe(false);
+            } finally {
+                rmSync(fixture.workspace, { recursive: true, force: true });
+            }
         });
     });
 

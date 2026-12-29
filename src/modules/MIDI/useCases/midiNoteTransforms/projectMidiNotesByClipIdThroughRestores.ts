@@ -20,6 +20,7 @@ import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
+import { midiFxNotesProjectionByActionType } from './midiFxNotesProjectionByActionType';
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
@@ -35,8 +36,7 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
  * compares.
  */
 function cloneSnapshotNotes(notes: MidiNotesSnapshot): MidiNote[] {
-    const notesWithAllFields = notes as readonly MidiNote[];
-    return notesWithAllFields.map((note) => structuredClone(note));
+    return (notes as readonly MidiNote[]).map((note) => structuredClone(note));
 }
 
 function noNotesProjection(): void {
@@ -361,6 +361,7 @@ const notesProjectionByActionType: {
     removeShortMidiOverlaps: projectRemoveShortMidiOverlaps,
     createDrumPreviewBranches: noNotesProjection,
     deleteDrumPreviewBranches: noNotesProjection,
+    pruneUnreachableYeastRacks: noNotesProjection,
     copyMidiArticulations: projectCopyMidiArticulations,
     restoreMidiClipNotes: projectNotes,
     quantizeNoteLengths: projectQuantizeNoteLengths,
@@ -615,6 +616,7 @@ const notesProjectionByActionType: {
     discardRecording: noNotesProjection,
     restoreRecording: noNotesProjection,
     appendOverdubControllers: projectAppendOverdubControllers,
+    ...midiFxNotesProjectionByActionType,
     removeOverdubControllers: projectRemoveOverdubControllers,
 };
 

@@ -1,4 +1,4 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { Plus, Power, Trash2, Monitor, LayoutGrid, RefreshCw, FileUp } from 'lucide-react';
 
@@ -7,7 +7,12 @@ import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawMenuDisabledRow, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
@@ -41,6 +46,7 @@ import {
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
 import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
+import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { menuBtnClass } from '#/utils/UI/contextMenuStyles';
 
 import { type Track } from '../../../models/TrackViewTypes';
@@ -66,7 +72,6 @@ type PluginScanViewState = {
 };
 
 export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSectionProps): ReactElement => {
-    const [showDeviceMenu, setShowDeviceMenu] = useState(false);
     const stateReplaceInputRef = useRef<HTMLInputElement>(null);
     const stateReplaceDeviceIdRef = useRef<string | null>(null);
 
@@ -211,8 +216,8 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                 placement="inPanel"
                 title="Devices"
                 actions={
-                    <Popover open={showDeviceMenu} onOpenChange={setShowDeviceMenu}>
-                        <PopoverTrigger asChild>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
                             <Button
                                 variant="ghost"
                                 size="icon-xs"
@@ -222,24 +227,19 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                             >
                                 <Plus className="size-3" />
                             </Button>
-                        </PopoverTrigger>
-                        <PopoverContent
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
                             align="end"
                             sideOffset={4}
-                            role="menu"
                             aria-label="Add device"
-                            className="daw-floating-surface w-48 p-0 py-1"
+                            className={cn('daw-floating-surface w-48 p-0', MENU_PANEL_CLASS_NAME)}
                         >
                             <DawMenuSectionLabel>Effects</DawMenuSectionLabel>
                             {effectPlugins.map((plugin) => (
-                                <Button
-                                    variant="bare"
-                                    size="bare"
-                                    type="button"
+                                <DropdownMenuItem
                                     key={plugin.id}
                                     className={cn(menuBtnClass, 'text-foreground')}
-                                    role="menuitem"
-                                    onClick={() => {
+                                    onSelect={() => {
                                         // Route through the action
                                         // boundary so the add lands in
                                         // one Automerge transaction and
@@ -252,49 +252,38 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                         // runtime never surfaces as an
                                         // unhandled rejection.
                                         void executeAddDeviceAction(track.id, plugin.id);
-                                        setShowDeviceMenu(false);
                                     }}
                                 >
                                     {plugin.name}
-                                </Button>
+                                </DropdownMenuItem>
                             ))}
                             <DawMenuSeparator />
                             <DawMenuSectionLabel>Utility</DawMenuSectionLabel>
                             {utilityPlugins.map((plugin) => (
-                                <Button
-                                    variant="bare"
-                                    size="bare"
-                                    type="button"
+                                <DropdownMenuItem
                                     key={plugin.id}
                                     className={cn(menuBtnClass, 'text-foreground hover:bg-accent/50')}
-                                    role="menuitem"
-                                    onClick={() => {
+                                    onSelect={() => {
                                         void executeAddDeviceAction(track.id, plugin.id);
-                                        setShowDeviceMenu(false);
                                     }}
                                 >
                                     {plugin.name}
-                                </Button>
+                                </DropdownMenuItem>
                             ))}
                             {analyzerPlugins.length > 0 ? (
                                 <>
                                     <DawMenuSeparator />
                                     <DawMenuSectionLabel>Analyzer</DawMenuSectionLabel>
                                     {analyzerPlugins.map((plugin) => (
-                                        <Button
-                                            variant="bare"
-                                            size="bare"
-                                            type="button"
+                                        <DropdownMenuItem
                                             key={plugin.id}
                                             className={cn(menuBtnClass, 'text-foreground')}
-                                            role="menuitem"
-                                            onClick={() => {
+                                            onSelect={() => {
                                                 void executeAddDeviceAction(track.id, plugin.id);
-                                                setShowDeviceMenu(false);
                                             }}
                                         >
                                             {plugin.name}
-                                        </Button>
+                                        </DropdownMenuItem>
                                     ))}
                                 </>
                             ) : null}
@@ -303,26 +292,21 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                             {platformCapabilities.hasNativePlugins && supportedExternalPlugins.length > 0 ? (
                                 <div className="max-h-32 overflow-y-auto">
                                     {supportedExternalPlugins.map((plugin) => (
-                                        <Button
-                                            variant="bare"
-                                            size="bare"
-                                            type="button"
+                                        <DropdownMenuItem
                                             key={plugin.id}
                                             className={cn(menuBtnClass, 'justify-between text-foreground')}
-                                            role="menuitem"
-                                            onClick={() => {
+                                            onSelect={() => {
                                                 void executeUserAppAction({
                                                     type: 'loadExternalPlugin',
                                                     payload: { pluginId: plugin.id, trackId: track.id },
                                                 });
-                                                setShowDeviceMenu(false);
                                             }}
                                         >
                                             <span className="truncate">{plugin.name}</span>
                                             <span className="ml-1 shrink-0 rounded px-1 py-px text-[10px] font-bold uppercase text-muted-foreground bg-muted">
                                                 {plugin.format}
                                             </span>
-                                        </Button>
+                                        </DropdownMenuItem>
                                     ))}
                                 </div>
                             ) : (
@@ -331,7 +315,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                         <DawMenuDisabledRow
                                             icon={
                                                 <Monitor
-                                                    className="size-3 shrink-0 text-muted-foreground"
+                                                    className="size-3 shrink-0 text-label-unavailable"
                                                     aria-hidden="true"
                                                 />
                                             }
@@ -348,8 +332,8 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                     </TooltipContent>
                                 </Tooltip>
                             )}
-                        </PopoverContent>
-                    </Popover>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 }
             />
             {track.devices.length > 0 ? (

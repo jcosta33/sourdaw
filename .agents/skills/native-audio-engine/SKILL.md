@@ -23,7 +23,7 @@ The RT path is `DeviceRenderer::render_with_timing` in `crates/daw-engine/src/au
 
 **Why:** any of these can take longer than a device period, and a missed deadline is an audible dropout.
 
-**Enforced by:** `assert_no_alloc` guards in `crates/daw-engine` (`src/scheduler.rs`, `src/audio_thread.rs`, `src/timeline.rs`, `src/capture.rs`, `src/retrospective.rs`) and `crates/sourdaw-native` (`CrumbsPluginSlot`); does not guard `HostedPluginSlot`, `crates/daw-plugin-host`, or locks, blocking, syscalls and logging.
+**Enforced by:** `assert_no_alloc` guards in `crates/daw-engine` (`src/scheduler/`, `src/audio_thread.rs`, `src/timeline.rs`, `src/capture.rs`, `src/retrospective.rs`) and `crates/sourdaw-native` (`CrumbsPluginSlot`); does not guard `HostedPluginSlot`, `crates/daw-plugin-host`, or locks, blocking, syscalls and logging.
 
 ### 2. Change the graph only through `GraphCommand` on the command ring
 
@@ -41,7 +41,7 @@ Every owning payload — instance, delay line, clip buffer, note batch, tempo ma
 
 ### 4. Fixed capacity: refuse and count, never grow
 
-Callback tables are reserved once (`EFFECT_TABLE_CAPACITY` and `CRUMBS_CAPTURE_RESERVE` in `scheduler.rs`, `MAX_TIMELINE_TRACKS` and `MAX_TIMELINE_BUSES` in `timeline.rs`). Past capacity the callback refuses, retires the payload, and counts it in `TimelineRtDiagnosticsSnapshot` or `ActiveMidiRtDiagnosticsSnapshot`. The control side admits first (`EngineHandle::ensure_effect_table_headroom`, batch admission) so the caller receives an `Err` the callback cannot return.
+Callback tables are reserved once (`EFFECT_TABLE_CAPACITY` and `CRUMBS_CAPTURE_RESERVE` in `scheduler/effects/table.rs`, `MAX_TIMELINE_TRACKS` and `MAX_TIMELINE_BUSES` in `timeline.rs`). Past capacity the callback refuses, retires the payload, and counts it in `TimelineRtDiagnosticsSnapshot` or `ActiveMidiRtDiagnosticsSnapshot`. The control side admits first (`EngineHandle::ensure_effect_table_headroom`, batch admission) so the caller receives an `Err` the callback cannot return.
 
 **Why:** a push past a reserve reallocates inside the deadline, and a silent drop plays a project the user did not make.
 
@@ -95,14 +95,12 @@ existing terminal policy. Lengths at or below 2048 emit no points; a longer inpu
 
 Pitch analysis and commit must decode the complete interleaved WAV stream before processing. Validate every channel, including discarded channels, and refuse a sample read failure without emitting analysis completion or replacing the destination.
 
-### 12. Verify focused, in debug
+### 12. Verify focused, in debug through PR CI
 
-```bash
-pnpm guard --profile focused --show-output -- pnpm cargo:test --package <crate> <filter>
-pnpm cargo:fmt --package <crate>
-```
-
-Never add `--release`: it compiles every allocation guard away. Read the `running N tests` line; a filter that matches nothing exits 0 (`test-design` rule 10). Workspace tests, `cargo fmt --all --check` and clippy run in PR CI.
+PR CI runs the focused crate tests and formatting under the debug profile. Never add `--release`:
+it compiles every allocation guard away. Read the `running N tests` line in the CI log; a filter
+that matches nothing exits 0 (`test-design` rule 10). Workspace tests, `cargo fmt --all --check` and
+clippy run in PR CI.
 
 **Why:** a green run that executed no guard proves nothing.
 

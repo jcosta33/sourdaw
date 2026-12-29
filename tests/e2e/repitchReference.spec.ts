@@ -10,7 +10,6 @@ import { installFilePickerCapture } from './exportFilePickerCapture';
 const SAMPLE_RATE = 48_000;
 const SOURCE_FRAMES = 192_000;
 const SOURCE_HZ = 440;
-// crates/daw-dsp/testdata/time_stretch/manifest.json
 const SOURCE_SHA256 = '2f0f3fc39f5b0988f8b7cb1f4d78f2c35896609c7a426e2ab73baa3623c3ed55';
 const RELATIVE_TOLERANCE = 0.001;
 const PCM24_SCALE = 0x80_0000;

@@ -13,9 +13,15 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
     });
 
     test('BPM spinbutton changes value when incremented via keyboard', async ({ page }) => {
-        // The BPM control is a div[role=spinbutton] with aria-valuenow.
-        const bpmControl = page.getByRole('spinbutton', { name: /tempo|bpm/i }).first();
-        await bpmControl.waitFor({ state: 'visible', timeout: 10_000 });
+        // The readout opens the tempo popover, which owns the BPM spinbutton.
+        const tempo = page.getByTestId('transport-tempo');
+        await expect(tempo).toBeVisible();
+        await expect(tempo).toHaveAttribute('aria-label', 'Tempo: 120 BPM. Click to edit.');
+        await tempo.click();
+
+        const popover = page.getByRole('dialog', { name: 'Tempo' });
+        const bpmControl = popover.getByRole('spinbutton', { name: 'Tempo BPM' });
+        await expect(bpmControl).toBeVisible();
 
         // Default is 120.
         await expect(bpmControl).toHaveAttribute('aria-valuenow', '120');
@@ -25,8 +31,9 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
         await page.keyboard.press('ArrowUp');
         await page.keyboard.press('ArrowUp');
 
-        // Assert the value changed to 122.
+        // Assert the value changed to 122, and the readout shows it.
         await expect(bpmControl).toHaveAttribute('aria-valuenow', '122');
+        await expect(tempo).toHaveAttribute('aria-label', 'Tempo: 122 BPM. Click to edit.');
     });
 
     test('Metronome toggle flips aria-pressed on → off → on', async ({ page }) => {

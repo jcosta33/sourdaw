@@ -1,8 +1,8 @@
 /**
  * Crust — limiter/saturator plugin descriptor.
  *
- * Parameter data is inlined here rather than imported from the Crust
- * module. Models must not cross module boundaries; duplication is intentional.
+ * Parameter data is inlined rather than imported so models never cross module
+ * boundaries; duplication is intentional.
  */
 
 import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
@@ -15,14 +15,9 @@ const CRUST_PARAMS: readonly PluginParamDef[] = [
     { id: 'ceiling', label: 'Ceiling', min: -6, max: 0, default: -0.3, unit: 'dBTP', step: 0.1 },
     { id: 'lookahead', label: 'Lookahead', min: 0, max: 10, default: 2, unit: 'ms', step: 0.1 },
     { id: 'attack', label: 'Attack', min: 0, max: 100, default: 0, unit: 'ms', step: 0.1 },
-    // The switch that decides whether `attack` above is the attack at all.
-    // `CrustEngine::apply_envelope` takes the algorithm profile's time constant
-    // while this is on and the declared control only while it is off, and it
-    // defaults on — so `attack` was declared, automatable, and discarded by the
-    // engine unless someone opened the Crust panel and turned this off there.
-    // An auto switch over the manual time constants is the standard shape for
-    // this control (Waves L2's ARC, Ableton's Compressor "Auto Release"), and
-    // like both of those it is two-position and defaults to auto.
+    // While this is on, the engine takes the algorithm profile's time constant
+    // instead of the `attack` control. It defaults on, so `attack` is discarded
+    // unless this is turned off.
     { id: 'attackAuto', label: 'Attack Auto', min: 0, max: 1, default: 1, unit: '', step: 1 },
     { id: 'release', label: 'Release', min: 0, max: 1000, default: 0, unit: 'ms', step: 1 },
     // Same switch for the release, with one extra engine behaviour behind it:
@@ -33,12 +28,9 @@ const CRUST_PARAMS: readonly PluginParamDef[] = [
     { id: 'channelLinkTransient', label: 'Link Trans', min: 0, max: 100, default: 100, unit: '%', step: 1 },
     { id: 'channelLinkRelease', label: 'Link Rel', min: 0, max: 100, default: 100, unit: '%', step: 1 },
     { id: 'truePeak', label: 'True Peak', min: 0, max: 1, default: 1, unit: '', step: 1 },
-    // The cascade in `crates/daw-dsp/src/crust/oversample.rs` builds powers of
-    // two and `normalize_factor` floors anything else onto one, so the 26
-    // integers this range used to offer alongside these six were positions the
-    // engine could not tell apart. Measured, not argued:
-    // `dawDspCrustOversampling.spec.ts` renders every integer in 1..32 through
-    // the checked-in wasm and finds exactly these six distinct outputs.
+    // The cascade builds powers of two and `normalize_factor` floors anything
+    // else onto one, so 1..32 offers only these six distinct positions.
+    // Measured: every integer in 1..32 yields one of these six outputs.
     {
         id: 'oversampling',
         label: 'Oversampling',
@@ -49,12 +41,10 @@ const CRUST_PARAMS: readonly PluginParamDef[] = [
         step: 1,
         legalSet: { values: [1, 2, 4, 8, 16, 32], resolution: 'floor' },
     },
-    // The saturation stage's own enable, which `Saturator::is_idle` reads as
-    // the first branch of the process path — a per-stage bypass of the kind
-    // every module in a mastering suite carries (iZotope Ozone's per-module
-    // power button). It defaults off, and `satDrive` and `satMix` below are
-    // declared and automatable, so until this could be moved a lane drawn on
-    // either of them rendered nothing.
+    // The saturation stage's own enable, which `Saturator::is_idle` reads as the
+    // first branch of the process path. It defaults off while `satDrive` and
+    // `satMix` are declared and automatable, so lanes on either render nothing
+    // until this is on.
     { id: 'satEnabled', label: 'Sat On', min: 0, max: 1, default: 0, unit: '', step: 1 },
     { id: 'satDrive', label: 'Sat Drive', min: 0, max: 18, default: 0, unit: 'dB', step: 0.1 },
     { id: 'satMix', label: 'Sat Mix', min: 0, max: 100, default: 0, unit: '%', step: 1 },
@@ -110,7 +100,7 @@ export const CRUST_DESCRIPTOR = applySingleDescriptorGuidance(
             ['Aggressive drive can flatten transients and create misleading loudness.'],
             { availability: 'unavailable', reason: 'Crust declares no automatic loudness matching.' }
         ),
-        // No fallback: every parameter below is authored by hand.
+        // No fallback: every parameter is authored by hand.
         undefined,
         {
             gain: parameterGuidance(

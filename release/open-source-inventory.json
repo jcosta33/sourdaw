@@ -28,6 +28,7 @@
                 "src/**",
                 "tests/**",
                 ".dependency-cruiser-known-violations-contract-reexports.json",
+                ".dependency-cruiser-warning-census.json",
                 ".dependency-cruiser.cjs",
                 ".editorconfig",
                 ".gitignore",
@@ -158,8 +159,8 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:555308a5e2c31cd76177e6e98c8debc06691e8ee9bb6ca0aa33ea22c3835b434:public/legal/DEPENDENCY-LICENSES.txt",
-                "sha256:7ff0851fcf10cc371cc0df9dd416354a4d7682392110397a5641e58ee8eb6b07:@curated-packages:release/dependency-license-proofs.json"
+                "sha256:efa66bfa38984c3e5ecb5ec0a5b8cc415bd089acaeeb6ca5e35aaaf8f18141c7:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:c0e977c75751eeb61f0336c603e3b7afd10e16c026ae50c976412bed154fb320:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -210,15 +211,15 @@
                 "release/desktop-runtime-material.json"
             ],
             "revisions": [
-                "electron 45.6.1 5be310e6f2e0fe786f6496fb7cfbf113f99c8139",
-                "Chromium 156.0.8078.129 1a2e4e6fe632976b81792a677a258fff32de7c05",
-                "Node v24.23.0 77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5",
+                "electron 45.8.2 829b69e8cb3579771a0412e5ba35f46aabc55de8",
+                "Chromium 156.0.8078.159 cabfd9f86d24cac5d80b14fe5922086df8517f4d",
+                "Node v24.24.0 5ce7963b998f5e944b6f18def1dbe23e7e2e164d",
                 "FFmpeg 9db86ce5b5b454dfc96c435f9f0723012980c37f",
                 "pnpm-lock.yaml",
                 "release-proof:exact-candidate-revision"
             ],
             "digests": [
-                "npm-integrity:sha512-HgOQLBBGC7adDbgrU/d75XczdR/MFledQootE+nLeXieizOCKaY32LmSb5yzz8MD7R4ILv8FF4ygkl8YmXk8Lw==",
+                "npm-integrity:sha512-m8Nk0X0bvjDBzMiFaOAW55ZuL/Bd8E76RpWfKCLDnQSNck+pVjAVybLfSAd5ju6boPpZsetOKpTs/7/RND9mTQ==",
                 "sha256:5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
                 "public/legal/ELECTRON-SOURCES.json",
                 "release-proof:desktop-mac-arm64-artifact"
@@ -257,9 +258,6 @@
                 "server/package-lock.json",
                 "pnpm-lock.yaml",
                 "pnpm-workspace.yaml",
-                "patches/@automerge__automerge@3.5.0.patch",
-                "patches/node-gyp@12.4.0.patch",
-                "patches/vite@8.3.8.patch",
                 "public/legal/MLC-WEB-NOTICES.txt",
                 "public/legal/THIRD-PARTY-NOTICES.md"
             ],
@@ -268,9 +266,6 @@
                 "server/package.json",
                 "server/package-lock.json",
                 "pnpm-lock.yaml",
-                "patches/@automerge__automerge@3.5.0.patch",
-                "patches/node-gyp@12.4.0.patch",
-                "patches/vite@8.3.8.patch",
                 "https://raw.githubusercontent.com/mlc-ai/xgrammar/ace2321a29471130f3f64fb1882741a5547c6f36/NOTICE",
                 "https://raw.githubusercontent.com/msgpack/msgpack-c/8c602e8579c7e7d65d6f9c6703c9699db3fb0488/COPYING",
                 "https://raw.githubusercontent.com/msgpack/msgpack-c/8c602e8579c7e7d65d6f9c6703c9699db3fb0488/NOTICE",
@@ -287,10 +282,10 @@
                 "exact collaboration-server npm lock graph"
             ],
             "digests": [
-                "sha256:4c2fe79f042983ff8c5e138bcd21f1cff52d1d8fa9ee76f53bf386981255431c",
-                "sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550",
+                "sha256:d37ea5a66873264d0f0becfcbf32308102589bfcdb4a8c77179792ae84db1576",
+                "sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
-                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md"
+                "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
             ],
             "licenses": [
                 "per-package declared terms, retained legal files, or assembled license records"
@@ -301,7 +296,7 @@
                 "collaboration server"
             ],
             "evidence": [
-                "pnpm-lock.yaml and server/package-lock.json freeze both resolved JavaScript dependency graphs; pnpm applies the pinned Automerge and Vite patches as part of dependency source.",
+                "pnpm-lock.yaml and server/package-lock.json freeze both resolved JavaScript dependency graphs; dependencies are applied without patches.",
                 "MLC-WEB-NOTICES.txt preserves separately sourced SDK and bundled third-party notices; assembled dependency records bind installed metadata and canonical terms without authenticating package attribution or proving the SDK build genealogy."
             ],
             "obligations": [
@@ -363,7 +358,7 @@
                 "sha256:45259c508c8dad298d975a2559fc2f8e0b0d707a18ccc501e74f3aa889cd281d:src/modules/BrowserAi/models/InferenceRequest.ts",
                 "sha256:c4e4e5ba9ceb16f7da586195bbc498d4235fefaae49f068f934234bf5fbb723b:src/modules/BrowserAi/repositories/inferenceWorkerBridge.ts",
                 "sha256:7e5f06c67a7824cf43f307d7e1c92d8de1c1396759c52f43d7564f05c17a8848:src/modules/BrowserAi/services/computeDdspSessionKey.ts",
-                "sha256:79825048a714b52c3da3ef8059f9d5ae8bbd956e9a5429b4f6cd835b9d4b34cb:src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
+                "sha256:7ec2006854879a204f107d749a6e8a07b4f5ed50be66b70e14756cab334ed0a7:src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
                 "sha256:4ca8247600f2ca71acaea7eb4269da043d100268b32a200eb8950f7d274c83b8:src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts",
                 "sha256:98e7e51a748d7682e40641b0900c3d24c51841a5909b2218478bff6ab1ded4a7:src/modules/BrowserAi/workers/tfjs/artifactSchema.ts",
                 "sha256:e60470a259d6312007330c3aef12090c6a17887108ff722d5f5b6a9a8b3e7d9b:src/modules/BrowserAi/workers/tfjs/sessions.ts",
@@ -372,7 +367,7 @@
                 "sha256:954374f08551b364f5cc6d89b0af6e6a0c06af9f41a98e8fcc16de71e1b8df6e:public/legal/Magenta.js-NOTICE.txt",
                 "sha256:f287e3fb4298afb4cef22ba892eb1b26a199f5752fce597a3f37d75615f0627c:public/legal/TensorFlow.js-NOTICE.txt",
                 "sha256:f712cedc36337b85cba55f34746f24a51cb713f6a69fdc352bfffda17a277982:public/legal/seedrandom-MIT.txt",
-                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md"
+                "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
             ],
             "licenses": [
                 "Apache-2.0:TensorFlow.js",
@@ -419,8 +414,8 @@
                 "exact Cargo lock graph"
             ],
             "digests": [
-                "sha256:32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532",
-                "sha256:961f3867d55220a34e06d513162d6249e003823eb5c703063aa590cf96909742:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
+                "sha256:9ee9fbdcfb1f65b4027b54bc76a9124e0f6c35558bcc6bf5757d2517f480731a",
+                "sha256:2bc42f7f66f12791512849662878ad86e5b4da78d9a8b4d3368a5a078a971212:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
                 "per-package declared terms, retained legal files, or assembled license records",
@@ -585,7 +580,7 @@
                 "sha256:84a271fd53a9c884c0bf6672ab87add1b06adb9302f898ba23b966d2ce6971a1:public/legal/Apache-2.0.txt",
                 "sha256:b9adf0d5d38c111db457713cb7d8684ec9a255c848f75671fed5dd632805f431:public/legal/Qwen-NOTICE.txt",
                 "sha256:ddc80f2bc383f7e8a5eeef4dc39a1545f4154cb8a82fcb71af761bdac1d661c0:public/legal/Llama-NOTICE.txt",
-                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md",
+                "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:a8c02294f8d3c23e7ff2a9174d3a575e7809c7463870b6e23d2d6e6f1dac7991",
                 "sha256:363f4dbb789f0518e52295d1f4685d2d61feae4ac4e2a6a95621e4af29450bd7:6589747:web-llm-models/v0_2_87/base/Qwen3-1.7B-q4f16_1_cs1k-webgpu.wasm",
                 "sha256:2e136079f88bb3aea4289642db64fef8d77a0cb4c503ca6ca90a4030e0b75756",
@@ -630,7 +625,7 @@
                 "The binary-mlc-llm-libs merge contains the admitted WASM bytes; merged PR168 names exact MLC-LLM and TVM sources. TVM pins TIRx198a04573ea44e060c1087c8223cf082c64a6c03, which pins FFI6628c464e3b824d09c9cf65ac0c6c24f973f6d56. Their exact notices, root licenses and referenced legal files are shipped byte-for-byte; the public FFI attribution namespace does not mirror the nested upstream gitlink.",
                 "Each MLC conversion card attributes its conversion to a Qwen model family; immutable Qwen3 1.7B, 4B, and 8B candidates publish byte-identical Apache-2.0 licenses and support the accepted admission decision.",
                 "The exact conversion cards do not map to base-checkpoint revisions, and PR168 does not record exact emsdk, resolved configuration, or build-log inputs. MLC supports a TVM_SOURCE_DIR override; its default TVM gitlink is not the publisher-named checkout. Binary byte identity, named MLC-LLM/TVM sources and nested TIRx/FFI source pins are proven; exact Qwen source/license chain, hermetic reproduction, and complete build-input provenance are not.",
-                "The retained @mlc-ai/web-llm0.2.84 source, npm integrity and LICENSE digest are solely an immutable Apache-2.0 grant reference for this admitted legal text, not the current SDK executable or its source identity. Current SDK0.2.88 dependency identity and license disclosure belong to the javascript-dependencies surface and dependency report.",
+                "The retained @mlc-ai/web-llm0.2.84 source, npm integrity and LICENSE digest are solely an immutable Apache-2.0 grant reference for this admitted legal text, not the current SDK executable or its source identity. Current SDK0.2.89 dependency identity and license disclosure belong to the javascript-dependencies surface and dependency report.",
                 "The Llama 3.1 70B Instruct conversion card attributes it to meta-llama/Meta-Llama-3.1-70B-Instruct without mapping an exact checkpoint revision; the agreement and Acceptable Use Policy shipped are byte-identical to meta-llama/llama-models 1f0feb795a4130697ced243fb53051670d591653 models/llama3_1, whose clauses match Meta's published licence page. Admission is recorded in ADR 0060."
             ],
             "obligations": [
@@ -838,7 +833,7 @@
                 "sha256:2fc160c66b037ad729dfb6924f6dfdb855f7ceea419da38b7e3fd57711690b9f:electron/protocol.ts",
                 "sha256:6a7b205c37f9cce4ce4592d5a8ba686ea861ab0b031f9d7589332b9f48121757:vercel.json",
                 "sha256:6f39f28c5ad181ce246a368bb4764d5faf5c48c433150482b4429832eb3424ec:src/modules/BrowserAi/models/DdspArtifactManifest.ts",
-                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md",
+                "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:283c1c90294dc27cec0d0d9432d082811f035189ae168260e75760a32da2cf5b:src/modules/BrowserAi/repositories/modelDownloadManager.ts",
                 "sha256:f764dafcb6a2fc5f328d023726c09d17aa5e39ca48bc5740f08aa10d4d01d496:src/modules/BrowserAi/useCases/downloadDdspInstrument.ts",
                 "sha256:93020ca3edba6d1712fa3d68779fc0e1ade24b9c12cd9919e24c780ee43386f7:src/modules/BrowserAi/repositories/stageDdspInstrumentGeneration.ts",
@@ -1104,7 +1099,7 @@
                 "exact collaboration-server npm lock graph"
             ],
             "digests": [
-                "sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550"
+                "sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1158,7 +1153,7 @@
                 "sha256:46e03e356685b20e7444b6979ad61579d962f4a4a08a748142fdc497ecaa23ea:git:github.com/pichenettes/eurorack@99432f2bf443219b3eb77e65e1a18583faad422e:plaits/dsp/drums/analog_bass_drum.h",
                 "sha256:46e03e356685b20e7444b6979ad61579d962f4a4a08a748142fdc497ecaa23ea:release/upstream-proofs/mutable-instruments-analog_bass_drum.h",
                 "sha256:22f658d32f65c7c535005368d589dc056c0f8417f3f15190d151233de60957a0:public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt",
-                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md"
+                "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
             ],
             "licenses": [
                 "MIT"
@@ -1407,7 +1402,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:12cf71707abd680c8f520ab52bd73b9957341b32ed31f20d40aa920772360e91:public/wasm/manifest.json"
+                "sha256:d01ed1cda8f57851525fd33a4f21cafad178c017cc01c86cfafd3d29ad389ca4:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1676,11 +1671,13 @@
                 "src/modules/Gluten/models/GlutenTopologyGating.ts",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
+                "src/modules/Grinder/presentations/views/grinderPanel/grinderPanelModel.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts",
                 "src/modules/MIDI/models/BuiltinGrooveTemplates.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/PluginHost/useCases/faustEngine/hammondB3DrawbarFootages.ts",
+                "src/modules/PluginHost/useCases/index.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/amberCrumbConstants.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbDemo.ts",
@@ -1696,6 +1693,7 @@
                 "src/modules/Project/useCases/projectTemplates/templateFiles/rockBand.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/singerSongwriter.ts",
                 "src/modules/Synth/useCases/proSynthInstruments.ts",
+                "src/modules/TimelineEditor/presentations/views/Inspector/deviceParameter/deviceParameterValueModel.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/BuiltinSynthLayout.tsx",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/FaustInstrumentLayout.tsx",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx",
@@ -1900,7 +1898,7 @@
                 "sha256:4e3ab01320777977abfccaedaf0166a2b1ea49e8adf12831996c570b7461bbe2:release/upstream-proofs/audio-export-codecs/BUILD.md",
                 "sha256:95c070480aa027041f59caa2b7b4b989f8c0fbf85195cfd681716de5c2ce7a96:release/upstream-proofs/audio-export-codecs/reproduction-commands.json",
                 "sha256:dff24941db687b3a453063d7647cf4ea67c78a4c651eaceba481615ccb0c1133:release/upstream-proofs/audio-export-codecs/provenance.json",
-                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md",
+                "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:c4bd7e21a0acd609df3f850f98a6eb006626a41cea907a0af0232b69e8ee3d6c:release/upstream-proofs/audio-export-codecs/vorbis-primer-page.patch",
                 "sha256:49ddc53f865c69d4ec9e6cb4d4594afe22ffc805a5920d828d8009cc68c09789:release/upstream-proofs/audio-export-codecs/vorbis-short-leading-context.patch"
             ],
@@ -1935,20 +1933,20 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "b599a939a62af35e7fb605589d7011eaab99f42a7f7f703fad61a748d28ee706",
+            "sha256": "167dfbb579ee7ead8e246f5d57971fbda90c2e25fa108ce5f3413f2ea2dcd73b",
             "projection": "package-json-packaging"
         },
         {
             "path": "server/package.json",
-            "sha256": "4ef1cd6f8a7423e5117e2fe071e156ab69d1554fa4ddb84ea6a4e1cb4d7f2478"
+            "sha256": "b2a31ab377847a92eefe765acc29ef8144a0938292b985501d8371b7a5fd2dd9"
         },
         {
             "path": "server/package-lock.json",
-            "sha256": "a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550"
+            "sha256": "b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896"
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "4c2fe79f042983ff8c5e138bcd21f1cff52d1d8fa9ee76f53bf386981255431c"
+            "sha256": "d37ea5a66873264d0f0becfcbf32308102589bfcdb4a8c77179792ae84db1576"
         },
         {
             "path": "Cargo.toml",
@@ -1957,7 +1955,7 @@
         },
         {
             "path": "Cargo.lock",
-            "sha256": "32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532"
+            "sha256": "9ee9fbdcfb1f65b4027b54bc76a9124e0f6c35558bcc6bf5757d2517f480731a"
         },
         {
             "path": "src/modules/AiRuntime/repositories/webLlm/webLlmArtifactManifest.generated.json",
@@ -1965,7 +1963,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "12cf71707abd680c8f520ab52bd73b9957341b32ed31f20d40aa920772360e91"
+            "sha256": "d01ed1cda8f57851525fd33a4f21cafad178c017cc01c86cfafd3d29ad389ca4"
         }
     ],
     "externalReferences": [
@@ -2385,6 +2383,11 @@
         },
         {
             "surface": "project-source",
+            "file": "scripts/sourdawImmutableHmrClientPlugin.ts",
+            "value": "runtime:WebSocket"
+        },
+        {
+            "surface": "project-source",
             "file": "scripts/supersedePullRequestGh.ts",
             "value": "https://api.github.com/${slot}",
             "templateSha256": "725407b8838cd002370ac4e364fd714c7be6ff0c379600b259f1b8e43cc3505b"
@@ -2674,6 +2677,8 @@
                 "public/legal/THIRD-PARTY-NOTICES.md",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
+                "src/modules/PluginHost/useCases/faustEngine/hammondB3DrawbarFootages.ts",
+                "src/modules/PluginHost/useCases/index.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx"
             ]
         },
@@ -2720,6 +2725,7 @@
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/hipHopTrap.ts",
+                "src/modules/TimelineEditor/presentations/views/Inspector/deviceParameter/deviceParameterValueModel.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/FaustInstrumentLayout.tsx"
             ]
         },
@@ -2735,7 +2741,7 @@
                 "docs/manual/devices/11-grinder.md",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
+                "src/modules/Grinder/presentations/views/grinderPanel/grinderPanelModel.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts"
             ]
@@ -2778,7 +2784,7 @@
                 "docs/manual/devices/11-grinder.md",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
-                "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
+                "src/modules/Grinder/presentations/views/grinderPanel/grinderPanelModel.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",
                 "src/modules/Grinder/useCases/grinderPresets.ts"
             ]

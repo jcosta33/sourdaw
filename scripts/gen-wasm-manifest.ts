@@ -1,19 +1,8 @@
 #!/usr/bin/env node
 /**
- * Writes public/wasm/manifest.json — the committed record of every generated
- * wasm artifact's byte digest, its wasm-bindgen schema id, and the pinned
- * generation toolchain.
- *
- * Runs as the final step of `pnpm wasm:all`, immediately after the four
- * `wasm-pack` builds, so the manifest is stamped by the same toolchain that
- * produced the artifacts. It is a pure function of the current artifacts and
- * toolchain pins: it records no crate-source provenance. Freshness against the
- * crate sources is proven by the required PR validation job that rebuilds
- * affected packages and compares the generated output with the committed files.
- *
- * The installed `wasm-pack` is asserted against the pin here: the manifest can
- * only be honestly stamped by the pinned CLI, which bundles the pinned
- * `wasm-opt` and drives the pinned `wasm-bindgen` schema version (WB-8).
+ * Records each generated wasm artifact's byte digest, schema id and pinned
+ * toolchain. The manifest is a pure function of the current artifacts and
+ * toolchain pins, not of crate sources; a rebuild compares it for freshness.
  */
 
 import { execFileSync } from 'node:child_process';

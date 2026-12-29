@@ -319,7 +319,7 @@
       "count": 1
     }
   },
-  "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": {
+  "src/modules/Fermenter/presentations/views/useFermenterPatchSession.ts": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
     },
@@ -345,11 +345,6 @@
   "src/modules/GrandBoule/presentations/components/StringVibrationView.tsx": {
     "react-hooks/refs": {
       "count": 1
-    }
-  },
-  "src/modules/Grinder/presentations/views/GrinderPanel.tsx": {
-    "no-void": {
-      "count": 2
     }
   },
   "src/modules/Levain/presentations/components/MicBlendSlider.tsx": {
@@ -452,14 +447,6 @@
   },
   "src/modules/ProofChamber/presentations/views/__tests__/proofChamberAlgorithmGating.spec.tsx": {
     "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "src/modules/PunchRecording/presentations/views/PunchRecordingControls.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
@@ -653,14 +640,6 @@
   "src/modules/WorkspaceShell/presentations/views/Transport/UndoRedoButtons.tsx": {
     "no-void": {
       "count": 2
-    }
-  },
-  "src/modules/WorkspaceShell/presentations/views/TransportBar.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "src/modules/Yeast/presentations/components/StepPatternEditor.tsx": {

@@ -3,31 +3,30 @@
 /**
  * Does the agent workspace actually work in the app we ship?
  *
- * The browser E2E (`tests/e2e/agentWorkspace.spec.ts`) proves the workspace
- * in the standalone-browser reference host. This is the other one: the
- * `electron-builder` artefact, launched the way a musician launches it and
- * driven over the Chrome DevTools Protocol through the product's own UI —
- * Preferences, the chat composer, the Agent bottom tab, and the workspace's
- * own approval, comparison and revert controls.
+ * The browser E2E proves the workspace in the standalone-browser reference host.
+ * This is the other one: the `electron-builder` artefact, launched the way a
+ * musician launches it and driven over the Chrome DevTools Protocol through the
+ * product's own UI — Preferences, the chat composer, the Agent bottom tab, and the
+ * workspace's own approval, comparison and revert controls.
  *
  * Neither host is given a test-only privilege. The packaged renderer cannot
- * dynamic-import `/src/...` and the preload exposes no test hook, so the
- * provider this run admits is admitted through the Preferences form, against
- * a real OpenAI-compatible endpoint this process starts on loopback. Admitting
- * it only writes configuration, so the run then sends one explain-mode prompt
- * — the mode with no local fast path — and waits for that endpoint's own reply
- * in the chat log: it is the round trip, not the admission, that exercises the
- * packaged Content-Security-Policy, which already admits `http://127.0.0.1:*`
- * for `connect-src` (`electron/protocol.ts`), and the desktop hosted-provider
- * branch. Nothing about the shipped shell is relaxed for the run either.
+ * dynamic-import app sources and the preload exposes no test hook, so the provider
+ * this run admits is admitted through the Preferences form, against a real
+ * OpenAI-compatible endpoint this process starts on loopback. Admitting it only
+ * writes configuration, so the run then sends one explain-mode prompt — the mode
+ * with no local fast path — and waits for that endpoint's own reply in the chat
+ * log: it is the round trip, not the admission, that exercises the packaged
+ * Content-Security-Policy, which already admits `http://127.0.0.1:*` for
+ * `connect-src`, and the desktop hosted-provider branch. Nothing about the shipped
+ * shell is relaxed for the run either.
  *
  * Why no Vitest or Playwright test can answer this
  * ------------------------------------------------
  * The question is about the shipped artefact: the packaged renderer's own
- * module graph (no `/src/...` to import), the packaged CSP, the desktop-only
- * hosted-provider branch of the Preferences AI section, and the desktop
- * project pipeline underneath the workspace's confirm and revert. None of
- * those exist in jsdom, and none of them are what the dev server serves.
+ * module graph (app sources cannot be imported), the packaged CSP, the
+ * desktop-only hosted-provider branch of the Preferences AI section, and the
+ * desktop project pipeline underneath the workspace's confirm and revert. None
+ * of those exist in jsdom, and none of them are what the dev server serves.
  *
  *   0  PROVEN   — every workspace step observed the state it names.
  *   1  FAILED   — a workspace step observed the wrong state. The record names
@@ -38,10 +37,9 @@
  *                 than falling through to Node's own default exit 1, which
  *                 this contract reserves for the one designed FAILED verdict.
  *
- * Usage: `pnpm desktop:agent-proof [--app <path>] [--json <path>]`. A verdict
- * without its machine is not evidence, so the record carries the operator
- * checkout's git sha and the measured artefact's own payload hash alongside
- * the steps.
+ * Run with optional `--app <path>` and `--json <path>` flags. A verdict without
+ * its machine is not evidence, so the record carries the operator checkout's git
+ * sha and the measured artefact's own payload hash alongside the steps.
  */
 
 import { existsSync, mkdtempSync, realpathSync } from 'node:fs';
@@ -65,7 +63,7 @@ const EXIT_PROVEN = 0;
 const EXIT_FAILED = 1;
 const EXIT_NOT_RUN = 2;
 
-/** A fresh, per-run Electron profile — never the operator's own `~/Library/Application Support/sourdaw`. */
+/** A fresh, per-run Electron profile — never the operator's own application profile. */
 const PROFILE_DIR_PREFIX = 'sourdaw-agent-proof-';
 
 const REPLY = 'Loopback provider reply for the packaged agent workspace proof.';
@@ -269,8 +267,7 @@ async function main(): Promise<number> {
 
 // The pure helpers above are unit-tested, so importing this file must not
 // launch a packaged app. `realpathSync`, because the ESM loader realpaths
-// `import.meta.url` while `argv[1]` keeps any symlink — see
-// `scripts/measureDesktopLatency.ts`, which carries the same guard.
+// `import.meta.url` while `argv[1]` keeps any symlink.
 const invokedPath = process.argv[1] === undefined ? '' : realpathSync(resolve(process.argv[1]));
 if (invokedPath === fileURLToPath(import.meta.url)) {
     // Defense in depth on top of `main()`'s own internal NOT RUN mapping:

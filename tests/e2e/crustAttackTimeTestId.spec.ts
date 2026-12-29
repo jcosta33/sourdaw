@@ -9,10 +9,9 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-// The Crust limiter's Attack *time* knob (AutoKnob → RotaryKnob in
-// the default Limiter section) is a role="slider" bound to patch.attack.
-// Default patch.attack is 0 (CrustPatch.ts); ArrowUp increments by the knob's
-// 0.5 ms step and aria-valuenow must reflect the committed value.
+// The Crust limiter's Attack time knob is a role="slider" bound to patch.attack.
+// Default patch.attack is 0; ArrowUp increments by the knob's 0.5 ms step and
+// aria-valuenow must reflect the committed value.
 test.describe('Crust attack time knob — aria-valuenow changes on keyboard input', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -36,7 +35,6 @@ test.describe('Crust attack time knob — aria-valuenow changes on keyboard inpu
 
         await expect(attackSlider).toBeVisible({ timeout: 15_000 });
 
-        // Default patch.attack is 0 (CrustPatch.ts) → aria-valuenow "0".
         await expect(attackSlider).toHaveAttribute('aria-valuenow', '0');
 
         await attackSlider.press('ArrowUp');

@@ -58,8 +58,8 @@ or signed installers yet.
 
 ### Prerequisites
 
-- Node.js `>=26.13.1 <27` ([pinned version](./.node-version))
-- pnpm `12.18.0` ([package manifest](./package.json))
+- Node.js `>=26.15.1 <27` ([pinned version](./.node-version))
+- pnpm `12.31.0` ([package manifest](./package.json))
 - Rust `1.99.1` for desktop and native work ([toolchain](./rust-toolchain.toml))
 
 ### Browser app

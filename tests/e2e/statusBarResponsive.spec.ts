@@ -10,7 +10,7 @@ const CARD_LABELS = ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'O
 /** The footer widths under which a readout leaves the bar. The output level in dB never leaves the screen. */
 const READOUT_FLOORS = { latency: 900, rate: 830, meterDrawing: 770 } as const;
 /** From this window width the output meter is in the transport bar and the footer has no output. */
-const TRANSPORT_METER_MIN_WIDTH = 1328;
+const TRANSPORT_METER_MIN_WIDTH = 1296;
 /** From this footer width up, everything in the bar fits one line. */
 const ONE_LINE_WIDTH = 683;
 const LINE_HEIGHT = 16;
@@ -95,8 +95,13 @@ async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): 
     await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(Math.round(OUTER_VIEWPORT.width / scale));
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
     // A key press does not wait, as a click does, for the closing dialog to get out of the way, and the dialog
-    // still moves focus as it goes.
+    // still moves focus as it goes. Focus return runs after Radix unmounts the content and tries, in order, the
+    // Preferences opener, the trigger of the popover that held it, then the workspace focus landmark. Slider
+    // Home visits 0.5 scale first, which switches the transport to its wide layout and unmounts that captured
+    // trigger; returning to 1, 1.25 or 2 mounts a new one, so the opener and trigger are both detached and the
+    // landmark receives focus. Wait for that restore before the next keyboard action.
     await expect(dialog).toHaveCount(0);
+    await expect(app.locator('[data-focus-landmark]')).toBeFocused();
 }
 
 async function runPaletteCommand(page: Page, app: FrameLocator, label: string): Promise<void> {

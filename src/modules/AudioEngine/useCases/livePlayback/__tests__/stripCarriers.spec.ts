@@ -1,5 +1,5 @@
 /**
- * Which engine sounds each track, and the reason a musician is given (#3564).
+ * Which engine sounds each track, and the reason a musician is given.
  *
  * The law is conservative in one direction and wrong in the other: a track
  * called native the engine cannot build goes silent, and a track left on Web
@@ -88,7 +88,7 @@ function pluginDevice(input: { id: string; name: string; instanceId?: string }):
     });
 }
 
-/** A programme giving every named strip one playback, which is rule 1's whole question. */
+/** A programme giving every named strip one playback, which is the source rule's whole question. */
 function programmeFor(
     stripIds: readonly string[],
     bakedStripIds: readonly string[] = [],
@@ -125,8 +125,8 @@ function carriersOf(overrides: Partial<StripCarriersInput> & { stripTracks: read
         programme: programmeFor(overrides.stripTracks.map((track) => track.id)),
         inputMonitoredTrackIds: new Set(),
         // The default keeps every existing case's ordinal reading unchanged:
-        // only the fixtures for #4180 that actually drop a sibling from the
-        // live strip list need to pass a real `projectTracks` of their own.
+        // only fixtures that actually drop a sibling from the live strip list
+        // need to pass a real `projectTracks` of their own.
         projectTracks: overrides.stripTracks,
         ...overrides,
     });
@@ -152,7 +152,7 @@ describe('projectStripCarriers', () => {
         expect([...carriers.keys()]).toEqual(['audio-1']);
     });
 
-    // Rule 1. Nothing to play is not a defect and must not read as a missing
+    // Nothing to play is not a defect and must not read as a missing
     // plugin, which is why it is reported before any of the chain rules.
     it('leaves a track with nothing scheduled on Web Audio, and says so', () => {
         const carriers = carriersOf({
@@ -165,7 +165,7 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'web', reason: 'nothing scheduled' });
     });
 
-    // Rule 1, the other half: "nothing to play" is about the strip having
+    // The other half: "nothing to play" is about the strip having
     // nothing to sound, and a plugin the engine holds sounds on its own —
     // instruments are spliced into the chain as generators. Web Audio builds no
     // body for a hosted plugin at all, so a clip-less track sent there over this
@@ -186,7 +186,7 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'native' });
     });
 
-    // Rule 1, the bound on that half. The native programme drops an audio clip
+    // The bound on that half. The native programme drops an audio clip
     // whose material is not decoded, whose expansion overruns the strip's clip
     // ceiling, or whose frozen bake is missing, and names the strip web-voiced
     // for it. Carrying such a strip natively for its plugin's sake gates the
@@ -209,8 +209,8 @@ describe('projectStripCarriers', () => {
 
     // A clip-less MIDI track with an attached instrument is the live-keys case:
     // no clip is scheduled and none ever will be, but the engine holds the
-    // plugin the notes are addressed to, so the strip is the engine's to voice
-    // (#3892). Leaving it on Web Audio would double a part the engine plays.
+    // plugin the notes are addressed to, so the strip is the engine's to voice.
+    // Leaving it on Web Audio would double a part the engine plays.
     it('carries a clip-less MIDI track natively when its instrument plugin is attached', () => {
         const carriers = carriersOf({
             stripTracks: [
@@ -231,7 +231,7 @@ describe('projectStripCarriers', () => {
     // The producer, not the kind, decides which MIDI strips stay web-voiced: a
     // strip it names is one it could not carry, and the reason it is given is
     // the one every web-voiced strip gets rather than a claim about MIDI as
-    // such, which is no longer true of MIDI as such.
+    // such.
     it('names the clips for a MIDI strip the MIDI producer could not carry', () => {
         const carriers = carriersOf({
             stripTracks: [
@@ -249,7 +249,7 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'web', reason: 'its clips play on Web Audio' });
     });
 
-    // The plugin that carries a clip-less strip past rule 1 is the *attached*
+    // The plugin that carries a clip-less strip past the source rule is the *attached*
     // one. A device naming an instance the engine does not hold names nothing
     // that could sound, so the strip is as unscheduled as one with no plugin.
     it('leaves a clip-less track whose plugin names an instance the engine does not hold on Web Audio', () => {
@@ -282,7 +282,7 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'web', reason: 'nothing scheduled' });
     });
 
-    // Getting a track past rule 1 is not getting it past the law: the rules
+    // Getting a track past the source rule is not getting it past the law: the rules
     // after it answer for a clip-less track exactly as they do for a playing
     // one, in the order they always did.
     it('leaves a clip-less track carrying an attached plugin on Web Audio while its input is monitored', () => {
@@ -391,7 +391,7 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'native' });
     });
 
-    // Rule 2. The live input reaches the Web Audio strip and nothing else, so
+    // The live input reaches the Web Audio strip and nothing else, so
     // gating that strip would take a musician's own signal out of their
     // headphones mid-take.
     it('leaves an input-monitored track on Web Audio however representable its chain is', () => {
@@ -406,7 +406,6 @@ describe('projectStripCarriers', () => {
         expect(carrier).toEqual({ carrier: 'web', reason: 'input monitoring is on' });
     });
 
-    // Rule 3, the built-in half.
     it('leaves a track carrying a device with no native body on Web Audio, naming the type', () => {
         const carrier = carrierOf(
             {
@@ -478,8 +477,7 @@ describe('projectStripCarriers', () => {
     });
 
     // The sampler is the one body the engine builds from staged material
-    // rather than from its record, and it used to be the reason an orchestral
-    // strip stayed on Web Audio. It is a native instrument like any other now:
+    // rather than from its record. It is a native instrument like any other:
     // the bank reaches the store before the batch that maps the device.
     it('carries an orchestral sampler strip natively', () => {
         const carriers = carriersOf({
@@ -510,8 +508,8 @@ describe('projectStripCarriers', () => {
     });
 
     // The MIDI producer's own qualification, not the device kind, decides
-    // which strips stay web-voiced — same bound as the hosted-plugin case
-    // above, now for a built-in instrument.
+    // which strips stay web-voiced — same bound as the hosted-plugin case, now
+    // for a built-in instrument.
     it("leaves a MIDI track whose built-in instrument's clips Web Audio voices on Web Audio", () => {
         const carriers = carriersOf({
             stripTracks: [createTrack({ id: 'audio-1', kind: 'midi', devices: [nativeInstrumentDevice('d')] })],
@@ -523,8 +521,8 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'web', reason: 'its clips play on Web Audio' });
     });
 
-    // Rule 3, the plugin half: a plugin has a native body exactly when the
-    // engine reports the instance attached.
+    // A plugin has a native body exactly when the engine reports the instance
+    // attached.
     it('carries a track whose plugin the engine already holds', () => {
         const carrier = carrierOf(
             {
@@ -569,7 +567,7 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('audio-1')).toEqual({ carrier: 'native' });
     });
 
-    // Rule 4. The native engine would play this track through a bus missing the
+    // The native engine would play this track through a bus missing the
     // processing the project puts there, which is a different mix rather than a
     // late one.
     it('leaves a track routed through a bus the engine cannot build on Web Audio', () => {
@@ -666,7 +664,7 @@ describe('projectStripCarriers', () => {
         });
     });
 
-    // Rule 5. A send that reaches an unrepresentable bus is audio the native
+    // A send that reaches an unrepresentable bus is audio the native
     // engine would drop rather than delay.
     it('leaves a track sending into a bus the engine cannot build on Web Audio', () => {
         const carrier = carrierOf(
@@ -703,8 +701,8 @@ describe('projectStripCarriers', () => {
         expect(carrier).toEqual({ carrier: 'native' });
     });
 
-    // #5067. The native engine plays a bus's send into the bus it lands on, so
-    // a bus's sends are paths out of it like its output: a track reaching an
+    // The native engine plays a bus's send into the bus it lands on, so a
+    // bus's sends are paths out of it like its output: a track reaching an
     // unrepresentable bus that way would be heard through it minus the device.
     it('leaves a track whose bus sends into a bus the engine cannot build on Web Audio', () => {
         const carrier = carrierOf(
@@ -811,11 +809,11 @@ describe('projectStripCarriers', () => {
         expect(carrier).toEqual({ carrier: 'web', reason: 'output path loops' });
     });
 
-    // Crumbs is the built-in the engine splices rather than builds (#4204): the
-    // mapper borrows the instance `commands::crumbs` holds, under the device's
-    // own id, and refuses the device by name when it holds none. Answering it
-    // from `nativeBuiltinBodies` — where it deliberately has no row — carried
-    // every Crumbs strip to a batch the mapper refuses.
+    // Crumbs is the built-in the engine splices rather than builds: the mapper
+    // borrows the instance `commands::crumbs` holds, under the device's own id,
+    // and refuses the device by name when it holds none. Answering it from
+    // `nativeBuiltinBodies` — where it deliberately has no row — carried every
+    // Crumbs strip to a batch the mapper refuses.
     it('carries a track whose Crumbs instance the engine reports attached', () => {
         const carrier = carrierOf(
             {
@@ -889,9 +887,9 @@ describe('projectStripCarriers', () => {
         });
     });
 
-    // Toaster pad bindings (#4180). The native graph has no multi-output
-    // device and no child strip, so a Toaster whose pads reach child tracks is
-    // unrepresentable on either strip — the check runs first, ahead of rule 1,
+    // Toaster pad bindings. The native graph has no multi-output device and no
+    // child strip, so a Toaster whose pads reach child tracks is
+    // unrepresentable on either strip — the check runs first, ahead of the source rule,
     // so the reason a musician reads names the actual obstruction rather than
     // "nothing scheduled".
     it('keeps a Toaster and its pad-bound child on Web Audio, each naming the other', () => {
@@ -915,8 +913,8 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('pad-1')).toEqual({ carrier: 'web', reason: 'it plays a pad of "Drum Toaster"' });
     });
 
-    // A Toaster with no children is exactly the built-in-instrument case rule 3
-    // already carries: nothing about this rule touches it.
+    // A Toaster with no children is exactly the built-in-instrument case:
+    // nothing about the pad-binding check touches it.
     it('carries a Toaster track with no child tracks natively', () => {
         const carrier = carrierOf(
             {
@@ -944,15 +942,13 @@ describe('projectStripCarriers', () => {
         expect(carriers.get('parent-1')).toEqual({ carrier: 'native' });
     });
 
-    // The pad ordinal is counted over the full project track list, the same
-    // list routing binds pads over (`setTrackOutput.ts`,
-    // `refreshToasterPadBindings.ts`, `compileTrackStripInitializationSnapshot.ts`),
-    // not over the shorter live-strip list: a nested plain folder builds no
-    // live strip but still occupies a pad slot, so it shifts every later
-    // child's ordinal on the strip list without shifting it in `projectTracks`.
-    // Mutation this must catch: resolving over `stripTracks` again, which
-    // would count `child-16` as ordinal 15 (bound) instead of ordinal 16
-    // (unbound, past the 16-pad limit).
+    // The pad ordinal is counted over the full project track list, the same list
+    // routing binds pads over, not over the shorter live-strip list: a nested
+    // plain folder builds no live strip but still occupies a pad slot, so it
+    // shifts every later child's ordinal on the strip list without shifting it
+    // in `projectTracks`. Mutation this must catch: resolving over `stripTracks`
+    // again, which would count `child-16` as ordinal 15 (bound) instead of
+    // ordinal 16 (unbound, past the 16-pad limit).
     it('counts the pad ordinal over the full project track list, not the live-strip list', () => {
         const toaster = createTrack({
             id: 'toaster-1',

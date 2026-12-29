@@ -31,10 +31,15 @@ import {
     withPullRequestDeliveryLock,
 } from '../deliverPullRequest.ts';
 import {
+    AUTHOR_BOT_COMMIT_EMAIL,
+    AUTHOR_BOT_COMMIT_NAME,
+    AUTHOR_LOCK_REASON,
     ORCHESTRATOR_USER_NODE_ID,
     AUTHOR_BOT_NODE_ID,
     REQUIRED_REPOSITORY,
     REVIEWER_BOT_NODE_ID,
+    createGhSession,
+    githubAuthorizationGitEnv,
 } from '../githubAppIdentity.ts';
 import {
     TRUSTED_COMMON_DIR_ENV,
@@ -46,6 +51,7 @@ import {
     TRUSTED_PRIMARY_ROOT_ENV,
     TRUSTED_PS_PATH_ENV,
 } from '../prContract.ts';
+import { publishLane, shellPort as publishShellPort, type PublishLanePort } from '../publishLane.ts';
 import {
     coordinatePublishReview,
     runPublishReviewCli,
@@ -128,6 +134,109 @@ function runGit(repository: string, args: string[]): string {
     delete env.GIT_NO_REPLACE_OBJECTS;
     return execFileSync('git', args, { cwd: repository, env, encoding: 'utf8' }).trim();
 }
+
+describe('pull-request opening size advice', () => {
+    it.each(['over-limit', 'unavailable'] as const)(
+        'continues through push and creation with %s evidence from real linked Git history',
+        (scenario) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-opening-size-'));
+            const primary = join(root, 'primary');
+            const lane = join(root, 'lane');
+            const branch = 'feat/12/size';
+            const events: string[] = [];
+            const session = createGhSession('fixture-size-session', { PATH: process.env.PATH });
+            const output = vi.spyOn(console, 'log').mockImplementation((message: string) => events.push(message));
+            const git = (cwd: string, args: string[]) =>
+                execFileSync('git', args, {
+                    cwd,
+                    env: {
+                        ...githubAuthorizationGitEnv(),
+                        GIT_CONFIG_GLOBAL: '/dev/null',
+                        GIT_CONFIG_SYSTEM: '/dev/null',
+                    },
+                    encoding: 'utf8',
+                }).trim();
+            try {
+                mkdirSync(primary);
+                git(primary, ['init', '-b', 'main']);
+                git(primary, ['config', 'user.name', AUTHOR_BOT_COMMIT_NAME]);
+                git(primary, ['config', 'user.email', AUTHOR_BOT_COMMIT_EMAIL]);
+                writeFileSync(join(primary, 'base.txt'), 'base\n');
+                git(primary, ['add', 'base.txt']);
+                git(primary, ['commit', '--no-gpg-sign', '-m', 'chore: size fixture base']);
+                git(primary, ['worktree', 'add', '-b', branch, lane]);
+                git(primary, ['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
+                git(primary, ['config', `branch.${branch}.sourdaw-author-model`, 'glm-5.3']);
+                writeFileSync(
+                    join(lane, 'large.ts'),
+                    Array.from({ length: 1001 }, (_, index) => `// authored ${index}\n`).join('')
+                );
+                git(lane, ['add', 'large.ts']);
+                git(lane, ['commit', '--no-gpg-sign', '-m', 'feat(size): authored change']);
+                const head = git(lane, ['rev-parse', 'HEAD']);
+                writeFileSync(join(primary, 'unrelated.ts'), '// main moved independently\n');
+                git(primary, ['add', 'unrelated.ts']);
+                git(primary, ['commit', '--no-gpg-sign', '-m', 'feat(size): independent main change']);
+                const main = git(primary, ['rev-parse', 'HEAD']);
+                const selectedGit = join(root, 'selected-git');
+                const gitLog = join(root, 'selected-git.log');
+                const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+                writeFileSync(selectedGit, `#!/bin/sh\nprintf '%s\\n' "$@" >> '${gitLog}'\nexec '${systemGit}' "$@"\n`);
+                chmodSync(selectedGit, 0o700);
+                if (scenario === 'unavailable') {
+                    writeFileSync(join(primary, '.git/info/attributes'), '* private-measurement-sentinel\n');
+                }
+                const port: PublishLanePort = {
+                    ...publishShellPort(session, lane, primary, { git: selectedGit, gh: 'gh' }),
+                    baseSha: () => main,
+                    remoteBranchSha: () => ({ kind: 'absent' }),
+                    issueExists: () => true,
+                    existingOpenPullRequest: () => undefined,
+                    push: (_lane, pushedBranch, pushedHead) => {
+                        expect(pushedBranch).toBe(branch);
+                        expect(pushedHead).toBe(head);
+                        events.push('push');
+                    },
+                    createPullRequest: (input) => {
+                        expect(input.branch).toBe(branch);
+                        events.push('create');
+                        return 88;
+                    },
+                    readPullRequestMergeability: () => 'mergeable',
+                    ensureModelLabel: () => undefined,
+                    readIssueTrackerMetadata: () => ({ labels: [] }),
+                    openMilestoneTitles: () => [],
+                    knownLabels: () => [],
+                    readPullRequestMetadata: () => ({ labels: ['glm-5.3'], fencedAuthorLabels: ['glm-5.3'] }),
+                    applyPullRequestMetadata: () => undefined,
+                };
+
+                expect(
+                    publishLane(12, port, undefined, 'Observe the publication report.', 'Explain the size advisory.')
+                ).toBe(88);
+
+                const advice =
+                    scenario === 'over-limit'
+                        ? 'Consider splitting independent changes.'
+                        : 'PR size advisory unavailable. Publication will continue.';
+                expect(events).toContain(advice);
+                expect(events.indexOf(advice)).toBeLessThan(events.indexOf('push'));
+                expect(events.indexOf('push')).toBeLessThan(events.indexOf('create'));
+                expect(events.join('\n')).not.toContain('private-measurement-sentinel');
+                const measured = scenario === 'over-limit';
+                const reads = readFileSync(gitLog, 'utf8');
+                expect(events.includes('PR size warning: 1 production files, +1001/-0 lines.')).toBe(measured);
+                expect(reads.includes(`merge-base\n--all\n${main}\n${head}\n`)).toBe(measured);
+                expect(reads.includes('ls-tree\n-r\n-z\n--full-tree\n')).toBe(measured);
+            } finally {
+                output.mockRestore();
+                session.dispose();
+                rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+            }
+        },
+        30_000
+    );
+});
 
 function initializeDeliveryLockRepository(root: string): void {
     runGit(root, ['init', '--quiet']);
@@ -851,6 +960,22 @@ function stableRequiredGateSummary(workflow: WorkflowRecord): WorkflowRecord {
     return gate;
 }
 
+function liveDeliveryTargetResponse() {
+    return JSON.stringify({
+        data: {
+            repository: {
+                pullRequest: {
+                    state: 'OPEN',
+                    isDraft: false,
+                    headRefOid: 'a'.repeat(40),
+                    baseRefName: 'main',
+                    baseRef: { name: 'main', target: { oid: 'b'.repeat(40) } },
+                },
+            },
+        },
+    });
+}
+
 describe('package scripts and gitignore', () => {
     it.each([
         {
@@ -957,22 +1082,20 @@ describe('package scripts and gitignore', () => {
         const retargets: Array<{ number: number; base: string }> = [];
         const trackerCompletions: number[] = [];
         const logs: string[] = [];
+        const observedPairs: Array<{ head: string; main: string }> = [];
         const tracker: TrackerCompletionPort = {
             complete: (issueNumber) => {
                 trackerCompletions.push(issueNumber);
             },
         };
         const port: DeliveryPort = {
+            liveDeliveryTarget: () => {
+                const pair = { head: initial.headRefOid, main: 'a'.repeat(40) };
+                observedPairs.push(pair);
+                return pair;
+            },
             fetch: () => undefined,
-            lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
-            verifyStaleBaseSpecs: () => ({
-                status: 'skipped-current-base',
-                mainOid: 'main',
-                mergeBase: 'main',
-                specs: [],
-                lintFiles: [],
-                typecheckScripts: [],
-            }),
+            lintLedgerCrossing: () => ({ main: 'a'.repeat(40), mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
@@ -1036,22 +1159,13 @@ describe('package scripts and gitignore', () => {
             },
         };
 
-        deliverPullRequest(2495, port, tracker, undefined, {
-            head: initial.headRefOid,
-            tested: [
-                {
-                    action: 'Inspect the stack',
-                    observed: 'The dependent PR targets the approved branch',
-                    outcome: 'passed',
-                },
-            ],
-            untested: [],
-        });
+        deliverPullRequest(2495, port, tracker);
 
+        expect(observedPairs).toEqual([
+            { head: initial.headRefOid, main: 'a'.repeat(40) },
+            { head: initial.headRefOid, main: 'a'.repeat(40) },
+        ]);
         expect(receiptBody).toContain(`head: ${initial.headRefOid}`);
-        expect(receiptBody).toContain(
-            'Tested Inspect the stack — Observed The dependent PR targets the approved branch'
-        );
         expect(retargets).toEqual([{ number: 2601, base: 'main' }]);
         expect(trackerCompletions).toEqual([2406]);
         expect(logs).toEqual([
@@ -1254,7 +1368,6 @@ describe('package scripts and gitignore', () => {
             'scripts/deliverGithubRest.ts',
             'scripts/deliverLedgerMeasurement.ts',
             'scripts/deliverLedgerMeasurementShell.ts',
-            'scripts/deliverStaleBaseSpecs.ts',
             'scripts/canonicalRecord.ts',
             'scripts/cleanupLaneBookkeeping.ts',
             'scripts/cleanupLanes.ts',
@@ -1275,7 +1388,6 @@ describe('package scripts and gitignore', () => {
             'scripts/laneRemovalOwnershipStore.ts',
             'scripts/lintLedgerCrossing.ts',
             'scripts/pnpmModulesPreflight.ts',
-            'scripts/lintTargets.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
             'scripts/processSnapshot.ts',
@@ -1449,7 +1561,6 @@ describe('package scripts and gitignore', () => {
                     'scripts/deliverGithubRest.ts',
                     'scripts/deliverLedgerMeasurement.ts',
                     'scripts/deliverLedgerMeasurementShell.ts',
-                    'scripts/deliverStaleBaseSpecs.ts',
                     'scripts/canonicalRecord.ts',
                     'scripts/cleanupLaneBookkeeping.ts',
                     'scripts/cleanupLanes.ts',
@@ -1470,7 +1581,6 @@ describe('package scripts and gitignore', () => {
                     'scripts/laneRemovalOwnershipStore.ts',
                     'scripts/lintLedgerCrossing.ts',
                     'scripts/pnpmModulesPreflight.ts',
-                    'scripts/lintTargets.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
                     'scripts/processSnapshot.ts',
@@ -1756,7 +1866,10 @@ describe('package scripts and gitignore', () => {
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
                     'scripts/testInstructionValidation.ts',
-                    ...stackSummarySources,
+                    ...stackSummarySources.slice(0, 3),
+                    'scripts/prSizeMeasurement.ts',
+                    'scripts/uniqueKeyJson.ts',
+                    ...stackSummarySources.slice(3),
                 ],
             },
             {
@@ -2063,7 +2176,10 @@ describe('package scripts and gitignore', () => {
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
             'scripts/testInstructionValidation.ts',
-            ...stackSummarySources,
+            ...stackSummarySources.slice(0, 3),
+            'scripts/prSizeMeasurement.ts',
+            'scripts/uniqueKeyJson.ts',
+            ...stackSummarySources.slice(3),
         ]);
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-trusted-package-'));
         const checkout = join(fixtureRoot, 'checkout');
@@ -3446,7 +3562,7 @@ describe('package scripts and gitignore', () => {
         [
             'squash merge',
             (port) => {
-                port.merge(2495, 'head', false);
+                port.merge(2495, { head: 'a'.repeat(40), main: 'b'.repeat(40) }, false);
             },
             (command, args) =>
                 command === 'gh' && args.includes('PUT') && args.includes('repos/jcosta33/sourdaw/pulls/2495/merge'),
@@ -3477,6 +3593,9 @@ describe('package scripts and gitignore', () => {
                         'jcosta33/sourdaw',
                         {
                             capture: (command, args) => {
+                                if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                                    return liveDeliveryTargetResponse();
+                                }
                                 if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                                     return JSON.stringify({
                                         allow_merge_commit: false,
@@ -3530,9 +3649,9 @@ describe('package scripts and gitignore', () => {
                     session: { configDir: '/tmp/sourdaw-delivery', env: {}, dispose: () => undefined },
                 };
                 const unusedPort: DeliveryPort = {
+                    liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
                     fetch: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
-                    verifyStaleBaseSpecs: () => expect.fail('delivery domain should not run'),
                     lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
@@ -3604,9 +3723,9 @@ describe('package scripts and gitignore', () => {
             session: { configDir: '/tmp/sourdaw-delivery', env: {}, dispose: () => undefined },
         };
         const unusedPort: DeliveryPort = {
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
-            verifyStaleBaseSpecs: () => expect.fail('delivery domain should not run'),
             lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
@@ -4197,6 +4316,9 @@ try {
             {
                 capture: (_command, args) => {
                     calls.push({ actor: 'author', args });
+                    if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
+                        return liveDeliveryTargetResponse();
+                    }
                     if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                         return JSON.stringify({
                             allow_merge_commit: false,
@@ -4233,7 +4355,7 @@ try {
                         'PUT',
                         'repos/jcosta33/sourdaw/pulls/2495/merge',
                         '-f',
-                        'sha=head',
+                        `sha=${'a'.repeat(40)}`,
                         '-f',
                         'merge_method=squash',
                     ]);
@@ -4242,8 +4364,8 @@ try {
             }
         );
         expect(port.addDeliveryReceipt(2495, 'receipt').authorNodeId).toBe(AUTHOR_BOT_NODE_ID);
-        port.merge(2495, 'head', false);
-        expect(calls.map((call) => call.actor)).toEqual(['author', 'author', 'author-merge']);
+        port.merge(2495, { head: 'a'.repeat(40), main: 'b'.repeat(40) }, false);
+        expect(calls.map((call) => call.actor)).toEqual(['author', 'author', 'author', 'author-merge']);
     });
 
     it('wires PR operations and the regular-issue adapter to distinct least-privilege sessions', async () => {
@@ -4262,16 +4384,9 @@ try {
         const author = authentication('ghs_author', { contents: 'write', pull_requests: 'write' });
         const tracker = authentication('ghs_tracker', { issues: 'write' });
         const deliveryPort: DeliveryPort = {
+            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
-            verifyStaleBaseSpecs: () => ({
-                status: 'skipped-current-base',
-                mainOid: 'main',
-                mergeBase: 'main',
-                specs: [],
-                lintFiles: [],
-                typecheckScripts: [],
-            }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
