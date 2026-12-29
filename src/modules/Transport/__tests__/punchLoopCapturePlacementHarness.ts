@@ -32,7 +32,6 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { setMonitoredSynthVoicePort } from '#/modules/MIDI/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
-import { prepareMonitoredSynthVoice } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { setGestureClockSource } from '../stores/gestureClockSource';
@@ -42,6 +41,7 @@ import { defaultTransportState, transportStore } from '../stores/transportStore'
 import { getTransportHandlers } from '../useCases/getTransportHandlers';
 import { disposePlayheadScheduler } from '../useCases/playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../useCases/playheadScheduler/schedulerSession';
+import { prepareMonitoredSynthVoice } from '../useCases/scheduling/startMonitoredSynthVoice';
 import { recordingLifecycle } from '../useCases/transportControls/recordingLifecycle';
 
 import { hardware, type InputCapture } from './punchLoopCapturePlacementHardware';
