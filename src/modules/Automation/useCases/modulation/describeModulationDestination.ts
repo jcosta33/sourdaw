@@ -1,16 +1,14 @@
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { type ModulatorMapping } from '../../models/Modulator';
+import { type MappingTarget } from './removeMapping';
 
-import { readModulationDisplayDependencies } from './modulationDisplayDependencies';
+import { readModulationDisplayDependencies } from './readModulationDisplayDependencies';
 
 export type ModulationDestination = {
     trackName: string;
     deviceName: string;
     paramName: string;
 };
-
-type MappingTarget = Pick<ModulatorMapping, 'targetTrackId' | 'targetDeviceId' | 'targetParamId'>;
 
 export function describeModulationDestination(tracks: Track[], mapping: MappingTarget): ModulationDestination | null {
     const track = tracks.find((candidate) => candidate.id === mapping.targetTrackId);
@@ -25,9 +23,3 @@ export function describeModulationDestination(tracks: Track[], mapping: MappingT
     return { trackName: track.name, deviceName: device.name, paramName };
 }
 
-export function formatModulationDestination(mapping: MappingTarget, destination: ModulationDestination | null): string {
-    if (destination) {
-        return `${destination.trackName} · ${destination.deviceName} · ${destination.paramName}`;
-    }
-    return `${mapping.targetTrackId} · ${mapping.targetDeviceId} · ${mapping.targetParamId} (unresolved)`;
-}

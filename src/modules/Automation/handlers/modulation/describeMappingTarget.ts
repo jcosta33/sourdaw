@@ -1,11 +1,9 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
-import {
-    describeModulationDestination,
-    formatModulationDestination,
-} from '../../useCases/modulation/describeModulationDestination';
-import { readModulationDisplayDependencies } from '../../useCases/modulation/modulationDisplayDependencies';
+import { describeModulationDestination } from '../../useCases/modulation/describeModulationDestination';
+import { formatModulationDestination } from '../../useCases/modulation/formatModulationDestination';
+import { readModulationDisplayDependencies } from '../../useCases/modulation/readModulationDisplayDependencies';
 import { type MappingTarget } from '../../useCases/modulation/removeMapping';
 
 export function describeMappingTarget(target: MappingTarget, context?: HandlerValidationContext): string {

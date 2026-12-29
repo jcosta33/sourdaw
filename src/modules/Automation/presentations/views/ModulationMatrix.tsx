@@ -10,8 +10,8 @@ import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 
-import { describeModulationDestination } from '../../useCases/modulation/describeModulationDestination';
 import { modulationStore, type ModulationStoreState } from '../../stores/modulationStore';
+import { describeModulationDestination } from '../../useCases/modulation/describeModulationDestination';
 
 import { type TrackRef } from './AddMappingPicker';
 import { ModulationMappingsTable } from './ModulationMappingsTable';
