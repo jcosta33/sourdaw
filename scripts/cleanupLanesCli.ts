@@ -16,14 +16,15 @@ async function main(): Promise<number> {
             }
             return 0;
         }
-        if (args.length > 0 && !(args.length === 1 && args[0] === '--retry-queued')) {
+        const retryQueued = args.length === 1 && args[0] === '--retry-queued';
+        if (args.length > 0 && !retryQueued) {
             throw new Error('usage: pnpm lane:cleanup [--status|--retry-queued]');
         }
         // `lane:cleanup` refuses unless its whole relative-import closure matches origin/main. The
         // check runs after the module graph is evaluated, so it guards the modules' behaviour, not
         // their import-time side effects.
         assertTrustedImportClosure(fileURLToPath(import.meta.url), primaryRoot, snapshotImportSpecifiers);
-        if (args[0] === '--retry-queued') {
+        if (retryQueued) {
             await retryQueuedCleanup(primaryRoot);
         } else {
             await runCleanup(primaryRoot);

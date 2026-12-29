@@ -402,6 +402,14 @@ function queueCleanupCandidates(
     return { candidates, outcomes };
 }
 
+function retireReplacedRecord(directory: string, record: CleanupRecord): CleanupOutcome {
+    delete record.removal;
+    record.status = 'protected';
+    record.reason = 'queued worktree identity was replaced; old bookkeeping authority retired';
+    writeRecord(directory, record);
+    return { lane: record.identity.path, status: record.status, reason: record.reason };
+}
+
 function queueUnregisteredRecords(
     records: CleanupRecord[],
     registered: Worktree[],
@@ -421,15 +429,58 @@ function queueUnregisteredRecords(
         if (registered.some((lane) => lane.path === record.identity.path)) {
             // Seeing a replacement permanently retires the old receipt authority, even if that
             // replacement later disappears before another scan.
-            delete record.removal;
-            record.status = 'protected';
-            record.reason = 'queued worktree identity was replaced; old bookkeeping authority retired';
-            writeRecord(directory, record);
-            outcomes.push({ lane: record.identity.path, status: record.status, reason: record.reason });
+            outcomes.push(retireReplacedRecord(directory, record));
             continue;
         }
         candidates.push(record);
     }
+}
+
+function selectQueuedRecords(
+    port: CleanupPort,
+    primaryRoot: string,
+    directory: string,
+    registered: Worktree[],
+    records: CleanupRecord[]
+): { candidates: CleanupRecord[]; outcomes: CleanupOutcome[] } {
+    const candidates: CleanupRecord[] = [];
+    const outcomes: CleanupOutcome[] = [];
+    for (const record of records) {
+        if (record.status === 'removed') {
+            continue;
+        }
+        const lane = registered.find((entry) => entry.path === record.identity.path);
+        if (lane !== undefined) {
+            let current: LaneIdentity;
+            try {
+                if (!cleanupCandidate(primaryRoot, lane)) {
+                    throw new Error('queued worktree is outside managed cleanup roots');
+                }
+                current = laneIdentity(
+                    lane,
+                    readCustomLaneId(primaryRoot, lane.path),
+                    port.removal.administrationDirectory
+                );
+            } catch (error) {
+                const outcome: CleanupOutcome = {
+                    lane: lane.path,
+                    status: 'protected',
+                    reason: cleanupFailureReason(error),
+                };
+                outcomes.push(outcome);
+                port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
+                continue;
+            }
+            if (!sameLaneIdentity(current, record.identity)) {
+                const outcome = retireReplacedRecord(directory, record);
+                outcomes.push(outcome);
+                port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
+                continue;
+            }
+        }
+        candidates.push(record);
+    }
+    return { candidates, outcomes };
 }
 
 type CleanupSelection = { kind: 'discovery'; onlyHead?: string } | { kind: 'queued' };
@@ -460,51 +511,7 @@ function cleanupPass(port: CleanupPort, selection: CleanupSelection, queueOnly: 
             ));
             queueUnregisteredRecords(records, registered, candidates, replaced, directory, selection.onlyHead);
         } else {
-            candidates = [];
-            outcomes = [];
-            for (const record of records) {
-                if (record.status === 'removed') {
-                    continue;
-                }
-                const lane = registered.find((entry) => entry.path === record.identity.path);
-                if (lane !== undefined) {
-                    let current: LaneIdentity;
-                    try {
-                        if (!cleanupCandidate(primaryRoot, lane)) {
-                            throw new Error('queued worktree is outside managed cleanup roots');
-                        }
-                        current = laneIdentity(
-                            lane,
-                            readCustomLaneId(primaryRoot, lane.path),
-                            port.removal.administrationDirectory
-                        );
-                    } catch (error) {
-                        const outcome: CleanupOutcome = {
-                            lane: lane.path,
-                            status: 'protected',
-                            reason: cleanupFailureReason(error),
-                        };
-                        outcomes.push(outcome);
-                        port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
-                        continue;
-                    }
-                    if (!sameLaneIdentity(current, record.identity)) {
-                        delete record.removal;
-                        record.status = 'protected';
-                        record.reason = 'queued worktree identity was replaced; old bookkeeping authority retired';
-                        writeRecord(directory, record);
-                        const outcome: CleanupOutcome = {
-                            lane: lane.path,
-                            status: record.status,
-                            reason: record.reason,
-                        };
-                        outcomes.push(outcome);
-                        port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
-                        continue;
-                    }
-                }
-                candidates.push(record);
-            }
+            ({ candidates, outcomes } = selectQueuedRecords(port, primaryRoot, directory, registered, records));
         }
         // Persist every candidate before network access or removal, including a killed first attempt.
         candidates.sort((left, right) => left.nextAttemptAt - right.nextAttemptAt);
@@ -558,8 +565,8 @@ export function cleanupLanes(port: CleanupPort, onlyHead?: string, queueOnly = f
     return cleanupPass(port, { kind: 'discovery', onlyHead }, queueOnly).outcomes;
 }
 
-export function retryQueuedLanes(port: CleanupPort, queueOnly = false): CleanupOutcome[] {
-    return cleanupPass(port, { kind: 'queued' }, queueOnly).outcomes;
+export function retryQueuedLanes(port: CleanupPort): CleanupOutcome[] {
+    return cleanupPass(port, { kind: 'queued' }, false).outcomes;
 }
 
 export function authenticateCleanup(primaryRoot: string, authenticate: typeof authenticateRole = authenticateRole) {
