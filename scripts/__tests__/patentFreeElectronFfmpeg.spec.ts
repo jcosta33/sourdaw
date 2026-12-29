@@ -32,6 +32,7 @@ import {
     ffmpegMemberFileName,
     replaceExtractedElectronFfmpeg,
     stagedElectronFfmpegPath,
+    verifyPackagedElectronFfmpeg,
     type ReplaceExtractedElectronFfmpeg,
 } from '../patentFreeElectronFfmpeg';
 
@@ -311,8 +312,10 @@ describe('replaceExtractedElectronFfmpeg', () => {
             const staged = join(cacheDir, 'libffmpeg.dylib');
             writeFileSync(staged, 'darwin reference');
             const { contract, archiveBytes } = pinnedContractFor(platform, 'x64', Buffer.from('patent-free ffmpeg'));
+            const context = makeContext(tempRoot(), platform, 1);
+            seedTargetFile(literalLibraryPath(context.appOutDir, platform), 'stock library');
 
-            await replaceExtractedElectronFfmpeg(makeContext(tempRoot(), platform, 1), contract, {
+            await replaceExtractedElectronFfmpeg(context, contract, {
                 fetcher: zipFetcher(archiveBytes).fetcher,
                 cacheDir,
             });
@@ -611,6 +614,68 @@ describe('ensureStagedElectronFfmpeg', () => {
         ).rejects.toThrow(`${target.ffmpegArchive} SHA-256 does not match pinned provenance`);
 
         expect(readFileSync(stagedPath, 'utf8')).toBe('prior unverified staged bytes');
+    });
+});
+
+describe('verifyPackagedElectronFfmpeg', () => {
+    it('accepts verified bytes at the literal darwin packaged bundle path', async () => {
+        const memberBytes = Buffer.from('verified darwin packaged ffmpeg');
+        const { contract } = pinnedContractFor('darwin', 'arm64', memberBytes);
+        const context = makeContext(tempRoot(), 'darwin', 3);
+        const packaged = join(
+            context.appOutDir,
+            'Sourdaw.app',
+            'Contents',
+            'Frameworks',
+            'Electron Framework.framework',
+            'Versions',
+            'A',
+            'Libraries',
+            'libffmpeg.dylib'
+        );
+        seedTargetFile(packaged, memberBytes.toString('utf8'));
+
+        await expect(verifyPackagedElectronFfmpeg(context, contract)).resolves.toBeUndefined();
+        expect(readFileSync(packaged).equals(memberBytes)).toBe(true);
+    });
+
+    it.each(['win32', 'linux'] as const)('accepts verified bytes on %s packaged root', async (platform) => {
+        const memberBytes = Buffer.from(`verified ${platform} packaged ffmpeg`);
+        const { contract } = pinnedContractFor(platform, 'x64', memberBytes);
+        const context = makeContext(tempRoot(), platform, 1);
+        const name = platform === 'win32' ? 'ffmpeg.dll' : 'libffmpeg.so';
+        seedTargetFile(join(context.appOutDir, name), memberBytes.toString('utf8'));
+
+        await expect(verifyPackagedElectronFfmpeg(context, contract)).resolves.toBeUndefined();
+    });
+
+    it('rejects packaged bytes that differ from the pinned non-proprietary digest', async () => {
+        const { contract } = pinnedContractFor('darwin', 'arm64', Buffer.from('expected member'));
+        const context = makeContext(tempRoot(), 'darwin', 3);
+        const packaged = join(
+            context.appOutDir,
+            'Sourdaw.app',
+            'Contents',
+            'Frameworks',
+            'Electron Framework.framework',
+            'Versions',
+            'A',
+            'Libraries',
+            'libffmpeg.dylib'
+        );
+        seedTargetFile(packaged, 'stock proprietary bytes');
+
+        await expect(verifyPackagedElectronFfmpeg(context, contract)).rejects.toThrow(
+            'Packaged Electron FFmpeg does not match the pinned non-proprietary member digest'
+        );
+    });
+
+    it('rejects a missing packaged library before signing', async () => {
+        const { contract } = pinnedContractFor('linux', 'x64', Buffer.from('expected member'));
+        const context = makeContext(tempRoot(), 'linux', 1);
+        await expect(verifyPackagedElectronFfmpeg(context, contract)).rejects.toThrow(
+            'Packaged Electron FFmpeg is missing'
+        );
     });
 });
 

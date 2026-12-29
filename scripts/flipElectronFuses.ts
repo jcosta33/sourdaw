@@ -66,7 +66,11 @@ import {
     electronReleaseTarget,
     type ElectronRuntimeContract,
 } from './electronRuntimeContract.ts';
-import { replaceExtractedElectronFfmpeg, type ReplaceExtractedElectronFfmpeg } from './patentFreeElectronFfmpeg.ts';
+import {
+    replaceExtractedElectronFfmpeg,
+    verifyPackagedElectronFfmpeg,
+    type ReplaceExtractedElectronFfmpeg,
+} from './patentFreeElectronFfmpeg.ts';
 import { verifyPackagedNativeArtifacts } from './verifyPackagedNativeArtifacts.ts';
 
 /**
@@ -245,6 +249,7 @@ export const createAfterPack =
             context.arch
         );
         await verifyStagedElectronLegalFiles(context, contract);
+        await verifyPackagedElectronFfmpeg(context, contract);
         await flipFuses(binaryPath, {
             version: FuseVersion.V1,
             [FuseV1Options.RunAsNode]: false,

@@ -4,6 +4,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { unzipSync } from 'fflate';
@@ -27,6 +28,14 @@ export type ElectronFfmpegExtractContext = {
     readonly appOutDir: string;
     readonly electronPlatformName: string;
     readonly arch: number;
+};
+
+export type ElectronFfmpegPackContext = ElectronFfmpegExtractContext & {
+    readonly packager: {
+        readonly appInfo: {
+            readonly productFilename: string;
+        };
+    };
 };
 
 export type ReplaceElectronFfmpegOptions = {
@@ -235,6 +244,46 @@ export async function replaceExtractedElectronFfmpeg(
     // Only the darwin target refreshes the shared macOS reference so cross-packing another target cannot clobber it.
     if (target.platform === 'darwin') {
         writeFileAtomic(join(cacheDir, basename(STAGED_ELECTRON_FFMPEG_PATH)), member);
+    }
+}
+
+function packagedElectronFfmpegPath(context: ElectronFfmpegPackContext): string {
+    if (context.electronPlatformName === 'darwin' || context.electronPlatformName === 'mas') {
+        return join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, MACOS_ELECTRON_FFMPEG_PATH);
+    }
+    if (context.electronPlatformName === 'win32') {
+        return join(context.appOutDir, 'ffmpeg.dll');
+    }
+    if (context.electronPlatformName === 'linux') {
+        return join(context.appOutDir, 'libffmpeg.so');
+    }
+    throw new Error(`Unsupported Electron platform for packaged FFmpeg check: ${context.electronPlatformName}`);
+}
+
+/** Verifies the replaced library's exact member digest after packing and before code signing. */
+export async function verifyPackagedElectronFfmpeg(
+    context: ElectronFfmpegPackContext,
+    contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+): Promise<void> {
+    const target = electronReleaseTarget(context.electronPlatformName, context.arch, contract);
+    if (target === undefined) {
+        throw new Error(
+            `Electron FFmpeg contract has no ${context.electronPlatformName}/${String(context.arch)} target`
+        );
+    }
+    const packaged = packagedElectronFfmpegPath(context);
+    if (!existsSync(packaged)) {
+        throw new Error(`Packaged Electron FFmpeg is missing: ${packaged}`);
+    }
+    const metadata = await stat(packaged);
+    if (!metadata.isFile() || metadata.size === 0) {
+        throw new Error(`Packaged Electron FFmpeg is not a nonempty regular file: ${packaged}`);
+    }
+    const bytes = await readFile(packaged);
+    if (sha256Hex(bytes) !== target.ffmpegSha256) {
+        throw new Error(
+            `Packaged Electron FFmpeg does not match the pinned non-proprietary member digest: ${packaged}`
+        );
     }
 }
 
