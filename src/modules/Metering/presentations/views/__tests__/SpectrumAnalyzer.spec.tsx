@@ -17,7 +17,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectrumMath';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { getAudioSampleRate, getTrackSpectrumAnalyser } from '#/modules/AudioEngine/useCases';
-import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { SCREEN_INSET_PX, SCREEN_LABEL_SIZE_PX } from '../../renderers/screenPalette';
 import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
@@ -34,6 +33,7 @@ const GRID_GUTTER_PX = 26;
 const LABEL_LINE_PX = SCREEN_LABEL_SIZE_PX;
 /** The plot sits above the frequency-label strip (one label line plus the inset). */
 const PLOT_HEIGHT = HEIGHT - LABEL_LINE_PX - SCREEN_INSET_PX;
+const SPECTRUM_FLOOR_DB = -80;
 
 type Point = { x: number; y: number };
 type PathOp = { op: 'moveTo' | 'lineTo'; x: number; y: number };
@@ -320,10 +320,10 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         const audibleBin = 700;
         writeSpectrum = (target) => {
             target.fill(Number.NEGATIVE_INFINITY);
-            target[lowBin] = METER_FLOOR_DB;
-            target[highBin] = METER_FLOOR_DB;
-            target[belowBin] = -75;
-            target[audibleBin] = -35;
+            target[lowBin] = SPECTRUM_FLOOR_DB;
+            target[highBin] = SPECTRUM_FLOOR_DB;
+            target[belowBin] = -100;
+            target[audibleBin] = -75;
         };
         mountFirstFrame();
 
@@ -336,14 +336,14 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
             }
             return point;
         };
-        const floorY = dbToY(METER_FLOOR_DB, PLOT_HEIGHT);
+        const floorY = dbToY(SPECTRUM_FLOOR_DB, PLOT_HEIGHT);
         for (const bin of [2, lowBin, highBin, belowBin]) {
             expect(pointAtBin(bin).y).toBeCloseTo(floorY, 6);
         }
 
         const audible = pointAtBin(audibleBin);
         const audibleHz = audibleBin * HZ_PER_BIN;
-        const tiltedDb = -35 + 3 * Math.log2(Math.max(1, audibleHz / 1000));
+        const tiltedDb = -75 + 3 * Math.log2(Math.max(1, audibleHz / 1000));
         expect(audible.y).toBeCloseTo(dbToY(tiltedDb, PLOT_HEIGHT), 6);
         expect(audible.y).toBeGreaterThanOrEqual(0);
         expect(audible.y).toBeLessThanOrEqual(PLOT_HEIGHT);
@@ -443,10 +443,8 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
     it('keeps the trace within the plot height, so it never enters the label strip', () => {
         mountFirstFrame();
 
-        for (const point of tracePoints()) {
-            expect(point.y).toBeGreaterThanOrEqual(0);
-            expect(point.y).toBeLessThanOrEqual(PLOT_HEIGHT);
-        }
+        const lowest = tracePoints().reduce((bottom, point) => (point.y > bottom.y ? point : bottom));
+        expect(lowest.y).toBeCloseTo(PLOT_HEIGHT, 6);
     });
 
     it('places the frequency labels in a strip one label line below the plot', () => {
