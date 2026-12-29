@@ -7,18 +7,13 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { collectTrackClipIds } from '../services/collectTrackClipIds';
 import { type Clip, type Track, type TrackStoreState } from '../stores/trackStore';
 
+import { isClipDropCompatible } from './clip/isClipDropCompatible';
 import { createTrack } from './createTrack';
 import { getNextClipId } from './getNextClipId';
 import { getTrackStoreState } from './getTrackStoreState';
-import {
-    allocateTargetTrackClipId,
-    canInsertClipOnTargetTrack,
-    createTargetTrackMidiClip,
-    findCompatibleMidiTargetTrack,
-    withClipAppendedToTargetTrack,
-    withClipRemovedFromTargetTrack,
-} from './planImportedMidiTargetTrack';
 import { setTrackState } from './setTrackState';
+
+const MAX_TARGET_CLIP_ID_ATTEMPTS = 8;
 
 type ApplyImportedTracksInput = {
     tracks: Track[];
@@ -117,6 +112,109 @@ type TargetTrackImportUndoInput = {
     clip: Clip;
     midiChange: ReturnType<typeof mergeImportedMidiClipNotes>;
 };
+
+type TargetTrackMidiClipInput = {
+    targetTrackId: string;
+    clipId: string;
+    name: string;
+    endBeat: number;
+};
+
+function findCompatibleMidiTargetTrack(
+    state: TrackStoreState | null,
+    targetTrackId: string | undefined
+): Track | null {
+    if (!state || !targetTrackId) {
+        return null;
+    }
+
+    const target = state.tracks.find((track) => track.id === targetTrackId);
+    if (!target || !isClipDropCompatible('midi', target.kind)) {
+        return null;
+    }
+
+    return target;
+}
+
+function isProjectClipIdAvailable(state: TrackStoreState, clipId: string): boolean {
+    if (state.ghostClips?.some((clip) => clip.id === clipId) === true) {
+        return false;
+    }
+
+    return !state.tracks.some((track) => collectTrackClipIds(track).includes(clipId));
+}
+
+function allocateTargetTrackClipId(state: TrackStoreState): string | null {
+    for (let attempt = 0; attempt < MAX_TARGET_CLIP_ID_ATTEMPTS; attempt += 1) {
+        const candidate = getNextClipId();
+        if (isProjectClipIdAvailable(state, candidate)) {
+            return candidate;
+        }
+    }
+
+    return null;
+}
+
+function createTargetTrackMidiClip({ targetTrackId, clipId, name, endBeat }: TargetTrackMidiClipInput): Clip {
+    return {
+        id: clipId,
+        trackId: targetTrackId,
+        name,
+        startBeat: 0,
+        endBeat,
+        type: 'midi',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '',
+        locked: false,
+        muted: false,
+    };
+}
+
+function canInsertClipOnTargetTrack(
+    state: TrackStoreState | null,
+    targetTrackId: string,
+    clipId: string
+): boolean {
+    if (!state || !findCompatibleMidiTargetTrack(state, targetTrackId)) {
+        return false;
+    }
+
+    return isProjectClipIdAvailable(state, clipId);
+}
+
+function withClipAppendedToTargetTrack(
+    state: TrackStoreState,
+    targetTrackId: string,
+    clip: Clip
+): TrackStoreState {
+    return {
+        ...state,
+        tracks: state.tracks.map((track) => {
+            if (track.id !== targetTrackId) {
+                return track;
+            }
+            return { ...track, clips: [...track.clips, clip] };
+        }),
+    };
+}
+
+function withClipRemovedFromTargetTrack(
+    state: TrackStoreState,
+    targetTrackId: string,
+    clipId: string
+): TrackStoreState {
+    return {
+        ...state,
+        tracks: state.tracks.map((track) => {
+            if (track.id !== targetTrackId) {
+                return track;
+            }
+            return { ...track, clips: track.clips.filter((clip) => clip.id !== clipId) };
+        }),
+    };
+}
 
 function getTargetTrackCandidate(
     parsedTracks: readonly ImportedMidiTrack[],
