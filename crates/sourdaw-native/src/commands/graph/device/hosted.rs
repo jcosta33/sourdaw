@@ -221,7 +221,10 @@ impl HostedInstances {
         engine_plugin_id: usize,
         descriptor_id: String,
     ) {
-        self.project_clap_effect = Some(ProjectClapEffect { engine_plugin_id, descriptor_id });
+        self.project_clap_effect = Some(ProjectClapEffect {
+            engine_plugin_id,
+            descriptor_id,
+        });
     }
 
     pub(in crate::commands::graph) fn clap_detector_target(

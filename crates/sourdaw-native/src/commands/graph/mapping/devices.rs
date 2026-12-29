@@ -300,9 +300,7 @@ pub(in crate::commands::graph) fn set_grinder_model(
     let device = registry
         .device(device_id)
         .ok_or(GraphRefusal::GrinderModelUnknownDevice)?;
-    if device.strip_id() != track_id
-        || device.builtin() != Some(BuiltinEffectType::Grinder)
-    {
+    if device.strip_id() != track_id || device.builtin() != Some(BuiltinEffectType::Grinder) {
         return Err(GraphRefusal::GrinderModelTargetMismatch);
     }
     let effect_id = device.native_effect_id();

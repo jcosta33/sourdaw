@@ -3,7 +3,7 @@ use super::super::values::finite;
 use super::super::wire::DevicePayload;
 use super::body::{build_builtin_core, builtin_device_type, native_body};
 use super::chain::{builtin_chain_kind, charge_chain_slot};
-use super::hosted::{AttachedCrumbs, CRUMBS_DEVICE_TYPE, EngineOwnedDevice, HostedInstances};
+use super::hosted::{AttachedCrumbs, EngineOwnedDevice, HostedInstances, CRUMBS_DEVICE_TYPE};
 use super::params::{bacteria_mod_assignment_route_refusal, MAX_BACTERIA_MOD_ASSIGNMENTS};
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::levain::LevainBankStore;
