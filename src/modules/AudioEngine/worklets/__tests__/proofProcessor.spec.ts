@@ -277,8 +277,8 @@ vi.mock('../../wasm/daw_dsp.js', () => ({
 
 const MINIMAL_WASM_MODULE = new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
 
-// Seqlock counter index within the telemetry slot — mirrors the main-thread
-// telemetry slot geometry (FLOATS_PER_SLOT - 1).
+// Seqlock counter index within the telemetry slot — mirrors `TELEMETRY_SEQ_IDX`
+// in the main-thread telemetry slot geometry (`FLOATS_PER_SLOT - 1`).
 const TELEMETRY_SEQ_IDX = 31;
 const FLOATS_PER_SLOT = 32;
 const PROOF = {

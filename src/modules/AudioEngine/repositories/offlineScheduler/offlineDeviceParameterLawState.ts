@@ -16,10 +16,11 @@
  * `evaluateAutomationValue`.
  *
  * This seam is not the offline render's alone. The live producer that
- * stamps hosted plugin parameters onto the native engine runs the same laws
- * over the same projection and reaches them the same way, for the same reason
- * — the name stays for the caller that opened the seam rather than being
- * widened every time another one arrives.
+ * stamps hosted plugin parameters onto the native engine,
+ * `readLiveAutomationWrites`, runs the same laws over the same projection and
+ * reaches them the same way, for the same reason — the name stays for the
+ * caller that opened the seam rather than being widened every time another one
+ * arrives.
  */
 
 export type OfflineDeviceParameterAutomatablePredicate = (input: { deviceType: string; paramId: string }) => boolean;

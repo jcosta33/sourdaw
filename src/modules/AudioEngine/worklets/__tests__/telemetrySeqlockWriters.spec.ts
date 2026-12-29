@@ -206,7 +206,8 @@ vi.mock('../../wasm/scoring.js', () => ({
 
 const MINIMAL_WASM = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 
-// Mirrors the main-thread telemetry slot geometry.
+// Mirrors the main-thread telemetry slot geometry (`TELEMETRY_SEQ_IDX` /
+// `FLOATS_PER_SLOT`).
 const TELEMETRY_SEQ_IDX = 31;
 const FLOATS_PER_SLOT = 32;
 

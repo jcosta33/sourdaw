@@ -48,7 +48,7 @@ vi.stubGlobal('AudioBuffer', MockAudioBuffer);
  *   This runs against `createMockAudioContext()`, not a minimal
  *   `OfflineAudioContext` stub — that stub has no `createBiquadFilter`,
  *   `createDelay`, `createDynamicsCompressor`, `createOscillator` or
- *   `createWaveShaper`, so chain-rendered ids died in a `TypeError` before
+ *   `createWaveShaper`, so chain-rendered ids would die in a `TypeError` before
  *   reaching any device code.
  * - **Native DSP devices** cannot be built here: `create` fetches a wasm binary.
  *   They are checked **structurally, against a second independently authored
@@ -196,8 +196,8 @@ describe('offline device coverage', () => {
 
     // A native device's `create` fetches wasm, so it cannot be built here. What
     // can be proved is that the offline table and the *live* registry claim the
-    // same devices — the divergence that hid GrandBoule from every device chain
-    // while live playback was fine.
+    // same devices — a divergence would leave a native device silent in every
+    // device chain while live playback was fine.
     it.each(NATIVE_DSP_IDS)('routes %s to a native factory that the live registry also claims', (deviceType) => {
         const offlineFactory = NATIVE_DSP_DEVICE_FACTORIES.find((factory) => factory.matches(deviceType));
 

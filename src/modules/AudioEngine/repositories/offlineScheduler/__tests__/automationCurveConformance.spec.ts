@@ -11,12 +11,11 @@ import { compileAutomationEvents } from '../compileAutomationEvents';
  *
  * The offline compiler (`compileAutomationEvents`) and the live apply path
  * must evaluate the *same* automation curve, or the bounce differs from what
- * was monitored: the two curve copies drifted once (`stairs` clamping). This
- * spec drives the real offline compiler and asserts every emitted sample
- * equals the single shared kernel, evaluated with the same bracketing the live
- * lookup (`getAutomationValueAtBeat`) uses. The live-side spec pins that half.
- * Both consume one shared case table. If either runtime re-forks the curve
- * math, one of these specs trips.
+ * was monitored. This spec drives the real offline compiler and asserts every
+ * emitted sample equals the single shared kernel, evaluated with the same
+ * bracketing the live lookup (`getAutomationValueAtBeat`) uses. The live-side
+ * spec pins that half. Both consume one shared case table. If either runtime
+ * re-forks the curve math, one of these specs trips.
  *
  * A neutral identity beat→seconds projector is injected so an emitted event's
  * `timeSeconds` is exactly its beat, making the offline sample directly

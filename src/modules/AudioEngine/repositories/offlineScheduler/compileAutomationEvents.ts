@@ -122,8 +122,8 @@ function interpolateValue(
     // Curve math is the shared evaluateAutomationCurve kernel — the identical
     // implementation the live apply path (Automation
     // `interpolateAutomationPointValue`) routes through. Do not reintroduce
-    // local curve math here; the offline and live curve copies drifted once
-    // (`stairs` clamping), and a conformance gate guards re-divergence.
+    // local curve math here; a forked copy can drift from the live curve, and
+    // a conformance gate guards re-divergence.
     return evaluateAutomationCurve({
         firstPoint: first,
         secondPoint: second,

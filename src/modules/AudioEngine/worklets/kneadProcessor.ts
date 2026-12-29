@@ -57,7 +57,11 @@ type KneadClip = {
     startSongSeconds?: number;
     endSongSeconds?: number;
     blobs: KneadClipBlob[];
-    /** Per-clip pitch-correction settings. */
+    /**
+     * Per-clip pitch-correction settings, carried in the whole `KneadClipState`
+     * record that `syncKneadState` ships over this port and read from that
+     * payload.
+     */
     retuneSpeedMs?: number;
     formantPreserve?: boolean;
 };

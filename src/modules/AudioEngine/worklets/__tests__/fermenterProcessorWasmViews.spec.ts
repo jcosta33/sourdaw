@@ -19,11 +19,13 @@ import {
 // Telemetry lands in the SAB slot rather than a port message, so the grow
 // assertions read the slot.
 
-// Mirrors the main-thread telemetry slot geometry.
+// Mirrors the main-thread telemetry slot geometry (`FERMENTER_IDX` /
+// `FERMENTER_SLOT_FLOATS`).
 const SLOT_FLOATS = 160;
 const PEAK_L_IDX = 0;
 const SCOPE_BASE = 32;
-// Mirrors the processor's telemetry publication period.
+// Mirrors the processor's telemetry publication period
+// (`TELEMETRY_PERIOD_FRAMES`).
 const TELEMETRY_PERIOD_FRAMES = 2048;
 
 type FermenterProcessorLike = {
