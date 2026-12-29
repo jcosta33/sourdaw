@@ -130,6 +130,19 @@ function planRestoredTrack(
     return projectTrackThroughPriorBatchActions(restored, context, actionIndex + 1, getPlannedTrackState);
 }
 
+function planRestoredTracks(
+    action: ActionOf<'restoreTracks'>,
+    context: HandlerValidationContext,
+    actionIndex: number,
+    trackId: string
+): Track | null {
+    const restore = action.payload.restores.find((snapshot) => snapshot.trackId === trackId);
+    if (!restore) {
+        return null;
+    }
+    return planRestoredTrack({ type: 'restoreTrack', payload: restore }, context, actionIndex, trackId);
+}
+
 // Every action type states whether it creates the planned track: a new action does not compile until it does.
 export const plannedTrackByActionType: {
     readonly [Type in AppActionType]: (
@@ -410,7 +423,7 @@ export const plannedTrackByActionType: {
     restoreTimeOperationState: noPlannedTrack,
     restoreTrackHeights: noPlannedTrack,
     restoreTrackGroupMemberships: noPlannedTrack,
-    restoreTracks: noPlannedTrack,
+    restoreTracks: planRestoredTracks,
     restoreTrackClipStates: noPlannedTrack,
     discardCreatedTracks: noPlannedTrack,
     discardCreatedCompGroup: noPlannedTrack,
