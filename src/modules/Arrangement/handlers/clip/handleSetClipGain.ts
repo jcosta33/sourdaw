@@ -10,7 +10,8 @@ import {
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { decodeTrackSnapshot, type Clip } from '../../stores/trackStore';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
+import { type Clip } from '../../stores/trackStore';
 import { clampClipGain } from '../../transformers/clampClipGain';
 import { setClipGain } from '../../useCases/clipEditing/setClipGain';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
