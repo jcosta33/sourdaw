@@ -32,8 +32,7 @@ const SPRING_INDEX: usize = 3;
 /// hears the same past input as a continuously selected reference.
 /// `convolutionIr` arrives through `set_param`, and on the web that runs in the
 /// worklet's message handler on the audio rendering thread, so the choice
-/// must not allocate, free or synthesize; `tests/bacteria_body_switch_rt.rs`
-/// pins that.
+/// must not allocate, free or synthesize.
 pub struct ConvolutionProcessor {
     /// Each short body's mono response, indexed as [`FIR_BODIES`] is.
     /// Both channels convolve with the same response; `separation` widens it.
@@ -49,7 +48,6 @@ pub struct ConvolutionProcessor {
     /// Length of the three FIR responses and their shared input rings.
     ir_length: usize,
 
-    // Parameters
     mix: f32,
     separation: f32, // 0-1: mono→stereo widening
 }
@@ -109,7 +107,6 @@ impl ConvolutionProcessor {
             return (left, right);
         };
 
-        // Write input
         self.input_buffer_l[self.write_pos] = left;
         self.input_buffer_r[self.write_pos] = right;
 
@@ -132,7 +129,6 @@ impl ConvolutionProcessor {
 
         self.write_pos = (self.write_pos + 1) % self.ir_length;
 
-        // Apply stereo separation (widen mono IRs)
         if self.separation > 0.01 {
             let mid = (conv_l + conv_r) * 0.5;
             let side = (conv_l - conv_r) * 0.5;
@@ -141,7 +137,6 @@ impl ConvolutionProcessor {
             conv_r = mid - widened_side;
         }
 
-        // Mix
         let out_l = left * (1.0 - self.mix) + conv_l * self.mix;
         let out_r = right * (1.0 - self.mix) + conv_r * self.mix;
         (out_l, out_r)
@@ -275,7 +270,7 @@ mod tests {
     const BODY_TEST_RATE: f32 = 48_000.0;
 
     /// The unchanged FIR bodies. Spring's long-tail/dispersion obligations
-    /// live in spring_body and tests/bacteria_spring_body, not a short-IR golden.
+    /// live in `spring_body`, not a short-IR golden.
     const FIR_BODY_CASES: [(f32, &str); 3] = [(0.0, "ceramic"), (1.0, "wood"), (2.0, "metal")];
 
     /// A built-in body chosen through `set_param`, as the engine chooses one,
@@ -671,9 +666,9 @@ mod tests {
     }
 
     /// A band with no body chosen stores -1, and has always passed its audio
-    /// through. The index used to be read as `value as u32`, which saturates
-    /// -1 to 0 and switched ceramic on for every such band; -1, and any other
-    /// value that names no body, has to leave the stage passing through.
+    /// through. Reading the index as `value as u32` saturates -1 to 0 and switches
+    /// ceramic on for every such band; -1, and any other value that names no body,
+    /// has to leave the stage passing through.
     #[test]
     fn a_value_that_names_no_body_passes_audio_through() {
         for no_body in [-1.0_f32, 4.0, f32::NAN] {
