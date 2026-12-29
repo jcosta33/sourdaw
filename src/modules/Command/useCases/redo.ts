@@ -9,6 +9,7 @@ import { type UndoEntry } from '../models/UndoEntry';
 import { isActionEntry } from '../models/UndoEntry';
 import { nextUndoUnit, undoEntryLabel } from '../models/UndoUnit';
 import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
+import { advanceUndoNavigationRevision } from '../stores/undoNavigationRevisionStore';
 import { undoStore } from '../stores/undoStore';
 
 import { commitRedoTransition } from './commitRedoTransition';
@@ -157,6 +158,7 @@ async function replayActionGroupRedo(entries: readonly UndoEntry[], startEpoch: 
     if (!entries.every(isActionEntry)) {
         return { status: 'not-applied' };
     }
+    advanceUndoNavigationRevision();
 
     const actions = entries.map((entry) => entry.redoAction ?? entry.action);
     const options: NonNullable<Parameters<typeof executeAppActionBatch>[1]> = {
@@ -193,6 +195,7 @@ function executeRedo(entry: UndoEntry, startEpoch: number): Promise<RedoOutcome>
 }
 
 async function replayRedo(entry: UndoEntry, startEpoch: number): Promise<RedoOutcome> {
+    advanceUndoNavigationRevision();
     if (entry.kind === 'callback') {
         if (!runCallbackTransition(entry.redo, REDO_NOT_APPLIED, { entry })) {
             return { status: 'not-applied' };

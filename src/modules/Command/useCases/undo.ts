@@ -4,6 +4,7 @@ import { AppActionBlockedError, type AppActionCommittedError } from '../errors/A
 import { isActionEntry, type UndoEntry } from '../models/UndoEntry';
 import { isInertUndoUnit, newestUndoUnit, undoEntryLabel } from '../models/UndoUnit';
 import { getUndoEditEpoch, getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
+import { advanceUndoNavigationRevision } from '../stores/undoNavigationRevisionStore';
 import { undoStore } from '../stores/undoStore';
 
 import { applyUndo } from './applyUndoEntry';
@@ -202,6 +203,7 @@ async function replayEntriesNewestFirst(
     authorizerAt: LegacyTrimUndoAuthorizer['authorizerAt'],
     startEpoch: number
 ): Promise<CandidateOutcome> {
+    advanceUndoNavigationRevision();
     const undone: UndoEntry[] = [];
     let applied = false;
 

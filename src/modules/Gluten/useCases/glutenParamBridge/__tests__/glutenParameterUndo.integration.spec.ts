@@ -22,6 +22,27 @@ import {
 import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
+const commandDispatch = vi.hoisted(() => ({
+    holdNextCommit: null as Promise<void> | null,
+    settlementHeld: false,
+}));
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        executeUserAppAction: async (...args: Parameters<typeof actual.executeUserAppAction>) => {
+            await actual.executeUserAppAction(...args);
+            const hold = commandDispatch.holdNextCommit;
+            if (hold !== null) {
+                commandDispatch.holdNextCommit = null;
+                commandDispatch.settlementHeld = true;
+                await hold;
+            }
+        },
+    };
+});
+
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: vi.fn(),
 }));
@@ -259,6 +280,8 @@ describe('Gluten parameter changes are undoable', () => {
         resetActionReplayAuthority();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
+        commandDispatch.holdNextCommit = null;
+        commandDispatch.settlementHeld = false;
 
         // Deliberately not the descriptor default of -18. A guard that starts at
         // the default cannot tell "restored the previous value" from "fell back
@@ -443,6 +466,67 @@ describe('Gluten parameter changes are undoable', () => {
         expect(storedParam('threshold')).toBe(-33);
         expect(storedParam('ratio')).toBe(6.8);
         expect(undoDepth()).toBe(before);
+    });
+
+    it('puts derived Threshold and Ratio back when a refused Amount had no saved targets', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const before = undoDepth();
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90, true);
+        await flushRafBatch();
+        agentProjectRepairStateStore.set(repairRequired);
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-33);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(6.8);
+            expect(engineWrites.slice(-3).map(({ paramId, value }) => [paramId, value])).toEqual([
+                ['amount', 80],
+                ['threshold', -33],
+                ['ratio', 6.8],
+            ]);
+        });
+        expect(storedParam('threshold')).toBeUndefined();
+        expect(storedParam('ratio')).toBeUndefined();
+        expect(undoDepth()).toBe(before);
+    });
+
+    it('restores derived Threshold and Ratio after an in-flight Amount settlement follows undo', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const releaseSettlement = Promise.withResolvers<void>();
+        commandDispatch.holdNextCommit = releaseSettlement.promise;
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await vi.waitFor(() => {
+            expect(commandDispatch.settlementHeld).toBe(true);
+            expect(storedParam('amount')).toBe(90);
+        });
+
+        await undo();
+        expect(storedParam('amount')).toBe(80);
+        expect(storedParam('threshold')).toBeUndefined();
+        expect(storedParam('ratio')).toBeUndefined();
+
+        releaseSettlement.resolve();
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-33);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(6.8);
+            expect(engineWrites.slice(-3).map(({ paramId, value }) => [paramId, value])).toEqual([
+                ['amount', 80],
+                ['threshold', -33],
+                ['ratio', 6.8],
+            ]);
+        });
     });
 
     it('moves Color with VCA type and saves both in one undo step', async () => {

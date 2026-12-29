@@ -1,5 +1,6 @@
 import { type UndoEntry } from '../models/UndoEntry';
 import { getUndoEditEpoch, getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
+import { advanceUndoNavigationRevision } from '../stores/undoNavigationRevisionStore';
 import { undoStore } from '../stores/undoStore';
 
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
@@ -37,6 +38,7 @@ export function commitUndoTransition({
         getUndoEditEpoch() !== startEditEpoch || live.past.some((entry) => !initialPastIds.has(entry.id));
     const past = live.past.filter((entry) => !removedIds.has(entry.id));
     const future = editedMeanwhile ? live.future : [...futureEntries, ...live.future];
+    advanceUndoNavigationRevision();
     undoStore.set({ past, future });
     undoTreeMoveTo(currentEntryId(past));
 }

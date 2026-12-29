@@ -1,5 +1,5 @@
 import { planStoredLinkedParameterWrites } from '#/modules/Arrangement/useCases';
-import { undoHistoryStore, type UndoHistoryStoreState } from '#/modules/Command/stores';
+import { undoNavigationRevisionStore } from '#/modules/Command/stores';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
@@ -22,37 +22,15 @@ const latestParameterPreview = new Map<string, number>();
 /** Commits still referencing the newest move of each parameter. */
 const parameterMoveHolders = new Map<string, number>();
 
-/** The undo-navigation epoch when the newest move of each parameter was made. */
-const latestMoveUndoEpoch = new Map<string, number>();
-
-let undoNavigationEpoch = 0;
-let previousUndoHistory = undoHistoryStore.value;
-
-/** Undo or redo moves entries between the stacks; a forward edit only appends or clears future. */
-function historyNavigated(previous: UndoHistoryStoreState | null, next: UndoHistoryStoreState | null): boolean {
-    if (previous === null || next === null) {
-        return !Object.is(previous, next);
-    }
-
-    const previousPast = new Set(previous.past.map((entry) => entry.id));
-    const previousFuture = new Set(previous.future.map((entry) => entry.id));
-    const nextPast = new Set(next.past.map((entry) => entry.id));
-    const nextFuture = new Set(next.future.map((entry) => entry.id));
-    const undone = [...previousPast].some((id) => !nextPast.has(id) && nextFuture.has(id));
-    const redone = [...previousFuture].some((id) => nextPast.has(id) && !nextFuture.has(id));
-    return undone || redone;
-}
-
-undoHistoryStore.subscribe((next) => {
-    const previous = previousUndoHistory;
-    previousUndoHistory = next;
-    if (historyNavigated(previous, next)) {
-        undoNavigationEpoch += 1;
-    }
-});
+/** The undo-navigation revision when the newest move of each parameter was made. */
+const latestMoveNavigationRevision = new Map<string, number>();
 
 function parameterKey(deviceId: string, paramId: keyof GlutenPatch): string {
     return `${deviceId}:${paramId}`;
+}
+
+function currentNavigationRevision(): number {
+    return undoNavigationRevisionStore.value ?? 0;
 }
 
 type LinkedWrites = ReturnType<typeof planStoredLinkedParameterWrites>['writes'];
@@ -84,7 +62,7 @@ function noteParameterMove(deviceId: string, paramId: keyof GlutenPatch, preview
     const key = parameterKey(deviceId, paramId);
     latestParameterMove.set(key, (latestParameterMove.get(key) ?? 0) + 1);
     rememberParameterPreview(deviceId, paramId, preview);
-    latestMoveUndoEpoch.set(key, undoNavigationEpoch);
+    latestMoveNavigationRevision.set(key, currentNavigationRevision());
 }
 
 function previewParameter(deviceId: string, paramId: keyof GlutenPatch, value: number): void {
@@ -123,7 +101,7 @@ function releaseParameterMove(deviceId: string, paramId: keyof GlutenPatch): voi
     parameterMoveHolders.delete(key);
     latestParameterMove.delete(key);
     latestParameterPreview.delete(key);
-    latestMoveUndoEpoch.delete(key);
+    latestMoveNavigationRevision.delete(key);
 }
 
 type SettledParameterMove = {
@@ -170,7 +148,7 @@ function settleLatestMove(
 }
 
 function newestMoveSurvivedUndo(deviceId: string, paramId: keyof GlutenPatch): boolean {
-    return Object.is(latestMoveUndoEpoch.get(parameterKey(deviceId, paramId)), undoNavigationEpoch);
+    return Object.is(latestMoveNavigationRevision.get(parameterKey(deviceId, paramId)), currentNavigationRevision());
 }
 
 function reapplyNewerPreviews(deviceId: string, moves: readonly SettledParameterMove[]): void {
@@ -271,11 +249,11 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     if (isTransient) {
         // An undo before the frame restores the saved value and the engine; this preview is then stale.
         const savedAtGesture = savedGlutenValue(deviceId, key);
-        const undoEpochAtGesture = undoNavigationEpoch;
+        const navigationRevisionAtGesture = currentNavigationRevision();
         paramBatcher.schedule(compositeKey, entry, (scheduledKey, scheduled) => {
             if (
                 Object.is(savedGlutenValue(deviceId, key), savedAtGesture) &&
-                Object.is(undoEpochAtGesture, undoNavigationEpoch)
+                Object.is(navigationRevisionAtGesture, currentNavigationRevision())
             ) {
                 previewParam(scheduledKey, scheduled);
             }
