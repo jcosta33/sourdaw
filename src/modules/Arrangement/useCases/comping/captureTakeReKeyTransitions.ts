@@ -13,16 +13,29 @@ import { liveTempoTimeline } from '../liveTempoTimeline';
 
 import { boundMidiTakeSourceAtDeletedSpan } from './boundMidiTakeSourceAtDeletedSpan';
 import { captureTakeSource } from './captureTakeSource';
+import { mapBaseGapAudioSourceTiles } from './mapBaseGapAudioSourceTiles';
 import { prepareMidiTakeSourceCapture } from './prepareMidiTakeSourceCapture';
 import { relocateMidiTakeSource } from './relocateMidiTakeSource';
 import { resolveCompingProgramme } from './resolveCompingProgramme';
+import { resolveEffectiveCompRegions } from './resolveEffectiveCompRegions';
 import { type TakeReKeyClipWindow, type TakeReKeyLaneTransition } from './takeReKeyTransition';
+
+/** Clips from one collection: the active alternative or one inactive alternative. */
+export type TakeReKeySourceClipCollection = {
+    trackId: string;
+    clips: readonly Clip[];
+};
 
 type CaptureTakeReKeyTransitionsInput = {
     /** Per-track clip fragment windows from `collectTakeReKeyWindows`; lanes on unlisted tracks are untouched. */
     windowsByTrackId: ReadonlyMap<string, readonly TakeReKeyClipWindow[]>;
     /** Exact source clips captured before the clip producer publishes. */
     sourceClips?: readonly Clip[];
+    /**
+     * Exact source clips grouped by the alternative collection each plays in.
+     * Absent, all source clips on a track form one collection.
+     */
+    sourceClipCollections?: readonly TakeReKeySourceClipCollection[];
     /** Exact pre-partition rows from the same clip plan, when the caller already prepared them. */
     sourceMidiByClipId?: ReadonlyMap<string, MidiClipDataActionSnapshot>;
     lanes?: readonly TakeLane[];
@@ -213,6 +226,7 @@ function planTakeFragments(
     if (sourceClip?.type !== 'midi') {
         return pieces.map((piece) => ({ soundingPiece: piece, takePiece: piece }));
     }
+    const effectiveRegions = resolveEffectiveCompRegions(lane, [sourceClip]);
     const plans: FragmentPlan[] = [];
     for (const soundingPiece of mapRangeThroughWindows(sourceClip.startBeat, sourceClip.endBeat, takeWindows)) {
         const takePiece = pieces.find(
@@ -221,7 +235,7 @@ function planTakeFragments(
                 piece.preImageStartBeat >= soundingPiece.preImageStartBeat &&
                 piece.preImageEndBeat <= soundingPiece.preImageEndBeat
         );
-        const isComped = lane.activeCompRegions.some((region) => isRegionOverPiece(region, take, soundingPiece));
+        const isComped = effectiveRegions.some((region) => isRegionOverPiece(region, take, soundingPiece));
         if (takePiece || isComped) {
             plans.push({ soundingPiece, takePiece });
         }
@@ -598,23 +612,42 @@ function captureRegionAudioSources(lane: TakeLane, input: CaptureTakeReKeyTransi
     return sources;
 }
 
-function captureBaseGapSources(
-    lane: TakeLane,
+function sourceClipCollectionsForLane(
     input: CaptureTakeReKeyTransitionsInput,
-    windows: readonly TakeReKeyClipWindow[]
-): readonly AudioSourceTile[] | undefined {
-    const clips = input.sourceClips?.filter((clip) => clip.trackId === lane.trackId) ?? [];
-    if (clips.length === 0) {
-        return lane.baseGapAudioSources;
+    lane: TakeLane
+): readonly (readonly Clip[])[] {
+    const fallbackClips = input.sourceClips?.filter((clip) => clip.trackId === lane.trackId) ?? [];
+    const laneCollections = input.sourceClipCollections?.filter((collection) => collection.trackId === lane.trackId);
+    const providedCollections =
+        laneCollections?.map((collection) => collection.clips).filter((clips) => clips.length > 0) ?? [];
+    if (providedCollections.length > 0) {
+        return providedCollections;
     }
-    const transformed = new Set(windows.map((window) => window.sourceClipId));
-    const tiles = (lane.baseGapAudioSources ?? []).filter((tile) => !transformed.has(tile.clipId));
-    const timeline = input.timeline ?? liveTempoTimeline;
-    for (const fragment of resolveCompingProgramme(lane.trackId, clips, { lanes: [lane] }, timeline)) {
+    return fallbackClips.length > 0 ? [fallbackClips] : [];
+}
+
+type BaseGapCaptureContext = {
+    lane: TakeLane;
+    transformed: ReadonlySet<string>;
+    tiles: AudioSourceTile[];
+    timeline: TempoTimeline;
+};
+
+function captureCollectionBaseGapSources(
+    { lane, transformed, tiles, timeline }: BaseGapCaptureContext,
+    collectionClips: readonly Clip[]
+): void {
+    const effectiveRegions = resolveEffectiveCompRegions(lane, collectionClips);
+    for (const fragment of resolveCompingProgramme(
+        lane.trackId,
+        collectionClips.slice(),
+        { lanes: [lane] },
+        timeline
+    )) {
         if (
             fragment.type !== 'audio' ||
             !transformed.has(fragment.id) ||
-            lane.activeCompRegions.some(
+            effectiveRegions.some(
                 (region) => region.startBeat < fragment.endBeat && region.endBeat > fragment.startBeat
             )
         ) {
@@ -639,36 +672,25 @@ function captureBaseGapSources(
             });
         }
     }
-    const mapped: AudioSourceTile[] = [];
-    for (const tile of tiles) {
-        if (!transformed.has(tile.clipId)) {
-            mapped.push(tile);
-            continue;
-        }
-        for (const window of windows) {
-            if (window.sourceClipId !== tile.clipId) {
-                continue;
-            }
-            const start = Math.max(tile.startBeat, window.sourceStartBeat);
-            const end = Math.min(tile.endBeat, window.sourceEndBeat);
-            if (start >= end) {
-                continue;
-            }
-            const delta = window.targetStartBeat - window.sourceStartBeat;
-            mapped.push({
-                clipId: window.targetClipId,
-                startBeat: start + delta,
-                endBeat: end + delta,
-                audioSource: {
-                    ...tile.audioSource,
-                    startBeat: tile.audioSource.startBeat + delta,
-                    loopOriginBeat: tile.audioSource.loopOriginBeat + delta,
-                    audioLoopPassOriginBeat: tile.audioSource.audioLoopPassOriginBeat + delta,
-                },
-            });
-        }
+}
+
+function captureBaseGapSources(
+    lane: TakeLane,
+    input: CaptureTakeReKeyTransitionsInput,
+    windows: readonly TakeReKeyClipWindow[]
+): readonly AudioSourceTile[] | undefined {
+    const collections = sourceClipCollectionsForLane(input, lane);
+    if (collections.length === 0) {
+        return lane.baseGapAudioSources;
     }
-    mapped.sort((a, b) => a.clipId.localeCompare(b.clipId) || a.startBeat - b.startBeat);
+    const transformed = new Set(windows.map((window) => window.sourceClipId));
+    const tiles = (lane.baseGapAudioSources ?? []).filter((tile) => !transformed.has(tile.clipId));
+    const timeline = input.timeline ?? liveTempoTimeline;
+    const captureContext = { lane, transformed, tiles, timeline };
+    for (const collectionClips of collections) {
+        captureCollectionBaseGapSources(captureContext, collectionClips);
+    }
+    const mapped = mapBaseGapAudioSourceTiles(tiles, windows, transformed);
     return mapped.length > 0 || lane.baseGapAudioSources !== undefined ? mapped : undefined;
 }
 
