@@ -11,6 +11,7 @@ import {
     clearHandlerRegistry,
     macroStore,
     registerHandlerMap,
+    undoHistoryStore,
     undoNavigationStore,
     undoStore,
 } from '#/modules/Command/stores';
@@ -764,11 +765,13 @@ describe('Gluten parameter changes are undoable', () => {
             ...handlers,
             setDeviceParameter: {
                 ...realHandler,
-                execute: async (...args: Parameters<typeof realHandler.execute>) => {
+                // The async barrier cannot certify synchronous isolated-project preview.
+                previewExecution: undefined,
+                execute: async (action, context) => {
                     const transactionScope = captureAutomergeStorageTransactionScope();
                     handlerStarted.resolve();
                     await handlerRelease.promise;
-                    return transactionScope(() => realHandler.execute(...args));
+                    return transactionScope(() => realHandler.execute(action, context));
                 },
             },
         });
@@ -819,14 +822,16 @@ describe('Gluten parameter changes are undoable', () => {
             ...handlers,
             setDeviceParameter: {
                 ...realHandler,
-                execute: async (...args: Parameters<typeof realHandler.execute>) => {
+                // The async barrier cannot certify synchronous isolated-project preview.
+                previewExecution: undefined,
+                execute: async (action, context) => {
                     const transactionScope = captureAutomergeStorageTransactionScope();
                     if (delayNext) {
                         delayNext = false;
                         handlerStarted.resolve();
                         await handlerRelease.promise;
                     }
-                    return transactionScope(() => realHandler.execute(...args));
+                    return transactionScope(() => realHandler.execute(action, context));
                 },
             },
         });
@@ -899,7 +904,7 @@ describe('Gluten parameter changes are undoable', () => {
             const release = await holdThresholdCommitWithNewerPreview();
             const revision = currentNavigationRevision();
             const entry = conflictingThresholdEntry();
-            undoStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
+            undoHistoryStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
 
             await (direction === 'undo' ? undo() : redo());
 
@@ -916,7 +921,7 @@ describe('Gluten parameter changes are undoable', () => {
     it('leaves a newer preview when an inert-only undo changes no project truth', async () => {
         const release = await holdThresholdCommitWithNewerPreview();
         const revision = currentNavigationRevision();
-        undoStore.set({ past: [inertThresholdEntry()], future: [] });
+        undoHistoryStore.set({ past: [inertThresholdEntry()], future: [] });
 
         await undo();
 
@@ -933,7 +938,7 @@ describe('Gluten parameter changes are undoable', () => {
         const release = await holdThresholdCommitWithNewerPreview();
         const revision = currentNavigationRevision();
         const entry = noopThresholdEntry();
-        undoStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
+        undoHistoryStore.set(direction === 'undo' ? { past: [entry], future: [] } : { past: [], future: [entry] });
 
         await (direction === 'undo' ? undo() : redo());
 
@@ -950,7 +955,7 @@ describe('Gluten parameter changes are undoable', () => {
         const release = await holdThresholdCommitWithNewerPreview();
         const revision = currentNavigationRevision();
         let callbackRan = false;
-        undoStore.set({
+        undoHistoryStore.set({
             past: [
                 {
                     kind: 'callback' as const,
@@ -982,7 +987,7 @@ describe('Gluten parameter changes are undoable', () => {
     it('leaves a newer preview when a grouped undo refuses before writing', async () => {
         const release = await holdThresholdCommitWithNewerPreview();
         const revision = currentNavigationRevision();
-        undoStore.set({ past: groupedThresholdFailure(), future: [] });
+        undoHistoryStore.set({ past: groupedThresholdFailure(), future: [] });
 
         const outcome = await undo();
 
@@ -1010,11 +1015,13 @@ describe('Gluten parameter changes are undoable', () => {
             ...handlers,
             setDeviceParameter: {
                 ...realHandler,
-                execute: async (...args: Parameters<typeof realHandler.execute>) => {
+                // The async barrier cannot certify synchronous isolated-project preview.
+                previewExecution: undefined,
+                execute: async (action, context) => {
                     const transactionScope = captureAutomergeStorageTransactionScope();
                     handlerStarted.resolve();
                     await handlerRelease.promise;
-                    return transactionScope(() => realHandler.execute(...args));
+                    return transactionScope(() => realHandler.execute(action, context));
                 },
             },
         });
@@ -1040,7 +1047,7 @@ describe('Gluten parameter changes are undoable', () => {
     it('drops a newer preview when a writing redo lands while a Gluten settlement is pending', async () => {
         const release = await holdThresholdCommitWithNewerPreview();
         const revision = currentNavigationRevision();
-        undoStore.set({
+        undoHistoryStore.set({
             past: [],
             future: [
                 {
@@ -1071,7 +1078,7 @@ describe('Gluten parameter changes are undoable', () => {
         expect(storedThreshold()).toBe(-24);
     });
 
-    it.each([
+    it.each<{ label: string; saved: Record<string, number>; resting: number }>([
         { label: 'saved Amount', saved: { amount: 80, threshold: -12, ratio: 3 }, resting: 80 },
         { label: 'unsaved Amount', saved: { threshold: -12, ratio: 3 }, resting: 50 },
     ])(
@@ -1095,9 +1102,10 @@ describe('Gluten parameter changes are undoable', () => {
                 ...handlers,
                 setDeviceParameter: {
                     ...realHandler,
-                    execute: async (...args: Parameters<typeof realHandler.execute>) => {
+                    // The async barrier cannot certify synchronous isolated-project preview.
+                    previewExecution: undefined,
+                    execute: async (action, context) => {
                         const transactionScope = captureAutomergeStorageTransactionScope();
-                        const [action] = args;
                         if (action.payload.paramId === 'amount' && action.payload.value === resting) {
                             restingStarted.resolve();
                             await restingGate.promise;
@@ -1108,7 +1116,7 @@ describe('Gluten parameter changes are undoable', () => {
                             targetStarted.resolve();
                             await targetGate.promise;
                         }
-                        return transactionScope(() => realHandler.execute(...args));
+                        return transactionScope(() => realHandler.execute(action, context));
                     },
                 },
             });
@@ -1169,7 +1177,7 @@ describe('Gluten parameter changes are undoable', () => {
         expect(storedParam('ratio')).toBe(3);
         expect(engineWrites.map(({ paramId, value }) => [paramId, value])).toEqual([['amount', 50]]);
 
-        const entry = undoStore.value?.past.at(-1);
+        const entry = undoHistoryStore.value?.past.at(-1);
         if (entry?.kind !== 'action') {
             throw new Error('Expected an action undo entry');
         }
