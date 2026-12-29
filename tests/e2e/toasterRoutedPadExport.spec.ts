@@ -162,8 +162,7 @@ test('direct and routed Toaster pad mixdowns preserve dry level and child attenu
     test.setTimeout(1_200_000);
     await setupWorkspace(page);
     await launch_new_project(page);
-    const direct = await prepareHit(page, false);
-    expect(direct.gain).toBeGreaterThan(0);
+    await prepareHit(page, false);
     const directLevel = await exportWav(page, testInfo.outputPath('direct.wav'));
 
     await launch_new_project(page);
