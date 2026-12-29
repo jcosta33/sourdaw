@@ -20,6 +20,7 @@ import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
+import { midiFxNotesProjectionByActionType } from './midiFxNotesProjectionByActionType';
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
@@ -615,6 +616,7 @@ const notesProjectionByActionType: {
     discardRecording: noNotesProjection,
     restoreRecording: noNotesProjection,
     appendOverdubControllers: projectAppendOverdubControllers,
+    ...midiFxNotesProjectionByActionType,
     removeOverdubControllers: projectRemoveOverdubControllers,
 };
 
