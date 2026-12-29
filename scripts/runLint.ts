@@ -338,9 +338,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
 
-export type OxlintConfig = { ignorePatterns: string[]; hasExtends: boolean };
-
-export function readOxlintConfig(rootDir: string, configFile: string): OxlintConfig {
+export function readIgnorePatterns(rootDir: string, configFile: string): string[] {
     // The unit-isolation bootstrap imports this module through the PR lint scope before the
     // workspace has dependencies; load the JSONC parser only when the config is read.
     const load = createRequire(import.meta.url);
@@ -357,11 +355,7 @@ export function readOxlintConfig(rootDir: string, configFile: string): OxlintCon
     ) {
         throw new Error(`${configFile} has no readable ignorePatterns list`);
     }
-    return { ignorePatterns: patterns, hasExtends: Object.hasOwn(record, 'extends') };
-}
-
-export function readIgnorePatterns(rootDir: string, configFile: string): string[] {
-    return readOxlintConfig(rootDir, configFile).ignorePatterns;
+    return patterns;
 }
 
 /**

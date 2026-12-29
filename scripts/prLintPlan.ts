@@ -46,7 +46,7 @@ export function planPrLint(
                 skipped.push({ path, reason: 'deleted' });
                 continue;
             }
-            if (isLintTargetPath(root, path)) {
+            if (isLintTargetPath(path)) {
                 if (isUnsafeLintTargetPath(path)) {
                     return FULL;
                 }

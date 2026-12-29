@@ -1041,11 +1041,11 @@ merge. The PR secret scan and dependency review remain in required validation.
 The lint job reads the plan for the tested GitHub merge commit and re-verifies it against its own
 checkout. A focused plan carries the checkout, its source diff evidence, the canonical change
 records and the selected files or declared skips. Changed and added lint-target files are
-selected for linting; deletions need no lint, and an edit does not need to be isolated to a
-function body. Selection is not a claim that an engine linted a file: an ESLint-ignored file in
-ESLint's target scope can be selected conservatively and passed to the engines, and if no engine
-processes it the check still passes. Only files a lint engine actually targets are guaranteed to
-be linted when modified. Skips are valid only for deleted files or declared non-lint targets.
+selected regardless of Oxlint and ESLint ignore configuration, and the engines decide what to
+ignore; an edit does not need to be isolated to a function body. Selection is not a claim that
+an engine linted a file, so a file every engine ignores can be selected and passed, and the
+check still passes if no engine processes it. Only deletions and declared non-targets are
+skipped.
 
 The only ordinary full-lint exception is a lint rule, configuration or baseline change. It
 requires an explicit full lint whose result decides the check. The runner refuses a focused plan

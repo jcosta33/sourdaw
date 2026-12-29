@@ -1,24 +1,17 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FULL_OXLINT_TARGETS } from './lintTargets.ts';
 import { canonicalChangedRecords, parseChangedRecords } from './prValidationScopeCheckout.ts';
-import {
-    isEslintTarget,
-    isIgnoredByPattern,
-    OXLINT_SOURCE_EXTENSION,
-    PR_LINT_SCOPE_ENV,
-    readOxlintConfig,
-} from './runLint.ts';
+import { OXLINT_SOURCE_EXTENSION, PR_LINT_SCOPE_ENV } from './runLint.ts';
 
 export const UNIT_SPEC = /^src\/(?:[\w-]+\/)*__tests__\/(?:[\w-]+\/)*[\w.-]+\.spec\.ts$/u;
 export const LINT_SOURCE_EXTENSION = OXLINT_SOURCE_EXTENSION;
 export const LINT_FULL_REASON = 'lint-rule-config-or-baseline' as const;
 export const FULL = { mode: 'full' } as const;
 
-const LINT_IGNORE_CONFIGS = ['.oxlintrc.json', '.oxlint-plugins.json', '.oxlint-quality.json'] as const;
 const CHANGE_STATUS = /^(?:[AMDUT]|[RC]\d+)$/u;
 const CHECKOUT_SHA = /^[a-f0-9]{40}$/u;
 const UNSAFE_LINT_TARGET_CHARACTERS = '*?[]{}!\\:';
@@ -118,68 +111,12 @@ export function isUnsafeLintTargetPath(path: string): boolean {
     });
 }
 
-const ignorePatternsByRoot = new Map<string, readonly (readonly string[])[] | undefined>();
-const UNMODELED_ROOT_OXLINT_CONFIGS = ['.oxlintrc', '.oxlintrc.jsonc'] as const;
-const OXLINT_CONFIG_MODULE_BASENAME = /^oxlint\.config\..+$/u;
-const UNMODELED_LINT_CONFIG_BASENAME = /^(?:\.oxlintrc(?:\.jsonc?)?|oxlint\.config\..+|\.eslintignore)$/u;
-
-function hasUnmodeledRootOxlintConfig(root: string): boolean {
-    return (
-        UNMODELED_ROOT_OXLINT_CONFIGS.some((config) => existsSync(resolve(root, config))) ||
-        readdirSync(root).some((name) => OXLINT_CONFIG_MODULE_BASENAME.test(name))
-    );
-}
-
-function hasTrackedUnmodeledLintConfig(root: string): boolean {
-    const listed = execFileSync('git', ['ls-files', '-z', '--'], {
-        cwd: root,
-        encoding: 'utf8',
-        maxBuffer: 256 * 1024 * 1024,
-    });
-    return listed.split('\0').some((path) => {
-        if (path === '' || path === '.oxlintrc.json') {
-            return false;
-        }
-        return UNMODELED_LINT_CONFIG_BASENAME.test(path.slice(path.lastIndexOf('/') + 1));
-    });
-}
-
-function lintIgnorePatterns(root: string): readonly (readonly string[])[] | undefined {
-    const key = resolve(root);
-    if (ignorePatternsByRoot.has(key)) {
-        return ignorePatternsByRoot.get(key);
-    }
-    const configsPresent = LINT_IGNORE_CONFIGS.every((config) => existsSync(resolve(root, config)));
-    let passes: readonly (readonly string[])[] | undefined;
-    if (configsPresent) {
-        const configs = LINT_IGNORE_CONFIGS.map((config) => readOxlintConfig(root, config));
-        passes = configs.map(({ ignorePatterns }) => ignorePatterns);
-        if (
-            configs.some(({ hasExtends }) => hasExtends) ||
-            configs.some(({ ignorePatterns }) => ignorePatterns.some((pattern) => pattern.startsWith('!'))) ||
-            hasUnmodeledRootOxlintConfig(root) ||
-            hasTrackedUnmodeledLintConfig(root)
-        ) {
-            passes = undefined;
-        }
-    }
-    ignorePatternsByRoot.set(key, passes);
-    return passes;
-}
-
 function isUnderLintRoot(path: string): boolean {
     return FULL_OXLINT_TARGETS.some((target) => path.startsWith(`${target}/`));
 }
 
-export function isLintTargetPath(root: string, path: string): boolean {
-    if (!LINT_SOURCE_EXTENSION.test(path) || !isUnderLintRoot(path)) {
-        return false;
-    }
-    const passes = lintIgnorePatterns(root);
-    if (isEslintTarget(path) || passes === undefined) {
-        return true;
-    }
-    return passes.some((ignorePatterns) => !ignorePatterns.some((pattern) => isIgnoredByPattern(path, pattern)));
+export function isLintTargetPath(path: string): boolean {
+    return LINT_SOURCE_EXTENSION.test(path) && isUnderLintRoot(path);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -262,7 +199,7 @@ function expectedLintPlan(root: string, changes: readonly LintChange[]): Expecte
             skipped.push({ path, reason: 'deleted' });
             continue;
         }
-        if (isLintTargetPath(root, path)) {
+        if (isLintTargetPath(path)) {
             if (isUnsafeLintTargetPath(path)) {
                 return undefined;
             }
