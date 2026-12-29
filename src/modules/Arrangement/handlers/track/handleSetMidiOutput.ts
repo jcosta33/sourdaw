@@ -48,10 +48,12 @@ export const handleSetMidiOutput = createHandler<'setMidiOutput'>({
     validate: (action) =>
         matchesExpectedMidiOutput(action.payload.trackId, action.payload.expectedMidiOutputTrackId) &&
         findRouteRefusal(action) === null,
-    validationRefusalReason: (action) =>
-        matchesExpectedMidiOutput(action.payload.trackId, action.payload.expectedMidiOutputTrackId)
-            ? findRouteRefusal(action)
-            : null,
+    validationRefusalReason: (action) => {
+        if (!matchesExpectedMidiOutput(action.payload.trackId, action.payload.expectedMidiOutputTrackId)) {
+            return null;
+        }
+        return findRouteRefusal(action);
+    },
     execute: (alpha) => {
         if (!matchesExpectedMidiOutput(alpha.payload.trackId, alpha.payload.expectedMidiOutputTrackId)) {
             return { status: 'conflict' };
