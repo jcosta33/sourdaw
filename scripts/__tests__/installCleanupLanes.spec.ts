@@ -132,6 +132,18 @@ function fixture() {
     };
 }
 
+function replaceApprovedSource(f: ReturnType<typeof fixture>, path: string, contents: string): void {
+    f.git(['read-tree', f.commit]);
+    const target = join(f.root, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, contents);
+    const blob = f.git(['hash-object', '-w', target]).trim();
+    f.git(['update-index', '--cacheinfo', '100644', blob, path]);
+    const tree = f.git(['write-tree']).trim();
+    const commit = f.git(['commit-tree', tree, '-p', f.commit, '-m', 'test: worker import variant']).trim();
+    f.git(['update-ref', 'refs/remotes/origin/main', commit]);
+}
+
 function runtimeBinding(runtime: string): CleanupRuntimeBinding {
     return JSON.parse(readFileSync(join(runtime, 'manifest.json'), 'utf8')) as CleanupRuntimeBinding;
 }
@@ -953,5 +965,68 @@ describe('cleanup installation', () => {
                 .map((specifier) => `${path}: ${specifier}`)
         );
         expect(foreign).toEqual([]);
+    });
+
+    it('accepts a verified relative worker source and refuses a source naming an unlisted sibling', () => {
+        const f = fixture();
+        try {
+            const installed = installCleanupLanes(f.port);
+            expect(existsSync(installed.plist)).toBe(true);
+            const runtimes = join(f.root, '.agents/lane-cleanup/runtimes');
+            const before = readdirSync(runtimes).sort();
+            const eventsBefore = f.events.length;
+            let workerReads = 0;
+            const port: CleanupInstallationPort = {
+                ...f.port,
+                capture: (command, args) => {
+                    const output = f.port.capture(command, args);
+                    if (
+                        command === f.port.git &&
+                        args[0] === 'show' &&
+                        args[1]?.endsWith(':scripts/trusted-github/workerHelper.ts')
+                    ) {
+                        workerReads += 1;
+                        if (workerReads > 1) {
+                            // The closure is walked from the first read; the guard re-reads each
+                            // verified source before installing it and must independently refuse
+                            // a source whose relative import leaves that verified set.
+                            return `${output}\nimport './unlistedSibling.ts';\n`;
+                        }
+                    }
+                    return output;
+                },
+            };
+
+            expect(() => installCleanupLanes(port)).toThrow(
+                'cleanup runtime may use only verified relative sources and Node builtins'
+            );
+            expect(workerReads).toBeGreaterThanOrEqual(2);
+            expect(f.events).toHaveLength(eventsBefore);
+            expect(readdirSync(runtimes).sort()).toEqual(before);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('refuses a worker closure source importing a bare package specifier', () => {
+        const f = fixture();
+        try {
+            replaceApprovedSource(
+                f,
+                'scripts/cleanupLanes.ts',
+                "import { writeFileSync } from 'node:fs';\n" +
+                    "import './trusted-github/workerHelper.ts';\n" +
+                    "import 'yaml';\n" +
+                    "export async function runCleanup(root: string) { writeFileSync(root + '/observed', 'ran'); }\n"
+            );
+
+            expect(() => installCleanupLanes(f.port)).toThrow(
+                'cleanup runtime may use only verified relative sources and Node builtins'
+            );
+            expect(f.events).toHaveLength(0);
+            expect(existsSync(join(f.root, '.agents/lane-cleanup'))).toBe(false);
+        } finally {
+            f.dispose();
+        }
     });
 });
