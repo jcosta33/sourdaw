@@ -19,6 +19,32 @@ export const LANE_HEIGHT = 100;
 type AutomationOption = { id: string; name: string; min: number; max: number; unavailableReason?: string };
 type PickerDevice = { id?: string; type: string; name: string; externalInstanceId?: string };
 
+function getDeviceParameterOptions(
+    deviceId: string,
+    deviceName: string,
+    plugin: NonNullable<ReturnType<typeof getAutomationDeviceDescriptor>>
+): AutomationOption[] {
+    const params: AutomationOption[] = [];
+    for (const param of plugin.parameters) {
+        if (param.automatable || param.automationUnavailableReason) {
+            const option: AutomationOption = {
+                id: createDeviceAutomationTargetId(deviceId, param.id),
+                name: `${deviceName} → ${param.name}`,
+                min: param.minValue,
+                max: param.maxValue,
+            };
+            if (getSendAutomationBusId(option.id) !== null) {
+                continue;
+            }
+            if (!param.automatable) {
+                option.unavailableReason = param.automationUnavailableReason;
+            }
+            params.push(option);
+        }
+    }
+    return params;
+}
+
 function getDeviceAutomationOptions(
     devices: PickerDevice[],
     trackDevices: { id?: string; externalInstanceId?: string }[]
@@ -37,23 +63,7 @@ function getDeviceAutomationOptions(
         if (!plugin) {
             continue;
         }
-        for (const param of plugin.parameters) {
-            if (param.automatable || param.automationUnavailableReason) {
-                const option: (typeof params)[number] = {
-                    id: createDeviceAutomationTargetId(deviceId, param.id),
-                    name: `${device.name} → ${param.name}`,
-                    min: param.minValue,
-                    max: param.maxValue,
-                };
-                if (getSendAutomationBusId(option.id) !== null) {
-                    continue;
-                }
-                if (!param.automatable) {
-                    option.unavailableReason = param.automationUnavailableReason;
-                }
-                params.push(option);
-            }
-        }
+        params.push(...getDeviceParameterOptions(deviceId, device.name, plugin));
     }
 
     return params;
