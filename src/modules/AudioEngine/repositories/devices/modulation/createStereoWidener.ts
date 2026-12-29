@@ -16,6 +16,7 @@ type MonoBassPaths = {
     monoBassLegacyGain: GainNode;
 };
 
+/** The side signal's two mono-bass paths: the steep Linkwitz-Riley pair and the legacy filter, each behind its gain. */
 function createMonoBassPaths(ctx: BaseAudioContext): MonoBassPaths {
     const monoBassFilter = ctx.createBiquadFilter();
     monoBassFilter.type = 'highpass'; // Highpass the Side signal to remove bass from stereo field
@@ -45,6 +46,7 @@ function createMonoBassPaths(ctx: BaseAudioContext): MonoBassPaths {
     return { monoBassFilter, monoBassFilterSecondStage, monoBassLegacyFilter, monoBassSteepGain, monoBassLegacyGain };
 }
 
+/** Wire the side signal through both mono-bass paths and into the width gain. */
 function connectMonoBassPaths(sideSum: GainNode, sideGain: GainNode, paths: MonoBassPaths): void {
     const { monoBassFilter, monoBassFilterSecondStage, monoBassLegacyFilter, monoBassSteepGain, monoBassLegacyGain } =
         paths;

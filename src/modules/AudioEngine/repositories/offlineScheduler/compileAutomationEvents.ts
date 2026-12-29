@@ -120,10 +120,10 @@ function interpolateValue(
     next?: AutomationPoint
 ): number {
     // Curve math is the shared evaluateAutomationCurve kernel — the identical
-    // implementation the live apply path (Automation
-    // `interpolateAutomationPointValue`) routes through. Do not reintroduce
-    // local curve math here; a forked copy can drift from the live curve, and
-    // a conformance gate guards re-divergence.
+    // implementation the live apply path (`getAutomationValueAtBeat` →
+    // `evaluateAutomationLaneAtBeat`) uses. Do not reintroduce local curve math
+    // here; a forked copy can drift from the live curve, and a conformance gate
+    // guards re-divergence.
     return evaluateAutomationCurve({
         firstPoint: first,
         secondPoint: second,

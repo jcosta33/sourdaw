@@ -1346,8 +1346,9 @@ describe('scheduleTrackAutomation — multiple lanes on one device parameter', (
     // Two enabled lanes on one device parameter resolve by the scope law — the
     // clip-scoped lane owns every span its clip window covers, the track-level
     // lane owns the rest. A track lane's leading hold (before its first point)
-    // is a span like any other, so a clip playing earlier in time does not
-    // withhold the whole track lane while the mirror order merges whole.
+    // is a span like any other, so a clip playing earlier in time leaves the
+    // track lane its spans outside the clip window, and the reverse time order
+    // resolves the same way.
     it('resolves a track lane and an earlier clip lane by scope, per span (case A) (#4736, #4749)', () => {
         const scheduleParam = vi.fn();
         const onWithheldDeviceLanes = vi.fn();
@@ -1491,10 +1492,11 @@ describe('scheduleTrackAutomation — multiple lanes on one device parameter', (
         scheduleTrackAutomationFixture({
             lanes: [
                 // clip-a's window closes exactly at the region start (beat 4):
-                // its compiled stream is the lone zero-length terminator — a
-                // `[0, D]` hold there would collide with clip-b opening at the
-                // same frame, and the merge would withhold one of the two
-                // lanes.
+                // its compiled stream is the lone zero-length terminator, which
+                // owns nothing. A `[0, D]` hold there would overlap clip-b's
+                // opening stream and compete for the whole region. The content
+                // assertions below pin clip-b's 9 for the region and clip-a's 3
+                // owning no span.
                 makeLane({
                     id: 'lane-clip-a',
                     clipId: 'clip-a',
@@ -1547,10 +1549,11 @@ describe('scheduleTrackAutomation — multiple lanes on one device parameter', (
     // start compiles to SEVERAL events all sitting at time zero (the seed plus
     // one or more events from the zero-width visible span in
     // `compileAutomationEvents`) — an `events.length > 1` gate cannot tell that
-    // apart from a real multi-event stream and opens a spurious `[0, D]` hold,
-    // inflating this stream's terminator frame past the neighboring clip's own
-    // opening frame. The merge would read that as a genuine overlap and
-    // withhold this lane entirely, losing its value.
+    // apart from a real multi-event stream and would open a spurious `[0, D]`
+    // hold, inflating this stream's terminator frame past the neighboring clip's
+    // own opening frame. That hold would compete with the neighbor for the whole
+    // region at equal clip scope, where lane precedence decides ownership; the
+    // assertion below pins the neighbor's 0.9 at the end of the merged stream.
     it('keeps both lanes when a multi-point clip lane compiles to several zero-time events at the region start (#4684)', () => {
         const scheduleParam = vi.fn();
         const onWithheldDeviceLanes = vi.fn();

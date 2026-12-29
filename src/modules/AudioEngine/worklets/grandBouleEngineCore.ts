@@ -193,13 +193,18 @@ export type GrandBouleBlockViews = {
  * as a new buffer identity, which is why the caller must read `memory.buffer`
  * fresh each block and pass it in.
  *
- * **Shared blind spot.** Buffer *identity* is the growth signal, and that only
- * holds for a non-shared `WebAssembly.Memory`, where `grow()` detaches the old
- * `ArrayBuffer` and installs a new one. A memory declared `shared` grows in
- * place: `memory.buffer` keeps the same identity and the same `byteLength`, so
- * this check would not notice. It is safe today because the engine is built
- * without threads and its memory is not shared; a threaded build would have to
- * compare `byteLength` as well.
+ * This is the same contract as the other processors' `WasmView`, restated rather
+ * than imported because this module has to load in both the AudioWorklet and
+ * Worker hosts; the two caches share the blind spot below.
+ *
+ * **Shared blind spot, inherited deliberately.** Buffer *identity* is the growth
+ * signal, and that only holds for a non-shared `WebAssembly.Memory`, where
+ * `grow()` detaches the old `ArrayBuffer` and installs a new one. A memory
+ * declared `shared` grows in place: `memory.buffer` keeps the same identity and
+ * the same `byteLength`, so neither this cache nor the other processors'
+ * `WasmView` would notice. It is safe today because the engine is built without
+ * threads and its memory is not shared; a threaded build would have to compare
+ * `byteLength` in both.
  *
  * Positional arguments and no return value, deliberately: an options object or a
  * returned tuple would allocate once per block and give back what the cache

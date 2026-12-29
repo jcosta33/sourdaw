@@ -191,9 +191,9 @@ describe('KneadProcessor pitch-shift computation', () => {
     });
 
     // The ready handshake is the only channel by which Knead's delay reaches PDC:
-    // wasmDeviceRegistry reads `latency` off it and calls reportLatency. A bare
-    // `{ type: 'ready' }` would leave the registry defaulting to zero, making the
-    // delay invisible to compensation.
+    // the Knead descriptor reads `latency` off it and calls its collaborators'
+    // `reportLatency`. A bare `{ type: 'ready' }` would leave that report at
+    // zero, making the delay invisible to compensation.
     it('carries the instance group delay on the ready handshake so PDC can compensate it', async () => {
         const proc = await loadProcessor();
         sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });

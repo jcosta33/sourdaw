@@ -14,10 +14,10 @@
  * This is only the type half of that refusal. Whether a *given* device sounds
  * live is whether its instance is loaded on the desktop runtime, not its
  * type: an `external-plugin` device with nothing loaded — a duplicated
- * track, a track template — gets a unity pass-through and is silent in
- * playback too, so a render leaves it out and warns. A project opened in the
- * browser build ends up in the same place for a different reason: its
- * `loadPlugin` stub still resolves a `PluginInstance` and
+ * track, a track template — gets a unity pass-through from `TrackNode` and is
+ * silent in playback too, so a render leaves it out and warns. A project
+ * opened in the browser build ends up in the same place for a different
+ * reason: its `loadPlugin` stub still resolves a `PluginInstance` and
  * `activateExternalPlugin` still writes a snapshot, but the desktop-runtime
  * gate never treats that snapshot as live. Callers pair this with
  * `readLoadedExternalInstanceIds` and `isDesktopRuntime`.

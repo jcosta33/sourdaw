@@ -4,9 +4,9 @@
  *
  * Blink rounds the requested time UP to the render quantum: it computes
  * `frame = when * sampleRate()` and then `RoundUpToMultiple(frame, 128)`.
- * Rounding down would give the render quantum before the request (23936 for a
- * request of 24000 at 48 kHz), not the frame before the request. (MDN describes
- * the direction wrongly too.)
+ * Rounding down would land on the preceding render-quantum boundary (23936 for
+ * a request of 24000 at 48 kHz), not on the immediately preceding frame. (MDN
+ * describes the direction wrongly too.)
  *
  * The offline frame scheduler keys its batches on this frame so two calls that
  * land inside one quantum register a single suspend. A second suspend for an

@@ -40,10 +40,12 @@ export function compiledEventsToSegments(
     // that question for the whole stream: shifting it (or opening a hold in
     // front of it) has no later material to lead into, and instead turns it
     // into a `[0, D]` span that overlaps whatever lane opens at the region
-    // start, which the merge then reads as a genuine clash and withholds a
-    // lane over. A stream whose last event is later than zero — a
-    // lone event later in the render included, no different from the tail of
-    // a multi-event stream — is shifted throughout, on every segment,
+    // start. That is a spurious overlap the scope law would have to resolve; a
+    // hold this lane's zero-width window does not own could take spans from the
+    // lane that does. The guard below keeps it from being emitted. A stream
+    // whose last event is later than zero — a lone event later in the render
+    // included, no different from the tail of a multi-event stream — is shifted
+    // throughout, on every segment,
     // including its last event, and gets the opening hold when its seed is a
     // time-zero `set`.
     // An empty stream has no seed, no spans and no terminator — the merge

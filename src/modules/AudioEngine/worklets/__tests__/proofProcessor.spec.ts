@@ -1129,13 +1129,13 @@ describe('ProofProcessor message handling & process guards', () => {
         expect(proofParamCalls).toEqual([{ name: 'lim_ceiling', value: -1 }]);
     });
 
-    // ── The legacy `{ type: 'reorder' }` message indexed `msg.order` with no
-    // prior validation. A missing, null or non-indexable `order` would throw a
-    // TypeError before the call reaches wasm, and that throw lands in the
-    // onmessage catch — which marks the processor faulted for the rest of its
-    // life, so one malformed message would leave a dead Proof device for the
-    // session. A duplicate index needs no throw: it describes a chain running one
-    // module twice and dropping another. ──
+    // ── Indexing the legacy `{ type: 'reorder' }` message's `msg.order` without
+    // prior validation would throw a TypeError for a missing or null `order`
+    // before the call reaches wasm, and that throw lands in the onmessage catch
+    // — which marks the processor faulted for the rest of its life, so one
+    // malformed message would leave a dead Proof device for the session. A
+    // duplicate index needs no throw: it describes a chain running one module
+    // twice and dropping another. ──
     it.each([
         ['a missing order', undefined],
         ['a null order', null],

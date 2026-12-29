@@ -20,7 +20,7 @@ import { scheduleTrackAutomationFixture } from './scheduleTrackAutomationFixture
  * The platform clamp alone would make the missing lane bound unobservable for a
  * lane declaring exactly [-1, 1] (the `addAutomationLane` default), but
  * observable for any other declared range — a lane persisted with a narrower or
- * shifted range was released to the param's nominal range offline while the
+ * shifted range would be released to the param's nominal range offline while the
  * monitor held it at its own. The declared range is the contract; offline
  * matches live by construction rather than by the platform's coincidence, and
  * the nominal clamp remains a backstop neither side relies on.
