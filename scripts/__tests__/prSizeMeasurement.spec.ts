@@ -1,0 +1,477 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join, resolve } from 'node:path';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { classifySizePath, measure, readSizeTrees } from '../prSizeMeasurement';
+import { artifactStorageRootFor } from '../resourceGuardDisk';
+
+const script = resolve('scripts/prSizeMeasurement.ts');
+const fixtureRoots: string[] = [];
+const primary = dirname(git(process.cwd(), ['rev-parse', '--path-format=absolute', '--git-common-dir']));
+const artifactRoot = artifactStorageRootFor(primary, '');
+
+function git(root: string, args: string[]): string {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)));
+    return execFileSync(
+        'git',
+        [
+            '-c',
+            'core.hooksPath=/dev/null',
+            '-c',
+            'commit.gpgSign=false',
+            '-c',
+            'user.name=Size Fixture',
+            '-c',
+            'user.email=size-fixture@example.invalid',
+            ...args,
+        ],
+        { cwd: root, env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' }
+    ).trim();
+}
+
+function write(root: string, path: string, contents: string | Buffer): void {
+    const absolute = join(root, path);
+    mkdirSync(dirname(absolute), { recursive: true });
+    writeFileSync(absolute, contents);
+}
+
+function commit(root: string): string {
+    git(root, ['add', '--all']);
+    git(root, ['commit', '--allow-empty', '-m', 'fixture']);
+    return git(root, ['rev-parse', 'HEAD']);
+}
+
+function fixture(): { root: string; base: string } {
+    mkdirSync(artifactRoot, { recursive: true });
+    const root = mkdtempSync(join(artifactRoot, 'pr-size-spec-'));
+    fixtureRoots.push(root);
+    git(root, ['init', '--initial-branch=main']);
+    write(root, 'README.md', 'baseline\n');
+    return { root, base: commit(root) };
+}
+
+function corruptGit(root: string, corruption: string): void {
+    const originalPath = process.env.PATH ?? '';
+    const realGit = originalPath
+        .split(delimiter)
+        .map((directory) => resolve(directory, 'git'))
+        .find((path) => existsSync(path));
+    if (!realGit) {
+        throw new Error('Git executable unavailable');
+    }
+    const bin = join(root, 'git-wrapper');
+    mkdirSync(bin);
+    const wrapper =
+        `#!${process.execPath}\n` +
+        `
+const { spawnSync } = require('node:child_process');
+const args = process.argv.slice(2);
+const result = spawnSync(${JSON.stringify(realGit)}, args);
+if (result.error) throw result.error;
+let output = result.stdout;
+const kind = ${JSON.stringify(corruption)};
+if (kind === 'no-lazy-fetch' && process.env.GIT_NO_LAZY_FETCH !== '1') throw new Error('lazy fetching was not disabled');
+if (args.includes('--numstat')) {
+    if (kind === 'truncate') output = output.subarray(0, -1);
+    if (kind === 'omit') output = Buffer.alloc(0);
+    if (kind === 'duplicate') output = Buffer.concat([output, output]);
+    if (kind === 'mixed') output = Buffer.from('1\\t-\\tsrc/change.ts\\0');
+    if (kind === 'unsafe') output = Buffer.from('9007199254740992\\t0\\tsrc/change.ts\\0');
+}
+if (args.includes('ls-tree') && !args.includes('--name-only')) {
+    if (kind === 'tree') output = Buffer.from('bad\\0');
+    if (kind === 'tree-omit') output = Buffer.alloc(0);
+}
+process.stdout.write(output);
+process.stderr.write(result.stderr);
+process.exitCode = result.status;
+`;
+    writeFileSync(join(bin, 'git'), wrapper, { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}${delimiter}${originalPath}`);
+}
+
+afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const root of fixtureRoots.splice(0)) {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+describe('PR size source classification', () => {
+    it.each([
+        'scripts/check-dependency-boundaries.d.mts',
+        'scripts/health-gates-rust.sh',
+        'server/start.ts',
+        'src/editor.jsx',
+        'public/client.cts',
+    ])('counts supported production source %s', (path) => {
+        expect(classifySizePath(path)).toBe('production');
+    });
+
+    it.each([
+        ['docs/tests/example.ts', 'docs'],
+        ['src/example.md', 'docs'],
+        ['.agents/fixtures/example.ts', 'docs'],
+        ['crates/engine/tests/audio.rs', 'test'],
+        ['scripts/__tests__/size.spec.ts', 'test'],
+        ['tests/e2e/workflow.ts', 'test'],
+        ['src/example.test.mts', 'test'],
+        ['public/image.png', 'other'],
+        ['package.json', 'other'],
+    ])('classifies %s as %s', (path, expected) => {
+        expect(classifySizePath(path)).toBe(expected);
+    });
+});
+
+describe('immutable PR size evidence', () => {
+    it('counts cumulative authored changes from the unique merge base after base divergence', () => {
+        const { root, base } = fixture();
+        write(root, 'src/author.ts', 'one\ntwo\n');
+        commit(root);
+        write(root, 'src/author.ts', 'one\ntwo\nthree\n');
+        const head = commit(root);
+        git(root, ['checkout', '-b', 'base-side', base]);
+        write(root, 'src/base-only.ts', 'outside authored diff\n');
+        const trustedBase = commit(root);
+        const result = measure(trustedBase, head, root);
+
+        expect(result).toMatchObject({
+            base: trustedBase,
+            head,
+            mergeBase: base,
+            productionLines: { known: 3, complete: true },
+        });
+        expect(result.rows.map((row) => row.path)).toEqual(['src/author.ts']);
+    });
+
+    it('exposes frozen endpoint identities and source facts independently of the working tree', () => {
+        const { root, base } = fixture();
+        write(root, 'server/start.mts', 'start\n');
+        write(root, 'tests/e2e/play.ts', 'test\n');
+        write(root, 'public/image.png', Buffer.from([0, 1]));
+        const head = commit(root);
+        write(root, 'server/start.mts', 'uncommitted\n');
+        const trees = readSizeTrees(base, head, root);
+
+        expect(trees.base).toMatchObject({ commit: base, tree: git(root, ['rev-parse', `${base}^{tree}`]) });
+        expect(trees.candidate).toMatchObject({ commit: head, tree: git(root, ['rev-parse', `${head}^{tree}`]) });
+        expect(trees.candidate.entries).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    path: 'server/start.mts',
+                    category: 'production',
+                    source: true,
+                    mode: '100644',
+                }),
+                expect.objectContaining({ path: 'tests/e2e/play.ts', category: 'test', source: true }),
+                expect.objectContaining({ path: 'public/image.png', category: 'other', source: false }),
+            ])
+        );
+        expect(Object.isFrozen(trees)).toBe(true);
+        expect(Object.isFrozen(trees.candidate.entries)).toBe(true);
+        expect(trees.candidate.entries.every(Object.isFrozen)).toBe(true);
+    });
+
+    it('reads a real linked worktree with the repository worktree configuration extension', () => {
+        const { root, base } = fixture();
+        write(root, 'server/start.ts', 'start\n');
+        const head = commit(root);
+        git(root, ['config', 'extensions.worktreeConfig', 'true']);
+        const linked = join(root, 'linked');
+        git(root, ['worktree', 'add', '--detach', linked, head]);
+
+        expect(measure(base, head, linked).productionLines).toEqual({ known: 1, complete: true });
+        git(linked, ['config', '--worktree', 'diff.hidden.binary', 'true']);
+        expect(() => measure(base, head, linked)).toThrow('unsupported Git evidence configuration');
+    });
+
+    it('accepts raw tree IDs for the shared tree reader while keeping measurement commit-only', () => {
+        const { root, base } = fixture();
+        write(root, 'server/start.ts', 'start\n');
+        const head = commit(root);
+        const baseTree = git(root, ['rev-parse', `${base}^{tree}`]);
+        const headTree = git(root, ['rev-parse', `${head}^{tree}`]);
+        const trees = readSizeTrees(baseTree, headTree, root);
+
+        expect(trees.base.tree).toBe(baseTree);
+        expect(trees.candidate.tree).toBe(headTree);
+        expect(trees.candidate.entries.find((entry) => entry.path === 'server/start.ts')?.source).toBe(true);
+        expect(() => measure(baseTree, headTree, root)).toThrow();
+    });
+
+    it('bounds the measurement payload to endpoint IDs and changed records', () => {
+        const { root, base } = fixture();
+        const result = measure(base, base, root);
+        expect(result.trees).toEqual({
+            base: git(root, ['rev-parse', `${base}^{tree}`]),
+            candidate: git(root, ['rev-parse', `${base}^{tree}`]),
+        });
+        expect(result.rows).toEqual([]);
+    });
+
+    it('refuses shallow ancestry before advising on the authored diff', () => {
+        const { root } = fixture();
+        write(root, 'server/start.ts', 'start\n');
+        const head = commit(root);
+        const shallow = join(root, 'shallow');
+        git(root, ['clone', '--depth=1', `file://${root}`, shallow]);
+        expect(() => measure(head, head, shallow)).toThrow('shallow');
+    });
+
+    it('preserves tabs and newlines in paths and separates test and other totals', () => {
+        const { root, base } = fixture();
+        write(root, 'src/tab\tline\n.ts', 'production\n');
+        write(root, 'tests/e2e/play.ts', 'test\n'.repeat(4));
+        write(root, 'config.json', '{}\n');
+        const result = measure(base, commit(root), root);
+
+        expect(result.rows.map((row) => row.path)).toContain('src/tab\tline\n.ts');
+        expect(result.categories.production).toMatchObject({ files: 1, added: 1 });
+        expect(result.categories.test).toMatchObject({ files: 1, added: 4 });
+        expect(result.categories.other).toMatchObject({ files: 1, added: 1 });
+    });
+
+    it.each(['exact', 'copy', 'duplicate', 'edited', 'mode', 'category'])('qualifies the %s move case', (kind) => {
+        const { root } = fixture();
+        write(root, 'src/old.ts', 'unique\ncontent\n');
+        if (kind === 'duplicate') {
+            write(root, 'src/duplicate.ts', 'unique\ncontent\n');
+        }
+        const base = commit(root);
+        const destination = kind === 'category' ? 'tests/new.ts' : 'src/new.ts';
+        write(root, destination, kind === 'edited' ? 'changed\ncontent\n' : 'unique\ncontent\n');
+        if (kind !== 'copy') {
+            rmSync(join(root, 'src/old.ts'));
+        }
+        if (kind === 'mode') {
+            chmodSync(join(root, destination), 0o755);
+        }
+        const result = measure(base, commit(root), root);
+
+        if (kind === 'exact') {
+            expect(result.evidence.moves.sort()).toEqual(['src/new.ts', 'src/old.ts']);
+            expect(result.effective.files).toBe(0);
+            expect(result.raw).toMatchObject({ files: 2, added: 2, deleted: 2 });
+        } else {
+            expect(result.evidence.moves).toEqual([]);
+            expect(result.effective.added + result.effective.deleted).toBeGreaterThan(0);
+        }
+    });
+
+    it('uses trusted base attributes despite candidate and working-tree binary claims', () => {
+        const { root, base } = fixture();
+        write(root, 'src/change.ts', 'one\ntwo\n');
+        write(root, '.gitattributes', 'src/*.ts -diff\n');
+        const head = commit(root);
+        write(root, '.gitattributes', '* -diff\n');
+
+        expect(measure(base, head, root).productionLines).toEqual({ known: 2, complete: true });
+    });
+
+    it('ignores inherited Git object and configuration overlays', () => {
+        const { root, base } = fixture();
+        write(root, 'src/change.ts', 'one\ntwo\n');
+        const head = commit(root);
+        git(root, ['replace', head, base]);
+        vi.stubEnv('GIT_OBJECT_DIRECTORY', join(root, 'absent-objects'));
+        vi.stubEnv('GIT_CONFIG_COUNT', '1');
+        vi.stubEnv('GIT_CONFIG_KEY_0', 'diff.noprefix');
+        vi.stubEnv('GIT_CONFIG_VALUE_0', 'true');
+
+        expect(measure(base, head, root).productionLines).toEqual({ known: 2, complete: true });
+    });
+
+    it('disables implicit lazy fetching for every measurement Git child', () => {
+        const { root, base } = fixture();
+        corruptGit(root, 'no-lazy-fetch');
+        expect(measure(base, base, root).productionLines).toEqual({ known: 0, complete: true });
+    });
+
+    it.each(['attributes', 'grafts'])('refuses native info/%s overlays', (name) => {
+        const { root, base } = fixture();
+        write(root, `.git/info/${name}`, '');
+        expect(() => measure(base, base, root)).toThrow(`unsupported native info/${name}`);
+    });
+
+    it('refuses configured binary diff drivers', () => {
+        const { root, base } = fixture();
+        git(root, ['config', 'diff.hidden.binary', 'true']);
+        expect(() => measure(base, base, root)).toThrow('unsupported Git evidence configuration');
+    });
+
+    it.each(['truncate', 'omit', 'duplicate', 'mixed', 'unsafe', 'tree', 'tree-omit'])(
+        'rejects %s Git capture evidence despite successful child exit',
+        (kind) => {
+            const { root, base } = fixture();
+            write(root, 'src/change.ts', 'changed\n');
+            const head = commit(root);
+            corruptGit(root, kind);
+
+            expect(() => measure(base, head, root)).toThrow(/NUL|numstat|line count|tree/u);
+        }
+    );
+
+    it('rejects non-UTF8 paths rather than merging lossy path identities', () => {
+        const { root, base } = fixture();
+        mkdirSync(join(root, 'src'));
+        writeFileSync(
+            Buffer.concat([Buffer.from(`${root}/src/`), Buffer.from([255]), Buffer.from('.ts')]),
+            'changed\n'
+        );
+        const head = commit(root);
+        expect(() => measure(base, head, root)).toThrow(/encoded data/u);
+    });
+
+    it('rejects abbreviated, symbolic and missing commit evidence', () => {
+        const { root, base } = fixture();
+        expect(() => measure(base.slice(0, 12), base, root)).toThrow('full lowercase commit ID');
+        expect(() => measure('HEAD', base, root)).toThrow('full lowercase commit ID');
+        expect(() => measure('f'.repeat(40), base, root)).toThrow();
+    });
+
+    it('rejects multiple merge bases', () => {
+        const { root, base } = fixture();
+        const tree = git(root, ['rev-parse', `${base}^{tree}`]);
+        const a = git(root, ['commit-tree', tree, '-p', base, '-m', 'a']);
+        const b = git(root, ['commit-tree', tree, '-p', base, '-m', 'b']);
+        const first = git(root, ['commit-tree', tree, '-p', a, '-p', b, '-m', 'first']);
+        const second = git(root, ['commit-tree', tree, '-p', b, '-p', a, '-m', 'second']);
+        expect(() => measure(first, second, root)).toThrow('exactly one merge base');
+    });
+});
+
+describe('generated baseline proof', () => {
+    const output = 'src/modules/AudioEngine/wasm/daw_dsp.js';
+    const digest = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
+    const manifest = (text: string) =>
+        JSON.stringify({ packages: { 'daw-dsp': { artifacts: { [output]: digest(text) } } } });
+
+    it('annotates only identical canonical path, mode and bytes and retains unproven additions', () => {
+        const { root } = fixture();
+        const old = 'generated\n'.repeat(3);
+        write(root, output, old);
+        write(root, 'public/wasm/manifest.json', manifest(old));
+        const base = commit(root);
+        expect(
+            readSizeTrees(base, base, root).candidate.entries.find((entry) => entry.path === output)?.generated
+        ).toEqual({ sha256: digest(old) });
+        write(root, output, 'changed\n'.repeat(5));
+        write(root, 'public/wasm/manifest.json', manifest('changed\n'.repeat(5)));
+        const head = commit(root);
+        const result = measure(base, head, root);
+
+        expect(
+            readSizeTrees(base, head, root).candidate.entries.find((entry) => entry.path === output)?.generated
+        ).toBeUndefined();
+        expect(result.categories.production).toMatchObject({ added: 5, deleted: 0, files: 1 });
+        expect(result.evidence.generatedBaseline).toEqual([{ path: output, deleted: 3, sha256: digest(old) }]);
+    });
+
+    it('does not accept head-authored manifest claims as exemptions', () => {
+        const { root, base } = fixture();
+        write(root, output, 'claimed\n'.repeat(4));
+        write(root, 'public/wasm/manifest.json', manifest('claimed\n'.repeat(4)));
+        const head = commit(root);
+        const result = measure(base, head, root);
+
+        expect(result.categories.production.added).toBe(4);
+        expect(result.evidence.generatedBaseline).toEqual([]);
+        expect(
+            readSizeTrees(base, head, root).candidate.entries.find((entry) => entry.path === output)?.generated
+        ).toBeUndefined();
+    });
+
+    it('removes deleted verified generated outputs from effective file counts', () => {
+        const { root } = fixture();
+        write(root, output, 'generated\n');
+        write(root, 'public/wasm/manifest.json', manifest('generated\n'));
+        const base = commit(root);
+        rmSync(join(root, output));
+        const result = measure(base, commit(root), root);
+
+        expect(result.rawCategories.production).toMatchObject({ files: 1, deleted: 1 });
+        expect(result.categories.production).toMatchObject({ files: 0, deleted: 0 });
+        expect(result.evidence.generatedBaseline).toEqual([
+            { path: output, deleted: 1, sha256: digest('generated\n') },
+        ]);
+    });
+
+    it.each(['digest', 'duplicate', 'missing', 'shape', 'json'])('rejects malformed %s baseline proof', (kind) => {
+        const { root } = fixture();
+        write(root, output, 'actual\n');
+        let proof = manifest(kind === 'digest' ? 'different\n' : 'actual\n');
+        if (kind === 'duplicate') {
+            proof = `{"packages":{},"packages":${JSON.stringify({ 'daw-dsp': { artifacts: { [output]: digest('actual\n') } } })}}`;
+        }
+        if (kind === 'missing') {
+            rmSync(join(root, output));
+        }
+        if (kind === 'shape') {
+            proof = '{"packages":[]}';
+        }
+        if (kind === 'json') {
+            proof = '{';
+        }
+        write(root, 'public/wasm/manifest.json', proof);
+        const base = commit(root);
+        expect(() => measure(base, base, root)).toThrow(/baseline wasm|duplicate key/u);
+    });
+});
+
+describe('advisory boundaries and incomplete evidence', () => {
+    it.each([600, 601, 1000, 1001, 1600, 1601])('reports the exact %i-line boundary without enforcing it', (lines) => {
+        const { root, base } = fixture();
+        write(root, 'src/change.ts', 'line\n'.repeat(lines));
+        const result = measure(base, commit(root), root);
+        expect(result.advisory).toEqual({ overTarget: lines > 600, warn: lines > 1000, candidateBlock: lines > 1600 });
+    });
+
+    it.each([29, 30, 49, 50])('reports the exact %i-file boundary', (files) => {
+        const { root, base } = fixture();
+        for (let index = 0; index < files; index += 1) {
+            write(root, `src/file-${index}.ts`, `line ${index}\n`);
+        }
+        const result = measure(base, commit(root), root);
+        expect(result.advisory).toEqual({ overTarget: false, warn: files >= 30, candidateBlock: files >= 50 });
+    });
+
+    it('retains binary file counts and reports unknown negative line advice', () => {
+        const { root, base } = fixture();
+        write(root, 'src/binary.ts', Buffer.from([0, 1, 2]));
+        const result = measure(base, commit(root), root);
+
+        expect(result.categories.production).toMatchObject({ files: 1, binary: 1, added: 0, deleted: 0 });
+        expect(result.productionLines).toEqual({ known: 0, complete: false });
+        expect(result.advisory).toEqual({ overTarget: null, warn: null, candidateBlock: null });
+    });
+
+    it('can establish known line and file threshold hits despite binary evidence', () => {
+        const { root, base } = fixture();
+        for (let index = 0; index < 50; index += 1) {
+            write(root, `src/binary-${index}.ts`, Buffer.from([0, index]));
+        }
+        write(root, 'src/known.ts', 'line\n'.repeat(601));
+        const result = measure(base, commit(root), root);
+
+        expect(result.productionLines).toEqual({ known: 601, complete: false });
+        expect(result.advisory).toEqual({ overTarget: true, warn: true, candidateBlock: true });
+    });
+
+    it('runs the native CLI successfully for threshold advice and rejects malformed arguments', () => {
+        const { root, base } = fixture();
+        write(root, 'src/change.ts', 'line\n'.repeat(1601));
+        const head = commit(root);
+        const success = spawnSync(process.execPath, [script, base, head], { cwd: root, encoding: 'utf8' });
+        expect(success.error).toBeUndefined();
+        expect(success.status).toBe(0);
+        expect(JSON.parse(success.stdout)).toMatchObject({ head, advisory: { candidateBlock: true } });
+
+        const failure = spawnSync(process.execPath, [script, 'HEAD', head], { cwd: root, encoding: 'utf8' });
+        expect(failure.error).toBeUndefined();
+        expect(failure.status).toBe(1);
+        expect(failure.stderr).toContain('full lowercase commit ID');
+    });
+});
