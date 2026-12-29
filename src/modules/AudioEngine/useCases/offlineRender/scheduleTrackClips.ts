@@ -702,6 +702,38 @@ export async function scheduleTrackClips({
     // times, rather than all at once before the render.
     const createVoiceNear = deferOfflineVoiceCreation(scheduleFrame, offlineCtx.sampleRate);
 
+    async function scheduleAudioClipPlaybacks(
+        playbacks: ReturnType<typeof projectOfflineAudioClipPlaybacks>,
+        buffer: AudioBuffer
+    ): Promise<void> {
+        for (const playback of playbacks) {
+            checkCallerAbort();
+            let scheduledBuffer = buffer;
+            if (prepareUnityAudioClip && playback.playbackRate === 1 && buffer.sampleRate !== offlineCtx.sampleRate) {
+                scheduledBuffer = await prepareUnityAudioClip(buffer);
+                checkCallerAbort();
+            }
+            scheduleOfflineClipSource({
+                context: offlineCtx,
+                destinationNode: trackInputNode,
+                buffer: scheduledBuffer,
+                startSec: playback.startSec,
+                bufferOffsetSec: playback.bufferOffsetSec,
+                playDuration: playback.playDuration,
+                cutAfterSec: playback.cutAfterSec,
+                playbackRate: playback.playbackRate,
+                clipGainValue: playback.clipGainValue,
+                envelope: playback.envelope,
+                fadeIn: playback.fadeIn,
+                fadeOut: playback.fadeOut,
+                microFadeSeconds: MICRO_FADE_SECONDS,
+            });
+            if (playback.rawIterEndSec > tallyStartSeconds) {
+                tally?.scheduledBuffers.push(buffer);
+            }
+        }
+    }
+
     async function scheduleMidiNoteBatch(notes: readonly ScheduledMidiNote[]): Promise<void> {
         // A bypassed receiver plays nothing, as it does live; no note is handed
         // to an instrument, so none is counted either.
@@ -1112,36 +1144,7 @@ export async function scheduleTrackClips({
                 readGainEnvelopeSeries: (clipId, start, end) =>
                     getGainEnvelopeSeries(clipId, start, end, captured?.gainEnvelopes),
             });
-            for (const playback of playbacks) {
-                checkCallerAbort();
-                let scheduledBuffer = buffer;
-                if (
-                    prepareUnityAudioClip &&
-                    playback.playbackRate === 1 &&
-                    buffer.sampleRate !== offlineCtx.sampleRate
-                ) {
-                    scheduledBuffer = await prepareUnityAudioClip(buffer);
-                    checkCallerAbort();
-                }
-                scheduleOfflineClipSource({
-                    context: offlineCtx,
-                    destinationNode: trackInputNode,
-                    buffer: scheduledBuffer,
-                    startSec: playback.startSec,
-                    bufferOffsetSec: playback.bufferOffsetSec,
-                    playDuration: playback.playDuration,
-                    cutAfterSec: playback.cutAfterSec,
-                    playbackRate: playback.playbackRate,
-                    clipGainValue: playback.clipGainValue,
-                    envelope: playback.envelope,
-                    fadeIn: playback.fadeIn,
-                    fadeOut: playback.fadeOut,
-                    microFadeSeconds: MICRO_FADE_SECONDS,
-                });
-                if (playback.rawIterEndSec > tallyStartSeconds) {
-                    tally?.scheduledBuffers.push(buffer);
-                }
-            }
+            await scheduleAudioClipPlaybacks(playbacks, buffer);
         }
     }
 

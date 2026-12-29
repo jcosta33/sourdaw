@@ -8109,9 +8109,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 6
-        },
-        "vitest/no-conditional-expect": {
-            "count": 14
         }
     },
     "src/modules/AudioRendering/presentations/views/__tests__/exportStreamingMemory.spec.tsx": {
