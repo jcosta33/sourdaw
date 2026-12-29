@@ -71,10 +71,7 @@ export function assertReviewerModelAdmission(input: {
     }
     const reviewerModel = input.document.reviewerModel;
     if (reviewerModel === undefined || reviewerModel.trim() === '') {
-        fail(
-            'review.json must carry reviewerModel (the model that performed the review stance, ' +
-                'e.g. "gpt-6-luna")'
-        );
+        fail('review.json must carry reviewerModel (the model that performed the review stance, e.g. "gpt-6-luna")');
     }
     assertLaneModelSpelling(reviewerModel, 'review.json reviewerModel');
     for (const [index, draw] of (input.document.draws ?? []).entries()) {
