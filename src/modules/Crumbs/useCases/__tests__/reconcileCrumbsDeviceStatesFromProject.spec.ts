@@ -73,10 +73,10 @@ const SAMPLE_A: SampleMeta = {
 };
 
 /**
- * What the session's own decode of `/samples/b.wav` produces. `sampleId` 42 is
- * *this* instance's counter value — deliberately different from the peer chunk's
- * 7 below, because an instance assigns its own ids and the store must carry the
- * id the local engine answers to.
+ * What the session's own decode produces. `sampleId` 42 is *this* instance's
+ * counter value — deliberately different from the peer chunk's 7 below, because
+ * an instance assigns its own ids and the store must carry the id the local
+ * engine answers to.
  */
 const LOCAL_DECODE_OF_B = {
     sampleId: 42,
@@ -262,9 +262,9 @@ describe('reconcileCrumbsDeviceStatesFromProject', () => {
     it('converges a failed pair at release, so a later unrelated write erases nothing', async () => {
         projectWith(crumbsDevice(peerChunk({ mode: 'slice', filePath: '/samples/b.wav', sampleId: 7 })));
         mocks.nativeLoadSample.mockRejectedValue(new Error('unreadable file'));
-        // A pre-reconcile store edit seeds the persistence baseline at
-        // {quick, a.wav}; without it the subscriber's first sight of the
-        // reconcile's own mode apply would record without committing and the
+        // A pre-reconcile store edit seeds the persistence baseline with quick
+        // mode and the local sample; without it the subscriber's first sight of
+        // the reconcile's own mode apply would record without committing and the
         // case could not tell suppression from absence.
         setMode(DEVICE_ID, 'quick');
 
