@@ -35,6 +35,7 @@ const LINT_RULE_CONFIG_BASELINE_PATHS = new Set([
     'scripts/lintTargets.ts',
     'scripts/lintQualityBudget.ts',
     'scripts/lintSizeCeilings.json',
+    'scripts/lintSizeCeilings.ts',
 ]);
 const LINT_RULE_EXTENSION = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$/u;
 const LINT_CONFIG_BASENAMES = new Set([

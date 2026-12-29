@@ -18,6 +18,7 @@ const RUST = 'crates/daw-engine/src/lib.rs';
 const PACKAGE = 'package.json';
 const ROUTE_TREE = 'src/routeTree.gen.ts';
 const DOT_TARGET = 'src/helpers/.eslint-only.ts';
+const DOT_EXTENSION_TARGET = 'src/.ts';
 const WASM = 'src/modules/AudioEngine/wasm/probe.js';
 const WASM_KEEP = 'src/modules/AudioEngine/wasm/keep.js';
 const WASM_IGNORE = 'src/modules/AudioEngine/wasm/*.js';
@@ -33,19 +34,37 @@ const GIT_PLANNER_CASE_TIMEOUT_MS = 30_000;
 const DEFAULT_CONFIGS = {
     '.oxlintrc.json': `${JSON.stringify(
         {
-            ignorePatterns: [ROUTE_TREE, DOT_TARGET, WASM_IGNORE, 'scripts/**/*.mjs', KEPT_BY_PLUGINS, KEPT_BY_QUALITY],
+            ignorePatterns: [
+                ROUTE_TREE,
+                DOT_TARGET,
+                DOT_EXTENSION_TARGET,
+                WASM_IGNORE,
+                'scripts/**/*.mjs',
+                KEPT_BY_PLUGINS,
+                KEPT_BY_QUALITY,
+            ],
         },
         null,
         4
     )}\n`,
     '.oxlint-plugins.json': `${JSON.stringify(
-        { ignorePatterns: [ROUTE_TREE, DOT_TARGET, WASM_IGNORE, KEPT_BY_RC, KEPT_BY_QUALITY] },
+        {
+            ignorePatterns: [ROUTE_TREE, DOT_TARGET, DOT_EXTENSION_TARGET, WASM_IGNORE, KEPT_BY_RC, KEPT_BY_QUALITY],
+        },
         null,
         4
     )}\n`,
     '.oxlint-quality.json': `${JSON.stringify(
         {
-            ignorePatterns: [ROUTE_TREE, DOT_TARGET, WASM_IGNORE, 'scripts/**/*.mjs', KEPT_BY_RC, KEPT_BY_PLUGINS],
+            ignorePatterns: [
+                ROUTE_TREE,
+                DOT_TARGET,
+                DOT_EXTENSION_TARGET,
+                WASM_IGNORE,
+                'scripts/**/*.mjs',
+                KEPT_BY_RC,
+                KEPT_BY_PLUGINS,
+            ],
         },
         null,
         4
@@ -370,6 +389,28 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         expect(result.invoked).toBe(`lint\n--\n${DOT_TARGET}\n`);
     });
 
+    it('lints an ESLint-scope extension-only dotfile target that all three Oxlint passes ignore', () => {
+        const fixture = integrationFixture(
+            { [DOT_EXTENSION_TARGET]: 'export const dot = 1;\n' },
+            { [DOT_EXTENSION_TARGET]: 'export const dot = 2;\n' }
+        );
+        const plan = fixture.plan();
+
+        expect(plan).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            diff: fixture.integration().diff,
+            changes: [{ path: DOT_EXTENSION_TARGET, status: 'M' }],
+            files: [DOT_EXTENSION_TARGET],
+            skipped: [],
+        });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${DOT_EXTENSION_TARGET}\n`);
+    });
+
     it('skips a non-ESLint-scope source file that all three lint passes ignore', () => {
         const fixture = integrationFixture(
             { [WASM]: 'export const probe = 1;\n' },
@@ -651,8 +692,9 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         const oldPath = 'src/helpers/oldScore.ts';
         const newPath = 'src/helpers/newScore.ts';
         const fixture = integrationFixture({ [oldPath]: BEFORE }, { [newPath]: BEFORE }, { deleted: [oldPath] });
+        const plan = fixture.plan();
 
-        expect(fixture.plan()).toEqual({
+        expect(plan).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
             diff: fixture.integration().diff,
@@ -663,6 +705,12 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             files: [newPath],
             skipped: [{ path: oldPath, reason: 'deleted' }],
         });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${newPath}\n`);
+        expect(result.invoked).not.toContain(oldPath);
     });
 
     it('plans a newly added lint target by itself', () => {
@@ -722,9 +770,12 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         const targets = [
             'src/a.ts',
             'src/.hidden/foo.ts',
+            'src/.ts',
+            'src/.tsx',
             DOT_TARGET,
             'electron/main.ts',
             'scripts/.hidden/tool.ts',
+            'scripts/.ts',
             'scripts/runLint.ts',
             'tests/e2e/flow.spec.ts',
             'server/index.ts',
@@ -743,9 +794,12 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         for (const target of [
             'src/a.ts',
             'src/.hidden/foo.ts',
+            'src/.ts',
+            'src/.tsx',
             DOT_TARGET,
             'electron/main.ts',
             'scripts/.hidden/tool.ts',
+            'scripts/.ts',
             'scripts/runLint.ts',
             'tests/e2e/flow.spec.ts',
             'server/index.ts',
@@ -819,15 +873,23 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         const before = Object.fromEntries(paths.map((path) => [path, BEFORE]));
         const after = Object.fromEntries(paths.map((path) => [path, AFTER]));
         const fixture = integrationFixture(before, after);
+        const plan = fixture.plan();
+        const sortedPaths = [...paths].sort();
 
-        expect(fixture.plan()).toEqual({
+        expect(plan).toEqual({
             mode: 'files',
             checkout: fixture.checkout,
             diff: fixture.integration().diff,
             changes: sortByPath(paths.map((path) => ({ path, status: 'M' }))),
-            files: [...paths].sort(),
+            files: sortedPaths,
             skipped: [],
         });
+
+        const run = pnpmRunner(fixture);
+        const result = run(plan, fixture.checkout);
+        expect(result.status, result.stderr).toBe(7);
+        expect(result.invoked).toBe(`lint\n--\n${sortedPaths.join('\n')}\n`);
+        expect(result.invoked).not.toContain('lint:full');
     });
 
     it.each([
@@ -853,6 +915,12 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             'export const after = 1;\n',
         ],
         ['the lint size ceilings', 'scripts/lintSizeCeilings.json', '{}\n', '{"scripts/runLint.ts":600}\n'],
+        [
+            'the lint size ceiling rules',
+            'scripts/lintSizeCeilings.ts',
+            'export const before = 1;\n',
+            'export const after = 1;\n',
+        ],
         [
             'the native oxlint config',
             '.oxlintrc.json',
