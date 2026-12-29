@@ -530,54 +530,63 @@ describe('Inspector device automation target admission', () => {
         );
     });
 
-    it.each(['panel', 'track section'] as const)('explains unavailable Grinder controls in the automation %s', (surface) => {
-        const devices = [
-            { id: 'grinder-1', name: 'First Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
-            { id: 'grinder-2', name: 'Second Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
-        ];
-        setTrackStoreState({
-            ...defaultTrackState,
-            selectedTrackId: TRACK_ID,
-            tracks: [{ ...createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio' }), devices }],
-        });
-        automationStore.set({ lanes: [] });
+    it.each(['panel', 'track section'] as const)(
+        'explains unavailable Grinder controls in the automation %s',
+        (surface) => {
+            const devices = [
+                { id: 'grinder-1', name: 'First Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
+                { id: 'grinder-2', name: 'Second Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
+            ];
+            setTrackStoreState({
+                ...defaultTrackState,
+                selectedTrackId: TRACK_ID,
+                tracks: [{ ...createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio' }), devices }],
+            });
+            automationStore.set({ lanes: [] });
 
-        if (surface === 'panel') {
-            render(<AutomationBottomPanel />);
-        } else {
-            render(
-                <AutomationTrackSection
-                    trackId={TRACK_ID}
-                    trackName="Guitar"
-                    trackColor="#ff0000"
-                    automationMode="read"
-                    devices={devices}
-                    pixelsPerBeat={12}
-                    scrollX={0}
-                    containerWidth={800}
-                />
-            );
-        }
-        if (surface === 'panel') {
-            const emptyState = screen.getByText('No automation lanes yet').closest<HTMLElement>('.daw-empty-state-surface');
-            if (!emptyState) {
-                throw new Error('Missing automation empty state');
+            if (surface === 'panel') {
+                render(<AutomationBottomPanel />);
+            } else {
+                render(
+                    <AutomationTrackSection
+                        trackId={TRACK_ID}
+                        trackName="Guitar"
+                        trackColor="#ff0000"
+                        automationMode="read"
+                        devices={devices}
+                        pixelsPerBeat={12}
+                        scrollX={0}
+                        containerWidth={800}
+                    />
+                );
             }
-            fireEvent.click(within(emptyState).getByRole('button', { name: 'Add Lane' }));
-        } else {
-            fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
-        }
+            if (surface === 'panel') {
+                const emptyState = screen
+                    .getByText('No automation lanes yet')
+                    .closest<HTMLElement>('.daw-empty-state-surface');
+                if (!emptyState) {
+                    throw new Error('Missing automation empty state');
+                }
+                fireEvent.click(within(emptyState).getByRole('button', { name: 'Add Lane' }));
+            } else {
+                fireEvent.click(screen.getByRole('button', { name: 'Add Lane' }));
+            }
 
-        const channelReason =
-            'Changing Grinder Channel can change its processing latency, and Sourdaw cannot align this automation yet.';
-        const engineReason =
-            'Changing Grinder Engine Mode can change its processing latency, and Sourdaw cannot align this automation yet.';
-        for (const name of ['First Grinder', 'Second Grinder']) {
-            expect(screen.getByRole('button', { name: `${name} → Channel Unavailable: ${channelReason}` })).toBeDisabled();
-            expect(screen.getByRole('button', { name: `${name} → Engine Mode Unavailable: ${engineReason}` })).toBeDisabled();
-            expect(screen.getByRole('button', { name: `${name} → Gain` })).toBeEnabled();
+            const channelReason =
+                'Changing Grinder Channel can change its processing latency, and Sourdaw cannot align this automation yet.';
+            const engineReason =
+                'Changing Grinder Engine Mode can change its processing latency, and Sourdaw cannot align this automation yet.';
+            for (const name of ['First Grinder', 'Second Grinder']) {
+                expect(
+                    screen.getByRole('button', { name: `${name} → Channel Unavailable: ${channelReason}` })
+                ).toBeDisabled();
+                expect(
+                    screen.getByRole('button', { name: `${name} → Engine Mode Unavailable: ${engineReason}` })
+                ).toBeDisabled();
+                expect(screen.getByRole('button', { name: `${name} → Gain` })).toBeEnabled();
+            }
         }
-    });
+    );
 
     it('discloses unsupported Grinder lanes, retains clip points, and leaves manual writes and safe lanes available', async () => {
         const reason =
@@ -644,7 +653,9 @@ describe('Inspector device automation target admission', () => {
                 selector: 'span[aria-describedby="automation-unavailable-legacy-grinder-engine-mode"]',
             })
         ).toBeVisible();
-        expect(document.getElementById('automation-unavailable-legacy-grinder-engine-mode')).toHaveTextContent(engineReason);
+        expect(document.getElementById('automation-unavailable-legacy-grinder-engine-mode')).toHaveTextContent(
+            engineReason
+        );
 
         await expect(
             commandUseCases.executeAppAction({
