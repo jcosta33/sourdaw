@@ -375,9 +375,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
             id={browserPanelId}
             aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
             className={
-                libraryFillsPanel
-                    ? 'flex min-h-0 flex-1 flex-col -mx-2.5 pl-1 pr-0.5'
-                    : nonFillTabPanelClassName
+                libraryFillsPanel ? 'flex min-h-0 flex-1 flex-col -mx-2.5 pl-1 pr-0.5' : nonFillTabPanelClassName
             }
         >
             {renderLibraryTab()}
