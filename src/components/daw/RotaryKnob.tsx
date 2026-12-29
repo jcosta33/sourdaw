@@ -498,9 +498,7 @@ export const RotaryKnob = ({
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
     const arcColorValue = arcColor ?? TONE_COLORS[tone];
-    const arcBg = bipolar
-        ? buildBipolarArc(normalized, arcColorValue)
-        : buildUnipolarArc(normalized, arcColorValue);
+    const arcBg = bipolar ? buildBipolarArc(normalized, arcColorValue) : buildUnipolarArc(normalized, arcColorValue);
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
