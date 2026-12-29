@@ -1,6 +1,15 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -157,7 +166,10 @@ describe('lane:cleanup saved status', () => {
                     })
                 );
             }
-            writeFileSync(join(directory, 'inspection-backoff.json'), JSON.stringify({ nextAttemptAt: sharedDeadline }));
+            writeFileSync(
+                join(directory, 'inspection-backoff.json'),
+                JSON.stringify({ nextAttemptAt: sharedDeadline })
+            );
             rmSync(absent, { recursive: true, force: true });
             const registrations = f.git(['worktree', 'list', '--porcelain']);
             const absentIndex = join(f.root, '.git', 'worktrees', 'absent', 'index');
