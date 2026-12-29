@@ -67,6 +67,7 @@ import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
+import { resolveToasterPadWithholding } from './resolveToasterPadWithholding';
 import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
 import { resolveTrackCompensationDelay } from './resolveTrackCompensationDelay';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
@@ -240,21 +241,6 @@ function readCompensationInput(
 /** A render with no region has no end for its material to reach. */
 function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number {
     return regionEndSeconds ?? Number.POSITIVE_INFINITY;
-}
-
-/** Whether a Toaster pad stays out of the kit: muted where mutes are honoured, disabled, or withheld by solo. */
-function isPadKeptOutOfKit(
-    pad: Track,
-    honorMuted: boolean,
-    withheldPadTrackIds: ReadonlySet<string> | undefined
-): boolean {
-    if (honorMuted && pad.muted) {
-        return true;
-    }
-    if (pad.disabled) {
-        return true;
-    }
-    return withheldPadTrackIds?.has(pad.id) ?? false;
 }
 
 function projectTrackModulators({
@@ -510,21 +496,11 @@ export async function scheduleTrackClips({
     const instrumentControls = instrumentEntry?.instrumentControls ?? null;
     const isToaster = instrumentEntry !== undefined && hostsPadOutputs(instrumentEntry.deviceType);
     const toasterDeviceId = isToaster ? instrumentEntry.deviceId : null;
-    const withheldPadIndexes = new Set<number>();
-    if (isToaster && withheldPadHostTrackIds?.has(track.id)) {
-        const children = allTracks?.filter((candidate) => candidate.parentId === track.id) ?? [];
-        for (let index = 0; index < 16; index++) {
-            const child = children[index];
-            // The clip path already keeps a disabled pad out of the kit. A
-            // direct host note bypasses that path, so the withheld index set
-            // carries the same disabled/withheld rule (minus pad mute) or a
-            // disabled sibling still sounds through the shared kit while the
-            // host is withheld by solo.
-            if (!child || isPadKeptOutOfKit(child, false, withheldPadTrackIds)) {
-                withheldPadIndexes.add(index);
-            }
-        }
-    }
+    const withholding = resolveToasterPadWithholding(track, isToaster, {
+        allTracks,
+        withheldPadHostTrackIds,
+        withheldPadTrackIds,
+    });
 
     // If this is a Toaster track, gather all clips from its child tracks.
     if (isToaster && allTracks) {
@@ -532,7 +508,7 @@ export async function scheduleTrackClips({
         for (let index = 0; index < children.length; index++) {
             const childTrack = children[index];
             // Skipped after indexing, so the other pads keep their numbers.
-            if (!childTrack || isPadKeptOutOfKit(childTrack, honorMuted, withheldPadTrackIds)) {
+            if (!childTrack || withholding.isPadKeptOutOfKit(childTrack, honorMuted)) {
                 continue;
             }
             const childClips = resolveTrackClipsWithComping(childTrack.id, childTrack.clips, takeLanes, tempoTimeline);
@@ -779,7 +755,7 @@ export async function scheduleTrackClips({
                     }
                     toasterPadIndex = resolvedPad;
                 }
-                if (isToaster && withheldPadIndexes.has(toasterPadIndex)) {
+                if (isToaster && withholding.withheldPadIndexes.has(toasterPadIndex)) {
                     continue;
                 }
                 const instrumentPitch = isToaster ? TOASTER_NEUTRAL_MIDI_NOTE : note.pitch;
