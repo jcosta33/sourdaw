@@ -451,9 +451,11 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             expect(trigger).not.toContainElement(item);
 
             if (dismissal === 'selection') {
+                fireEvent.pointerDown(item, { pointerId: 1 });
                 fireEvent.click(item);
             } else {
-                fireEvent.keyDown(item, { key: 'Escape' });
+                expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+                fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
             }
 
             await waitFor(() => {
@@ -462,12 +464,13 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             });
             mocks.handleKeydown.mockClear();
 
-            const event = dispatchKey(trigger, { key });
+            mocks.handleKeydown.mockReturnValue(key === ' ');
+            const accepted = fireEvent.keyDown(trigger, { key });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
             expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
                 expect.objectContaining({ key, keyTarget: 'workspace' })
             );
-            expect(event.defaultPrevented).toBe(true);
-            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(accepted).toBe(false);
         });
 
         it('routes Space after pointer-opened transport settings close with Escape', async () => {
@@ -490,7 +493,8 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             fireEvent.click(trigger);
             const settings = await screen.findByRole('dialog');
             expect(trigger).not.toContainElement(settings);
-            fireEvent.keyDown(settings, { key: 'Escape' });
+            expect(settings).toContainElement(document.activeElement as HTMLElement);
+            fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 
             await waitFor(() => {
                 expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -498,12 +502,12 @@ describe('useGlobalKeyboardShortcuts — canvas editors claim their own keys (#2
             });
             mocks.handleKeydown.mockClear();
 
-            const event = dispatchKey(trigger, { key: ' ' });
+            const accepted = fireEvent.keyDown(trigger, { key: ' ' });
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
             expect(mocks.handleKeydown).toHaveBeenCalledExactlyOnceWith(
                 expect.objectContaining({ key: ' ', keyTarget: 'workspace' })
             );
-            expect(event.defaultPrevented).toBe(true);
-            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(accepted).toBe(false);
         });
 
         it('keeps Space activation after a keyboard-opened menu closes', async () => {
