@@ -592,6 +592,7 @@ describe('syncCrumbsNativeInstances', () => {
         retireCrumbsProjectSessions();
         await settle();
 
+        ensureCrumbsInstanceFromProject(DEVICE);
         expect(crumbsStore.value?.[DEVICE]).toBeUndefined();
         expect(padStore.value?.[DEVICE]).toBeUndefined();
         expect(sliceStore.value?.[DEVICE]).toBeUndefined();

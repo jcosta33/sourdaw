@@ -60,7 +60,11 @@ import {
     markCrumbsInstanceRestoreFailed,
     readCrumbsNativeLifecycle,
 } from '../../stores/crumbsNativeLifecycleStore';
-import { subscribeCrumbsProjectRetirement } from '../../stores/crumbsProjectRetirement';
+import {
+    markCrumbsProjectRetirementPending,
+    releaseCrumbsProjectRetirementPending,
+    subscribeCrumbsProjectRetirement,
+} from '../../stores/crumbsProjectRetirement';
 import { crumbsStore, removeInstance } from '../../stores/crumbsStore';
 import { beginNativeOpening, finishNativeOpening } from '../../stores/nativeOpeningWitness';
 import { ensurePadInstance, removePadInstance } from '../../stores/padStore';
@@ -347,15 +351,18 @@ type CrumbsRetirementGate = {
  * Keep retirement from rebuilding a Crumbs session out of the outgoing stores.
  * A branch switch installs its incoming root before the branch write commits and
  * projects it, so only the projection after this retirement may reseed a
- * session.
+ * session. The shared pending state also fences panel-driven seeding while the
+ * incoming root has not projected.
  */
 function createCrumbsRetirementGate({ isActive, retire, hydrate }: CrumbsRetirementGateInput): CrumbsRetirementGate {
     let blocked = false;
     let generation = 0;
     let awaitingProjection = false;
+    const pendingOwner = Symbol('Crumbs project retirement gate');
 
     const unsubscribeRetirement = subscribeCrumbsProjectRetirement(() => {
         blocked = true;
+        markCrumbsProjectRetirementPending(pendingOwner);
         generation += 1;
         awaitingProjection = false;
         retire?.();
@@ -374,6 +381,7 @@ function createCrumbsRetirementGate({ isActive, retire, hydrate }: CrumbsRetirem
                 }
                 blocked = false;
                 awaitingProjection = false;
+                releaseCrumbsProjectRetirementPending(pendingOwner);
                 hydrate();
             }
         );
@@ -382,6 +390,9 @@ function createCrumbsRetirementGate({ isActive, retire, hydrate }: CrumbsRetirem
     return {
         blocksHydration: () => blocked,
         dispose: () => {
+            if (blocked) {
+                releaseCrumbsProjectRetirementPending(pendingOwner);
+            }
             unsubscribeRetirement();
             unsubscribeProjection();
         },

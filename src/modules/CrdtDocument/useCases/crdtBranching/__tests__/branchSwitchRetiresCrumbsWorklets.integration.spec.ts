@@ -29,7 +29,9 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import {
     captureCrumbsEngine,
+    ensureCrumbsInstanceFromProject,
     initCrumbsDeviceStatePersistence,
+    switchCrumbsMode,
     syncCrumbsNativeInstances,
 } from '#/modules/Crumbs/useCases';
 
@@ -271,6 +273,9 @@ it('keeps Crumbs live across fork and rollback and projects incoming branches be
         expect(engine?.getTrackStrip(TRACK_ID)?.deviceNodes[0]?.crumbsControls).toBeUndefined();
     });
 
+    // A panel opening now must not seed a session from the outgoing stores.
+    ensureCrumbsInstanceFromProject(DEVICE_ID);
+
     // Let the document-change sweep run while the branch transaction still holds the outgoing stores.
     await Promise.resolve();
     const capturesWhileBlocked = [...capturedSamples];
@@ -288,5 +293,12 @@ it('keeps Crumbs live across fork and rollback and projects incoming branches be
         expect(node?.crumbsControls?.ready).toBe(true);
     });
     expect(capturedSamples.some((capture) => capture.filePath === '/a.wav')).toBe(false);
+    expect(JSON.stringify(getCrdtDoc('root'))).not.toContain('/a.wav');
+
+    await switchCrumbsMode(DEVICE_ID, 'slice');
+    await waitFor(() => {
+        const crumbs = getCrdtDoc<Root>('root')?.tracks.tracks.find((track) => track.id === TRACK_ID)?.devices[0];
+        expect(crumbs?.deviceState).toMatchObject({ data: { mode: 'slice', activeSample: null } });
+    });
     expect(JSON.stringify(getCrdtDoc('root'))).not.toContain('/a.wav');
 });
