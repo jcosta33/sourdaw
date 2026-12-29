@@ -29,6 +29,11 @@ pub(in crate::commands::graph) fn parse_request(batch: Value) -> Result<LiveRequ
         Err(reason) => return Err(reason.to_string()),
     };
 
+    let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
+    if project_clap_target.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
+        return Err(GraphRefusal::ProjectClapDetectorStandalone.to_string());
+    }
+
     let has_aux_edit = batch.commands.iter().any(is_clap_aux_return_edit);
     if has_aux_edit && (batch.commands.len() != 1 || batch.replace_topology) {
         return Err(GraphRefusal::ClapAuxStandalone.to_string());
@@ -55,11 +60,6 @@ pub(in crate::commands::graph) fn parse_request(batch: Value) -> Result<LiveRequ
     });
     if vst3_setup.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
         return Err(GraphRefusal::DetectorVst3Standalone.to_string());
-    }
-
-    let project_clap_target = batch.commands.iter().find_map(project_clap_detector_target);
-    if project_clap_target.is_some() && (batch.commands.len() != 1 || batch.replace_topology) {
-        return Err(GraphRefusal::ProjectClapDetectorStandalone.to_string());
     }
 
     Ok(LiveRequest {
