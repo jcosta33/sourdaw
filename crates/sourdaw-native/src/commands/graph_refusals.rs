@@ -3,11 +3,9 @@
 //! The napi edge sends every command error as text, so these enums exist to make
 //! the Rust side of that contract compile-checked: each failure kind is a variant,
 //! `Display` carries the exact text the caller receives, and callers convert with
-//! `to_string()` at the existing edge. Some of that text is matched by TypeScript
-//! (`pumpNativeLiveAutomationWriter.ts`, `engineNotRenderingRefusal.ts`,
-//! `createNativeOfflineGraphBackend.ts`, `isNativeOfflineRenderHeadPastCeiling.ts`); rewording any message needs the matching
-//! TypeScript change (ADR 0059). All of these are built on control threads, never
-//! the audio callback.
+//! `to_string()` at the existing edge. Some of that text is matched by TypeScript;
+//! rewording any message needs the matching TypeScript change. All of these are
+//! built on control threads, never the audio callback.
 
 use std::fmt;
 
@@ -1310,9 +1308,8 @@ mod tests {
         );
     }
 
-    /// The composite refusals rebuild the text the per-site `format!` calls
-    /// they replaced produced: a batch's refusals joined by `; `, a command
-    /// prefix, a device prefix, and a lock's poison text.
+    /// A batch's refusals join by `; `, behind the command and device prefixes
+    /// and the lock's poison text.
     #[test]
     fn composite_refusals_print_the_text_the_formatted_strings_did() {
         let refusal = GraphRefusal::Commands(vec![
