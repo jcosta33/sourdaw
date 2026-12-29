@@ -5,8 +5,8 @@ import {
     describeModulationDestination,
     formatModulationDestination,
 } from '../../services/describeModulationDestination';
-import { type MappingTarget } from '../../useCases/modulation/removeMapping';
 import { readModulationDisplayDependencies } from '../../services/modulationDisplayDependencies';
+import { type MappingTarget } from '../../useCases/modulation/removeMapping';
 
 export function describeMappingTarget(target: MappingTarget, context?: HandlerValidationContext): string {
     const tracks = trackStore.value?.tracks ?? [];

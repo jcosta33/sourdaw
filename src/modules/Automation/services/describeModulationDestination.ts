@@ -1,6 +1,7 @@
 import { type Track } from '#/modules/Arrangement/stores';
 
 import { type ModulatorMapping } from '../models/Modulator';
+
 import { readModulationDisplayDependencies } from './modulationDisplayDependencies';
 
 export type ModulationDestination = {
