@@ -342,7 +342,7 @@ describe('planStartTrim', () => {
             ...note,
             startBeat: note.startBeat + (plan.rowShiftBeats ?? 0),
         }));
-        const unanchoredClip: Clip = { ...plan.clip };
+        const unanchoredClip: Clip = structuredClone(plan.clip);
         delete unanchoredClip.loopOriginBeat;
         const playedNoteIds = (playbackClip: Clip): Set<string> => {
             const projected = projectMidiClipPlayback({
@@ -355,7 +355,7 @@ describe('planStartTrim', () => {
         const unanchoredIds = playedNoteIds(unanchoredClip);
         const anchoredIds = playedNoteIds(plan.clip);
 
-        expect([...unanchoredIds].filter((id) => !anchoredIds.has(id))).toEqual([]);
+        expect(Array.from(unanchoredIds).filter((id) => !anchoredIds.has(id))).toEqual([]);
         expect(anchoredIds.size).toBeGreaterThan(0);
     });
 
