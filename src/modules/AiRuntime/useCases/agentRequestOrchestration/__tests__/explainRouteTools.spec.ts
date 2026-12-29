@@ -398,7 +398,8 @@ describe('Explain reaches the shared answer kernel', () => {
         const gainEntry = gainData.items.map(asRecord).find(({ name }) => name === 'setTrackGain');
         expect(gainEntry).toMatchObject({
             name: 'setTrackGain',
-            purpose: 'Set track volume in decibels. Exactly one of gainDb, deltaDb, or gain. -60 dB (floor) to 6 dB (ceiling); 0 dB is unity.',
+            purpose:
+                'Set track volume in decibels. Exactly one of gainDb, deltaDb, or gain. -60 dB (floor) to 6 dB (ceiling); 0 dB is unity.',
             semanticCategories: expect.any(Array),
             undoGuidance:
                 'A committed fader change in Undo history can be undone while its entry is available and the track gain still matches the recorded edit.',
