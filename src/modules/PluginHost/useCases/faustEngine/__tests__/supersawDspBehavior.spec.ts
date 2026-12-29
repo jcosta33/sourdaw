@@ -16,19 +16,18 @@ import { compileEffectFreeFaustPolyDsp } from '../compileEffectFreeFaustPolyDsp'
 vi.mock('@grame/faustwasm', async () => import('@grame/faustwasm/dist/esm/index.js'));
 
 /**
- * Behavior proof for supersaw-unison.dsp resonant filter routing (#3722):
+ * Behavior proof for the supersaw resonator filter routing:
  *
- * Defect:
- * Supersaw Unison passed raw oscillator mix as 3rd arg of fi.resonlp:
+ * Supersaw Unison must not pass the raw oscillator mix as the 3rd argument of
+ * fi.resonlp:
  *   filtered = fi.resonlp(mod_cutoff, 1 + resonance * 8, raw);
  * In Faust, resonlp signature is resonlp(fc, Q, gain, x).
- * Supplying 3 arguments treats the 3rd argument as filter gain, leaving
- * an unbound external audio inlet. The compiled instrument therefore had
+ * Supplying 3 arguments treats the 3rd argument as filter gain, leaving an
+ * unbound external audio inlet. The compiled instrument would then have
  * 1 audio input instead of 0, and on a standard MIDI instrument track
- * (input = 0) was completely silent when played.
+ * (input = 0) would be completely silent when played.
  *
- * Fix:
- * Pipe raw signal into the resonant filter with unity gain:
+ * The raw signal goes into the resonant filter with unity gain:
  *   filtered = raw : fi.resonlp(mod_cutoff, 1 + resonance * 8, 1);
  */
 
@@ -165,7 +164,7 @@ describe('supersaw-unison.dsp resonant filter routing (#3722)', () => {
 /**
  * Note velocity reaches the supersaw's level. The app compiles instruments
  * through `FaustPolyDspGenerator` (`compileEffectFreeFaustPolyDsp`, eight voices
- * as `createFaustNode`), whose voice allocator writes `gain = velocity / 127` on
+ * like the graph node), whose voice allocator writes `gain = velocity / 127` on
  * the voice each `keyOn` takes — the same surface every live, sequenced and
  * offline route reaches. A DSP without a `gain` control ignores that write, so
  * every velocity played at one level.

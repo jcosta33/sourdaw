@@ -11,17 +11,15 @@ import { DEFAULT_PARAMS, type ProofChamberAlgorithm } from '../ProofChamberState
  * The Decay Rate EQ refuses to shape a loop that has nothing left to lend, and
  * the panel has to say so — but the panel cannot ask the engine, so it declares
  * the Decay values at which the refusal starts. A declared number nobody checks
- * is exactly the drift this repo's census specs exist to catch, so this is the
- * weld.
+ * is exactly the drift this check exists to catch, so this is the weld.
  *
- * The measurement lives in Rust, in
- * `crates/proof-chamber/tests/decay_eq_parameter_surface.rs`, which renders the
- * plate at 0.999 and requires bit-identity with never writing the bands. This
- * file reads that test's own numbers back out of the source and requires the
- * declaration to agree, so the two cannot drift apart in either direction.
+ * The measurement lives in the engine's own guard, which renders the plate at
+ * 0.999 and requires bit-identity with never writing the bands. This test reads
+ * those numbers back out of the engine source and requires the declaration to
+ * agree, so the two cannot drift apart in either direction.
  *
- * Read rather than imported for the reason every other Rust weld in this repo
- * gives: production ships to a browser and cannot run `cargo`.
+ * Read rather than imported because production ships to a browser and cannot
+ * run `cargo`.
  */
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../');

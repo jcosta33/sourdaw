@@ -58,9 +58,9 @@ describe('ShellSidePanels', () => {
     // Browser, inspector and chat open: what is left for the centre once the 6px margins and the three
     // 6px handles are off the window. The centre never goes below 220.
     it.each([
-        { viewportWidth: 1440, sidebar: 224, inspector: 256, chat: 320, centre: 610 },
-        { viewportWidth: 1280, sidebar: 224, inspector: 256, chat: 320, centre: 450 },
-        { viewportWidth: 1024, sidebar: 218.8, inspector: 249.38, chat: 305.82, centre: 220 },
+        { viewportWidth: 1440, sidebar: 222, inspector: 256, chat: 320, centre: 612 },
+        { viewportWidth: 1280, sidebar: 222, inspector: 256, chat: 320, centre: 452 },
+        { viewportWidth: 1024, sidebar: 217.38, inspector: 249.83, chat: 306.79, centre: 220 },
         { viewportWidth: 819, sidebar: 176.59, inspector: 196.21, chat: 196.21, centre: 220 },
         { viewportWidth: 512, sidebar: 81.31, inspector: 90.34, chat: 90.34, centre: 220 },
         { viewportWidth: 256, sidebar: 1.86, inspector: 2.07, chat: 2.07, centre: 220 },

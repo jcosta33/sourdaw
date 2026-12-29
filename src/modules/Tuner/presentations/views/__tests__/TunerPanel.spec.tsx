@@ -103,10 +103,9 @@ vi.mock('../../../useCases/importTuningScale', () => ({
 
 // Models the real `RotaryKnob` contract, which is a *two*-argument callback:
 // every pointer-move that crosses a step calls `onChange(value, true)` and
-// release calls it once more with `false` (`RotaryKnob.tsx:307` and `:189`). A
-// single-argument double is what let a drag ship as ninety CRDT commits — the
-// stand-in could not express the difference between a preview and a commit, so
-// no assertion here could see it. `data-testid="rotary-knob"` is the move,
+// release calls it once more with `false`. A single-argument double could not
+// express the difference between a preview and a commit, so no assertion here
+// could see it. `data-testid="rotary-knob"` is the move,
 // `rotary-knob-release` is the release.
 //
 // `type="number"` rather than `range`: jsdom sanitizes a range input's value
@@ -181,7 +180,6 @@ describe('TunerPanel', () => {
             return frames.length;
         });
         try {
-            // The strobe display owns the waiting-for-signal label.
             fixtureState.mode = 'strobe';
             fixtureState.active = false;
             render(<TunerPanel deviceId={mockDeviceId} />);
@@ -307,11 +305,6 @@ describe('TunerPanel', () => {
     // must arrive transient, and exactly one commit may follow on release. The
     // committed value is the last one dragged to (415), not the value the device
     // row still holds.
-    //
-    // Mutation that reds this (ADR 0015): drop the `isTransient` branch in the
-    // knob's `onChange` and always call `setA4Reference(deviceId, hz)` — all four
-    // calls then arrive with `isTransient` undefined, and the commit count goes
-    // to 4.
     it('commits a drag once, on release, and previews every move before it', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
@@ -358,8 +351,7 @@ describe('TunerPanel', () => {
         expect(screen.queryByText('415 Hz')).not.toBeInTheDocument();
     });
 
-    // The knob's sweep is the descriptor's declared range (welded to the
-    // registry in models/__tests__/A4Reference.spec.ts). A wider sweep would
+    // The knob's sweep is the descriptor's declared range. A wider sweep would
     // offer readings the write door silently pins.
     it('sweeps the declared reference range', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
@@ -387,7 +379,6 @@ describe('TunerPanel', () => {
 
     it('should display cents value', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
-        // We look for +0.0 or 0.0 or just 0
         expect(screen.getAllByText(/\+?0\.0/).length).toBeGreaterThan(0);
     });
 
@@ -505,7 +496,7 @@ describe('TunerPanel', () => {
         expect(screen.getByText('95%')).toBeInTheDocument();
     });
 
-    // Fix: clamp confidence to [0,1] before display so an out-of-range worklet value
+    // Clamp confidence to [0,1] before display so an out-of-range worklet value
     // cannot render the confidence readout above 100% (or below 0%).
     it('clamps an above-range confidence to 100% on the confidence readout', () => {
         fixtureState.confidence = 1.2;
@@ -536,19 +527,19 @@ describe('TunerPanel', () => {
         expect(screen.getByText('Usable zone')).toBeInTheDocument();
     });
 
-    // Fix 1: subscribe to this device's instance only, not the whole record.
+    // Subscribe to this device's instance only, not the whole record.
     it('selects only this device instance from the tuner store', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
         const [storeArg, selector] = vi.mocked(useStoreSelector).mock.calls[0]!;
-        // The store identity is the tunerStore sentinel (Fix 6 branch guard would
-        // have thrown otherwise), and the selector narrows to instances[deviceId].
+        // The store identity is the tunerStore sentinel, and the selector narrows
+        // to instances[deviceId].
         expect(storeArg).toBe(TUNER_STORE_SENTINEL);
         expect(selector(fixtureInstances)).toBe(fixtureInstances[mockDeviceId]);
     });
 
-    // Fix 1 + Fix 6: an unknown device falls back through getTunerState rather than
-    // re-rendering the whole panel set; the selector must not return another device.
+    // An unknown device falls back through getTunerState rather than re-rendering
+    // the whole panel set; the selector must not return another device.
     it('falls back to getTunerState for a device absent from the record', () => {
         render(<TunerPanel deviceId="missing-device" />);
 
@@ -560,11 +551,10 @@ describe('TunerPanel', () => {
         expect(selected).not.toBe(fixtureInstances[mockDeviceId]);
     });
 
-    // Fix 4: the three mode buttons expose aria-pressed reflecting the active mode.
+    // The three mode buttons expose aria-pressed reflecting the active mode.
     it('marks the active mode button as pressed and the others as not', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
-        // Fixture mode is 'needle'.
         expect(screen.getByRole('button', { name: 'Needle display mode' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Strobe display mode' })).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByRole('button', { name: 'Poly display mode' })).toHaveAttribute('aria-pressed', 'false');
@@ -956,31 +946,28 @@ describe('TunerPanel', () => {
         }
     });
 
-    // Fix 4: each tuner canvas is a labelled image for assistive tech.
+    // Each tuner canvas is a labelled image for assistive tech.
     it('labels the active display canvas for assistive tech', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);
 
-        // Fixture mode 'needle' renders the needle canvas plus the history graph.
         expect(screen.getByRole('img', { name: 'Needle tuner display' })).toBeInTheDocument();
         expect(screen.getByRole('img', { name: 'Pitch history graph' })).toBeInTheDocument();
     });
 
-    // Fix 2: the needle display draws on a requestAnimationFrame idle loop (reading
-    // telemetry from refs) rather than synchronously inside a prop-dep useEffect. The
-    // old model ran a full clear+gradients+arcs+needle redraw on every telemetry tick.
-    // Needle mode therefore schedules its OWN rAF loop on top of the always-present
-    // history graph; poly mode (no needle) schedules strictly fewer.
+    // The needle display draws on a requestAnimationFrame idle loop (reading
+    // telemetry from refs) rather than synchronously inside a prop-dependent
+    // effect. Needle mode therefore schedules its OWN rAF loop on top of the
+    // always-present history graph; poly mode (no needle) schedules strictly
+    // fewer.
     it('drives the needle display from its own requestAnimationFrame loop', () => {
         const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
         try {
-            // Poly mode: history graph only.
             fixtureState.mode = 'poly';
             const poly = render(<TunerPanel deviceId={mockDeviceId} />);
             const polyRafCount = rafSpy.mock.calls.length;
             poly.unmount();
             rafSpy.mockClear();
 
-            // Needle mode: history graph + the needle's own idle-draw loop.
             fixtureState.mode = 'needle';
             render(<TunerPanel deviceId={mockDeviceId} />);
             const needleRafCount = rafSpy.mock.calls.length;
@@ -992,8 +979,8 @@ describe('TunerPanel', () => {
         }
     });
 
-    // Fix 3: the needle canvas backs its buffer with physical (dpr-scaled) pixels so
-    // it renders sharp on retina, like the strobe and history canvases.
+    // The needle canvas backs its buffer with physical (dpr-scaled) pixels so it
+    // renders sharp on retina, like the strobe and history canvases.
     it('scales the needle canvas backing buffer by devicePixelRatio', () => {
         vi.stubGlobal('devicePixelRatio', 2);
         try {
@@ -1007,7 +994,7 @@ describe('TunerPanel', () => {
         }
     });
 
-    // Fix 4: a polite live region announces the read after the debounce settles.
+    // A polite live region announces the read after the debounce settles.
     it('announces the current read through a debounced live region', () => {
         vi.useFakeTimers();
         try {
@@ -1015,7 +1002,6 @@ describe('TunerPanel', () => {
 
             const liveRegion = screen.getByRole('status');
             expect(liveRegion).toHaveAttribute('aria-live', 'polite');
-            // A centered reading is announced after it settles.
             act(() => {
                 vi.advanceTimersByTime(1000);
             });
@@ -1280,7 +1266,6 @@ describe('TunerPanel', () => {
         expect(fileInput).not.toBeNull();
         expect(fileInput).toHaveAttribute('accept', '.scl,.tun');
 
-        // First trigger a failed import to seed an error
         const badFile = new File(['invalid'], 'invalid.scl', { type: 'text/plain' });
         await act(async () => {
             fireEvent.change(fileInput, { target: { files: [badFile] } });
@@ -1288,7 +1273,6 @@ describe('TunerPanel', () => {
 
         expect(screen.getByRole('alert')).toHaveTextContent('Failed to import scale: invalid or unrepresentable file');
 
-        // Now trigger a successful import and verify the error clears
         vi.mocked(importTuningScale).mockResolvedValueOnce({ ok: true, name: 'Just Intonation' });
         const validFile = new File(['! scl file\n12\n'], 'scale.scl', { type: 'text/plain' });
         await act(async () => {

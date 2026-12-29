@@ -11,14 +11,13 @@ import {
     resetGrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
 
-// Fermenter telemetry publish path (audit RT-3).
+// Fermenter telemetry publish path.
 //
-// Before the fix, the ~46 ms telemetry branch inside `process()` did two things
-// forbidden on the render thread: it allocated `new Float32Array(128)` for the
-// scope waveform, and it shipped that buffer to the main thread with
-// `this.port.postMessage(..., [scopeBuffer.buffer])` — a structured-clone /
-// transfer enqueue on the audio thread. Both are replaced by plain stores into
-// an already-mapped SAB view, bracketed by the shared seqlock.
+// The ~46 ms telemetry branch inside `process()` must do nothing forbidden on
+// the render thread: no `new Float32Array(128)` for the scope waveform, and no
+// `this.port.postMessage(..., [scopeBuffer.buffer])`, a structured-clone /
+// transfer enqueue. Telemetry is instead stored into an already-mapped SAB view,
+// bracketed by the shared seqlock.
 
 type FermenterProcessorLike = {
     port: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: ReturnType<typeof vi.fn> };
@@ -32,8 +31,8 @@ const OUT_LEFT_PTR = 0;
 const OUT_RIGHT_PTR = 4096;
 const FRAMES = 128;
 
-// Must mirror engine/telemetryAllocator.ts FERMENTER_IDX / FERMENTER_SLOT_FLOATS
-// and the literals pinned in fermenterProcessor.ts.
+// Must mirror the main-thread telemetry slot geometry (`FERMENTER_IDX` /
+// `FERMENTER_SLOT_FLOATS`) and the processor's own literals.
 const SLOT_FLOATS = 160;
 const PEAK_L_IDX = 0;
 const PEAK_R_IDX = 1;
@@ -176,9 +175,8 @@ describe('FermenterProcessor telemetry publish (audit RT-3)', () => {
             renderBlocks(proc, 32, FRAMES);
         });
 
-        // Unlike the RT-1/RT-7 counter this one also sees length-form scratch
-        // arrays, which is precisely what the old `new Float32Array(128)` scope
-        // buffer was.
+        // Unlike the view-only counter this one also sees length-form scratch
+        // arrays.
         expect(allocations).toBe(0);
     });
 

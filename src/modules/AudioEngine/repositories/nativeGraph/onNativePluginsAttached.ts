@@ -49,7 +49,7 @@ function validInstanceIds(instanceIds: readonly unknown[]): readonly string[] {
 
 /**
  * Subscribe to `plugins-attached`, pushed by the native host when it hands the
- * engine plugin instances that no graph batch reported (#7368).
+ * engine plugin instances that no graph batch reported.
  *
  * A batch's attach can be refused for a moment — an editor close or a call
  * still inside the instance, or an unload of everything — and the native host

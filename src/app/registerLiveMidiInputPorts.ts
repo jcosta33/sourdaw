@@ -18,14 +18,14 @@ import { prepareMonitoredSynthVoice, readNativeEngineCursorBeats } from '#/modul
 /**
  * Live MIDI input starts before bootstrap settles, so a note can arrive first.
  * Its handler path reads the recording admission port, and the event-time
- * capture reads the gesture clock; both throw while unfilled. They are filled
- * here, by `bootstrapApplication` and by `main.tsx` before it first renders
- * `App`; filling them again replaces the earlier fill with the same values.
+ * capture reads the gesture clock; both throw while unfilled. The renderer entry
+ * calls this before the first `App` render, and the application bootstrap calls
+ * it too; filling them again replaces the earlier fill with the same values.
  *
  * Gesture timestamping reads the audio clock at the event's own instant and
  * follows the native engine's cursor while that engine is the audible
  * transport; Transport's stores stay leaf modules, so the reads are injected
- * here (see `gestureClockSource.ts`).
+ * here.
  */
 export function registerLiveMidiInputPorts(): void {
     setRecordingMidiAdmissionPort({

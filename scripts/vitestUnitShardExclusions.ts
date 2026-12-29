@@ -2,8 +2,8 @@
  * CI unit shards share one Vitest worker pool per matrix leg. A spec whose cost
  * is charged once per file, or once per case in a subprocess, pays that cost on
  * top of the shard's accumulated load and can exceed Vitest's default timeout
- * there. Keep those specs out of sharded runs and execute them once from the
- * static contract lane instead.
+ * there. Keep those specs out of sharded runs and execute them once from
+ * Nightly's static job instead.
  */
 
 import { basename } from 'node:path';

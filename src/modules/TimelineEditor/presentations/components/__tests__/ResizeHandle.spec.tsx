@@ -114,9 +114,7 @@ describe('ResizeHandle — mouse drag interaction', () => {
             />
         );
 
-        // Start drag at clientX=100
         fireEvent.mouseDown(screen.getByRole('separator'), { clientX: 100, preventDefault: vi.fn() });
-        // Move to clientX=150 → delta = 50
         fireEvent.mouseMove(document, { clientX: 150 });
 
         expect(onResize).toHaveBeenCalledWith(50);
@@ -237,12 +235,9 @@ describe('ResizeHandle — mouse drag interaction', () => {
         fireEvent.mouseUp(document);
         fireEvent.mouseMove(document, { clientX: 20 });
 
-        // Only the pre-mouseUp move should have fired.
         expect(onResize).toHaveBeenCalledTimes(1);
     });
 
-    // Ported from the byte-identical dead copy that used to sit in
-    // WorkspaceShell/presentations/components before it was deleted.
     it('reports each move relative to the previous one, not to the drag origin', () => {
         const onResize = vi.fn();
         render(

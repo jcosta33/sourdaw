@@ -850,7 +850,7 @@
                 "sha256:baa63486b4260c285cece311e25c2d26d07dcb18ac64526e8983bd1d2aa3d35a:src/modules/BrowserAi/workers/modelStorage/writes.ts",
                 "sha256:6a4d7376cefebb663ab4a21e07d573e2095da84ae4fea229e9f63ec70280892b:src/infra/release/modelReleaseAdmission.ts",
                 "sha256:18b18d9f09369884d0a41b78fa584c04858c167e1738fe56f7cf524960511a8a:src/modules/BrowserAi/models/DdspInstrumentCatalog.ts",
-                "sha256:d573d9a780eaf545d8bd8808de2f7494605b087f4c20d23331831b3e05c52928:src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
+                "sha256:bf453da79463db02031d22a841f1ffd8002353b5a4fd934dab6237f57299e80f:src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
                 "sha256:ff966a7faa3d3dd4869be77f717af0f0b237a442b6d992af386eb5f69b3baf0e:src/modules/BrowserAi/repositories/removeDdspInstrumentGenerations.ts",
                 "sha256:6da80760b2f0457d3aac04463423c7167a5753c1031eed57f405a9c3911bb023:src/modules/BrowserAi/useCases/downloadModel.ts",
                 "sha256:9c203c47da8270554775737be5517f111078d809ea9c31d1bcf96dd2e7f97a49:src/modules/BrowserAi/useCases/initBrowserAi.ts",
@@ -1202,7 +1202,16 @@
                 "src/modules/AudioEngine/repositories/webAudioEngine/**",
                 "src/modules/AudioEngine/workers/grandBouleEngineWorker.ts",
                 "src/modules/AudioEngine/worklets/grandBoule*.ts",
+                "src/modules/Transport/useCases/scheduling/createMidiNoteExpressionWindow.ts",
+                "src/modules/Transport/useCases/scheduling/createMidiStoredControllerWindow.ts",
+                "src/modules/Transport/useCases/scheduling/createMidiWindowClock.ts",
+                "src/modules/Transport/useCases/scheduling/createMidiWindowNoteSelection.ts",
+                "src/modules/Transport/useCases/scheduling/emitMidiWindowEvent.ts",
+                "src/modules/Transport/useCases/scheduling/midiWindowTrackPlanTypes.ts",
+                "src/modules/Transport/useCases/scheduling/planMidiWindowTrackEvents.ts",
+                "src/modules/Transport/useCases/scheduling/resolveMidiTrackPlayback.ts",
                 "src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts",
+                "src/modules/Transport/useCases/scheduling/scheduleMidiTrackWindow.ts",
                 "src/modules/GrandBoule/**",
                 "src/modules/Command/useCases/versionedCommandArgumentKeys.ts",
                 "src/modules/Arrangement/useCases/index.ts",
@@ -1402,7 +1411,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:2cb4e2151779c8d53cfc6b685ab3bc5af300aba30c9c4e7f939ad7bb0070372c:public/wasm/manifest.json"
+                "sha256:44cce5f062da7f5bc432e02b50c943644b484edff488d6a2c272d21764a2d5be:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1660,6 +1669,7 @@
                 "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/OnlineSampleBrowser.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/searchInstrumentCards.tsx",
                 "src/modules/FactorySynthesis/transformers/bass.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
                 "src/modules/Fermenter/models/FermenterPatch.ts",
@@ -1963,7 +1973,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "2cb4e2151779c8d53cfc6b685ab3bc5af300aba30c9c4e7f939ad7bb0070372c"
+            "sha256": "44cce5f062da7f5bc432e02b50c943644b484edff488d6a2c272d21764a2d5be"
         }
     ],
     "externalReferences": [
@@ -2935,6 +2945,7 @@
             "value": "SSL",
             "paths": [
                 "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/searchInstrumentCards.tsx",
                 "src/modules/Gluten/models/GlutenPatch.ts"
             ]
         }

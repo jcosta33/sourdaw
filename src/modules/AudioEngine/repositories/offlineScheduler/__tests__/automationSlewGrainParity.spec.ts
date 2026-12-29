@@ -11,18 +11,18 @@ import { WebAudioDeviceStrategy } from '../../deviceStrategy/WebAudioDeviceStrat
 import { scheduleTrackAutomationFixture } from './scheduleTrackAutomationFixture';
 
 /**
- * AU-2 grain parity gate. Do not narrow this to a single grain.
+ * Grain parity gate. Do not narrow this to a single grain.
  *
  * The live device-param slew runs exactly one `slewStep` per transport scheduler
  * tick, and `startPlayheadScheduler` ticks every `transportStore.scheduleGrainMs`
- * — a *settable* value. The offline replica used to sample the curve on a
- * hardcoded 10 ms grid, so it matched the monitor at the shipping default and
- * nowhere else: at any other grain the bounce's slew ran a different time
- * constant and automation ramps rendered differently from what was heard.
+ * — a *settable* value. Sampling the curve on a fixed 10 ms grid would match
+ * the monitor at the shipping default and nowhere else: at any other grain the
+ * bounce's slew runs a different time constant and automation ramps render
+ * differently from what was heard.
  *
- * A single-grain spec is exactly what hid that, because 10 ms is the one value
- * where the two definitions agree. So every case below drives a different grain
- * and asserts the emitted glide against the live recurrence run at *that* grain.
+ * A single-grain spec would hide that, because 10 ms is the one value where
+ * the two definitions agree. So every case below drives a different grain and
+ * asserts the emitted glide against the live recurrence run at *that* grain.
  */
 
 const RAMP_END_SECONDS = 2;
@@ -44,7 +44,7 @@ const GRAINS_MS = [2.5, 10, 25, 50] as const;
 const FINE_GRAIN_MS = 2.5;
 
 /**
- * What `schedulerWorker.ts` ticks at when handed a non-positive interval:
+ * What the live scheduler worker ticks at when handed a non-positive interval:
  * `const intervalMs = msg.interval > 0 ? msg.interval : 10`.
  *
  * Restated here rather than imported because the worker is a module worker and
@@ -203,11 +203,11 @@ describe('offline automation slew follows the live scheduler grain', () => {
 
     it('samples a non-linear curve at least as finely as the slew tick', () => {
         // A bezier curve is pre-sampled into linear segments before the slew
-        // runs. That grid used to be pinned at 10 ms whatever the grain, so at a
-        // finer grain the slew low-passed a piecewise-linear approximation of
-        // the curve while live evaluated the true curve at every tick — the
-        // bounce and the monitor diverging again, on exactly the curve types a
-        // user reaches for when they want a shaped fade.
+        // runs. If that grid is pinned at 10 ms whatever the grain, then at a
+        // finer grain the slew low-passes a piecewise-linear approximation of
+        // the curve while live evaluates the true curve at every tick — the
+        // bounce and the monitor diverging on exactly the curve types a user
+        // reaches for when they want a shaped fade.
         //
         // The symptom is NOT repeated values: `slewEvents` interpolates the
         // coarse table, so consecutive samples still move. They move to the
@@ -246,13 +246,11 @@ describe('offline automation slew follows the live scheduler grain', () => {
     });
 
     it('falls back to the same grain the live worker does, rather than refusing to slew', () => {
-        // A non-positive grain does NOT stop the live path. `schedulerWorker.ts`
-        // does `msg.interval > 0 ? msg.interval : 10`, so it ticks at 10 ms and
-        // slews normally. An earlier revision returned 0 here — "do not slew" —
-        // on the reasoning that such a grain could not have driven a live tick.
-        // It can, and does. Returning 0 would have made the bounce hold a value
-        // the monitor glided: the same class of divergence this file exists to
-        // close, reintroduced at the invalid-input branch.
+        // A non-positive grain does NOT stop the live path: the scheduler
+        // worker does `msg.interval > 0 ? msg.interval : 10`, so it ticks at
+        // 10 ms and slews normally. Returning 0 here would make the bounce hold
+        // a value the monitor glided: the same class of divergence this file
+        // exists to close, reintroduced at the invalid-input branch.
         for (const invalidGrain of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
             expect(automationSlewTickSecondsForGrain(invalidGrain)).toBe(
                 automationSlewTickSecondsForGrain(LIVE_WORKER_FALLBACK_GRAIN_MS)
