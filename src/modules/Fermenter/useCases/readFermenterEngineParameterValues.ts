@@ -31,4 +31,3 @@ export function readFermenterEngineParameterValues(device: FermenterProjectDevic
     }
     return values;
 }
-

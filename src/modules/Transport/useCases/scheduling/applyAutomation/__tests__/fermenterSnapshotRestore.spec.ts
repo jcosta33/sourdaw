@@ -20,7 +20,10 @@ describe('Fermenter snapshot automation restore', () => {
             eqLowFreq: 280,
         };
         const device = {
-            id: 'ferm', name: 'Fermenter', type: 'fermenter', bypassed: false,
+            id: 'ferm',
+            name: 'Fermenter',
+            type: 'fermenter',
+            bypassed: false,
             parameterValues: {},
             deviceState: { version: 1, data: { patch } },
         };

@@ -3,9 +3,10 @@ import { fromFermenterDeviceState } from '../models/FermenterPatchState';
 
 import { readFermenterEngineParameterValues } from './readFermenterEngineParameterValues';
 
-export function readFermenterAutomationParameterValues(
-    device: { parameterValues?: Readonly<Record<string, number>>; deviceState?: unknown }
-): Readonly<Record<string, number>> | null {
+export function readFermenterAutomationParameterValues(device: {
+    parameterValues?: Readonly<Record<string, number>>;
+    deviceState?: unknown;
+}): Readonly<Record<string, number>> | null {
     if (device.deviceState !== undefined && fromFermenterDeviceState(device.deviceState) === null) {
         return null;
     }
