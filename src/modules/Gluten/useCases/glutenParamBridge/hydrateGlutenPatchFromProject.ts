@@ -14,7 +14,7 @@ import {
 } from '../../models/GlutenPatch';
 import { getGlutenState, loadGlutenPatch } from '../../stores/glutenStore';
 
-import { isGlutenParamPreviewLive } from './glutenParamPreviewLedger';
+import { glutenPreviewLedger } from './glutenParamPreviewLedger';
 
 const TOPOLOGIES = ['vca', 'opto', 'fet', 'diode'] as const;
 const STYLES = ['glue', 'punch', 'smooth', 'pump'] as const;
@@ -147,6 +147,14 @@ function initialPatchForHydration(
     return withField(currentPatch, 'name', persistedName);
 }
 
+function shouldPreserveLivePreview(
+    deviceId: string,
+    committedName: string | undefined,
+    paramId: keyof GlutenPatch
+): boolean {
+    return committedName === undefined && glutenPreviewLedger.isGlutenParamPreviewLive(deviceId, paramId);
+}
+
 export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: string): void {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
@@ -161,10 +169,9 @@ export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: 
     const encoded = device.parameterValues;
     const currentPatch = getGlutenState(deviceId).patch;
     let patch = initialPatchForHydration(currentPatch, device.deviceState, committedName);
-    const preserveLivePreviews = committedName === undefined;
 
     for (const field of NUMERIC_FIELDS) {
-        if (preserveLivePreviews && isGlutenParamPreviewLive(deviceId, field)) {
+        if (shouldPreserveLivePreview(deviceId, committedName, field)) {
             continue;
         }
         patch = hydrateEncodedField(patch, encoded, field, NUMERIC_NORMALIZERS[field]);
@@ -173,7 +180,7 @@ export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: 
     // Linked values show what plays even when unsaved, so an undo moves them back:
     // Amount sets Threshold and Ratio, and VCA type sets Color.
     for (const field of DERIVED_FIELDS) {
-        if (preserveLivePreviews && isGlutenParamPreviewLive(deviceId, field)) {
+        if (shouldPreserveLivePreview(deviceId, committedName, field)) {
             continue;
         }
         if (!Object.hasOwn(encoded, field)) {
@@ -183,23 +190,23 @@ export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: 
     }
 
     for (const field of BOOLEAN_FIELDS) {
-        if (preserveLivePreviews && isGlutenParamPreviewLive(deviceId, field)) {
+        if (shouldPreserveLivePreview(deviceId, committedName, field)) {
             continue;
         }
         patch = hydrateEncodedField(patch, encoded, field, (value) => value > 0.5);
     }
 
-    if (!preserveLivePreviews || !isGlutenParamPreviewLive(deviceId, GLUTEN_PARAM_IDS.topology)) {
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.topology)) {
         patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.topology, (value) =>
             topologyFromWire(value, DEFAULT_PATCH.topology)
         );
     }
-    if (!preserveLivePreviews || !isGlutenParamPreviewLive(deviceId, GLUTEN_PARAM_IDS.blendTopology)) {
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.blendTopology)) {
         patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.blendTopology, (value) =>
             topologyFromWire(value, DEFAULT_PATCH.blendTopology)
         );
     }
-    if (!preserveLivePreviews || !isGlutenParamPreviewLive(deviceId, GLUTEN_PARAM_IDS.style)) {
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.style)) {
         patch = hydrateEncodedField(
             patch,
             encoded,
@@ -207,12 +214,12 @@ export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: 
             (value) => STYLES[rustU8(value)] ?? DEFAULT_PATCH.style
         );
     }
-    if (!preserveLivePreviews || !isGlutenParamPreviewLive(deviceId, GLUTEN_PARAM_IDS.detection)) {
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.detection)) {
         patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.detection, (value) =>
             value > 0.5 ? 'peak' : 'rms'
         );
     }
-    if (!preserveLivePreviews || !isGlutenParamPreviewLive(deviceId, GLUTEN_PARAM_IDS.stereoMode)) {
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.stereoMode)) {
         patch = hydrateEncodedField(
             patch,
             encoded,

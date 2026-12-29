@@ -6,12 +6,16 @@ import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
 import { getGlutenState, glutenStore, loadGlutenPatch } from '../../../stores/glutenStore';
 import { getGlutenFactoryPreset } from '../../getGlutenFactoryPreset';
 import { encodeGlutenPresetParameters } from '../encodeGlutenPresetParameters';
+import { glutenPreviewLedger } from '../glutenParamPreviewLedger';
 import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 
 const livePreviews = vi.hoisted(() => new Set<string>());
 
 vi.mock('../glutenParamPreviewLedger', () => ({
-    isGlutenParamPreviewLive: (_deviceId: string, paramId: string) => livePreviews.has(paramId),
+    glutenPreviewLedger: {
+        isGlutenParamPreviewLive: (_deviceId: string, paramId: string) => livePreviews.has(paramId),
+        reset: () => livePreviews.clear(),
+    },
 }));
 
 function presetParameters(presetId: string): Record<string, number> {
@@ -59,7 +63,7 @@ function seedGlutenDevice(
 describe('hydrateGlutenPatchFromProject preset name metadata', () => {
     beforeEach(() => {
         glutenStore.set({});
-        livePreviews.clear();
+        glutenPreviewLedger.reset();
     });
 
     it('restores the persisted presetName into store patch.name alongside project values', () => {

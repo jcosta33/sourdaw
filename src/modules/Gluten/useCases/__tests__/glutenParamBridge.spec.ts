@@ -62,11 +62,13 @@ vi.mock('../../stores/glutenStore', () => ({
 
 import { DEFAULT_PATCH } from '../../models/GlutenPatch';
 import { loadGlutenPatchWithAudio } from '../glutenParamBridge/loadGlutenPatchWithAudio';
+import { glutenPreviewLedger } from '../glutenParamBridge/glutenParamPreviewLedger';
 import { setGlutenParamWithAudio } from '../glutenParamBridge/setGlutenParamWithAudio';
 import { glutenParameterPersistencePort } from '../glutenParameterPersistencePort';
 
 describe('glutenParamBridge', () => {
     beforeEach(() => {
+        glutenPreviewLedger.reset();
         glutenParameterPersistencePort.configure(mockPersistDeviceParam);
         Container.clear();
         vi.clearAllMocks();

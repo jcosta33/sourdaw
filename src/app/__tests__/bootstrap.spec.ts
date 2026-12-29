@@ -817,6 +817,7 @@ vi.mock('#/modules/Crust/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/Gluten/useCases', () => ({
     getGlutenHandlers: sentinelHandlers('Gluten'),
+    clearGlutenDevicePreviews: noop,
 }));
 
 vi.mock('#/modules/Grinder/useCases', () => ({

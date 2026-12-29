@@ -30,6 +30,7 @@ import { glutenStore } from '../../../stores/glutenStore';
 import { getGlutenHandlers } from '../../getGlutenHandlers';
 import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
+import { resetGlutenForProject } from '../../resetGlutenForProject';
 
 // What the musician hears after changing VCA type, against what the song saves
 // and plays when reopened. Only the live engine handle is stubbed, as a
@@ -165,6 +166,7 @@ function placeSaved(parameterValues: Record<string, number>): void {
 
 describe('Gluten VCA type and Color survive save and reopen', () => {
     beforeEach(() => {
+        resetGlutenForProject();
         engineWrites.length = 0;
         fillCommandRegisteredPorts();
         configureAutomergeStoragePort(null);
@@ -188,6 +190,7 @@ describe('Gluten VCA type and Color survive save and reopen', () => {
     });
 
     afterEach(() => {
+        resetGlutenForProject();
         clearUndoHistory();
         clearHandlerRegistry();
         trackStore.set({ ...defaultTrackState, tracks: [] });

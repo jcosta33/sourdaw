@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { glutenPreviewLedger } from '../glutenParamPreviewLedger';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 const mocks = vi.hoisted(() => ({
@@ -69,6 +70,7 @@ async function restingReleaseSends(deviceId: string): Promise<boolean> {
 
 describe('a gesture released while an earlier commit is saving', () => {
     beforeEach(() => {
+        glutenPreviewLedger.reset();
         mocks.executeUserAppAction.mockReset();
         mocks.moves = false;
     });

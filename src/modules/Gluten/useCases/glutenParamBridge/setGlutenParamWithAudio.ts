@@ -5,22 +5,7 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
-import {
-    applyLinkedPanelValues,
-    closeGesture,
-    hasCommitHolder,
-    holdCommitMoves,
-    movesForCommit,
-    noteParameterMove,
-    openGesture,
-    pendingDirectTargets,
-    pruneUnheldMoves,
-    reapplyPreview,
-    scheduleTransientPreview,
-    settleCommit,
-    withdrawGestureLinkedMoves,
-    type GlutenLinkedParamWrite,
-} from './glutenParamPreviewLedger';
+import { glutenPreviewLedger, type GlutenLinkedParamWrite } from './glutenParamPreviewLedger';
 import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
 import { isGlutenParamId, type GlutenLinkedParamId } from './isGlutenParamId';
 import { savedGlutenValue } from './savedGlutenValue';
@@ -64,22 +49,30 @@ type RestingSourceInput = {
     encodedValue: number;
     linked: ReturnType<typeof planStoredLinkedParameterWrites>;
     linkedWrites: readonly GlutenLinkedParamWrite[];
+    gestureId: number;
 };
 
 type RestingSourceResult = {
     restsAtProjectValue: boolean;
-    pendingDirectTargets: Set<GlutenLinkedParamId>;
+    protectedTargets: Set<GlutenLinkedParamId>;
 };
 
 function classifyRestingSource(input: RestingSourceInput): RestingSourceResult {
-    const { deviceId, key, encodedValue, linked, linkedWrites } = input;
+    const { deviceId, key, encodedValue, linked, linkedWrites, gestureId } = input;
     const restingSource =
         linked.writes.length > 0 ? !linked.changesProject : savedGlutenValue(deviceId, key) === encodedValue;
-    const heldTargets = pendingDirectTargets(deviceId, linkedWrites);
+    const protectedTargets = glutenPreviewLedger.protectedLinkedTargets(deviceId, linkedWrites, gestureId);
     return {
-        restsAtProjectValue: restingSource && (!hasCommitHolder(deviceId, key) || heldTargets.size > 0),
-        pendingDirectTargets: heldTargets,
+        restsAtProjectValue:
+            restingSource && (!glutenPreviewLedger.hasCommitHolder(deviceId, key) || protectedTargets.size > 0),
+        protectedTargets,
     };
+}
+
+function abandonRefusedRelease(deviceId: string, key: keyof GlutenPatch, isTransient: boolean): void {
+    if (!isTransient) {
+        glutenPreviewLedger.abandonGesture(deviceId, key);
+    }
 }
 
 /**
@@ -97,17 +90,27 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
 ): void {
     const target = bridgeDeps.resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
+        abandonRefusedRelease(deviceId, key, isTransient);
         return;
     }
 
     const compositeKey = `${deviceId}:${key}`;
     const encodedValue = encodeGlutenValue(key, value);
-    noteParameterMove({ deviceId, paramId: key, panel: value, engine: encodedValue ?? undefined });
+    const sourceMove = glutenPreviewLedger.noteParameterMove({
+        deviceId,
+        paramId: key,
+        panel: value,
+        engine: encodedValue ?? undefined,
+    });
     setGlutenParam(deviceId, key, value);
     if (encodedValue === null) {
         return;
     }
-    const gestureId = openGesture(compositeKey);
+    const gestureId = glutenPreviewLedger.openGesture(compositeKey, {
+        deviceId,
+        paramId: key,
+        sequence: sourceMove.sequence,
+    });
 
     // Amount sets Threshold and Ratio along with it, and VCA type sets Color,
     // so the panel moves them too. Back at the saved source they show, and
@@ -117,47 +120,48 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
 
     const entry = { deviceId, key, value: encodedValue, linked: linked.writes };
     if (isTransient) {
-        applyLinkedPanelValues(deviceId, linkedWrites, gestureId);
-        scheduleTransientPreview({ deviceId, key, entry, linkedWrites });
+        glutenPreviewLedger.applyLinkedPanelValues(deviceId, linkedWrites, gestureId);
+        glutenPreviewLedger.scheduleTransientPreview({ deviceId, key, entry, linkedWrites });
         return;
     }
 
     paramBatcher.cancel(compositeKey);
-    const { restsAtProjectValue, pendingDirectTargets: heldTargets } = classifyRestingSource({
+    const { restsAtProjectValue, protectedTargets } = classifyRestingSource({
         deviceId,
         key,
         encodedValue,
         linked,
         linkedWrites,
+        gestureId,
     });
     let linkedWritesForCommit = linkedWrites;
     if (restsAtProjectValue) {
-        // A resting source writes no linked target that a pending direct commit owns.
-        withdrawGestureLinkedMoves(gestureId);
-        linkedWritesForCommit = linkedWrites.filter(({ paramId }) => !heldTargets.has(paramId));
-        applyLinkedPanelValues(deviceId, linkedWritesForCommit, gestureId);
-        closeGesture(compositeKey);
-        for (const paramId of heldTargets) {
-            reapplyPreview(deviceId, paramId);
+        // A resting source writes no linked target another owner protects.
+        glutenPreviewLedger.withdrawGestureLinkedMoves(gestureId);
+        linkedWritesForCommit = linkedWrites.filter(({ paramId }) => !protectedTargets.has(paramId));
+        glutenPreviewLedger.applyLinkedPanelValues(deviceId, linkedWritesForCommit, gestureId);
+        glutenPreviewLedger.closeGesture(compositeKey);
+        for (const paramId of protectedTargets) {
+            glutenPreviewLedger.reapplyPreview(deviceId, paramId);
         }
-        if (!hasCommitHolder(deviceId, key)) {
+        if (!glutenPreviewLedger.hasCommitHolder(deviceId, key)) {
             previewParam(compositeKey, { ...entry, linked: linkedWritesForCommit });
-            pruneUnheldMoves(deviceId, key);
+            glutenPreviewLedger.pruneUnheldMoves(deviceId, key);
             for (const write of linkedWrites) {
-                pruneUnheldMoves(deviceId, write.paramId);
+                glutenPreviewLedger.pruneUnheldMoves(deviceId, write.paramId);
             }
             return;
         }
     } else {
-        applyLinkedPanelValues(deviceId, linkedWrites, gestureId);
-        closeGesture(compositeKey);
+        glutenPreviewLedger.applyLinkedPanelValues(deviceId, linkedWrites, gestureId);
+        glutenPreviewLedger.closeGesture(compositeKey);
     }
 
-    const moves = movesForCommit(deviceId, key, linkedWritesForCommit);
+    const moves = glutenPreviewLedger.movesForCommit(deviceId, key, linkedWritesForCommit);
     const commit = bridgeDeps.executeUserAppAction({
         type: 'setDeviceParameter',
         payload: sourceCommitPayload(target.deviceId, key, encodedValue, restsAtProjectValue),
     });
-    holdCommitMoves(deviceId, key, moves);
-    void commit.finally(() => settleCommit(deviceId, key, moves, [...heldTargets]));
+    glutenPreviewLedger.holdCommitMoves(deviceId, key, moves);
+    void commit.finally(() => glutenPreviewLedger.settleCommit(deviceId, key, moves, [...protectedTargets]));
 }

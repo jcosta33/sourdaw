@@ -46,6 +46,7 @@ import {
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
 import { setGlutenParamWithAudio } from '../../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
+import { resetGlutenForProject } from '../../../useCases/resetGlutenForProject';
 import { setGlutenPanelUiLevel } from '../../../useCases/setGlutenPanelUiLevel';
 import { GlutenPanel } from '../GlutenPanel';
 
@@ -180,6 +181,7 @@ describe('Gluten complete editor through the real project action', () => {
     let unsubscribeNotifications: () => void;
 
     beforeEach(async () => {
+        resetGlutenForProject();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
@@ -242,6 +244,7 @@ describe('Gluten complete editor through the real project action', () => {
     });
 
     afterEach(() => {
+        resetGlutenForProject();
         unsubscribeNotifications();
         cleanup();
         clearHandlerRegistry();
