@@ -284,7 +284,11 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                         )
                     )}
 
-                    {channelTracks.length === 0 ? <EmptyMixer /> : null}
+                    {channelTracks.length === 0 ? (
+                        <EmptyMixer />
+                    ) : (
+                        <div aria-hidden="true" className="min-w-0 flex-1" />
+                    )}
 
                     <MasterChannelStrip
                         track={masterTrack}

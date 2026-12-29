@@ -24,6 +24,43 @@ test.describe('Mixer & Routing', () => {
         await expect(mixerPanel).toBeVisible();
     });
 
+    test('keeps Master at the right edge when the channels do not fill the mixer', async ({ page }) => {
+        const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
+        const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+        const master = grid.getByRole('row', { name: 'Master channel', exact: true });
+        const channel = grid.getByRole('row', { name: /Audio 1 channel/i });
+        const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
+        await expect(grid).toBeVisible();
+        await expect(viewport).toBeVisible();
+        await expect(channel).toBeVisible();
+        await expect(master).toBeVisible();
+
+        const readGeometry = () =>
+            viewport.evaluate((element) => {
+                const row = element.querySelector('[role="grid"][aria-label="Mixer channels"]');
+                const masterRow = element.querySelector('[data-testid="channel-master"]');
+                if (!row || !masterRow) {
+                    throw new Error('Mixer geometry is unavailable');
+                }
+                const viewportBounds = element.getBoundingClientRect();
+                const rowBounds = row.getBoundingClientRect();
+                const masterBounds = masterRow.getBoundingClientRect();
+                const contentRight = viewportBounds.left + element.clientLeft + element.clientWidth;
+                return {
+                    horizontalOverflow: element.scrollWidth - element.clientWidth,
+                    masterWidth: masterBounds.width,
+                    masterRightGap: contentRight - masterBounds.right,
+                    rowRightGap: rowBounds.right - masterBounds.right,
+                };
+            });
+
+        await expect.poll(async () => (await readGeometry()).horizontalOverflow).toBe(0);
+        await expect.poll(async () => Math.abs((await readGeometry()).masterRightGap)).toBeLessThanOrEqual(1);
+        await expect.poll(async () => Math.abs((await readGeometry()).rowRightGap)).toBeLessThanOrEqual(1);
+        const finalGeometry = await readGeometry();
+        expect(finalGeometry.masterWidth).toBe(96);
+    });
+
     test('Can toggle mute and solo on a channel strip', async ({ page }) => {
         // Find the channel strip for the audio track
         const channelStrip = page.getByRole('row', { name: /Audio 1 channel/i });
