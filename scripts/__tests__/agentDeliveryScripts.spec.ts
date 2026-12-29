@@ -412,6 +412,7 @@ async function coordinateMovedDeliveryHead(headKind: 'ordinary' | 'workflow', al
         authenticateTracker: async () => authentication({ issues: 'write' }),
         repositoryName: () => 'jcosta33/sourdaw',
         deliveryPort: (_repository, auth, _root, markRemoteMutationAttempt): DeliveryPort => ({
+            liveDeliveryTarget: () => ({ head: selectedHead, main: base }),
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: base, mergeBase: base, paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
@@ -450,9 +451,9 @@ async function coordinateMovedDeliveryHead(headKind: 'ordinary' | 'workflow', al
             dependents: () => [],
             repositoryDeletesMergedBranches: () => false,
             mergeCommitMessage: () => expect.fail('there is no closing issue to recover'),
-            merge: (_number, head) => {
+            merge: (_number, pair) => {
                 markRemoteMutationAttempt();
-                merges.push({ head, permissions: auth.minted.permissions });
+                merges.push({ head: pair.head, permissions: auth.minted.permissions });
                 merged = true;
             },
             retarget: () => expect.fail('there are no dependents'),
