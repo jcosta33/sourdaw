@@ -100,7 +100,13 @@ describe('EQCurve', () => {
         applyTokens(LIGHT_THEME_TOKENS);
 
         const ctx = document.createElement('canvas').getContext('2d')!;
-        const backgrounds: Array<{ x: number; y: number; width: number; height: number; color: string | CanvasGradient | CanvasPattern }> = [];
+        const backgrounds: Array<{
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+            color: string | CanvasGradient | CanvasPattern;
+        }> = [];
         const fillRect = vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, rectWidth, rectHeight) => {
             backgrounds.push({ x, y, width: rectWidth, height: rectHeight, color: ctx.fillStyle });
         });
