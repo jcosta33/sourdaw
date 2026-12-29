@@ -566,6 +566,13 @@ describe('review prepare', () => {
         expect(trustedExecutingPaths(entryFile)).toEqual([
             'scripts/canonicalRecord.ts',
             'scripts/evidenceSafety.ts',
+            'scripts/github-app/authorization.ts',
+            'scripts/github-app/child-env.ts',
+            'scripts/github-app/child-processes.ts',
+            'scripts/github-app/credentials-jwt.ts',
+            'scripts/github-app/identity-permissions.ts',
+            'scripts/github-app/request-retry-mint.ts',
+            'scripts/github-app/trusted-source.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/guardFailureReceipt.ts',
             'scripts/isolatedGitTransport.ts',

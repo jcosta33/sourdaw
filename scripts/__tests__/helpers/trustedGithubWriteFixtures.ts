@@ -37,6 +37,13 @@ const supersessionPaths = [
     'scripts/canonicalRecord.ts',
     'scripts/evidenceSafety.ts',
     'scripts/githubAppIdentity.ts',
+    'scripts/github-app/identity-permissions.ts',
+    'scripts/github-app/credentials-jwt.ts',
+    'scripts/github-app/request-retry-mint.ts',
+    'scripts/github-app/authorization.ts',
+    'scripts/github-app/child-env.ts',
+    'scripts/github-app/child-processes.ts',
+    'scripts/github-app/trusted-source.ts',
     'scripts/tokenBearingChildPlacement.ts',
     'scripts/prContract.ts',
     'scripts/guardFailureReceipt.ts',
@@ -112,13 +119,16 @@ export function withNativeReviewMutation(
             expect(source).toContain(fence);
             writeFileSync(path, source.replace(fence, ''));
         }
-        const identityPath = join(root, 'scripts/githubAppIdentity.ts');
-        const identity = readFileSync(identityPath, 'utf8');
+        const authorizationPath = join(root, 'scripts/github-app/authorization.ts');
+        const authorization = readFileSync(authorizationPath, 'utf8');
         const authDeclaration = 'export async function authenticateRole(';
-        expect(identity).toContain(authDeclaration);
+        expect(authorization).toContain(authDeclaration);
         writeFileSync(
-            identityPath,
-            `${identity.replace(authDeclaration, 'export async function unusedFixtureAuthenticateRole(')}
+            authorizationPath,
+            `import { spawnSync } from 'node:child_process';
+            import { writeFileSync } from 'node:fs';
+            import { join } from 'node:path';
+            ${authorization.replace(authDeclaration, 'export async function unusedFixtureAuthenticateRole(')}
             export async function authenticateRole(input) {
                 const git = args => {
                     const result = spawnSync(process.env.SOURDAW_TRUSTED_GIT_PATH, args,

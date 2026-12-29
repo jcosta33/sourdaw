@@ -325,7 +325,6 @@
                 "scripts/deliverPullRequest.ts",
                 "scripts/dependencyLicenseReport.ts",
                 "scripts/download-levain-samples-direct.ts",
-                "scripts/githubAppIdentity.ts",
                 "scripts/measureBrowserAiModelStorage.ts",
                 "scripts/measureTransportClock.ts",
                 "scripts/publishLane.ts",

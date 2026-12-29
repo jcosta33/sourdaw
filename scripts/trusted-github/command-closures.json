@@ -29,6 +29,16 @@
             "scripts/pr-contract/adoption-ownership.ts",
             "scripts/pr-contract/adoption-operation.ts"
         ],
+        "githubAppIdentity": [
+            "scripts/githubAppIdentity.ts",
+            "scripts/github-app/identity-permissions.ts",
+            "scripts/github-app/credentials-jwt.ts",
+            "scripts/github-app/request-retry-mint.ts",
+            "scripts/github-app/authorization.ts",
+            "scripts/github-app/child-env.ts",
+            "scripts/github-app/child-processes.ts",
+            "scripts/github-app/trusted-source.ts"
+        ],
         "reviewPublicationCore": [
             "scripts/pullRequestReviewState.ts",
             "scripts/reviewCommentDiffPreflight.ts",
@@ -69,7 +79,7 @@
             "scripts/prepareReview.ts",
             "scripts/reviewBundleLocator.ts",
             "scripts/pullRequestMutationLock.ts",
-            "scripts/githubAppIdentity.ts",
+            "@githubAppIdentity",
             "scripts/tokenBearingChildPlacement.ts",
             "scripts/isolatedGitTransport.ts",
             "@prContract",
@@ -91,7 +101,7 @@
                 "scripts/reviewRepair.ts",
                 "scripts/canonicalRecord.ts",
                 "scripts/evidenceSafety.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -117,7 +127,7 @@
                 "scripts/deliveryRemoteInspection.ts",
                 "scripts/e2eServerIdentity.ts",
                 "scripts/evidenceSafety.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "scripts/guardRecoveryProof.ts",
                 "scripts/isolatedGitTransport.ts",
@@ -173,7 +183,7 @@
                 "scripts/issueStatus.ts",
                 "scripts/reconcileTrackerIssue.ts",
                 "scripts/trackerIssueReconciliation.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -187,7 +197,7 @@
                 "scripts/claimTrackerIssue.ts",
                 "scripts/reconcileTrackerIssue.ts",
                 "scripts/trackerIssueReconciliation.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -206,7 +216,7 @@
                 "scripts/claimTrackerIssue.ts",
                 "scripts/reconcileTrackerIssue.ts",
                 "scripts/trackerIssueReconciliation.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -229,7 +239,7 @@
                 "scripts/issueStatus.ts",
                 "scripts/reconcileTrackerIssue.ts",
                 "scripts/trackerIssueReconciliation.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -240,7 +250,7 @@
             "files": [
                 "scripts/reconcileTrackerIssue.ts",
                 "scripts/trackerIssueReconciliation.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -251,7 +261,7 @@
             "files": [
                 "scripts/sessionBoard.ts",
                 "scripts/sessionBoardGithub.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -265,7 +275,7 @@
                 "scripts/pullRequestReadiness.ts",
                 "scripts/sharedGitConfig.ts",
                 "scripts/customLanePath.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "scripts/isolatedGitTransport.ts",
                 "@prContract",
@@ -285,7 +295,7 @@
                 "scripts/pullRequestReadiness.ts",
                 "scripts/sharedGitConfig.ts",
                 "scripts/customLanePath.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "scripts/isolatedGitTransport.ts",
                 "@prContract",
@@ -370,7 +380,7 @@
                 "scripts/wasmToolchainPins.ts",
                 "scripts/workspaceManifestFingerprint.ts",
                 "scripts/pullRequestMutationLock.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -384,7 +394,7 @@
                 "scripts/evidenceSafety.ts",
                 "scripts/canonicalRecord.ts",
                 "scripts/pullRequestMutationLock.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -399,7 +409,7 @@
             "runner": "runReviewShadowStatusCli",
             "files": [
                 "scripts/reviewShadowStatus.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -410,7 +420,7 @@
             "files": [
                 "scripts/rulesetHardening.ts",
                 "scripts/canonicalRecord.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -426,7 +436,7 @@
                 "scripts/pruneSupersededBranches.ts",
                 "scripts/supersessionReceipt.ts",
                 "scripts/lintLedgerCrossing.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -438,7 +448,7 @@
                 "scripts/cutRelease.ts",
                 "scripts/releaseHistory.ts",
                 "scripts/releaseVersion.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]
@@ -459,7 +469,7 @@
                 "scripts/reviewRepair.ts",
                 "scripts/evidenceSafety.ts",
                 "scripts/canonicalRecord.ts",
-                "scripts/githubAppIdentity.ts",
+                "@githubAppIdentity",
                 "scripts/tokenBearingChildPlacement.ts",
                 "@prContract"
             ]

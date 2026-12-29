@@ -489,7 +489,7 @@ function nativeFixture() {
     writeTrustedLauncherRuntime(primary);
     const publisher = source('scripts/publishLane.ts');
     const contract = source('scripts/prContract.ts');
-    const identity = source('scripts/githubAppIdentity.ts');
+    const authorization = source('scripts/github-app/authorization.ts');
     const manifest: { scripts: Record<string, string> } = JSON.parse(source('package.json'));
     writeFileSync(
         join(primary, 'package.json'),
@@ -515,10 +515,12 @@ function nativeFixture() {
     writeFileSync(join(primary, 'scripts', 'publishLane.ts'), publisher);
     writeFileSync(join(primary, 'scripts', 'prContract.ts'), contract);
     const declaration = 'export async function authenticatePublishingAuthor(';
-    expect(identity).toContain(declaration);
+    expect(authorization).toContain(declaration);
     writeFileSync(
-        join(primary, 'scripts', 'githubAppIdentity.ts'),
-        `${identity.replace(declaration, 'export async function unusedFixtureAuthenticatePublishingAuthor(')}
+        join(primary, 'scripts', 'github-app', 'authorization.ts'),
+        `import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+${authorization.replace(declaration, 'export async function unusedFixtureAuthenticatePublishingAuthor(')}
 export async function authenticatePublishingAuthor(input) {
     writeFileSync(join(input.primaryRoot, 'auth-attempted'), 'ordinary author gate');
     throw new Error('controlled ordinary author authentication');

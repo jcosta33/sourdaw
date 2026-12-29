@@ -2053,17 +2053,17 @@ else process.exit(result.status ?? 1);
         }
         writeLocalLauncher(join(root, 'scripts/trustedGithubWriteBootstrap.ts'), launcherFixtureOrigin(root));
         writeTrustedLauncherRuntime(root);
-        const identityPath = join(root, 'scripts/githubAppIdentity.ts');
-        const identity = readFileSync(identityPath, 'utf8');
-        const start = identity.indexOf('export async function authenticateRole(');
-        const end = identity.indexOf('const AUTHOR_WORKFLOW_PATH_PREFIX', start);
+        const authorizationPath = join(root, 'scripts/github-app/authorization.ts');
+        const authorization = readFileSync(authorizationPath, 'utf8');
+        const start = authorization.indexOf('export async function authenticateRole(');
+        const end = authorization.indexOf('const AUTHOR_WORKFLOW_PATH_PREFIX', start);
         expect(start).toBeGreaterThan(0);
         expect(end).toBeGreaterThan(start);
         writeFileSync(
-            identityPath,
-            `${identity.slice(0, start)}export async function authenticateRole() {
+            authorizationPath,
+            `${authorization.slice(0, start)}export async function authenticateRole() {
             return { minted: { actorNodeId: AUTHOR_BOT_NODE_ID }, session: { configDir: ${JSON.stringify(root)}, env: process.env, dispose() {} } };
-        }\n${identity.slice(end)}`
+        }\n${authorization.slice(end)}`
         );
         writeFileSync(
             join(root, 'package.json'),

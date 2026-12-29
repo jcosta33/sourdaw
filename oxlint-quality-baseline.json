@@ -711,9 +711,6 @@
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
         "typescript/no-unnecessary-type-parameters": {
             "count": 2
         }

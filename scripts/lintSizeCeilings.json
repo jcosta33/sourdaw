@@ -16,7 +16,6 @@
     "scripts/deliverPullRequest.ts": 4757,
     "scripts/dependencyLicenseReport.ts": 1696,
     "scripts/download-levain-samples-direct.ts": 600,
-    "scripts/githubAppIdentity.ts": 1162,
     "scripts/measureBrowserAiModelStorage.ts": 600,
     "scripts/measureTransportClock.ts": 829,
     "scripts/publishLane.ts": 3076,

@@ -132,6 +132,15 @@ const prContractModuleFiles = [
     'scripts/pr-contract/adoption-ownership.ts',
     'scripts/pr-contract/adoption-operation.ts',
 ];
+const githubAppModuleFiles = [
+    'scripts/github-app/identity-permissions.ts',
+    'scripts/github-app/credentials-jwt.ts',
+    'scripts/github-app/request-retry-mint.ts',
+    'scripts/github-app/authorization.ts',
+    'scripts/github-app/child-env.ts',
+    'scripts/github-app/child-processes.ts',
+    'scripts/github-app/trusted-source.ts',
+];
 
 function removeTemporaryDirectory(root: string): void {
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
@@ -721,6 +730,10 @@ function trustedReviewMutationFixture(root: string, mutationLog: string): void {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), 'export {};\n');
     }
+    for (const path of githubAppModuleFiles) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), 'export {};\n');
+    }
     writeTrustedLauncherRuntime(root);
     runGit(root, ['init', '-b', 'main']);
     runGit(root, ['config', 'user.name', 'Fixture']);
@@ -1195,8 +1208,11 @@ describe('package scripts and gitignore', () => {
      * about is a squash onto a branch nobody reviewed against. Neither may carry its own literal.
      */
     it('defaults publication and requires delivery against the one trunk constant', () => {
-        const identity = readFileSync(join(import.meta.dirname, '../githubAppIdentity.ts'), 'utf8');
-        expect(identity).toMatch(/export const REQUIRED_BASE_BRANCH = 'main';/);
+        const identityPermissions = readFileSync(
+            join(import.meta.dirname, '../github-app/identity-permissions.ts'),
+            'utf8'
+        );
+        expect(identityPermissions).toMatch(/export const REQUIRED_BASE_BRANCH = 'main';/);
         const publish = readFileSync(join(import.meta.dirname, '../publishLane.ts'), 'utf8');
         expect(publish).toMatch(/'--base',\s+base \?\? REQUIRED_BASE_BRANCH,/);
         const deliver = readFileSync(join(import.meta.dirname, '../deliverPullRequest.ts'), 'utf8');
@@ -1237,6 +1253,7 @@ describe('package scripts and gitignore', () => {
             'trackerIssueReconciliation.ts',
             'trustedGithubWriteBootstrap.ts',
             'githubAppIdentity.ts',
+            ...githubAppModuleFiles.map((path) => path.slice('scripts/'.length)),
         ];
         for (const file of files) {
             const source = readFileSync(join(import.meta.dirname, '..', file), 'utf8');
@@ -1273,6 +1290,7 @@ describe('package scripts and gitignore', () => {
             'scripts/e2eServerIdentity.ts',
             'scripts/evidenceSafety.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/guardRecoveryProof.ts',
             'scripts/isolatedGitTransport.ts',
@@ -1369,6 +1387,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewBundleLocator.ts',
             'scripts/pullRequestMutationLock.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
@@ -1472,6 +1491,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/e2eServerIdentity.ts',
                     'scripts/evidenceSafety.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/guardRecoveryProof.ts',
                     'scripts/isolatedGitTransport.ts',
@@ -1560,6 +1580,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
@@ -1606,6 +1627,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
@@ -1658,6 +1680,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewBundleLocator.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
@@ -1695,6 +1718,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/workspaceManifestFingerprint.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
@@ -1714,6 +1738,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/canonicalRecord.ts',
                     'scripts/pullRequestMutationLock.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
@@ -1742,6 +1767,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/reviewShadowStatus.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
@@ -1758,6 +1784,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/rulesetHardening.ts',
                     'scripts/canonicalRecord.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
@@ -1780,6 +1807,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
@@ -1801,6 +1829,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
@@ -1820,6 +1849,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
@@ -1844,6 +1874,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reconcileTrackerIssue.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/githubAppIdentity.ts',
+                    ...githubAppModuleFiles,
                     'scripts/tokenBearingChildPlacement.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
@@ -2095,6 +2126,7 @@ describe('package scripts and gitignore', () => {
             'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
@@ -2844,6 +2876,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
@@ -2860,6 +2893,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
@@ -2877,6 +2911,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
@@ -2899,6 +2934,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
@@ -2913,6 +2949,7 @@ describe('package scripts and gitignore', () => {
             'scripts/sessionBoard.ts',
             'scripts/sessionBoardGithub.ts',
             'scripts/githubAppIdentity.ts',
+            ...githubAppModuleFiles,
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
