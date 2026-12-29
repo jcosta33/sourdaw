@@ -1622,6 +1622,60 @@ describe('grouped MIDI note-edit batch CRDT authority (#7475)', () => {
         removeCrdtDoc('root');
     });
 
+    it('projects selected humanization between add and transpose for grouped CRDT undo and redo', async () => {
+        const before = [atomicNote('a', 60, 0.5), atomicNote('b', 67, 1.25)];
+        const added = { id: 'added', pitch: 72, startBeat: 2, duration: 0.5, velocity: 80, probability: 100 };
+        seedNotes(before);
+        flushAutomergeStorageWrites();
+
+        const humanized = humanizeMidiNotes([...before, added], 1, 1, 17, { noteIds: ['a', 'added'] });
+        const expectedAfter = transposeMidiNotes({ notes: humanized, semitones: 2, noteIds: ['added'] });
+        const readDocNotes = () => {
+            const doc = getCrdtDoc('root') as { midi?: { notesByClipId?: Record<string, MidiNote[]> } } | null;
+            return doc?.midi?.notesByClipId?.[CLIP_ID];
+        };
+        const result = await executeAppActionBatch(
+            [
+                { type: 'addNotes', payload: { clipId: CLIP_ID, notes: [added] } },
+                {
+                    type: 'humanizeNotes',
+                    payload: { clipId: CLIP_ID, amount: 1, velocityAmount: 1, seed: 17, noteIds: ['a', 'added'] },
+                },
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 2, noteIds: ['added'] } },
+            ],
+            { groupId: 'selected-humanize-prefix', groupLabel: 'Add, humanize and transpose' }
+        );
+        flushAutomergeStorageWrites();
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(currentNotes()).toEqual(expectedAfter);
+        expect(readDocNotes()).toEqual(expectedAfter);
+        expect(expectedAfter[0]?.velocity).toBe(68);
+        expect(expectedAfter[2]?.velocity).toBe(92);
+        expect(expectedAfter[2]?.pitch).toBe(74);
+        expect(expectedAfter[2]?.startBeat).not.toBe(added.startBeat);
+        expect(expectedAfter[1]).toEqual(before[1]);
+        const entries = undoHistoryStore.value?.past ?? [];
+        expect(entries).toHaveLength(3);
+        expect(entries[2]).toMatchObject({
+            kind: 'action',
+            inverseAction: {
+                type: 'restoreMidiClipNotes',
+                payload: { clipId: CLIP_ID, notes: humanized, expectedNotes: expectedAfter },
+            },
+        });
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        flushAutomergeStorageWrites();
+        expect(currentNotes()).toEqual(before);
+        expect(readDocNotes()).toEqual(before);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(currentNotes()).toEqual(expectedAfter);
+        expect(readDocNotes()).toEqual(expectedAfter);
+    });
+
     it('keeps raw CRDT doc and midiStore aligned across commit, single undo, and single redo', async () => {
         const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
         seedNotes(before);
