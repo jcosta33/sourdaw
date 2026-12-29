@@ -1,4 +1,3 @@
-import { logger } from '#/infra/logger/appLogger';
 import { resetAutomergeStorageProjections } from '#/infra/store/storage/createAutomergeStorage';
 
 import { agentProjectRepairStateStore } from '../../stores/agentProjectRepairStateStore';
@@ -6,28 +5,7 @@ import { DOC_PREFIX_ROOT } from '../crdtDocumentTypes';
 import { inspectCurrentAgentProjectRepairState } from '../inspectCurrentAgentProjectRepairState';
 
 import { projectSlotProjectionRegistry } from './projectSlotProjections';
-
-type ProjectStoreProjectionListener = () => void;
-
-const projectStoreProjectionListeners = new Set<ProjectStoreProjectionListener>();
-
-/** Observe completion of a full projection from the current root into every project store. */
-export function subscribeToProjectStoreProjections(listener: ProjectStoreProjectionListener): () => void {
-    projectStoreProjectionListeners.add(listener);
-    return () => {
-        projectStoreProjectionListeners.delete(listener);
-    };
-}
-
-function notifyProjectStoreProjectionListeners(): void {
-    for (const listener of projectStoreProjectionListeners) {
-        try {
-            listener();
-        } catch (error) {
-            logger.warn('[CrdtDocument] Project store projection listener error:', error);
-        }
-    }
-}
+import { projectStoreProjectionNotifications } from './projectStoreProjectionSubscriptions';
 
 /**
  * Re-project every root slot from the document into its store.
@@ -60,5 +38,5 @@ export function projectCrdtToStores({ resetProjections = false }: ProjectCrdtToS
     for (const projection of projections) {
         projection.hydrate({ keepLocalRuntimeState: !resetProjections });
     }
-    notifyProjectStoreProjectionListeners();
+    projectStoreProjectionNotifications.notify();
 }

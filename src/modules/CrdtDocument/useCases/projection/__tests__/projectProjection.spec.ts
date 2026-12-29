@@ -4,8 +4,9 @@ import { registerProjectSlotProjections } from '#/app/registerProjectSlotProject
 import { type StorageHydrateOptions } from '#/infra/store/storage/types';
 
 import { projectChangedCrdtSlots } from '../projectChangedCrdtSlots';
-import { projectCrdtToStores, subscribeToProjectStoreProjections } from '../projectProjection';
+import { projectCrdtToStores } from '../projectProjection';
 import { projectSlotProjectionRegistry } from '../projectSlotProjections';
+import { subscribeToProjectStoreProjections } from '../projectStoreProjectionSubscriptions';
 
 registerProjectSlotProjections();
 const projectSlotProjections = projectSlotProjectionRegistry.read('projectProjection.spec');

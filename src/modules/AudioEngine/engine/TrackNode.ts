@@ -8,8 +8,8 @@ import { projectPersistentRuntimeDevices } from '../services/matchesRuntimeDevic
 
 import { channelPeak, createAnalyserFallbackMeter, type AnalyserFallbackMeter } from './analyserFallbackMeter';
 import { getAudioDeviceRuntimeSink } from './audioDeviceRuntimeSink';
-import { createHostedPluginControls, type HostedPluginControls } from './hostedPluginControls';
 import { createTrackCrumbsWorkletLifecycle } from './createTrackCrumbsWorkletLifecycle';
+import { createHostedPluginControls, type HostedPluginControls } from './hostedPluginControls';
 import { rampAudioGate, transitionSoloCarrierGate } from './rampAudioGate';
 import { RouteDelayDestinationError, RouteDelaySlot } from './routeDelaySlot';
 import { createTrackDeviceContentCallbacks, type InvalidatePendingDeviceLoadInput } from './trackDeviceLoadState';

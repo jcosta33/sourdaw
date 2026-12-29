@@ -49,8 +49,9 @@ export { readRootListItemWritesSince } from './readRootListItemWritesSince';
 export { hasCrdtDoc } from './hasCrdtDoc';
 export { mutateCrdtDoc } from './mutateCrdtDoc';
 
-export { projectCrdtToStores, subscribeToProjectStoreProjections } from './projection/projectProjection';
+export { projectCrdtToStores } from './projection/projectProjection';
 export { kernelSlotProjections, projectSlotProjectionRegistry } from './projection/projectSlotProjections';
+export { subscribeToProjectStoreProjections } from './projection/projectStoreProjectionSubscriptions';
 export { slotProjection } from './projection/slotProjection';
 export { projectActionHistoryToStore } from './projection/projectActionHistoryToStore';
 export { setupProjectionBridge } from './projection/setupProjectionBridge';

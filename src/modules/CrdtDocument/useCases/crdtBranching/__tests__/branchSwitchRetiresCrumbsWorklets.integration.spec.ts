@@ -15,7 +15,6 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink, createAudioEngine } from '#/modules/AudioEngine/useCases';
-import { captureCrumbsEngine } from '#/modules/Crumbs/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     agentProjectInspectionPort,
@@ -27,6 +26,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { captureCrumbsEngine } from '#/modules/Crumbs/useCases';
 
 import { BRANCH_STATE_TRANSACTION_LOCK_NAME } from '../../../repositories/withBranchStateLock';
 import { forkProjectBranch } from '../forkProjectBranch';

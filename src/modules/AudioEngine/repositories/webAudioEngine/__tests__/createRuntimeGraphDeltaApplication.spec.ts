@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected, type TrackNode } from '../../../engine/TrackNode';
 import { createRuntimeGraphDeltaApplication } from '../createRuntimeGraphDeltaApplication';
 import { createRuntimeGraphRevision } from '../createRuntimeGraphRevision';
-
-import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected, type TrackNode } from '../../../engine/TrackNode';
 
 const CORRELATION = { appRevision: 0, projectRevision: 'p-1' };
 const SOURCE_NODE = { id: 'track-1', kind: 'audio', devices: [] };
