@@ -16,6 +16,7 @@ import {
     clearUndoHistory,
     executeAppAction,
     registerProductionCommandHandlers,
+    redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
     undo,
@@ -139,5 +140,53 @@ describe('humanizeNotes undo', () => {
 
         expect.soft(midiStore.value?.notesByClipId['clip-groove']?.map((note) => note.startBeat)).toEqual([0, 1, 2, 3]);
         expect.soft(trackStore.value?.tracks.find((track) => track.id === 't-drums')?.color).toBe('#222222');
+    });
+
+    it('humanizes a selected rising phrase deterministically and replays it through history', async () => {
+        const clip = addClip({
+            id: 'clip-phrase',
+            trackId: 't-drums',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Phrase',
+            type: 'midi',
+        });
+        if (clip === null) {
+            throw new Error('Expected MIDI clip fixture');
+        }
+        const original = [
+            { id: 'high', pitch: 72, startBeat: 2, duration: 0.5, velocity: 80 },
+            { id: 'untouched', pitch: 48, startBeat: 0.001, duration: 0.75, velocity: 70, probability: 81, channel: 2 },
+            { id: 'low', pitch: 60, startBeat: 0.5, duration: 0.5, velocity: 80 },
+            { id: 'middle', pitch: 66, startBeat: 1, duration: 0.5, velocity: 80 },
+        ];
+        midiStore.set({ ...midiStore.value!, notesByClipId: { 'clip-phrase': original } });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'setTrackColor', payload: { trackId: 't-drums', color: '#222222' } });
+        const payload = { clipId: 'clip-phrase', amount: 1, seed: 17, noteIds: ['low', 'middle', 'high'] };
+        await executeAppAction({ type: 'humanizeNotes', payload });
+        const first = structuredClone(midiStore.value!.notesByClipId['clip-phrase']!);
+        expect(first.find((note) => note.id === 'untouched')).toEqual(original[1]);
+
+        const low = first.find((note) => note.id === 'low')!;
+        const middle = first.find((note) => note.id === 'middle')!;
+        const high = first.find((note) => note.id === 'high')!;
+        expect(low.velocity).toBeLessThan(middle.velocity);
+        expect(middle.velocity).toBeLessThan(high.velocity);
+        for (const note of [low, middle, high]) {
+            const source = original.find((entry) => entry.id === note.id)!;
+            expect(Math.abs(note.startBeat - source.startBeat)).toBeLessThanOrEqual(payload.amount * 0.125);
+        }
+
+        await undo();
+        expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(original);
+        expect(trackStore.value?.tracks.find((track) => track.id === 't-drums')?.color).toBe('#222222');
+        await redo();
+        expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(first);
+
+        await undo();
+        await executeAppAction({ type: 'humanizeNotes', payload: { ...payload } });
+        expect(midiStore.value?.notesByClipId['clip-phrase']).toEqual(first);
     });
 });
