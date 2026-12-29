@@ -119,8 +119,14 @@ async function installLiveMonitor(page: Page, trackId: string, deviceId: string)
     await page.evaluate(
         async ({ entry, trackId, deviceId, source }) => {
             const { audio }: typeof import('./persistedHydrationEntry') = await import(entry);
-            const device = audio.getTrackStrip(trackId)?.deviceNodes.find((node) => node.deviceId === deviceId);
-            if (!device) throw new Error('Gluten live device is unavailable');
+            const strip = audio.getTrackStrip(trackId);
+            const device = strip?.deviceNodes[0];
+            const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
+            const savedDevice = arrangement.trackStore.value?.tracks
+                .find((track) => track.id === trackId)?.devices[0];
+            if (!strip || !device || device.deviceId !== deviceId || savedDevice?.id !== deviceId || savedDevice.bypassed) {
+                throw new Error('Expected the first active Gluten device on the live probe track');
+            }
             const context = device.outputNode.context;
             if (!(context instanceof AudioContext)) throw new Error('Expected a live audio context');
             await context.resume();
@@ -147,13 +153,13 @@ async function installLiveMonitor(page: Page, trackId: string, deviceId: string)
                 capture.resolve({ input: Array.from(data[0]), output: Array.from(data[1]), rate: context.sampleRate });
             };
             monitor.onprocessorerror = () => capture.reject(new Error('Gluten monitor failed'));
-            device.inputNode.connect(monitor, 0, 0);
+            strip.gainNode.connect(monitor, 0, 0);
             device.outputNode.connect(monitor, 0, 1);
             monitor.connect(context.destination);
             window.glutenLiveCapture = capture.promise;
             window.glutenLiveCleanup = () => {
                 window.clearTimeout(timeout);
-                device.inputNode.disconnect(monitor);
+                strip.gainNode.disconnect(monitor);
                 device.outputNode.disconnect(monitor);
                 monitor.disconnect();
                 monitor.port.close();
@@ -330,6 +336,8 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
     let wetEnergyLive = 0;
     let liveHighDry = 0;
     let liveHighWet = 0;
+    let liveHighCross = 0;
+    let liveHighInput = 0;
     for (let frame = delayFrames; frame < liveDry.input.length; frame++) {
         const input = liveDry.input[frame - delayFrames]!;
         const drySample = liveDry.output[frame]!;
@@ -343,6 +351,8 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
         if (elapsed > 0.13 && elapsed < 0.20) {
             liveHighDry += drySample * drySample;
             liveHighWet += wetSample * wetSample;
+            liveHighCross += input * wetSample;
+            liveHighInput += input * input;
         }
     }
     expect(liveEnergy).toBeGreaterThan(1);
@@ -350,6 +360,7 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
     expect(Math.sqrt(dryError / liveEnergy)).toBeLessThan(0.04);
     expect(Math.sqrt(mixError / liveEnergy)).toBeLessThan(0.04);
     expect(liveHighDry).toBeGreaterThan(0.1);
+    expect(liveHighCross / Math.sqrt(liveHighInput * liveHighWet)).toBeGreaterThan(0.98);
     const liveGain = Math.sqrt(liveHighWet / liveHighDry);
 
     expect(dry[0]!.length).toBe(baseline[0]!.length);
