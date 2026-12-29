@@ -42,6 +42,7 @@ import {
     projectFrozenMidiTakeWindow,
 } from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers, projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
+import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 import {
     type ConfirmPayload,
     type NotifyPayload,
@@ -1563,6 +1564,94 @@ describe('selected piano roll Command callbacks', () => {
         expect(baseStarts()).toEqual([7.98, 7.98]);
         await redo();
         expect(baseStarts()[1]).toBeCloseTo(7.99, 9);
+    });
+
+    it('keeps source-zero take and base notes at the origin while humanizing a mixed phrase', async () => {
+        mixedGapProjection();
+        const lane = takeLaneStore.value?.lanes[0];
+        if (!lane) {
+            throw new Error('Expected take lane');
+        }
+        const takeNote = { id: 'take-zero', pitch: 62, startBeat: 0, duration: 0.5, velocity: 87 };
+        const baseNote = { id: 'base-zero', pitch: 62, startBeat: 0, duration: 0.5, velocity: 87 };
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...lane,
+                    activeCompRegions: [{ startBeat: 8, endBeat: 12, takeId: 'second' }],
+                    takes: lane.takes.map((take) => {
+                        if (take.midiSource?.sourceClipId !== 'second-source') {
+                            return take;
+                        }
+                        return {
+                            ...take,
+                            midiSource: {
+                                ...take.midiSource,
+                                sourceEntryBeat: 0,
+                                sourceEndBeat: 4,
+                                phaseHeadBeat: 8,
+                                rows: { ...take.midiSource.rows, notes: { present: true as const, value: [takeNote] } },
+                            },
+                        };
+                    }),
+                },
+            ],
+        });
+        midiStore.set({ ccByClipId: {}, pitchBendByClipId: {}, notesByClipId: { clip: [baseNote] } });
+        flushAutomergeStorageWrites();
+        const projection = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 12 },
+            'track',
+            takeLaneStore.value,
+            [baseNote]
+        );
+        const takeView = projection.notes.find((note) => {
+            return projection.ownersByViewId.get(note.id)?.row.id === takeNote.id;
+        });
+        const baseView = projection.baseNotes.find((note) => {
+            return projection.baseOwnersByViewId.get(note.id)?.row.id === baseNote.id;
+        });
+        if (!takeView || !baseView) {
+            throw new Error('Expected source-zero take and base views');
+        }
+        expect(projection.ownersByViewId.get(takeView.id)?.row.startBeat).toBe(0);
+        expect(projection.baseOwnersByViewId.get(baseView.id)?.row.startBeat).toBe(0);
+        expect(takeView.startBeat).toBe(8);
+        expect(baseView.startBeat).toBe(0);
+
+        let seed = 0;
+        for (let candidate = 1; candidate <= 1000; candidate += 1) {
+            const random = createSeededRandom(candidate);
+            if (random() < 0.5 && random() < 0.5) {
+                seed = candidate;
+                break;
+            }
+        }
+        if (seed === 0) {
+            throw new Error('Expected a seed with two negative timing draws');
+        }
+        const beforeTakes = structuredClone(rows());
+        const beforeBase = structuredClone(midiStore.value?.notesByClipId.clip);
+        const historyLength = undoStore.value!.past.length;
+        expect(
+            await transformPianoRollTakeNotes(
+                projection,
+                'clip',
+                new Set([takeView.id, baseView.id]),
+                { kind: 'humanize', timingAmount: 1, velocityAmount: 1, seed, selected: true },
+                'Humanize MIDI take notes'
+            )
+        ).toBe(true);
+        const takeAfter = rows()?.[2]?.find((note) => note.id === takeNote.id);
+        const baseAfter = midiStore.value?.notesByClipId.clip?.find((note) => note.id === baseNote.id);
+        expect(takeAfter?.startBeat).toBe(0);
+        expect(baseAfter?.startBeat).toBe(0);
+        expect(baseAfter!.velocity).toBeGreaterThan(takeAfter!.velocity);
+        expect(undoStore.value!.past.length).toBe(historyLength + 1);
+
+        await undo();
+        expect(rows()).toEqual(beforeTakes);
+        expect(midiStore.value?.notesByClipId.clip).toEqual(beforeBase);
     });
 
     it('humanizes a mixed phrase by displayed onset in one undo group', async () => {
