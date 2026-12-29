@@ -1080,7 +1080,7 @@ describe('interrupted review bundle preparation', () => {
         }
     }, 30_000);
 
-    it.each(['mismatched', 'ambiguous', 'alive', 'malformed', 'non-directory', 'patch mismatch'])(
+    it.each(['mismatched', 'ambiguous', 'alive', 'malformed', 'non-directory', 'patch mismatch', 'wrong inventory'])(
         'preserves all artifacts when the interrupted backup is %s',
         (condition) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-uncertain-'));
@@ -1108,6 +1108,18 @@ describe('interrupted review bundle preparation', () => {
                 }
                 if (condition === 'patch mismatch') {
                     writeFileSync(join(previous, 'diff.patch'), 'Different comparison bytes\n');
+                }
+                if (condition === 'wrong inventory') {
+                    writeFileSync(
+                        join(previous, 'manifest.json'),
+                        JSON.stringify({
+                            pr: 42,
+                            baseRefName: 'main',
+                            baseSha: 'b'.repeat(40),
+                            headSha: 'a'.repeat(40),
+                            generated: ['../foreign-evidence'],
+                        })
+                    );
                 }
                 const staging = `${destination}.staging-99997-3000`;
                 mkdirSync(staging);
@@ -1140,7 +1152,7 @@ describe('interrupted review bundle preparation', () => {
         30_000
     );
 
-    it.each(['manifest.json', 'diff.patch'])(
+    it.each(['manifest.json', 'diff.patch', 'contracts/AGENTS.md'])(
         'retains incomplete backup evidence with actionable guidance when %s is missing',
         (missing) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-incomplete-'));
@@ -1148,7 +1160,16 @@ describe('interrupted review bundle preparation', () => {
             try {
                 const destination = prepareReview(42, port);
                 writeFileSync(join(destination, 'review.json'), 'Incomplete backup caller evidence\n');
-                const originalFiles = ['manifest.json', 'diff.patch', 'review.json'].map((path) => ({
+                const originalPaths = [
+                    'manifest.json',
+                    'diff.patch',
+                    'pr.md',
+                    'review-size.json',
+                    'contracts/AGENTS.md',
+                    'contracts/CLAUDE.md',
+                    'review.json',
+                ];
+                const originalFiles = originalPaths.map((path) => ({
                     path,
                     bytes: readFileSync(join(destination, path)),
                 }));

@@ -622,6 +622,20 @@ function recoverInterruptedBundle(
     if (!readFileSync(patchPath).equals(expectedPatch)) {
         fail(recoveryMessage);
     }
+    const expectedGenerated = Object.keys(files);
+    const previousGenerated = readBundleGeneratedSet(previous);
+    if (
+        previousGenerated === undefined ||
+        previousGenerated.size !== expectedGenerated.length ||
+        expectedGenerated.some((path) => !previousGenerated.has(path))
+    ) {
+        fail(recoveryMessage);
+    }
+    for (const path of expectedGenerated) {
+        if (!lstatSync(join(previous, path), { throwIfNoEntry: false })?.isFile()) {
+            fail(recoveryMessage);
+        }
+    }
     renameSync(previous, destination);
     return true;
 }
