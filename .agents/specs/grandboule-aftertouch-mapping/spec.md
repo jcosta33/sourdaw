@@ -381,10 +381,10 @@ and say so.
 
 **Every guard below names the two values it drives between, and no guard sits at a default.** That
 clause is not boilerplate here. `crates/daw-dsp/AGENTS.md` records the same trap in its own words:
-each RT guard "drives its engine into a *configured, audibly active* state and asserts non-silence,
-because most of these engines early-return when every stage is at its default — a guard wrapped
-around an unconfigured instance passes without executing any DSP." §6 states which defaults are the
-dead branch for *this* subject.
+most engines "early-return while every stage sits at its default, so a guard wrapped around an
+unconfigured instance passes without executing any DSP"; each guard "drives its engine into a
+configured, audibly active state and asserts non-silence". §6 states which defaults are the dead
+branch for *this* subject.
 
 **Ordering is mandatory.** AC-2 gates AC-4 — a source that never receives pressure on an ordinary
 keyboard cannot be shown to drive anything. AC-5 gates the whole set: the existing guard's
@@ -522,8 +522,8 @@ and what now covers that property.
 
 ### AC-6 — Mapping evaluation is control-rate and the audio path stays allocation-free and lock-free
 
-`crates/daw-dsp/AGENTS.md` states the contract: **"Allocation-free, lock-free audio path. This is
-the RT contract; keep it passing."** `crates/sourdaw-native/AGENTS.md` §"Real-time invariants (hard)": **"no heap
+`crates/daw-dsp/AGENTS.md` §"The audio path allocates nothing and locks nothing" states the RT
+contract. `crates/sourdaw-native/AGENTS.md` §"Real-time invariants (hard)": **"no heap
 allocation, no locks, no IPC"** on the audio path.
 
 Requirements:
