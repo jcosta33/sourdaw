@@ -1,6 +1,8 @@
 import { bytesToBase64 } from '#/utils/base64';
 
-import { type PeerId, PEER_COLORS, peerColorForIndex } from '../../models/CollaborationTypes';
+import { type CollaborationState, type PeerId, PEER_COLORS, peerColorForIndex } from '../../models/CollaborationTypes';
+import { collaborationStore } from '../../stores/collaborationStore';
+import { type CollaborationPeer } from '../collaborationQueries';
 
 function generatePeerId(): PeerId {
     return crypto.randomUUID();
@@ -45,9 +47,25 @@ function pickPeerColor(excludeColors: string[]): string {
     }
 }
 
+function getLocalPeerInfo(): CollaborationPeer {
+    const state = collaborationStore.value as CollaborationState;
+    return {
+        id: state.localPeerId as PeerId,
+        name: state.localName,
+        color: state.localColor,
+        isHost: state.isHost,
+        isConnected: true,
+        lastSeen: Date.now(),
+        latencyMs: null,
+        syncHealth: 'converging',
+    };
+}
+
+/** Peer identity, session identifiers and local peer display facts. */
 export const sessionIdentity = {
     generatePeerId,
     generateSessionId,
     generateSessionSecret,
     pickPeerColor,
+    getLocalPeerInfo,
 };

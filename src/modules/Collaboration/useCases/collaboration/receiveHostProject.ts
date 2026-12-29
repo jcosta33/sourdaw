@@ -18,7 +18,8 @@ import { collaborationStore } from '../../stores/collaborationStore';
 
 import { createHostProjectHolding } from './hostProjectHolding';
 import { joinAttemptAuthority } from './joinAttemptAuthority';
-import { sessionRuntimePrimitives as runtime, type SessionReceiver } from './sessionManagement';
+import { sessionRuntimePrimitives as runtime } from './sessionManagement';
+import type { SessionReceiver } from './sessionContracts';
 
 /** Claims nothing about the open project, because opening can fail after the switch. */
 const COULD_NOT_OPEN_MESSAGE = 'Could not open the shared project.';

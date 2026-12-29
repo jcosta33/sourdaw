@@ -58,4 +58,8 @@ async function decompressInvite(raw: string): Promise<string> {
     return new TextDecoder().decode(result);
 }
 
-export const inviteCompression = { compressInvite, decompressInvite };
+/** Invite compression with the transparent `z:` tag and legacy Latin-1 decoding. */
+export const sessionInviteCodec = {
+    compressInvite,
+    decompressInvite,
+};

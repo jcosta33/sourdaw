@@ -727,6 +727,277 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
                 })
             ).toBeUndefined();
         });
+
+        it('rebinds a provisional join owner only after an authoritative host root sync', async () => {
+            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-1', {
+                handoffSourceOwnerIds: ['project:local-before-sync'],
+                rebindToSynchronizedOwner: true,
+            });
+            collaborationStore.set(
+                makeState({
+                    isEnabled: true,
+                    isHost: false,
+                    peers: [
+                        {
+                            id: 'host-peer',
+                            name: 'Host',
+                            color: '#000',
+                            isHost: true,
+                            isConnected: true,
+                            lastSeen: 1,
+                            latencyMs: null,
+                            syncHealth: 'converging',
+                        },
+                    ],
+                })
+            );
+            const assetTransfer = latestAssetTransfer();
+            expect(assetTransfer.durabilityOptions).toEqual({
+                durableStagingReady: false,
+                handoffSourceOwnerIds: ['project:local-before-sync'],
+            });
+
+            currentOwnerId = 'project:host-authoritative';
+            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
+                peerId: 'host-peer',
+                docId: 'root',
+                projectId: 'project:host-authoritative',
+                rootHeads: ['host-head'],
+                senderIsHost: true,
+            });
+            await transition?.commit();
+            await sessionRuntimePrimitives.flushAssetOwnership();
+
+            expect(assetTransfer.prepareDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
+                'project:host-authoritative'
+            );
+            expect(assetTransfer.commitDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
+                'project:host-authoritative'
+            );
+        });
+
+        it('continues owner convergence when a later host root replaces an intermediate projection', async () => {
+            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-multi-round', {
+                rebindToSynchronizedOwner: true,
+            });
+            collaborationStore.set(
+                makeState({
+                    isEnabled: true,
+                    isHost: false,
+                    peers: [
+                        {
+                            id: 'host-peer',
+                            name: 'Host',
+                            color: '#000',
+                            isHost: true,
+                            isConnected: true,
+                            lastSeen: 1,
+                            latencyMs: null,
+                            syncHealth: 'converging',
+                        },
+                    ],
+                })
+            );
+            const assetTransfer = latestAssetTransfer();
+            currentOwnerId = 'project:intermediate-projection';
+            const firstTransition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
+                peerId: 'host-peer',
+                docId: 'root',
+                projectId: 'project:intermediate-projection',
+                rootHeads: ['intermediate-head'],
+                senderIsHost: true,
+            });
+            await firstTransition?.commit();
+            currentOwnerId = 'project:host-authoritative';
+            const secondTransition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
+                peerId: 'host-peer',
+                docId: 'root',
+                projectId: 'project:host-authoritative',
+                rootHeads: ['host-head'],
+                senderIsHost: true,
+            });
+            await secondTransition?.commit();
+            await sessionRuntimePrimitives.flushAssetOwnership();
+
+            expect(assetTransfer.prepareDurableOwnerRebind.mock.calls).toEqual([
+                ['project:intermediate-projection'],
+                ['project:host-authoritative'],
+            ]);
+            expect(assetTransfer.commitDurableOwnerRebind.mock.calls).toEqual([
+                ['project:intermediate-projection'],
+                ['project:host-authoritative'],
+            ]);
+        });
+
+        it('rebinds on an explicit host root sync when the synchronized project id equals the local id', async () => {
+            currentOwnerId = 'project:same-local-and-host-id';
+            configureCollaborationAssetOwner({
+                captureOwnerId: () => currentOwnerId,
+            });
+            collaborationStore.set(
+                makeState({
+                    isEnabled: true,
+                    isHost: false,
+                    peers: [
+                        {
+                            id: 'host-peer',
+                            name: 'Host',
+                            color: '#000',
+                            isHost: true,
+                            isConnected: true,
+                            lastSeen: 1,
+                            latencyMs: null,
+                            syncHealth: 'converging',
+                        },
+                    ],
+                })
+            );
+            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-same-id', {
+                rebindToSynchronizedOwner: true,
+            });
+
+            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
+                peerId: 'host-peer',
+                docId: 'root',
+                projectId: 'project:same-local-and-host-id',
+                rootHeads: ['same-head'],
+                senderIsHost: true,
+            });
+            await transition?.commit();
+            await sessionRuntimePrimitives.flushAssetOwnership();
+
+            expect(latestAssetTransfer().prepareDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
+                'project:same-local-and-host-id'
+            );
+            expect(latestAssetTransfer().commitDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
+                'project:same-local-and-host-id'
+            );
+        });
+
+        it('does not treat a non-host root write as the authoritative join handoff', async () => {
+            collaborationStore.set(
+                makeState({
+                    isEnabled: true,
+                    isHost: false,
+                    peers: [
+                        {
+                            id: 'collaborator-peer',
+                            name: 'Collaborator',
+                            color: '#000',
+                            isHost: false,
+                            isConnected: true,
+                            lastSeen: 1,
+                            latencyMs: null,
+                            syncHealth: 'converging',
+                        },
+                    ],
+                })
+            );
+            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-non-host', {
+                rebindToSynchronizedOwner: true,
+            });
+
+            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
+                peerId: 'collaborator-peer',
+                docId: 'root',
+                projectId: 'project:non-host',
+                rootHeads: ['non-host-head'],
+                senderIsHost: false,
+            });
+            await transition?.commit();
+            await sessionRuntimePrimitives.flushAssetOwnership();
+
+            expect(latestAssetTransfer().prepareDurableOwnerRebind).not.toHaveBeenCalled();
+            expect(latestAssetTransfer().commitDurableOwnerRebind).not.toHaveBeenCalled();
+        });
+
+        it('keeps a failed post-persist handoff retryable through the captured transition', async () => {
+            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-retry', {
+                rebindToSynchronizedOwner: true,
+            });
+            collaborationStore.set(
+                makeState({
+                    isEnabled: true,
+                    isHost: false,
+                    peers: [
+                        {
+                            id: 'host-peer',
+                            name: 'Host',
+                            color: '#000',
+                            isHost: true,
+                            isConnected: true,
+                            lastSeen: 1,
+                            latencyMs: null,
+                            syncHealth: 'converging',
+                        },
+                    ],
+                })
+            );
+            currentOwnerId = 'project:retry-authoritative';
+            const assetTransfer = latestAssetTransfer();
+            assetTransfer.commitDurableOwnerRebind
+                .mockRejectedValueOnce(new Error('transaction interrupted'))
+                .mockResolvedValueOnce({ status: 'failed', reason: 'owner-handoff-conflict' })
+                .mockResolvedValueOnce({ status: 'rebound' });
+
+            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
+                peerId: 'host-peer',
+                docId: 'root',
+                projectId: 'project:retry-authoritative',
+                rootHeads: ['retry-head'],
+                senderIsHost: true,
+            });
+            const first = await transition?.commit();
+            expect(first).toMatchObject({ status: 'retry-required', phase: 'commit', error: expect.any(Error) });
+            const second = await transition?.commit();
+            expect(second).toMatchObject({ status: 'retry-required', phase: 'commit', error: expect.any(Error) });
+            await expect(transition?.commit()).resolves.toMatchObject({ status: 'committed', phase: 'commit' });
+            await sessionRuntimePrimitives.flushAssetOwnership();
+
+            expect(assetTransfer.commitDurableOwnerRebind).toHaveBeenCalledTimes(3);
+            expect(assetTransfer.commitDurableOwnerRebind).toHaveBeenNthCalledWith(3, 'project:retry-authoritative');
+        });
+
+        it('commits a prepared persisted handoff after teardown detaches its transfer', async () => {
+            await sessionRuntimePrimitives.initialize('collaboration-join:attempt-teardown', {
+                rebindToSynchronizedOwner: true,
+            });
+            collaborationStore.set(
+                makeState({
+                    isEnabled: true,
+                    isHost: false,
+                    peers: [
+                        {
+                            id: 'host-peer',
+                            name: 'Host',
+                            color: '#000',
+                            isHost: true,
+                            isConnected: true,
+                            lastSeen: 1,
+                            latencyMs: null,
+                            syncHealth: 'converging',
+                        },
+                    ],
+                })
+            );
+            const assetTransfer = latestAssetTransfer();
+            const transition = await latestAutomergeSync().hooks.prepareSyncPersistence?.({
+                peerId: 'host-peer',
+                docId: 'root',
+                projectId: 'project:teardown-authoritative',
+                rootHeads: ['persisted-head'],
+                senderIsHost: true,
+            });
+
+            sessionRuntimePrimitives.cleanup();
+            await sessionRuntimePrimitives.settleRetainedTeardown();
+            await transition?.commit();
+
+            expect(assetTransfer.dispose).toHaveBeenCalledOnce();
+            expect(assetTransfer.commitDurableOwnerRebind).toHaveBeenCalledExactlyOnceWith(
+                'project:teardown-authoritative'
+            );
+        });
     });
 
     describe('cleanup()', () => {
@@ -991,7 +1262,7 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
         });
 
         it('rejects every sync decision made by a replaced session', async () => {
-            await sessionRuntimePrimitives.initialize('project-owner-1');
+            await sessionRuntimePrimitives.initialize('project-owner-1', { rebindToSynchronizedOwner: true });
             const oldHooks = latestAutomergeSync().hooks;
             sessionRuntimePrimitives.cleanup();
             await sessionRuntimePrimitives.initialize('project-owner-2');
