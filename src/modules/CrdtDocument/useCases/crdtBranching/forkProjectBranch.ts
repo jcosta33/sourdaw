@@ -84,9 +84,7 @@ function forkActiveBranch(name: string, note: string): Promise<string> {
         apply: () => {
             const stateWithSourceSnapshot = saveActiveBranchSnapshot({ state, liveRoot: sourceDoc });
             automergeRepository.insertDoc(branchDocId, forkedDoc);
-            automergeRepository.replaceDoc(DOC_PREFIX_ROOT, cloneDoc(forkedDoc), undefined, {
-                preservesLivePlayback: true,
-            });
+            automergeRepository.replaceRootPreservingLivePlayback(cloneDoc(forkedDoc));
 
             const record: BranchRecord = {
                 branchId,

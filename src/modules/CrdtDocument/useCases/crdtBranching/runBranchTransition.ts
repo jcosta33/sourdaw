@@ -69,8 +69,8 @@ function restoreDocumentSnapshot(
             automergeRepository.replaceRootContentPreservingIdentity(cloneDoc(doc));
             return;
         }
-        if (preservesLivePlayback) {
-            automergeRepository.replaceDoc(id, cloneDoc(doc), undefined, { preservesLivePlayback: true });
+        if (preservesLivePlayback && id === automergeRepository.getRootId()) {
+            automergeRepository.replaceRootPreservingLivePlayback(cloneDoc(doc));
         } else {
             automergeRepository.replaceDoc(id, cloneDoc(doc));
         }

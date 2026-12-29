@@ -239,7 +239,7 @@ describe('active root installations', () => {
             observed.push(installation.kind === 'installed' && installation.preservesLivePlayback === true);
         });
 
-        repository.replaceDoc('root', init(), undefined, { preservesLivePlayback: true });
+        repository.replaceRootPreservingLivePlayback(init());
         expect(observed.at(-1)).toBe(true);
         repository.replaceDoc('root', init());
         expect(observed.at(-1)).toBe(false);

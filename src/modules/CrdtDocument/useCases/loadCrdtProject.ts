@@ -228,17 +228,25 @@ function readOverListInMemory(
     };
 }
 
+type ResolveInstalledOwnerInput = {
+    installed: InstalledProject;
+    canCommit: () => boolean;
+    rollbackRootOwnerId: string | undefined;
+    adoptInstalledSnapshot: AdoptInstalledSnapshot;
+    preservesLivePlayback: boolean;
+};
+
 /**
  * A disputed owner is decided under the transition lock, except by a rollback,
  * whose own transition holds it and whose list in memory is the one to keep.
  */
-function resolveInstalledOwner(
-    installed: InstalledProject,
-    canCommit: () => boolean,
-    rollbackRootOwnerId: string | undefined,
-    adoptInstalledSnapshot: AdoptInstalledSnapshot,
-    preservesLivePlayback: boolean
-): Promise<OwnedProject | null> {
+function resolveInstalledOwner({
+    installed,
+    canCommit,
+    rollbackRootOwnerId,
+    adoptInstalledSnapshot,
+    preservesLivePlayback,
+}: ResolveInstalledOwnerInput): Promise<OwnedProject | null> {
     if (rollbackRootOwnerId === undefined && isRootOwnerDisputed(installed.authority.rootLineage)) {
         return runInBranchTransitionLock(() =>
             resolveRootOwner(
@@ -304,12 +312,7 @@ export function loadCrdtProject({
             return { loaded: false, snapshot };
         }
 
-        const installed = await installStoredProject(
-            stored,
-            canCommit,
-            adoptInstalledSnapshot,
-            preservesLivePlayback
-        );
+        const installed = await installStoredProject(stored, canCommit, adoptInstalledSnapshot, preservesLivePlayback);
         if (!installed) {
             return superseded;
         }
@@ -319,13 +322,13 @@ export function loadCrdtProject({
             rollbackRootOwnerId,
             rollbackLocalRoot
         );
-        const owned = await resolveInstalledOwner(
+        const owned = await resolveInstalledOwner({
             installed,
             canCommit,
-            effectiveRollbackRootOwnerId,
+            rollbackRootOwnerId: effectiveRollbackRootOwnerId,
             adoptInstalledSnapshot,
-            preservesLivePlayback
-        );
+            preservesLivePlayback,
+        });
         if (!owned) {
             return superseded;
         }

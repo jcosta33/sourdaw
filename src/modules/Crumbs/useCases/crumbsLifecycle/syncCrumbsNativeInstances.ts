@@ -349,11 +349,7 @@ type CrumbsRetirementGate = {
  * projects it, so only the projection after this retirement may reseed a
  * session.
  */
-function createCrumbsRetirementGate({
-    isActive,
-    retire,
-    hydrate,
-}: CrumbsRetirementGateInput): CrumbsRetirementGate {
+function createCrumbsRetirementGate({ isActive, retire, hydrate }: CrumbsRetirementGateInput): CrumbsRetirementGate {
     let blocked = false;
     let generation = 0;
     let awaitingProjection = false;
