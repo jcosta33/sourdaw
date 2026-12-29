@@ -1026,7 +1026,7 @@ describe('affected unit execution', () => {
         expect(result.annotations[0]).toContain('Full-unit selection required');
         expect(result.annotations[0]).toContain('runs no unit tests');
         expect(result.annotations[0]).toContain('not a passing affected-unit result');
-        expect(result.annotations[0]).toContain('record it as not-applicable, not affected success');
+        expect(result.annotations[0]).toContain('record it as full, not affected success');
         expect(result.annotations[0]).toContain('Nightly owns the complete unit suite');
         expect(result.summary).toContain('full-suite validation required (fail closed; Nightly coverage)');
         expect(result.summary).toContain('- **Tests run:** none');

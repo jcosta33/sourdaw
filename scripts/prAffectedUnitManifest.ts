@@ -181,7 +181,7 @@ export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest
     } else if (manifest.outcome === 'full') {
         lines.push('');
         lines.push(
-            'A full-suite safety fallback is required. This bounded job runs no unit tests and is not a passing affected-unit result or affected success; the gate must record it as not-applicable, not affected success. The execution step fails closed without launching a full suite, and Nightly owns the complete unit suite and coverage.'
+            'A full-suite safety fallback is required. This bounded job runs no unit tests and is not a passing affected-unit result or affected success; the gate must record it as full, not affected success. The execution step fails closed without launching a full suite, and Nightly owns the complete unit suite and coverage.'
         );
     } else if (manifest.outcome === 'error') {
         lines.push('');
@@ -240,7 +240,7 @@ export function renderAffectedUnitAnnotations(manifest: AffectedUnitPlanManifest
     if (manifest.outcome === 'full') {
         const detail = reasons === '' ? '' : ` (${workflowCommandData(oneLine(reasons))})`;
         return [
-            `::warning title=${title}::Full-unit selection required${detail}. This bounded job runs no unit tests and is not a passing affected-unit result; the gate must record it as not-applicable, not affected success. Nightly owns the complete unit suite.`,
+            `::warning title=${title}::Full-unit selection required${detail}. This bounded job runs no unit tests and is not a passing affected-unit result; the gate must record it as full, not affected success. Nightly owns the complete unit suite.`,
         ];
     }
     if (manifest.outcome === 'not-applicable') {

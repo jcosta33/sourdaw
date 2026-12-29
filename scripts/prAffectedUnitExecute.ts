@@ -281,13 +281,13 @@ function fullResult(plan: ValidatedAffectedUnitPlan): AffectedUnitExecutionResul
     const detail = reasonsText(plan.reasons);
     const annotationMessage =
         detail === ''
-            ? 'Full-unit selection required. This bounded job runs no unit tests and is not a passing affected-unit result; the gate must record it as not-applicable, not affected success. Nightly owns the complete unit suite.'
-            : `Full-unit selection required (${detail}). This bounded job runs no unit tests and is not a passing affected-unit result; the gate must record it as not-applicable, not affected success. Nightly owns the complete unit suite.`;
+            ? 'Full-unit selection required. This bounded job runs no unit tests and is not a passing affected-unit result; the gate must record it as full, not affected success. Nightly owns the complete unit suite.'
+            : `Full-unit selection required (${detail}). This bounded job runs no unit tests and is not a passing affected-unit result; the gate must record it as full, not affected success. Nightly owns the complete unit suite.`;
     const summary = finishSummary([
         ...summaryStart('full-suite validation required (fail closed; Nightly coverage)'),
         '- **Outcome:** `full`',
         '- **Tests run:** none',
-        '- **Result:** full-suite validation is required. This bounded job runs no unit tests and is not a passing affected-unit result or affected success; the gate must record it as not-applicable, not affected success. The complete unit suite is covered by Nightly.',
+        '- **Result:** full-suite validation is required. This bounded job runs no unit tests and is not a passing affected-unit result or affected success; the gate must record it as full, not affected success. The complete unit suite is covered by Nightly.',
         ...planIdentityLines(plan),
         ...reasonSection(plan.reasons),
         '',

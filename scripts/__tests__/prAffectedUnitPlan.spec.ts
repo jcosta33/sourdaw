@@ -1398,7 +1398,7 @@ describe('affected unit plan classification', () => {
         const fullSummary = renderAffectedUnitStepSummary(full);
         expect(fullSummary).toContain('required execution');
         expect(fullSummary).toContain(
-            'A full-suite safety fallback is required. This bounded job runs no unit tests and is not a passing affected-unit result or affected success; the gate must record it as not-applicable, not affected success. The execution step fails closed without launching a full suite, and Nightly owns the complete unit suite and coverage.'
+            'A full-suite safety fallback is required. This bounded job runs no unit tests and is not a passing affected-unit result or affected success; the gate must record it as full, not affected success. The execution step fails closed without launching a full suite, and Nightly owns the complete unit suite and coverage.'
         );
         const fullAnnotations = renderAffectedUnitAnnotations(full);
         expect(fullAnnotations).toHaveLength(1);
@@ -1407,7 +1407,7 @@ describe('affected unit plan classification', () => {
         expect(fullAnnotations[0]).toContain(
             'This bounded job runs no unit tests and is not a passing affected-unit result'
         );
-        expect(fullAnnotations[0]).toContain('the gate must record it as not-applicable, not affected success');
+        expect(fullAnnotations[0]).toContain('the gate must record it as full, not affected success');
         expect(fullAnnotations[0]).toContain('Nightly owns the complete unit suite');
 
         const uncovered = 'src/modules/Sample/models/uncovered.ts';
