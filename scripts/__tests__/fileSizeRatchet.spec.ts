@@ -99,7 +99,9 @@ describe('Rust source line counting', () => {
     it.each(['/* unclosed', 'let s = "unclosed', 'let s = r#"unclosed'])(
         'reports incomplete lexical input %s',
         (source) => {
-            expect(() => countRustSourceLines('odd"file.rs', source)).toThrow('Cannot measure Rust source "odd\\"file.rs"');
+            const path = 'odd"file.rs';
+            const message = 'Cannot measure Rust source ' + JSON.stringify(path);
+            expect(() => countRustSourceLines(path, source)).toThrow(message);
         }
     );
 

@@ -29,7 +29,11 @@ function scanBlock(line: string, start: number, depth: number): ScanStep {
     return { state: { kind: 'block', depth }, index, code: false };
 }
 
-function scanString(line: string, start: number, state: Extract<RustLexicalState, { kind: 'string' | 'raw' }>): ScanStep {
+function scanString(
+    line: string,
+    start: number,
+    state: Extract<RustLexicalState, { kind: 'string' | 'raw' }>
+): ScanStep {
     let index = start;
     let code = false;
     const end = state.kind === 'raw' ? '"' + '#'.repeat(state.hashes) : '"';
