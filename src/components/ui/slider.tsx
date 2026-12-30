@@ -380,7 +380,7 @@ function LyingFaderCap() {
             className={cn(
                 'daw-fader-cap-lying pointer-events-none relative block size-full rounded-micro',
                 // The thumb carries the state, which a disabled fieldset sets as well as the prop.
-                'group-data-[disabled]/thumb:[--fader-line:var(--color-choice-idle)]',
+                'group-data-[disabled]/thumb:[--fader-line:var(--color-fader-mark)]',
                 // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
                 'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-y-0 forced-colors:after:left-[12.5px] forced-colors:after:w-px forced-colors:after:bg-[CanvasText]',
                 'forced-colors:group-data-[disabled]/thumb:border-[GrayText] forced-colors:group-data-[disabled]/thumb:after:bg-[GrayText]'

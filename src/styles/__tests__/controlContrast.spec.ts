@@ -690,6 +690,23 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
 
         expect(shortfalls(theme, line, surfaces, 3)).toEqual([]);
     });
+
+    it("keeps a disabled lying fader's line at 2:1 or better against the cap's middle", () => {
+        const { container } = render(
+            createElement(Slider, { look: 'fader', disabled: true, value: [50], 'aria-label': 'Level' })
+        );
+        const face = container.querySelector('[data-slot="slider-thumb"] > span');
+        if (face === null) {
+            throw new Error('The Slider draws no lying cap');
+        }
+        const token = /\[--fader-line:var\((--[\w-]+)\)\]/u.exec(face.getAttribute('class') ?? '')?.[1];
+        if (token === undefined) {
+            throw new Error('A disabled lying cap sets no line of its own');
+        }
+        const { surfaces } = lyingFaderCapLine(theme, face);
+
+        expect(shortfalls(theme, tokenColor(theme, token), surfaces, 2)).toEqual([]);
+    });
 });
 
 /** Where a list row lies: a panel, a popover or dialog sheet, or a raised header. */

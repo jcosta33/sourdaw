@@ -718,7 +718,7 @@ describe('Slider', () => {
 
             expect(thumb).toHaveAttribute('data-disabled');
             expect(thumb).toHaveClass('group/thumb');
-            expect(capOf('Level')).toHaveClass('group-data-[disabled]/thumb:[--fader-line:var(--color-choice-idle)]');
+            expect(capOf('Level')).toHaveClass('group-data-[disabled]/thumb:[--fader-line:var(--color-fader-mark)]');
             expect(partOf(container, 'slider')).not.toHaveClass('data-[disabled]:opacity-50');
         });
 
