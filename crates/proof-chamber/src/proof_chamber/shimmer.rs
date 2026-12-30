@@ -4,10 +4,6 @@ use std::f32::consts::TAU;
 
 use crate::decay_eq::Biquad;
 
-//
-//
-//
-
 /// Where the shimmer feed is band-limited before the grains resample it.
 ///
 /// Reading a grain faster than it was written is resampling, and resampling
@@ -89,9 +85,6 @@ impl GranularShifter {
     /// between the two tank halves, which would otherwise scatter their grains
     /// in lockstep and collapse the shimmer to the centre of the image.
     pub(super) fn new(sample_rate: f32, jitter_seed: u32) -> Self {
-        //
-        //
-        //
         let grain_size = grain_size(sample_rate);
         let buf_size = grain_size * 4;
 
