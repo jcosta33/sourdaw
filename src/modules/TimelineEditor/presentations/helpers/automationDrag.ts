@@ -228,51 +228,51 @@ type PointMoveUndoInput = {
     origValue: number;
     currentBeat: number;
     capturedId: string | undefined;
-    selectedPoints: readonly number[];
+    selectedPoints: number[];
     setSelectedPoints: SetStateFn<number[]>;
 };
 
-/** The beats a point move put into the selection and took out of it, so undo can reverse just those. */
-type SelectionChange = { added: number | null; removed: number | null };
-
-type SelectionChangeInput = {
-    laneId: string;
-    fromBeat: number;
-    toBeat: number;
-    selectedPoints: readonly number[];
+const isBeatOccupied = (laneId: string, beat: number): boolean => {
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+    return lane?.points.some((point) => point.beat === beat) === true;
 };
 
 /** The selection holds beats, so a selected point that changes beat takes its selection with it. */
-function readSelectionChange({ laneId, fromBeat, toBeat, selectedPoints }: SelectionChangeInput): SelectionChange {
-    const change: SelectionChange = { added: null, removed: null };
-    if (!selectedPoints.includes(fromBeat)) {
-        return change;
+function carrySelectedBeat(selected: number[], fromBeat: number, toBeat: number, keepsFromBeat: boolean): number[] {
+    if (!selected.includes(fromBeat)) {
+        return selected;
     }
-    if (!selectedPoints.includes(toBeat)) {
-        change.added = toBeat;
+    let kept = selected;
+    if (!keepsFromBeat) {
+        kept = selected.filter((beat) => beat !== fromBeat);
     }
-    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
-    if (lane?.points.some((point) => point.beat === fromBeat) !== true) {
-        change.removed = fromBeat;
+    if (kept.includes(toBeat)) {
+        return kept;
     }
-    return change;
+    return [...kept, toBeat];
 }
 
-/** Changes nothing when the beat the point is leaving has been deselected, so a cleared selection stays clear. */
-function changeSelection(
+/** One direction of a point move: the selections remembered either side of it, and the beats it joins. */
+type SelectionMove = { from: number[]; to: number[]; leavingBeat: number; arrivingBeat: number };
+
+/**
+ * Restores the remembered selection while the user has not touched it. After that, only a selected
+ * beat that the move leaves empty is carried along.
+ */
+function moveSelection(
     setSelectedPoints: SetStateFn<number[]>,
-    leavingBeat: number,
-    { added, removed }: SelectionChange
+    laneId: string,
+    { from, to, leavingBeat, arrivingBeat }: SelectionMove
 ): void {
-    setSelectedPoints((selected) => {
-        if (!selected.includes(leavingBeat)) {
-            return selected;
+    const isLeavingOccupied = isBeatOccupied(laneId, leavingBeat);
+    setSelectedPoints((current) => {
+        if (current === from) {
+            return to;
         }
-        const kept = selected.filter((beat) => beat !== removed);
-        if (added === null || kept.includes(added)) {
-            return kept;
+        if (isLeavingOccupied) {
+            return current;
         }
-        return [...kept, added];
+        return carrySelectedBeat(current, leavingBeat, arrivingBeat, false);
     });
 }
 
@@ -302,8 +302,12 @@ function pushPointMoveUndo({
 
     const finalBeat = finalPoint.beat;
     const finalValue = finalPoint.value;
-    const selectionChange = readSelectionChange({ laneId, fromBeat: origBeat, toBeat: finalBeat, selectedPoints });
-    changeSelection(setSelectedPoints, origBeat, selectionChange);
+    const before = selectedPoints;
+    const after = carrySelectedBeat(before, origBeat, finalBeat, isBeatOccupied(laneId, origBeat));
+    const forward: SelectionMove = { from: before, to: after, leavingBeat: origBeat, arrivingBeat: finalBeat };
+    const backward: SelectionMove = { from: after, to: before, leavingBeat: finalBeat, arrivingBeat: origBeat };
+
+    moveSelection(setSelectedPoints, laneId, forward);
     pushUndoEntry(
         'Move automation point',
         () => {
@@ -311,8 +315,7 @@ function pushPointMoveUndo({
                 return;
             }
             if (updateAutomationPoint(laneId, finalBeat, origValue, origBeat, capturedId)) {
-                const { added, removed } = selectionChange;
-                changeSelection(setSelectedPoints, finalBeat, { added: removed, removed: added });
+                moveSelection(setSelectedPoints, laneId, backward);
             }
         },
         () => {
@@ -320,7 +323,7 @@ function pushPointMoveUndo({
                 return;
             }
             if (updateAutomationPoint(laneId, origBeat, finalValue, finalBeat, capturedId)) {
-                changeSelection(setSelectedPoints, origBeat, selectionChange);
+                moveSelection(setSelectedPoints, laneId, forward);
             }
         }
     );
@@ -333,8 +336,8 @@ export const onPointMouseDown = (
     setDragPointBeat: SetStateFn<number | null>,
     setSelectedPoints: SetStateFn<number[]>,
     coords: CoordFns,
-    pointId?: string,
-    selectedPoints: readonly number[] = []
+    pointId: string | undefined,
+    selectedPoints: number[]
 ): DragCancel => {
     event.stopPropagation();
     const rect = coords.getRect();

@@ -367,7 +367,7 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5)]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50, shiftKey: true });
@@ -385,7 +385,7 @@ describe('automationDrag', () => {
             };
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
@@ -416,7 +416,7 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5)]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
@@ -449,7 +449,7 @@ describe('automationDrag', () => {
             };
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
@@ -476,7 +476,7 @@ describe('automationDrag', () => {
             const lane = makeLane([neighbor, target]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target'),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target', []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
             fireEvent.mouseMove(window, { clientX: 50, clientY: 30 });
@@ -509,7 +509,7 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5, { id: 'target' })]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target'),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target', []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
             fireEvent.mouseMove(window, { clientX: 40, clientY: 30 });
@@ -541,7 +541,7 @@ describe('automationDrag', () => {
             const lane = makeLane(points);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, id),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, id, []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
             fireEvent.mouseMove(window, { clientX: 50, clientY: 30 });
@@ -555,7 +555,7 @@ describe('automationDrag', () => {
             const lane = makeLane([makePoint(2, 0.5, { id: 'target' })]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target'),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, 'target', []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
             fireEvent.mouseMove(window, { clientX: 50, clientY: 30 });
@@ -571,7 +571,7 @@ describe('automationDrag', () => {
             mocks.updateAutomationPoint.mockReturnValueOnce(false).mockReturnValueOnce(true);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 70 });
             fireEvent.mouseMove(window, { clientX: 40, clientY: 40 });
@@ -602,7 +602,7 @@ describe('automationDrag', () => {
             mocks.updateAutomationPoint.mockReturnValueOnce(true).mockReturnValueOnce(false);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 70 });
             fireEvent.mouseMove(window, { clientX: 35, clientY: 40 });
@@ -638,7 +638,7 @@ describe('automationDrag', () => {
             };
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });
@@ -654,7 +654,7 @@ describe('automationDrag', () => {
             };
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) =>
-                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords),
+                    onPointMouseDown(2, event, lane, setDragPointBeat, setSelectedPoints, coords, undefined, []),
             });
 
             fireEvent.mouseDown(surface, { clientX: 20, clientY: 50 });

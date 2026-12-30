@@ -27,8 +27,12 @@ const findPartner = (
     own: readonly AutomationPoint[],
     others: readonly AutomationPoint[]
 ): AutomationPoint | undefined => {
-    const rank = own.filter((candidate) => isSamePoint(candidate, point)).indexOf(point);
-    return others.filter((candidate) => isSamePoint(candidate, point))[rank];
+    // `others` is the few edited points, so a lane point with no candidate never costs a lane-wide ranking.
+    const candidates = others.filter((candidate) => isSamePoint(candidate, point));
+    if (candidates.length === 0) {
+        return undefined;
+    }
+    return candidates[own.filter((candidate) => isSamePoint(candidate, point)).indexOf(point)];
 };
 
 const hasSameShape = (first: AutomationPoint, second: AutomationPoint): boolean =>

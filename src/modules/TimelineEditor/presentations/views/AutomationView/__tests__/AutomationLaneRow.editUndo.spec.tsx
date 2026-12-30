@@ -416,6 +416,79 @@ describe('AutomationLaneRow edit history', () => {
             expect(storedPoints().map((point) => point.id)).toEqual(['moved', 'stays']);
         });
 
+        it.each([
+            {
+                name: 'selecting everything',
+                reselect: () => {
+                    const row = screen.getByRole('group', { name: 'Pan automation lane' });
+                    fireEvent.keyDown(row, { key: 'a', metaKey: true });
+                },
+            },
+            {
+                name: 'clearing and picking the beat again',
+                reselect: (container: HTMLElement) => {
+                    const row = screen.getByRole('group', { name: 'Pan automation lane' });
+                    fireEvent.keyDown(row, { key: 'Escape' });
+                    toggleSelection(container, 0);
+                },
+            },
+        ])('keeps the point that stayed selected after $name and undoing the drop', async ({ reselect }) => {
+            const container = renderLane(movePoints());
+            toggleSelection(container, 0);
+            dropOntoSecondPoint(container);
+            reselect(container);
+
+            await undoLast();
+            pressDelete();
+
+            expect(storedPoints().map((point) => point.id)).toEqual(['moved']);
+        });
+
+        it.each([
+            { name: 'back when the move is undone', redoes: false },
+            { name: 'forward again when the move is redone', redoes: true },
+        ])('takes a selection made after the move $name', async ({ redoes }) => {
+            const container = renderLane(movePoints());
+            dragFirstPoint(container, 100);
+            fireEvent.mouseUp(window, { clientX: 100, clientY: 50 });
+            toggleSelection(container, 0);
+
+            await undoLast();
+            if (redoes) {
+                await redoLast();
+            }
+            pressDelete();
+
+            expect(storedPoints().map((point) => point.id)).toEqual(['stays']);
+        });
+
+        it('returns to the first selection after two moves and two undos', async () => {
+            const container = renderLane(movePoints());
+            selectAndDrag(container);
+            fireEvent.mouseUp(window, { clientX: 100, clientY: 50 });
+            dragFirstPoint(container, 120);
+            fireEvent.mouseUp(window, { clientX: 120, clientY: 50 });
+
+            await undoLast();
+            await undoLast();
+            pressDelete();
+
+            expect(storedPoints().map((point) => point.id)).toEqual(['stays']);
+        });
+
+        it('returns to the one beat when the move left the other half of a jump behind', async () => {
+            const partner: AutomationPoint = { id: 'partner', beat: 2, value: 0.9, curve: 'linear', tension: 0 };
+            const container = renderLane(movePoints().toSpliced(1, 0, partner));
+            selectAndDrag(container);
+            fireEvent.mouseUp(window, { clientX: 100, clientY: 50 });
+
+            await undoLast();
+            expect(screen.getByText('1 sel')).toBeInTheDocument();
+            pressDelete();
+
+            expect(storedPoints().map((point) => point.id)).toEqual(['stays']);
+        });
+
         it('keeps the other half of a jump selected', () => {
             const partner: AutomationPoint = { id: 'partner', beat: 2, value: 0.9, curve: 'linear', tension: 0 };
             const container = renderLane(movePoints().toSpliced(1, 0, partner));
