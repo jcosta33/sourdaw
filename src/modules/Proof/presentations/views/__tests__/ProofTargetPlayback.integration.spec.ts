@@ -1,3 +1,4 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -40,7 +41,7 @@ import { setPlayback, stopPlayback } from '#/modules/Transport/useCases';
 
 import { createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
-import { selectProofPatch } from '../../../useCases/selectProofPatch';
+import { ProofPanel } from '../ProofPanel';
 
 vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>();
@@ -143,6 +144,7 @@ describe('master Proof target playback', () => {
 
     afterEach(async () => {
         await releaseMasterPlayback();
+        cleanup();
         resetProofForProject();
         clearHandlerRegistry();
         clearUndoHistory();
