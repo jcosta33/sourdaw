@@ -152,13 +152,16 @@ test('Crust Sat Mix automation survives durable reopen in the exported WAV', asy
     }
 
     async function setMix(value: number): Promise<void> {
-        await page.evaluate(async ({ deviceId, value }) => {
-            const { executeAppAction } = await import('/src/modules/Command/useCases/index.ts');
-            await executeAppAction({
-                type: 'setDeviceParameter',
-                payload: { deviceId, paramId: 'satMix', value, automationRecordingPolicy: 'suppressed' },
-            });
-        }, { deviceId: seed.deviceId, value });
+        await page.evaluate(
+            async ({ deviceId, value }) => {
+                const { executeAppAction } = await import('/src/modules/Command/useCases/index.ts');
+                await executeAppAction({
+                    type: 'setDeviceParameter',
+                    payload: { deviceId, paramId: 'satMix', value, automationRecordingPolicy: 'suppressed' },
+                });
+            },
+            { deviceId: seed.deviceId, value }
+        );
     }
 
     async function sourceWitness() {
