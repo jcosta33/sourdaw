@@ -186,6 +186,10 @@ describe('custom-lane binding', () => {
         expectRefusalAfter((record, fixture) => replaceBinding(record, { gitdir: fixture.siblingGitdir }));
     });
 
+    it('refuses a record whose primaryRoot differs', () => {
+        expectRefusalAfter((record, fixture) => replaceBinding(record, { primaryRoot: fixture.siblingLane }));
+    });
+
     it('refuses a record whose custom-lane id is invalid', () => {
         expectRefusalAfter((record) => ({ ...record, id: 'custom-not-a-lane-id' }));
     });
@@ -201,6 +205,10 @@ describe('custom-lane binding', () => {
             );
             return { ...record, binding };
         });
+    });
+
+    it('refuses a record whose binding carries an extra field', () => {
+        expectRefusalAfter((record) => ({ ...record, binding: { ...record.binding, unexpected: 'field' } }));
     });
 
     it('refuses a record whose checkout identity is not a string', () => {
