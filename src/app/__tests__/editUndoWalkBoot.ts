@@ -204,7 +204,11 @@ function stubAudioGlobals(): void {
 }
 
 /** Boots the production write path over an empty project that holds only the master track. */
-export function bootWalkProject(createEngine: typeof createAudioEngine = createWalkAudioEngine): void {
+export function bootWalkProject(): void {
+    bootWalkProjectWithAudioEngine(createWalkAudioEngine);
+}
+
+export function bootWalkProjectWithAudioEngine(createEngine: typeof createAudioEngine): void {
     Container.clear();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('edit/undo property walk');

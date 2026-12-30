@@ -21,7 +21,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { configureOfflineRenderProjections } from '../configureOfflineRenderProjections';
 import { registerDeviceEnginePorts } from '../registerDeviceEnginePorts';
 
-import { bootWalkProject, readWalkProjectId, teardownWalkProject } from './editUndoWalkBoot';
+import { bootWalkProjectWithAudioEngine, readWalkProjectId, teardownWalkProject } from './editUndoWalkBoot';
 
 let cursorBeat = 2;
 let startedWorkers = 0;
@@ -152,7 +152,7 @@ export function setCursorBeat(beat: number): void {
 
 export function setupGainWritePassFixture(): void {
     vi.clearAllMocks();
-    bootWalkProject(() => {
+    bootWalkProjectWithAudioEngine(() => {
         registerDeviceEnginePorts();
         return createAudioEngine();
     });
