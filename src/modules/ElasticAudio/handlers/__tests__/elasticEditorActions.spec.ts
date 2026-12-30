@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction } from '#/modules/Command/useCases';
-import { defaultElasticAudioState, elasticAudioStore } from '../../stores';
+
+import { defaultElasticAudioState, elasticAudioStore } from '../../stores/elasticAudio';
 import { getElasticAudioHandlers } from '../../useCases/getElasticAudioHandlers';
 
 describe('elastic editor actions', () => {

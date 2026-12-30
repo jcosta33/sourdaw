@@ -40,7 +40,6 @@ import {
     toggleWarpMarkerLock,
 } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { getElasticAudioHandlers } from '#/modules/ElasticAudio/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -83,6 +82,7 @@ import {
 } from '../../../models/TransientOnsetWorker';
 import { defaultElasticAudioState, elasticAudioStore } from '../../../stores/elasticAudio';
 import { detectElasticEditorTransients } from '../../../useCases/elasticAudio/detectElasticEditorTransients';
+import { getElasticAudioHandlers } from '../../../useCases/getElasticAudioHandlers';
 import { detectTransients } from '../../../useCases/elasticAudio/detectTransients';
 import { setElasticSensitivityRootIdentityCapture } from '../../../useCases/elasticAudio/elasticSensitivityDependencies';
 import { initElasticEditorSelectionFollow } from '../../../useCases/elasticAudio/initElasticEditorSelectionFollow';

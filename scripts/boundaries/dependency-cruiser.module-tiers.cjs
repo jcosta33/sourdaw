@@ -196,8 +196,7 @@ const acceptedTierEdges = [
         reason:
             "Arrangement's transient-detection command handler orchestrates the Arrangement-owned warp-marker " +
             'capture and delegates onset analysis to the ElasticAudio use case through the useCases barrel, ' +
-            'which owns the transient lifecycle over Arrangement-owned markers. It retires when the handler ' +
-            'moves to an ElasticAudio handler map registered in src/app/getProductionCommandHandlerMaps.ts.',
+            'which owns the transient lifecycle over Arrangement-owned markers.',
     },
     {
         from: 'AudioEngine',

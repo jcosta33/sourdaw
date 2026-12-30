@@ -1,5 +1,6 @@
-import { closeElasticEditor } from '../useCases/elasticAudio/closeElasticEditor';
 import { createHandler } from '#/utils/createHandler';
+
+import { closeElasticEditor } from '../useCases/elasticAudio/closeElasticEditor';
 
 export const handleCloseElasticEditor = createHandler<'closeElasticEditor'>({
     execute: () => {
