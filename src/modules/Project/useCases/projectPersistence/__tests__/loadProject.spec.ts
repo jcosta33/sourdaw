@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { branchStore } from '#/modules/CrdtDocument/stores';
 import {
@@ -21,6 +22,8 @@ import { newProject } from '../newProject';
 import { setProjectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
 import { resetProjectIdentityTransitionDependencies } from '../resetProjectIdentityTransitionDependencies';
 import { saveProject } from '../saveProject/saveProject';
+
+fillCommittedLoopSlotsPort();
 
 const CANONICAL_PROJECT_ID = '405e744b-dead-843a-9395-86fdcd66368c';
 

@@ -38,7 +38,7 @@
     --color-bg-slot: var(--surface-deep);
     --color-bg-overlay: var(--surface-overlay);
     --color-bg-dialog: var(--surface-dialog);
-    --color-bg-scrim: rgba(0, 0, 0, 0.85);
+    --color-bg-scrim: rgba(0, 0, 0, 0.6);
 
     /* Expanded Semantic Aliases */
     --color-surface-app: var(--surface-deep);
@@ -290,14 +290,31 @@
     --color-meter-grid: rgba(255, 255, 255, 0.08);
     --color-meter-peakHold: rgba(255, 255, 255, 0.4);
 
-    /* Piano-roll canvas grid ink (read back through resolveToken). Light overrides use dark warm ink
-       so subdivisions and rows stay visible on the cream overlay; dark keeps the previous alphas. */
-    --color-piano-roll-grid-subdivision: rgba(255, 255, 255, 0.02);
-    --color-piano-roll-grid-black-key: rgba(255, 255, 255, 0.02);
-    --color-piano-roll-grid-beat: rgba(255, 255, 255, 0.05);
-    --color-piano-roll-grid-row: rgba(255, 255, 255, 0.06);
-    --color-piano-roll-grid-c-row: rgba(255, 255, 255, 0.12);
-    --color-piano-roll-grid-bar: rgba(255, 255, 255, 0.15);
+    /* Piano-roll canvas colours (read back through resolveToken). The light grid lines are the faintest
+       that keep their contrast on both light row colours. */
+    --color-piano-roll-row: #141210;
+    --color-piano-roll-row-shaded: #060505;
+    --color-piano-roll-line-row: rgba(255, 240, 218, 0.05);
+    --color-piano-roll-line-snap: rgba(255, 240, 218, 0.03);
+    --color-piano-roll-line-beat: rgba(255, 240, 218, 0.09);
+    --color-piano-roll-line-bar: rgba(255, 240, 218, 0.24);
+    --color-piano-roll-ruler: #080707;
+    --color-piano-roll-bar-number: #f0ece7;
+    --color-piano-roll-beat-number: #88837d;
+    --color-piano-roll-note-ground: #0b0908;
+    /* Mixed into a track colour to make a note's line colour. */
+    --color-piano-roll-note-ink: #fff0d6;
+    --color-piano-roll-note-selected: #ffeed6;
+    --color-piano-roll-note-pointed: rgba(255, 255, 255, 0.3);
+    --piano-roll-note-edge-share: 80%;
+    --piano-roll-ghost-share: 42%;
+    /* Row and snap lines. */
+    --piano-roll-fine-line-width: 1px;
+    /* Frames, lasso, the edge of a dragged note and of the silent span. */
+    --color-piano-roll-ink: #f0ece7;
+    --color-piano-roll-silent: #000000;
+    /* How strongly the silent span is veiled in that colour. */
+    --piano-roll-silent-share: 59%;
 
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
@@ -320,6 +337,26 @@
     --color-slider-cap-face: #7a4b30;
     --color-slider-cap-foot: #3a2113;
     --shadow-slider-cap: 0 1.5px 1.5px -0.5px #000000;
+
+    /* The on-screen keyboard: the near ivories are the keys the computer keyboard reaches, the far ones the
+       rest; each ivory has a darker front edge, and the black keys a lighter one. A held key mixes the
+       track's colour with `held-mix` and keeps its lightness inside these bounds. */
+    --color-virtual-key-near-top: #a99f91;
+    --color-virtual-key-near-bottom: #c9bfb1;
+    --color-virtual-key-near-front: #8d8375;
+    --color-virtual-key-far-top: #6f675d;
+    --color-virtual-key-far-bottom: #90877b;
+    --color-virtual-key-far-front: #5a5349;
+    --color-virtual-key-gap: #15100d;
+    --color-virtual-key-black: #141211;
+    --color-virtual-key-black-front: #2a2724;
+    --color-virtual-key-ink: #1d1611;
+    --color-virtual-key-black-ink: #c4bfb9;
+    --color-virtual-key-held-ink: #0f0600;
+    --color-virtual-key-held-mix: #fff0d6;
+    --virtual-key-held-min-lightness: 0.62;
+    --virtual-key-held-max-lightness: 1;
+    --color-virtual-key-velocity-fill: var(--color-control-fill-patina);
 
     /* Controls: a key is cut into the panel, brass fills the primary action and a cap is brushed metal that
        stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */

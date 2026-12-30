@@ -9,7 +9,7 @@ import {
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { cacheAudioBuffer, clearCachedAudioBuffers, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { cacheAudioBuffer, clearRuntimeCachedAudioBuffers, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -405,7 +405,7 @@ describe('registered Freeze failure settlement', () => {
             expect(activeFreezeTasks.size).toBe(0);
             expect(notices).toHaveLength(1);
         } finally {
-            clearCachedAudioBuffers();
+            await clearRuntimeCachedAudioBuffers();
         }
     });
 

@@ -2,16 +2,18 @@ import { useState, type ReactElement } from 'react';
 
 import { Plus } from 'lucide-react';
 
-import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
-import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
 import { tokenSource } from '#/styles/tokenSource';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DevicePanelGallery } from './ControlGalleryDevicePanel';
+import { LedGallery, SliderGallery } from './ControlGalleryLevels';
 import { GallerySection } from './ControlGallerySection';
+import { SidebarControlGallery } from './ControlGallerySidebar';
+import { SWATCHES } from './controlGallerySwatches';
+import { ValueReadoutGallery } from './ControlGalleryValueReadouts';
 import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
 import { DawKeySlot } from './DawKeySlot';
@@ -25,7 +27,6 @@ import { DesignTokenGallery } from './DesignTokenGallery';
 import { DevicePresetSlot } from './DevicePresetSlot';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
-import { LED } from './LED';
 import { MechanicalSwitch } from './MechanicalSwitch';
 import { MixerStripValue } from './MixerStripValue';
 import { RotaryKnob } from './RotaryKnob';
@@ -59,19 +60,13 @@ const LED_TONES = [
     'sage',
     'copper',
 ] as const;
-const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'panel-lg'] as const;
+const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'panel-lg', 'card'] as const;
 // Only the knob takes the device colours, so they stay out of the tones the chips share.
 const DEVICE_KNOB_TONES = ['gluten', 'fermenter', 'toaster'] as const;
 const PRESET_NAMES = ['Drum Bus', 'Vocal Glue', 'A preset with a name far too long for the slot'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default', 'panel-sm', 'panel'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default', 'lg', 'xl', 'panel-sm', 'panel'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
-const SWATCHES = [
-    { value: 'var(--color-text-primary)', label: 'Text colour' },
-    { value: 'var(--color-bg-app)', label: 'App colour' },
-    { value: 'var(--color-accent-amber)', label: 'Amber' },
-    { value: 'var(--color-accent-indigo)', label: 'Indigo' },
-] as const;
 const ICON_SIZES = [
     'icon-xs',
     'icon-sm',
@@ -476,27 +471,13 @@ function SwitchGallery(): ReactElement {
     );
 }
 
-function SliderGallery(): ReactElement {
-    const [level, setLevel] = useState([40]);
-    const [pan, setPan] = useState(0);
-    return (
-        <GallerySection title="Slider">
-            <Slider className="w-48" value={level} onValueChange={setLevel} aria-label="Gallery level slider" />
-            <Slider className="w-48" value={[60]} disabled aria-label="Gallery disabled slider" />
-            <Slider orientation="vertical" value={[70]} aria-label="Gallery vertical slider" />
-            <div className="w-48">
-                <BipolarSlider value={pan} onValueChange={setPan} min={-1} max={1} label="Pan" />
-            </div>
-        </GallerySection>
-    );
-}
-
 function ReadoutGallery(): ReactElement {
     const [value, setValue] = useState(12);
     return (
         <GallerySection title="Readout">
             <ValueField value={value} onChange={setValue} unit=" ms" label="Delay" />
             <ValueField value={3} onChange={() => {}} readOnly ariaLabel="Gallery read-only value" />
+            <ValueReadoutGallery />
             <MixerStripValue>-6.0 dB</MixerStripValue>
             <MixerStripValue size="sm">-12.0</MixerStripValue>
             {LED_TONES.map((tone) => (
@@ -514,30 +495,6 @@ function ReadoutGallery(): ReactElement {
                     Well cluster
                 </Button>
             </DawTransportCluster>
-        </GallerySection>
-    );
-}
-
-function LedGallery(): ReactElement {
-    return (
-        <GallerySection title="LED">
-            <div className="flex items-center gap-2">
-                <LED on={false} variant="cyan" />
-                <span>Idle</span>
-            </div>
-            <div className="flex items-center gap-2">
-                <LED on variant="mint" />
-                <span>Signal</span>
-            </div>
-            <div className="flex items-center gap-2">
-                <LED on variant="red" />
-                <span>Clipping</span>
-            </div>
-            <LED on variant="amber" size="sm" />
-            <LED on variant="cyan" size="lg" />
-            <LED on={false} variant="mint" />
-            <LED on={false} variant="amber" />
-            <LED on={false} variant="red" />
         </GallerySection>
     );
 }
@@ -609,6 +566,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <RowGallery />
                 <InlineInputGallery />
                 <SwatchGallery />
+                <SidebarControlGallery />
                 <LatchGallery />
                 <ChipGallery />
                 <SwitchGallery />

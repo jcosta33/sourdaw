@@ -304,7 +304,7 @@ export const TrackListView = ({
     return (
         <Stack
             shrink={false}
-            className="@container/track-column h-full border-r border-border/30 bg-surface-well"
+            className="@container/track-column h-full bg-surface-well"
             style={style}
             data-onboarding="track-list"
             onKeyDown={claimDestructiveKey}

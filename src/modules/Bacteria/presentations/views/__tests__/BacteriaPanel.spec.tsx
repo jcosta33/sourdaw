@@ -1,8 +1,11 @@
-import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { bacteriaStore, DEFAULT_BACTERIA_STATE } from '../../../stores/bacteriaStore';
 import { BacteriaPanel } from '../BacteriaPanel';
+
+const tab = (name: string): HTMLElement =>
+    within(screen.getByRole('tablist', { name: 'Bacteria sections' })).getByRole('tab', { name });
 
 describe('BacteriaPanel', () => {
     beforeEach(() => {
@@ -18,110 +21,78 @@ describe('BacteriaPanel', () => {
         expect(screen.getByText('Band energy')).toBeInTheDocument();
     });
 
-    it.each([1, 2, 3, 4, 5] as const)('keeps task navigation local for legacy level %s', (uiLevel) => {
+    it('stands the band strips and the crossover map in Signal once each', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+
+        expect(screen.getAllByRole('grid', { name: 'Bands' })).toHaveLength(1);
+        expect(screen.getByText('Crossover tray')).toBeInTheDocument();
+        expect(screen.getByText('Band cards')).toBeInTheDocument();
+        expect(screen.getByText('Signal petri')).toBeInTheDocument();
+    });
+
+    it.each([1, 2, 3, 4, 5] as const)('opens on Signal and keeps the tabs local for legacy level %s', (uiLevel) => {
         bacteriaStore.set({ 'dev-1': { ...DEFAULT_BACTERIA_STATE, uiLevel } });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        expect(screen.getByRole('button', { name: 'Morph', pressed: true })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Route' }));
-        expect(screen.getByRole('button', { name: 'Route', pressed: true })).toBeInTheDocument();
-        expect(screen.getByRole('searchbox', { name: 'Search Bacteria presets' })).toBeVisible();
+        expect(tab('Signal')).toHaveAttribute('aria-selected', 'true');
+        fireEvent.click(tab('Motion'));
+        expect(tab('Motion')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('button', { name: 'Presets' })).toBeVisible();
         expect(bacteriaStore.value?.['dev-1']?.uiLevel).toBe(uiLevel);
     });
 
-    it('opens and dismisses the preset picker while keeping search available', () => {
-        const ancestorKeyDown = vi.fn();
-        render(
-            <div onKeyDown={ancestorKeyDown}>
-                <BacteriaPanel deviceId="dev-1" />
-            </div>
-        );
-        const search = screen.getByRole('searchbox', { name: 'Search Bacteria presets' });
-        fireEvent.focus(search);
-        expect(screen.getByRole('complementary', { name: 'Bacteria presets' })).toBeVisible();
-        fireEvent.keyDown(search, { key: 'Escape' });
-        expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
-        fireEvent.change(search, { target: { value: 'Tube' } });
-        expect(screen.getByRole('complementary', { name: 'Bacteria presets' })).toBeVisible();
-        expect(screen.getByRole('button', { name: /Tube Crunch/ })).toBeVisible();
-        fireEvent.keyDown(search, { key: 'Escape' });
-        expect(search).toHaveValue('');
-        expect(ancestorKeyDown).not.toHaveBeenCalled();
-        fireEvent.keyDown(search, { key: 'Escape' });
-        expect(ancestorKeyDown).toHaveBeenCalledTimes(1);
-        expect(ancestorKeyDown.mock.calls[0]?.[0].key).toBe('Escape');
-        expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
+    it('moves along the tabs by arrow, Home and End, and shows the one that is activated in the tab panel', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+        const panel = screen.getByRole('tabpanel', { name: 'Signal' });
+        expect(tab('Signal')).toHaveAttribute('aria-controls', panel.id);
+        tab('Signal').focus();
+
+        fireEvent.keyDown(tab('Signal'), { key: 'ArrowRight' });
+
+        expect(tab('Motion')).toHaveFocus();
+        expect(tab('Signal')).toHaveAttribute('aria-selected', 'true');
+
+        // Enter and Space reach a button as its click.
+        fireEvent.click(tab('Motion'));
+
+        expect(screen.getByRole('tabpanel', { name: 'Motion' })).toBe(panel);
+        expect(within(panel).getByRole('group', { name: 'Morph snapshots' })).toBeInTheDocument();
+        expect(within(panel).getByRole('slider', { name: 'Speed' })).toBeInTheDocument();
+        expect(within(panel).getByText('Source dock')).toBeInTheDocument();
+
+        fireEvent.keyDown(tab('Motion'), { key: 'End' });
+        expect(tab('Shapes')).toHaveFocus();
+        fireEvent.click(tab('Shapes'));
+
+        expect(within(panel).getByText('Shaper bench')).toBeInTheDocument();
+        expect(within(panel).getByText('Spectral gate')).toBeInTheDocument();
+
+        fireEvent.keyDown(tab('Shapes'), { key: 'Home' });
+        expect(tab('Signal')).toHaveFocus();
     });
 
-    it('keeps search text and preset picker open when Escape cancels an IME composition', () => {
-        const ancestorKeyDown = vi.fn();
-        render(
-            <div onKeyDown={ancestorKeyDown}>
-                <BacteriaPanel deviceId="dev-1" />
-            </div>
-        );
+    it('opens a newly chosen tab at its top and leaves the chosen one where it was', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+        const controls = screen.getByRole('region', { name: 'Bacteria controls' });
+        controls.scrollTop = 120;
 
-        const search = screen.getByRole('searchbox', { name: 'Search Bacteria presets' });
-        fireEvent.focus(search);
-        fireEvent.change(search, { target: { value: 'Tube' } });
-        expect(screen.getByRole('complementary', { name: 'Bacteria presets' })).toBeVisible();
+        fireEvent.click(tab('Signal'));
 
-        const composingEscape = createEvent.keyDown(search, {
-            key: 'Escape',
-            isComposing: true,
-            bubbles: true,
-            cancelable: true,
-        });
-        fireEvent(search, composingEscape);
+        expect(controls.scrollTop).toBe(120);
 
-        expect(search).toHaveValue('Tube');
-        expect(screen.getByRole('complementary', { name: 'Bacteria presets' })).toBeVisible();
-        expect(composingEscape.defaultPrevented).toBe(false);
-        expect(ancestorKeyDown).not.toHaveBeenCalled();
+        fireEvent.click(tab('Motion'));
 
-        fireEvent.keyDown(search, { key: 'Escape' });
-
-        expect(search).toHaveValue('');
-        expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Bacteria controls' })).toBe(controls);
+        expect(controls.scrollTop).toBe(0);
     });
 
-    it('returns focus to search when Escape is pressed on a preset result', () => {
-        const ancestorKeyDown = vi.fn();
-        render(
-            <div onKeyDown={ancestorKeyDown}>
-                <BacteriaPanel deviceId="dev-1" />
-            </div>
-        );
-        const search = screen.getByRole('searchbox', { name: 'Search Bacteria presets' });
-        fireEvent.focus(search);
-        const preset = screen.getByRole('button', { name: /Tube Crunch/ });
-        preset.focus();
-        fireEvent.keyDown(preset, { key: 'Escape' });
-        expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
-        expect(search).toHaveFocus();
-        expect(ancestorKeyDown).not.toHaveBeenCalled();
+    it('clears the window width handle with its scroller', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+
+        expect(screen.getByRole('region', { name: 'Bacteria controls' })).toHaveClass('device-window-scroller');
     });
 
-    it('associates each open preset picker with its own search field', () => {
-        render(
-            <>
-                <BacteriaPanel deviceId="one" />
-                <BacteriaPanel deviceId="two" />
-            </>
-        );
-        const searches = screen.getAllByRole('searchbox', { name: 'Search Bacteria presets' });
-        fireEvent.focus(searches[0]!);
-        fireEvent.focus(searches[1]!);
-        const pickerIds = searches.map((search) => search.getAttribute('aria-controls'));
-        expect(pickerIds[0]).toBeTruthy();
-        expect(pickerIds[1]).toBeTruthy();
-        expect(pickerIds[0]).not.toBe(pickerIds[1]);
-        for (const id of pickerIds) {
-            expect(document.getElementById(id!)).toHaveAttribute('aria-label', 'Bacteria presets');
-        }
-    });
-
-    it('preserves Band 6 and Body when returning from Lab to Shape', () => {
+    it('preserves Band 6 and Body across the tabs', () => {
         bacteriaStore.set({
             'dev-1': {
                 ...DEFAULT_BACTERIA_STATE,
@@ -130,7 +101,6 @@ describe('BacteriaPanel', () => {
         });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
         fireEvent.click(screen.getByRole('button', { name: 'Band 6' }));
         fireEvent.click(screen.getByRole('button', { name: 'Body' }));
         expect(screen.getByRole('group', { name: 'Body' })).toBeInTheDocument();
@@ -138,11 +108,11 @@ describe('BacteriaPanel', () => {
             within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
         ).toHaveAttribute('aria-selected', 'true');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Mod' }));
+        fireEvent.click(tab('Motion'));
         expect(screen.getByRole('slider', { name: 'Speed' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Band 6' })).toHaveAttribute('aria-pressed', 'true');
 
-        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
+        fireEvent.click(tab('Signal'));
+        expect(screen.getByRole('button', { name: 'Band 6' })).toHaveAttribute('aria-pressed', 'true');
         expect(
             within(screen.getByRole('grid', { name: 'Bands' })).getByRole('row', { name: 'Band 6' })
         ).toHaveAttribute('aria-selected', 'true');

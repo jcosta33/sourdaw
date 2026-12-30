@@ -83,6 +83,7 @@ const DEVICE_EDITORS = {
     bacteria: {
         label: 'Bacteria',
         accent: DEVICE_ACCENTS.rose,
+        deviceColor: 'var(--color-device-bacteria)',
         render: (id: string) => <BacteriaPanel deviceId={id} />,
     },
     grinder: {
@@ -97,7 +98,12 @@ const DEVICE_EDITORS = {
         accent: DEVICE_ACCENTS.peach,
         render: (id: string | null) => <YeastPanel deviceId={id} />,
     },
-    crust: { label: 'Crust', accent: DEVICE_ACCENTS.cyan, render: (id: string) => <CrustPanel deviceId={id} /> },
+    crust: {
+        label: 'Crust',
+        accent: DEVICE_ACCENTS.cyan,
+        deviceColor: 'var(--color-device-crust)',
+        render: (id: string) => <CrustPanel deviceId={id} />,
+    },
     sampler: { label: 'Sampler', accent: DEVICE_ACCENTS.peach, render: (id: string) => <CrumbsPanel deviceId={id} /> },
     grandBoule: {
         label: 'Grand Boule',

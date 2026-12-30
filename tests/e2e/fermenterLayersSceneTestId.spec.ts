@@ -225,7 +225,7 @@ for (const theme of THEMES) {
         const pad = fermenter(page).getByRole('group', { name: 'Scene morph', exact: true });
         const x = pad.getByRole('slider', { name: 'Scene morph X', exact: true });
         const y = pad.getByRole('slider', { name: 'Scene morph Y', exact: true });
-        await expect(pad.locator('[data-pad-halo]')).toHaveCount(0);
+        await expect(pad.locator('[data-pad-puck]')).toHaveCSS('border-top-width', '2px');
 
         await x.focus();
         await page.keyboard.press('Shift+Tab');
@@ -242,7 +242,8 @@ for (const theme of THEMES) {
         await expect(y).toBeFocused();
         await page.keyboard.press('End');
         await expect(y).toHaveAttribute('aria-valuetext', 'Bottom to top 100%');
-        await expect(pad.locator('[data-pad-halo]')).toHaveCount(1);
+        await expect(pad.locator('[data-pad-puck]')).toHaveCSS('border-top-width', '0px');
+        await expect(pad.locator('[data-pad-puck]')).toHaveCSS('box-shadow', 'none');
 
         await page.emulateMedia({ forcedColors: 'active' });
         await expect(pad).toHaveCSS('outline-style', 'solid');

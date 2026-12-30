@@ -365,6 +365,11 @@
         justify-content: flex-end;
     }
 
+    /* With no meter, the last key ends where it does in a metered row, clear of the column's resize handle. */
+    .track-row-channel .track-row-line:not(:has(> canvas)) {
+        margin-right: -2px;
+    }
+
     /* The keys join the line's own items, to be ordered among M, S and the meter. */
     .track-row-channel .track-row-actions {
         display: contents;
@@ -495,8 +500,8 @@
 }
 
 /* A column under the narrowest, which only a window too small for it forces: the name gives way first,
- * then the meter, and the keys stay whole. The column's content is its width less a 1px border. */
-@container track-column (width < 135px) {
+ * then the meter, and the keys stay whole. */
+@container track-column (width < 136px) {
     .track-row-channel {
         --track-name-min: 0px;
     }
@@ -513,8 +518,8 @@
 @container track-list (max-width: 205px) {
     .track-row-folder {
         gap: 2px;
-        /* More's press area ends 3px in, where the column's resize handle starts. */
-        padding-right: 5px;
+        /* More's press area ends 4px in, where the column's resize handle starts. */
+        padding-right: 6px;
     }
 
     /* The chevron's 24px square starts at the row's side, and the title stays where it was. */

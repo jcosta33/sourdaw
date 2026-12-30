@@ -1,155 +1,69 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
 import { Plus } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
-import { DawHitArea } from '#/components/daw/DawHitArea';
-import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
-import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Slider } from '#/components/ui/slider';
 import {
     commitSendEdit,
-    commitSendLevel,
-    compileSendPreFaderAction,
+    compileSendLevelAction,
+    getTrackById,
     listSendDestinations,
     nextDefaultTrackName,
 } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { setSend as previewSend } from '#/modules/Routing/useCases';
-import { gainToDb, levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { ControlHeader } from '../../components/Inspector/ControlHeader';
-import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 import { useTracks } from '../../hooks/useTracks';
+
+import { AddSendMenu } from './AddSendMenu';
+import { SendRow } from './SendRow';
+import { useSendRowFocus } from './useSendRowFocus';
 
 type SendsEditorProps = {
     track: Track;
 };
 
-/**
- * Sends read out in decibels, matching the control law (FX-7). A percentage of
- * a linear amplitude is not a level a mixing engineer can act on: "50%" is
- * -6 dB, not half as loud.
- */
-function formatSendLevel(level: number): string {
-    if (level <= 0) {
-        return '-∞ dB';
-    }
-    return `${gainToDb(level).toFixed(1)} dB`;
+type FedSend = { key: string; bus: Track; send: Track['sends'][number] };
+
+function sendRowKey(trackId: string, busId: string): string {
+    return `${trackId}:${busId}`;
 }
 
-type SendState = Track['sends'][number];
+/** Splits the destinations into the sends the track has and the buses it could still feed. */
+function splitDestinations(track: Track, destinations: readonly Track[]): { fed: FedSend[]; unfed: Track[] } {
+    const fed: FedSend[] = [];
+    const unfed: Track[] = [];
+    for (const bus of destinations) {
+        const send = track.sends.find((state) => state.busId === bus.id);
+        if (send) {
+            fed.push({ key: sendRowKey(track.id, bus.id), bus, send });
+        } else {
+            unfed.push(bus);
+        }
+    }
+    return { fed, unfed };
+}
 
-type SendCardProps = {
-    track: Track;
-    bus: Track;
-    send: SendState | undefined;
+type SendsHeadingProps = {
+    feedsNoOtherBus: boolean;
+    addKey: ReactNode;
 };
 
 /**
- * One send-level gesture: previews on the engine while it moves and commits one
- * action when it ends. The Slider ends every gesture in one commit, including
- * one the browser abandons or a card unmounted mid-drag; this hook orders those
- * commits, so a step taken before the previous one lands is guarded on the
- * level that one wrote, and the card shows the latest committed level until it
- * lands.
+ * The add key sits beside the heading, or beside the line saying a bus feeds
+ * nothing. It only changes grid row, so it keeps its focus and open menu.
  */
-const useSendLevelGesture = (trackId: string, busId: string, send: SendState | undefined) => {
-    const [localLevel, setLocalLevel] = useState<number | null>(null);
-    const latestCommitRef = useRef<Promise<void> | null>(null);
-
-    // The slider keeps showing the committed level until the last commit
-    // settles: an earlier one settling must not drop a later step's level.
-    const commit = (committed: number): void => {
-        setLocalLevel(committed);
-        const pending = commitSendLevel(trackId, busId, committed);
-        latestCommitRef.current = pending;
-        void pending.then(() => {
-            if (latestCommitRef.current === pending) {
-                setLocalLevel(null);
-            }
-        });
-    };
-
-    const preview = (next: number): void => {
-        setLocalLevel(next);
-        previewSend(trackId, busId, next, send?.preFader ?? false);
-    };
-    return { level: localLevel ?? send?.level ?? 0, preview, commit };
-};
-
-const SendCard = ({ track, bus, send }: SendCardProps): ReactElement => {
-    const gesture = useSendLevelGesture(track.id, bus.id, send);
-    const level = gesture.level;
-    const isPreFader = send?.preFader ?? false;
-
-    const togglePreFader = (): void => {
-        if (!send) {
-            return;
-        }
-        void commitSendEdit(compileSendPreFaderAction(track.id, bus.id, send));
-    };
-
-    return (
-        <SurfaceCard className="w-full p-3">
-            <Stack gap={2} className="w-full">
-                <ControlHeader
-                    className="w-full"
-                    label={bus.name}
-                    labelClassName="max-w-[50%] truncate font-medium text-foreground"
-                    value={
-                        <Row gap={1.5}>
-                            <span className="text-[10px] font-mono text-muted-foreground w-8 text-right">
-                                {formatSendLevel(level)}
-                            </span>
-                            <span className="shrink-0 rounded">
-                                <DawHitArea
-                                    onClick={togglePreFader}
-                                    aria-label={`Toggle send to ${bus.name} ${isPreFader ? 'post' : 'pre'}-fader`}
-                                    title={isPreFader ? 'Pre-fader (click for post)' : 'Post-fader (click for pre)'}
-                                >
-                                    <DawMicroBadge
-                                        tone={isPreFader ? 'peach' : 'muted'}
-                                        className={cn('flex transition-colors', !isPreFader && 'hover:text-foreground')}
-                                    >
-                                        {isPreFader ? 'PRE' : 'POST'}
-                                    </DawMicroBadge>
-                                </DawHitArea>
-                            </span>
-                        </Row>
-                    }
-                    valueClassName="font-normal"
-                    title={bus.name}
-                />
-                <Row justify="center" className="w-full px-1">
-                    <Slider
-                        value={[Math.round(levelToSendPosition(level))]}
-                        onValueChange={([value]) => {
-                            if (value === undefined) {
-                                return;
-                            }
-                            gesture.preview(sendPositionToLevel(value));
-                        }}
-                        onValueCommit={([value]) => {
-                            if (value === undefined) {
-                                return;
-                            }
-                            gesture.commit(sendPositionToLevel(value));
-                        }}
-                        max={100}
-                        step={1}
-                        aria-label={`Send to ${bus.name}`}
-                        className="w-full"
-                    />
-                </Row>
-            </Stack>
-        </SurfaceCard>
-    );
-};
+const SendsHeading = ({ feedsNoOtherBus, addKey }: SendsHeadingProps): ReactElement => (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+        <h2 className="col-start-1 row-start-1 text-xs leading-4 text-text-secondary">Sends</h2>
+        {feedsNoOtherBus ? (
+            <p className="col-start-1 row-start-2 truncate text-xs leading-4 text-text-tertiary">Feeds no other bus</p>
+        ) : null}
+        <div className={cn('col-start-2 -my-[5px]', feedsNoOtherBus ? 'row-start-2' : 'row-start-1')}>{addKey}</div>
+    </div>
+);
 
 function getEmptySendState(trackId: string, tracks: readonly Track[]): { title: string; description: string } {
     const hasBusTrack = tracks.some((candidate) => candidate.kind === 'bus');
@@ -176,51 +90,79 @@ function getEmptySendState(trackId: string, tracks: readonly Track[]): { title: 
 
 export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
     const { tracks: allTracks } = useTracks();
-    const buses = listSendDestinations(track.id, allTracks);
-    const emptyState = getEmptySendState(track.id, allTracks);
+    const destinations = listSendDestinations(track.id, allTracks);
+    const { fed, unfed } = splitDestinations(track, destinations);
+    const { addKeyRef, rowsRef, awaitRow, stopAwaitingRow, noteFocusedRow, handleMenuCloseAutoFocus } = useSendRowFocus(
+        fed.map((row) => row.key)
+    );
+    const outputsToBus = allTracks.some((candidate) => candidate.id === track.outputId && candidate.kind === 'bus');
+    const feedsNoOtherBus = track.kind === 'bus' && !outputsToBus && destinations.length > 0 && fed.length === 0;
+
+    // The registered bus-creation action, not the bare addTrack use case, so the
+    // bus enters undo history (#4618) — the same gesture the empty-timeline
+    // menu's Add Bus Track takes.
+    const createBus = (): void => {
+        void executeUserAppAction({
+            type: 'createBus',
+            payload: { name: nextDefaultTrackName('bus', allTracks) },
+        });
+    };
+
+    // A chosen send starts silent, so choosing a bus changes nothing that is heard.
+    const addSend = (busId: string): void => {
+        const rowKey = sendRowKey(track.id, busId);
+        awaitRow(rowKey);
+        void commitSendEdit(compileSendLevelAction(track.id, busId, 0, undefined)).finally(() => {
+            // A refused add leaves no send, so no row is coming.
+            if (!getTrackById(track.id)?.sends.some((send) => send.busId === busId)) {
+                stopAwaitingRow(rowKey);
+            }
+        });
+    };
 
     return (
-        <div>
-            <DawHeaderBand compact placement="inPanel" title="Sends" />
-            {buses.length > 0 ? (
-                <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
-                    {buses.map((bus) => (
-                        <SendCard
-                            key={`${track.id}:${bus.id}`}
-                            track={track}
-                            bus={bus}
-                            send={track.sends.find((state) => state.busId === bus.id)}
+        <div className="flex flex-col gap-3">
+            <SendsHeading
+                feedsNoOtherBus={feedsNoOtherBus}
+                addKey={
+                    <AddSendMenu
+                        ref={addKeyRef}
+                        buses={unfed}
+                        onOpen={() => awaitRow(null)}
+                        onAddSend={addSend}
+                        onLeave={() => awaitRow(null)}
+                        onCreateBus={createBus}
+                        onCloseAutoFocus={handleMenuCloseAutoFocus}
+                    />
+                }
+            />
+            {fed.length > 0 ? (
+                <div ref={rowsRef} className="flex flex-col gap-3">
+                    {fed.map((row) => (
+                        <SendRow
+                            key={row.key}
+                            rowKey={row.key}
+                            trackId={track.id}
+                            bus={row.bus}
+                            send={row.send}
+                            onFocusChange={noteFocusedRow}
                         />
                     ))}
                 </div>
-            ) : (
-                <div className="mx-1">
-                    <DawEmptyState
-                        compact
-                        title={emptyState.title}
-                        description={emptyState.description}
-                        action={
-                            <Button
-                                variant="default"
-                                size="xs"
-                                onClick={() => {
-                                    // The registered bus-creation action, not the
-                                    // bare addTrack use case, so the bus enters
-                                    // undo history (#4618) — the same gesture the
-                                    // empty-timeline menu's Add Bus Track takes.
-                                    void executeUserAppAction({
-                                        type: 'createBus',
-                                        payload: { name: nextDefaultTrackName('bus', allTracks) },
-                                    });
-                                }}
-                            >
-                                <Plus className="size-3 mr-1" />
-                                Create Bus
-                            </Button>
-                        }
-                    />
-                </div>
-            )}
+            ) : null}
+            {destinations.length === 0 ? (
+                <DawEmptyState
+                    compact
+                    plain
+                    {...getEmptySendState(track.id, allTracks)}
+                    action={
+                        <Button variant="default" size="xs" onClick={createBus}>
+                            <Plus className="size-3 mr-1" />
+                            Create Bus
+                        </Button>
+                    }
+                />
+            ) : null}
         </div>
     );
 };
