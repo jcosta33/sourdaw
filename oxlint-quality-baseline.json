@@ -1468,11 +1468,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/presentations/components/ChatComposer.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/presentations/hooks/useVoiceRecording.ts": {
         "eslint/max-lines-per-function": {
             "count": 2
@@ -10268,11 +10263,6 @@
             "count": 1
         }
     },
-    "src/modules/Crust/presentations/components/CrustControlZone.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Crust/presentations/components/CrustGainStrip.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -15156,7 +15146,7 @@
     },
     "tests/e2e/crustPresetSelectTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 2
         }
     },
     "tests/e2e/deepInteractions.spec.ts": {
