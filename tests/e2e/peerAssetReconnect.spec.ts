@@ -47,110 +47,165 @@ const DIGEST = createHash('sha256').update(WAV).digest('hex');
 const HASH = `sha256:${DIGEST}`;
 
 async function installWireProbe(page: Page, gate: boolean) {
-    await page.addInitScript(({ gate, hash }) => {
-        const probe: WireProbe = { blocked: 0, firstToken: null, requests: [] };
-        Object.assign(window, { reconnectProbe: probe });
-        const NativeConnection = window.RTCPeerConnection;
-        window.RTCPeerConnection = class extends NativeConnection {
-            constructor(configuration?: RTCConfiguration) {
-                super({ ...configuration, iceServers: [] });
-            }
-        };
-        const nativeSend = RTCDataChannel.prototype.send;
-        RTCDataChannel.prototype.send = function (data) {
-            if (typeof data === 'string' && data.startsWith('{')) {
-                const envelope: unknown = JSON.parse(data);
-                if (typeof envelope === 'object' && envelope !== null && 'docId' in envelope &&
-                    envelope.docId === '__asset__' && 'data' in envelope && typeof envelope.data === 'string') {
-                    const message: unknown = JSON.parse(envelope.data);
-                    if (typeof message === 'object' && message !== null && 'hash' in message &&
-                        message.hash === hash && 'attemptToken' in message && typeof message.attemptToken === 'string' &&
-                        'type' in message) {
-                        if (message.type === 'asset.request' && 'missingChunks' in message &&
-                            Array.isArray(message.missingChunks) && message.missingChunks.every(Number.isInteger)) {
-                            probe.requests.push({ hash, attemptToken: message.attemptToken, missingChunks: message.missingChunks });
-                        }
-                        if (gate && message.type === 'asset.chunk' && 'index' in message && message.index === 1) {
-                            probe.firstToken ??= message.attemptToken;
-                            if (message.attemptToken === probe.firstToken) {
-                                probe.blocked++;
-                                return;
+    await page.addInitScript(
+        ({ gate, hash }) => {
+            const probe: WireProbe = { blocked: 0, firstToken: null, requests: [] };
+            Object.assign(window, { reconnectProbe: probe });
+            const NativeConnection = window.RTCPeerConnection;
+            window.RTCPeerConnection = class extends NativeConnection {
+                constructor(configuration?: RTCConfiguration) {
+                    super({ ...configuration, iceServers: [] });
+                }
+            };
+            const nativeSend = RTCDataChannel.prototype.send;
+            RTCDataChannel.prototype.send = function (data) {
+                if (typeof data === 'string' && data.startsWith('{')) {
+                    const envelope: unknown = JSON.parse(data);
+                    if (
+                        typeof envelope === 'object' &&
+                        envelope !== null &&
+                        'docId' in envelope &&
+                        envelope.docId === '__asset__' &&
+                        'data' in envelope &&
+                        typeof envelope.data === 'string'
+                    ) {
+                        const message: unknown = JSON.parse(envelope.data);
+                        if (
+                            typeof message === 'object' &&
+                            message !== null &&
+                            'hash' in message &&
+                            message.hash === hash &&
+                            'attemptToken' in message &&
+                            typeof message.attemptToken === 'string' &&
+                            'type' in message
+                        ) {
+                            if (
+                                message.type === 'asset.request' &&
+                                'missingChunks' in message &&
+                                Array.isArray(message.missingChunks) &&
+                                message.missingChunks.every(Number.isInteger)
+                            ) {
+                                probe.requests.push({
+                                    hash,
+                                    attemptToken: message.attemptToken,
+                                    missingChunks: message.missingChunks,
+                                });
+                            }
+                            if (gate && message.type === 'asset.chunk' && 'index' in message && message.index === 1) {
+                                probe.firstToken ??= message.attemptToken;
+                                if (message.attemptToken === probe.firstToken) {
+                                    probe.blocked++;
+                                    return;
+                                }
                             }
                         }
                     }
                 }
-            }
-            Reflect.apply(nativeSend, this, [data]);
-        };
-    }, { gate, hash: HASH });
+                Reflect.apply(nativeSend, this, [data]);
+            };
+        },
+        { gate, hash: HASH }
+    );
 }
 
 async function state(page: Page, digest = false) {
-    return page.evaluate(async ({ entry, hash, name, expected, digest }) => {
-        const { arrangement, audio, collaboration, collaborationStores, crdt, project }: Entry = await import(entry);
-        const doc = crdt.getCrdtDoc<{ tracks?: { tracks: Track[] }; projectMeta?: { projectId: string } }>('root');
-        const clips = (tracks: Track[]) => tracks.flatMap((track) => track.clips);
-        const raw = clips(doc?.tracks?.tracks ?? []);
-        const projected = clips(arrangement.trackStore.value?.tracks ?? []);
-        const clip = projected.find((item) => item.name === name);
-        const buffer = clip?.audioBufferId ? audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : undefined;
-        const blob = collaboration.getAssetTransfer()?.getAsset(hash);
-        let wavDigest: string | null = null;
-        let maxError: number | null = null;
-        if (digest && blob) {
-            wavDigest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())),
-                (byte) => byte.toString(16).padStart(2, '0')).join('');
-        }
-        if (digest && buffer) {
-            const bytes = Uint8Array.from(atob(expected), (character) => character.charCodeAt(0));
-            const view = new DataView(bytes.buffer);
-            maxError = 0;
-            for (let frame = 0; frame < buffer.length; frame++) {
-                maxError = Math.max(maxError, Math.abs(buffer.getChannelData(0)[frame] - view.getInt16(44 + frame * 2, true) / 32768));
+    return page.evaluate(
+        async ({ entry, hash, name, expected, digest }) => {
+            const { arrangement, audio, collaboration, collaborationStores, crdt, project }: Entry = await import(
+                entry
+            );
+            const doc = crdt.getCrdtDoc<{ tracks?: { tracks: Track[] }; projectMeta?: { projectId: string } }>('root');
+            const clips = (tracks: Track[]) => tracks.flatMap((track) => track.clips);
+            const raw = clips(doc?.tracks?.tracks ?? []);
+            const projected = clips(arrangement.trackStore.value?.tracks ?? []);
+            const clip = projected.find((item) => item.name === name);
+            const buffer = clip?.audioBufferId ? audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : undefined;
+            const blob = collaboration.getAssetTransfer()?.getAsset(hash);
+            let wavDigest: string | null = null;
+            let maxError: number | null = null;
+            if (digest && blob) {
+                wavDigest = Array.from(
+                    new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())),
+                    (byte) => byte.toString(16).padStart(2, '0')
+                ).join('');
             }
-        }
-        const session = collaborationStores.collaborationStore.value;
-        return {
-            raw, projected, project: project.projectStore.value?.projectId, rawProject: doc?.projectMeta?.projectId,
-            session: session?.sessionId, status: session?.connectionStatus,
-            peers: session?.peers.filter((peer) => peer.isConnected).length ?? 0,
-            bytes: blob?.size ?? null, wavDigest,
-            pcm: buffer ? { frames: buffer.length, rate: buffer.sampleRate, channels: buffer.numberOfChannels, maxError } : null,
-        };
-    }, { entry: ENTRY, hash: HASH, name: NAME, expected: WAV.toString('base64'), digest });
+            if (digest && buffer) {
+                const bytes = Uint8Array.from(atob(expected), (character) => character.charCodeAt(0));
+                const view = new DataView(bytes.buffer);
+                maxError = 0;
+                for (let frame = 0; frame < buffer.length; frame++) {
+                    maxError = Math.max(
+                        maxError,
+                        Math.abs(buffer.getChannelData(0)[frame] - view.getInt16(44 + frame * 2, true) / 32768)
+                    );
+                }
+            }
+            const session = collaborationStores.collaborationStore.value;
+            return {
+                raw,
+                projected,
+                project: project.projectStore.value?.projectId,
+                rawProject: doc?.projectMeta?.projectId,
+                session: session?.sessionId,
+                status: session?.connectionStatus,
+                peers: session?.peers.filter((peer) => peer.isConnected).length ?? 0,
+                bytes: blob?.size ?? null,
+                wavDigest,
+                pcm: buffer
+                    ? { frames: buffer.length, rate: buffer.sampleRate, channels: buffer.numberOfChannels, maxError }
+                    : null,
+            };
+        },
+        { entry: ENTRY, hash: HASH, name: NAME, expected: WAV.toString('base64'), digest }
+    );
 }
 
 async function partialChunk(page: Page, ownerId: string) {
-    return page.evaluate(async ({ ownerId, hash }) => {
-        const database = await new Promise<IDBDatabase>((resolve, reject) => {
-            const request = indexedDB.open('sourdaw-collaboration-partial-assets', 1);
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-        });
-        try {
-            if (!database.objectStoreNames.contains('transfers')) {
-                return null;
-            }
-            return await new Promise<{ ownerId: string; hash: string; indices: number[]; bytes: number } | null>((resolve, reject) => {
-                const transaction = database.transaction(['transfers', 'chunks'], 'readonly');
-                const metadata = transaction.objectStore('transfers').get([ownerId, hash]);
-                const chunks = transaction.objectStore('chunks').getAll();
-                transaction.onerror = () => reject(transaction.error);
-                transaction.onabort = () => reject(transaction.error);
-                transaction.oncomplete = () => {
-                    const entry = metadata.result;
-                    if (!entry) {
-                        resolve(null);
-                        return;
-                    }
-                    const matching = chunks.result.filter((chunk) => chunk.ownerId === ownerId && chunk.hash === hash && chunk.generation === entry.generation);
-                    resolve({ ownerId: entry.ownerId, hash: entry.hash, indices: matching.map((chunk) => chunk.index), bytes: matching.reduce((total, chunk) => total + chunk.data.byteLength, 0) });
-                };
+    return page.evaluate(
+        async ({ ownerId, hash }) => {
+            const database = await new Promise<IDBDatabase>((resolve, reject) => {
+                const request = indexedDB.open('sourdaw-collaboration-partial-assets', 1);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
             });
-        } finally {
-            database.close();
-        }
-    }, { ownerId, hash: HASH });
+            try {
+                if (!database.objectStoreNames.contains('transfers')) {
+                    return null;
+                }
+                return await new Promise<{ ownerId: string; hash: string; indices: number[]; bytes: number } | null>(
+                    (resolve, reject) => {
+                        const transaction = database.transaction(['transfers', 'chunks'], 'readonly');
+                        const metadata = transaction.objectStore('transfers').get([ownerId, hash]);
+                        const chunks = transaction.objectStore('chunks').getAll();
+                        transaction.onerror = () => reject(transaction.error);
+                        transaction.onabort = () => reject(transaction.error);
+                        transaction.oncomplete = () => {
+                            const entry = metadata.result;
+                            if (!entry) {
+                                resolve(null);
+                                return;
+                            }
+                            const matching = chunks.result.filter(
+                                (chunk) =>
+                                    chunk.ownerId === ownerId &&
+                                    chunk.hash === hash &&
+                                    chunk.generation === entry.generation
+                            );
+                            resolve({
+                                ownerId: entry.ownerId,
+                                hash: entry.hash,
+                                indices: matching.map((chunk) => chunk.index),
+                                bytes: matching.reduce((total, chunk) => total + chunk.data.byteLength, 0),
+                            });
+                        };
+                    }
+                );
+            } finally {
+                database.close();
+            }
+        },
+        { ownerId, hash: HASH }
+    );
 }
 
 async function panel(page: Page) {
@@ -176,10 +231,15 @@ async function join(host: Page, guest: Page) {
     expect(expected.session).toBeTruthy();
     expect(expected.project).toBeTruthy();
     for (const page of [host, guest]) {
-        await expect.poll(async () => {
-            const current = await state(page);
-            return [current.status, current.peers, current.session, current.project, current.rawProject];
-        }, { timeout: 38_000 }).toEqual(['connected', 1, expected.session, expected.project, expected.project]);
+        await expect
+            .poll(
+                async () => {
+                    const current = await state(page);
+                    return [current.status, current.peers, current.session, current.project, current.rawProject];
+                },
+                { timeout: 38_000 }
+            )
+            .toEqual(['connected', 1, expected.session, expected.project, expected.project]);
         const dialog = page.getByRole('dialog', { name: 'Collaborate' });
         if (await dialog.isVisible()) {
             await page.getByTestId('toggle-collaboration').click();
@@ -201,7 +261,10 @@ async function importFixture(page: Page) {
     await (await chooser).setFiles({ name: `${NAME}.wav`, mimeType: 'audio/wav', buffer: WAV });
 }
 
-test('guest resumes only the missing asset chunk after Leave and rejoin to the living host', async ({ browser, baseURL }) => {
+test('guest resumes only the missing asset chunk after Leave and rejoin to the living host', async ({
+    browser,
+    baseURL,
+}) => {
     test.setTimeout(180_000);
     const hostContext = await browser.newContext({ baseURL });
     try {
@@ -219,10 +282,12 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
             await host.getByTestId('toggle-collaboration').click();
             const initial = await join(host, guest);
             await importFixture(host);
-            await expect.poll(async () => {
-                const current = await state(host);
-                return [current.raw.length, current.projected.length, current.bytes, current.pcm?.frames];
-            }).toEqual([1, 1, WAV.length, FRAMES]);
+            await expect
+                .poll(async () => {
+                    const current = await state(host);
+                    return [current.raw.length, current.projected.length, current.bytes, current.pcm?.frames];
+                })
+                .toEqual([1, 1, WAV.length, FRAMES]);
             const imported = await state(host, true);
             expect(imported.raw).toEqual(imported.projected);
             expect(imported.raw[0]).toMatchObject({ assetHash: HASH });
@@ -230,14 +295,23 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
             expect(imported.raw[0].audioBufferId).toBeTruthy();
             expect(imported.wavDigest).toBe(DIGEST);
             expect(imported.pcm).toEqual({ frames: FRAMES, rate: RATE, channels: 1, maxError: 0 });
-            await expect.poll(async () => {
-                const current = await state(guest);
-                return [current.raw, current.projected];
-            }).toEqual([imported.raw, imported.projected]);
+            await expect
+                .poll(async () => {
+                    const current = await state(guest);
+                    return [current.raw, current.projected];
+                })
+                .toEqual([imported.raw, imported.projected]);
             expect(await state(guest)).toMatchObject({ bytes: null, pcm: null });
             await guest.getByTestId('transport-play').click();
-            await expect.poll(() => host.evaluate(() => (window as ProbeWindow).reconnectProbe.blocked)).toBeGreaterThan(0);
-            await expect.poll(() => partialChunk(guest, initial.project!)).toEqual({ ownerId: initial.project, hash: HASH, indices: [0], bytes: CHUNK_BYTES });
+            await expect
+                .poll(() => host.evaluate(() => (window as ProbeWindow).reconnectProbe.blocked))
+                .toBeGreaterThan(0);
+            await expect.poll(() => partialChunk(guest, initial.project!)).toEqual({
+                ownerId: initial.project,
+                hash: HASH,
+                indices: [0],
+                bytes: CHUNK_BYTES,
+            });
             expect(await state(guest)).toMatchObject({ bytes: null, pcm: null });
             const firstRequests = await guest.evaluate(() => (window as ProbeWindow).reconnectProbe.requests);
             expect(firstRequests).toHaveLength(1);
@@ -247,8 +321,12 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
             await guestPanel.getByRole('button', { name: 'Leave Session', exact: true }).click();
             await expect.poll(async () => (await state(guest)).status).toBe('disconnected');
             expect(await state(guest)).toMatchObject({
-                project: initial.project, rawProject: initial.project,
-                raw: imported.raw, projected: imported.projected, bytes: null, pcm: null,
+                project: initial.project,
+                rawProject: initial.project,
+                raw: imported.raw,
+                projected: imported.projected,
+                bytes: null,
+                pcm: null,
             });
             const remainingPanel = guest.getByRole('dialog', { name: 'Collaborate' });
             if (await remainingPanel.isVisible()) {
@@ -256,14 +334,30 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
             }
             await expect(remainingPanel).toBeHidden();
             await expect.poll(async () => (await state(host)).peers).toBe(0);
-            expect(await state(host)).toMatchObject({ session: initial.session, project: initial.project, raw: imported.raw });
+            expect(await state(host)).toMatchObject({
+                session: initial.session,
+                project: initial.project,
+                raw: imported.raw,
+            });
             await join(host, guest);
-            expect(await state(guest)).toMatchObject({ session: initial.session, project: initial.project, raw: imported.raw, projected: imported.projected, bytes: null, pcm: null });
+            expect(await state(guest)).toMatchObject({
+                session: initial.session,
+                project: initial.project,
+                raw: imported.raw,
+                projected: imported.projected,
+                bytes: null,
+                pcm: null,
+            });
             await guest.getByTestId('transport-play').click();
-            await expect.poll(async () => {
-                const current = await state(guest);
-                return [current.bytes, current.pcm?.frames];
-            }, { timeout: 38_000 }).toEqual([WAV.length, FRAMES]);
+            await expect
+                .poll(
+                    async () => {
+                        const current = await state(guest);
+                        return [current.bytes, current.pcm?.frames];
+                    },
+                    { timeout: 38_000 }
+                )
+                .toEqual([WAV.length, FRAMES]);
             const requests = await guest.evaluate(() => (window as ProbeWindow).reconnectProbe.requests);
             expect(requests).toHaveLength(2);
             expect(requests[1]).toMatchObject({ hash: HASH, missingChunks: [1] });
