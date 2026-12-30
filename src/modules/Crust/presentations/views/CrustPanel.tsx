@@ -110,7 +110,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     }
 
     return (
-        <div className="crust-faceplate @container flex h-full min-h-0 flex-col text-foreground">
+        <div className="@container flex h-full min-h-0 flex-col text-foreground">
             <CrustPanelHeader
                 deviceId={deviceId}
                 patch={patch}

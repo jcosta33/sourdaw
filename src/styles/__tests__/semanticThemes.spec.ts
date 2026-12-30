@@ -285,14 +285,14 @@ const grinderWindowStops = (readColor: ThemeColorReader = readLightColor): MainW
     mainWindowStops('grinder-window', readColor);
 const crustWindowStops = (): MainWindowStops => mainWindowStops('crust-window');
 
-const faceplateStops = (utility: string, readColor: ThemeColorReader): Record<string, string> => {
+const grinderFaceplateStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
     const layers = Array.from(
-        utilityBlock(utility).matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu),
+        utilityBlock('grinder-faceplate').matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu),
         (match) => parseCssColor(match[0])
     );
     const [topWhite, bottomWhite, accent] = layers;
     if (topWhite === undefined || bottomWhite === undefined || accent === undefined) {
-        throw new Error(`Missing ${utility} gradient layers`);
+        throw new Error('Missing Grinder faceplate gradient layers');
     }
     const raised = readColor('--color-bg-panelRaised');
     const panel = readColor('--color-bg-panel');
@@ -301,9 +301,6 @@ const faceplateStops = (utility: string, readColor: ThemeColorReader): Record<st
         faceplateBottom: composite(bottomWhite.color, panel, bottomWhite.alpha),
     };
 };
-
-const grinderFaceplateStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> =>
-    faceplateStops('grinder-faceplate', readColor);
 
 describe('semantic light theme', () => {
     it('keeps Automation labels, counts, icons, and empty states opaque on every floating-surface stop', () => {
@@ -860,18 +857,18 @@ describe('semantic light theme', () => {
             expect([...new Set(colours)]).toEqual(['text-text-tertiary']);
         }
 
-        // The Routing view lies on the panel's faceplate; Target and its list lie on the window's own sheet.
+        // The Routing view, Target and its list all lie on the window's own sheet, so the panel's root
+        // must paint no ground of its own.
+        const panelRoot = /<div className="([^"]*@container[^"]*)">/u.exec(crustPanelSource)?.[1] ?? '';
+        expect(panelRoot).toContain('@container');
+        expect(panelRoot).not.toMatch(/\bbg-|-faceplate\b|-window\b|\bdaw-/u);
+
         const readColor = theme === 'light' ? readLightColor : readDarkColor;
-        const sheetStops = surfaceBackdrops(theme, 'daw-floating-surface');
-        const surfaces = {
-            ...faceplateStops('crust-faceplate', readColor),
-            ...Object.fromEntries(sheetStops.map((color, end) => [`windowSheet${end}`, color])),
-            focusedMenuRow: readColor('--color-accent'),
-        };
+        const backgrounds = [...surfaceBackdrops(theme, 'daw-floating-surface'), readColor('--color-accent')];
         for (const token of ['--color-text-tertiary', '--color-text-secondary']) {
             const foreground = readColor(token);
-            for (const [surface, background] of Object.entries(surfaces)) {
-                expect(contrast(foreground, background), `${token} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+            for (const background of backgrounds) {
+                expect(contrast(foreground, background), `${token} on ${background}`).toBeGreaterThanOrEqual(4.5);
             }
         }
     });
