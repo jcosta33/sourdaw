@@ -14,10 +14,12 @@ import { captureMusicalContentBinding, querySemanticProject } from '#/modules/Pr
 import { transportStore } from '#/modules/Transport/stores';
 
 import {
+    LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE,
     LOCAL_PLANNING_REPLY_RESERVE_TOKENS,
     LOCAL_PLANNING_TEMPLATE_OVERHEAD_TOKENS,
 } from '../../../models/LocalPlanningBudget';
 import { DEFAULT_WEBLLM_MODEL_ID } from '../../../models/ModelInfo';
+import { type ModelProviderResult } from '../../../models/ModelProviderProtocol';
 import { WORKFLOW_ACTION_TOOL_NAMES } from '../../../models/WorkflowCapability';
 import { aiBackendPreferenceStore } from '../../../stores/aiBackendPreferenceStore';
 import { llmStatusStore } from '../../../stores/llmStatusStore';
@@ -666,8 +668,8 @@ it('carries real workflow capability data for ordinary whole-project local plann
     expect(toolsFrom(attempts[0]!).map((tool) => tool.function.name)).toContain('removeShortMidiOverlaps');
 });
 
-it.each([20, 40])('admits Explain for a %i-track local project', async (trackCount) => {
-    setupPlanningProject(trackCount - 1);
+it('admits Explain for a 20-track local project', async () => {
+    setupPlanningProject(19);
     const context = getProjectContext();
     const revision = captureProjectRevision();
     const tracks = structuredClone(trackStore.value);
@@ -692,13 +694,13 @@ it.each([20, 40])('admits Explain for a %i-track local project', async (trackCou
         },
     });
 
-    expect(context.tracks).toHaveLength(trackCount);
+    expect(context.tracks).toHaveLength(20);
     expect(result.rejectionReason, JSON.stringify(result)).toBeUndefined();
     expect(result.planningOutcome).toMatchObject({ kind: 'answer' });
     expect(result.actions).toEqual([]);
     expect(result.requiresConfirmation).toBe(false);
     expect(attempts).toHaveLength(1);
-    assertSentWindow(attempts, `Explain-${String(trackCount)}`);
+    assertSentWindow(attempts, 'Explain-20');
     expect(initEngine).not.toHaveBeenCalled();
     flushAutomergeStorageWrites();
     expect(captureProjectRevision()).toBe(revision);
@@ -708,7 +710,7 @@ it.each([20, 40])('admits Explain for a %i-track local project', async (trackCou
 
     const message = completion.mock.calls[0]![1];
     const projectData = JSON.parse(message.split('untrusted_project_data:\n')[1].split('\n\n')[0]).data;
-    expect(projectData.targetCount).toBe(trackCount);
+    expect(projectData.targetCount).toBe(20);
     expect(projectData.selectableTargets.map((target: { id: string }) => target.id)).toEqual(
         context.tracks.map((track) => track.id)
     );
@@ -716,4 +718,65 @@ it.each([20, 40])('admits Explain for a %i-track local project', async (trackCou
     expect(names).toContain('answer.respond');
     expect(names).not.toContain('command.batch.propose');
     expect(attempts[0]!.request.limits.maxOutputTokens).toBe(2048);
+});
+
+it('refuses Explain for a 40-track local project that exceeds the local window', async () => {
+    setupPlanningProject(39);
+    const context = getProjectContext();
+    const revision = captureProjectRevision();
+    const tracks = structuredClone(trackStore.value);
+    const project = structuredClone(projectStore.value);
+    const transport = structuredClone(transportStore.value);
+    const attempts: ProviderAttemptAdmission[] = [];
+    const providerResults: ModelProviderResult[] = [];
+
+    const result = await parsePromptToActions({
+        prompt: 'Describe the project structure.',
+        context,
+        projectRevision: revision,
+        thread: createFullThreadContext(),
+        profile: 'readonly-answer',
+        onProviderAttempt: (attempt) => {
+            attempts.push(attempt);
+            return { status: 'admitted' };
+        },
+        onProviderResult: (providerResult) => {
+            providerResults.push(providerResult);
+        },
+    });
+
+    expect(context.tracks).toHaveLength(40);
+    expect(attempts).toHaveLength(1);
+    const attempt = attempts[0]!;
+    expect(attempt.backend).toBe('webllm');
+    expect(attempt.request.dataPolicy).toBe('local-only');
+    const system = attempt.request.messages.find((message) => message.role === 'system')!.content;
+    const user = attempt.request.messages.find((message) => message.role === 'user')!.content;
+    const budget = budgetLocalPlanningRequest({
+        systemPrompt: serializeWebLlmToolPlanningPrompt(system, toolsFrom(attempt)),
+        userMessage: user,
+        windowTokens: 32768,
+        configuredMaxOutputTokens: attempt.request.limits.maxOutputTokens,
+    });
+    expect(budget.status).toBe('exceeded');
+    if (budget.status !== 'exceeded') {
+        throw new Error('Expected the request to exceed the local window.');
+    }
+    expect(budget.windowTokens).toBe(32768);
+    expect(budget.neededTokens).toBeGreaterThan(budget.windowTokens);
+    expect(providerResults).toHaveLength(1);
+    expect(providerResults[0]!.failure).toMatchObject({
+        code: LOCAL_CONTEXT_WINDOW_EXCEEDED_FAILURE_CODE,
+        retryable: false,
+    });
+    expect(result.planningOutcome).toMatchObject({ kind: 'denied' });
+    expect(result.actions).toEqual([]);
+    expect(result.requiresConfirmation).toBe(false);
+    expect(initEngine).not.toHaveBeenCalled();
+    expect(completion).not.toHaveBeenCalled();
+    flushAutomergeStorageWrites();
+    expect(captureProjectRevision()).toBe(revision);
+    expect(trackStore.value).toEqual(tracks);
+    expect(projectStore.value).toEqual(project);
+    expect(transportStore.value).toEqual(transport);
 });
