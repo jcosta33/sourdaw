@@ -1,22 +1,3 @@
-/**
- * Panel toggle use cases — barrel.
- *
- * Each toggle/setter lives in its own per-use-case file beside this barrel
- * (the form callers import directly). This index re-exports the functions it
- * lists below so importing from this barrel resolves the same symbols as
- * importing directly from their per-use-case files. There is exactly one body
- * per function — this file declares none.
- *
- * The functions split into three structural groups:
- *
- *   1. **setters** — write a value unconditionally. No need to read
- *      current state. (`openMixer`, `closeCommandPalette`, `setSnapValue`, …)
- *   2. **boolean toggles** — read current state, write the negation of
- *      a boolean field. (`toggleMixer`, `toggleSidebar`, …)
- *   3. **stateful transitions** — read current state and apply a
- *      non-trivial transform (`toggleTimeDisplayMode`, `toggleWorkspaceMode`, …).
- */
-
 // ── Group 1: unconditional setters ──────────────────────────────────────
 export { closeBranchManager } from './closeBranchManager';
 export { closeCollaborationPanel } from './closeCollaborationPanel';
