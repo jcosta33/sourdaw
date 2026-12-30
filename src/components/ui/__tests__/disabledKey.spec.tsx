@@ -182,6 +182,55 @@ describe('a disabled key', () => {
         expect(declarations.get('text-decoration-color')).toBe('currentcolor');
     });
 
+    it.each([
+        { colours: 'the app’s own', root: 'dark', conditional: false },
+        { colours: 'the app’s own light', root: 'light', conditional: false },
+        { colours: 'forced', root: 'dark', conditional: true },
+    ])('looks the same when it stays focusable, in $colours colours', ({ root, conditional }) => {
+        document.documentElement.classList.add(root);
+        render(
+            <>
+                <Button type="button" disabled>
+                    Gone
+                </Button>
+                <Button type="button" className="daw-quiet-focusable" aria-disabled>
+                    Held
+                </Button>
+                <Button type="button" className="daw-quiet-focusable" aria-disabled={false}>
+                    Usable
+                </Button>
+            </>
+        );
+        const rules = quietRules.filter(
+            (rule) => rule.conditional.includes('@media (forced-colors: active)') === conditional
+        );
+        const lookOf = (name: string): Record<string, string> => {
+            const element = screen.getByRole('button', { name });
+            const matching = rules.filter((rule) => !rule.selector.includes('::') && element.matches(rule.selector));
+            const declarations = matching.flatMap((rule) => rule.declarations);
+            return Object.fromEntries(declarations.map(({ property, value }) => [property, value]));
+        };
+        const disabled = lookOf('Gone');
+        const held = lookOf('Held');
+        const usable = lookOf('Usable');
+        document.documentElement.classList.remove(root);
+
+        expect(Object.keys(disabled)).not.toEqual([]);
+        expect(held).toMatchObject(disabled);
+        expect(usable).toEqual({});
+    });
+
+    it('lets the pointer through a key that stays focusable, as through a disabled one', () => {
+        render(
+            <Button type="button" className="daw-quiet-focusable" aria-disabled>
+                Held
+            </Button>
+        );
+
+        const declarations = quietDeclarations(screen.getByRole('button', { name: 'Held' }));
+        expect(declarations.get('pointer-events')).toBe('none');
+    });
+
     it('takes the system grey under forced colours', () => {
         render(
             <Button type="button" variant="ghost" disabled>

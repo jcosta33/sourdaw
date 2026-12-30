@@ -12,8 +12,9 @@ type SetlistSongListProps = {
     ref: Ref<HTMLDivElement>;
     onRowFocus: (itemId: string) => void;
     onRowBlur: NonNullable<ComponentProps<'div'>['onBlur']>;
-    /** Names the song whose removal moves the focus to no neighbour; null names none. */
-    setUnrecovered: (itemId: string | null) => void;
+    /** Stops following this song's focus, so its removal moves the focus nowhere. */
+    onRowRelease: (itemId: string) => void;
+    lastInputWasPointer: () => boolean;
 };
 
 export const SetlistSongList = ({
@@ -22,10 +23,11 @@ export const SetlistSongList = ({
     ref,
     onRowFocus,
     onRowBlur,
-    setUnrecovered,
+    onRowRelease,
+    lastInputWasPointer,
 }: SetlistSongListProps): ReactElement => {
     const [editingNameItemId, setEditingNameItemId] = useState<string | null>(null);
-    const durationEdit = useSetlistDurationEdit();
+    const durationEdit = useSetlistDurationEdit(onRowRelease);
     const drag = useSetlistDragReorder();
 
     return (
@@ -44,12 +46,16 @@ export const SetlistSongList = ({
                     isLast={index === items.length - 1}
                     isEditingName={editingNameItemId === item.id}
                     onEditName={() => setEditingNameItemId(item.id)}
-                    onCloseName={() => setEditingNameItemId(null)}
+                    onCloseName={() => {
+                        onRowRelease(item.id);
+                        setEditingNameItemId(null);
+                    }}
                     durationEdit={durationEdit}
                     drag={drag}
                     onFocus={() => onRowFocus(item.id)}
                     onBlur={onRowBlur}
-                    setUnrecovered={setUnrecovered}
+                    onRelease={() => onRowRelease(item.id)}
+                    lastInputWasPointer={lastInputWasPointer}
                 />
             ))}
         </div>

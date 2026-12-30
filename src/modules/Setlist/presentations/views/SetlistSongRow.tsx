@@ -7,7 +7,6 @@ import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
-import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
 import { parseCssColor } from '#/utils/UI/signalInk';
 
 import { type SetlistItem } from '../../stores/setlistStore';
@@ -16,6 +15,7 @@ import { updateSetlistItem } from '../../useCases/setlist/updateSetlistItem';
 import { navigateSetlist } from '../helpers/navigateSetlist';
 import { type useSetlistDragReorder, type SetlistDropEdge } from '../hooks/useSetlistDragReorder';
 import { type useSetlistDurationEdit } from '../hooks/useSetlistDurationEdit';
+import { useSetlistRowFocus } from '../hooks/useSetlistRowFocus';
 
 import { SetlistSongActions } from './SetlistSongActions';
 import { SetlistSongDuration } from './SetlistSongDuration';
@@ -200,7 +200,8 @@ type SetlistSongRowProps = {
     drag: ReturnType<typeof useSetlistDragReorder>;
     onFocus: () => void;
     onBlur: NonNullable<ComponentProps<'div'>['onBlur']>;
-    setUnrecovered: (itemId: string | null) => void;
+    onRelease: () => void;
+    lastInputWasPointer: () => boolean;
 };
 
 export const SetlistSongRow = ({
@@ -215,11 +216,19 @@ export const SetlistSongRow = ({
     drag,
     onFocus,
     onBlur,
-    setUnrecovered,
+    onRelease,
+    lastInputWasPointer,
 }: SetlistSongRowProps): ReactElement => {
     const place = getSongPlace(index, currentIndex);
     const isTabStop = index === Math.max(currentIndex, 0);
     const select = (): void => navigateSetlist(() => goToItem(index));
+    const rowHandlers = useSetlistRowFocus({
+        lastInputWasPointer,
+        onKeyboardFocus: onFocus,
+        onPointerTakeover: onRelease,
+        onBlur,
+        onActivate: select,
+    });
 
     return (
         <div
@@ -239,9 +248,7 @@ export const SetlistSongRow = ({
             }}
             onDragEnd={drag.end}
             onClick={select}
-            onKeyDown={(event) => handleRovingRowKeyDown(event, 'vertical', select)}
-            onFocus={onFocus}
-            onBlur={onBlur}
+            {...rowHandlers}
             className={cn(
                 'group relative flex h-[34px] shrink-0 cursor-pointer items-center rounded-sm pr-1.5 pl-2 text-sm focus-visible:outline-solid',
                 // Reaches over the gap under the row, so a song let go between two rows still lands.
@@ -262,13 +269,7 @@ export const SetlistSongRow = ({
                     className={NAME_CLASS_NAMES[place]}
                 />
             </span>
-            <SetlistSongActions
-                itemId={item.id}
-                name={item.name}
-                index={index}
-                isLast={isLast}
-                setUnrecovered={setUnrecovered}
-            />
+            <SetlistSongActions itemId={item.id} name={item.name} index={index} isLast={isLast} />
             <SetlistSongDuration
                 itemId={item.id}
                 name={item.name}

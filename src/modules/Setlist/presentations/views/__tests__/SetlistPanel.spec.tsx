@@ -167,7 +167,6 @@ describe('SetlistPanel', () => {
             fireEvent.click(addFirst, { detail: 1 });
             expect(screen.getByRole('row')).toBeTruthy();
             expect(document.activeElement).toBe(document.body);
-            expect(wouldTakeSpace(document.activeElement)).toBe(false);
         });
     });
 
@@ -190,24 +189,34 @@ describe('SetlistPanel', () => {
             expect(screen.getByRole('button', { name: 'Previous song, Opener' })).toBeEnabled();
             // The name opens with the words on the key, so saying them reaches it.
             const next = screen.getByRole('button', { name: 'Next, Closer' });
-            expect(next).toBeEnabled();
+            expect(next).toHaveAttribute('aria-disabled', 'false');
             expect(next).toHaveTextContent('NextCloser');
         });
 
         it('disables Previous on the first song', () => {
             seed({ items: threeSongs, currentIndex: 0 });
             render(<SetlistPanel />);
-            expect(screen.getByRole('button', { name: 'Previous song' })).toBeDisabled();
-            expect(screen.getByRole('button', { name: 'Next, Middle' })).toBeEnabled();
+            const previous = screen.getByRole('button', { name: 'Previous song' });
+            expect(previous).toHaveAttribute('aria-disabled', 'true');
+            expect(previous).toHaveClass('daw-quiet-focusable');
+            fireEvent.click(previous);
+            expect(previousItem).not.toHaveBeenCalled();
+            expect(screen.getByRole('button', { name: 'Next, Middle' })).toHaveAttribute('aria-disabled', 'false');
         });
 
         it('disables Next on the last song and says the set ends there', () => {
             seed({ items: threeSongs, currentIndex: 2 });
             render(<SetlistPanel />);
             const next = screen.getByRole('button', { name: 'Next, end of the set' });
-            expect(next).toBeDisabled();
+            expect(next).toHaveAttribute('aria-disabled', 'true');
+            expect(next).toHaveClass('daw-quiet-focusable');
             expect(next).toHaveTextContent('End of the set');
-            expect(screen.getByRole('button', { name: 'Previous song, Middle' })).toBeEnabled();
+            fireEvent.click(next);
+            expect(nextItem).not.toHaveBeenCalled();
+            expect(screen.getByRole('button', { name: 'Previous song, Middle' })).toHaveAttribute(
+                'aria-disabled',
+                'false'
+            );
         });
 
         // Only the named step is stubbed: a queued stub that went unused would reach a later test.
@@ -223,29 +232,44 @@ describe('SetlistPanel', () => {
             { key: 'Previous song, Opener', step: previousItem, to: 0 },
         ];
 
-        it.each(endPresses)('moves focus to the current song when a key press on "$key" ends it', (press) => {
-            const { key, step, to } = press;
+        it.each(endPresses)('keeps focus on "$key" when a key press on it ends the set', ({ key, step, to }) => {
             seed({ items: threeSongs, currentIndex: 1 });
             stepTo(step, to);
             render(<SetlistPanel />);
             const button = screen.getByRole('button', { name: key });
             act(() => button.focus());
             fireEvent.click(button);
-            expect(button).toBeDisabled();
-            expect(document.activeElement).toBe(screen.getAllByRole('row')[to]);
+            // A natively disabled button would drop the focus it holds.
+            expect(button).not.toBeDisabled();
+            expect(button).toHaveAttribute('aria-disabled', 'true');
+            expect(document.activeElement).toBe(button);
+            fireEvent.click(button);
+            expect(step).toHaveBeenCalledTimes(1);
         });
 
-        it.each(endPresses)('lets the focus go when a pointer press on "$key" ends it', ({ key, step, to }) => {
+        it.each(endPresses)('leaves a pointer’s focus on "$key" when its press ends the set', ({ key, step, to }) => {
             seed({ items: threeSongs, currentIndex: 1 });
             stepTo(step, to);
             render(<SetlistPanel />);
             const button = screen.getByRole('button', { name: key });
             const blur = vi.spyOn(button, 'blur');
+            fireEvent.pointerDown(button);
             act(() => button.focus());
             fireEvent.click(button, { detail: 1 });
-            expect(button).toBeDisabled();
-            expect(blur).toHaveBeenCalled();
-            expect(wouldTakeSpace(document.activeElement)).toBe(false);
+            expect(button).toHaveAttribute('aria-disabled', 'true');
+            expect(blur).not.toHaveBeenCalled();
+            expect(document.activeElement).toBe(button);
+        });
+
+        it('keeps a key’s focus when the set moves on to its end by itself', () => {
+            seed({ items: threeSongs, currentIndex: 1 });
+            render(<SetlistPanel />);
+            const next = screen.getByRole('button', { name: 'Next, Closer' });
+            act(() => next.focus());
+            act(() => seed({ items: threeSongs, currentIndex: 2 }));
+            expect(next).not.toBeDisabled();
+            expect(next).toHaveAttribute('aria-disabled', 'true');
+            expect(document.activeElement).toBe(next);
         });
 
         it('leaves a key the pointer pressed focused while it can still step', () => {
@@ -272,6 +296,12 @@ describe('SetlistPanel', () => {
             const now = within(screen.getByTestId('setlist-now'));
             expect(now.getByTitle('Opener')).toHaveTextContent('Opener');
             expect(now.getByText('2:05')).toBeTruthy();
+        });
+
+        it('names the card, which can take the focus where a short dock makes it scroll', () => {
+            seed({ items, currentIndex: 0 });
+            render(<SetlistPanel />);
+            expect(screen.getByRole('group', { name: 'Now' })).toBe(screen.getByTestId('setlist-now'));
         });
 
         it('says what happens at the end from the song and the auto-advance setting', () => {
@@ -461,6 +491,94 @@ describe('SetlistPanel', () => {
         );
     });
 
+    describe('Space on a row after the pointer', () => {
+        const songs = [makeItem({ id: 'a', name: 'Opener' }), makeItem({ id: 'b', name: 'Closer' })];
+
+        const renderRows = (): [HTMLElement, HTMLElement] => {
+            seed({ items: songs, currentIndex: 0 });
+            render(<SetlistPanel />);
+            const [first, second] = screen.getAllByRole('row');
+            return [first!, second!];
+        };
+
+        const pressAndFocus = (target: Element, row: HTMLElement): void => {
+            fireEvent.pointerDown(target);
+            act(() => row.focus());
+        };
+
+        const spaceIsLeftUnclaimed = (row: HTMLElement): void => {
+            expect(fireEvent.keyDown(row, { key: ' ' })).toBe(true);
+            expect(goToItem).not.toHaveBeenCalled();
+        };
+
+        it.each([
+            { place: 'number', find: (row: HTMLElement) => within(row).getByText('2') },
+            { place: 'colour strip', find: (row: HTMLElement) => row.querySelector('[data-setlist-strip]')! },
+            { place: 'grip', find: (row: HTMLElement) => row.querySelector('.lucide-grip-vertical')! },
+            { place: 'blank space', find: (row: HTMLElement) => row },
+            // A disabled key takes no pointer, so its press lands on what holds it.
+            {
+                place: 'disabled Move down key',
+                find: (row: HTMLElement) => within(row).getByRole('button', { name: 'Move down' }).parentElement!,
+            },
+        ])('is left for the transport after a press on the $place', ({ find }) => {
+            const [, row] = renderRows();
+            pressAndFocus(find(row), row);
+            spaceIsLeftUnclaimed(row);
+        });
+
+        it('is left for the transport after a drag that leaves the row focused', () => {
+            vi.mocked(reorderSetlistItems).mockImplementationOnce(() => seed({ items: [songs[1]!, songs[0]!] }));
+            const [first, second] = renderRows();
+            const dataTransfer = { effectAllowed: 'move', dropEffect: 'move', setData: vi.fn() };
+            pressAndFocus(first, first);
+            fireEvent.dragStart(first, { dataTransfer });
+            fireEvent.dragOver(second, { dataTransfer });
+            fireEvent.drop(second, { dataTransfer });
+            fireEvent.dragEnd(first);
+            expect(reorderSetlistItems).toHaveBeenCalledWith(0, 1);
+            spaceIsLeftUnclaimed(first);
+        });
+
+        it('is left for the transport after a press on a row a key had focused', () => {
+            const [, row] = renderRows();
+            act(() => row.focus());
+            fireEvent.pointerDown(row);
+            spaceIsLeftUnclaimed(row);
+        });
+
+        it('is still left for the transport when the window comes back to the row', () => {
+            const [, row] = renderRows();
+            pressAndFocus(row, row);
+            fireEvent.keyDown(document.body, { key: 'Meta' });
+            fireEvent.focusIn(row);
+            spaceIsLeftUnclaimed(row);
+        });
+
+        it('goes to the row again once a key gives it the focus back', () => {
+            const [first] = renderRows();
+            const add = screen.getByRole('button', { name: 'Add setlist item' });
+            pressAndFocus(first, first);
+            fireEvent.keyDown(first, { key: 'Tab' });
+            act(() => add.focus());
+            fireEvent.keyDown(add, { key: 'Tab', shiftKey: true });
+            act(() => first.focus());
+            expect(fireEvent.keyDown(first, { key: ' ' })).toBe(false);
+            expect(goToItem).toHaveBeenCalledWith(0);
+        });
+
+        it('keeps Enter and the arrows, and takes Space on the row an arrow reaches', () => {
+            const [first, second] = renderRows();
+            pressAndFocus(first, first);
+            expect(fireEvent.keyDown(first, { key: 'Enter' })).toBe(false);
+            expect(goToItem).toHaveBeenLastCalledWith(0);
+            fireEvent.keyDown(first, { key: 'ArrowDown' });
+            expect(document.activeElement).toBe(second);
+            expect(fireEvent.keyDown(second, { key: ' ' })).toBe(false);
+            expect(goToItem).toHaveBeenLastCalledWith(1);
+        });
+    });
+
     describe('focus after removing a song', () => {
         const threeSongs = [
             makeItem({ id: 'a', name: 'Opener' }),
@@ -472,6 +590,9 @@ describe('SetlistPanel', () => {
         const removeByPressing = (name: string, left: SetlistItem[], detail = 0): void => {
             vi.mocked(removeSetlistItem).mockImplementationOnce(() => seed({ items: left }));
             const remove = screen.getByRole('button', { name: `Remove ${name}` });
+            if (detail > 0) {
+                fireEvent.pointerDown(remove);
+            }
             act(() => remove.focus());
             fireEvent.click(remove, { detail });
         };
@@ -485,7 +606,6 @@ describe('SetlistPanel', () => {
             removeByPressing(name, left, 1);
             expect(screen.getAllByRole('row')).toHaveLength(2);
             expect(document.activeElement).toBe(document.body);
-            expect(wouldTakeSpace(document.activeElement)).toBe(false);
         });
 
         it('does not move to "Add first item" when the pointer removes the last song', () => {
@@ -517,6 +637,87 @@ describe('SetlistPanel', () => {
             render(<SetlistPanel />);
             removeByPressing('Opener', []);
             expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add first item' }));
+        });
+
+        it('does not move when the pointer presses a Remove key that a key had focused', () => {
+            seed({ items: threeSongs });
+            render(<SetlistPanel />);
+            vi.mocked(removeSetlistItem).mockImplementationOnce(() => seed({ items: [threeSongs[0]!, threeSongs[2]!] }));
+            const remove = screen.getByRole('button', { name: 'Remove Middle' });
+            act(() => remove.focus());
+            fireEvent.pointerDown(remove);
+            fireEvent.click(remove, { detail: 1 });
+            expect(document.activeElement).toBe(document.body);
+        });
+
+        // An undo takes a song away without any press in the panel.
+        const undoTo = (left: SetlistItem[]): void => {
+            act(() => seed({ items: left }));
+        };
+
+        it.each([
+            { focused: 'the row', find: (row: HTMLElement) => row },
+            {
+                focused: 'a key in the row',
+                find: (row: HTMLElement) => within(row).getByRole('button', { name: 'Stop after Middle' }),
+            },
+        ])('does not follow an undone song when the pointer focused $focused', ({ find }) => {
+            seed({ items: threeSongs });
+            render(<SetlistPanel />);
+            const target = find(screen.getAllByRole('row')[1]!);
+            fireEvent.pointerDown(target);
+            act(() => target.focus());
+            undoTo([threeSongs[0]!, threeSongs[2]!]);
+            expect(document.activeElement).toBe(document.body);
+        });
+
+        it('does not move to "Add first item" when the pointer focused the only song', () => {
+            seed({ items: [threeSongs[0]!] });
+            render(<SetlistPanel />);
+            const row = screen.getByRole('row');
+            fireEvent.pointerDown(row);
+            act(() => row.focus());
+            undoTo([]);
+            expect(screen.getByRole('button', { name: 'Add first item' })).toBeTruthy();
+            expect(document.activeElement).toBe(document.body);
+        });
+
+        it('moves on from an undone row that a key had focused', () => {
+            seed({ items: threeSongs });
+            render(<SetlistPanel />);
+            act(() => screen.getAllByRole('row')[1]!.focus());
+            undoTo([threeSongs[0]!, threeSongs[2]!]);
+            expect(document.activeElement).toBe(screen.getAllByRole('row')[1]);
+            expect(document.activeElement).toHaveTextContent('Closer');
+        });
+
+        it('does not follow a song once the pointer presses its row that a key had focused', () => {
+            seed({ items: threeSongs });
+            render(<SetlistPanel />);
+            const row = screen.getAllByRole('row')[1]!;
+            act(() => row.focus());
+            fireEvent.pointerDown(row);
+            undoTo([threeSongs[0]!, threeSongs[2]!]);
+            expect(document.activeElement).toBe(document.body);
+        });
+
+        it.each([
+            { field: 'name', opener: 'Middle', key: 'Enter' },
+            { field: 'name', opener: 'Middle', key: 'Escape' },
+            { field: 'duration', opener: 'Duration for Middle: 0:00', key: 'Enter' },
+            { field: 'duration', opener: 'Duration for Middle: 0:00', key: 'Escape' },
+        ])('does not follow a song once $key has closed its $field field', ({ opener, key }) => {
+            seed({ items: threeSongs });
+            render(<SetlistPanel />);
+            const open = screen.getByRole('button', { name: opener });
+            act(() => open.focus());
+            fireEvent.click(open);
+            const field = screen.getByRole('textbox');
+            expect(document.activeElement).toBe(field);
+            fireEvent.keyDown(field, { key });
+            expect(screen.queryByRole('textbox')).toBeNull();
+            undoTo([threeSongs[0]!, threeSongs[2]!]);
+            expect(document.activeElement).toBe(document.body);
         });
     });
 

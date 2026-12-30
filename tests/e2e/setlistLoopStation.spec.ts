@@ -1,3 +1,5 @@
+import { type Locator } from '@playwright/test';
+
 import { expect, test } from './e2eTest';
 import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
 
@@ -81,6 +83,54 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             await expect(prev).toBeDisabled();
             await expect(next).toBeVisible();
             await expect(next).toBeEnabled();
+        });
+
+        test('Space stays with the transport after the mouse has pressed a row and a step key', async ({ page }) => {
+            const add = page.getByTestId('setlist-add-item');
+            await add.click();
+            await add.click();
+            await add.click();
+            const rows = page.getByRole('grid', { name: 'Setlist items' }).getByRole('row');
+            const play = page.getByTestId('transport-play');
+
+            // 40px in is on the row's number, clear of its controls.
+            await rows.nth(1).click({ position: { x: 40, y: 17 } });
+            await expect(rows.nth(1)).toBeFocused();
+            await page.keyboard.press('Space');
+            await expect(play).toHaveAttribute('aria-label', 'Pause');
+
+            // The press that reaches the end of the set leaves the key focused and unavailable.
+            const next = page.getByRole('button', { name: /^Next, / });
+            await next.click();
+            await expect(next).toBeDisabled();
+            await expect(next).toBeFocused();
+            await page.keyboard.press('Space');
+            await expect(play).toHaveAttribute('aria-label', 'Play');
+        });
+
+        test('Auto-advance, Count-in and Add share a second line in a narrow panel', async ({ page }) => {
+            const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
+            // About the panel's width in a 900px window.
+            await toolbar.evaluate((element) => element.parentElement?.style.setProperty('width', '390px'));
+            await expect(toolbar).toHaveCSS('width', '390px');
+
+            const middleOf = async (target: Locator): Promise<number> => {
+                const box = await target.boundingBox();
+                if (box === null) {
+                    throw new Error('A toolbar part is not drawn');
+                }
+                return box.y + box.height / 2;
+            };
+            const firstLine = await middleOf(toolbar.getByRole('button', { name: 'Untitled Setlist' }));
+            expect(await middleOf(toolbar.getByText('0 of 0'))).toBeCloseTo(firstLine, 0);
+            expect(await middleOf(toolbar.getByText('0:00 remaining'))).toBeCloseTo(firstLine, 0);
+
+            const secondLine = await middleOf(toolbar.getByRole('button', { name: /^Auto-advance: / }));
+            expect(secondLine).toBeGreaterThan(firstLine + 20);
+            const countIn = toolbar.getByRole('spinbutton', { name: 'Count-in bars' });
+            expect(await middleOf(countIn)).toBeCloseTo(secondLine, 0);
+            const addKey = toolbar.getByRole('button', { name: 'Add setlist item' });
+            expect(await middleOf(addKey)).toBeCloseTo(secondLine, 0);
         });
 
         // midiModSetlistDeep owns the auto-advance pressed-state change.

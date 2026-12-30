@@ -74,7 +74,8 @@ test.describe('Setlist per-item controls — Stop after and Remove', () => {
         // The key is shown on every row, so it is always reachable. Its name
         // says which song it belongs to, and aria-pressed mirrors item.autoStop,
         // which addSetlistItem defaults to true — start the flip from "on".
-        const toggle = page.getByRole('button', { name: 'Stop after Song 1', exact: true });
+        const toggle = page.getByRole('button', { name: /^Stop after/ });
+        await expect(toggle).toHaveAccessibleName('Stop after Song 1');
         await expect(toggle).toBeVisible();
         await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 

@@ -11,7 +11,8 @@ import { useStore } from '#/infra/store/useStore';
 
 import { setlistStore, type SetlistState } from '../../stores/setlistStore';
 import { addSetlistItem } from '../../useCases/setlist/addSetlistItem';
-import { focusCurrentSetlistRow, focusSetlistRow } from '../helpers/focusSetlistRow';
+import { focusSetlistRow } from '../helpers/focusSetlistRow';
+import { useLastInputWasPointer } from '../hooks/useSetlistRowFocus';
 
 import { SETLIST_SESSION_ONLY_NOTICE, SetlistNowDisplay } from './SetlistNowDisplay';
 import { SetlistSongList } from './SetlistSongList';
@@ -30,18 +31,19 @@ export const SetlistPanel = (): ReactElement => {
     const listRef = useRef<HTMLDivElement>(null);
     const addFirstRef = useRef<HTMLButtonElement>(null);
     const itemIds = state.items.map((item) => item.id);
-    // A removed song takes its focused control with it; the next or previous row takes over.
-    const { ownFocus, releaseFocusOnBlur, setUnrecovered } = useItemFocusRecovery({
+    // A removed song takes its focused control with it. Where a key gave that focus, the next or previous row
+    // takes over; a pointer's focus is followed nowhere, so that Space stays with the transport.
+    const { ownFocus, releaseFocusOf, releaseFocusOnBlur } = useItemFocusRecovery({
         orderedIds: itemIds,
         focusItem: (itemId) => focusSetlistRow(listRef.current, itemIds.indexOf(itemId)),
         focusAfterLast: () => addFirstRef.current?.focus(),
     });
+    const lastInputWasPointer = useLastInputWasPointer();
 
     const handleAdd = (): void => {
         addSetlistItem(`Song ${state.items.length + 1}`);
     };
 
-    // A row focused by script takes the next Space, so only a key press is followed there.
     const handleAddFirst = (byKeyboard: boolean): void => {
         flushSync(handleAdd);
         if (byKeyboard) {
@@ -56,7 +58,6 @@ export const SetlistPanel = (): ReactElement => {
                     items={state.items}
                     currentIndex={state.currentIndex}
                     autoAdvance={state.autoAdvance}
-                    onFocusCurrentSong={() => focusCurrentSetlistRow(listRef.current)}
                 />
                 <SetlistSongList
                     ref={listRef}
@@ -64,7 +65,8 @@ export const SetlistPanel = (): ReactElement => {
                     currentIndex={state.currentIndex}
                     onRowFocus={ownFocus}
                     onRowBlur={releaseFocusOnBlur}
-                    setUnrecovered={setUnrecovered}
+                    onRowRelease={releaseFocusOf}
+                    lastInputWasPointer={lastInputWasPointer}
                 />
             </div>
         ) : (

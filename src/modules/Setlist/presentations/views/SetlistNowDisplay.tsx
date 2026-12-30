@@ -1,7 +1,6 @@
-import { type MouseEvent, type ReactElement } from 'react';
+import { type ReactElement } from 'react';
 
 import { SkipBack, SkipForward } from 'lucide-react';
-import { flushSync } from 'react-dom';
 
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
@@ -72,7 +71,8 @@ const readSongNow = (items: SetlistItem[], currentIndex: number, autoAdvance: bo
 
 // The two wrapping rows step out of the strip's way, so one set of elements serves both shapes.
 const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
-    <div className={CARD_CLASS_NAME} data-testid="setlist-now">
+    // Named, because a card that scrolls in a short dock becomes a Tab stop.
+    <div className={CARD_CLASS_NAME} role="group" aria-label="Now" data-testid="setlist-now">
         <div className="flex items-start justify-between gap-3 @max-[560px]/setlist:contents">
             <p className="text-[13px] leading-[18px] text-text-tertiary @max-[560px]/setlist:hidden">Now</p>
             <p className={NOTICE_CLASS_NAME} title={SETLIST_SESSION_ONLY_NOTICE}>
@@ -90,38 +90,16 @@ const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
     </div>
 );
 
-type StepPress = {
-    event: MouseEvent<HTMLButtonElement>;
-    step: () => Promise<void>;
-    onFocusCurrentSong: () => void;
-};
-
-// A step onto an end of the set disables the key that made it. A pointer press then lets the focus go, so that
-// Space still reaches the transport; a key press takes it to the song now current.
-const stepSetlist = ({ event, step, onFocusCurrentSong }: StepPress): void => {
-    const button = event.currentTarget;
-    const byPointer = event.detail > 0;
-    const hadFocus = document.activeElement === button;
-    flushSync(() => navigateSetlist(step));
-    if (!button.disabled) {
-        return;
-    }
-    if (byPointer) {
-        button.blur();
-        return;
-    }
-    if (hadFocus) {
-        onFocusCurrentSong();
+// A key with no song to go to stays focusable, so it has to ignore its own press.
+const stepToSong = (songName: string | undefined, step: () => Promise<void>): void => {
+    if (songName !== undefined) {
+        navigateSetlist(step);
     }
 };
 
-type StepKeysProps = {
-    previousName: string | undefined;
-    nextName: string | undefined;
-    onFocusCurrentSong: () => void;
-};
+type StepKeysProps = { previousName: string | undefined; nextName: string | undefined };
 
-const StepKeys = ({ previousName, nextName, onFocusCurrentSong }: StepKeysProps): ReactElement => {
+const StepKeys = ({ previousName, nextName }: StepKeysProps): ReactElement => {
     const previousLabel = previousName === undefined ? 'Previous song' : `Previous song, ${previousName}`;
     const nextLabel = nextName === undefined ? 'Next, end of the set' : `Next, ${nextName}`;
     const upcoming = nextName ?? 'End of the set';
@@ -132,10 +110,10 @@ const StepKeys = ({ previousName, nextName, onFocusCurrentSong }: StepKeysProps)
                 <TooltipTrigger asChild>
                     <Button
                         size="bare"
-                        className="h-full w-[72px] rounded-sm text-text-primary @max-[560px]/setlist:w-10"
+                        className="daw-quiet-focusable h-full w-[72px] rounded-sm text-text-primary @max-[560px]/setlist:w-10"
                         aria-label={previousLabel}
-                        disabled={previousName === undefined}
-                        onClick={(event) => stepSetlist({ event, step: previousItem, onFocusCurrentSong })}
+                        aria-disabled={previousName === undefined}
+                        onClick={() => stepToSong(previousName, previousItem)}
                     >
                         <SkipBack className="size-4 fill-current" aria-hidden="true" />
                     </Button>
@@ -144,10 +122,10 @@ const StepKeys = ({ previousName, nextName, onFocusCurrentSong }: StepKeysProps)
             </Tooltip>
             <Button
                 size="bare"
-                className="h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary @max-[560px]/setlist:w-10 @max-[560px]/setlist:flex-none @max-[560px]/setlist:px-0"
+                className="daw-quiet-focusable h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary @max-[560px]/setlist:w-10 @max-[560px]/setlist:flex-none @max-[560px]/setlist:px-0"
                 aria-label={nextLabel}
-                disabled={nextName === undefined}
-                onClick={(event) => stepSetlist({ event, step: nextItem, onFocusCurrentSong })}
+                aria-disabled={nextName === undefined}
+                onClick={() => stepToSong(nextName, nextItem)}
             >
                 <span className="min-w-0 flex-1 @max-[560px]/setlist:hidden">
                     <span className="block text-xs leading-4 text-text-tertiary">Next</span>
@@ -168,26 +146,16 @@ type SetlistNowDisplayProps = {
     items: SetlistItem[];
     currentIndex: number;
     autoAdvance: boolean;
-    onFocusCurrentSong: () => void;
 };
 
 /** The song now and the two keys under it. It gives its width up before the song list does. */
-export const SetlistNowDisplay = ({
-    items,
-    currentIndex,
-    autoAdvance,
-    onFocusCurrentSong,
-}: SetlistNowDisplayProps): ReactElement => {
+export const SetlistNowDisplay = ({ items, currentIndex, autoAdvance }: SetlistNowDisplayProps): ReactElement => {
     const song = readSongNow(items, currentIndex, autoAdvance);
 
     return (
         <div className={COLUMN_CLASS_NAME}>
             <NowReadout {...song} />
-            <StepKeys
-                previousName={items[currentIndex - 1]?.name}
-                nextName={items[currentIndex + 1]?.name}
-                onFocusCurrentSong={onFocusCurrentSong}
-            />
+            <StepKeys previousName={items[currentIndex - 1]?.name} nextName={items[currentIndex + 1]?.name} />
         </div>
     );
 };

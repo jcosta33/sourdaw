@@ -12,8 +12,11 @@ export type DurationEditSession = {
     invalid: boolean;
 };
 
-/** One duration field at a time. A session that has ended ignores whatever its field still sends. */
-export const useSetlistDurationEdit = () => {
+/**
+ * One duration field at a time. A session that has ended ignores whatever its field still sends.
+ * `onClose` hears which song's field closed.
+ */
+export const useSetlistDurationEdit = (onClose: (itemId: string) => void) => {
     const nextSessionIdRef = useRef(1);
     const activeSessionIdRef = useRef<number | null>(null);
     const [session, setSession] = useState<DurationEditSession | null>(null);
@@ -25,11 +28,12 @@ export const useSetlistDurationEdit = () => {
         setSession({ sessionId, itemId, initialDraft, draft: initialDraft, invalid: false });
     };
 
-    const close = (sessionId: number): void => {
+    const close = ({ sessionId, itemId }: DurationEditSession): void => {
         if (activeSessionIdRef.current === sessionId) {
             activeSessionIdRef.current = null;
         }
         setSession((current) => (current?.sessionId === sessionId ? null : current));
+        onClose(itemId);
     };
 
     const commit = (edited: DurationEditSession, rawValue: string, keepOpen: boolean): void => {
@@ -37,7 +41,7 @@ export const useSetlistDurationEdit = () => {
             return;
         }
         if (rawValue === edited.initialDraft) {
-            close(edited.sessionId);
+            close(edited);
             return;
         }
         const parsed = parseSetlistDuration(rawValue);
@@ -47,7 +51,7 @@ export const useSetlistDurationEdit = () => {
             );
             return;
         }
-        close(edited.sessionId);
+        close(edited);
         if (parsed !== null) {
             updateSetlistItem(edited.itemId, { estimatedDuration: parsed });
         }
@@ -73,7 +77,7 @@ export const useSetlistDurationEdit = () => {
             commit(edited, event.currentTarget.value, true);
         } else if (event.key === 'Escape') {
             event.preventDefault();
-            close(edited.sessionId);
+            close(edited);
         }
     };
 

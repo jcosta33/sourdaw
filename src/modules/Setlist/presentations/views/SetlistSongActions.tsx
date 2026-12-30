@@ -46,29 +46,9 @@ type SetlistSongActionsProps = {
     name: string;
     index: number;
     isLast: boolean;
-    setUnrecovered: (itemId: string | null) => void;
 };
 
-// A pointer delete hands the focus to no neighbour; the commit is flushed while the song is still named.
-const removeSong = (
-    itemId: string,
-    byPointer: boolean,
-    setUnrecovered: SetlistSongActionsProps['setUnrecovered']
-): void => {
-    if (byPointer) {
-        setUnrecovered(itemId);
-    }
-    flushSync(() => removeSetlistItem(itemId));
-    setUnrecovered(null);
-};
-
-export const SetlistSongActions = ({
-    itemId,
-    name,
-    index,
-    isLast,
-    setUnrecovered,
-}: SetlistSongActionsProps): ReactElement => (
+export const SetlistSongActions = ({ itemId, name, index, isLast }: SetlistSongActionsProps): ReactElement => (
     <div className={REVEAL_CLASS_NAME}>
         <Tooltip>
             <TooltipTrigger asChild>
@@ -114,7 +94,7 @@ export const SetlistSongActions = ({
                     aria-label={`Remove ${name}`}
                     onClick={(event) => {
                         event.stopPropagation();
-                        removeSong(itemId, event.detail > 0, setUnrecovered);
+                        removeSetlistItem(itemId);
                     }}
                 >
                     <Trash2 className="size-3.5" aria-hidden="true" />

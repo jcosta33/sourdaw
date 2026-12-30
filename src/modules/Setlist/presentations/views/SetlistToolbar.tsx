@@ -106,7 +106,7 @@ export const SetlistToolbar = ({ state, onAdd }: SetlistToolbarProps): ReactElem
                 {progress.remainingLabel}
             </span>
 
-            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3.5 gap-y-1 pl-3.5">
+            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3.5 gap-y-1 pl-3.5 @max-[560px]/setlist:gap-x-2 @max-[560px]/setlist:pl-0">
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button
