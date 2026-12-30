@@ -543,18 +543,24 @@ describe('portableProjectRoundTrip integration', () => {
             type: 'addTrack',
             payload: { id: 'outgoing-midi', name: 'Outgoing MIDI', kind: 'midi', select: false },
         });
-        const outgoingProject = projectStore.value!;
+        const expectedOutgoingProject = {
+            projectId: projectStore.value!.projectId,
+            name: 'Outgoing Project',
+            initialized: true,
+            loading: false,
+        };
+        expect(projectStore.value).toMatchObject(expectedOutgoingProject);
         const outgoingRoot = captureProjectRootIdentity();
         const outgoingTrack = expect.objectContaining({ id: 'outgoing-midi', name: 'Outgoing MIDI', kind: 'midi' });
         const readAuthorityTracks = () =>
             getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root')?.tracks.tracks;
-        expect(outgoingProject.projectId).not.toBe(incomingProject.projectId);
+        expect(expectedOutgoingProject.projectId).not.toBe(incomingProject.projectId);
         capturedFile.blob = validBundle.slice(0, 4);
         vi.mocked(notifyUser).mockClear();
 
         await expect(pickAndImportProjectFile()).resolves.toBe(false);
         expect(notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
-        expect(projectStore.value).toMatchObject({ projectId: outgoingProject.projectId, name: 'Outgoing Project' });
+        expect(projectStore.value).toMatchObject(expectedOutgoingProject);
         expect(captureProjectRootIdentity()).toBe(outgoingRoot);
         expect(readAuthorityTracks()).toContainEqual(outgoingTrack);
         expect(trackStore.value?.tracks).toContainEqual(outgoingTrack);
@@ -562,7 +568,7 @@ describe('portableProjectRoundTrip integration', () => {
         await undo();
         expect(readAuthorityTracks()).not.toContainEqual(outgoingTrack);
         expect(trackStore.value?.tracks).not.toContainEqual(outgoingTrack);
-        expect(projectStore.value?.projectId).toBe(outgoingProject.projectId);
+        expect(projectStore.value).toMatchObject(expectedOutgoingProject);
         expect(captureProjectRootIdentity()).toBe(outgoingRoot);
 
         capturedFile.blob = validBundle;
