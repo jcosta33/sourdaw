@@ -15,7 +15,7 @@ import { type ReadPatchValue } from '../hooks/readPatchValue';
 import { EnvelopeDisplay, type EnvelopeName } from './EnvelopeDisplay';
 import { EnvelopeKnobs } from './EnvelopeKnobs';
 import { fermenterParamDefault } from './fermenterParamDefault';
-import { NamedKnobBase } from './namedKnob';
+import { NamedKnobBaseContext } from './namedKnob';
 import { PartGroove, PartGroup } from './PartGroup';
 import { ReachKnob } from './ReachKnob';
 
@@ -88,7 +88,7 @@ export const EnvelopeSection = ({
     const changeFilter = (stage: EnvelopeStage, value: number) => onFilterChange(FILTER_KEYS[stage], value);
 
     return (
-        <NamedKnobBase value={rotaryKnob}>
+        <NamedKnobBaseContext value={rotaryKnob}>
             <div className="flex min-w-0 flex-1 flex-col gap-3.5">
                 <div className="flex min-w-0 flex-1 flex-col gap-2.5">
                     <div className="w-fit max-w-full">
@@ -125,6 +125,6 @@ export const EnvelopeSection = ({
                     </PartGroup>
                 </div>
             </div>
-        </NamedKnobBase>
+        </NamedKnobBaseContext>
     );
 };

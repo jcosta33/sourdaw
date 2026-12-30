@@ -23,7 +23,8 @@ function renderHeader(activeSlot: 'a' | 'b' | null) {
             tabs={null}
             canStepPreset
             onStepPreset={vi.fn()}
-            presetList={{ keyRef: createRef<HTMLButtonElement>(), id: 'presets', open: false, onToggle: vi.fn() }}
+            presetList={{ id: 'presets', open: false, onToggle: vi.fn() }}
+            presetsKeyRef={createRef<HTMLButtonElement>()}
             onSave={() => true}
             onReset={vi.fn()}
             onRandomize={vi.fn()}

@@ -144,10 +144,10 @@ export function usePictureDrag<Values extends DragValues, Write>(
     write: Write
 ): PictureDragHandlers {
     const dragRef = useRef<Drag<Values, Write> | null>(null);
-    const latestWrite = useRef(write);
+    const latestWriteRef = useRef(write);
 
     useLayoutEffect(() => {
-        latestWrite.current = write;
+        latestWriteRef.current = write;
     });
 
     /** Ends the drag, and gives it back to the caller. */
@@ -190,7 +190,7 @@ export function usePictureDrag<Values extends DragValues, Write>(
         event.preventDefault();
 
         // The drag's values are already written, so releasing it keeps them.
-        const writers = { pressWrite: write, latestWrite };
+        const writers = { pressWrite: write, latestWrite: latestWriteRef };
         dragRef.current = beginDrag(event, gesture, writers, { onEscape: cancel, onLeave: release });
     }
 

@@ -5,7 +5,7 @@ import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { ReachKnob } from './ReachKnob';
 
 /** What draws a named knob. The row provides the panel's, which also offers MIDI learn. */
-export const NamedKnobBase = createContext<RotaryKnobComponent>(ReachKnob);
+export const NamedKnobBaseContext = createContext<RotaryKnobComponent>(ReachKnob);
 
 /**
  * A knob named to a screen reader by more than what is printed under it, for where that alone would not say
@@ -13,7 +13,7 @@ export const NamedKnobBase = createContext<RotaryKnobComponent>(ReachKnob);
  */
 export function namedKnob(accessibleName: string): RotaryKnobComponent {
     const NamedKnob: RotaryKnobComponent = (props) => {
-        const Knob = use(NamedKnobBase);
+        const Knob = use(NamedKnobBaseContext);
         return <Knob {...props} aria-label={accessibleName} />;
     };
     return NamedKnob;

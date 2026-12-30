@@ -2,7 +2,7 @@
  * Which width band the panel's window is in, for the two parts that change place rather than only size.
  * CSS cannot move a part to another place in the page, so the width is measured.
  */
-import { useLayoutEffect, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 // The measured row spans the window inside its two 1px borders, so each limit is the window's width less 2px.
 const READOUTS_IN_BODY_BELOW_ROW_PX = 640 - 2;
@@ -20,18 +20,17 @@ type DeviceWindowBands = {
 export function useDeviceWindowBands(): DeviceWindowBands {
     // State rather than a ref: the window's row mounts what is drawn into it after the panel's first commit.
     const [row, setRow] = useState<HTMLElement | null>(null);
-    const [rowWidth, setRowWidth] = useState(0);
-
-    useLayoutEffect(() => {
-        if (!row) {
-            return undefined;
-        }
-        const measure = (): void => setRowWidth(row.clientWidth);
-        measure();
-        const observer = new ResizeObserver(measure);
-        observer.observe(row);
-        return () => observer.disconnect();
-    }, [row]);
+    const rowWidth = useSyncExternalStore(
+        (notify) => {
+            if (!row) {
+                return () => {};
+            }
+            const observer = new ResizeObserver(notify);
+            observer.observe(row);
+            return () => observer.disconnect();
+        },
+        () => (row ? row.clientWidth : 0)
+    );
 
     // No width means nothing is laid out yet, so the window counts as wide.
     const narrowerThan = (limit: number): boolean => rowWidth > 0 && rowWidth < limit;

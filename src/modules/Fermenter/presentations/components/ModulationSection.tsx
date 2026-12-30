@@ -30,7 +30,7 @@ import {
 } from './knobValueText';
 import { ModulationPictures } from './ModulationPictures';
 import { chaosSpeedReason, glideModeReason, seqRateReason } from './modulationReasons';
-import { namedKnob, NamedKnobBase } from './namedKnob';
+import { namedKnob, NamedKnobBaseContext } from './namedKnob';
 import { PartGroove, PartGroup } from './PartGroup';
 import { ReachKnob } from './ReachKnob';
 import { ReasonKnob } from './ReasonKnob';
@@ -253,7 +253,7 @@ const LAYOUT = {
 const GRID_CLASS_NAME = 'grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5';
 
 export const ModulationSection = ({ rotaryKnob = ReachKnob, patch, onParam }: ModulationSectionProps): ReactElement => (
-    <NamedKnobBase value={rotaryKnob}>
+    <NamedKnobBaseContext value={rotaryKnob}>
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
             <ModulationPictures
                 msegToFilter={patch.msegToFilter}
@@ -282,5 +282,5 @@ export const ModulationSection = ({ rotaryKnob = ReachKnob, patch, onParam }: Mo
                 </div>
             </div>
         </div>
-    </NamedKnobBase>
+    </NamedKnobBaseContext>
 );

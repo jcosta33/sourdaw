@@ -13,39 +13,39 @@ type KeepLayerActionFocus = {
 };
 
 export function useKeepLayerActionFocus(): KeepLayerActionFocus {
-    const actions = useRef<Record<LayerAction, HTMLButtonElement | null>>({ add: null, remove: null });
-    const chosenKey = useRef<HTMLButtonElement | null>(null);
-    const focused = useRef<LayerAction | null>(null);
+    const actionsRef = useRef<Record<LayerAction, HTMLButtonElement | null>>({ add: null, remove: null });
+    const chosenKeyRef = useRef<HTMLButtonElement | null>(null);
+    const focusedRef = useRef<LayerAction | null>(null);
 
     // Refs are detached before a button leaves the page, so a focused one is still the active element there.
     // This runs after every commit, so that what one commit noted never acts on a later one.
     useLayoutEffect(() => {
-        const action = focused.current;
-        focused.current = null;
+        const action = focusedRef.current;
+        focusedRef.current = null;
         // A button that stayed still has the focus. Only focus that fell to the page is moved.
         if (action === null || document.activeElement !== document.body) {
             return;
         }
         const other = action === 'add' ? 'remove' : 'add';
-        (actions.current[action] ?? actions.current[other] ?? chosenKey.current)?.focus();
+        (actionsRef.current[action] ?? actionsRef.current[other] ?? chosenKeyRef.current)?.focus();
     });
 
     function actionRef(action: LayerAction): RefCallback<HTMLButtonElement> {
         return (node) => {
-            actions.current[action] = node;
+            actionsRef.current[action] = node;
             return () => {
                 if (document.activeElement === node) {
-                    focused.current = action;
+                    focusedRef.current = action;
                 }
-                actions.current[action] = null;
+                actionsRef.current[action] = null;
             };
         };
     }
 
     function chosenKeyRef(node: HTMLButtonElement | null): () => void {
-        chosenKey.current = node;
+        chosenKeyRef.current = node;
         return () => {
-            chosenKey.current = null;
+            chosenKeyRef.current = null;
         };
     }
 

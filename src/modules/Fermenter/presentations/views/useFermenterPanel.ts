@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type RefObject, useId, useLayoutEffect, useState } from 'react';
 
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
@@ -35,11 +35,44 @@ function usePresetBenchReveal(
     }, [presetsOpen, presetsRef, editorRef]);
 }
 
-function presetBenchHandlers(
-    presetsOpen: boolean,
-    setLeftView: (view: 'section' | 'presets') => void,
+type FermenterPanelViewInput = {
+    deviceId: string;
+    patch: FermenterPatch;
+    patchOwner: string | null;
+    remountKey: string;
+    userPatches: FermenterUserPatches;
+    currentPresetId: string | null;
+    onStepPreset: (presetId: string) => void;
+};
+
+function useFermenterPanelView(
+    {
+        deviceId,
+        patch,
+        patchOwner,
+        remountKey,
+        userPatches,
+        currentPresetId,
+        onStepPreset,
+    }: FermenterPanelViewInput,
+    presetsRef: RefObject<HTMLElement | null>,
+    editorRef: RefObject<HTMLElement | null>,
     presetsKeyRef: RefObject<HTMLButtonElement | null>
 ) {
+    const [section, setSection] = useState<FermenterSection>('osc');
+    const [chosenMacro, setChosenMacro] = useState(0);
+    const sectionId = useId();
+    const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
+    const sectionPanelId = `fermenter-${sectionId}-panel`;
+    const flow = useSignalFlowJump(remountKey, setSection, sectionTabIdPrefix, sectionPanelId);
+    const presetsId = useId();
+    const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
+    const presetsOpen = leftView === 'presets';
+    const bands = useDeviceWindowBands();
+    const macroGesture = useFermenterMacroGesture({ deviceId, patchOwner, patch });
+
+    usePresetBenchReveal(presetsOpen, presetsRef, editorRef);
+
     function closePresets(): void {
         setLeftView('section');
         presetsKeyRef.current?.focus();
@@ -66,50 +99,6 @@ function presetBenchHandlers(
         event.stopPropagation();
         closePresets();
     }
-
-    return { closePresets, togglePresets, handlePresetsKeyDown };
-}
-
-type FermenterPanelViewInput = {
-    deviceId: string;
-    patch: FermenterPatch;
-    patchOwner: string | null;
-    remountKey: string;
-    userPatches: FermenterUserPatches;
-    currentPresetId: string | null;
-    onStepPreset: (presetId: string) => void;
-};
-
-function useFermenterPanelView({
-    deviceId,
-    patch,
-    patchOwner,
-    remountKey,
-    userPatches,
-    currentPresetId,
-    onStepPreset,
-}: FermenterPanelViewInput) {
-    const [section, setSection] = useState<FermenterSection>('osc');
-    const [chosenMacro, setChosenMacro] = useState(0);
-    const sectionId = useId();
-    const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
-    const sectionPanelId = `fermenter-${sectionId}-panel`;
-    const flow = useSignalFlowJump(remountKey, setSection, sectionTabIdPrefix, sectionPanelId);
-    const presetsId = useId();
-    const presetsRef = useRef<HTMLElement>(null);
-    const editorRef = useRef<HTMLElement>(null);
-    const presetsKeyRef = useRef<HTMLButtonElement>(null);
-    const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
-    const presetsOpen = leftView === 'presets';
-    const bands = useDeviceWindowBands();
-    const macroGesture = useFermenterMacroGesture({ deviceId, patchOwner, patch });
-
-    usePresetBenchReveal(presetsOpen, presetsRef, editorRef);
-    const { closePresets, togglePresets, handlePresetsKeyDown } = presetBenchHandlers(
-        presetsOpen,
-        setLeftView,
-        presetsKeyRef
-    );
 
     function showSection(next: FermenterSection): void {
         flow.forgetEffect();
@@ -143,9 +132,6 @@ function useFermenterPanelView({
         sectionPanelId,
         flow,
         presetsId,
-        presetsRef,
-        editorRef,
-        presetsKeyRef,
         presetsOpen,
         // Every tab fills the editor's height, so each box down to it hands the height on.
         tabFillsHeight: !presetsOpen,
@@ -160,18 +146,28 @@ function useFermenterPanelView({
     };
 }
 
-export function useFermenterPanel(deviceId: string) {
+export function useFermenterPanel(
+    deviceId: string,
+    presetsRef: RefObject<HTMLElement | null>,
+    editorRef: RefObject<HTMLElement | null>,
+    presetsKeyRef: RefObject<HTMLButtonElement | null>
+) {
     const patches = useFermenterUserPatches();
     const session = useFermenterPatchSession(deviceId, patches.userPatches);
-    const view = useFermenterPanelView({
-        deviceId,
-        patch: session.patch,
-        patchOwner: session.patchOwner,
-        remountKey: session.remountKey,
-        userPatches: patches.userPatches,
-        currentPresetId: session.currentPresetId,
-        onStepPreset: session.loadPreset,
-    });
+    const view = useFermenterPanelView(
+        {
+            deviceId,
+            patch: session.patch,
+            patchOwner: session.patchOwner,
+            remountKey: session.remountKey,
+            userPatches: patches.userPatches,
+            currentPresetId: session.currentPresetId,
+            onStepPreset: session.loadPreset,
+        },
+        presetsRef,
+        editorRef,
+        presetsKeyRef
+    );
 
     function savePreset(name: string): boolean {
         return patches.savePatch(name, session.patch);

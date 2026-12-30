@@ -13,7 +13,7 @@ import { type LayerAction, useKeepLayerActionFocus } from '../hooks/useKeepLayer
 
 import { claimRepeatedEnter } from './claimRepeatedEnter';
 import { formatPercent, speakPercent } from './knobValueText';
-import { namedKnob, NamedKnobBase } from './namedKnob';
+import { namedKnob, NamedKnobBaseContext } from './namedKnob';
 import { PartGroup } from './PartGroup';
 import { ReachKnob } from './ReachKnob';
 
@@ -125,7 +125,7 @@ type MixGroupProps = {
 };
 
 const MixGroup = ({ activeLayer, layerLevel, layerPan, onLevelChange, onPanChange }: MixGroupProps): ReactElement => {
-    const Knob = use(NamedKnobBase);
+    const Knob = use(NamedKnobBaseContext);
 
     return (
         <PartGroup name={`Layer ${activeLayer + 1}`} className="w-[158px]">
@@ -192,7 +192,7 @@ export const LayerStack = ({
     }
 
     return (
-        <NamedKnobBase value={rotaryKnob}>
+        <NamedKnobBaseContext value={rotaryKnob}>
             <div className="flex min-w-0 flex-1 flex-col gap-3.5">
                 <div role="group" aria-label="Layers" className="flex min-w-0 flex-col gap-1.5">
                     {LAYER_INDEXES.map((index) => (
@@ -212,6 +212,6 @@ export const LayerStack = ({
                 {display}
                 <MixGroup {...mix} />
             </div>
-        </NamedKnobBase>
+        </NamedKnobBaseContext>
     );
 };

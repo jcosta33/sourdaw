@@ -30,11 +30,11 @@ type PatchHeaderProps = {
     canStepPreset: boolean;
     onStepPreset: (direction: -1 | 1) => void;
     presetList: {
-        keyRef: RefObject<HTMLButtonElement | null>;
         id: string;
         open: boolean;
         onToggle: () => void;
     };
+    presetsKeyRef: RefObject<HTMLButtonElement | null>;
     /** Saves the patch under the name; false when it was not saved. */
     onSave: (name: string) => boolean;
     onReset: () => void;
@@ -200,6 +200,7 @@ function PatchKeys({
     canStepPreset,
     onStepPreset,
     presetList,
+    presetsKeyRef,
     onSave,
     onReset,
     onRandomize,
@@ -237,7 +238,7 @@ function PatchKeys({
                 />
             )}
             <Button
-                ref={presetList.keyRef}
+                ref={presetsKeyRef}
                 type="button"
                 size="panel"
                 onKeyDown={claimRepeatedEnter}
@@ -261,9 +262,15 @@ function PatchKeys({
     );
 }
 
-export const PatchHeader = ({ tabs, activeSlot, onShowSlot, ...patch }: PatchHeaderProps): ReactElement => (
+export const PatchHeader = ({
+    tabs,
+    activeSlot,
+    onShowSlot,
+    presetsKeyRef,
+    ...patch
+}: PatchHeaderProps): ReactElement => (
     <DevicePanelHeaderSlots
-        preset={<PatchKeys {...patch} />}
+        preset={<PatchKeys {...patch} presetsKeyRef={presetsKeyRef} />}
         actions={<CompareKeys activeSlot={activeSlot} onShowSlot={onShowSlot} />}
         tabs={tabs}
     />

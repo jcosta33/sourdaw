@@ -14,7 +14,7 @@ import { LFO_SHAPE_NAMES } from '../../models/FermenterPatch';
 import { fermenterParamDefault } from './fermenterParamDefault';
 import { formatRate, formatSignedPercent, speakRate, speakSignedPercent } from './knobValueText';
 import { LfoDisplay } from './LfoDisplay';
-import { namedKnob, NamedKnobBase } from './namedKnob';
+import { namedKnob, NamedKnobBaseContext } from './namedKnob';
 import { PartGroove, PartGroup } from './PartGroup';
 import { ReachKnob } from './ReachKnob';
 
@@ -118,7 +118,7 @@ export const LfoSection = ({
     onShapeChange,
     ...props
 }: LfoSectionProps): ReactElement => (
-    <NamedKnobBase value={rotaryKnob}>
+    <NamedKnobBaseContext value={rotaryKnob}>
         <div className={`grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5 ${LAYOUT.grid}`}>
             <PartGroup name="LFO" className="">
                 <div className="flex min-w-0 flex-wrap items-start gap-x-[18px] gap-y-3.5">
@@ -152,5 +152,5 @@ export const LfoSection = ({
             <PartGroove className={LAYOUT.groove} />
             <LfoDisplay shape={shape} rate={props.rate} />
         </div>
-    </NamedKnobBase>
+    </NamedKnobBaseContext>
 );

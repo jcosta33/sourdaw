@@ -108,7 +108,7 @@ const TargetList = (props: TargetListProps): ReactElement => {
 };
 
 export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChange }: MacroMovesProps): ReactElement => {
-    const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+    const rowFocusRef = useRef<(HTMLButtonElement | null)[]>([]);
     const addRef = useRef<HTMLButtonElement>(null);
     const row = Math.min(chosenRow, targets.length - 1);
     const chosen = targets[row];
@@ -126,7 +126,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
         const next = targets.filter((_, index) => index !== removed);
         const nearest = Math.max(0, Math.min(removed, next.length - 1));
         // Rows are known by their place, so the nearest one's button is already there to take focus.
-        const focus = next.length === 0 ? addRef.current : rowRefs.current[nearest];
+        const focus = next.length === 0 ? addRef.current : rowFocusRef.current[nearest];
         focus?.focus();
         onChange(next, nearest);
     }
@@ -168,7 +168,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                             targets={targets}
                             chosenPlace={row}
                             onRowButton={(place, button) => {
-                                rowRefs.current[place] = button;
+                                rowFocusRef.current[place] = button;
                             }}
                             onChoose={onChooseRow}
                             onChangeTarget={changeTarget}

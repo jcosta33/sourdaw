@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 
 import { FmModulation, FmOperators } from '../FmSection';
-import { NamedKnobBase } from '../namedKnob';
+import { NamedKnobBaseContext } from '../namedKnob';
 
 // Test-only Knob: surfaces paramId/value and invokes onChange on click.
 function TestKnob({
@@ -49,10 +49,10 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
 /** FM's group in the control row and its operators under the row, in the order the row draws them. */
 function FmSection({ rotaryKnob, ratios, levels, ...row }: ReturnType<typeof defaultProps>): ReactElement {
     return (
-        <NamedKnobBase value={rotaryKnob}>
+        <NamedKnobBaseContext value={rotaryKnob}>
             <FmModulation {...row} />
             <FmOperators ratios={ratios} levels={levels} onParam={row.onParam} />
-        </NamedKnobBase>
+        </NamedKnobBaseContext>
     );
 }
 

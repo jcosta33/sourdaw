@@ -8,7 +8,9 @@ const MIP_LEVEL = Math.max(0, Math.floor(Math.log2(REFERENCE_PHASE_STEP * TABLE_
 const HIGHEST_HARMONIC = (TABLE_SIZE / 2) >> MIP_LEVEL;
 
 /** Amplitude of harmonic `h` for each waveform, in the engine's order: sine, saw, square, triangle. */
-const HARMONIC_RECIPES = [
+type HarmonicRecipe = (harmonic: number) => number;
+
+const HARMONIC_RECIPES: readonly [HarmonicRecipe, HarmonicRecipe, HarmonicRecipe, HarmonicRecipe] = [
     (harmonic) => (harmonic === 1 ? 1 : 0),
     (harmonic) => (harmonic % 2 === 0 ? -1 : 1) / harmonic,
     (harmonic) => (harmonic % 2 === 1 ? 1 / harmonic : 0),
@@ -19,7 +21,7 @@ const HARMONIC_RECIPES = [
         const sign = Math.floor(harmonic / 2) % 2 === 0 ? 1 : -1;
         return sign / (harmonic * harmonic);
     },
-] as const;
+];
 
 const tablesByWaveform = new Map<number, Float32Array>();
 

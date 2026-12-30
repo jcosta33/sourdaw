@@ -135,6 +135,7 @@ function dragTarget(effect: PicturedEffect, values: FermenterEffectValues, press
         case 'phaser':
             return null;
     }
+    return null;
 }
 
 type EffectDragOptions = {

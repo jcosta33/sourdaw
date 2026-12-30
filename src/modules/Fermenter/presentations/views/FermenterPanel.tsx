@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type RefObject, useRef } from 'react';
 
 import { X } from 'lucide-react';
 
@@ -226,7 +226,13 @@ function SectionContent({
     return <EffectsTab deviceId={deviceId} patch={patch} onParam={onParam} flow={flow} />;
 }
 
-function FermenterPanelHeader({ panel }: { panel: FermenterPanelModel }): ReactElement {
+function FermenterPanelHeader({
+    panel,
+    presetsKeyRef,
+}: {
+    panel: FermenterPanelModel;
+    presetsKeyRef: RefObject<HTMLButtonElement | null>;
+}): ReactElement {
     return (
         <PatchHeader
             patchName={panel.patch.name}
@@ -257,12 +263,8 @@ function FermenterPanelHeader({ panel }: { panel: FermenterPanelModel }): ReactE
             }
             canStepPreset={panel.presetList.canStep}
             onStepPreset={panel.presetList.stepPreset}
-            presetList={{
-                keyRef: panel.presetsKeyRef,
-                id: panel.presetsId,
-                open: panel.presetsOpen,
-                onToggle: panel.togglePresets,
-            }}
+            presetList={{ id: panel.presetsId, open: panel.presetsOpen, onToggle: panel.togglePresets }}
+            presetsKeyRef={presetsKeyRef}
             onSave={panel.savePreset}
             onReset={panel.initPatch}
             onRandomize={panel.applyRandomPatch}
@@ -307,12 +309,18 @@ function FermenterPanelInspector({ panel }: { panel: FermenterPanelModel }): Rea
     );
 }
 
-function FermenterPresetBench({ panel }: { panel: FermenterPanelModel }): ReactElement {
+function FermenterPresetBench({
+    panel,
+    presetsRef,
+}: {
+    panel: FermenterPanelModel;
+    presetsRef: RefObject<HTMLElement | null>;
+}): ReactElement {
     return (
         // Stays mounted while closed, so search text, category and tag survive.
         <aside
             id={panel.presetsId}
-            ref={panel.presetsRef}
+            ref={presetsRef}
             aria-label="Preset bench"
             tabIndex={-1}
             hidden={!panel.presetsOpen}
@@ -382,10 +390,18 @@ function FermenterPanelMacroRig({ panel }: { panel: FermenterPanelModel }): Reac
     );
 }
 
-function FermenterPanelBody({ panel }: { panel: FermenterPanelModel }): ReactElement {
+function FermenterPanelBody({
+    panel,
+    presetsRef,
+    editorRef,
+}: {
+    panel: FermenterPanelModel;
+    presetsRef: RefObject<HTMLElement | null>;
+    editorRef: RefObject<HTMLElement | null>;
+}): ReactElement {
     return (
         <Stack
-            ref={panel.editorRef}
+            ref={editorRef}
             as="section"
             aria-label="Fermenter editor controls"
             tabIndex={0}
@@ -404,7 +420,7 @@ function FermenterPanelBody({ panel }: { panel: FermenterPanelModel }): ReactEle
                 <div className="grid shrink-0 grow grid-cols-1 content-start gap-x-[18px] gap-y-3.5 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_0px_364px] @min-[56rem]/editor:content-stretch">
                     <div className="flex min-w-0 flex-col">
                         <FermenterPanelInspector panel={panel} />
-                        <FermenterPresetBench panel={panel} />
+                        <FermenterPresetBench panel={panel} presetsRef={presetsRef} />
                     </div>
 
                     <div
@@ -420,12 +436,15 @@ function FermenterPanelBody({ panel }: { panel: FermenterPanelModel }): ReactEle
 }
 
 export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
-    const panel = useFermenterPanel(deviceId);
+    const presetsRef = useRef<HTMLElement>(null);
+    const editorRef = useRef<HTMLElement>(null);
+    const presetsKeyRef = useRef<HTMLButtonElement>(null);
+    const panel = useFermenterPanel(deviceId, presetsRef, editorRef, presetsKeyRef);
 
     return (
         <Stack className="fermenter-faceplate h-full min-h-0 min-w-0" onKeyDown={panel.handlePresetsKeyDown}>
-            <FermenterPanelHeader panel={panel} />
-            <FermenterPanelBody panel={panel} />
+            <FermenterPanelHeader panel={panel} presetsKeyRef={presetsKeyRef} />
+            <FermenterPanelBody panel={panel} presetsRef={presetsRef} editorRef={editorRef} />
         </Stack>
     );
 };

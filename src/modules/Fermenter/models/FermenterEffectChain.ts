@@ -122,4 +122,5 @@ export function fermenterEffectState(effect: FermenterEffect, values: FermenterE
         case 'phaser':
             return mixEffectState(values[MIX_KEYS[effect]]);
     }
+    return OFF;
 }

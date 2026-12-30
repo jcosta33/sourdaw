@@ -38,7 +38,7 @@ import {
     speakThreshold,
     speakWidth,
 } from './knobValueText';
-import { namedKnob, NamedKnobBase } from './namedKnob';
+import { namedKnob, NamedKnobBaseContext } from './namedKnob';
 import { PartGroove, PartGroup } from './PartGroup';
 
 const NAMED_KNOBS = {
@@ -473,12 +473,12 @@ type EffectKnobsProps = KnobGroupProps & {
 };
 
 export const EffectKnobs = ({ effect, rotaryKnob, ...props }: EffectKnobsProps): ReactElement => {
-    const Fallback = use(NamedKnobBase);
+    const Fallback = use(NamedKnobBaseContext);
     const Group = GROUPS[effect];
 
     return (
-        <NamedKnobBase value={rotaryKnob ?? Fallback}>
+        <NamedKnobBaseContext value={rotaryKnob ?? Fallback}>
             <Group {...props} />
-        </NamedKnobBase>
+        </NamedKnobBaseContext>
     );
 };
