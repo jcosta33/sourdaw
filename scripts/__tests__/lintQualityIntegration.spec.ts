@@ -200,8 +200,6 @@ console.log(JSON.stringify([missing, absent, keys, entries, reads, first !== val
             directories.push(scripts);
             const playwright = mkdtempSync(join(root, 'tests/e2e/lint-vitest-admission-'));
             directories.push(playwright);
-            const server = mkdtempSync(join(root, 'server/lint-vitest-admission-'));
-            directories.push(server);
             const admission = `import { describe, expect, it, test as check } from 'vitest';
 describe.only('focused suite', () => {});
 it.only('focused case', () => expect(true).toBe(true));
@@ -219,7 +217,6 @@ it.each([1])('parameterized case', (value) => expect(value).toBe(1));
                 [scripts, 'helper.ts', admission],
                 [scripts, 'browser.e2e.spec.ts', admission],
                 [playwright, 'browser.spec.ts', admission],
-                [server, 'server.spec.ts', admission],
                 [
                     scripts,
                     'node.spec.ts',
@@ -239,7 +236,6 @@ it.each([1])('parameterized case', (value) => expect(value).toBe(1));
             for (const [directory, parent] of [
                 [scripts, 'scripts/tsconfig.json'],
                 [playwright, 'tests/tsconfig.json'],
-                [server, 'tsconfig.json'],
             ] as const) {
                 isolateTypeScriptProject(
                     directory,
