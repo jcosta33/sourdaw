@@ -51,18 +51,21 @@ const gainSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustGainStrip.tsx'),
     'utf8'
 );
-const controlZoneSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustControlZone.tsx'),
-    'utf8'
-);
 const crustPanelSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/views/CrustPanel.tsx'),
     'utf8'
 );
-const crustLimiterModeSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustLimiterModeControls.tsx'),
-    'utf8'
-);
+const crustLimiterViewSources = [
+    'components/CrustAlgorithmList.tsx',
+    'components/CrustDetectorSection.tsx',
+    'components/CrustKnob.tsx',
+    'components/CrustLimiterView.tsx',
+    'components/CrustPickOne.tsx',
+    'components/CrustSaturationCurve.tsx',
+    'components/CrustSaturationSection.tsx',
+    'components/CrustTimingSection.tsx',
+    'helpers/crustHeadingClassName.ts',
+].map((path) => readFileSync(resolve(process.cwd(), 'src/modules/Crust/presentations', path), 'utf8'));
 const crustRoutingSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustRoutingView.tsx'),
     'utf8'
@@ -808,48 +811,33 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps all six loudness statistics labels readable on both real Crust window stops', () => {
-        const statisticsSource =
-            /const LoudnessStatistics =[\s\S]*?\n\};\n\nconst SECTIONS/u.exec(controlZoneSource)?.[0] ?? '';
-        const labels = Array.from(statisticsSource.matchAll(/\['([^']+)',/gu), (match) => match[1]);
-        expect(labels).toEqual(['Integrated', 'ST Live', 'MOM Live', 'LRA', 'TP Max', 'GR Live']);
-        const labelClass = /labelClassName="([^"]*)"/u.exec(statisticsSource)?.[1] ?? '';
-        expect(labelClass).toContain('text-muted-foreground');
-        expect(labelClass).not.toContain('text-muted-foreground/');
-
-        const secondary = readToken(lightBlock, '--color-text-secondary');
-        for (const [stop, background] of Object.entries(crustWindowStops())) {
-            expect(contrast(secondary, background), `loudness statistics labels on ${stop}`).toBeGreaterThanOrEqual(
-                4.5
+    it.each(THEMES)('keeps the Crust limiter view text opaque and readable on the window sheet in %s', (theme) => {
+        for (const source of crustLimiterViewSources) {
+            expect(source).not.toMatch(
+                /\btext-(?:muted-foreground|foreground|text-[a-z]+|\[var\(--color-[a-z-]+\)\])\/\d+/u
             );
         }
-    });
+        // Headings are primary ink and the quiet notes tertiary; the view sets no other text colour.
+        const viewSource = crustLimiterViewSources.join('\n');
+        const colours = viewSource.match(/\btext-(?:muted-foreground|foreground|text-[a-z]+)\b/gu);
+        expect([...new Set(colours)].toSorted()).toEqual(['text-text-primary', 'text-text-tertiary']);
 
-    it('keeps every remaining Crust control label and value opaque and readable on real window stops', () => {
-        expect(controlZoneSource).not.toMatch(/\btext-(?:muted-foreground|foreground)\/\d+/u);
-        expect(controlZoneSource).toContain('valueClassName="text-micro text-foreground tabular-nums"');
-
-        for (const token of ['--color-text-primary', '--color-text-secondary']) {
-            const foreground = readLightColor(token);
-            for (const [stop, background] of Object.entries(crustWindowStops())) {
-                expect(contrast(foreground, background), `${token} on Crust ${stop}`).toBeGreaterThanOrEqual(4.5);
+        const readColor = theme === 'light' ? readLightColor : readDarkColor;
+        for (const token of ['--color-text-primary', '--color-text-tertiary']) {
+            const foreground = readColor(token);
+            for (const background of surfaceBackdrops(theme, 'daw-floating-surface')) {
+                expect(contrast(foreground, background), `${token} on ${background}`).toBeGreaterThanOrEqual(4.5);
             }
         }
     });
 
-    it('keeps the Crust desk and section headings opaque and readable on real window stops', () => {
-        for (const source of [crustPanelSource, controlZoneSource, crustLimiterModeSource]) {
-            expect(source).not.toMatch(/text-\[var\(--color-accent-copper\)\]\/\d+/u);
-            expect(source).not.toMatch(/\btext-(?:muted-foreground|foreground)\/\d+/u);
-        }
+    it('keeps the Crust desk headings opaque and readable on real window stops', () => {
+        expect(crustPanelSource).not.toMatch(/\btext-(?:muted-foreground|foreground)\/\d+/u);
         expect(crustPanelSource).toContain('titleClassName="text-muted-foreground"');
-        expect(controlZoneSource).toContain('titleClassName="text-[var(--color-accent-copper)]"');
 
-        for (const token of ['--color-accent-copper', '--color-text-secondary']) {
-            const foreground = readLightColor(token);
-            for (const [stop, background] of Object.entries(crustWindowStops())) {
-                expect(contrast(foreground, background), `${token} on Crust ${stop}`).toBeGreaterThanOrEqual(4.5);
-            }
+        const secondary = readLightColor('--color-text-secondary');
+        for (const [stop, background] of Object.entries(crustWindowStops())) {
+            expect(contrast(secondary, background), `desk headings on Crust ${stop}`).toBeGreaterThanOrEqual(4.5);
         }
     });
 

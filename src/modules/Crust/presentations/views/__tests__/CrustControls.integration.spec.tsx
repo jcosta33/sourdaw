@@ -109,12 +109,6 @@ function rawParameter(deviceId: string, parameter: string): number | undefined {
     return rawDevice(deviceId)?.parameterValues[parameter];
 }
 
-function selectSection(name: string): void {
-    const selector = screen.getByRole('combobox', { name: 'Crust section' });
-    fireEvent.change(selector, { target: { value: name } });
-    expect(selector).toHaveValue(name);
-}
-
 function selectView(name: 'Limiter' | 'Routing'): void {
     const tab = screen.getByRole('tab', { name });
     fireEvent.click(tab);
@@ -184,10 +178,10 @@ describe('Crust rendered project controls', () => {
         });
     });
 
-    it('preserves the legacy device action and rehydrates its state without changing the visible section', async () => {
+    it('preserves the legacy device action and rehydrates its state without changing the open view', async () => {
         const panel = render(<CrustPanel deviceId="crust-a" />);
-        selectSection('Saturation');
-        const selector = screen.getByRole('combobox', { name: 'Crust section' });
+        selectView('Routing');
+        const openTab = screen.getByRole('tab', { name: 'Routing' });
         const sibling = structuredClone(rawDevice('crust-b'));
         const original = structuredClone(rawDevice('crust-a'));
         expect(original?.deviceState).toEqual({ version: 1, data: { unrelated: 'preserve-a' } });
@@ -218,8 +212,8 @@ describe('Crust rendered project controls', () => {
             expect(rawDevice('crust-a')?.parameterValues).toEqual(original?.parameterValues);
             expect(rawDevice('crust-b')).toEqual(sibling);
             expect(projectDevice('crust-a')).toEqual(rawDevice('crust-a'));
-            expect(selector).toHaveValue('Saturation');
-            expect(screen.getByRole('switch', { name: 'Saturation' })).toBeVisible();
+            expect(openTab).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByRole('group', { name: 'Bands' })).toBeVisible();
         }
 
         await act(async () => {
@@ -240,34 +234,25 @@ describe('Crust rendered project controls', () => {
             data: { unrelated: 'preserve-a', disclosureTier: 'play' },
         });
         expect(captureUndoHistory().past).toHaveLength(0);
-        expect(selector).toHaveValue('Saturation');
+        expect(openTab).toHaveAttribute('aria-selected', 'true');
 
         panel.unmount();
         crustStore.set({});
         render(<CrustPanel deviceId="crust-b" />);
         expect(getCrustState('crust-b').patch.uiLevel).toBe(2);
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
-        expect(screen.getByRole('switch', { name: 'Attack auto' })).toBeVisible();
+        expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('button', { name: 'Attack auto' })).toBeVisible();
     });
 
-    it('opens every named section and view without editing the project, engine, or history', () => {
+    it('opens both views without editing the project, engine, or history', () => {
         render(<CrustPanel deviceId="crust-a" />);
         const devicesBefore = structuredClone([rawDevice('crust-a'), rawDevice('crust-b')]);
         const historyBefore = captureUndoHistory();
-        const limiterWitness = () => screen.getByRole('switch', { name: 'Attack auto' });
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
+        const limiterWitness = () => screen.getByRole('button', { name: 'Attack auto' });
+        expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
         expect(limiterWitness()).toBeVisible();
-
-        const sections = [
-            ['Saturation', () => screen.getByRole('switch', { name: 'Saturation' })],
-            ['Loudness', () => screen.getByRole('group', { name: 'Loudness statistics' })],
-            ['Limiter', limiterWitness],
-        ] as const;
-        for (const [name, findWitness] of sections) {
-            selectSection(name);
-            expect(findWitness()).toBeVisible();
-            expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();
-        }
+        expect(screen.getByRole('button', { name: 'Saturation' })).toBeVisible();
+        expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();
 
         selectView('Routing');
         expect(choice('Limiter style', 'Transparent')).toBeVisible();
@@ -283,13 +268,12 @@ describe('Crust rendered project controls', () => {
     });
 
     it('toggles attack-auto and release-auto independently of their manual times', async () => {
-        // Covers the independent Attack-auto and Release-auto switches with
+        // Covers the independent Attack-auto and Release-auto keys with
         // the real panel, project eligibility and store-backed rendered state.
         render(<CrustPanel deviceId="crust-a" />);
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
 
-        const attack = screen.getByRole('switch', { name: 'Attack auto' });
-        const release = screen.getByRole('switch', { name: 'Release auto' });
+        const attack = screen.getByRole('button', { name: 'Attack auto' });
+        const release = screen.getByRole('button', { name: 'Release auto' });
         await waitFor(() => {
             expect(attack).toHaveAttribute('aria-pressed', 'true');
             expect(release).toHaveAttribute('aria-pressed', 'true');
@@ -357,20 +341,17 @@ describe('Crust rendered project controls', () => {
         // real Crust widgets and project state. The Attack-time E2E remains the
         // browser rotary-keyboard witness.
         render(<CrustPanel deviceId="crust-a" />);
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
+        const release = screen.getByRole('slider', { name: 'Release' });
+        expect(release).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Release auto' }));
+        await waitFor(() => expect(release).not.toHaveAttribute('aria-disabled', 'true'));
 
-        const releaseLabel = screen.getByText('Release', { exact: true });
-        const releaseContainer = releaseLabel.parentElement;
-        if (!releaseContainer) {
-            throw new Error('Release timing control has no owner container');
-        }
-        const release = within(releaseContainer).getByRole('slider');
         expect(release).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(release, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(release).toHaveAttribute('aria-valuenow', '5');
             expect(getCrustState('crust-a').patch.release).toBe(5);
-            expect(getCrustState('crust-a').patch.releaseAuto).toBe(true);
+            expect(getCrustState('crust-a').patch.releaseAuto).toBe(false);
             expect(getCrustState('crust-a').patch.lookahead).toBe(2);
         });
         await expectCrustParameter('crust-a', 'release', 5);
@@ -384,19 +365,14 @@ describe('Crust rendered project controls', () => {
             )
         );
 
-        const lookaheadLabel = screen.getByText('Lookahead', { exact: true });
-        const lookaheadContainer = lookaheadLabel.parentElement;
-        if (!lookaheadContainer) {
-            throw new Error('Lookahead timing control has no owner container');
-        }
-        const lookahead = within(lookaheadContainer).getByRole('slider');
+        const lookahead = screen.getByRole('slider', { name: 'Lookahead' });
         expect(lookahead).toHaveAttribute('aria-valuenow', '2');
         fireEvent.keyDown(lookahead, { key: 'ArrowUp' });
         await waitFor(() => {
             expect(lookahead).toHaveAttribute('aria-valuenow', '2.1');
             expect(getCrustState('crust-a').patch.lookahead).toBe(2.1);
             expect(getCrustState('crust-a').patch.release).toBe(5);
-            expect(getCrustState('crust-a').patch.releaseAuto).toBe(true);
+            expect(getCrustState('crust-a').patch.releaseAuto).toBe(false);
         });
         await expectCrustParameter('crust-a', 'lookahead', 2.1);
         await waitFor(() =>
@@ -447,12 +423,9 @@ describe('Crust rendered project controls', () => {
         expect(projectParameter('crust-b', 'ceiling')).toBeUndefined();
     });
 
-    it('routes Link Trans Home and End through the real Radix slider', async () => {
-        // Covers the Radix Slider Home/End contract rather than substituting
-        // RotaryKnob keyboard behavior.
+    it('routes Home and End on the Link transients knob to its ends', async () => {
         render(<CrustPanel deviceId="crust-a" />);
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
-        const link = screen.getByRole('slider', { name: 'Link Trans' });
+        const link = screen.getByRole('slider', { name: 'Link transients' });
         expect(link).toHaveAttribute('aria-valuenow', '100');
 
         fireEvent.keyDown(link, { key: 'Home' });
@@ -513,13 +486,16 @@ describe('Crust rendered project controls', () => {
         );
     });
 
-    it('selects OS off and clears the 4x chip in patch and project state', async () => {
-        // Covers the OS off selection and its project parameter encoding.
+    it('selects oversampling Off and releases the 4× key in patch and project state', async () => {
+        // Covers the Off selection and its project parameter encoding.
         render(<CrustPanel deviceId="crust-a" />);
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
-        const fourTimes = screen.getByRole('button', { name: '4×' });
-        const off = screen.getByRole('button', { name: 'OS off' });
+        const fourTimes = choice('Oversampling', '4×');
+        const off = choice('Oversampling', 'Off');
         expect(fourTimes).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Saturation' }));
+        await waitFor(() => expect(getCrustState('crust-a').patch.satEnabled).toBe(true));
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Mix' }), { key: 'ArrowUp' });
+        await waitFor(() => expect(off).not.toHaveAttribute('aria-disabled', 'true'));
 
         fireEvent.click(off);
         await waitFor(() => {
@@ -650,7 +626,7 @@ describe('Crust rendered project controls', () => {
         expect(projectParameter('crust-b', 'ceiling')).toBeUndefined();
     });
 
-    it('projects the Punchy style coupling and the Dynamic description', async () => {
+    it('projects the Punchy style coupling and then the Dynamic algorithm', async () => {
         // Covers the Punchy style key and Dynamic algorithm projections.
         render(<CrustPanel deviceId="crust-a" />);
         selectView('Routing');
@@ -670,13 +646,11 @@ describe('Crust rendered project controls', () => {
         );
 
         selectView('Limiter');
-        expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
         expect(choice('Limiter algorithm', 'Punchy')).toHaveAttribute('aria-pressed', 'true');
         const dynamic = screen.getByRole('button', { name: 'Dynamic' });
         fireEvent.click(dynamic);
         await waitFor(() => {
             expect(dynamic).toHaveAttribute('aria-pressed', 'true');
-            expect(screen.getByText('Enhances transients')).toBeVisible();
             expect(getCrustState('crust-a').patch).toMatchObject({ style: 'punchy', algorithm: 'dynamic' });
         });
         await expectCrustParameter('crust-a', 'algorithm', 2);
@@ -689,17 +663,16 @@ describe('Crust rendered project controls', () => {
 
     it('enables saturation and changes its transfer curve', async () => {
         render(<CrustPanel deviceId="crust-a" />);
-        selectSection('Saturation');
 
-        const saturation = screen.getByRole('switch', { name: 'Saturation' });
-        const tape = screen.getByRole('button', { name: 'tape' });
-        expect(saturation).toHaveAttribute('aria-checked', 'false');
-        expect(tape).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'soft' })).toHaveAttribute('aria-pressed', 'true');
+        const saturation = screen.getByRole('button', { name: 'Saturation' });
+        const tape = choice('Saturation type', 'Tape');
+        expect(saturation).toHaveAttribute('aria-pressed', 'false');
+        expect(tape).toHaveAttribute('aria-disabled', 'true');
+        expect(choice('Saturation type', 'Soft')).toHaveAttribute('aria-pressed', 'true');
         fireEvent.click(saturation);
         await waitFor(() => {
-            expect(saturation).toHaveAttribute('aria-checked', 'true');
-            expect(tape).toBeEnabled();
+            expect(saturation).toHaveAttribute('aria-pressed', 'true');
+            expect(tape).not.toHaveAttribute('aria-disabled', 'true');
             expect(getCrustState('crust-a').patch.satEnabled).toBe(true);
         });
         await expectCrustParameter('crust-a', 'satEnabled', 1);
@@ -710,8 +683,10 @@ describe('Crust rendered project controls', () => {
         fireEvent.click(tape);
         await waitFor(() => {
             expect(tape).toHaveAttribute('aria-pressed', 'true');
-            expect(screen.getByRole('button', { name: 'soft' })).not.toHaveAttribute('aria-pressed', 'true');
-            expect(screen.getByLabelText('Saturation transfer curve: tape')).toBeInTheDocument();
+            expect(choice('Saturation type', 'Soft')).not.toHaveAttribute('aria-pressed', 'true');
+            expect(
+                screen.getByRole('img', { name: 'Saturation curve: Tape, leaving the signal unchanged' })
+            ).toBeInTheDocument();
             expect(getCrustState('crust-a').patch).toMatchObject({ satEnabled: true, satAlgorithm: 'tape' });
         });
         await expectCrustParameter('crust-a', 'satAlgorithm', 2);
@@ -726,16 +701,10 @@ describe('Crust rendered project controls', () => {
     it('uses the real saturation Drive and Mix rotary keyboard controls', async () => {
         // Covers both saturation ArrowUp value changes using actual rotary widgets.
         render(<CrustPanel deviceId="crust-a" />);
-        selectSection('Saturation');
-        fireEvent.click(screen.getByRole('switch', { name: 'Saturation' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Saturation' }));
         await waitFor(() => expect(getCrustState('crust-a').patch.satEnabled).toBe(true));
 
-        const driveLabel = screen.getByText('Drive', { exact: true });
-        const driveControl = driveLabel.parentElement;
-        if (!driveControl) {
-            throw new Error('Saturation Drive knob has no caption owner');
-        }
-        const drive = within(driveControl).getByRole('slider');
+        const drive = screen.getByRole('slider', { name: 'Drive' });
         expect(drive).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(drive, { key: 'ArrowUp' });
         await waitFor(() => {
@@ -753,12 +722,7 @@ describe('Crust rendered project controls', () => {
             )
         );
 
-        const mixLabel = screen.getByText('Mix', { exact: true });
-        const mixControl = mixLabel.parentElement;
-        if (!mixControl) {
-            throw new Error('Saturation Mix knob has no caption owner');
-        }
-        const mix = within(mixControl).getByRole('slider');
+        const mix = screen.getByRole('slider', { name: 'Mix' });
         expect(mix).toHaveAttribute('aria-valuenow', '0');
         fireEvent.keyDown(mix, { key: 'ArrowUp' });
         await waitFor(() => {
@@ -811,17 +775,13 @@ describe('Crust rendered project controls', () => {
         );
 
         selectView('Limiter');
-        const sidechainLabel = screen.getByText('SC HPF', { exact: true });
-        const sidechainGroup = sidechainLabel.parentElement;
-        const sidechainSwitch = document.getElementById('crust-sc-hpf');
-        if (!sidechainGroup || !sidechainSwitch) {
-            throw new Error('Sidechain HPF controls are missing their labeled group');
-        }
-        expect(sidechainSwitch).toHaveAttribute('aria-checked', 'false');
-        expect(within(sidechainGroup).queryByRole('slider')).toBeNull();
-        fireEvent.click(sidechainSwitch);
-        await waitFor(() => expect(sidechainSwitch).toHaveAttribute('aria-checked', 'true'));
-        const hpf = within(sidechainGroup).getByRole('slider');
+        const highPass = screen.getByRole('button', { name: 'High-pass' });
+        const hpf = screen.getByRole('slider', { name: 'Frequency' });
+        expect(highPass).toHaveAttribute('aria-pressed', 'false');
+        expect(hpf).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(highPass);
+        await waitFor(() => expect(highPass).toHaveAttribute('aria-pressed', 'true'));
+        expect(hpf).not.toHaveAttribute('aria-disabled', 'true');
         expect(hpf).toHaveAttribute('aria-valuenow', '60');
         fireEvent.keyDown(hpf, { key: 'ArrowUp' });
         await waitFor(() => {
@@ -905,7 +865,7 @@ describe('Crust rendered project controls', () => {
             expect(getCrustMeters('crust-a')).toEqual(INITIAL_METERS);
             expect(screen.getByLabelText('Integrated LUFS: -100.0')).toHaveTextContent('—');
             expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
-            expect(screen.getByRole('combobox', { name: 'Crust section' })).toBeVisible();
+            expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
             expect(reset).toBeEnabled();
         });
         expect(getCrustState('crust-a').patch).toBe(patch);
@@ -942,7 +902,7 @@ describe('Crust rendered project controls', () => {
             expect(screen.getByText('Clear', { exact: true })).toBeVisible();
             expect(screen.queryByText('Clip', { exact: true })).toBeNull();
             expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'resetTruePeak', 1);
-            expect(screen.getByRole('combobox', { name: 'Crust section' })).toBeVisible();
+            expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
         });
         expect(getCrustMeters('crust-b')).toMatchObject({ truepeakMax: -2, truepeakExceeded: true });
         expect(getCrustState('crust-a').patch).toMatchObject({ ceiling: -0.3, truePeak: true });

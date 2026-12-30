@@ -384,13 +384,12 @@ function readNumericBound(attribute: string | null, references: ImportedReferenc
  * The parameter id a binding expression names, if it names one literally.
  *
  * Reading the id from a *named attribute* rather than from anywhere in the tag
- * is load-bearing, and an earlier revision got it wrong. Crust's `AutoKnob`
- * carries two writes — `onAutoChange={(auto) => setParam('attackAuto', auto)}`
- * and `onChange={(v) => setParam('attack', v)}` (`CrustControlZone.tsx:302-306`)
- * — and a tag-wide scan attributed the knob's 0..100 travel to `attackAuto`,
- * whose declared range is the 0..1 of a boolean. That reported two disagreements
- * that do not exist. The auto toggle is not a knob and has no travel; only the
- * value binding does.
+ * is load-bearing, and an earlier revision got it wrong. A knob element can
+ * carry two writes — `onAutoChange={(auto) => setParam('attackAuto', auto)}`
+ * and `onChange={(v) => setParam('attack', v)}` — and a tag-wide scan attributed
+ * the knob's 0..100 travel to `attackAuto`, whose declared range is the 0..1 of
+ * a boolean. That reported two disagreements that do not exist. The auto toggle
+ * is not a knob and has no travel; only the value binding does.
  *
  * ## The id is not always the first argument
  *
@@ -412,7 +411,7 @@ function readNumericBound(attribute: string | null, references: ImportedReferenc
  *
  * Gluten and Crust name their ids through imported id tables —
  * `param={GLUTEN_PARAM_IDS.threshold}` (`GlutenPanel.tsx:910`) and
- * `setParam(CRUST_PARAM_IDS.lookahead, v)` (`CrustControlZone.tsx:298`). The
+ * `param={CRUST_PARAM_IDS.lookahead}` (`CrustTimingSection.tsx`). The
  * reference is followed into the table file (`GlutenParamIds.ts`,
  * `CrustParamIds.ts`), the same way a numeric bound is followed into
  * `#/utils/audioSpectrum`. The safety condition carries over unchanged: a call
@@ -546,13 +545,11 @@ function readParenthesised(source: string, openIndex: number): string {
  *   - `param={GLUTEN_PARAM_IDS.threshold}`          Gluten (`GlutenPanel.tsx:910`) —
  *                                                  a table member since the constants
  *                                                  campaign; read through
- *                                                  `readImportedReferences`
+ *                                                  `readImportedReferences`. Crust
+ *                                                  spells it the same way
  *   - `paramId="distMix"`                          Fermenter (`EffectKnobs.tsx`)
  *   - `k="mix"`                                    Bacteria (`BacteriaPanel.tsx:552`)
- *   - `onChange={(v) => setParam(CRUST_PARAM_IDS.lookahead, v)}`
- *                                                  Crumbs, Crust, ProofChamber
- *                                                  (`CrustControlZone.tsx:298`) — Crust's
- *                                                  id is a table member too
+ *   - `onChange={(v) => setParam('damping', v)}`   Crumbs, ProofChamber
  *   - `onChange={panel.actions.setLidPosition}`    Grand Boule
  *                                                  (`GrandBoulePanelSections.tsx:90`) —
  *                                                  the id is the action's explicit
@@ -564,10 +561,9 @@ function readParenthesised(source: string, openIndex: number): string {
  * `id=` and `key=` mean something else on most elements, and accepting them
  * globally bound knobs to the wrong parameter.
  *
- * `onChange` is read last because a control can carry two writes. Crust's
- * `AutoKnob` has `onAutoChange={(auto) => setParam(CRUST_PARAM_IDS.attackAuto, auto)}`
- * alongside `onChange={(v) => setParam(CRUST_PARAM_IDS.attack, v)}`
- * (`CrustControlZone.tsx:308-310`); the toggle is not a knob and has no travel.
+ * `onChange` is read last because a control can carry two writes: an auto
+ * toggle beside its value, as in `onAutoChange={(auto) => …}` alongside
+ * `onChange={(v) => …}`. The toggle is not a knob and has no travel.
  */
 const BINDING_ATTRIBUTES = ['param', 'paramId', 'k', 'onChange'] as const;
 
@@ -2343,14 +2339,15 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // Fermenter's Modulation tab adds four knobs: chaos amount and speed, drift and glide time.
         // Its Karplus controls add two: brightness and damping. Its Layers tab names two that were
         // already there: level and pan. Its Effects tab adds one: voice drive.
-        expect(CENSUS.compared.length).toBe(199);
-        expect(CENSUS.agree.length).toBe(198);
+        // Crust's two Link controls are knobs that name their parameters, adding two.
+        expect(CENSUS.compared.length).toBe(201);
+        expect(CENSUS.agree.length).toBe(200);
         expect(CENSUS.disagree.length).toBe(1);
         expect(CENSUS.ambiguous).toStrictEqual([]);
 
         // threeWay = the subset of `compared` that ALSO has a derivable engine
-        // clamp. 123 of 199 is the honest size of the three-way census; the
-        // other 76 are two-way only, for the shapes named in
+        // clamp. 123 of 201 is the honest size of the three-way census; the
+        // other 78 are two-way only, for the shapes named in
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
         //
@@ -2402,7 +2399,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
 
     it('pins compared coverage per device, so a device at zero is stated not implied', () => {
         // **The most important assertion in this file**, and the one it shipped
-        // without. A total of 199 says nothing about distribution: the first
+        // without. A total of 201 says nothing about distribution: the first
         // revision reported "184 across 13 devices" while six of the thirteen
         // were at zero, and #1474's exact defect could be re-created on
         // `masterGain` in Toaster, Levain and GrandBoule simultaneously — three
@@ -2418,7 +2415,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // no longer a descriptor parameter with a knob.
             bacteria: 39,
             grinder: 25,
-            crust: 6,
+            crust: 8,
             // Reached only because `readBoundParamId` takes the id from any
             // argument position: `setToasterKitParam(deviceId, 'swing', value)`.
             toaster: 4,
@@ -2913,8 +2910,6 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             crust: [
                 'attackAuto',
                 'ceiling',
-                'channelLinkRelease',
-                'channelLinkTransient',
                 'deltaListen',
                 'gain',
                 'releaseAuto',
@@ -2963,7 +2958,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // render through a generic element and carry bounds only in data.
             // None names a descriptor parameter, so this remains 48 unbound.
             yeast: 48,
-            crust: 2,
+            // The ceiling field, whose id arrives through the panel's own handler.
+            crust: 1,
             'grand-boule': 9,
         });
 

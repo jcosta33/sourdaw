@@ -109,6 +109,11 @@ describe('a device screen', () => {
         expect(contrastOnScreen(theme, '--color-lit')).toBeGreaterThanOrEqual(3);
     });
 
+    it.each(THEMES)("shows Crust's saturation curve, acting or not, in the %s theme", (theme) => {
+        expect(contrastOnScreen(theme, '--color-device-crust')).toBeGreaterThanOrEqual(3);
+        expect(contrastOnScreen(theme, '--color-choice-idle')).toBeGreaterThanOrEqual(3);
+    });
+
     // The figures and the name are 11px text; the needle and both arcs are marks.
     it.each(THEMES)('keeps a needle scale readable over the bed and over its glow in the %s theme', (theme) => {
         for (const bed of [readThemeToken(theme, '--color-screen'), glowOnScreen(theme)]) {
