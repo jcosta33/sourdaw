@@ -30,9 +30,9 @@ function assertMainMergeBase(number: number, baseRefName: string | null): void {
  * alone cannot tell that lane from an abandoned one — and removing an abandoned lane discards
  * unmerged work.
  *
- * The receipt is what separates them. A superseding close posts exactly one author-bot comment
- * naming the replacement before it closes anything, and refuses to post one onto a pull request
- * already carrying a non-matching author-bot comment. This function does not establish that
+ * The receipt is what separates them. Supersession posts exactly one author-bot comment
+ * naming the replacement before closing anything, and refuses to post one when the pull request
+ * already carries a non-matching author-bot comment. This function does not establish that
  * invariant; it counts only the author-bot comments that actually parse as a receipt, so a closed
  * pull request carrying exactly one parsed receipt is trusted, and one carrying zero or more than
  * one — whether from unrelated author-bot chatter or genuinely conflicting receipts — is refused.

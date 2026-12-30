@@ -7,7 +7,7 @@ export const ORCHESTRATOR_USER_NODE_ID = 'MDQ6VXNlcjg5NzgyNzA=';
 /**
  * GitHub attributes `users.noreply.github.com` commits by the numeric database id before the `+`, so
  * a login rename keeps every commit attributed to this App while only the display name drifts until
- * this constant is updated. The commit identity is fixed rather than read from the API so it is
+ * the login is updated. The commit identity is fixed rather than read from the API so it is
  * available without network access.
  */
 export const AUTHOR_BOT_DATABASE_ID = 318698904;
