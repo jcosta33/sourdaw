@@ -788,7 +788,17 @@ describe('loadProject', () => {
             events.push('unload-plugins');
             return Promise.resolve();
         });
-        const finalize = vi.fn(() => Promise.resolve('finalized' as const));
+        mocks.projectCrdtToStores.mockImplementationOnce(() => {
+            events.push('project-to-stores');
+        });
+        mocks.ensureTrackStrips.mockImplementationOnce(() => {
+            events.push('ensure-track-strips');
+            return { status: 'ready' };
+        });
+        const finalize = vi.fn(() => {
+            events.push('finalize');
+            return Promise.resolve('finalized' as const);
+        });
         const directory = {
             projectId: CANONICAL_PROJECT_ID,
             projectName: 'Directory project',
@@ -818,6 +828,10 @@ describe('loadProject', () => {
         expect(events.indexOf('unload-plugins')).toBeGreaterThanOrEqual(0);
         expect(events.indexOf('unload-plugins')).toBeLessThan(commitIndex);
         expect(finalize).toHaveBeenCalledOnce();
+        await vi.waitFor(() => expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce());
+        expect(events.indexOf('project-to-stores')).toBeGreaterThan(commitIndex);
+        expect(events.indexOf('ensure-track-strips')).toBeGreaterThan(events.indexOf('project-to-stores'));
+        expect(events.indexOf('ensure-track-strips')).toBeGreaterThan(events.indexOf('finalize'));
     });
 
     it('re-checks transport idle at the switch boundary and retries teardown until quiet', async () => {
