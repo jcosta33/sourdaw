@@ -31,7 +31,7 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
     await page.keyboard.press(`${modifier}+k`);
     const palette = page.getByTestId('command-palette-input');
     await palette.fill('Add Audio Track');
-    await expect(page.getByRole('option', { name: 'Add Audio Track', exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: /^Add Audio Track/ })).toBeVisible();
     await palette.press('Enter');
 
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
