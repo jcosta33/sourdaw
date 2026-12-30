@@ -122,7 +122,12 @@ async function setGain(page: Page, slider: Locator, title: 'Track' | 'Master', d
     await expect.poll(async () => Number(await slider.getAttribute('aria-valuenow'))).toBeCloseTo(10 ** (db / 20), 5);
 }
 
-async function exportAudio(page: Page, path: string, stems: boolean): Promise<Uint8Array> {
+async function exportAudio(
+    page: Page,
+    path: string,
+    options: { stems: boolean; lowered: boolean }
+): Promise<Uint8Array> {
+    const { stems, lowered } = options;
     const capture = await installFilePickerCapture(page, path);
     try {
         await page.keyboard.press(`${MOD}+Shift+E`);
@@ -150,8 +155,10 @@ async function exportAudio(page: Page, path: string, stems: boolean): Promise<Ui
         expect(capture.abortCount()).toBe(0);
         expect(capture.closeCount()).toBe(1);
         expect(await capture.pickerFilename).toMatch(stems ? /\.zip$/ : /\.wav$/);
-        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-        await expect(dialog).toBeHidden();
+        if (lowered) {
+            await dialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: 10_000 });
+        }
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
         return await readFile(path);
     } finally {
         await capture.dispose();
@@ -249,11 +256,25 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
     await expect(quiet.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true })).toHaveText('POST');
     const hotGain = 10 ** (6 / 20);
     expect((24_000 / 32_768) * hotGain).toBeGreaterThan(1.4);
-    const hotReference = decode(await exportAudio(page, testInfo.outputPath('hot-reference.wav'), false), 32);
-    assertBalance(await exportAudio(page, testInfo.outputPath('hot-stems.zip'), true), hotReference, hotGain);
+    const hotReference = decode(
+        await exportAudio(page, testInfo.outputPath('hot-reference.wav'), { stems: false, lowered: false }),
+        32
+    );
+    assertBalance(
+        await exportAudio(page, testInfo.outputPath('hot-stems.zip'), { stems: true, lowered: true }),
+        hotReference,
+        hotGain
+    );
     await setGain(page, strong.getByRole('slider', { name: 'Audio 1 gain', exact: true }), 'Track', -6);
     const lowGain = 10 ** (-6 / 20);
     expect((24_000 / 32_768) * lowGain).toBeLessThan(0.4);
-    const lowReference = decode(await exportAudio(page, testInfo.outputPath('low-reference.wav'), false), 32);
-    assertBalance(await exportAudio(page, testInfo.outputPath('low-stems.zip'), true), lowReference, lowGain);
+    const lowReference = decode(
+        await exportAudio(page, testInfo.outputPath('low-reference.wav'), { stems: false, lowered: false }),
+        32
+    );
+    assertBalance(
+        await exportAudio(page, testInfo.outputPath('low-stems.zip'), { stems: true, lowered: false }),
+        lowReference,
+        lowGain
+    );
 });

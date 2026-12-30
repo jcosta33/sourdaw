@@ -26,20 +26,18 @@ function assertMainMergeBase(number: number, baseRefName: string | null): void {
 
 /**
  * A lane is spent once the work it holds is on `main`. Merging is the ordinary way there; being
- * superseded is the other one, and `pr:supersede` closes the old pull request unmerged, so state
+ * superseded is the other one, and supersession closes the old pull request unmerged, so state
  * alone cannot tell that lane from an abandoned one — and removing an abandoned lane discards
  * unmerged work.
  *
- * The receipt is what separates them. `pr:supersede` posts exactly one author-bot comment naming
- * the replacement before it closes anything. This function does not itself establish that
- * invariant — that guarantee lives in `supersedePullRequest.ts`, which refuses to post a receipt
- * onto a pull request already carrying a non-matching author-bot comment. What this function does
- * independently is count only the author-bot comments that actually parse as a receipt, so a
- * closed pull request carrying exactly one parsed receipt is trusted, and one carrying zero or
- * more than one — whether from unrelated author-bot chatter or genuinely conflicting receipts — is
- * refused. Reading the receipt back is not enough on its own: it says where the work went, not
- * that it arrived, so the named replacement must itself be merged before this lane counts as
- * spent.
+ * The receipt is what separates them. A superseding operation posts one author-bot receipt
+ * naming the replacement before closing anything, and refuses to post one when the pull request
+ * already carries a non-matching author-bot comment. This function does not establish that
+ * invariant; it counts only the author-bot comments that actually parse as a receipt, so a closed
+ * pull request carrying exactly one parsed receipt is trusted, and one carrying zero or more than
+ * one — whether from unrelated author-bot chatter or genuinely conflicting receipts — is refused.
+ * Reading the receipt back is not enough on its own: it says where the work went, not that it
+ * arrived, so the named replacement must itself be merged before this lane counts as spent.
  *
  * What this checks beyond the receipt is that a head-bound receipt matches the pull request's
  * current head, that the pull request was closed once at or after the receipt by the author App,

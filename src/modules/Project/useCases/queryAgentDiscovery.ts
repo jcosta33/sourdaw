@@ -41,7 +41,7 @@ type Collection =
     | { status: 'unsupported'; reason: 'sample-browse-requires-text' };
 
 function isDiscoveryDomain(domain: string): domain is AgentDiscoveryDomain {
-    return AGENT_DISCOVERY_DOMAINS.some((candidate) => candidate === domain);
+    return (AGENT_DISCOVERY_DOMAINS as readonly string[]).includes(domain);
 }
 
 function collectDevices(): Collection {

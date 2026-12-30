@@ -337,13 +337,9 @@ fn a_non_finite_mod_assignment_amount_refuses_at_the_type_level() {
 
 /// A finite JSON double past `f32`'s range reaches this door on the wire:
 /// `1e39` decodes cleanly into [`ModAssignmentPayload::amount`]'s `f64`
-/// intermediate and only becomes `f32::INFINITY` once serde narrows the
-/// field, so this refusal — unlike the type-level guard — is one a real
-/// batch can actually trigger. The shared TypeScript helper is what
-/// keeps a well-behaved caller from ever sending one — refusing the whole
-/// table itself once a scaled amount is not finite as `f32` — so this door's
-/// own refusal is defence in depth for untrusted IPC, not the mechanism a
-/// product caller relies on.
+/// intermediate and becomes `f32::INFINITY` once serde narrows the field. This
+/// refusal is defence in depth for untrusted IPC, not the mechanism a product
+/// caller relies on.
 #[test]
 fn a_bacteria_device_naming_a_mod_assignment_amount_past_f32_range_at_construction_refuses() {
     let refusal = map_unbound_batch(

@@ -67,15 +67,7 @@ export type OfflineAutomationBinding =
  * would have.
  *
  * Naming the fields removes the dispatcher's ability to misroute a note: there
- * is no slot to put the frame in by mistake. It does not make the whole class
- * of mistake impossible, and it is worth being exact about the remaining gap.
- * The positional call survives inside the per-device adapters, one adapter
- * per note API. Those two adapters'
- * parameter types are mutually assignable — same arity, every parameter
- * `number | undefined`, and parameter names carry no weight in assignability —
- * so binding a device to the wrong adapter still compiles and still reproduces
- * this defect. Only exercising every note-voicing entry of the factory table
- * against its slots catches the mismatch.
+ * is no slot to put the frame in by mistake.
  */
 export type DeviceNoteOnRequest = {
     /** MIDI pitch for melodic instruments; pad index for pad-addressed devices. */

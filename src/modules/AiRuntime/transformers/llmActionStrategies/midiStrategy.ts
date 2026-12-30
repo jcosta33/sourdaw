@@ -32,7 +32,7 @@ const CHORD_ARGUMENTS_REASON = `Expected a non-negative beat, an integer root fr
 type AddChordEventPayload = Extract<RuntimeAction, { type: 'addChordEvent' }>['payload'];
 
 function isChordQuality(candidate: unknown): candidate is (typeof CHORD_QUALITIES)[number] {
-    return CHORD_QUALITIES.some((quality) => quality === candidate);
+    return typeof candidate === 'string' && (CHORD_QUALITIES as readonly string[]).includes(candidate);
 }
 
 function hasOnlyKeys(args: Record<string, unknown>, allowedKeys: readonly string[]): boolean {
@@ -423,7 +423,7 @@ export const midiStrategyRegistry = createLlmActionStrategyRegistry<
 >(midiStrategyDefinitions, midiActionNames);
 
 function isMidiCallName(value: string): value is MidiCallName {
-    return midiActionNames.some((actionName) => actionName === value);
+    return (midiActionNames as readonly string[]).includes(value);
 }
 
 export function bridgeMidiToolCall(input: MidiStrategyInput): RuntimeAction | LlmActionRejection | null {

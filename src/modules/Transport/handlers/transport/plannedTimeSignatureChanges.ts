@@ -168,7 +168,7 @@ export function findAddRefusal(action: AddAction, context?: HandlerValidationCon
     ) {
         return `The numerator must be a whole number from ${String(MIN_TIME_SIGNATURE_NUMERATOR)} through ${String(MAX_TIME_SIGNATURE_NUMERATOR)} (got ${String(numerator)})`;
     }
-    if (!TIME_SIGNATURE_DENOMINATORS.some((allowed) => allowed === denominator)) {
+    if (!(TIME_SIGNATURE_DENOMINATORS as readonly number[]).includes(denominator)) {
         return `The denominator must be one of ${TIME_SIGNATURE_DENOMINATORS.join(', ')} (got ${String(denominator)})`;
     }
     if (!Number.isFinite(beat) || beat < 0) {

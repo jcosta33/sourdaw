@@ -59,14 +59,14 @@ function revealFocusedClipKey(event: FocusEvent<HTMLDivElement>): void {
     }
 }
 
-type HeaderNameProps = { name: string; className: string; children: ReactNode };
+type HeaderNameProps = { name: string; className: string; wrapperClassName?: string; children: ReactNode };
 
 // The strip cuts long names short. The wrapper has no overflow of its own, so as a flex item with a width it never
 // shrinks below the smaller of that width and its name: a short name stays whole, a long one keeps that much. The
 // clip keys give way first, down to their own floor.
-function HeaderName({ name, className, children }: HeaderNameProps): ReactElement {
+function HeaderName({ name, className, wrapperClassName, children }: HeaderNameProps): ReactElement {
     return (
-        <div className="w-8 max-w-48 shrink basis-[max-content]">
+        <div className={cn('w-8 max-w-48 shrink basis-[max-content]', wrapperClassName)}>
             <span className={cn('block truncate text-xs', className)} title={name}>
                 {children}
             </span>
@@ -235,18 +235,22 @@ export const ClipView = (): ReactElement => {
 
     return (
         <DawPanelSurface>
-            <DawControlStrip className="px-3 py-1.5 whitespace-nowrap">
+            <DawControlStrip className="@container/clip-strip px-3 py-1.5 whitespace-nowrap">
                 <HeaderName name={selectedTrack.name} className="font-medium text-foreground">
                     {selectedTrack.name}
                 </HeaderName>
                 {selectedClip ? (
-                    <HeaderName name={selectedClip.name} className="text-muted-foreground">
+                    <HeaderName
+                        name={selectedClip.name}
+                        className="text-muted-foreground"
+                        wrapperClassName="@max-[230px]/clip-strip:hidden"
+                    >
                         — {selectedClip.name}
                     </HeaderName>
                 ) : null}
                 {selectedClip ? (
                     <span
-                        className="text-[10px] text-muted-foreground/60"
+                        className="text-[10px] text-muted-foreground/60 @max-[480px]/clip-strip:hidden"
                         data-testid="selected-clip-start-beat"
                         aria-label={`Selected clip starts at bar ${startPosition}`}
                     >
@@ -254,7 +258,7 @@ export const ClipView = (): ReactElement => {
                     </span>
                 ) : null}
                 <span
-                    className="text-[10px] text-muted-foreground/60"
+                    className="text-[10px] text-muted-foreground/60 @max-[480px]/clip-strip:hidden"
                     data-testid="selected-track-clip-count"
                     aria-label={`${selectedTrack.clips.length} clips on ${selectedTrack.name}`}
                 >
@@ -262,7 +266,7 @@ export const ClipView = (): ReactElement => {
                 </span>
                 {selectedClip?.type === 'midi' ? (
                     <span
-                        className="text-[10px] text-muted-foreground/60"
+                        className="text-[10px] text-muted-foreground/60 @max-[480px]/clip-strip:hidden"
                         data-testid="selected-clip-note-count"
                         aria-label={`${selectedClipNoteCount} note${selectedClipNoteCount === 1 ? '' : 's'} in ${selectedClip.name}`}
                     >
@@ -274,7 +278,7 @@ export const ClipView = (): ReactElement => {
                     // keys: room for one key stays, even the longest, and short key rows get no blank space. Its shrink
                     // factor is so much larger than the names' that they lose less than a layout unit before it reaches
                     // that floor.
-                    <div className="-my-1 -mr-0.75 ml-1 w-36 shrink-[9999] basis-[max-content]">
+                    <div className="-my-1 -mr-0.75 ml-1 w-36 shrink-[9999] basis-[max-content] @max-[322px]/clip-strip:w-12">
                         {/* In forced colours a key's focus outline reaches 4px out. The padding keeps it inside the
                         clipping box; the margins take it back. Scroll offsets snap to whole pixels, so the sides that
                         meet a scrolled key get one pixel more. */}
@@ -308,7 +312,7 @@ export const ClipView = (): ReactElement => {
                     <Button
                         variant={showAutomationTray ? 'default' : 'ghost'}
                         size="xs"
-                        className="ml-auto h-5 px-2"
+                        className="ml-auto h-5 shrink-0 px-2"
                         onClick={() => setShowAutomationTray((prev) => !prev)}
                         aria-label="Toggle automation lane"
                         aria-pressed={showAutomationTray}

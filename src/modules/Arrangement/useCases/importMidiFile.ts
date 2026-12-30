@@ -430,7 +430,7 @@ export async function importMidiFile(
         }
         return Math.max(firstBarEnd, noteBoundary, ccBoundary);
     });
-    if (clipEnds.some((endBeat) => endBeat === null)) {
+    if (clipEnds.includes(null)) {
         notifyUser(`Failed to import "${file.name}" - project meter or MIDI position is invalid`, 'error');
         return 'completed';
     }

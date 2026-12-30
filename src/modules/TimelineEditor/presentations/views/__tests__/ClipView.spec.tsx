@@ -37,7 +37,7 @@ vi.mock('#/components/daw/DawBlockedState', () => ({
 }));
 
 vi.mock('#/components/daw/DawControlStrip', () => ({
-    DawControlStrip: ({ children }: any) => <div>{children}</div>,
+    DawControlStrip: ({ children, className }: any) => <div className={className}>{children}</div>,
 }));
 
 vi.mock('#/components/daw/DawEmptyState', () => ({
@@ -614,6 +614,32 @@ describe('ClipView', () => {
         expect(selectClip).toHaveBeenCalledWith('clip-a');
     });
 
+    it("declares the MIDI strip's container-query classes for its readouts, clip name and clip keys", () => {
+        const clipA = makeClip({ id: 'clip-a', name: 'Clip A', type: 'midi' });
+        const clipB = makeClip({ id: 'clip-b', name: 'Clip B', type: 'midi' });
+        clipSelectionStore.set({ selectedClipId: 'clip-b', selectedClipIds: [], marqueeSelection: null });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'midi', clips: [clipA, clipB] })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        const strip = screen.getByTestId('selected-track-clip-count').parentElement;
+        expect(strip).toHaveClass('@container/clip-strip');
+        expect(strip).not.toHaveClass('overflow-x-auto');
+
+        for (const testId of ['selected-clip-start-beat', 'selected-track-clip-count', 'selected-clip-note-count']) {
+            expect(screen.getByTestId(testId)).toHaveClass('@max-[480px]/clip-strip:hidden');
+        }
+
+        const switcher = screen.getByRole('button', { name: 'Clip B' }).closest('.w-36');
+        expect(switcher).toHaveClass('@max-[322px]/clip-strip:w-12');
+
+        expect(screen.getByText('— Clip B').parentElement).toHaveClass('@max-[230px]/clip-strip:hidden');
+        expect(screen.getByTestId('toggle-automation-tray-button')).not.toHaveClass('sticky');
+    });
+
     it('gives each name the strip can cut short its full text as a tooltip', () => {
         const clipA = makeClip({ id: 'clip-a', name: 'Verse left hand', type: 'audio' });
         const clipB = makeClip({ id: 'clip-b', name: 'Chorus right hand', type: 'audio' });
@@ -832,6 +858,11 @@ describe('ClipView', () => {
         const toggleButton = screen.getByTestId('toggle-automation-tray-button');
         expect(toggleButton).toBeInTheDocument();
         expect(toggleButton).toHaveAttribute('aria-pressed', 'true');
+        const strip = screen.getByTestId('selected-track-clip-count').parentElement;
+        expect(strip).toHaveClass('@container/clip-strip');
+        expect(strip).not.toHaveClass('overflow-x-auto');
+        expect(toggleButton).not.toHaveClass('sticky');
+        expect(toggleButton).toHaveClass('ml-auto');
         expect(screen.getByTestId('clip-editor-tray')).toBeInTheDocument();
 
         fireEvent.click(toggleButton);

@@ -43,7 +43,7 @@ async function importTrack(page: Page, index: number, name: string, buffer: Buff
     await page.keyboard.press(`${modifier}+k`);
     const palette = page.getByTestId('command-palette-input');
     await palette.fill('Add Audio Track');
-    await expect(page.getByRole('option', { name: 'Add Audio Track', exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: /^Add Audio Track/ })).toBeVisible();
     await palette.press('Enter');
 
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
@@ -83,7 +83,7 @@ async function prepareMixer(page: Page): Promise<Locator> {
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(tracks.getByText('Bus 1', { exact: true }).first()).toBeVisible();
 
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }

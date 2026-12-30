@@ -133,7 +133,7 @@ test('exports a 30 s loop region of the Nebula Drift mix as a stereo WAV', async
             .toBe(true);
         await expect(refusal).toBeHidden();
         await expect(completion).toBeVisible();
-        await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
         await capture.waitForClose();
 
         expect(await pickerFilename).toMatch(/^Sourdaw_Mixdown_\d+\.wav$/);
