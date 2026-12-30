@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { type LibraryRoot } from '../../../../models/LibraryTypes';
 import { defaultLibraryState, libraryStore, type LibraryState } from '../../../../stores/libraryStore';
-
 import { LibraryCrumbTitle } from '../LibraryBrowserSections';
 
 const samplesRoot: LibraryRoot = {
