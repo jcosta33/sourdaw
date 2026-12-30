@@ -21,6 +21,7 @@ import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Comman
 import {
     captureProjectRevision,
     createCrdtDoc,
+    getCrdtDoc,
     projectCrdtToStores,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -550,6 +551,163 @@ describe('Fermenter sparse project controls with a Yeast device', () => {
         );
         expect(currentTrack().devices.map((device) => device.id)).toEqual(['fermenter', 'yeast']);
         expect(readAudioEngine().getTrackStrip(track.id)?.deviceNodes[0]?.parameterIds).toEqual(['foreign-parameter']);
+    });
+});
+
+function seedSparseFermenterTrack(warm: boolean) {
+    const track = createTrack({ id: 'midi', name: 'MIDI', kind: 'midi', withoutDefaultDevice: true });
+    const instrument: Device = {
+        id: 'fermenter',
+        name: 'Fermenter',
+        type: 'fermenter',
+        bypassed: false,
+        parameterValues: {},
+    };
+    track.devices = [instrument];
+    trackStore.set({ tracks: [track], selectedTrackId: track.id });
+    flushAutomergeStorageWrites();
+    if (warm) {
+        expect(projectTrackToLiveStrip({ trackId: track.id })).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+        });
+    }
+    const strip = readAudioEngine().getTrackStrip(track.id);
+    const node = strip?.deviceNodes[0];
+    if (warm && (!strip || !node)) {
+        throw new Error('Expected the projected Fermenter loading node');
+    }
+
+    trackStore.set({
+        tracks: [{ ...currentTrack(), devices: [{ ...instrument, parameterValues: { ampAttack: 0.003 } }] }],
+        selectedTrackId: track.id,
+    });
+    flushAutomergeStorageWrites();
+    if (!warm) {
+        expect(readAudioEngine().getTrackStrip(track.id)).toBeUndefined();
+    }
+    clearUndoHistory();
+    removed.mockClear();
+    vi.mocked(mirrorDeviceChainDelta).mockClear();
+    return { track, strip, node };
+}
+
+function expectSparseFermenterProject(effectType?: string): void {
+    const expectedDevices = [{ id: 'fermenter', type: 'fermenter' }];
+    if (effectType !== undefined) {
+        expectedDevices.push({ id: 'effect', type: effectType });
+    }
+    const committed = getCrdtDoc<{ tracks?: { tracks: Track[] } }>('root')?.tracks?.tracks.find(
+        (track) => track.id === 'midi'
+    );
+    for (const track of [committed, currentTrack()]) {
+        expect(track?.devices.map(({ id, type }) => ({ id, type }))).toEqual(expectedDevices);
+        expect(track?.devices[0]?.parameterValues).toEqual({ ampAttack: 0.003 });
+    }
+}
+
+describe.each(['builtin-chorus', 'builtin-phaser'])('%s after a sparse Fermenter loading node', (effectType) => {
+    it.each([false, true])(
+        'inserts the effect with live strip %s and restores the path through Undo and Redo',
+        async (warm) => {
+            const before = seedSparseFermenterTrack(warm);
+            expectSparseFermenterProject();
+            await expect(
+                executeAppAction({
+                    type: 'addDevice',
+                    payload: { trackId: before.track.id, deviceId: 'effect', deviceType: effectType },
+                })
+            ).resolves.toBeUndefined();
+            const strip = readAudioEngine().getTrackStrip(before.track.id);
+            const instrument = strip?.deviceNodes[0];
+            if (!strip || !instrument) {
+                throw new Error('Expected the retained Fermenter loading node and strip');
+            }
+            if (warm) {
+                expect(strip).toBe(before.strip);
+                expect(instrument).toBe(before.node);
+            }
+            expect(instrument.type).toBe('fermenter');
+            if (!instrument.parameterIds) {
+                throw new Error('Expected Fermenter runtime parameter IDs');
+            }
+            const parameterIds = [...instrument.parameterIds];
+            expect(parameterIds).toEqual(
+                runtimeGraphTopology.createWebAudioNode(currentTrack()).devices[0]?.parameterIds
+            );
+
+            const expectInsertedPath = () => {
+                expectSparseFermenterProject(effectType);
+                expect(readAudioEngine().getTrackStrip(before.track.id)).toBe(strip);
+                expect(liveIds()).toEqual(['fermenter', 'effect']);
+                expect(strip.deviceNodes[0]).toBe(instrument);
+                expect(instrument.parameterIds).toEqual(parameterIds);
+                const effect = strip.deviceNodes[1];
+                if (!effect) {
+                    throw new Error('Expected the constructed modulation effect');
+                }
+                expect(effect.type).toBe(effectType);
+                expect(audio.edges.get(strip.gainNode)).toEqual(new Set([instrument.inputNode]));
+                expect(audio.edges.get(instrument.outputNode)).toEqual(new Set([effect.inputNode]));
+                expect(audio.edges.get(effect.outputNode)).toEqual(new Set([strip.preFaderTap]));
+                return effect;
+            };
+            const inserted = expectInsertedPath();
+
+            await undo();
+            expectSparseFermenterProject();
+            expect(readAudioEngine().getTrackStrip(before.track.id)).toBe(strip);
+            expect(strip.deviceNodes).toEqual([instrument]);
+            expect(instrument.parameterIds).toEqual(parameterIds);
+            expect(audio.edges.get(strip.gainNode)).toEqual(new Set([instrument.inputNode]));
+            expect(audio.edges.get(instrument.outputNode)).toEqual(new Set([strip.preFaderTap]));
+            expect(audio.edges.get(inserted.outputNode)).toEqual(new Set());
+
+            await redo();
+            expectInsertedPath();
+        }
+    );
+});
+
+describe('modulation insertion source authority', () => {
+    it('commits Phaser but rejects its runtime insertion when Fermenter parameter IDs diverge', async () => {
+        const { track, strip, node } = seedSparseFermenterTrack(true);
+        if (!strip || !node) {
+            throw new Error('Expected the projected Fermenter loading node');
+        }
+        node.parameterIds = ['foreign-parameter'];
+        const failure: unknown = await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId: track.id, deviceId: 'effect', deviceType: 'builtin-phaser' },
+        }).then(
+            () => {
+                throw new Error('Expected committed runtime failure');
+            },
+            (error: unknown) => error
+        );
+        expect(failure).toMatchObject({ name: 'AppActionCommittedError' });
+        if (!(failure instanceof Error) || !(failure.cause instanceof AggregateError)) {
+            throw new TypeError('Expected an aggregate post-commit failure');
+        }
+        expect(failure.cause.errors).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'RuntimeDeviceDeltaPostCommitError',
+                    outcome: {
+                        acceptance: 'rejected',
+                        application: 'not-applied',
+                        reason: 'Live source strip does not match the compiled device-chain delta',
+                    },
+                }),
+            ])
+        );
+        expectSparseFermenterProject('builtin-phaser');
+        expect(readAudioEngine().getTrackStrip(track.id)).toBe(strip);
+        expect(strip.deviceNodes).toEqual([node]);
+        expect(node.parameterIds).toEqual(['foreign-parameter']);
+        expect(audio.edges.get(strip.gainNode)).toEqual(new Set([node.inputNode]));
+        expect(audio.edges.get(node.outputNode)).toEqual(new Set([strip.preFaderTap]));
+        expect(mirrorDeviceChainDelta).not.toHaveBeenCalled();
     });
 });
 
