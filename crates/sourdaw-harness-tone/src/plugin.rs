@@ -81,7 +81,7 @@ pub(crate) unsafe extern "C" fn init(_plugin: *const clap_plugin) -> bool {
 /// `plugin`, when non-null, must be a `clap_plugin` returned by
 /// `factory::create_plugin` that has not been destroyed, and no other
 /// callback for this instance may run during or after this call, as
-/// `clap/plugin.h` requires of the host's `destroy` call.
+/// the CLAP plugin interface requires of the host's `destroy` call.
 pub(crate) unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
     if plugin.is_null() {
         return;
@@ -105,7 +105,7 @@ pub(crate) unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
 
 /// # Safety
 /// `plugin` must satisfy `tone_from_plugin`'s `# Safety` contract, as
-/// `clap/plugin.h` guarantees for every callback the host makes on a live
+/// CLAP guarantees for every callback the host makes on a live
 /// instance.
 pub(crate) unsafe extern "C" fn activate(
     plugin: *const clap_plugin,
@@ -143,7 +143,7 @@ pub(crate) unsafe extern "C" fn stop_processing(_plugin: *const clap_plugin) {}
 ///
 /// # Safety
 /// `plugin` must satisfy `tone_from_plugin`'s `# Safety` contract, as
-/// `clap/plugin.h` guarantees for every callback the host makes on a live
+/// CLAP guarantees for every callback the host makes on a live
 /// instance.
 pub(crate) unsafe extern "C" fn reset(plugin: *const clap_plugin) {
     // SAFETY: this function's `# Safety` contract passes on
@@ -159,8 +159,8 @@ pub(crate) unsafe extern "C" fn on_main_thread(_plugin: *const clap_plugin) {}
 
 /// # Safety
 /// `extension_id`, when non-null, must point to a NUL-terminated C string
-/// that stays live and unmodified for the call, as `clap/plugin.h` requires
-/// of the host's `get_extension` argument.
+/// that stays live and unmodified for the call, as the CLAP plugin interface
+/// requires of the host's `get_extension` argument.
 pub(crate) unsafe extern "C" fn get_extension(
     _plugin: *const clap_plugin,
     extension_id: *const c_char,
@@ -189,8 +189,8 @@ pub(crate) unsafe extern "C" fn get_extension(
 /// `plugin` must satisfy `tone_from_plugin`'s `# Safety` contract, and
 /// `process`, when non-null, must point to a `clap_process` that is live for
 /// the call, whose `in_events` satisfies `apply_parameter_events`'s contract
-/// and whose buffers satisfy `render_block`'s, as `clap/process.h` requires
-/// of the host's `process` arguments.
+/// and whose buffers satisfy `render_block`'s, as the CLAP process contract
+/// requires of the host's `process` arguments.
 pub(crate) unsafe extern "C" fn process(
     plugin: *const clap_plugin,
     process: *const clap_process,
@@ -225,8 +225,7 @@ pub(crate) unsafe extern "C" fn process(
 /// `size`/`get` callbacks are valid for the duration of this call, and whose
 /// `get(index)` for every `index < size()` returns null or the header of a
 /// live event of the concrete type its `space_id` and `type_` name — the
-/// contract `process` and `clap.params.flush` both receive it under
-/// (`clap/events.h`).
+/// contract `process` and `clap.params.flush` both receive it under.
 pub(crate) unsafe fn apply_parameter_events(tone: &Tone, in_events: *const clap_input_events) {
     if in_events.is_null() {
         return;
@@ -283,7 +282,7 @@ pub(crate) unsafe fn apply_parameter_events(tone: &Tone, in_events: *const clap_
 /// during the call; when that buffer's `data32` is non-null it must point to
 /// `channel_count` channel pointers, each null or valid for writes of
 /// `process.frames_count` `f32`s that no other pointer aliases during the
-/// call, as `clap/process.h` and `clap/audio-buffer.h` require of the host.
+/// call, as the CLAP process and audio-buffer contracts require of the host.
 unsafe fn render_block(tone: &Tone, process: &clap_process) {
     if process.audio_outputs.is_null() || process.audio_outputs_count == 0 {
         return;

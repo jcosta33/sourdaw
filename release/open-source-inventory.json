@@ -1363,7 +1363,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:a659978de1ed94b579f1fd55239c9f8d08b851eb12df5ebc33a0250a7baa6222:public/wasm/manifest.json"
+                "sha256:bbc58a741413eb14a3a8f11ca81190172698fda0d62eb8128a46f132663e1677:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1917,7 +1917,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "a659978de1ed94b579f1fd55239c9f8d08b851eb12df5ebc33a0250a7baa6222"
+            "sha256": "bbc58a741413eb14a3a8f11ca81190172698fda0d62eb8128a46f132663e1677"
         }
     ],
     "externalReferences": [
@@ -2228,32 +2228,32 @@
         },
         {
             "surface": "project-source",
-            "file": "scripts/githubAppIdentity.ts",
-            "value": "https://api.github.com/app"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/githubAppIdentity.ts",
-            "value": "https://api.github.com/app/installations/${slot}/access_tokens",
-            "templateSha256": "76200d27ac9ab019dcfb19f05709725ad0be2d0093145bbb300ced8d3b1306ab"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/githubAppIdentity.ts",
-            "value": "https://api.github.com/users/${slot}",
-            "templateSha256": "1f9fa25ac79d9ca6896d7b374ba392cc4aeabc57e1463a488bdf0c3100ca8dac"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/githubAppIdentity.ts",
+            "file": "scripts/github-app/identity-permissions.ts",
             "value": "https://github.com/${slot}.git",
             "templateSha256": "23b8ac49f564e78e90b87a229539dc6e2563b9a6f1a1b5d4f098b277a7240b8e"
         },
         {
             "surface": "project-source",
-            "file": "scripts/githubAppIdentity.ts",
+            "file": "scripts/github-app/identity-permissions.ts",
             "value": "https://x-access-token:${slot}@github.com/${slot}.git",
             "templateSha256": "5363763ce71d8744aa52b60c5d61d6f958cc1940a8e9ad9fec575ff6c11cbeb1"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/github-app/request-retry-mint.ts",
+            "value": "https://api.github.com/app"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/github-app/request-retry-mint.ts",
+            "value": "https://api.github.com/app/installations/${slot}/access_tokens",
+            "templateSha256": "76200d27ac9ab019dcfb19f05709725ad0be2d0093145bbb300ced8d3b1306ab"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/github-app/request-retry-mint.ts",
+            "value": "https://api.github.com/users/${slot}",
+            "templateSha256": "1f9fa25ac79d9ca6896d7b374ba392cc4aeabc57e1463a488bdf0c3100ca8dac"
         },
         {
             "surface": "project-source",
@@ -2269,7 +2269,7 @@
             "surface": "project-source",
             "file": "scripts/installCleanupLanes.ts",
             "value": "https://github.com/jcosta33/sourdaw.git",
-            "templateSha256": "48c2a8e056e9a57b98456f3376b3055cb2c5610b90d5512837e7f5594659fa15"
+            "templateSha256": "68aa8cc68e506f8e2810c79c1f38601ee5aebd8a807f657695034ffe29dd37c6"
         },
         {
             "surface": "levain-sample-bank",

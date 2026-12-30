@@ -619,8 +619,15 @@ describe('EffectsTab', () => {
             );
             const body = within(screen.getByTestId('browser-route-body'));
 
+            const playDough = within(body.getByRole('group', { name: 'Play Dough' }));
+            expect(playDough.getAllByRole('button')).toHaveLength(playDoughNames.length);
+
             const playDoughHeading = body.getByText('Play Dough');
-            const cards = playDoughNames.map((name) => body.getByRole('button', { name: new RegExp(`^${name}`, 'i') }));
+            const cards = playDoughNames.map((name) => {
+                const card = playDough.getByRole('button', { name: new RegExp(`^${name}`, 'i') });
+                expect(within(card).getByText(name, { exact: true })).toBeVisible();
+                return card;
+            });
             const standardGrainHeading = body.getByText('Standard Grain');
             const eqRow = body.getByRole('button', { name: 'EQ & Filter' });
             expectInDocumentOrder([playDoughHeading, ...cards, standardGrainHeading, eqRow]);

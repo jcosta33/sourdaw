@@ -19,7 +19,7 @@ pub(crate) const LEVEL_DEFAULT: f64 = 0.25;
 /// method here ever mints `&mut Tone`.
 ///
 /// `sample_rate` and `phase` change hands by lifecycle state, not by a fixed
-/// thread: `clap/plugin.h` annotates `activate` `[main-thread & !active]`, so
+/// thread: CLAP annotates `activate` `[main-thread & !active]`, so
 /// it writes both fields on the main thread while this instance is still
 /// inactive; `reset` is `[audio-thread & active]` and `process` is
 /// `[audio-thread & active & processing]` — `processing` implies `active`,
@@ -39,8 +39,8 @@ pub(crate) const LEVEL_DEFAULT: f64 = 0.25;
 /// here. Any future field on this pattern gets the same treatment only if
 /// every callback that touches it is `[audio-thread]` or
 /// `[main-thread & !active]` — anything reachable from a
-/// `[main-thread & active]` or thread-unconstrained callback (as `level` is,
-/// see below) needs an atomic instead.
+/// `[main-thread & active]` or thread-unconstrained callback (as `level` is)
+/// needs an atomic instead.
 ///
 /// `level` is the one field both threads touch: the main thread through
 /// `clap.params.get_value`, the audio thread through `flush`/`process`. It

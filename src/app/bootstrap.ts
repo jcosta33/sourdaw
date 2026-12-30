@@ -124,6 +124,7 @@ import {
     openSharedProject,
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
+import { loopStationProjectRevisionStore } from '#/modules/SessionLauncher/stores';
 import { resetLoopStationForProject, stopLoopsForRemovedTrack } from '#/modules/SessionLauncher/useCases';
 import { setSetlistEventBus } from '#/modules/Setlist/useCases';
 import {
@@ -513,7 +514,7 @@ function startProjectObservers(): void {
     // Registered for the life of the process, so deadline-evidence reading has
     // main-thread long-task coverage from startup regardless of what is mounted.
     startMainThreadLongTaskObservation();
-    initProjectDirtyTracking();
+    initProjectDirtyTracking(loopStationProjectRevisionStore.subscribe);
     initMissingMediaTracking();
     initGrooveTemplateDirtyTracking();
     // Edits made inside a hosted plugin's own editor never pass through this app,

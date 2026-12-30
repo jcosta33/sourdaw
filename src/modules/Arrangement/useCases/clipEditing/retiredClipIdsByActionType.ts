@@ -372,6 +372,7 @@ const retiredClipIdsByActionType: {
     searchSamples: retiresNoClip,
     createCompGroup: retiresNoClip,
     togglePunchRecording: retiresNoClip,
+    editLoopStationSlot: retiresNoClip,
     toggleLoopRecord: retiresNoClip,
     triggerScene: retiresNoClip,
     nextSetlistItem: retiresNoClip,

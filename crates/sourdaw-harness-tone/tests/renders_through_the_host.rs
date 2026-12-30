@@ -1,8 +1,8 @@
 //! Proves the harness tone through the real scanner and CLAP host, not
 //! against its own source: discovers the cdylib through Cargo's
 //! `--message-format=json-render-diagnostics` contract, copies it into a
-//! fresh `.clap` bundle file, and drives it exactly the way the
-//! packaged-app latency harness (#3070) will.
+//! fresh CLAP bundle file, and drives it exactly the way the packaged-app
+//! latency harness will.
 
 #![allow(
     clippy::unwrap_used,
@@ -512,12 +512,12 @@ fn cdylib_file_name() -> &'static str {
     }
 }
 
-/// A fresh, canonical temp directory holding the built cdylib copied to
-/// `Sourdaw Harness Tone.clap`, torn down on drop.
+/// A fresh, canonical temp directory holding the built cdylib copied into a
+/// CLAP bundle, torn down on drop.
 ///
-/// Canonicalized because `daw-plugin-host`'s scan policy refuses a symlinked
-/// temp root on macOS (`/tmp` -> `/private/tmp`), and joining a fully unique
-/// suffix onto the canonical root keeps every test's bundle write-disjoint.
+/// Canonicalized because the host's scan policy refuses a symlinked temp root
+/// on macOS, and joining a fully unique suffix onto the canonical root keeps
+/// every test's bundle write-disjoint.
 struct InstalledPlugin {
     bundle_path: PathBuf,
     root: PathBuf,

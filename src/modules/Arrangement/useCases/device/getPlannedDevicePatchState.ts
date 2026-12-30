@@ -461,6 +461,7 @@ export const plannedDeviceWriteStepByActionType: {
     searchSamples: commandStep,
     createCompGroup: commandStep,
     togglePunchRecording: commandStep,
+    editLoopStationSlot: commandStep,
     toggleLoopRecord: commandStep,
     triggerScene: commandStep,
     nextSetlistItem: commandStep,
