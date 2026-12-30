@@ -19,6 +19,10 @@ import {
 import { applyBacteriaMorphWithAudio } from '../../useCases/bacteriaParamBridge/applyBacteriaMorph';
 import { captureBacteriaSnapshot } from '../../useCases/bacteriaParamBridge/captureBacteriaSnapshot';
 import { chooseBacteriaBodyWithAudio } from '../../useCases/bacteriaParamBridge/chooseBacteriaBodyWithAudio';
+import {
+    type BacteriaChoice,
+    chooseBacteriaValueWithAudio,
+} from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -76,8 +80,8 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setGlobalParam(key, frequency);
     };
 
-    const setBandParam = <TKey extends keyof BacteriaBand>(key: TKey, value: BacteriaBand[TKey]): void => {
-        setBacteriaBandParamWithAudio(deviceId, state.activeBand, key, value);
+    const choose = (choice: BacteriaChoice): void => {
+        void chooseBacteriaValueWithAudio(deviceId, choice);
     };
 
     /**
@@ -108,7 +112,7 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
         setGlobalParam,
         setParam,
         setCrossoverFreq,
-        setBandParam,
+        choose,
         setBandParamFromStrip,
         chooseBody,
         setBandRoutingMode,

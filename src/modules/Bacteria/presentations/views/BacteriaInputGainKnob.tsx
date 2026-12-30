@@ -5,7 +5,7 @@ import { Stack } from '#/components/layout';
 import { formatDecibels, GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
 
 import { DEFAULT_PATCH } from '../../models/BacteriaPatch';
-import { createBacteriaInputGainControl } from '../../useCases/bacteriaParamBridge/createBacteriaInputGainControl';
+import { createBacteriaParameterControl } from '../../useCases/bacteriaParamBridge/createBacteriaParameterControl';
 
 export function BacteriaInputGainKnob({
     deviceId,
@@ -15,7 +15,13 @@ export function BacteriaInputGainKnob({
     committedValue: number;
 }): ReactElement {
     const [preview, setPreview] = useState<number>();
-    const [control] = useState(() => createBacteriaInputGainControl(deviceId, setPreview));
+    const [control] = useState(() =>
+        createBacteriaParameterControl(
+            deviceId,
+            { id: 'inputGain', defaultValue: DEFAULT_PATCH.inputGain, name: 'Input gain' },
+            setPreview
+        )
+    );
     useLayoutEffect(() => control.connect(), [control]);
     const value = preview ?? committedValue;
     return (

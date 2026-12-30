@@ -1,0 +1,457 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { createEventBus } from '#/infra/events/createEventBus';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack, getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    redo,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+    undo,
+} from '#/modules/Command/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
+
+import { bacteriaStore, setBacteriaActiveBand, setBacteriaActiveModule } from '../../../stores/bacteriaStore';
+import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
+import { BacteriaPanel } from '../BacteriaPanel';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
+const DEVICE_ID = 'bacteria-module';
+const TRACK_ID = 'module-track';
+
+const engineWrites = vi.fn<(paramId: string, value: number) => void>();
+
+function observeDeviceController(): void {
+    const wire = vi.spyOn(readAudioEngine(), 'setUseCaseDeviceCollaborators');
+    initEngineDeviceCollaborators();
+    const collaborators = wire.mock.calls[0]?.[0];
+    if (!collaborators) {
+        throw new Error('Expected the AudioEngine parameter receipt wiring');
+    }
+    vi.spyOn(readAudioEngine(), 'updateDeviceParam').mockImplementation((trackId, deviceId, paramId, value) => {
+        const complete = collaborators.captureParameterWriteReceipt(trackId, deviceId, paramId).begin();
+        engineWrites(paramId, value);
+        complete();
+    });
+}
+
+function seed(parameterValues: Record<string, number> = {}): void {
+    const track: Track = createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio' });
+    const devices = [{ id: DEVICE_ID, name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues }];
+    trackStore.set({ tracks: [{ ...track, devices }], selectedTrackId: TRACK_ID, ghostClips: [] });
+}
+
+function savedValues(): Record<string, number> {
+    flushAutomergeStorageWrites();
+    const root = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
+    const device = root?.tracks.tracks[0]?.devices[0];
+    if (!device) {
+        throw new Error('Expected the Bacteria device in the project');
+    }
+    return device.parameterValues;
+}
+
+function undoDepth(): number {
+    return undoStore.value?.past.length ?? 0;
+}
+
+function moduleGroup(name: string): HTMLElement {
+    return screen.getByRole('group', { name });
+}
+
+function moduleKnob(module: string, name: string): HTMLElement {
+    const knob = within(moduleGroup(module)).getByRole('slider', { name });
+    Object.defineProperties(knob, {
+        setPointerCapture: { configurable: true, value: vi.fn() },
+        releasePointerCapture: { configurable: true, value: vi.fn() },
+    });
+    return knob;
+}
+
+function moduleKey(module: string, name: string): HTMLElement {
+    return within(moduleGroup(module)).getByRole('button', { name });
+}
+
+function startDrag(knob: HTMLElement): void {
+    fireEvent.pointerDown(knob, { button: 0, pointerId: 1, clientY: 100 });
+    fireEvent.pointerMove(knob, { pointerId: 1, clientY: 75 });
+}
+
+function refuseProjectWrites(): void {
+    agentProjectRepairStateStore.set({
+        audioGraphValid: false,
+        detectedRevision: 'repair-revision',
+        inspectionAvailable: true,
+        projectInvariantsValid: false,
+        rawProjectRetained: true,
+        repairCandidates: [],
+        status: 'repair-required',
+    });
+}
+
+const MODULES = [
+    {
+        id: 'distortion',
+        module: 'Band 1 Drive',
+        values: {
+            drive: 63,
+            asymmetry: -0.25,
+            foldbackThreshold: 0.4,
+            bitDepth: 8,
+            sampleRateReduce: 4,
+            tubeBias: 0.2,
+        },
+        knobs: [
+            ['Drive', '63%'],
+            ['Asymmetry', '−25%'],
+            ['Threshold', '40%'],
+            ['Bits', '8'],
+            ['Rate divide', '4×'],
+            ['Bias', '20%'],
+        ],
+    },
+    {
+        id: 'filter',
+        module: 'Band 1 Filter',
+        values: {
+            filterCutoff: 1200,
+            filterResonance: 0.6,
+            filterEnvAmount: 0.35,
+            filterEnvAttack: 12.5,
+            filterEnvRelease: 1500,
+        },
+        knobs: [
+            ['Cutoff', '1.2 kHz'],
+            ['Resonance', '60%'],
+            ['Envelope', '+35%'],
+            ['Attack', '12.5 ms'],
+            ['Release', '1.5 s'],
+        ],
+    },
+    {
+        id: 'chorus',
+        module: 'Band 1 Chorus',
+        values: { chorusRate: 3.5, chorusDepth: 0.7, chorusFeedback: -0.5, chorusMix: 0.25 },
+        knobs: [
+            ['Rate', '3.50 Hz'],
+            ['Depth', '70%'],
+            ['Feedback', '−50%'],
+            ['Mix', '25%'],
+        ],
+    },
+    {
+        id: 'phaser',
+        module: 'Band 1 Phaser',
+        values: { phaserRate: 0.8, phaserDepth: 0.3, phaserFeedback: -0.2, phaserMix: 0.9 },
+        knobs: [
+            ['Rate', '0.80 Hz'],
+            ['Depth', '30%'],
+            ['Feedback', '−20%'],
+            ['Mix', '90%'],
+        ],
+    },
+    {
+        id: 'granular',
+        module: 'Band 1 Granular',
+        values: { grainSize: 120, grainDensity: 30, grainPosOffset: 250, grainPitch: 2, grainMix: 0.75 },
+        knobs: [
+            ['Size', '120 ms'],
+            ['Density', '30 /s'],
+            ['Offset', '250 ms'],
+            ['Pitch', '+2.0 st'],
+            ['Mix', '75%'],
+        ],
+    },
+    {
+        id: 'spectral',
+        module: 'Band 1 Spectral',
+        values: { spectralBlur: 0.8, spectralMix: 0.1 },
+        knobs: [
+            ['Blur', '80%'],
+            ['Mix', '10%'],
+        ],
+    },
+    {
+        id: 'freqShift',
+        module: 'Band 1 Shift',
+        values: { freqShiftHz: -150, freqShiftMix: 0.6 },
+        knobs: [
+            ['Shift', '−150 Hz'],
+            ['Mix', '60%'],
+        ],
+    },
+    {
+        id: 'lofi',
+        module: 'Band 1 Lo-Fi',
+        values: { lofiAmount: 40, codecArtifact: 0.3, bitDepth: 10, sampleRateReduce: 6 },
+        knobs: [
+            ['Amount', '40%'],
+            ['Codec', '30%'],
+            ['Bits', '10'],
+            ['Rate divide', '6×'],
+        ],
+    },
+    {
+        id: 'convolution',
+        module: 'Band 1 Body',
+        values: { convolutionMix: 0.45, convolutionSeparation: 0.8 },
+        knobs: [
+            ['Mix', '45%'],
+            ['Spread', '80%'],
+        ],
+    },
+];
+
+describe('Bacteria chosen module', () => {
+    beforeEach(async () => {
+        bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
+        fillAudioEngineToken();
+        engineWrites.mockClear();
+        setNotificationEventBus(
+            createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()
+        );
+        observeDeviceController();
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
+        const project = runProjectLoadTransaction();
+        expect(await project.prepare()).toBe(true);
+        expect(project.activate()).toBe(true);
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('Bacteria chosen module');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort({
+            record: () => [],
+            markReverted: () => ({ status: 'unavailable' }),
+            clear: () => undefined,
+        });
+        bacteriaStore.set({});
+        seed();
+    });
+
+    afterEach(() => {
+        cleanup();
+        agentProjectRepairStateStore.set(null);
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
+        vi.restoreAllMocks();
+        clearHandlerRegistry();
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        bacteriaStore.set({});
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+    });
+
+    it.each(MODULES)('draws the $module knobs in order with their readings', ({ id, module, values, knobs }) => {
+        seed(Object.fromEntries(Object.entries(values).map(([key, value]) => [`band0_${key}`, value])));
+        setBacteriaActiveModule(DEVICE_ID, id);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+
+        const drawn = within(moduleGroup(module))
+            .getAllByRole('slider')
+            .map((knob) => [knob.getAttribute('aria-label'), knob.getAttribute('aria-valuetext')]);
+
+        expect(drawn).toEqual(knobs);
+    });
+
+    it('dims a Drive knob its type does not use, says why, and still sets it', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+
+        expect(moduleKnob('Band 1 Drive', 'Drive')).not.toHaveAccessibleDescription();
+        expect(moduleKnob('Band 1 Drive', 'Asymmetry')).not.toHaveAccessibleDescription();
+        expect(moduleKnob('Band 1 Drive', 'Threshold')).toHaveAccessibleDescription('Used by Foldback');
+        expect(moduleKnob('Band 1 Drive', 'Bits')).toHaveAccessibleDescription('Used by Bitcrush');
+        expect(moduleKnob('Band 1 Drive', 'Rate divide')).toHaveAccessibleDescription('Used by Bitcrush');
+        const bias = moduleKnob('Band 1 Drive', 'Bias');
+        expect(bias).toHaveAccessibleDescription('Used by Tube');
+        expect(bias).not.toHaveAttribute('aria-disabled', 'true');
+
+        fireEvent.keyDown(bias, { key: 'ArrowUp' });
+
+        await waitFor(() => expect(savedValues()).toHaveProperty('band0_tubeBias', 0.51));
+    });
+
+    it('says what Lo-Fi needs before its Bits and Rate divide do anything', () => {
+        setBacteriaActiveModule(DEVICE_ID, 'lofi');
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+
+        expect(moduleKnob('Band 1 Lo-Fi', 'Bits')).toHaveAccessibleDescription('Needs some Amount');
+        expect(moduleKnob('Band 1 Lo-Fi', 'Rate divide')).toHaveAccessibleDescription('Needs some Amount or Codec');
+
+        act(() => seed({ band0_codecArtifact: 0.3 }));
+
+        expect(moduleKnob('Band 1 Lo-Fi', 'Bits')).toHaveAccessibleDescription('Needs some Amount');
+        expect(moduleKnob('Band 1 Lo-Fi', 'Rate divide')).not.toHaveAccessibleDescription();
+    });
+
+    it('keeps one Bits and one Rate divide between Drive and Lo-Fi', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+
+        fireEvent.keyDown(moduleKnob('Band 1 Drive', 'Bits'), { key: 'ArrowDown' });
+        await waitFor(() => expect(savedValues()).toHaveProperty('band0_bitDepth', 15));
+        act(() => setBacteriaActiveModule(DEVICE_ID, 'lofi'));
+
+        expect(moduleKnob('Band 1 Lo-Fi', 'Bits')).toHaveAttribute('aria-valuenow', '15');
+
+        fireEvent.keyDown(moduleKnob('Band 1 Lo-Fi', 'Rate divide'), { key: 'ArrowUp' });
+        await waitFor(() => expect(savedValues()).toHaveProperty('band0_sampleRateReduce', 2));
+        act(() => setBacteriaActiveModule(DEVICE_ID, 'distortion'));
+
+        expect(moduleKnob('Band 1 Drive', 'Rate divide')).toHaveAttribute('aria-valuenow', '2');
+    });
+
+    it('saves a knob drag once, as one undo step that keeps focus', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+        drive.focus();
+
+        startDrag(drive);
+        const dragged = Number(drive.getAttribute('aria-valuenow'));
+        expect(dragged).toBeGreaterThan(25);
+        expect(savedValues()).toEqual({});
+        fireEvent.pointerUp(drive, { pointerId: 1 });
+
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(savedValues()).toEqual({ band0_drive: dragged });
+
+        await act(undo);
+
+        expect(savedValues()).toEqual({});
+        expect(drive).toHaveAttribute('aria-valuenow', '25');
+        expect(drive).toHaveFocus();
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
+
+        await act(redo);
+
+        expect(savedValues()).toEqual({ band0_drive: dragged });
+        expect(drive).toHaveAttribute('aria-valuenow', String(dragged));
+    });
+
+    it('restores a cancelled drag without saving it', () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+
+        startDrag(drive);
+        fireEvent.pointerCancel(drive, { pointerId: 1 });
+
+        expect(drive).toHaveAttribute('aria-valuenow', '25');
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
+        expect(savedValues()).toEqual({});
+        expect(undoDepth()).toBe(0);
+    });
+
+    it('restores a knob when the write is refused', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+        startDrag(drive);
+        refuseProjectWrites();
+
+        fireEvent.pointerUp(drive, { pointerId: 1 });
+
+        await waitFor(() => expect(drive).toHaveAttribute('aria-valuenow', '25'));
+        expect(savedValues()).toEqual({});
+        expect(undoDepth()).toBe(0);
+    });
+
+    it('writes a drag to neither band when the band changes under it', () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+        startDrag(drive);
+
+        act(() => setBacteriaActiveBand(DEVICE_ID, 1));
+        fireEvent.pointerUp(drive, { pointerId: 1 });
+
+        expect(moduleKnob('Band 2 Drive', 'Drive')).toHaveAttribute('aria-valuenow', '25');
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
+        expect(savedValues()).toEqual({});
+        expect(undoDepth()).toBe(0);
+    });
+
+    it.each([
+        { id: 'distortion', module: 'Band 1 Drive', key: 'Drive', paramId: 'band0_distortionEnabled', value: 1 },
+        { id: 'distortion', module: 'Band 1 Drive', key: 'Tube', paramId: 'band0_distortionMode', value: 5 },
+        { id: 'filter', module: 'Band 1 Filter', key: 'Notch', paramId: 'band0_filterMode', value: 3 },
+        { id: 'granular', module: 'Band 1 Granular', key: 'Freeze', paramId: 'band0_grainFreeze', value: 1 },
+        { id: 'spectral', module: 'Band 1 Spectral', key: 'Freeze', paramId: 'band0_spectralFreeze', value: 1 },
+        { id: 'convolution', module: 'Band 1 Body', key: 'Wood', paramId: 'band0_convolutionIr', value: 1 },
+    ])('makes $key in $module one undo step each way', async ({ id, module, key, paramId, value }) => {
+        setBacteriaActiveModule(DEVICE_ID, id);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const control = moduleKey(module, key);
+        control.focus();
+        expect(control).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(control);
+
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(savedValues()).toEqual({ [paramId]: value });
+        expect(control).toHaveAttribute('aria-pressed', 'true');
+
+        await act(undo);
+
+        expect(savedValues()).toEqual({});
+        expect(control).toHaveAttribute('aria-pressed', 'false');
+        expect(control).toHaveFocus();
+
+        await act(redo);
+
+        expect(savedValues()).toEqual({ [paramId]: value });
+        expect(control).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('writes nothing when the chosen type is chosen again', () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const softClip = moduleKey('Band 1 Drive', 'Soft clip');
+        expect(softClip).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.click(softClip);
+
+        expect(engineWrites).not.toHaveBeenCalled();
+        expect(savedValues()).toEqual({});
+        expect(undoDepth()).toBe(0);
+    });
+
+    it('puts a module key back when the write is refused', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKey('Band 1 Drive', 'Drive');
+        refuseProjectWrites();
+
+        fireEvent.click(drive);
+
+        await waitFor(() => expect(drive).toHaveAttribute('aria-pressed', 'false'));
+        expect(savedValues()).toEqual({});
+        expect(undoDepth()).toBe(0);
+    });
+});
