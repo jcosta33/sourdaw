@@ -42,6 +42,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
         get value() {
             return mockTrackStoreValue.value;
         },
+        subscribe: () => () => undefined,
     },
     resolveEligibleDeviceWriteTarget: mockResolveDeviceTarget,
 }));
