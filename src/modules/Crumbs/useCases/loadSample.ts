@@ -157,7 +157,6 @@ function toSampleMeta(result: CrumbsLoadResult, filePath: string): SampleMeta {
 type ProjectRetirementWaitInput = {
     instanceId: string;
     isCurrentOwner: () => boolean;
-    isCurrentLoad: () => boolean;
     ownsPublication: () => boolean;
     hasRetirementAdvanced: () => boolean;
 };
@@ -165,7 +164,6 @@ type ProjectRetirementWaitInput = {
 async function waitOutProjectRetirement({
     instanceId,
     isCurrentOwner,
-    isCurrentLoad,
     ownsPublication,
     hasRetirementAdvanced,
 }: ProjectRetirementWaitInput): Promise<boolean> {
@@ -177,17 +175,6 @@ async function waitOutProjectRetirement({
             }
             return false;
         }
-    }
-    return isCurrentLoad() && !hasRetirementAdvanced();
-}
-
-async function followNativeCarrierOpening(instanceId: string, ownsPublication: () => boolean): Promise<boolean> {
-    const opening = currentNativeOpening(instanceId);
-    if (opening && !(await opening)) {
-        if (ownsPublication()) {
-            setLoading(instanceId, false);
-        }
-        return false;
     }
     return true;
 }
@@ -208,6 +195,7 @@ export async function loadSampleFromPath(
         crumbsSampleProjectAccess.current === captureOwner && captureOwner(instanceId) === owner;
     const isCurrentLoad = (): boolean => isCurrentOwner() && isLatestCrumbsSampleLoad(instanceId, sequence);
     const hasRetirementAdvanced = (): boolean => readCrumbsProjectRetirementGeneration() !== startRetirementGeneration;
+    const canDispatch = (): boolean => isCurrentLoad() && !hasRetirementAdvanced();
     let acceptedSample: SampleMeta | undefined;
     const ownsPublication = (): boolean =>
         isCurrentLoad() &&
@@ -215,20 +203,28 @@ export async function loadSampleFromPath(
     setLoading(instanceId, true);
 
     try {
-        const retirementSettled = await waitOutProjectRetirement({
-            instanceId,
-            isCurrentOwner,
-            isCurrentLoad,
-            ownsPublication,
-            hasRetirementAdvanced,
-        });
-        if (!retirementSettled) {
+        if (isCrumbsProjectRetirementPending()) {
+            const retirementSettled = await waitOutProjectRetirement({
+                instanceId,
+                isCurrentOwner,
+                ownsPublication,
+                hasRetirementAdvanced,
+            });
+            if (!retirementSettled) {
+                return undefined;
+            }
+        }
+        if (!canDispatch()) {
             return undefined;
         }
-        if (!(await followNativeCarrierOpening(instanceId, ownsPublication))) {
+        const opening = currentNativeOpening(instanceId);
+        if (opening && !(await opening)) {
+            if (ownsPublication()) {
+                setLoading(instanceId, false);
+            }
             return undefined;
         }
-        if (!isCurrentLoad() || hasRetirementAdvanced()) {
+        if (!canDispatch()) {
             return undefined;
         }
         setLoading(instanceId, true);
