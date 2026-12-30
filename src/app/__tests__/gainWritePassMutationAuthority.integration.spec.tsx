@@ -8,11 +8,7 @@ import { type AutomationStoreState } from '#/modules/Automation/stores';
 import { insertAutomationLanePoints } from '#/modules/Automation/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, isAppActionConflictError, redo, undo } from '#/modules/Command/useCases';
-import {
-    captureProjectRootIdentity,
-    getCrdtDoc,
-    replaceCrdtDocInLineage,
-} from '#/modules/CrdtDocument/useCases';
+import { captureProjectRootIdentity, getCrdtDoc, replaceCrdtDocInLineage } from '#/modules/CrdtDocument/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -68,7 +64,7 @@ describe('Gain Write recording across point removal and staged raw authority', (
                 }
                 await executeAppAction({
                     type: 'removeAutomationPoint',
-                    payload: { laneId: 'gain-ride', pointIndex, pointId: point.id, expectedPoint: { ...point } },
+                    payload: { laneId: 'gain-ride', pointIndex, pointId: point.id, expectedPoint: point },
                 });
                 observed.push(structuredClone(gainLane()));
                 rawObserved.push(structuredClone(rawGainLane()));
@@ -227,7 +223,11 @@ describe('Gain Write recording across point removal and staged raw authority', (
                 }
                 beforeStop = structuredClone(gainLane());
                 rawBeforeStop = structuredClone(rawGainLane());
-                historyBeforeStop = [...(undoHistoryStore.value?.past ?? [])];
+                const history = undoHistoryStore.value;
+                if (!history) {
+                    throw new Error('Expected the recording history before Stop.');
+                }
+                historyBeforeStop = history.past.slice();
                 setCursorBeat(8);
             }
         );
