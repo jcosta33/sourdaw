@@ -107,9 +107,7 @@ const NoticeToast = ({
                 }
             >
                 {/* The live regions speak the message. */}
-                <p aria-hidden="true" className="break-words text-foreground">
-                    {notice.message}
-                </p>
+                <p aria-hidden="true" className="break-words text-foreground">{notice.message}</p>
             </NoticeRow>
         </section>
     );
