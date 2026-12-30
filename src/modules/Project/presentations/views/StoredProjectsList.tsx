@@ -61,11 +61,11 @@ const isActiveEntry = (
 
 const UnreadableStoredProjectRow = ({ entry }: { entry: UnreadableStoredProjectEntry }): ReactElement => (
     <li className="flex items-start gap-3 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-left">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-400" aria-hidden="true" />
+        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-state-warning" aria-hidden="true" />
         <div className="min-w-0 flex-1">
             <Row gap={2} className="min-w-0">
                 <span className="truncate text-xs font-medium text-foreground">{entry.label}</span>
-                <span className="shrink-0 rounded-sm border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-300">
+                <span className="shrink-0 rounded-sm border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-state-warning">
                     Unreadable
                 </span>
             </Row>
