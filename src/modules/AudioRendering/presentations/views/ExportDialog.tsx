@@ -27,7 +27,7 @@ type ExportDialogProps = {
 
 export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement => {
     const defaults = loadExportSettings();
-    const draft = useExportDialogDraft(defaults);
+    const draft = useExportDialogDraft(defaults, open);
     const view = draft.view;
     const [exporting, setExporting] = useState(false);
     const [progress, setProgress] = useState(0);

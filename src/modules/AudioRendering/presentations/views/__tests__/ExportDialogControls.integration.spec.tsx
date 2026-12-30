@@ -233,7 +233,7 @@ describe('ExportDialog controls', () => {
 
         const title = screen.getByRole('heading', { name: 'Export audio' });
         const description = screen.getByText('The Sourdaw bakery — fresh mixes, ready to share.');
-        const footer = screen.getByTestId('export-cancel').parentElement;
+        const footer = screen.getByTestId('export-foot');
 
         expect(title).toHaveClass('text-xl', 'font-light');
         expect(title).not.toHaveClass('tracking-tight');

@@ -40,14 +40,22 @@ type ReadyProps = {
     startBeat: number;
 };
 
-const describeClip = ({ draft, startBeat }: ReadyProps): { what: ExportFact; where: ExportFact } => {
-    const track = draft.view.audioTracks.find((candidate) => candidate.id === draft.renderTargetTrackId);
-    const trackName = track ? track.name || track.id : 'New audio track';
-    return {
-        what: { title: 'Audio clip', detail: `Placed at beat ${startBeat.toFixed(2)}` },
-        where: { title: trackName, detail: 'In this project' },
-    };
+const describeClipTrack = ({ view, renderTargetTrackId }: ExportDialogDraftModel): ExportFact => {
+    const detail = 'In this project';
+    if (renderTargetTrackId === 'new') {
+        return { title: 'New audio track', detail };
+    }
+    const track = view.audioTracks.find((candidate) => candidate.id === renderTargetTrackId);
+    if (!track) {
+        return { title: 'Missing track', detail: 'It no longer exists' };
+    }
+    return { title: track.name || track.id, detail };
 };
+
+const describeClip = ({ draft, startBeat }: ReadyProps): { what: ExportFact; where: ExportFact } => ({
+    what: { title: 'Audio clip', detail: `Placed at beat ${startBeat.toFixed(2)}` },
+    where: describeClipTrack(draft),
+});
 
 const describeReady = ({ draft, startBeat }: ReadyProps): { what: ExportFact; where: ExportFact } => {
     const { mode } = draft;
@@ -65,7 +73,11 @@ const describeReady = ({ draft, startBeat }: ReadyProps): { what: ExportFact; wh
     });
     return {
         what: describeExportFiles({ mode, targets, sourceSampleRate }),
-        where: describeExportPlace({ mode, targets }),
+        where: describeExportPlace({
+            mode,
+            targets,
+            browserExportUnavailable: draft.view.browserExportUnavailable,
+        }),
     };
 };
 

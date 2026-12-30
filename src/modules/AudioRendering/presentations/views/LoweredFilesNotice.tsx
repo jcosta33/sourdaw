@@ -82,9 +82,7 @@ export const LoweredFilesNotice = (props: LoweredFilesNoticeProps): ReactElement
                             ))}
                         </ul>
                     )}
-                    <p>
-                        To keep the original level, export a 32-bit WAV with loudness set to As mixed.
-                    </p>
+                    <p>To keep the original level, export a 32-bit WAV with loudness set to As mixed.</p>
                 </>
             ) : null}
         </Stack>

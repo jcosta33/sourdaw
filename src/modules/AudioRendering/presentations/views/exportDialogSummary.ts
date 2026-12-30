@@ -94,10 +94,15 @@ export const describeExportFiles = (input: FilesInput): ExportFact => {
 export const describeExportPlace = ({
     mode,
     targets,
+    browserExportUnavailable,
 }: {
     mode: ExportMode;
     targets: FilesInput['targets'];
+    browserExportUnavailable: boolean;
 }): ExportFact => {
+    if (browserExportUnavailable) {
+        return { title: 'Cannot save', detail: 'Not in this browser' };
+    }
     const detail = 'Asked next';
     if (!requiresExportArchive({ mode, fileCount: countFiles(targets) })) {
         return { title: 'Name and place', detail };

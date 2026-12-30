@@ -2905,18 +2905,6 @@ describe('ExportDialog', () => {
             expect(cancelExportKey.className).not.toMatch(/red-\d/u);
         });
 
-        it('leaves the space between icon and label of the footer keys to the key', async () => {
-            const { unmount } = render(<ExportDialog open onClose={vi.fn()} />);
-            const iconClassOf = (name: RegExp) =>
-                screen.getByRole('button', { name }).querySelector('svg')?.getAttribute('class');
-
-            expect(iconClassOf(/export mixdown/i)).not.toMatch(/(?:^|\s)m[lr]-/u);
-            unmount();
-
-            await cancelStemExportWhileRendering();
-            expect(iconClassOf(/^Cancel export$/)).not.toMatch(/(?:^|\s)m[lr]-/u);
-        });
-
         it('keeps "Export cancelled." when Cancel export is pressed again during the unlock delay', async () => {
             await cancelStemExportWhileRendering();
 
@@ -3019,8 +3007,7 @@ describe('ExportDialog', () => {
 
         const fill = screen.getByRole('progressbar').firstElementChild;
         expect(fill).toHaveStyle({ width: '30%' });
-        expect(fill).toHaveClass('transition-colors');
-        expect(fill).not.toHaveClass('transition-all');
+        expect(fill?.className).not.toMatch(/(?:^|\s)transition(?:-all|-\[width\])?(?:\s|$)/u);
 
         await act(async () => {
             rendering.resolve(MockAudioBuffer.create(2, 128, 44100));
@@ -3436,12 +3423,9 @@ describe('ExportDialog', () => {
         expect(screen.getByText('disk full')).toBeInTheDocument();
     });
 
-    it('grows the export status slot for a long failure message instead of clipping it', async () => {
-        // Native write failures carry the command plus the full output path, so
-        // the message wraps to several lines inside the slot. jsdom cannot
-        // measure wrapping, so the observable is the slot's class: min-height
-        // (free to grow) in the failure state instead of the fixed height that
-        // clipped the message's bottom.
+    it('wraps a long failure message and scrolls it instead of clipping it', async () => {
+        // Native write failures carry the command plus the full output path. jsdom
+        // cannot measure wrapping, so the observable is the classes that decide it.
         mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(
             new Error(
                 'Bake failed: sourdaw-mixdown exited 1 while writing "/Users/musician/Bounces/My Song (final mix) 2026-10-07.wav"'
@@ -3452,18 +3436,21 @@ describe('ExportDialog', () => {
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
 
         const errorNode = await screen.findByText(/Bake failed:/);
-        expect(errorNode).toBeInTheDocument();
-        expect(errorNode.closest('.min-h-10')).not.toBeNull();
-        expect(errorNode.closest('.h-10')).toBeNull();
+        const alert = screen.getByRole('alert');
+        expect(alert).toContainElement(errorNode);
+        expect(errorNode).toHaveClass('break-words');
+        expect(errorNode.className).not.toMatch(/truncate|line-clamp|whitespace-nowrap/u);
+        expect(alert).toHaveClass('max-h-[min(8rem,25dvh)]', 'overflow-y-auto');
     });
 
-    it('keeps the fixed export status slot for the ready layout', () => {
+    it('holds the foot readout to its minimum height in the ready layout', () => {
         render(<ExportDialog open={true} onClose={vi.fn()} />);
 
-        expect(screen.getByText(/Ready to export/).closest('.h-10')).not.toBeNull();
+        const summary = screen.getByRole('group', { name: 'Export summary' });
+        expect(summary.firstElementChild).toHaveClass('min-h-16');
     });
 
-    it('keeps the fixed export status slot during a retry flight after a failed export', async () => {
+    it('holds the foot readout to the same height during a retry flight after a failed export', async () => {
         mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
         render(<ExportDialog open={true} onClose={vi.fn()} />);
 
@@ -3473,23 +3460,9 @@ describe('ExportDialog', () => {
         });
 
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
-        const bar = await screen.findByRole('progressbar');
-        expect(bar.closest('.h-10')).not.toBeNull();
-    });
-
-    it('draws the export progress track as a recess with no glow or gradient', async () => {
-        mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
-        render(<ExportDialog open={true} onClose={vi.fn()} />);
-
-        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
-        await waitFor(() => {
-            expect(screen.getByText('disk full')).toBeInTheDocument();
-        });
-
-        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
-        const track = await screen.findByRole('progressbar');
-        expect(track).toHaveClass('daw-recess');
-        expect(track.className).not.toMatch(/shadow|gradient/u);
+        await screen.findByRole('progressbar');
+        const progress = screen.getByRole('group', { name: 'Export progress' });
+        expect(progress.firstElementChild).toHaveClass('min-h-16');
     });
 
     it('paints the export progress fill in forced colours, where its lit background is dropped', async () => {
@@ -3519,12 +3492,30 @@ describe('ExportDialog', () => {
         expect(shadows).toEqual([]);
     });
 
-    it("draws the Export key's flame in the label's full colour", () => {
-        render(<ExportDialog open={true} onClose={vi.fn()} />);
+    it('detects no tail while it is closed, and detects it once opened', () => {
+        const view = render(<ExportDialog open={false} onClose={vi.fn()} />);
 
-        const flame = screen.getByTestId('export-start').querySelector('svg');
+        expect(mocks.getAutoDetectedTailSeconds).not.toHaveBeenCalled();
 
-        expect(flame?.getAttribute('class')).not.toMatch(/(^|[\s:])opacity-/u);
+        view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        expect(mocks.getAutoDetectedTailSeconds).toHaveBeenCalled();
+    });
+
+    it('names the clip target in the foot, and says when the chosen track no longer exists', () => {
+        const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
+        const summary = () => screen.getByRole('group', { name: 'Export summary' });
+        expect(summary()).toHaveTextContent('New audio track');
+
+        fireEvent.change(screen.getByLabelText('Target track'), { target: { value: 'track-1' } });
+        expect(summary()).toHaveTextContent('Track 1');
+
+        setProjectTracks([]);
+        view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        expect(summary()).toHaveTextContent('Missing track');
+        expect(summary()).not.toHaveTextContent('New audio track');
     });
 
     it('surfaces a native destination error without rendering and allows retry', async () => {

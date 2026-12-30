@@ -218,7 +218,7 @@ const createDraftDeliveryActions = (model: DraftModel, updateDraft: UpdateDraft)
     return { selectDeliveryPreset, toggleDeliveryTarget, resetDeliveryTarget };
 };
 
-export const useExportDialogDraft = (defaults: ExportSettings) => {
+export const useExportDialogDraft = (defaults: ExportSettings, open: boolean) => {
     const transport = useStore(transportStore, defaultTransportState);
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const tracksState = useStore(trackStore, defaultTrackState);
@@ -241,7 +241,7 @@ export const useExportDialogDraft = (defaults: ExportSettings) => {
         mode: state.mode,
     });
     const detectedTail = useDetectedTail({
-        enabled: state.autoTail,
+        enabled: open && state.autoTail,
         honorMuted: state.mode !== 'stems',
         tracks: view.tracks,
         soloMode: view.soloMode,

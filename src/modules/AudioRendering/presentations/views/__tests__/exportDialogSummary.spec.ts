@@ -60,19 +60,33 @@ describe('describeExportPlace', () => {
     });
 
     it('asks for a name and place when one file is written', () => {
-        expect(describeExportPlace({ mode: 'mixdown', targets: [target({})] })).toEqual({
+        const targets = [target({})];
+
+        expect(describeExportPlace({ mode: 'mixdown', targets, browserExportUnavailable: false })).toEqual({
             title: 'Name and place',
             detail: 'Asked next',
         });
     });
 
+    it('says a browser that cannot save cannot save, instead of promising to ask', () => {
+        const targets = [target({})];
+
+        expect(describeExportPlace({ mode: 'mixdown', targets, browserExportUnavailable: true })).toEqual({
+            title: 'Cannot save',
+            detail: 'Not in this browser',
+        });
+    });
+
     it('asks for one archive in the browser and a folder on the desktop when files are written together', () => {
-        expect(describeExportPlace({ mode: 'stems', targets: [target({})] }).title).toBe('One .zip');
+        const browserExportUnavailable = false;
+
+        expect(describeExportPlace({ mode: 'stems', targets: [target({})], browserExportUnavailable }).title).toBe(
+            'One .zip'
+        );
 
         isNativeMock.mockReturnValue(true);
 
-        expect(describeExportPlace({ mode: 'mixdown', targets: [target({ formats: ['wav', 'mp3'] })] }).title).toBe(
-            'Folder'
-        );
+        const targets = [target({ formats: ['wav', 'mp3'] })];
+        expect(describeExportPlace({ mode: 'mixdown', targets, browserExportUnavailable }).title).toBe('Folder');
     });
 });

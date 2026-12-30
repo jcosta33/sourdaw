@@ -15,7 +15,10 @@ export const ExportErrorMessage = ({ session }: { session: ExportDialogSessionVi
         return null;
     }
     return (
-        <div role="alert" className="shrink-0 animate-in px-6 pb-4 duration-300 fade-in">
+        <div
+            role="alert"
+            className="max-h-[min(8rem,25dvh)] shrink-0 animate-in overflow-y-auto px-6 pb-4 duration-300 fade-in"
+        >
             <ExportMessage tone="error">
                 {session.statusText ? <p className="text-state-danger">{session.statusText}</p> : null}
                 <p className="break-words">{session.errorText}</p>

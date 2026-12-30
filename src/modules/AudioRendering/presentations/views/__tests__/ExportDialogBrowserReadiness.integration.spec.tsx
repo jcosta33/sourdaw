@@ -49,6 +49,10 @@ describe('ExportDialog browser export readiness', () => {
         expect(start).toHaveTextContent('Export mixdown');
         expect(start).toBeDisabled();
 
+        const summary = screen.getByRole('group', { name: 'Export summary' });
+        expect(summary).toHaveTextContent('Cannot save');
+        expect(summary).not.toHaveTextContent('Asked next');
+
         const notice = screen
             .getAllByRole('status')
             .find((region) => region.textContent.includes('Audio export unavailable'))!;
