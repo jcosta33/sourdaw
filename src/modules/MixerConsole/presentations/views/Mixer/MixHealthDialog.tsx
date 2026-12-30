@@ -19,16 +19,11 @@ function describeFailure(error: unknown, fallback: string): string {
 
 type MixHealthOutcome = { kind: 'analyzing' } | { kind: 'error'; message: string } | { kind: 'report'; text: string };
 
-function describeAnalysisDetail(outcome: MixHealthOutcome): string {
-    switch (outcome.kind) {
-        case 'analyzing':
-            return 'Generating a fresh read on the current mix';
-        case 'error':
-            return 'Analysis failed';
-        case 'report':
-            return 'Mentor report';
-    }
-}
+const ANALYSIS_DETAIL_BY_OUTCOME: Record<MixHealthOutcome['kind'], string> = {
+    analyzing: 'Generating a fresh read on the current mix',
+    error: 'Analysis failed',
+    report: 'Mentor report',
+};
 
 type MixHealthDialogProps = {
     open: boolean;
@@ -141,7 +136,7 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
             />
 
             <DawDialogBody scrollable className="min-h-[200px] max-h-[500px] px-4 py-4 text-sm leading-relaxed">
-                <DawDialogSection title="Analysis" detail={describeAnalysisDetail(outcome)}>
+                <DawDialogSection title="Analysis" detail={ANALYSIS_DETAIL_BY_OUTCOME[outcome.kind]}>
                     {outcome.kind === 'report' ? (
                         <div className="prose prose-invert prose-sm max-w-none">
                             <SafeMarkdown>{outcome.text}</SafeMarkdown>
