@@ -1,13 +1,14 @@
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 
 import { type ExportDither, type ExportFormat, type Mp3BitRate } from '../../models/ExportSettings';
+import { AUDIO_EXPORT_LABELS } from '../../useCases/audioExportLabels';
 import { isBrowserExportAvailable } from '../../useCases/audioExport/isBrowserExportAvailable';
 
 import { BROWSER_EXPORT_UNAVAILABLE_ID } from './BrowserExportUnavailableNotice';
 import { type ExportMode } from './exportDialogDraft';
 
 export const FORMAT_OPTIONS: { value: ExportFormat; label: string; desc: string }[] = [
-    { value: 'wav', label: 'WAV', desc: 'Crisp, lossless' },
+    { value: 'wav', label: AUDIO_EXPORT_LABELS.wav, desc: 'Crisp, lossless' },
     { value: 'mp3', label: 'MP3', desc: 'Lossy crust' },
     { value: 'flac', label: 'FLAC', desc: 'Gluten-free lossless' },
     { value: 'ogg', label: 'Ogg Vorbis', desc: 'Variable quality 4' },
