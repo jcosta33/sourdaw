@@ -1,8 +1,8 @@
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 
 import { type ExportDither, type ExportFormat, type Mp3BitRate } from '../../models/ExportSettings';
-import { AUDIO_EXPORT_LABELS } from '../../useCases/audioExportLabels';
 import { isBrowserExportAvailable } from '../../useCases/audioExport/isBrowserExportAvailable';
+import { AUDIO_EXPORT_LABELS } from '../../useCases/audioExportLabels';
 
 import { BROWSER_EXPORT_UNAVAILABLE_ID } from './BrowserExportUnavailableNotice';
 import { type ExportMode } from './exportDialogDraft';
