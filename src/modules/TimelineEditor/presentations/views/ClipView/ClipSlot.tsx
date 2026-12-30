@@ -136,7 +136,9 @@ export const ClipSlot = ({ trackName, clips, selectedClipId, onSelectClip }: Cli
                 align="start"
                 className="w-72 max-w-[var(--radix-dropdown-menu-content-available-width)]"
             >
-                <DropdownMenuLabel className="truncate leading-4" title={trackName}>{trackName}</DropdownMenuLabel>
+                <DropdownMenuLabel className="truncate leading-4" title={trackName}>
+                    {trackName}
+                </DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={chosen.id} onValueChange={onSelectClip} aria-label={trackName}>
                     {clips.map((clip) => (
                         <ClipRow key={clip.id} clip={clip} />
