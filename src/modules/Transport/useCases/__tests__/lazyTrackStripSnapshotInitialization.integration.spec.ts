@@ -1,10 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
-import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
-import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
@@ -28,8 +23,6 @@ import {
     initEngineDeviceCollaborators,
     readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry } from '#/modules/Command/stores';
-import { registerProductionCommandHandlers } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
     createCrdtDoc,
@@ -37,15 +30,11 @@ import {
     mutateCrdtDoc,
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
-import { ProofPanel } from '#/modules/Proof/presentations/views';
 import { sidechainStore } from '#/modules/Routing/stores';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { createMockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { ensureTrackStrips } from '../ensureTrackStrips';
-import { startPlayback } from '../transportControls/startPlayback';
-import { stopPlayback } from '../transportControls/stopPlayback';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -436,71 +425,6 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
             expect(strip.deviceNodes.map((node) => node.deviceId)).toEqual(['device-1']);
             expect(strip.deviceNodes[0]).toBe(liveNode);
             expect(ensureTrackStrips().status).toBe('ready');
-        }
-    );
-
-    it.each([false, true])(
-        'starts playback with an initialized master Proof and Crust strip after target selection (edited=%s)',
-        async (edited) => {
-            fillCommandRegisteredPorts();
-            fillCrdtDocumentRegisteredPorts();
-            clearHandlerRegistry();
-            registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
-
-            const master = createTrack({ id: 'master-track', name: 'Master', kind: 'master' });
-            master.devices = [
-                { id: 'master-proof', type: 'proof', name: 'Proof', bypassed: false, parameterValues: {} },
-                { id: 'master-crust', type: 'crust', name: 'Crust', bypassed: false, parameterValues: {} },
-            ];
-            installTracks([master]);
-
-            try {
-                expect(ensureTrackStrips().status).toBe('ready');
-                const strip = audioEngine.getTrackStrip(master.id);
-                const nodes = strip?.deviceNodes.slice();
-                if (!strip || !nodes) {
-                    throw new Error('Expected the initialized master strip');
-                }
-                expect(nodes.map((node) => node.deviceId)).toEqual(['master-proof', 'master-crust']);
-                const liveIds = nodes.map((node) => node.parameterIds);
-
-                if (edited) {
-                    render(createElement(ProofPanel, { deviceId: 'master-proof' }));
-                    fireEvent.change(screen.getByRole('combobox', { name: 'Target' }), {
-                        target: { value: 'broadcast' },
-                    });
-                    await waitFor(() => {
-                        expect(trackStore.value?.tracks.find((track) => track.id === master.id)?.devices[0]?.parameterValues)
-                            .toMatchObject({ target_mode: 3, target_lufs: -23 });
-                    });
-                    flushAutomergeStorageWrites();
-                    const updated = trackStore.value?.tracks.find((track) => track.id === master.id);
-                    const raw = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
-                    const persisted = raw?.tracks.tracks.find((track) => track.id === master.id);
-                    for (const track of [updated, persisted]) {
-                        expect(track?.devices.find((device) => device.id === 'master-proof')?.parameterValues)
-                            .toMatchObject({ target_mode: 3, target_lufs: -23 });
-                    }
-                }
-
-                const updated = trackStore.value?.tracks.find((track) => track.id === master.id);
-                if (!updated) {
-                    throw new Error('Expected the master track');
-                }
-                const compiledIds = runtimeGraphTopology.createWebAudioNode(updated).devices.map((node) => node.parameterIds);
-                expect(compiledIds).toEqual(liveIds);
-
-                await startPlayback();
-                expect(transportStore.value?.isPlaying).toBe(true);
-                expect(audioEngine.getTrackStrip(master.id)).toBe(strip);
-                expect(strip.deviceNodes).toEqual(nodes);
-                expect(strip.deviceNodes.map((node) => node.parameterIds)).toEqual(compiledIds);
-            } finally {
-                cleanup();
-                await stopPlayback();
-                transportStore.set(defaultTransportState);
-                clearHandlerRegistry();
-            }
         }
     );
 

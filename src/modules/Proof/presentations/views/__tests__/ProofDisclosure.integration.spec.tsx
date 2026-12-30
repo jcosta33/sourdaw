@@ -18,10 +18,18 @@ import {
     trackStore,
     type TrackStoreState,
 } from '#/modules/Arrangement/stores';
-import { getPluginById } from '#/modules/Arrangement/useCases';
+import {
+    getPluginById,
+    projectTrackToLiveStrip,
+    runtimeGraphTopology,
+} from '#/modules/Arrangement/useCases';
 import {
     captureDeviceParameterRuntimeWriteAuthority,
     configureAudioDeviceRuntimeSink,
+    configureRuntimeGraphProjectRevisionValidator,
+    configureRuntimeGraphTopologyValidator,
+    initEngineDeviceCollaborators,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
@@ -44,6 +52,7 @@ import {
 } from '#/modules/Command/useCases';
 import {
     captureDurableDocumentWitness,
+    captureProjectRevision,
     createCrdtDoc,
     getCrdtDoc,
     mutateCrdtDoc,
@@ -53,7 +62,8 @@ import {
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
-import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, playheadClockRef, transportStore } from '#/modules/Transport/stores';
+import { setPlayback, stopPlayback } from '#/modules/Transport/useCases';
 
 import { getProofPatchParameterValues } from '../../../services/getProofPatchParameterValues';
 import { getProofState, proofStore, updateProofMeters } from '../../../stores/proofStore';
@@ -252,6 +262,101 @@ describe('Proof cumulative disclosure in project truth', () => {
         clearUndoHistory();
         sessionStorage.removeItem(SESSION_KEY);
         configureAutomergeStoragePort(null);
+    });
+
+    function initializeMasterPlayback() {
+        const project = trackStore.value;
+        if (!project) {
+            throw new Error('Missing the Proof fixture project');
+        }
+
+        trackStore.set({
+            ...project,
+            tracks: [
+                {
+                    ...project.tracks[0]!,
+                    id: 'master-track',
+                    name: 'Master',
+                    kind: 'master',
+                    devices: [
+                        { id: 'a', name: 'Proof', type: 'proof', bypassed: false, parameterValues: {} },
+                        { id: 'c', name: 'Crust', type: 'crust', bypassed: false, parameterValues: {} },
+                    ],
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+        configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
+        configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
+        initEngineDeviceCollaborators();
+        expect(projectTrackToLiveStrip({ trackId: 'master-track' })).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+        });
+
+        const engine = readAudioEngine();
+        const strip = engine.getTrackStrip('master-track');
+        if (!strip) {
+            throw new Error('Missing the initialized master strip');
+        }
+        const nodes = strip.deviceNodes.slice();
+        expect(nodes.map((node) => node.deviceId)).toEqual(['a', 'c']);
+        return { engine, strip, nodes };
+    }
+
+    async function expectMasterPlayback(fixture: ReturnType<typeof initializeMasterPlayback>): Promise<void> {
+        const { engine, strip, nodes } = fixture;
+        const track = trackStore.value?.tracks.find((candidate) => candidate.id === 'master-track');
+        if (!track) {
+            throw new Error('Missing the master track');
+        }
+        const compiledIds = runtimeGraphTopology.createWebAudioNode(track).devices.map((node) => node.parameterIds);
+        expect(compiledIds).toEqual(nodes.map((node) => node.parameterIds));
+
+        const generation = playheadClockRef.generation;
+        setPlayback(true);
+        await waitFor(() => {
+            expect(transportStore.value?.isPlaying).toBe(true);
+            expect(playheadClockRef.generation).toBeGreaterThan(generation);
+        });
+        expect(engine.getTrackStrip('master-track')).toBe(strip);
+        expect(strip.deviceNodes).toHaveLength(nodes.length);
+        nodes.forEach((node, index) => expect(strip.deviceNodes[index]).toBe(node));
+        expect(strip.deviceNodes.map((node) => node.parameterIds)).toEqual(compiledIds);
+    }
+
+    async function releaseMasterPlayback(): Promise<void> {
+        await stopPlayback();
+        configureRuntimeGraphProjectRevisionValidator(null);
+        configureRuntimeGraphTopologyValidator(null);
+        readAudioEngine().resetGraph();
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
+        transportStore.set(defaultTransportState);
+    }
+
+    it('admits playback after selecting the master Proof target alongside Crust', async () => {
+        const fixture = initializeMasterPlayback();
+        try {
+            await selectProofPatch('a', { kind: 'target', target: 'broadcast' });
+            flushAutomergeStorageWrites();
+            const projected = trackStore.value?.tracks.find((track) => track.id === 'master-track')?.devices[0];
+            const persisted = getCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>('root')
+                ?.tracks.tracks.find((track) => track.id === 'master-track')?.devices[0];
+            expect(projected?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });
+            expect(persisted?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });
+            await expectMasterPlayback(fixture);
+        } finally {
+            await releaseMasterPlayback();
+        }
+    });
+
+    it('admits playback with an untouched master Proof and Crust', async () => {
+        const fixture = initializeMasterPlayback();
+        try {
+            await expectMasterPlayback(fixture);
+        } finally {
+            await releaseMasterPlayback();
+        }
     });
 
     it('replays a limiter lookahead keyboard edit through project history', async () => {
