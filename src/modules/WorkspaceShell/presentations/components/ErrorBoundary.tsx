@@ -17,9 +17,9 @@ type ErrorBoundaryVariant = 'page' | 'inline';
 type Props = { children: ReactNode; variant?: ErrorBoundaryVariant; titleStrip?: ReactNode };
 type State = { hasError: boolean; error: Error | null };
 
-// Sizing is an inline style rather than a Tailwind class so the variant is an
-// observable DOM property: jsdom compiles no Tailwind, so a class-based height
-// would be untestable — and asserting on class strings is disallowed anyway.
+// The height, and the panel fallback's opaque ground, are inline styles rather than Tailwind classes so they are
+// observable DOM properties: jsdom compiles no Tailwind, so a class would be untestable — and asserting on class
+// strings is disallowed anyway.
 const FALLBACK_HEIGHT: Record<ErrorBoundaryVariant, string> = {
     page: '100vh',
     inline: '100%',
@@ -89,7 +89,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 justify="center"
                 gap={2}
                 className="overflow-auto p-3 text-center"
-                style={{ height: FALLBACK_HEIGHT.inline }}
+                style={{ height: FALLBACK_HEIGHT.inline, backgroundColor: 'var(--color-background)' }}
             >
                 <h1 className="text-sm text-text-primary">{TITLE}</h1>
                 <p className="max-w-md text-xs text-text-secondary select-text wrap-anywhere">{message}</p>

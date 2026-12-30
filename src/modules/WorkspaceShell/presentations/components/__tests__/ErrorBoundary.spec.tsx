@@ -64,6 +64,18 @@ describe('ErrorBoundary', () => {
         expect(screen.queryByRole('img', { name: 'Sourdaw logo' })).not.toBeInTheDocument();
     });
 
+    // Some panels lie over the tracks, so a fallback that let them show through would be unreadable.
+    it('gives the inline fallback an opaque ground', () => {
+        render(
+            <ErrorBoundary variant="inline">
+                <MaybeThrow />
+            </ErrorBoundary>
+        );
+
+        const fallback = screen.getByText('Something went wrong').parentElement;
+        expect(fallback).toHaveProperty('style.backgroundColor', 'var(--color-background)');
+    });
+
     it('sizes the fallback to the viewport by default', () => {
         const { container } = render(
             <ErrorBoundary>
