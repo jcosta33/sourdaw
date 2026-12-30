@@ -50,7 +50,7 @@ describe('ExportDialog controls', () => {
         expect(screen.getByTestId('export-start')).toHaveTextContent('Render to clip');
     });
 
-    it('chooses the next export type with an arrow key', async () => {
+    it('chooses the next export type with the Right and Down arrow keys', async () => {
         render(<ExportDialog open onClose={() => {}} />);
 
         const mixdown = screen.getByTestId('export-mode-mixdown');
@@ -59,6 +59,12 @@ describe('ExportDialog controls', () => {
 
         await waitFor(() => expect(screen.getByTestId('export-mode-stems')).toBeChecked());
         expect(screen.getByTestId('export-mode-stems')).toHaveFocus();
+
+        fireEvent.keyUp(screen.getByTestId('export-mode-stems'), { key: 'ArrowRight' });
+        fireEvent.keyDown(screen.getByTestId('export-mode-stems'), { key: 'ArrowDown' });
+
+        await waitFor(() => expect(screen.getByRole('radio', { name: /^Render to clip/ })).toBeChecked());
+        expect(screen.getByRole('radio', { name: /^Render to clip/ })).toHaveFocus();
     });
 
     // An idle segment's label colour is dim already, so anything that fades part of it takes it under 4.5:1.
@@ -101,6 +107,7 @@ describe('ExportDialog controls', () => {
         const disabled = within(range).getByRole('radio', { name: 'Loop region (set a loop first)' });
         const chosen = within(range).getByRole('radio', { name: 'Whole project' });
 
+        expect(disabled).toBeDisabled();
         expect(disabled).toHaveClass('daw-key-quiet', 'disabled:opacity-100', 'disabled:pointer-events-none');
         expect(chosen).toHaveClass('text-choice', 'daw-forced-on');
         expect(disabled).not.toHaveClass('daw-forced-on');
@@ -176,7 +183,9 @@ describe('ExportDialog controls', () => {
         expect(tail).toBeVisible();
         expect(tail).toBeDisabled();
         expect(tail).toHaveValue(2);
-        expect(tail).toHaveAccessibleDescription('2.00s minimum (0.00s detected)');
+        expect(tail).toHaveAccessibleDescription(
+            'Extra seconds so reverb/delay can ring out. 2.00s minimum (0.00s detected)'
+        );
         const rangeRow = screen.getByRole('radiogroup', { name: 'Render range' }).parentElement;
         expect(rangeRow?.nextElementSibling).toContainElement(screen.getByText('2.00s minimum (0.00s detected)'));
         expect(autoDetect).toBeVisible();
@@ -187,6 +196,7 @@ describe('ExportDialog controls', () => {
         expect(tail).toBeEnabled();
         expect(tail).toHaveValue(2);
         expect(screen.queryByText(/s minimum/u)).not.toBeInTheDocument();
+        expect(tail).toHaveAccessibleDescription('Extra seconds so reverb/delay can ring out.');
 
         fireEvent.change(tail, { target: { value: '5' } });
         expect(tail).toHaveValue(5);

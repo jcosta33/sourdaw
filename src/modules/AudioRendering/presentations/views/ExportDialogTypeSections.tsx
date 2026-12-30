@@ -54,7 +54,6 @@ export const ExportTypeSection = ({
     <RadioGroup.Root
         asChild
         aria-label="Export type"
-        orientation="horizontal"
         value={draft.mode}
         disabled={exporting}
         onValueChange={(value) => {

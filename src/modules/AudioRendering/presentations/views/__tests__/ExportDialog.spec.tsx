@@ -1816,6 +1816,24 @@ describe('ExportDialog', () => {
         }
     );
 
+    it('chooses the next available render range with the Down arrow key', async () => {
+        const noLoop = mocks.transportStore.value;
+        mocks.transportStore.value = { loopStart: 0, loopEnd: 8 };
+
+        try {
+            render(<ExportDialog open onClose={vi.fn()} />);
+            const range = screen.getByRole('radiogroup', { name: 'Render range' });
+            const whole = within(range).getByRole('radio', { name: 'Whole project' });
+
+            whole.focus();
+            fireEvent.keyDown(whole, { key: 'ArrowDown' });
+
+            await waitFor(() => expect(within(range).getByRole('radio', { name: /^Loop region/ })).toBeChecked());
+        } finally {
+            mocks.transportStore.value = noLoop;
+        }
+    });
+
     it('offers an available unchosen render range and quiets an unavailable one', () => {
         const noLoop = mocks.transportStore.value;
         mocks.transportStore.value = { loopStart: 0, loopEnd: 8 };

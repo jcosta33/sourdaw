@@ -23,6 +23,8 @@ import { type DetectedTail } from './useDetectedTail';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
 import { useProjectRangeSeconds } from './useProjectRangeSeconds';
 
+const TAIL_HELP = 'Extra seconds so reverb/delay can ring out.';
+
 type RangeChoice = {
     value: ExportRange;
     accessibleName: string;
@@ -74,7 +76,6 @@ const RenderRangeChoice = ({
         <RadioGroup.Root
             asChild
             aria-label="Render range"
-            orientation="horizontal"
             value={draft.range}
             disabled={exporting}
             onValueChange={(value) => {
@@ -116,9 +117,20 @@ const TailControls = ({
     detectedTail: DetectedTail | null;
     noticeId: string | undefined;
 }): ReactElement => {
+    const helpId = useId();
+    const describedBy = [helpId, noticeId].filter(Boolean).join(' ');
     const optionNameClassName = exporting ? 'text-label-unavailable' : undefined;
+
+    let shownTail: number | string = draft.tailSeconds;
+    if (detectedTail) {
+        shownTail = resolveAutoTailSeconds(detectedTail).toFixed(2);
+    }
+
     return (
-        <Row gap={2.5} title="Extra seconds so reverb/delay can ring out.">
+        <Row gap={2.5} title={TAIL_HELP}>
+            <span id={helpId} className="sr-only">
+                {TAIL_HELP}
+            </span>
             <span className="text-dense text-text-secondary">Tail</span>
             <Row gap={1}>
                 <DawCompactInput
@@ -126,7 +138,7 @@ const TailControls = ({
                     min={0}
                     max={MAX_MANUAL_TAIL_SECONDS}
                     step={0.1}
-                    value={detectedTail ? resolveAutoTailSeconds(detectedTail).toFixed(2) : draft.tailSeconds}
+                    value={shownTail}
                     disabled={exporting || draft.autoTail}
                     onChange={(e) => {
                         const next = Number(e.target.value);
@@ -135,7 +147,7 @@ const TailControls = ({
                         }
                     }}
                     aria-label="Tail seconds"
-                    aria-describedby={noticeId}
+                    aria-describedby={describedBy}
                     className="w-[78px]"
                 />
                 <span className="text-dense text-muted-foreground">s</span>

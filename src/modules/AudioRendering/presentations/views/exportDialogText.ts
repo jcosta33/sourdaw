@@ -99,8 +99,13 @@ export const getExportBitDepthLabel = (formats: ReadonlySet<ExportFormat>): stri
     return 'Bit Depth';
 };
 
-export const getLoopRangeDetail = (input: { loopAvailable: boolean; loopStart: number; loopEnd: number }): string =>
-    input.loopAvailable ? `beat ${input.loopStart.toFixed(2)} → ${input.loopEnd.toFixed(2)}` : 'set a loop first';
+export const getLoopRangeDetail = (input: { loopAvailable: boolean; loopStart: number; loopEnd: number }): string => {
+    if (!input.loopAvailable) {
+        return 'set a loop first';
+    }
+
+    return `beat ${input.loopStart.toFixed(2)} → ${input.loopEnd.toFixed(2)}`;
+};
 
 export const getMarqueeRangeDetail = (selection: { startBeat: number; endBeat: number } | null): string => {
     if (!selection) {
