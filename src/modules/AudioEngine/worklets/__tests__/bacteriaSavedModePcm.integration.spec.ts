@@ -223,7 +223,9 @@ describe('Bacteria saved crossover audio', () => {
         expect(restoredTone.sampleRate).toBe(originalTone.sampleRate);
         for (let channel = 0; channel < originalTone.numberOfChannels; channel++) {
             const expected = originalTone.getChannelData(channel);
-            expect(restoredTone.getChannelData(channel).every((sample, frame) => sample === expected[frame])).toBe(true);
+            expect(restoredTone.getChannelData(channel).every((sample, frame) => sample === expected[frame])).toBe(
+                true
+            );
         }
         const tracks = trackStore.value?.tracks;
         if (!tracks) {
