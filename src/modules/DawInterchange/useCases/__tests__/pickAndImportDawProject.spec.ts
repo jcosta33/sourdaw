@@ -406,9 +406,7 @@ describe('pickAndImportDawProject', () => {
         vi.mocked(pickFiles).mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
         const firstSave = Promise.withResolvers<'save-closed-takes'>();
         const secondSave = Promise.withResolvers<'save-closed-takes'>();
-        vi.mocked(settleOutgoingProject)
-            .mockReturnValueOnce(firstSave.promise)
-            .mockReturnValueOnce(secondSave.promise);
+        vi.mocked(settleOutgoingProject).mockReturnValueOnce(firstSave.promise).mockReturnValueOnce(secondSave.promise);
 
         const firstImport = pickAndImportDawProject();
         await vi.waitFor(() => expect(settleOutgoingProject).toHaveBeenCalledTimes(1));

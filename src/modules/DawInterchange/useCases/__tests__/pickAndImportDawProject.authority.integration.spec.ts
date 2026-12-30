@@ -661,9 +661,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         );
         mocks.pickFiles.mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
         const secondSave = Promise.withResolvers<'save-closed-takes'>();
-        mocks.settleOutgoingProject
-            .mockResolvedValueOnce('save-closed-takes')
-            .mockReturnValueOnce(secondSave.promise);
+        mocks.settleOutgoingProject.mockResolvedValueOnce('save-closed-takes').mockReturnValueOnce(secondSave.promise);
 
         const firstImport = runtime.picker.pickAndImportDawProject();
         await vi.waitFor(() => expect(firstReadBuffer).toHaveBeenCalledOnce());
@@ -846,9 +844,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         );
         mocks.pickFiles.mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
         const secondSave = Promise.withResolvers<'save-closed-takes'>();
-        mocks.settleOutgoingProject
-            .mockResolvedValueOnce('save-closed-takes')
-            .mockReturnValueOnce(secondSave.promise);
+        mocks.settleOutgoingProject.mockResolvedValueOnce('save-closed-takes').mockReturnValueOnce(secondSave.promise);
         const parseEntered = Promise.withResolvers<void>();
         const parseGate = Promise.withResolvers<void>();
         mocks.beforeZipExtract = async (phase) => {
