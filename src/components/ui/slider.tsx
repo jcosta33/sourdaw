@@ -169,6 +169,7 @@ function Slider({
                     canEdit={canEdit}
                     bar={bar}
                     locked={locked}
+                    controlledValue={value?.[thumbIndex]}
                     commitValue={gesture.commitValue}
                     thumbClassName={thumbClassName}
                     vertical={props.orientation === 'vertical'}
@@ -189,6 +190,7 @@ function SliderThumbNode({
     canEdit,
     bar,
     locked,
+    controlledValue,
     commitValue,
     thumbClassName,
     vertical,
@@ -205,6 +207,8 @@ function SliderThumbNode({
     bar: boolean;
     /** A disabled bar opens no typed value. */
     locked: boolean;
+    /** This thumb's value where the caller holds it; absent on an uncontrolled slider. */
+    controlledValue?: number;
     commitValue: (value: number[]) => void;
     thumbClassName?: string;
     vertical: boolean;
@@ -215,7 +219,7 @@ function SliderThumbNode({
     const [editVal, setEditVal] = useState('');
     // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
     const [openedAt, setOpenedAt] = useState(0);
-    const editBox = editBoxPlacement({ bar, value: openedAt, min, max });
+    const editBox = editBoxPlacement({ bar, value: controlledValue ?? openedAt, min, max });
 
     return (
         <SliderPrimitive.Thumb
@@ -224,7 +228,7 @@ function SliderThumbNode({
             aria-labelledby={ariaLabelledBy}
             className={cn(
                 'group/thumb relative flex shrink-0 items-center justify-center cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50',
-                // A bar draws no cap: the thumb is the unseen 24px target at the fill's end.
+                // A bar draws no cap: the thumb is the unseen target at the fill's end, 24px high.
                 bar ? 'h-6 w-4' : 'size-4',
                 locked && 'cursor-default',
                 thumbClassName
@@ -278,6 +282,9 @@ function SliderThumbNode({
                     // A press that places the caret or selects a word must not reach the thumb or the slider.
                     onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()}
                     onDoubleClick={(mouseEvent) => mouseEvent.stopPropagation()}
+                    // A touch stays with the input it began on, so its drag and release would reach the slider.
+                    onPointerMove={(pointerEvent) => pointerEvent.stopPropagation()}
+                    onPointerUp={(pointerEvent) => pointerEvent.stopPropagation()}
                     onBlur={() => setIsEditing(false)}
                     onKeyDown={(keyEvent) => {
                         if (keyEvent.nativeEvent.isComposing) {

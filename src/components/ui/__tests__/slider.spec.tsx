@@ -388,6 +388,35 @@ describe('Slider', () => {
         expect(screen.getByRole('textbox')).toHaveValue('75');
     });
 
+    it('moves the open box of a controlled bar with its value, and keeps the text it opened with', () => {
+        const view = render(<Slider look="bar" value={[0]} aria-label="Send" />);
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+
+        view.rerender(<Slider look="bar" value={[100]} aria-label="Send" />);
+        const box = screen.getByRole('textbox');
+
+        expect(box.style.left).toBe('-32px');
+        expect(box).toHaveValue('0');
+    });
+
+    it.each(['cap', 'bar'] as const)('keeps a drag in the typed-value box of a %s slider to itself', (look) => {
+        const moved = vi.fn();
+        const released = vi.fn();
+        render(
+            <Slider look={look} defaultValue={[20]} onPointerMove={moved} onPointerUp={released} aria-label="Send" />
+        );
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+        const box = screen.getByRole('textbox');
+        // A touch is captured by the element it began on, which the slider asks about on each move and release.
+        Object.defineProperty(box, 'hasPointerCapture', { configurable: true, value: () => false });
+
+        fireEvent.pointerMove(box, { pointerId: 1 });
+        fireEvent.pointerUp(box, { pointerId: 1 });
+
+        expect(moved).not.toHaveBeenCalled();
+        expect(released).not.toHaveBeenCalled();
+    });
+
     describe('gesture completion', () => {
         type Harness = {
             view: RenderResult;
