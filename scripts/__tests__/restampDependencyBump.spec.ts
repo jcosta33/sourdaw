@@ -330,9 +330,7 @@ describe('restamp dependency bump', () => {
             );
         }
         expect(
-            updated.snapshots.filter((snapshot) =>
-                GENERATED_ARTIFACT_SNAPSHOT_PATHS.includes(snapshot.path)
-            )
+            updated.snapshots.filter((snapshot) => GENERATED_ARTIFACT_SNAPSHOT_PATHS.includes(snapshot.path))
         ).toEqual(generatedSnapshots);
     });
 

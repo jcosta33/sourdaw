@@ -95,8 +95,7 @@ export function createWorkflowCapabilityToolSchema(
                         oneOf: availableCapabilityIds
                             .filter(
                                 (capabilityId) =>
-                                    intake !== undefined ||
-                                    !WORKFLOW_METRIC_CAPABILITY_IDS.includes(capabilityId)
+                                    intake !== undefined || !WORKFLOW_METRIC_CAPABILITY_IDS.includes(capabilityId)
                             )
                             .map((capabilityId) => ({
                                 const: capabilityId,
