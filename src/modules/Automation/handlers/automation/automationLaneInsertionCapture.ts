@@ -2,7 +2,8 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 import { resolveAutomationCurveSplit } from '#/utils/resolveAutomationCurveSplit';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
-import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
+import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
+import { isAutomationWritePassComp } from '../../services/isAutomationWritePassComp';
 import { insertAutomationPointAtBeat } from '../../services/insertAutomationPointAtBeat';
 import { is_exact_automation_point } from '../../stores/automationStore';
 import { DEFAULT_BEAT_MERGE_EPSILON } from '../../useCases/automation/batchAddAutomationPoints';
@@ -12,6 +13,7 @@ import { planAutomationShapeInsertion } from '../../useCases/automationShapes';
 
 import { automationPointSnapshotsMatch as pointsMatch } from './automationPointSnapshotsMatch';
 import { isRestorableAutomationPointSet } from './validateRangeWriteSessionEntries';
+import { planAutomationWritePassInsertion } from './planAutomationWritePassInsertion';
 
 export type InsertAutomationLanePoints = Extract<AppAction, { type: 'insertAutomationLanePoints' }>;
 type Insertion = InsertAutomationLanePoints['payload']['insertion'];
@@ -74,6 +76,10 @@ export function isLaneInsertion(insertion: unknown): insertion is ValidatedInser
     if (insertion.kind === 'split') {
         return Object.keys(insertion).length === 2 && isNonNegativeBeat(insertion.beat);
     }
+    if (insertion.kind === 'recorded-pass-region') {
+        return Object.keys(insertion).length === 4 && isNonEmptyString(insertion.passId) &&
+            isNonNegativeBeat(insertion.startBeat) && isFiniteNumber(insertion.endBeat) && insertion.startBeat < insertion.endBeat;
+    }
     const { startBeat, endBeat, cycles } = insertion;
     return (
         insertion.kind === 'shape' &&
@@ -95,6 +101,9 @@ export function isInsertionOwner(value: unknown): value is InsertionOwner {
 }
 
 function planInsertionPoints(range: LaneRange, before: AutomationPoint[], insertion: ValidatedInsertion) {
+    if (insertion.kind === 'recorded-pass-region') {
+        return null;
+    }
     if (insertion.kind === 'point') {
         return insertAutomationPointAtBeat(before, insertion.point);
     }
@@ -123,8 +132,13 @@ export function planLaneInsertion(
     range: LaneRange,
     before: AutomationPoint[],
     insertion: ValidatedInsertion,
-    editId: string
-): Pick<InsertionCapture, 'after' | 'changedBeats' | 'changedPointIds'> | null {
+    editId: string,
+    comp?: { before: AutomationWritePassComp; baseValue: number }
+): Pick<InsertionCapture, 'after' | 'changedBeats' | 'changedPointIds' | 'comp'> | null {
+    if (insertion.kind === 'recorded-pass-region') {
+        return comp === undefined || range.parameterId !== 'gain' || range.clipId !== undefined
+            ? null : planAutomationWritePassInsertion(before, insertion, editId, comp);
+    }
     const planned = planInsertionPoints(range, before, insertion);
     if (planned === null) {
         return null;
@@ -175,12 +189,22 @@ function matchesInsertionPlan(capture: unknown, owner: InsertionOwner, insertion
         return false;
     }
 
-    const planned = planLaneInsertion({ ...owner, minValue, maxValue }, before, insertion, editId);
+    let comp: { before: AutomationWritePassComp; baseValue: number } | undefined;
+    if (insertion.kind === 'recorded-pass-region') {
+        if (!isRecord(capture.comp) || !isAutomationWritePassComp(capture.comp.before, is_exact_automation_point) ||
+            !isFiniteNumber(capture.comp.baseValue)) {
+            return false;
+        }
+        comp = { before: capture.comp.before, baseValue: capture.comp.baseValue };
+    } else if (Object.hasOwn(capture, 'comp')) {
+        return false;
+    }
+    const planned = planLaneInsertion({ ...owner, minValue, maxValue }, before, insertion, editId, comp);
     return (
         planned !== null &&
         pointsMatch(after, planned.after) &&
         valuesEqual(changedBeats, planned.changedBeats) &&
-        valuesEqual(changedPointIds, planned.changedPointIds)
+        valuesEqual(changedPointIds, planned.changedPointIds) && valuesEqual(capture.comp, planned.comp)
     );
 }
 

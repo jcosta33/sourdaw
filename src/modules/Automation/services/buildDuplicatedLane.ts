@@ -81,5 +81,8 @@ export function buildDuplicatedLane(
     if (sourceLane.ghostPoints !== undefined) {
         copy.ghostPoints = copyPoints(sourceLane.ghostPoints);
     }
+    if (targetClipId === undefined && sourceLane.parameterId === 'gain' && sourceLane.writePassComp !== undefined) {
+        copy.writePassComp = structuredClone(sourceLane.writePassComp);
+    }
     return copy;
 }

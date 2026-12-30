@@ -46,14 +46,18 @@ function recordingSession(input: {
     parameterId: string;
     beat: number;
     tempo: number;
+    mode: NonNullable<RecordingSession['passMode']>;
     producer: RecordingProducer | undefined;
 }): RecordingSession {
-    const { key, trackId, parameterId, beat, tempo, producer } = input;
+    const { key, trackId, parameterId, beat, tempo, mode, producer } = input;
     const existing = activeRecording.get(key);
     if (existing) {
+        if (existing.passMode !== mode) {
+            existing.passMode = undefined;
+        }
         return existing;
     }
-    const session: RecordingSession = { parameterId, trackId, startBeat: beat, lastValue: null, tempoAtStart: tempo };
+    const session: RecordingSession = { parameterId, trackId, startBeat: beat, lastValue: null, tempoAtStart: tempo, passMode: mode };
     if (producer) {
         session.lanePin = producer.lanePin;
     }
@@ -110,7 +114,7 @@ function positionRecordingSample(input: {
     key: string;
     session: RecordingSession;
     trackId: string;
-    mode: string;
+    mode: NonNullable<RecordingSession['passMode']>;
     beat: number;
     tempoAtSample: number;
     nativeLoopWraps: number | undefined;
@@ -145,6 +149,7 @@ function positionRecordingSample(input: {
     if (boundary !== undefined) {
         commitRecordedPass(key, mode === 'write' || mode === 'latch' ? mode : 'touch', boundary);
         session.startBeat = compensatedBeat;
+        session.passMode = mode;
         // The ended pass owned the writing span; the next gesture re-seeds it.
         session.passWriteStartBeat = null;
     }
@@ -189,7 +194,7 @@ export function recordAutomationSample(input: RecordingSample): void {
     if (key === null) {
         return;
     }
-    const session = recordingSession({ key, trackId, parameterId, beat, tempo: transport.tempo, producer });
+    const session = recordingSession({ key, trackId, parameterId, beat, tempo: transport.tempo, mode: track.automationMode, producer });
 
     const compensatedBeat = positionRecordingSample({
         key,

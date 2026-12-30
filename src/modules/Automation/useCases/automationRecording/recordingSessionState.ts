@@ -32,6 +32,7 @@ export type RecordingLanePin = {
 };
 
 export type RecordingSession = {
+    passMode?: AutomationMode;
     lanePin?: RecordingLanePin;
     parameterId: string;
     trackId: string;

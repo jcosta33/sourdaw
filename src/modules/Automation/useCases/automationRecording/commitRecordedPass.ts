@@ -2,6 +2,7 @@ import { type AutomationPoint } from '../../models/Automation';
 
 import { captureLaneBaseline } from './captureLaneBaseline';
 import { clearPointsInRange } from './clearPointsInRange';
+import { commitGainWritePass } from './commitGainWritePass';
 import { findRecordingLaneId } from './findRecordingLaneId';
 import { flushPendingPoints } from './flushPendingPoints';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
@@ -134,6 +135,13 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
                 appendHeldPoint(key, points, boundaryBeat, session.lastValue, session.recordingOwner);
             }
         }
+    }
+
+    if (mode === 'write' && session.passMode === 'write' && laneId && !session.lanePin && !session.touchGesture &&
+        commitGainWritePass({ laneId, points, startBeat: heldFromBeat, endBeat })) {
+        pendingPoints.set(key, []);
+        pendingOwners.set(key, []);
+        return;
     }
 
     if (overwrites && laneId && session.lastValue !== null && endBeat > heldFromBeat) {

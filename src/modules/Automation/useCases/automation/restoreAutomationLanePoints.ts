@@ -1,4 +1,4 @@
-import { type AutomationPoint } from '../../models/Automation';
+import { type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
 
 /**
@@ -15,14 +15,27 @@ import { automationStore } from '../../stores/automationStore';
  * other field on the target lane) is left as-is so a concurrent edit to another
  * lane is never clobbered.
  */
-export function restoreAutomationLanePoints(laneId: string, points: AutomationPoint[]): void {
+export function restoreAutomationLanePoints(
+    laneId: string,
+    points: AutomationPoint[],
+    comp?: AutomationWritePassComp | null
+): void {
     const state = automationStore.value;
     if (!state) {
         return;
     }
     automationStore.set({
-        lanes: state.lanes.map((lane) =>
-            lane.id === laneId ? { ...lane, points: points.map((p) => ({ ...p })) } : lane
-        ),
+        lanes: state.lanes.map((lane) => {
+            if (lane.id !== laneId) {
+                return lane;
+            }
+            const replacement = { ...lane, points: structuredClone(points) };
+            if (comp === null) {
+                delete replacement.writePassComp;
+            } else if (comp !== undefined) {
+                replacement.writePassComp = structuredClone(comp);
+            }
+            return replacement;
+        }),
     });
 }

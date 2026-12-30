@@ -1,6 +1,9 @@
+import { valuesEqual } from '#/utils/structuralEquality';
+
 import { automationStore, is_exact_automation_lane, type AutomationStoreState } from '../../stores/automationStore';
 
 import type { AutomationLane, AutomationPoint } from '../../models/Automation';
+import { mapAutomationWritePassCompTime } from './mapAutomationWritePassCompTime';
 
 type InsertAutomationTimeOperation = {
     type: 'insert';
@@ -478,13 +481,17 @@ function prepareSurvivingLane(lane: AutomationLane, context: NextStateContext): 
     if (preparedPoints.status === 'invalid') {
         return { status: 'rejected' };
     }
-    if (!preparedPoints.hasChanges && targetClipId === undefined) {
+    const comp = lane.writePassComp === undefined ? undefined : mapAutomationWritePassCompTime(lane.writePassComp, context.operation);
+    if (!preparedPoints.hasChanges && targetClipId === undefined && valuesEqual(comp, lane.writePassComp)) {
         return { status: 'unchanged', lane };
     }
     const nextLane: AutomationLane = {
         ...lane,
         points: preparedPoints.points,
     };
+    if (comp !== undefined) {
+        nextLane.writePassComp = comp;
+    }
     if (targetClipId !== undefined) {
         // Assigned rather than spread so a track-wide lane never gains an
         // own `clipId` key holding `undefined`.

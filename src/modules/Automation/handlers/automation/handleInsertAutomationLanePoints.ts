@@ -1,12 +1,17 @@
 import { getObjectId } from '@automerge/automerge';
 
+import { trackStore } from '#/modules/Arrangement/stores';
 import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { gainToDb } from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
 import { type HandlerMaterializationContext } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
 import { findRawAutomationLane } from '../../services/findRawAutomationLane';
+import { isAutomationWritePassComp } from '../../services/isAutomationWritePassComp';
+import { is_exact_automation_point } from '../../stores/automationStore';
+import { readAutomationWritePassComp } from '../../stores/readAutomationWritePassComp';
 import { automationParameterUnavailableReasonPort } from '../../useCases/automation/automationParameterRangeDependencies';
 import { findFollowerLaneRefusal } from '../../useCases/automation/findFollowerLaneRefusal';
 import { restoreAutomationLanePoints } from '../../useCases/automation/restoreAutomationLanePoints';
@@ -44,7 +49,8 @@ function matchesLane(
     lane: Readonly<Record<string, unknown>>,
     owner: InsertionOwner,
     capture: InsertionCapture,
-    points: readonly AutomationPointSnapshot[]
+    points: readonly AutomationPointSnapshot[],
+    side: 'before' | 'after' = 'before'
 ): boolean {
     return (
         hasOwner(lane, owner) &&
@@ -52,7 +58,8 @@ function matchesLane(
         lane.maxValue === capture.maxValue &&
         lane.linkedLaneId === undefined &&
         isRestorableAutomationPointSet(lane.points) &&
-        pointsMatch(lane.points, points)
+        pointsMatch(lane.points, points) &&
+        (capture.comp === undefined || valuesEqual(readAutomationWritePassComp(lane, is_exact_automation_point), capture.comp[side]))
     );
 }
 
@@ -131,7 +138,15 @@ function materializeInsertion(action: InsertAutomationLanePoints, context?: Hand
     const { minValue, maxValue } = lane;
     const before = structuredClone(lane.points);
     const editId = crypto.randomUUID();
-    const planned = planLaneInsertion({ ...owner, minValue, maxValue }, before, payload.insertion, editId);
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === owner.trackId);
+    const recordedRegion = payload.insertion.kind === 'recorded-pass-region';
+    if (recordedRegion && (!lane.enabled || !track || track.frozen || lane.writePassComp === undefined)) {
+        return;
+    }
+    const comp = recordedRegion && lane.writePassComp !== undefined && track !== undefined
+        ? { before: structuredClone(lane.writePassComp), baseValue: minValue < 0 ? gainToDb(track.gain) : track.gain }
+        : undefined;
+    const planned = planLaneInsertion({ ...owner, minValue, maxValue }, before, payload.insertion, editId, comp);
     if (!planned) {
         return;
     }
@@ -150,6 +165,12 @@ function findUnavailableReasonForFreshInsertion(action: InsertAutomationLanePoin
     const { owner } = action.payload;
     if (!isInsertionOwner(owner)) {
         return null;
+    }
+    if (action.payload.insertion.kind === 'recorded-pass-region') {
+        const track = trackStore.value?.tracks.find((candidate) => candidate.id === owner.trackId);
+        if (!track || track.frozen) {
+            return 'The track is unavailable for gain automation comping.';
+        }
     }
     const reason = automationParameterUnavailableReasonPort.read()({
         trackId: owner.trackId,
@@ -172,6 +193,8 @@ export const handleInsertAutomationLanePoints = createHandler<'insertAutomationL
                 label = 'Insert automation shape';
             } else if (insertion.kind === 'stroke') {
                 label = 'Draw automation';
+            } else if (insertion.kind === 'recorded-pass-region') {
+                label = 'Comp gain automation pass';
             }
         }
         if (action.payload.direction !== undefined || !preparedAuthorities.has(action)) {
@@ -198,13 +221,13 @@ export const handleInsertAutomationLanePoints = createHandler<'insertAutomationL
         const expected = direction === 'undo' ? capture.after : capture.before;
         const replacement = direction === 'undo' ? capture.before : capture.after;
         const conflict = 'The automation lane changed before its point insertion could be applied.';
-        const check = (document: Readonly<Record<string, unknown>>, points: readonly AutomationPointSnapshot[]) => {
+        const check = (document: Readonly<Record<string, unknown>>, points: readonly AutomationPointSnapshot[], side: 'before' | 'after') => {
             const lane = findRawAutomationLane(document, laneId);
             return lane &&
                 captureProjectRootIdentity() === authority.rootIdentity &&
                 (authority.isCurrent?.() ?? true) &&
                 getObjectId(lane) === capture.laneObjectId &&
-                matchesLane(lane, owner, capture, points)
+                matchesLane(lane, owner, capture, points, side)
                 ? null
                 : conflict;
         };
@@ -212,25 +235,29 @@ export const handleInsertAutomationLanePoints = createHandler<'insertAutomationL
         const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === laneId);
         if (
             !root ||
-            check(root, expected) ||
+            check(root, expected, direction === 'undo' ? 'after' : 'before') ||
             !lane ||
-            !matchesLane(lane, owner, capture, expected) ||
+            !matchesLane(lane, owner, capture, expected, direction === 'undo' ? 'after' : 'before') ||
             !isRestorableAutomationPointSet(replacement)
         ) {
             return { status: 'conflict', reason: conflict };
         }
 
-        restoreAutomationLanePoints(laneId, replacement);
+        const replacementComp = capture.comp?.[direction === 'undo' ? 'before' : 'after'];
+        if (replacementComp !== undefined && !isAutomationWritePassComp(replacementComp, is_exact_automation_point)) {
+            return { status: 'conflict', reason: conflict };
+        }
+        restoreAutomationLanePoints(laneId, replacement, replacementComp);
         return {
             status: 'written',
             commitValidation: {
                 documentId: ROOT_DOCUMENT,
                 beforeCommit: () => {
                     const current = getCrdtDoc(ROOT_DOCUMENT);
-                    return current ? check(current, expected) : conflict;
+                    return current ? check(current, expected, direction === 'undo' ? 'after' : 'before') : conflict;
                 },
-                beforeMutation: (document) => check(document, expected),
-                validateDocument: (document) => check(document, replacement),
+                beforeMutation: (document) => check(document, expected, direction === 'undo' ? 'after' : 'before'),
+                validateDocument: (document) => check(document, replacement, direction === 'undo' ? 'before' : 'after'),
                 release: () => undefined,
             },
         };

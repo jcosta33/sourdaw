@@ -2,6 +2,7 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type AutomationPoint } from '../../models/Automation';
+import { isAutomationWritePassComp } from '../../services/isAutomationWritePassComp';
 import { is_exact_automation_point, is_sorted_by_beat } from '../../stores/automationStore';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -156,12 +157,17 @@ export function isRemoveAutomationLanePayload(payload: unknown): boolean {
     );
 }
 
-export function isRestoreAutomationLanePointsPayload(payload: unknown): boolean {
+export function isRestoreAutomationLanePointsPayload(payload: unknown, allowComp = false): boolean {
     return (
         isRecord(payload) &&
         isNonEmptyString(payload.laneId) &&
         isRestorableAutomationPointSet(payload.points) &&
-        (!Object.hasOwn(payload, 'expectedPoints') || isRestorableAutomationPointSet(payload.expectedPoints))
+        (!Object.hasOwn(payload, 'expectedPoints') || isRestorableAutomationPointSet(payload.expectedPoints)) &&
+        (!Object.hasOwn(payload, 'comp') || (
+            allowComp && isRecord(payload.comp) && Object.keys(payload.comp).length === 2 &&
+            (payload.comp.expected === null || isAutomationWritePassComp(payload.comp.expected, is_exact_automation_point)) &&
+            (payload.comp.replacement === null || isAutomationWritePassComp(payload.comp.replacement, is_exact_automation_point))
+        ))
     );
 }
 

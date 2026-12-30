@@ -8,6 +8,7 @@ import { pendingAutoMatch } from './autoMatchState';
 import { commitRecordedPass } from './commitRecordedPass';
 import { activeRecording, laneBaselines, pendingOwners, pendingPoints, touchActive } from './recordingSessionState';
 import { recordingLifecycle } from './withheldTouchTerminalState';
+import { writePassCompBaselines } from './writePassCompBaselines';
 
 /** Snapshot the points of one lane, or null if the lane is absent. */
 function snapshotLanePoints(laneId: string): AutomationPoint[] | null {
@@ -90,9 +91,11 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     // Replay only the lanes this session touched, and only while their points
     // still match the captured side. One group makes every lane restore atomic.
     const laneEdits: Array<{ laneId: string; beforePoints: AutomationPoint[]; afterPoints: AutomationPoint[] }> = [];
-    for (const [laneId, beforePoints] of laneBaselines) {
-        const afterPoints = snapshotLanePoints(laneId) ?? [];
-        if (!pointsEqual(beforePoints, afterPoints)) {
+    for (const [laneId, initialPoints] of laneBaselines) {
+        const segment = writePassCompBaselines.get(laneId);
+        const beforePoints = segment?.beforePoints ?? initialPoints;
+        const afterPoints = segment?.afterPoints ?? snapshotLanePoints(laneId) ?? [];
+        if (!pointsEqual(beforePoints, afterPoints) || segment !== undefined) {
             laneEdits.push({ laneId, beforePoints, afterPoints });
         }
     }
@@ -100,15 +103,25 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     if (laneEdits.length > 0) {
         const groupId = `record-automation-${crypto.randomUUID()}`;
         for (const { laneId, beforePoints, afterPoints } of laneEdits) {
+            const segment = writePassCompBaselines.get(laneId);
+            const beforeComp = segment?.beforeComp ?? null;
+            const afterComp = segment?.afterComp ?? null;
+            const compChanged = segment !== undefined;
             const entry = createUndoEntry(
                 'Record Automation',
                 {
                     type: 'restoreAutomationLanePoints',
-                    payload: { laneId, points: afterPoints, expectedPoints: beforePoints },
+                    payload: {
+                        laneId, points: afterPoints, expectedPoints: beforePoints,
+                        ...(compChanged ? { comp: { expected: beforeComp, replacement: afterComp } } : {}),
+                    },
                 },
                 {
                     type: 'restoreAutomationLanePoints',
-                    payload: { laneId, points: beforePoints, expectedPoints: afterPoints },
+                    payload: {
+                        laneId, points: beforePoints, expectedPoints: afterPoints,
+                        ...(compChanged ? { comp: { expected: afterComp, replacement: beforeComp } } : {}),
+                    },
                 }
             );
             entry.groupId = groupId;
@@ -126,6 +139,7 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     pendingOwners.clear();
     touchActive.clear();
     laneBaselines.clear();
+    writePassCompBaselines.clear();
     // A stop or locate ends the session outright, so any AutoMatch glide
     // still in flight is abandoned rather than resumed against a clock that has
     // since jumped. Without this a pending release would blend on the first tick

@@ -1,0 +1,146 @@
+import { change, clone, from, getConflicts, load, merge, save } from '@automerge/automerge';
+import { describe, expect, it } from 'vitest';
+
+import { reconcileCrdtSlot } from '#/infra/store/storage/reconcileCrdtSlot';
+
+import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp, createAutomationLaneWithId } from '../../models/Automation';
+import { is_exact_automation_point } from '../automationStore';
+import { createAutomationWritePassStorageHooks } from '../createAutomationWritePassStorageHooks';
+import { readAutomationWritePassComp } from '../readAutomationWritePassComp';
+
+function point(beat: number, value: number, id?: string): AutomationPoint {
+    return { beat, value, curve: 'linear', tension: 0, ...(id === undefined ? {} : { id }) };
+}
+
+function comp(id: string, value: number): AutomationWritePassComp {
+    const points = [point(2, value, `auto-point-${id}-0`), point(8, value, `auto-point-${id}-1`)];
+    return {
+        editId: id, editPoints: points,
+        passes: [{ id, kind: 'recorded', startBeat: 2, endBeat: 8, points }],
+        selection: [{ passId: id, startBeat: 2, endBeat: 8 }],
+    };
+}
+
+function lane(): AutomationLane {
+    const created = createAutomationLaneWithId({ id: 'gain', trackId: 'track', parameterId: 'gain', parameterName: 'Gain' });
+    created.points = [point(0, 0.2), point(12, 0.8)];
+    return created;
+}
+
+const hooks = createAutomationWritePassStorageHooks(is_exact_automation_point);
+
+function apply(
+    document: Record<string, unknown>,
+    value: { lanes: AutomationLane[] },
+    baseValue: { lanes: AutomationLane[] }
+): void {
+    const mutation = hooks.mutateCrdtWithMetadata;
+    if (!mutation || typeof mutation === 'function') {
+        throw new Error('Expected the Automation compound-state mutation hook.');
+    }
+    mutation.withoutDecodedAuthority({
+        doc: document, key: 'automation', value, baseValue, metadata: null,
+        reconcile: (next, base) => reconcileCrdtSlot({ doc: document, key: 'automation', value: next, baseValue: base }),
+    });
+}
+
+describe('recorded automation source conflicts', () => {
+    it('retains both first-capture sources after merge and reopen, with only the materialized winner selected', () => {
+        const original = lane();
+        const base = from({ automation: { lanes: [original] } });
+        const leftComp = comp('left', 0.4);
+        const rightComp = comp('right', 0.7);
+        const capture = (source: AutomationWritePassComp) => change(clone(base), (document) => {
+            const captured = { ...original, points: [original.points[0]!, ...source.editPoints, original.points[1]!], writePassComp: source };
+            apply(document, { lanes: [captured] }, { lanes: [original] });
+        });
+        const merged = merge(capture(leftComp), capture(rightComp));
+        const reopened = load<typeof merged>(save(merged));
+        const raw = reopened.automation.lanes[0]!;
+        const rawPoints = raw.points;
+        const projected = readAutomationWritePassComp(raw, is_exact_automation_point);
+
+        expect(Object.keys(getConflicts(raw, 'writePassComp') ?? {})).toHaveLength(2);
+        expect(projected?.passes.map((pass) => pass.id)).toEqual(['left', 'right']);
+        const winner = rawPoints.some((entry) => entry.id === 'auto-point-left-0') ? 'left' : 'right';
+        expect(projected?.selection).toEqual([{ passId: winner, startBeat: 2, endBeat: 8 }]);
+        expect(raw.points).toEqual(rawPoints);
+        expect(Object.keys(getConflicts(raw, 'writePassComp') ?? {})).toHaveLength(2);
+    });
+
+    it('keeps both sources without a selected highlight when both operation witnesses survive', () => {
+        const original = lane();
+        const base = from({ automation: { lanes: [original] } });
+        const leftComp = comp('left', 0.4);
+        const rightComp = comp('right', 0.7);
+        const left = change(clone(base), (document) => {
+            document.automation.lanes[0]!.writePassComp = leftComp;
+        });
+        const right = change(clone(base), (document) => {
+            document.automation.lanes[0]!.writePassComp = rightComp;
+        });
+        const merged = merge(left, right);
+        const ambiguous = change(merged, (document) => {
+            document.automation.lanes[0]!.points = [...leftComp.editPoints, ...rightComp.editPoints].sort((a, b) => a.beat - b.beat);
+        });
+        const reopened = load<typeof ambiguous>(save(ambiguous));
+        const projected = readAutomationWritePassComp(reopened.automation.lanes[0]!, is_exact_automation_point);
+
+        expect(projected?.passes.map((pass) => pass.id)).toEqual(['left', 'right']);
+        expect(projected?.selection).toEqual([]);
+    });
+
+    it('preserves conflicting sources across an ordinary point edit and settles only a compound write', () => {
+        const original = lane();
+        const base = from({ automation: { lanes: [original] } });
+        const leftComp = comp('left', 0.4);
+        const rightComp = comp('right', 0.7);
+        const left = change(clone(base), (document) => {
+            document.automation.lanes[0]!.writePassComp = leftComp;
+        });
+        const right = change(clone(base), (document) => {
+            document.automation.lanes[0]!.writePassComp = rightComp;
+        });
+        const merged = merge(left, right);
+        const raw = merged.automation.lanes[0]!;
+        const projected = { ...original, writePassComp: readAutomationWritePassComp(raw, is_exact_automation_point) };
+        const edited = change(merged, (document) => {
+            apply(document, { lanes: [{ ...projected, points: [point(0, 0.3), point(12, 0.9)] }] }, { lanes: [projected] });
+        });
+        expect(Object.keys(getConflicts(edited.automation.lanes[0]!, 'writePassComp') ?? {})).toHaveLength(2);
+        expect(readAutomationWritePassComp(edited.automation.lanes[0]!, is_exact_automation_point)?.passes).toHaveLength(2);
+
+        const chosen = comp('choose', 0.4);
+        chosen.passes = projected.writePassComp!.passes;
+        chosen.selection = [{ passId: 'left', startBeat: 2, endBeat: 8 }];
+        const settled = change(edited, (document) => {
+            apply(document, { lanes: [{ ...projected, writePassComp: chosen }] }, { lanes: [projected] });
+        });
+        expect(Object.keys(getConflicts(settled.automation.lanes[0]!, 'writePassComp') ?? {})).toHaveLength(1);
+        expect(readAutomationWritePassComp(settled.automation.lanes[0]!, is_exact_automation_point)?.passes).toHaveLength(2);
+    });
+
+    it('keeps an independent new source when a shared source has a competing time placement', () => {
+        const original = lane();
+        original.writePassComp = comp('shared', 0.5);
+        original.points = original.writePassComp.editPoints;
+        const base = from({ automation: { lanes: [original] } });
+        const shifted = structuredClone(original.writePassComp);
+        shifted.passes = shifted.passes.map((pass) => ({ ...pass, startBeat: 4, endBeat: 10, points: pass.points.map((entry) => ({ ...entry, beat: entry.beat + 2 })) }));
+        shifted.selection = [{ passId: 'shared', startBeat: 4, endBeat: 10 }];
+        shifted.editPoints = shifted.editPoints.map((entry) => ({ ...entry, beat: entry.beat + 2 }));
+        const added = comp('new', 0.8);
+        added.passes.unshift(original.writePassComp.passes[0]!);
+        const left = change(clone(base), (document) => {
+            apply(document, { lanes: [{ ...original, points: shifted.editPoints, writePassComp: shifted }] }, { lanes: [original] });
+        });
+        const right = change(clone(base), (document) => {
+            apply(document, { lanes: [{ ...original, points: added.editPoints, writePassComp: added }] }, { lanes: [original] });
+        });
+        const reopened = load<typeof base>(save(merge(left, right)));
+        const projected = readAutomationWritePassComp(reopened.automation.lanes[0]!, is_exact_automation_point);
+
+        expect(projected?.passes.map((pass) => pass.id)).toEqual(['new', 'shared']);
+        expect(reopened.automation.lanes[0]!.points).not.toHaveLength(0);
+    });
+});

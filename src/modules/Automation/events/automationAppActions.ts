@@ -1,11 +1,12 @@
 import { type SendAutomationRangeSnapshot } from '../models/SendAutomationRangeSnapshot';
 
-import { type AutomationPointSnapshot } from './automationSnapshots';
+import { type AutomationPointSnapshot, type AutomationWritePassCompSnapshot } from './automationSnapshots';
 
 type AutomationLaneInsertion =
     | { kind: 'point'; point: Omit<AutomationPointSnapshot, 'id'> }
     | { kind: 'stroke'; points: readonly Omit<AutomationPointSnapshot, 'id'>[] }
     | { kind: 'split'; beat: number }
+    | { kind: 'recorded-pass-region'; passId: string; startBeat: number; endBeat: number }
     | {
           kind: 'shape';
           shape: 'sine' | 'triangle' | 'sawtooth-up' | 'sawtooth-down' | 'square' | 'random';
@@ -25,6 +26,7 @@ type AutomationLaneInsertionCapture = {
     after: AutomationPointSnapshot[];
     changedBeats: number[];
     changedPointIds: string[];
+    comp?: { before: AutomationWritePassCompSnapshot; after: AutomationWritePassCompSnapshot; baseValue: number };
 };
 
 export type AutomationAppAction =
@@ -326,6 +328,10 @@ export type AutomationAppAction =
               laneId: string;
               points: readonly AutomationPointSnapshot[];
               expectedPoints?: readonly AutomationPointSnapshot[];
+              comp?: {
+                  expected: AutomationWritePassCompSnapshot | null;
+                  replacement: AutomationWritePassCompSnapshot | null;
+              };
           };
       }
     | {

@@ -141,6 +141,48 @@ describe('stopAutomationRecording', () => {
         expect(flushPendingPoints).not.toHaveBeenCalled();
     });
 
+    it('retains the original gain curve and both overlapping Write passes', () => {
+        const original: AutomationPoint[] = [
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 12, value: 0.8, curve: 'linear', tension: 0 },
+        ];
+        const lane = {
+            id: 'gain-lane', trackId: 't1', parameterId: 'gain', parameterName: 'Gain',
+            points: original, objects: [], visible: true, enabled: true, collapsed: false,
+            minValue: 0, maxValue: 1,
+        };
+        automationSnapshot.value = { lanes: [lane] };
+        findLaneId.mockReturnValue(lane.id);
+        setTracks([{ id: 't1', kind: 'audio', automationMode: 'write' }]);
+
+        const record = (value: number): void => {
+            activeRecording.set('t1::gain', {
+                passMode: 'write',
+                parameterId: 'gain', trackId: 't1', startBeat: 2, lastValue: value,
+            });
+            pendingPoints.set('t1::gain', [
+                { beat: 2, value, curve: 'linear', tension: 0 },
+                { beat: 8, value, curve: 'linear', tension: 0 },
+            ]);
+            stopAutomationRecording();
+        };
+
+        record(0.4);
+        record(0.7);
+
+        expect(automationSnapshot.value?.lanes[0]).toMatchObject({
+            writePassComp: {
+                passes: [
+                    { kind: 'original', points: original },
+                    { kind: 'recorded', startBeat: 2, endBeat: 8 },
+                    { kind: 'recorded', startBeat: 2, endBeat: 8 },
+                ],
+                selection: [{ startBeat: 2, endBeat: 8 }],
+            },
+        });
+        expect(undoEntries).toHaveLength(2);
+    });
+
     it('flushes each active session then clears all recording maps', () => {
         const session = {
             parameterId: 'gain',
