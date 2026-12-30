@@ -34,10 +34,7 @@ export function shouldWarnFormattingGrowth(
     }
     const beforeSize = before === undefined ? undefined : sizes.get(before);
     const afterSize = after === undefined ? undefined : sizes.get(after);
-    if (
-        (before !== undefined && beforeSize === undefined) ||
-        (after !== undefined && afterSize === undefined)
-    ) {
+    if ((before !== undefined && beforeSize === undefined) || (after !== undefined && afterSize === undefined)) {
         return false;
     }
     const limit = FORMAT_DIAGNOSTIC_BYTE_LIMIT;

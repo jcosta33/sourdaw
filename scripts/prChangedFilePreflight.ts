@@ -8,11 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
-import {
-    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
-    isFormattingTarget,
-    unsafeFormattingTarget,
-} from './formattingSizeAdvisory.ts';
+import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, isFormattingTarget, unsafeFormattingTarget } from './formattingSizeAdvisory.ts';
 import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
 import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
 import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
@@ -326,7 +322,11 @@ function checkQuality(root: string, targets: string[]): void {
             '--format=json',
             ...targets,
         ],
-        { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }
+        {
+            cwd: root,
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+        }
     );
     if (result.error) {
         throw result.error;

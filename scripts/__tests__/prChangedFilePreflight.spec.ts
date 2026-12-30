@@ -12,6 +12,7 @@ import {
     shouldWarnFormattingGrowth,
     unsafeFormattingTarget,
 } from '../formattingSizeAdvisory.ts';
+
 import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 
 const repository = resolve(import.meta.dirname, '../..');

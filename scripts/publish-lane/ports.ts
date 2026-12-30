@@ -3,6 +3,11 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+    formattingGrowthWarnings,
+    isFormattingAdvisoryRow,
+} from '../formattingSizeAdvisory.ts';
+import {
     AUTHOR_BOT_NODE_ID,
     GITHUB_HTTPS_REMOTE,
     REQUIRED_BASE_BRANCH,
@@ -31,11 +36,6 @@ import {
     parseBranchPullRequests,
     parseMarkedPullRequestReady,
 } from '../pullRequestReadiness.ts';
-import {
-    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
-    formattingGrowthWarnings,
-    isFormattingAdvisoryRow,
-} from '../formattingSizeAdvisory.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite, sharedConfigWriteEnv } from '../sharedGitConfig.ts';
 import {
