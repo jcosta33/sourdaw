@@ -32,7 +32,10 @@ function play(): void {
 
 function renderPlayhead(resolve: (songBeat: number) => number | null = resolveX) {
     const view = render(<SongPlayhead resolveX={resolve} />);
-    const line = view.container.querySelector<HTMLElement>('[data-song-playhead]')!;
+    const line = view.container.querySelector('[data-song-playhead]');
+    if (!(line instanceof HTMLElement)) {
+        throw new TypeError('song playhead not rendered');
+    }
     return { ...view, line };
 }
 
