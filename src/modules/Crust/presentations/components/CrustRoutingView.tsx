@@ -51,7 +51,7 @@ const isCrustDither = (value: string): value is CrustDither => DITHER_OPTIONS.so
 /** A printed name in its own column, above its control where the panel is narrow. */
 const RoutingRow = ({ label, children }: { label: string; children: ReactNode }): ReactElement => (
     <div className="grid gap-1 @sm:grid-cols-[96px_minmax(0,1fr)] @sm:items-start @sm:gap-0">
-        <span className="text-[11px] leading-[14px] text-text-tertiary @sm:leading-7">{label}</span>
+        <span className="text-[11px] leading-[14px] text-muted-foreground @sm:leading-7">{label}</span>
         <div className="min-w-0">{children}</div>
     </div>
 );
@@ -141,7 +141,7 @@ export const CrustRoutingView = ({ patch, setParam }: ViewProps): ReactElement =
                         minKeyWidth={84}
                     />
                 </div>
-                <p className="mt-1 text-[11px] leading-[14px] text-text-tertiary">{style?.description}</p>
+                <p className="mt-1 text-[11px] leading-[14px] text-muted-foreground">{style?.description}</p>
             </RoutingRow>
             <RoutingRow label="Bands">
                 <div className="max-w-72">

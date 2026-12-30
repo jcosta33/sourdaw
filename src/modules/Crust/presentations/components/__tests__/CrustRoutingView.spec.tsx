@@ -78,8 +78,8 @@ describe('Crust Routing view', () => {
 
         for (const name of ['Style', 'Bands', 'Stereo', 'Dither', 'Bit depth']) {
             const label = screen.getByText(name, { selector: 'span' });
-            expect(label, name).toHaveClass('text-text-tertiary');
-            expect(label.className, name).not.toMatch(/text-text-tertiary\//u);
+            expect(label, name).toHaveClass('text-muted-foreground');
+            expect(label.className, name).not.toMatch(/text-muted-foreground\//u);
         }
     });
 
