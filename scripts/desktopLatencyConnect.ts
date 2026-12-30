@@ -1,12 +1,10 @@
 /**
- * Driving the already-connected packaged app, through its own UI, all the way
- * to a playing project with the harness plugin live on a track — the two legs
- * this harness measures are samples taken while that holds.
+ * Drives the already-connected packaged app, through its own UI, to a playing
+ * project with the harness plugin live on a track — the two legs this harness
+ * measures are samples taken while that holds.
  *
- * Split out of the measurement driver to keep that driver under the
- * repository's per-file line budget; this file still drives a live `Page`, so
- * it is not unit-testable without Playwright. Spawning the app and connecting to it are
- * owned by a shared packaged-app session helper.
+ * These helpers drive a live `Page`, so they are not unit-testable without
+ * Playwright.
  */
 
 import { type Page } from 'playwright';
