@@ -27,6 +27,7 @@
  * transient AI lifecycle events. The line is "would a malformed payload
  * cause data loss, persistent corruption, or an exploit".
  */
+import { trackPanPayloadValidators } from '#/modules/Arrangement/useCases';
 import { transportTimelinePayloadValidators } from '#/modules/Transport/useCases';
 import { TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { MIN_CLIP_LOOP_LENGTH_BEATS } from '#/utils/clipLoopProjection';
@@ -63,7 +64,8 @@ export type PayloadValidator<ActionType extends RuntimeActionType> = (
     payload: unknown
 ) => payload is PayloadOf<ActionType>;
 
-type TransportContributedActionType = keyof typeof transportTimelinePayloadValidators & RuntimeActionType;
+type ContributedActionType =
+    (keyof typeof transportTimelinePayloadValidators | keyof typeof trackPanPayloadValidators) & RuntimeActionType;
 
 // ── Primitive helpers ───────────────────────────────────────────────────
 
@@ -758,11 +760,6 @@ const remainingValidators = {
         hasOnlyKeys(param, ['trackId', 'gain', 'gainDb', 'deltaDb']) &&
         isNonEmptyString(param.trackId) &&
         hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setTrackGain),
-    setTrackPan: (param): param is PayloadOf<'setTrackPan'> =>
-        isObj(param) &&
-        hasExactKeys(param, ['trackId', 'pan']) &&
-        isNonEmptyString(param.trackId) &&
-        isInRange(param.pan, -50, 50),
     setTrackColor: (param): param is PayloadOf<'setTrackColor'> =>
         isObj(param) &&
         hasExactKeys(param, ['trackId', 'color']) &&
@@ -1280,7 +1277,7 @@ const remainingValidators = {
     // Node view
     toggleNodeView: 'unchecked',
 } as const satisfies {
-    [ActionType in Exclude<RuntimeActionType, TransportContributedActionType>]:
+    [ActionType in Exclude<RuntimeActionType, ContributedActionType>]:
         PayloadValidator<ActionType> | 'unchecked';
 };
 
@@ -1290,6 +1287,7 @@ const transportContribution = transportTimelinePayloadValidators satisfies {
 
 const validators = {
     ...transportContribution,
+    ...trackPanPayloadValidators,
     ...remainingValidators,
 } as const satisfies {
     [ActionType in RuntimeActionType]: PayloadValidator<ActionType> | 'unchecked';
