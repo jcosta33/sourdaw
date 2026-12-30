@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
+import { useModalSurface } from '#/components/ui/useModalSurface';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { type NotificationAction, type NotifyPayload } from '#/utils/Notification/notificationEventBus';
-import { useModalSurface } from '#/utils/UI/modalSurfaces';
 
 import { NotificationHistory } from '../NotificationHistory';
 import { NotificationToast } from '../NotificationToast';

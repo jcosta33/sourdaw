@@ -2,9 +2,9 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { useModalSurface } from '#/components/ui/useModalSurface';
 import { useStore } from '#/infra/store/useStore';
 import { OFFERED_MODULATOR_KINDS } from '#/modules/Automation/presentations/views';
-import { useModalSurface } from '#/utils/UI/modalSurfaces';
 
 import { defaultOnboardingState, onboardingStore } from '../../stores/onboardingStore';
 import { advanceOnboardingStep } from '../../useCases/advanceOnboardingStep';

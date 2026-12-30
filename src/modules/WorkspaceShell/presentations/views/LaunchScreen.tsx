@@ -4,8 +4,8 @@ import { FocusScope } from 'radix-ui/internal';
 
 import { Row } from '#/components/layout';
 import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
+import { useModalSurface } from '#/components/ui/useModalSurface';
 import { cn } from '#/utils/Styles/cn';
-import { useModalSurface } from '#/utils/UI/modalSurfaces';
 
 import { AmbientGlows } from './launchScreen/LaunchCards';
 import { LaunchHomeView } from './launchScreen/LaunchHomeView';

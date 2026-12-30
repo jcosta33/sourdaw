@@ -2,7 +2,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect,
 
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { useModalSurface } from '#/utils/UI/modalSurfaces';
+import { useModalSurface } from '#/components/ui/useModalSurface';
 
 import { SourdawLogo } from './SourdawLogo';
 

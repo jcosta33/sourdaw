@@ -7,7 +7,7 @@ import { DawKeycap } from '#/components/daw/DawKeycap';
 import { DawUtilityPanel } from '#/components/daw/DawUtilityPanel';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { useModalSurface } from '#/utils/UI/modalSurfaces';
+import { useModalSurface } from '#/components/ui/useModalSurface';
 
 import { type EditingTool, NUMBER_TOOL_SHORTCUTS, TOOL_SHORTCUTS } from '../../models/EditingTool';
 
