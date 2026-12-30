@@ -20,6 +20,7 @@ type OnboardingAnchor =
     | 'transport-play'
     | 'track-list'
     | 'empty-arrange'
+    | 'layer-strip'
     | 'timeline'
     | 'view-menu'
     | 'inspector'
@@ -33,6 +34,8 @@ type OnboardingAnchor =
 
 type OnboardingTarget = {
     anchor: OnboardingAnchor;
+    /** The target is offered only while this one is on screen too. */
+    whileShown?: OnboardingAnchor;
     /** Replaces the step's text where that would be untrue of this target. */
     description?: string;
 };
@@ -74,6 +77,13 @@ const TOUR_STEPS: OnboardingStep[] = [
             { anchor: 'inspector' },
             {
                 anchor: 'inspector-button',
+                // The first-track card stands only while there is no track to click.
+                whileShown: 'empty-arrange',
+                description:
+                    'Open the inspector, then click a track once you have one. Tweak gain, pan, sends, devices, and automation modes from there.',
+            },
+            {
+                anchor: 'inspector-button',
                 description:
                     'Open the inspector, then click any track. Tweak gain, pan, sends, devices, and automation modes from there.',
             },
@@ -89,8 +99,13 @@ const TOUR_STEPS: OnboardingStep[] = [
             'The mixer shows every track strip with faders and meters; the ⋯ menu beside the dock tabs shows their inserts, sends, inputs and outputs. Use VCA groups to control related tracks together.',
     },
     {
-        // A project with no layers has no strip to point at; the "Add track" menu makes the first one.
-        targets: [{ anchor: 'add-track' }, { anchor: 'empty-arrange' }, { anchor: 'view-menu' }],
+        // The "Add track" menu makes a layer; the strip shows the layers where that menu is out of sight.
+        targets: [
+            { anchor: 'add-track' },
+            { anchor: 'empty-arrange' },
+            { anchor: 'layer-strip' },
+            { anchor: 'view-menu' },
+        ],
         title: 'Adjustment Layers',
         description:
             'Non-destructive effect regions that span multiple tracks. Drop an EQ, compressor, or reverb that affects everything below it — perfect for bus-style processing without rewiring routing.',
@@ -154,9 +169,23 @@ const isOnScreen = (rect: DOMRect): boolean =>
     rect.left < window.innerWidth &&
     rect.top < window.innerHeight;
 
+/** A tab scrolled out of its strip still has a box, somewhere the strip does not show. */
+const isInsideItsTabStrip = (element: Element): boolean => {
+    const strip = element.closest('[role="tablist"]');
+    if (strip === null) {
+        return true;
+    }
+    const rect = element.getBoundingClientRect();
+    const bounds = strip.getBoundingClientRect();
+    const centreX = rect.left + rect.width / 2;
+    const centreY = rect.top + rect.height / 2;
+    return centreX >= bounds.left && centreX <= bounds.right && centreY >= bounds.top && centreY <= bounds.bottom;
+};
+
 // An element can stand for several anchors, so its attribute is a space-separated list.
 const getAnchorRect = (anchor: OnboardingAnchor): Rect | null => {
     const rect = Array.from(document.querySelectorAll<HTMLElement>(`[data-onboarding~="${anchor}"]`))
+        .filter(isInsideItsTabStrip)
         .map((element) => element.getBoundingClientRect())
         .find(isOnScreen);
     if (rect === undefined) {
@@ -170,8 +199,11 @@ const getAnchorRect = (anchor: OnboardingAnchor): Rect | null => {
     };
 };
 
+const isOffered = ({ whileShown }: OnboardingTarget): boolean =>
+    whileShown === undefined || getAnchorRect(whileShown) !== null;
+
 const findTarget = (targets: readonly OnboardingTarget[]): FoundTarget | null => {
-    for (const target of targets) {
+    for (const target of targets.filter(isOffered)) {
         const rect = getAnchorRect(target.anchor);
         if (rect !== null) {
             return { target, rect };
@@ -195,23 +227,38 @@ const getSpotlight = (anchorRect: Rect | null): Rect | null => {
 const keepInWindow = (start: number, size: number, windowSize: number): number =>
     Math.max(WINDOW_EDGE, Math.min(start, windowSize - size - WINDOW_EDGE));
 
-/** Below the spotlight, above it where there is no room, and in the middle of the window without one. */
+/**
+ * Below the spotlight, else above it, else beside it, so that the card does not cover what it names. A target that
+ * leaves room on no side holds the card inside the bottom of its light edge. Without one the card sits in the middle.
+ */
 const placeTourCard = (spotlight: Rect | null, card: Size, viewport: Size): { top: number; left: number } => {
+    const keepTop = (top: number): number => keepInWindow(top, card.height, viewport.height);
+    const keepLeft = (left: number): number => keepInWindow(left, card.width, viewport.width);
     if (spotlight === null) {
-        return {
-            top: keepInWindow((viewport.height - card.height) / 2, card.height, viewport.height),
-            left: keepInWindow((viewport.width - card.width) / 2, card.width, viewport.width),
-        };
+        return { top: keepTop((viewport.height - card.height) / 2), left: keepLeft((viewport.width - card.width) / 2) };
     }
-    const below = spotlight.top + spotlight.height + CARD_GAP;
+
+    const bottom = spotlight.top + spotlight.height;
+    const centredLeft = keepLeft(spotlight.left + spotlight.width / 2 - card.width / 2);
+    const below = bottom + CARD_GAP;
+    if (below + card.height <= viewport.height - WINDOW_EDGE) {
+        return { top: keepTop(below), left: centredLeft };
+    }
     const above = spotlight.top - CARD_GAP - card.height;
-    const fitsBelow = below + card.height <= viewport.height - WINDOW_EDGE;
-    const top = fitsBelow ? below : above;
-    const left = spotlight.left + spotlight.width / 2 - card.width / 2;
-    return {
-        top: keepInWindow(top, card.height, viewport.height),
-        left: keepInWindow(left, card.width, viewport.width),
-    };
+    if (above >= WINDOW_EDGE) {
+        return { top: keepTop(above), left: centredLeft };
+    }
+
+    const toTheRight = spotlight.left + spotlight.width + CARD_GAP;
+    if (toTheRight + card.width <= viewport.width - WINDOW_EDGE) {
+        return { top: keepTop(spotlight.top), left: toTheRight };
+    }
+    const toTheLeft = spotlight.left - CARD_GAP - card.width;
+    if (toTheLeft >= WINDOW_EDGE) {
+        return { top: keepTop(spotlight.top), left: toTheLeft };
+    }
+
+    return { top: keepTop(bottom - WINDOW_EDGE - card.height), left: centredLeft };
 };
 
 /** Dims the window, leaving the spotlight clear and ringed. */
@@ -331,7 +378,8 @@ export const OnboardingTour = (): ReactElement | null => {
         };
     }, [state.active]);
 
-    useEffect(() => {
+    // Before paint, so that a step's own wording is there from its first frame.
+    useLayoutEffect(() => {
         if (!state.active) {
             return undefined;
         }

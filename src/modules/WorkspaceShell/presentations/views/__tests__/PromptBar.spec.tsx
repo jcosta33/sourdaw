@@ -147,6 +147,15 @@ describe('PromptBar', () => {
     });
 
     describe('canonical approval summary', () => {
+        it('marks the review line, the part with a box, for the tour', () => {
+            setPromptState({ approval: { runId: 'run-approval', confirmationId: 'confirmation-approval' } });
+            const { container } = render(<PromptBar onReviewRun={module_mocks.review_run} />);
+
+            const marked = container.querySelector('[data-onboarding="command-field"]');
+            expect(marked).toHaveClass('transport-bar__prompt-preview');
+            expect(marked).toContainElement(screen.getByRole('status'));
+        });
+
         it('shows one compact link and opens the exact canonical run', () => {
             setPromptState({ approval: { runId: 'run-approval', confirmationId: 'confirmation-approval' } });
             const { container } = render(<PromptBar onReviewRun={module_mocks.review_run} />);

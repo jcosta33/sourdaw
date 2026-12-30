@@ -151,7 +151,8 @@ describe('OnboardingTour', () => {
             { step: 2, first: 'empty-arrange', next: 'view-menu' },
             { step: 3, first: 'inspector', next: 'inspector-button' },
             { step: 5, first: 'add-track', next: 'empty-arrange' },
-            { step: 5, first: 'empty-arrange', next: 'view-menu' },
+            { step: 5, first: 'empty-arrange', next: 'layer-strip' },
+            { step: 5, first: 'layer-strip', next: 'view-menu' },
             { step: 6, first: 'loop-station-tab', next: 'mixer-button' },
             { step: 7, first: 'setlist-tab', next: 'mixer-button' },
             { step: 8, first: 'modulation-tab', next: 'mixer-button' },
@@ -186,15 +187,62 @@ describe('OnboardingTour', () => {
             expect(getRing()).toHaveAttribute('x', '94.5');
         });
 
-        it('passes over a target that is hidden or outside the window', () => {
+        it.each([
+            { where: 'hidden', rect: new DOMRect(0, 0, 0, 0) },
+            { where: 'past the left edge', rect: new DOMRect(-300, 100, 200, 300) },
+            { where: 'past the right edge', rect: new DOMRect(1100, 100, 200, 300) },
+            { where: 'above the window', rect: new DOMRect(100, -400, 200, 300) },
+            { where: 'below the window', rect: new DOMRect(100, 900, 200, 300) },
+        ])('passes over a target that is $where', ({ rect }) => {
             storeState.stepIndex = 1;
-            place('track-list', new DOMRect(0, 0, 0, 0));
-            place('track-list', new DOMRect(-300, 100, 200, 300));
+            place('track-list', rect);
             place('empty-arrange', otherPlace);
 
             render(<OnboardingTour />);
 
             expect(getRing()).toHaveAttribute('x', '494.5');
+        });
+
+        /** A 400px dock tab strip along the bottom, holding one tab the tour looks for. */
+        const placeInTabStrip = (name: string, rect: DOMRect): void => {
+            const strip = document.createElement('div');
+            strip.setAttribute('role', 'tablist');
+            strip.getBoundingClientRect = () => new DOMRect(0, 700, 400, 30);
+            document.body.append(strip);
+            anchors.push(strip);
+            const tab = addAnchor(name, rect);
+            strip.append(tab);
+        };
+
+        it('points at a dock tab its strip shows', () => {
+            storeState.stepIndex = 5;
+            place('mixer-button', otherPlace);
+            placeInTabStrip('loop-station-tab', new DOMRect(100, 700, 80, 30));
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '94.5');
+        });
+
+        it('takes a dock tab whose centre is scrolled out of its strip as absent', () => {
+            storeState.stepIndex = 5;
+            place('mixer-button', otherPlace);
+            placeInTabStrip('loop-station-tab', new DOMRect(370, 700, 80, 30));
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '494.5');
+        });
+
+        it('asks for no track that does not exist while the inspector is closed', () => {
+            storeState.stepIndex = 2;
+            place('inspector-button', preferredPlace);
+            place('empty-arrange', otherPlace);
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '94.5');
+            expect(screen.getByText(/^Open the inspector/)).toHaveTextContent('then click a track once you have one.');
         });
 
         it('finds an element that stands for several targets', () => {
@@ -304,6 +352,79 @@ describe('OnboardingTour', () => {
             rerender(<OnboardingTour />);
 
             expect(getTourCard()).toHaveStyle({ top: '264px' });
+        });
+    });
+
+    describe('card placement round a target too tall for below or above', () => {
+        const initialWindow = { width: window.innerWidth, height: window.innerHeight };
+        let anchors: HTMLElement[] = [];
+        let measurement: ReturnType<typeof stubCardHeight>;
+
+        const resizeWindow = ({ width, height }: { width: number; height: number }): void => {
+            Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+            Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+        };
+
+        beforeEach(() => {
+            anchors = [];
+            measurement = stubCardHeight(() => 200);
+            resizeWindow({ width: 1440, height: 900 });
+        });
+
+        afterEach(() => {
+            measurement.mockRestore();
+            for (const anchor of anchors) {
+                anchor.remove();
+            }
+            resizeWindow(initialWindow);
+        });
+
+        it.each([
+            {
+                name: 'left of a timeline with no room on its right',
+                step: 9,
+                anchor: 'timeline',
+                rect: new DOMRect(500, 150, 650, 700),
+                card: { top: '144px', left: '164px' },
+            },
+            {
+                name: 'left of the inspector',
+                step: 3,
+                anchor: 'inspector',
+                rect: new DOMRect(1134, 100, 300, 794),
+                card: { top: '94px', left: '798px' },
+            },
+            {
+                name: 'right of the track list',
+                step: 2,
+                anchor: 'track-list',
+                rect: new DOMRect(230, 150, 240, 700),
+                card: { top: '144px', left: '486px' },
+            },
+            {
+                name: 'inside the bottom of a light edge with no room on either side',
+                step: 9,
+                anchor: 'timeline',
+                rect: new DOMRect(100, 150, 1240, 700),
+                card: { top: '640px', left: '560px' },
+            },
+        ])('puts the card $name', ({ step, anchor, rect, card }) => {
+            storeState.stepIndex = step - 1;
+            anchors.push(addAnchor(anchor, rect));
+
+            render(<OnboardingTour />);
+
+            expect(getTourCard()).toHaveStyle(card);
+        });
+
+        it('keeps the card inside a short window', () => {
+            resizeWindow({ width: 1440, height: 240 });
+            storeState.stepIndex = 8;
+            anchors.push(addAnchor('timeline', new DOMRect(100, 20, 1240, 200)));
+
+            render(<OnboardingTour />);
+
+            expect(getTourCard()).toHaveStyle({ top: '16px', left: '560px' });
         });
     });
 

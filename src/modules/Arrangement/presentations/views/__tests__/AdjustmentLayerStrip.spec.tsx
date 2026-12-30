@@ -70,6 +70,7 @@ vi.mock('../TimelineChromeSurface', () => ({
         style,
         ref,
         className,
+        'data-onboarding': onboardingAnchor,
     }: {
         children: React.ReactNode;
         role?: string;
@@ -77,6 +78,7 @@ vi.mock('../TimelineChromeSurface', () => ({
         style?: React.CSSProperties;
         ref?: React.Ref<HTMLDivElement>;
         className?: string;
+        'data-onboarding'?: string;
     }) => (
         <div
             ref={ref}
@@ -85,6 +87,7 @@ vi.mock('../TimelineChromeSurface', () => ({
             aria-label={ariaLabel}
             style={style}
             data-testid="timeline-chrome"
+            data-onboarding={onboardingAnchor}
         >
             {children}
         </div>
@@ -129,6 +132,15 @@ describe('AdjustmentLayerStrip', () => {
         renderStrip();
         const region = screen.getByRole('region', { name: /adjustment layers/i });
         expect(region).toBeInTheDocument();
+    });
+
+    it('marks the strip for the tour', () => {
+        mocks.layers = oneLayer();
+        renderStrip();
+        expect(screen.getByRole('region', { name: /adjustment layers/i })).toHaveAttribute(
+            'data-onboarding',
+            'layer-strip'
+        );
     });
 
     it('should render a bar per layer', () => {
