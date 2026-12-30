@@ -60,7 +60,7 @@ const PeakMeterColumn = ({ trackId, channelName, clipDb, onClearClip }: PeakMete
                     onClick={onClearClip}
                     className={cn(
                         'group absolute top-0 z-10 size-6 cursor-pointer outline-none',
-                        isMaster ? '-left-1.5' : '-left-[9px]'
+                        isMaster ? '-left-[5.5px]' : '-left-[9px]'
                     )}
                 >
                     <span

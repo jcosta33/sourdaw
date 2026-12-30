@@ -54,7 +54,7 @@ const VcaTrackList = ({ vca, assignedTracks, count }: VcaTrackListProps): ReactE
             {/* The list is portalled, but its events still climb to the strip. */}
             <PopoverContent
                 aria-label={`Tracks moved by ${vca.name}`}
-                className="w-48"
+                className="w-48 focus-visible:ring-1 focus-visible:ring-border-focus"
                 onClick={(event) => event.stopPropagation()}
                 onDoubleClick={(event) => event.stopPropagation()}
                 onContextMenu={(event) => {
