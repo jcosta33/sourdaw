@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { clipSelectionStore, defaultClipSelectionState, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -50,6 +51,7 @@ const togglePlayback = vi.fn();
 describe('the mixer under the app Delete shortcut', () => {
     beforeEach(() => {
         togglePlayback.mockClear();
+        fillCommandRegisteredPorts();
         projectLoadFailureStore.set(null);
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         // The app routes no shortcut until some command handler is registered.
