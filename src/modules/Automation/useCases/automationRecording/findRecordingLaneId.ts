@@ -18,4 +18,3 @@ export function findRecordingLaneId(session: RecordingSession): string | null {
     }
     return findEnabledTrackAutomationLane(session.trackId, session.parameterId, pin.laneId)?.id ?? null;
 }
-

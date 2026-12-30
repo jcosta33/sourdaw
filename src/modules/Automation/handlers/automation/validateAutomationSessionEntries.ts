@@ -47,7 +47,11 @@ function isLaneTransform(action: AppAction): action is LaneTransform {
 }
 
 /** A lane-points restore that names `laneId` and guards on the points it expects to replace. */
-function isGuardedRestoreOfLane(action: AppAction | null | undefined, laneId: string, allowComp = false): action is LanePointsRestore {
+function isGuardedRestoreOfLane(
+    action: AppAction | null | undefined,
+    laneId: string,
+    allowComp = false
+): action is LanePointsRestore {
     return (
         action?.type === 'restoreAutomationLanePoints' &&
         isRestoreAutomationLanePointsPayload(action.payload, allowComp) &&
@@ -74,14 +78,22 @@ export function isRecordedAutomationPassSessionEntry(entry: HandlerSessionAction
     if (!isGuardedRestoreOfLane(inverseAction, laneId, true) || inverseAction.payload.expectedPoints === undefined) {
         return false;
     }
+    const comp = action.payload.comp;
+    let inverseComp: typeof comp;
+    if (comp !== undefined) {
+        inverseComp = { expected: comp.replacement, replacement: comp.expected };
+    }
+    const changed = !automationPointSnapshotsMatch(points, expectedPoints) || compoundRestoreChanges(comp);
     return (
-        (!automationPointSnapshotsMatch(points, expectedPoints) || !valuesEqual(action.payload.comp?.expected, action.payload.comp?.replacement)) &&
-        valuesEqual(inverseAction.payload.comp, action.payload.comp === undefined ? undefined : {
-            expected: action.payload.comp.replacement, replacement: action.payload.comp.expected,
-        }) &&
+        changed &&
+        valuesEqual(inverseAction.payload.comp, inverseComp) &&
         automationPointSnapshotsMatch(inverseAction.payload.points, expectedPoints) &&
         automationPointSnapshotsMatch(inverseAction.payload.expectedPoints, points)
     );
+}
+
+function compoundRestoreChanges(comp: LanePointsRestore['payload']['comp']): boolean {
+    return !valuesEqual(comp?.expected, comp?.replacement);
 }
 
 /**

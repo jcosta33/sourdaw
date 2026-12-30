@@ -21,6 +21,7 @@ import { getTakeLaneForTrack } from '../../useCases/comping/getTakeLaneForTrack'
 import { removeCompRegion } from '../../useCases/comping/removeCompRegion';
 import { selectTake } from '../../useCases/comping/selectTake';
 import { setCompRegion } from '../../useCases/comping/setCompRegion';
+
 import { GainAutomationPassRows } from './GainAutomationPassRows';
 import { type SoundingRange, type TakeRowProps } from './takeRowProps';
 
@@ -258,7 +259,9 @@ const TakeRow = ({
                         {isActive ? <Check className="size-2.5" aria-hidden="true" /> : null}
                     </Button>
                 </TooltipTrigger>
-                <TooltipContent side="right">{promoteLabel ?? (isActive ? 'Active take' : 'Promote to main')}</TooltipContent>
+                <TooltipContent side="right">
+                    {promoteLabel ?? (isActive ? 'Active take' : 'Promote to main')}
+                </TooltipContent>
             </Tooltip>
 
             <span className="w-24 shrink-0 truncate text-[10px] text-foreground/90" title={take.name}>
@@ -350,8 +353,13 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
     const takes: Take[] = lane?.takes ?? [];
     const { minBeat, maxBeat } = resolveTakeLaneSpan(clips, takes);
     const activeCompRegions: CompRegion[] = lane?.activeCompRegions ?? [];
-    const gainLane = automationState.lanes.find((candidate) => candidate.trackId === trackId &&
-        candidate.parameterId === 'gain' && candidate.clipId === undefined && candidate.writePassComp !== undefined);
+    const gainLane = automationState.lanes.find(
+        (candidate) =>
+            candidate.trackId === trackId &&
+            candidate.parameterId === 'gain' &&
+            candidate.clipId === undefined &&
+            candidate.writePassComp !== undefined
+    );
     const gainComp = gainLane?.writePassComp;
     const gainPasses = gainComp?.passes ?? [];
 

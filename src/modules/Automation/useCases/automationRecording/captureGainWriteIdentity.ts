@@ -14,5 +14,9 @@ export function captureGainWriteIdentity(trackId: string): RecordingSession['gai
     }
     const document = getCrdtDoc('root');
     const raw = document && findRawAutomationLane(document, lane.id);
-    return { rootIdentity: captureProjectRootIdentity(), laneId: lane.id, laneObjectId: raw ? getObjectId(raw) ?? null : null };
+    return {
+        rootIdentity: captureProjectRootIdentity(),
+        laneId: lane.id,
+        laneObjectId: raw ? (getObjectId(raw) ?? null) : null,
+    };
 }

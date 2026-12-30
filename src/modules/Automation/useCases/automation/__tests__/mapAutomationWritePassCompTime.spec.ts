@@ -4,9 +4,16 @@ import { type AutomationWritePassComp } from '../../../models/Automation';
 import { mapAutomationWritePassCompTime } from '../mapAutomationWritePassCompTime';
 
 function source(): AutomationWritePassComp {
-    const points = [2, 4, 8].map((beat) => ({ id: `auto-point-pass-${beat}`, beat, value: beat / 10, curve: 'linear' as const, tension: 0 }));
+    const points = [2, 4, 8].map((beat) => ({
+        id: `auto-point-pass-${beat}`,
+        beat,
+        value: beat / 10,
+        curve: 'linear' as const,
+        tension: 0,
+    }));
     return {
-        editId: 'pass', editPoints: points,
+        editId: 'pass',
+        editPoints: points,
         passes: [{ id: 'pass', kind: 'recorded', startBeat: 2, endBeat: 8, points }],
         selection: [{ passId: 'pass', startBeat: 2, endBeat: 8 }],
     };
@@ -51,6 +58,8 @@ describe('recorded automation placement during project time edits', () => {
         before.passes[0]!.endBeat = Number.MAX_VALUE;
         before.passes[0]!.points[2]!.beat = Number.MAX_VALUE;
         before.editPoints = [];
-        expect(mapAutomationWritePassCompTime(before, { type: 'insert', atBeat: 0, durationBeats: Number.MAX_VALUE })).toBeNull();
+        expect(
+            mapAutomationWritePassCompTime(before, { type: 'insert', atBeat: 0, durationBeats: Number.MAX_VALUE })
+        ).toBeNull();
     });
 });

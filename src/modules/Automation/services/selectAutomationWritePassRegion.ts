@@ -2,7 +2,10 @@ import { type AutomationWritePassComp } from '../models/Automation';
 
 type Region = AutomationWritePassComp['selection'][number];
 
-export function selectAutomationWritePassRegion(comp: AutomationWritePassComp, region: Region): AutomationWritePassComp {
+export function selectAutomationWritePassRegion(
+    comp: AutomationWritePassComp,
+    region: Region
+): AutomationWritePassComp {
     const selection: Region[] = [];
     for (const selected of comp.selection) {
         if (selected.endBeat <= region.startBeat || selected.startBeat >= region.endBeat) {

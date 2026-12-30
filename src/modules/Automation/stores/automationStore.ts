@@ -9,6 +9,7 @@ import {
     type ClipAutomationMode,
 } from '../models/Automation';
 import { isAutomationWritePassComp } from '../services/isAutomationWritePassComp';
+
 import { createAutomationWritePassStorageHooks } from './createAutomationWritePassStorageHooks';
 
 export type { AutomationCurveType, AutomationLane };
@@ -502,7 +503,7 @@ export function stageAutomationRecordedLane(before: AutomationLane, after: Autom
         if (!state) {
             throw new Error('Automation recording has no current projection.');
         }
-        automationStore.set({ lanes: state.lanes.map((lane) => lane.id === before.id ? after : lane) });
+        automationStore.set({ lanes: state.lanes.map((lane) => (lane.id === before.id ? after : lane)) });
     });
 }
 

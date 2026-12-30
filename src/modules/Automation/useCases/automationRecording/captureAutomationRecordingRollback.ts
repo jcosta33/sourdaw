@@ -8,8 +8,8 @@ import {
     touchActive,
     type RecordingSession,
 } from './recordingSessionState';
-import { writePassCompBaselines } from './writePassCompBaselines';
 import { retainedGainWritePasses } from './retainedGainWritePasses';
+import { writePassCompBaselines } from './writePassCompBaselines';
 
 function cloneSessions(source: ReadonlyMap<string, RecordingSession>): Map<string, RecordingSession> {
     return new Map([...source].map(([key, session]) => [key, { ...session }]));

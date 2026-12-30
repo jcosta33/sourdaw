@@ -37,5 +37,9 @@ export type AutomationWritePassCompSnapshot = {
         readonly endBeat: number;
         readonly points: readonly AutomationPointSnapshot[];
     }>;
-    readonly selection: ReadonlyArray<{ readonly passId: string; readonly startBeat: number; readonly endBeat: number }>;
+    readonly selection: ReadonlyArray<{
+        readonly passId: string;
+        readonly startBeat: number;
+        readonly endBeat: number;
+    }>;
 };
