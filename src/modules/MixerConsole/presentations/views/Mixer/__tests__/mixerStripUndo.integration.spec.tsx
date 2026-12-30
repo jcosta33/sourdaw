@@ -8,7 +8,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { setTrackGain as engineSetTrackGain } from '#/modules/AudioEngine/useCases';
+import { mirrorDeviceChainDelta, setTrackGain as engineSetTrackGain } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     isRecordingAutomation,
@@ -1312,8 +1312,12 @@ describe('mixer strip writes reach the project through the recorded path', () =>
     });
 
     describe('insert rows', () => {
+        const notify = vi.fn(async () => undefined);
+
         beforeEach(() => {
-            setNotificationEventBus({ emit: async () => undefined, on: () => () => undefined });
+            setNotificationEventBus({ emit: notify, on: () => () => undefined });
+            // A chain edit reads the mirror's promise. With no native session it settles as skipped.
+            vi.mocked(mirrorDeviceChainDelta).mockResolvedValue({ outcome: 'skipped', reason: 'no session' });
             const devices = ['Delay', 'Chorus'].map((name) => ({
                 id: `insert-${name}`,
                 name,
@@ -1332,6 +1336,15 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             });
             workspaceStore.set({ ...defaultWorkspaceState, mixerInsertsShown: true });
         });
+
+        afterEach(() => {
+            vi.mocked(mirrorDeviceChainDelta).mockReset();
+        });
+
+        /** The chain the engine was last asked to carry. */
+        function mirroredInsertNames(): string[] | undefined {
+            return vi.mocked(mirrorDeviceChainDelta).mock.lastCall?.[0].after.devices.map((device) => device.name);
+        }
 
         function storedInserts(): Array<{ name: string; bypassed: boolean }> {
             const track = trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID);
@@ -1368,6 +1381,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
         it('removes an insert from the keyboard and brings it back on undo', async () => {
             render(<MixerStripRow />);
+            const chain = structuredClone(storedTrack()?.devices);
 
             const row = insertRow('Delay');
             row.focus();
@@ -1384,6 +1398,9 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
             await undo();
             expect(storedInsertNames()).toEqual(['Delay', 'Chorus']);
+            expect(storedTrack()?.devices).toEqual(chain);
+            expect(mirroredInsertNames()).toEqual(['Delay', 'Chorus']);
+            expect(notify).not.toHaveBeenCalled();
             await vi.waitFor(() => {
                 expect(insertRow('Delay')).toBeInTheDocument();
             });
@@ -1409,6 +1426,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             { moved: 'Delay', entry: 'Move Down' },
         ])('$entry from the menu of $moved reorders the chain in one undo step', async ({ moved, entry }) => {
             render(<MixerStripRow />);
+            const chain = structuredClone(storedTrack()?.devices);
 
             fireEvent.contextMenu(insertRow(moved));
             expect(screen.queryByText('Remove Channel')).toBeNull();
@@ -1426,6 +1444,9 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
             await undo();
             expect(storedInsertNames()).toEqual(['Delay', 'Chorus']);
+            expect(storedTrack()?.devices).toEqual(chain);
+            expect(mirroredInsertNames()).toEqual(['Delay', 'Chorus']);
+            expect(notify).not.toHaveBeenCalled();
         });
     });
 });
