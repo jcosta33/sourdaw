@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 
 import { Button } from '#/components/ui/button';
 
+import { PickButtonDemo } from './ControlGalleryPickButton';
 import { GallerySection } from './ControlGallerySection';
 import { TitleTabsDemo } from './ControlGalleryTitleRow';
 import { DawCompactSelect } from './DawCompactSelect';
@@ -124,6 +125,7 @@ function SelectGallery(): ReactElement {
             <DawCompactSelect size="panel" aria-label="Disabled panel select" disabled>
                 <option>Unavailable</option>
             </DawCompactSelect>
+            <PickButtonDemo />
         </GallerySection>
     );
 }

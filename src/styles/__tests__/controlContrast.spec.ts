@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
+import { DawPickButton } from '#/components/daw/DawPickButton';
 import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
@@ -430,6 +431,21 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
                 ],
                 4.5
             ),
+        ]).toEqual([]);
+    });
+
+    it('keeps a pick field value at 4.5:1 and its chevron at 3:1 on the pressed floor', () => {
+        render(createElement(DawPickButton, null, 'Sub bass'));
+        const field = screen.getByRole('button', { name: 'Sub bass' });
+        const chevron = field.querySelector('svg');
+        if (chevron === null) {
+            throw new TypeError('The pick field draws no chevron');
+        }
+        const floor = [tokenColor(theme, '--color-recess-floor')];
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, field), floor, 4.5),
+            ...shortfalls(theme, labelColor(theme, chevron), floor, 3),
         ]).toEqual([]);
     });
 
