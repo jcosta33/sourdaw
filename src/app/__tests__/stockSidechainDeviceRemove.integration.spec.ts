@@ -69,14 +69,16 @@ function expectValidDocument(document: Root) {
 function expectState(expectedDevices: ReturnType<typeof targetDevices>, expectedRoutes: typeof routes) {
     flushAutomergeStorageWrites();
     expect(pendingWriteCount()).toBe(0);
-    expect(targetDevices(root())).toEqual(expectedDevices);
-    expect.soft(sidechainRows(root())).toEqual(expectedRoutes);
-    expectValidDocument(root());
-
-    const saved = Automerge.load<Root>(Automerge.save(root()));
-    expect(targetDevices(saved)).toEqual(expectedDevices);
-    expect(sidechainRows(saved)).toEqual(expectedRoutes);
-    expectValidDocument(saved);
+    const live = root();
+    const saved = Automerge.load<Root>(Automerge.save(live));
+    const observations = { live: observeDocument(live), saved: observeDocument(saved) };
+    const expected = {
+        devices: expectedDevices,
+        routes: expectedRoutes,
+        audioGraphValid: true,
+        projectInvariantsValid: true,
+    };
+    expect(observations).toEqual({ live: expected, saved: expected });
 
     reprojectFromDocument();
     expect(trackStore.value?.tracks).toEqual(root().tracks.tracks);
@@ -84,6 +86,19 @@ function expectState(expectedDevices: ReturnType<typeof targetDevices>, expected
         expectedRoutes
     );
     expectValidDocument(root());
+}
+
+function observeDocument(document: Root) {
+    const { audioGraphValid, projectInvariantsValid } = captureAgentProjectInspectionState({
+        projectDocument: document,
+        targetIds: [],
+    });
+    return {
+        devices: targetDevices(document),
+        routes: sidechainRows(document),
+        audioGraphValid,
+        projectInvariantsValid,
+    };
 }
 
 describe('stock sidechain target device removal', () => {
