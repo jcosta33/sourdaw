@@ -57,6 +57,7 @@ import { createCrustParameterGesture } from '../createCrustParameterGesture';
 import { setCrustParamWithAudio } from '../crustParamBridge/setCrustParamWithAudio';
 import { getCrustHandlers } from '../getCrustHandlers';
 import { selectCrustFactoryPreset } from '../selectCrustFactoryPreset';
+import { setCrustStreamingPreset } from '../setCrustStreamingPreset';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -1181,6 +1182,30 @@ describe('Crust numeric controller with real Command and CRDT', () => {
             await undo();
             await redo();
             expect(recording).toHaveBeenCalledTimes(3);
+        }
+    );
+    it.each(['write', 'touch', 'latch'] as const)(
+        'records one forward Target ceiling sample in %s without sampling Undo or Redo',
+        async (automationMode) => {
+            registerHandlerMap(getCrustHandlers());
+            setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => 3 });
+            const track = trackStore.value?.tracks[0];
+            if (!track) {
+                throw new Error('Missing track');
+            }
+            trackStore.set({ tracks: [{ ...track, automationMode }], selectedTrackId: TRACK, ghostClips: [] });
+            flushAutomergeStorageWrites();
+            transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120 });
+            const recording = vi.spyOn(automationApi, 'recordAutomationValue');
+            expect(await setCrustStreamingPreset(DEVICE, 'youtube')).toBe(true);
+            expect(rawDevice().parameterValues.ceiling).toBe(-1);
+            expect(recording.mock.calls).toEqual([[TRACK, `${DEVICE}:ceiling`, -1, 3, expect.any(Symbol)]]);
+            expect(captureUndoHistory().past).toHaveLength(1);
+            await undo();
+            expect(rawDevice().parameterValues.ceiling).toBe(-0.3);
+            await redo();
+            expect(rawDevice().parameterValues.ceiling).toBe(-1);
+            expect(recording).toHaveBeenCalledTimes(1);
         }
     );
     it('replays a hidden bit-depth choice with exact absent-field restoration and effective engine default', async () => {
