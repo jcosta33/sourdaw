@@ -5075,9 +5075,14 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
             );
             expect(overlappingNote).toBe(true);
 
-            const backing = rects_in(rects, palette.lane.rgba, 1).findLast((rect) =>
-                rect.x1 <= x && rect.x2 >= right && rect.y1 <= top && rect.y2 >= bottom
-            );
+            const coversLabel = (rect: DecodedRect, bounds: ReturnType<typeof labelBounds>) => {
+                const coversWidth = rect.x1 <= bounds.x && rect.x2 >= bounds.right;
+                const coversHeight = rect.y1 <= bounds.top && rect.y2 >= bounds.bottom;
+                return coversWidth && coversHeight;
+            };
+            const label = { x, top, right, bottom };
+            const laneBackings = rects_in(rects, palette.lane.rgba, 1);
+            const backing = laneBackings.findLast((rect) => coversLabel(rect, label));
             expect(backing).toBeDefined();
             const lastNote = Math.max(...notes.map((note) => rects.indexOf(note)));
             expect(rects.indexOf(backing!)).toBeGreaterThan(lastNote);
@@ -5121,13 +5126,9 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
             expect(fullNotes.some((rect) => rect.x1 < 60 && rect.x2 > 60)).toBe(true);
             const disjointLabel = labelBounds();
             const lastDisjointNote = Math.max(...fullNotes.map((note) => disjoint.indexOf(note)));
-            const disjointBacking = rects_in(disjoint, palette.lane.rgba, 1).some(
-                (rect) =>
-                    disjoint.indexOf(rect) > lastDisjointNote &&
-                    rect.x1 <= disjointLabel.x &&
-                    rect.x2 >= disjointLabel.right &&
-                    rect.y1 <= disjointLabel.top &&
-                    rect.y2 >= disjointLabel.bottom
+            const disjointLaneBackings = rects_in(disjoint, palette.lane.rgba, 1);
+            const disjointBacking = disjointLaneBackings.some(
+                (rect) => disjoint.indexOf(rect) > lastDisjointNote && coversLabel(rect, disjointLabel)
             );
             expect(disjointBacking).toBe(false);
         } finally {

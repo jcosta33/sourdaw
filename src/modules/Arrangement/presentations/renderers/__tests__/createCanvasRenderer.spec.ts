@@ -767,16 +767,16 @@ describe('createCanvasRenderer', () => {
                 expect(overlappingNote).toBe(true);
 
                 const lastNotePaint = Math.max(...notes.map((note) => note.paintCount));
-                const backing = paints.slice(0, label.paintCount).findLast(
-                    (paint, index) =>
-                        index >= lastNotePaint &&
-                        paint.ink === palette.lane.css &&
-                        paint.alpha === 1 &&
-                        paint.x <= label.x &&
-                        paint.x + paint.w >= label.x + 10 &&
-                        paint.y <= label.y - 10 &&
-                        paint.y + paint.h >= label.y
-                );
+                const coversLabel = (paint: (typeof paints)[number], name: (typeof labels)[number]) => {
+                    const opaque = paint.ink === palette.lane.css && paint.alpha === 1;
+                    const coversWidth = paint.x <= name.x && paint.x + paint.w >= name.x + 10;
+                    const coversHeight = paint.y <= name.y - 10 && paint.y + paint.h >= name.y;
+                    return opaque && coversWidth && coversHeight;
+                };
+                const beforeLabel = paints.slice(0, label.paintCount);
+                const backing = beforeLabel.findLast((paint, index) => {
+                    return index >= lastNotePaint && coversLabel(paint, label);
+                });
                 expect(backing).toBeDefined();
                 const luminance = (ink: string) => {
                     const parsed = parseCssColor(ink);
@@ -797,9 +797,7 @@ describe('createCanvasRenderer', () => {
                 expect(paints.indexOf(backing!)).toBeGreaterThan(tint);
 
                 takeLaneMock.takeLanes = {
-                    lanes: [
-                        { trackId: 't1', takes: [{ ...take, startBeat: 8, endBeat: 12 }], activeCompRegions: [] },
-                    ],
+                    lanes: [{ trackId: 't1', takes: [{ ...take, startBeat: 8, endBeat: 12 }], activeCompRegions: [] }],
                 };
                 notes.length = 0;
                 labels.length = 0;
@@ -808,15 +806,9 @@ describe('createCanvasRenderer', () => {
                 expect(disjoint).toBeDefined();
                 expect(notes.some((note) => note.alpha === 1 && note.x + note.w < disjoint.x)).toBe(true);
                 const lastDisjointNote = Math.max(...notes.map((note) => note.paintCount));
-                const disjointBacking = paints.slice(0, disjoint.paintCount).some(
-                    (paint, index) =>
-                        index >= lastDisjointNote &&
-                        paint.ink === palette.lane.css &&
-                        paint.alpha === 1 &&
-                        paint.x <= disjoint.x &&
-                        paint.x + paint.w >= disjoint.x + 10 &&
-                        paint.y <= disjoint.y - 10 &&
-                        paint.y + paint.h >= disjoint.y
+                const beforeDisjointLabel = paints.slice(0, disjoint.paintCount);
+                const disjointBacking = beforeDisjointLabel.some(
+                    (paint, index) => index >= lastDisjointNote && coversLabel(paint, disjoint)
                 );
                 expect(disjointBacking).toBe(false);
             } finally {
