@@ -1,3 +1,4 @@
+import * as Automerge from '@automerge/automerge';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,7 +14,7 @@ import { automationStore, type AutomationStoreState } from '#/modules/Automation
 import { getAutomationValueAtBeat } from '#/modules/Automation/useCases';
 import { undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
-import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { getCrdtDoc, projectCrdtToStores, replaceCrdtDocInLineage } from '#/modules/CrdtDocument/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { stopPlayback } from '#/modules/Transport/useCases';
 import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
@@ -198,6 +199,65 @@ describe('Gain Write recording ownership through production composition', () => 
             expect(gainLane()).toEqual(after);
         }
     );
+
+    it('undoes ordinary recording after a peer edit without crossing the completed Write segment', async () => {
+        let peerBaseline: ReturnType<typeof gainLane> | undefined;
+        transportStore.set({ ...transportStore.value!, isLooping: true, loopStart: 2, loopEnd: 8 });
+        await recordFader(
+            0.7,
+            [
+                [2, 0.4],
+                [7, 0.5],
+                [2, 0.8],
+                [4, 0.6],
+                [6, 0.7],
+            ],
+            undefined,
+            async (index) => {
+                if (index !== 3) {
+                    return;
+                }
+                const current = getCrdtDoc<{ automation: AutomationStoreState }>('root');
+                if (!current) {
+                    throw new Error('Expected the completed Write project before the peer edit.');
+                }
+                const peer = Automerge.change(Automerge.clone(current), (draft) => {
+                    const lane = draft.automation.lanes.find((candidate) => candidate.id === 'gain-ride');
+                    if (!lane) {
+                        throw new Error('Expected the peer Gain lane.');
+                    }
+                    lane.points.splice(1, 0, {
+                        id: 'peer-gain-point',
+                        beat: 3,
+                        value: 0.9,
+                        curve: 'linear',
+                        tension: 0,
+                    });
+                });
+                replaceCrdtDocInLineage({ id: 'root', doc: Automerge.merge(Automerge.clone(current), peer) });
+                projectCrdtToStores();
+                peerBaseline = structuredClone(gainLane());
+                await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'touch' } });
+            }
+        );
+        const after = structuredClone(gainLane());
+        expect(peerBaseline?.points).toContainEqual(
+            expect.objectContaining({ id: 'peer-gain-point', beat: 3, value: 0.9 })
+        );
+        expect(peerBaseline?.writePassComp?.passes).toHaveLength(2);
+        expect(after.points).toContainEqual(expect.objectContaining({ beat: 6, value: expect.closeTo(0.7, 8) }));
+        expect(after.points).not.toEqual(peerBaseline?.points);
+        await act(async () => {
+            expect((await undo()).headConsumed).toBe(true);
+        });
+        expect(gainLane()).toEqual(peerBaseline);
+        expect(rawGainLane()).toEqual(peerBaseline);
+        await act(async () => {
+            await redo();
+        });
+        expect(gainLane()).toEqual(after);
+        expect(rawGainLane()).toEqual(after);
+    });
 
     it('preserves another fader Touch release when a later Gain loop candidate is refused', async () => {
         const touchTrack = createTrack({

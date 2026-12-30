@@ -20,7 +20,7 @@ function hasCompCollections(value: unknown, isPoint: PointParser): value is Comp
         typeof value.editId === 'string' &&
         value.editId.length > 0 &&
         Array.isArray(value.editPoints) &&
-        value.editPoints.every(isPoint) &&
+        hasOrderedPoints(value.editPoints, isPoint) &&
         Array.isArray(value.passes) &&
         Array.isArray(value.selection)
     );
@@ -39,9 +39,16 @@ function hasFiniteExtent(value: Record<string, unknown>): value is Record<string
 
 function hasOrderedPoints(points: unknown[], isPoint: PointParser): boolean {
     let previousBeat = -1;
+    const ids = new Set<string>();
     for (const point of points) {
         if (!isPoint(point) || point.beat < previousBeat) {
             return false;
+        }
+        if (point.id !== undefined) {
+            if (ids.has(point.id)) {
+                return false;
+            }
+            ids.add(point.id);
         }
         previousBeat = point.beat;
     }

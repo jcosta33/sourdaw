@@ -7,7 +7,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { trackStore } from '#/modules/Arrangement/stores';
 import { setTimeOperationDependencies } from '#/modules/Arrangement/useCases';
 import { captureOfflineRenderInput, readAudioEngine, renderOfflineInput } from '#/modules/AudioEngine/useCases';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import {
     getAutomationValueAtBeat,
     insertAutomationLanePoints,
@@ -43,6 +43,7 @@ import {
 } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
 import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
 
 import { readWalkProjectId } from './editUndoWalkBoot';
@@ -440,6 +441,40 @@ describe('Gain Write pass comp through production composition', () => {
         expect(getAutomationValueAtBeat(merged.id, 5)).toBeCloseTo(0.4);
         expect(gainLane().writePassComp!.passes.filter((pass) => pass.kind === 'recorded')).toHaveLength(2);
     });
+
+    it.each(['live points', 'pass identity', 'source points', 'operation evidence'])(
+        'rejects duplicate identities in %s while source snapshots have independent namespaces',
+        async (target) => {
+            await recordFader(0.4);
+            const current = getCrdtDoc<{ automation: AutomationStoreState }>('root');
+            if (!current) {
+                throw new Error('Expected the captured Gain document.');
+            }
+            expect(captureAgentProjectInspectionState({ projectDocument: current, targetIds: [] })).toMatchObject({
+                projectInvariantsValid: true,
+            });
+            const invalid = Automerge.change(Automerge.clone(current), (draft) => {
+                const lane = draft.automation.lanes.find((candidate) => candidate.id === 'gain-ride');
+                const comp = lane?.writePassComp;
+                const source = comp?.passes.find((pass) => pass.kind === 'recorded');
+                if (!lane || !comp || !source) {
+                    throw new Error('Expected the recorded Gain snapshot.');
+                }
+                if (target === 'pass identity') {
+                    source.id = lane.id;
+                    comp.selection = [{ passId: lane.id, startBeat: 2, endBeat: 8 }];
+                    return;
+                }
+                const points = target === 'live points' ? lane.points : comp.editPoints;
+                const snapshot = target === 'source points' ? source.points : points;
+                snapshot[0]!.id = 'duplicate-gain-point';
+                snapshot[1]!.id = 'duplicate-gain-point';
+            });
+            expect(captureAgentProjectInspectionState({ projectDocument: invalid, targetIds: [] })).toMatchObject({
+                projectInvariantsValid: false,
+            });
+        }
+    );
 
     it('uses the static fader as the exterior when active points were cleared but prior sources remain', async () => {
         await recordFader(0.4);

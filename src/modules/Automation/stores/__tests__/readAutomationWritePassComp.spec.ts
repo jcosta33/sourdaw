@@ -67,6 +67,28 @@ function apply(
 }
 
 describe('recorded automation source conflicts', () => {
+    it.each(['source', 'evidence'] as const)('rejects duplicate point identities in a losing %s snapshot', (target) => {
+        const original = lane();
+        const base = from({ automation: { lanes: [original] } });
+        const valid = comp('valid', 0.4);
+        const invalid = comp('invalid', 0.7);
+        invalid.editPoints = structuredClone(invalid.editPoints);
+        const points = target === 'source' ? invalid.passes[0]!.points : invalid.editPoints;
+        points[0]!.id = 'repeated-snapshot-point';
+        points[1]!.id = 'repeated-snapshot-point';
+        const left = change(clone(base, { actor: 'ff'.repeat(16) }), (document) => {
+            document.automation.lanes[0]!.writePassComp = valid;
+        });
+        const right = change(clone(base, { actor: '11'.repeat(16) }), (document) => {
+            document.automation.lanes[0]!.writePassComp = invalid;
+        });
+        const merged = load<typeof base>(save(merge(left, right)));
+        const raw = merged.automation.lanes[0]!;
+        expect(raw.writePassComp?.editId).toBe('valid');
+        expect(Object.keys(getConflicts(raw, 'writePassComp') ?? {})).toHaveLength(2);
+        expect(() => readAutomationWritePassComp(raw, is_exact_automation_point)).toThrow('invalid source data');
+    });
+
     it('captures only the explicit recorder intent and refuses a raw same-lane divergence', () => {
         const configured = createAutomationWritePassStorageHooks(is_exact_automation_point);
         const metadataHooks = configured.options.writeMetadata;

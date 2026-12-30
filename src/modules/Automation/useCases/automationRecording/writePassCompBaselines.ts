@@ -9,7 +9,7 @@ type CapturedSegment = {
     beforePoints: AutomationPoint[];
     afterPoints: AutomationPoint[];
     beforeComp: AutomationWritePassComp | null;
-    afterComp: AutomationWritePassComp;
+    afterComp: AutomationWritePassComp | null;
 };
 
 export const writePassCompBaselines = new Map<string, CapturedSegment>();
@@ -23,12 +23,15 @@ export function recordOrdinaryAutomationWrite(before: AutomationLane, afterPoint
         }
     }
     const segment = writePassCompBaselines.get(before.id);
-    if (
-        segment === undefined ||
-        !valuesEqual(segment.afterPoints, before.points) ||
-        !valuesEqual(segment.afterComp, before.writePassComp ?? null)
-    ) {
+    if (segment === undefined) {
         return;
     }
-    writePassCompBaselines.set(before.id, { ...segment, afterPoints: structuredClone(afterPoints) });
+    const beforeComp = before.writePassComp ?? null;
+    const continues = valuesEqual(segment.afterPoints, before.points) && valuesEqual(segment.afterComp, beforeComp);
+    writePassCompBaselines.set(before.id, {
+        beforePoints: continues ? segment.beforePoints : structuredClone(before.points),
+        beforeComp: continues ? segment.beforeComp : structuredClone(beforeComp),
+        afterPoints: structuredClone(afterPoints),
+        afterComp: structuredClone(beforeComp),
+    });
 }
