@@ -85,7 +85,7 @@ async function importTrack(page: Page, index: number, name: string, tone: typeof
                     const buffer = audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId });
                     return {
                         clips: track?.clips.length,
-                        startBeat: clip?.startBeat,
+                        startBeat: clip.startBeat,
                         ready:
                             !!buffer &&
                             buffer.numberOfChannels === 2 &&
