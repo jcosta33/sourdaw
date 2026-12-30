@@ -62,6 +62,10 @@
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
     --shadow-screen: var(--shadow-recess);
 
+    --color-lift-top: #e6e3de;
+    --color-lift-bottom: #dedad4;
+    --shadow-lifted: 0 0 0 1px rgb(70 55 40 / 0.24), 0 12px 32px rgb(70 55 40 / 0.28);
+
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
     --color-label-unavailable: #776d64;

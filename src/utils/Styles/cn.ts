@@ -17,6 +17,7 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
                 'elevation-inset',
                 'elevation-floating',
                 'elevation-modal',
+                'lifted',
                 'timeline-header',
                 'sheet-menu',
                 'sheet-dialog',
@@ -33,7 +34,21 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
         },
         classGroups: {
             'token-font-size': [
-                { text: ['nano', 'micro', 'caption', 'dense', 'compact', 'metadata', 'label', 'value', 'body'] },
+                {
+                    text: [
+                        'nano',
+                        'micro',
+                        'caption',
+                        'dense',
+                        'compact',
+                        'metadata',
+                        'label',
+                        'value',
+                        'body',
+                        'heading',
+                        'subheading',
+                    ],
+                },
             ],
         },
         conflictingClassGroups: {

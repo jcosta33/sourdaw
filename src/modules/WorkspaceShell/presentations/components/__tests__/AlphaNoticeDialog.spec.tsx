@@ -51,14 +51,26 @@ describe('AlphaNoticeDialog', () => {
         for (const token of ['text-white/', 'bg-white/', 'border-white/', 'hover:text-white', 'via-amber-300']) {
             expect(html).not.toContain(token);
         }
+        for (const effect of ['blur', 'gradient', 'drop-shadow', 'animate-pulse']) {
+            expect(html).not.toContain(effect);
+        }
 
         expect(screen.getByRole('button', { name: /Let me cook/ })).toHaveAttribute('data-variant', 'primary');
         expect(screen.getByRole('heading', { name: /Welcome to the Test Kitchen/ })).toHaveClass('text-text-primary');
-        expect(screen.getByText(/Test Kitchen/)).toHaveClass(
-            'from-accent-orange',
-            'via-accent-amber',
-            'to-accent-peach'
-        );
         expect(screen.getByText(/This app is in early alpha/)).toHaveClass('text-text-secondary');
+    });
+
+    it('names and describes the dialog with its title and body text', () => {
+        render(<AlphaNoticeDialog open onOpenChange={vi.fn()} />);
+
+        const dialog = screen.getByRole('dialog', { name: 'Welcome to the Test Kitchen' });
+        expect(dialog).toHaveAccessibleDescription(/This app is in early alpha/);
+    });
+
+    it('should call onOpenChange(false) on Escape', () => {
+        const onOpenChange = vi.fn();
+        render(<AlphaNoticeDialog open onOpenChange={onOpenChange} />);
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        expect(onOpenChange).toHaveBeenCalledWith(false);
     });
 });

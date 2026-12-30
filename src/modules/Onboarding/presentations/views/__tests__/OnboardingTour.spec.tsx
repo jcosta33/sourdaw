@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { OFFERED_MODULATOR_KINDS } from '#/modules/Automation/presentations/views';
@@ -11,16 +11,6 @@ import { OnboardingTour } from '../OnboardingTour';
 
 const storeState = { active: true, stepIndex: 0 };
 
-const LAYOUT_CLASS_NAMES = new Set([
-    'flex',
-    'flex-row',
-    'min-w-0',
-    'gap-0',
-    'gap-2',
-    'items-center',
-    'justify-between',
-]);
-
 const getTourChrome = (): { header: HTMLElement; footer: HTMLElement } => {
     const header = screen.getByText('Step 1 of 10').parentElement;
     const footer = screen.getByRole('button', { name: 'Back' }).parentElement;
@@ -30,8 +20,24 @@ const getTourChrome = (): { header: HTMLElement; footer: HTMLElement } => {
     return { header, footer };
 };
 
-const getNonLayoutClasses = (element: HTMLElement): string[] =>
-    [...element.classList].filter((className) => !LAYOUT_CLASS_NAMES.has(className));
+const getTourCard = (): HTMLElement => screen.getByTestId('onboarding-tour-card');
+
+/** jsdom lays nothing out, so the card reports the height a case gives it. */
+const stubCardHeight = (readHeight: () => number) =>
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function measure(this: Element) {
+        if (this.getAttribute('data-testid') === 'onboarding-tour-card') {
+            return new DOMRect(0, 0, 320, readHeight());
+        }
+        return new DOMRect(0, 0, 0, 0);
+    });
+
+const addAnchor = (name: string, rect: DOMRect): HTMLElement => {
+    const anchor = document.createElement('button');
+    anchor.dataset.onboarding = name;
+    anchor.getBoundingClientRect = () => rect;
+    document.body.append(anchor);
+    return anchor;
+};
 
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(() => storeState),
@@ -64,7 +70,7 @@ describe('OnboardingTour', () => {
         expect(dialog).toHaveAttribute('aria-modal', 'true');
     });
 
-    it('should preserve the header and footer DOM, classes, order, and initial controls', () => {
+    it('should preserve the header and footer DOM, order, and initial controls', () => {
         render(<OnboardingTour />);
         const dialog = screen.getByRole('dialog', { name: 'Onboarding tour' });
         const liveRegion = screen.getByText(/This is the transport/);
@@ -72,10 +78,8 @@ describe('OnboardingTour', () => {
 
         expect(header.tagName).toBe('DIV');
         expect(footer.tagName).toBe('DIV');
-        expect(getNonLayoutClasses(header)).toEqual(['px-4', 'py-3', 'border-b', 'border-white/[0.06]']);
-        expect(getNonLayoutClasses(footer)).toEqual(['px-4', 'py-3', 'border-t', 'border-white/[0.06]']);
-        expect([...header.children].map((child) => child.textContent.trim())).toEqual(['Step 1 of 10', 'Skip tour']);
-        expect([...footer.children].map((child) => child.textContent.trim())).toEqual(['Back', 'Next']);
+        expect(Array.from(header.children, (child) => child.textContent.trim())).toEqual(['Step 1 of 10', 'Skip tour']);
+        expect(Array.from(footer.children, (child) => child.textContent.trim())).toEqual(['Back', 'Next']);
         expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
         expect(dialog).toContainElement(liveRegion);
         expect(liveRegion).toHaveAttribute('aria-live', 'polite');
@@ -112,13 +116,88 @@ describe('OnboardingTour', () => {
         try {
             render(<OnboardingTour />);
 
-            const spotlight = document.querySelector('rect[stroke="var(--color-accent-orange)"]');
-            expect(spotlight).toHaveAttribute('x', '88');
-            expect(spotlight).toHaveAttribute('width', '40');
+            // 6px around the 24px control, and half a pixel in for the 1px line.
+            const spotlight = screen.getByTestId('onboarding-spotlight-ring');
+            expect(spotlight).toHaveAttribute('x', '90.5');
+            expect(spotlight).toHaveAttribute('width', '35');
         } finally {
             hiddenAnchor.remove();
             visibleAnchor.remove();
         }
+    });
+
+    describe('card placement in a 1024 by 768 window', () => {
+        let cardHeight = 180;
+        let anchors: HTMLElement[] = [];
+        let measurement: ReturnType<typeof stubCardHeight>;
+
+        beforeEach(() => {
+            cardHeight = 180;
+            anchors = [];
+            measurement = stubCardHeight(() => cardHeight);
+        });
+
+        afterEach(() => {
+            measurement.mockRestore();
+            for (const anchor of anchors) {
+                anchor.remove();
+            }
+        });
+
+        it('puts the card 10px below the spotlight, using the height it measures', () => {
+            // A 180px card still fits under the spotlight here; one taken to be 220px tall would not.
+            anchors.push(addAnchor('transport-play', new DOMRect(400, 500, 40, 30)));
+
+            render(<OnboardingTour />);
+
+            expect(getTourCard()).toHaveStyle({ top: '546px', left: '260px' });
+        });
+
+        it('puts the card above the spotlight when there is no room below', () => {
+            anchors.push(addAnchor('transport-play', new DOMRect(400, 700, 40, 30)));
+
+            render(<OnboardingTour />);
+
+            expect(getTourCard()).toHaveStyle({ top: '504px', left: '260px' });
+        });
+
+        it('stops the card 16px from the side of the window', () => {
+            anchors.push(addAnchor('transport-play', new DOMRect(990, 16, 24, 24)));
+
+            render(<OnboardingTour />);
+
+            expect(getTourCard()).toHaveStyle({ top: '56px', left: '688px' });
+        });
+
+        it('centres the card without a spotlight when the step has no anchor', () => {
+            storeState.stepIndex = 9;
+
+            render(<OnboardingTour />);
+
+            expect(getTourCard()).toHaveStyle({ top: '294px', left: '352px' });
+            expect(screen.queryByTestId('onboarding-spotlight-ring')).toBeNull();
+        });
+
+        it('centres the card without a spotlight when the anchor is hidden', () => {
+            anchors.push(addAnchor('transport-play', new DOMRect(0, 0, 0, 0)));
+
+            render(<OnboardingTour />);
+
+            expect(getTourCard()).toHaveStyle({ top: '294px', left: '352px' });
+            expect(screen.queryByTestId('onboarding-spotlight-ring')).toBeNull();
+        });
+
+        it('measures the card again when the step changes its height', () => {
+            storeState.stepIndex = 1;
+            const { rerender } = render(<OnboardingTour />);
+            expect(getTourCard()).toHaveStyle({ top: '294px' });
+
+            cardHeight = 240;
+            storeState.stepIndex = 2;
+            rerender(<OnboardingTour />);
+
+            expect(getTourCard()).toHaveStyle({ top: '264px' });
+        });
     });
 
     it('should advance on ArrowRight', async () => {
