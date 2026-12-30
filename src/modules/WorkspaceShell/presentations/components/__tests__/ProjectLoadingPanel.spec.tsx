@@ -18,10 +18,10 @@ describe('ProjectLoadingPanel', () => {
         expect(screen.queryByText('Preparing')).not.toBeInTheDocument();
     });
 
-    it('keeps the waiting bar and the passing quip from assistive technology', () => {
+    it('writes nothing but the preparing line and the name, and keeps the waiting bar unannounced', () => {
         const { container } = render(<ProjectLoadingPanel projectName="Night Shift" preparing />);
 
+        expect(container.textContent).toBe('PreparingNight Shift');
         expect(screen.getByTestId('segment-bar')).toHaveAttribute('aria-hidden', 'true');
-        expect(container.querySelector('p:last-of-type')).toHaveAttribute('aria-hidden', 'true');
     });
 });
