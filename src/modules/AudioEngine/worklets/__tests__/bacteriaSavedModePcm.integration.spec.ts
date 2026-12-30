@@ -184,7 +184,17 @@ describe('Bacteria saved crossover audio', () => {
         audioBufferCache.holdForSession(BUFFER_ID, makeTone());
         try {
             await engine.initialize();
-            vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
+            const constructionChoices: unknown[] = [];
+            const ObservedWorkletNode = new Proxy(harness.AudioWorkletNode, {
+                construct(target, args, newTarget) {
+                    if (args[1] === 'bacteria-processor') {
+                        const options: AudioWorkletNodeOptions | undefined = args[2];
+                        constructionChoices.push(options?.processorOptions?.correctedLinearCrossover);
+                    }
+                    return Reflect.construct(target, args, newTarget);
+                },
+            });
+            vi.stubGlobal('AudioWorkletNode', ObservedWorkletNode);
             const rendered: Float32Array[] = [];
             for (const track of tracks) {
                 const warnings: string[] = [];
@@ -199,6 +209,7 @@ describe('Bacteria saved crossover audio', () => {
                 expect(channel.every(Number.isFinite)).toBe(true);
                 rendered.push(channel);
             }
+            expect(constructionChoices).toEqual([false, true, false, true]);
             const [lr4Legacy, lr4Corrected, linearLegacy, linearCorrected] = rendered;
             if (!lr4Legacy || !lr4Corrected || !linearLegacy || !linearCorrected) {
                 throw new Error('Missing rendered crossover');
@@ -208,6 +219,17 @@ describe('Bacteria saved crossover audio', () => {
             expect(energy(linearCorrected)).toBeGreaterThan(0.01);
             expect(difference(lr4Legacy, lr4Corrected)).toBeLessThan(1e-8);
             expect(difference(linearLegacy, linearCorrected)).toBeGreaterThan(0.01);
+            const firstTrack = tracks[0];
+            if (!firstTrack) {
+                throw new Error('Missing bypass control track');
+            }
+            setTrackStoreState({
+                ...defaultTrackState,
+                tracks: [{ ...firstTrack, devices: firstTrack.devices.map((device) => ({ ...device, bypassed: true })) }],
+            });
+            const dry = await renderOffline({ durationBeats: 1, sampleRate: RATE });
+            expect(energy(dry.getChannelData(0))).toBeGreaterThan(0.01);
+            expect(difference(lr4Legacy, dry.getChannelData(0))).toBeGreaterThan(0.01);
         } finally {
             setTrackStoreState({ ...defaultTrackState, tracks });
             engine.resetGraph();
