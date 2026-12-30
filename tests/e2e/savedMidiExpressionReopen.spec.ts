@@ -9,7 +9,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function expectExpressionPresence(notes: unknown, expected: readonly object[]): void {
-    expect(notes).toMatchObject(expected);
+    expect(notes).toMatchObject([...expected]);
     if (!Array.isArray(notes)) {
         throw new TypeError('MIDI notes are missing');
     }
@@ -133,7 +133,7 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
         }
         const raw = await new Promise<unknown>((resolve, reject) => {
             const open = indexedDB.open('sourdaw-projects', 1);
-            open.onerror = () => reject(open.error);
+            open.onerror = () => reject(open.error ?? new Error('Cannot open named project database'));
             open.onsuccess = () => {
                 const database = open.result;
                 const transaction = database.transaction('projects', 'readonly');
@@ -144,7 +144,7 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
                 };
                 transaction.onerror = () => {
                     database.close();
-                    reject(transaction.error);
+                    reject(transaction.error ?? new Error('Named project read failed'));
                 };
                 transaction.onabort = () => {
                     database.close();
