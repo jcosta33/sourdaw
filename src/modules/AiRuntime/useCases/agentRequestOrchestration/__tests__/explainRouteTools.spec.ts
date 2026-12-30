@@ -373,6 +373,48 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(toolNames).toContain('command.batch.propose');
     });
 
+    const trackPanModeGuidance =
+        'The Mixer track strip has one pan value control (L/C/R). It does not offer selectable track pan modes.';
+
+    async function requestTrackPanModeGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Check the controls available on the track strip.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('How do I switch the track pan mode in the Mixer?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    it('supplies the track pan-mode limitation to Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestTrackPanModeGuidance('explain');
+        expect(systemPrompt).toContain(trackPanModeGuidance);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits the track pan-mode limitation from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestTrackPanModeGuidance('plan');
+        expect(systemPrompt).not.toContain(trackPanModeGuidance);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
     it('carries conditional fader undo guidance through read-only command search receipts', async () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
