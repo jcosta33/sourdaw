@@ -74,6 +74,7 @@ export const BacteriaHeader = ({
                     <Button
                         type="button"
                         size="panel"
+                        className="mr-2.5"
                         aria-pressed={Boolean(patch.bypass)}
                         onClick={() => panel.setParam('bypass', !patch.bypass)}
                     >
@@ -82,7 +83,6 @@ export const BacteriaHeader = ({
                     <DawTabStrip
                         size="regular"
                         label="Bacteria sections"
-                        className="ml-2.5"
                         idPrefix={tabsId}
                         items={SECTIONS.map((name) => ({ id: name, label: name }))}
                         activeId={section}
