@@ -177,13 +177,17 @@ describe('Grinder imported capture offline PCM', () => {
     it('renders distinct full models even when their scalar profiles match', async () => {
         const previousLibrary = grinderNeuralLibraryStore.value;
         const previousStore = grinderStore.value;
-        harness.installWorkletGlobals({ sampleRate: RATE });
-        vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
-        vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
-        await importWorkletProcessor('metering-processor');
-        await importWorkletProcessor('grinder-processor');
-        configureDeviceRuntimeSink();
+        const workletGlobals = ['currentFrame', 'sampleRate'].map((key) => ({
+            key,
+            descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
+        }));
         try {
+            harness.installWorkletGlobals({ sampleRate: RATE });
+            vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
+            vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
+            await importWorkletProcessor('metering-processor');
+            await importWorkletProcessor('grinder-processor');
+            configureDeviceRuntimeSink();
             grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
             mocks.pickFiles.mockResolvedValueOnce([captureFile('a.nam', false), captureFile('b.nam', true)]);
             mocks.persist.mockResolvedValue({ ok: true });
@@ -273,6 +277,13 @@ describe('Grinder imported capture offline PCM', () => {
             expect(fingerprintError(b, referenceB)).toBeLessThan(fingerprintError(b, referenceA));
         } finally {
             vi.unstubAllGlobals();
+            for (const { key, descriptor } of workletGlobals) {
+                if (descriptor) {
+                    Object.defineProperty(globalThis, key, descriptor);
+                } else {
+                    Reflect.deleteProperty(globalThis, key);
+                }
+            }
             grinderNeuralLibraryStore.set(previousLibrary);
             grinderStore.set(previousStore);
         }
