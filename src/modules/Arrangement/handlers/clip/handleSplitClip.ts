@@ -50,6 +50,10 @@ const pendingDescriptions = new WeakMap<object, PendingSplitDescription>();
 const preparedSourceClocks = new WeakMap<object, TempoSourceClock>();
 const preparedSourceRoots = new WeakMap<object, string>();
 
+function recordedReplayContext(context?: HandlerMaterializationContext) {
+    return context?.replaysRecordedHistory === true ? { replaysRecordedHistory: true } : undefined;
+}
+
 function prepareAction(action: SplitClipAction, context?: HandlerMaterializationContext) {
     const captured = preparedClipSplits.get(action);
     if (captured) {
@@ -57,7 +61,7 @@ function prepareAction(action: SplitClipAction, context?: HandlerMaterialization
     }
     const rightClipId = action.payload.rightClipId ?? getNextAppActionClipId();
     action.payload.rightClipId = rightClipId;
-    const replayContext = context?.replaysRecordedHistory === true ? { replaysRecordedHistory: true } : undefined;
+    const replayContext = recordedReplayContext(context);
     const prefix = projectClipReplayPrefix(
         context?.preparedPrefix ?? context?.actions.slice(0, context.actionIndex),
         undefined,

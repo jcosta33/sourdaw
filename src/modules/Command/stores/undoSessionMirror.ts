@@ -78,6 +78,10 @@ function readForwardOrigin(value: unknown): ForwardOrigin | undefined | null {
     return value.forwardOrigin === 'revert' ? 'revert' : null;
 }
 
+function isSerializableActionEntry(entry: UndoEntry): entry is ActionUndoEntry {
+    return isActionEntry(entry) && readForwardOrigin(entry) !== null;
+}
+
 function getActionContract(action: unknown): SessionActionContract | null {
     if (!isRecord(action) || typeof action.type !== 'string') {
         return null;
@@ -138,10 +142,7 @@ function actionMatchesCurrentContract(
 }
 
 function serializeSessionActionEntry(entry: UndoEntry): SerializedActionUndoEntry | null {
-    if (!isActionEntry(entry)) {
-        return null;
-    }
-    if (readForwardOrigin(entry) === null) {
+    if (!isSerializableActionEntry(entry)) {
         return null;
     }
     const actionOperationVersion = getCurrentOperationVersion(entry.action, true);
@@ -189,6 +190,34 @@ function getOptionalString(value: Record<string, unknown>, key: string): string 
     return maybeString;
 }
 
+type StoredActionEntryFields = {
+    readonly record: Record<string, unknown>;
+    readonly id: string;
+    readonly label: string;
+    readonly timestamp: number;
+    readonly forwardOrigin: ForwardOrigin | undefined;
+};
+
+function readStoredActionEntryFields(value: unknown): StoredActionEntryFields | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    if (value.kind !== undefined && value.kind !== 'action') {
+        return null;
+    }
+    if (typeof value.id !== 'string' || typeof value.label !== 'string') {
+        return null;
+    }
+    if (typeof value.timestamp !== 'number' || !Number.isFinite(value.timestamp)) {
+        return null;
+    }
+    const forwardOrigin = readForwardOrigin(value);
+    if (forwardOrigin === null) {
+        return null;
+    }
+    return { record: value, id: value.id, label: value.label, timestamp: value.timestamp, forwardOrigin };
+}
+
 function getPersistedGroupId(value: unknown): string | undefined {
     return isRecord(value) && typeof value.groupId === 'string' ? value.groupId : undefined;
 }
@@ -206,31 +235,20 @@ function getReachableUnitEnd(values: readonly unknown[], start: number): number 
 }
 
 function sanitizeStoredEntry(value: unknown): ActionUndoEntry | null {
-    if (!isRecord(value)) {
+    const fields = readStoredActionEntryFields(value);
+    if (fields === null) {
         return null;
     }
-    if (value.kind !== undefined && value.kind !== 'action') {
-        return null;
-    }
-    if (typeof value.id !== 'string' || typeof value.label !== 'string') {
-        return null;
-    }
-    if (typeof value.timestamp !== 'number' || !Number.isFinite(value.timestamp)) {
-        return null;
-    }
-    const forwardOrigin = readForwardOrigin(value);
-    if (forwardOrigin === null) {
-        return null;
-    }
+    const { record, id, label, timestamp, forwardOrigin } = fields;
 
-    const action = value.action;
-    const actionOperationVersion = getStoredOperationVersion(value, 'actionOperationVersion');
+    const action = record.action;
+    const actionOperationVersion = getStoredOperationVersion(record, 'actionOperationVersion');
     if (actionOperationVersion === null || !actionMatchesCurrentContract(action, actionOperationVersion, true)) {
         return null;
     }
 
-    const storedInverseAction = value.inverseAction;
-    const inverseActionOperationVersion = getStoredOperationVersion(value, 'inverseActionOperationVersion');
+    const storedInverseAction = record.inverseAction;
+    const inverseActionOperationVersion = getStoredOperationVersion(record, 'inverseActionOperationVersion');
     if (inverseActionOperationVersion === null) {
         return null;
     }
@@ -246,8 +264,8 @@ function sanitizeStoredEntry(value: unknown): ActionUndoEntry | null {
         return null;
     }
 
-    const storedRedoAction = value.redoAction;
-    const redoActionOperationVersion = getStoredOperationVersion(value, 'redoActionOperationVersion');
+    const storedRedoAction = record.redoAction;
+    const redoActionOperationVersion = getStoredOperationVersion(record, 'redoActionOperationVersion');
     if (redoActionOperationVersion === null) {
         return null;
     }
@@ -263,28 +281,28 @@ function sanitizeStoredEntry(value: unknown): ActionUndoEntry | null {
         return null;
     }
 
-    const source = value.source ?? 'manual';
+    const source = record.source ?? 'manual';
     if (!isUndoSource(source)) {
         return null;
     }
 
-    const groupId = getOptionalString(value, 'groupId');
+    const groupId = getOptionalString(record, 'groupId');
     if (groupId === null) {
         return null;
     }
 
-    const groupLabel = getOptionalString(value, 'groupLabel');
+    const groupLabel = getOptionalString(record, 'groupLabel');
     if (groupLabel === null) {
         return null;
     }
 
     const entry: ActionUndoEntry = {
-        id: value.id,
+        id,
         kind: 'action',
-        label: value.label,
+        label,
         action,
         inverseAction,
-        timestamp: value.timestamp,
+        timestamp,
         source,
     };
 

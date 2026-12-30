@@ -5093,11 +5093,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/useCases/clipEditing/captureClipSplitSource.ts": {
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/clipEditing/captureRestoreClipCommitValidation.ts": {
         "eslint/complexity": {
             "count": 1
