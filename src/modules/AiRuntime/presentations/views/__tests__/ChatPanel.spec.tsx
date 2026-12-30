@@ -1,3 +1,5 @@
+import { type ReactNode } from 'react';
+
 import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -8,9 +10,12 @@ import {
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
 import * as crdtUseCases from '#/modules/CrdtDocument/useCases';
+import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 
 import { type ChatMessage } from '../../../models/Chat';
 import { MISSING_EXACT_CHECKPOINT_RECOVERY_REASON } from '../../../models/GetPendingEffectRecoveryPolicy';
+import { aiActionHistoryStore } from '../../../stores/aiActionHistoryStore';
+import { mixAnalysisStore } from '../../../stores/mixAnalysisStore';
 import { digestCommandBatchContent } from '../../../useCases/digestCommandBatchContent';
 import * as retainedReviewProjection from '../../../useCases/selectRetainedSectionRenderManualReviews';
 import { ChatPanel } from '../ChatPanel';
@@ -180,6 +185,9 @@ vi.mock('../../components/ChatComposer', () => ({
         onExecutionModeChange,
         isGenerating,
         inputValue,
+        llmAvailable,
+        isCheckingLlmAvailability,
+        routeBadge,
     }: {
         executionMode?: string;
         onSend: () => void;
@@ -188,8 +196,16 @@ vi.mock('../../components/ChatComposer', () => ({
         onExecutionModeChange?: (mode: string) => void;
         isGenerating: boolean;
         inputValue: string;
+        llmAvailable: boolean;
+        isCheckingLlmAvailability: boolean;
+        routeBadge?: ReactNode;
     }) => (
-        <div data-testid="chat-composer">
+        <div
+            data-testid="chat-composer"
+            data-llm-available={String(llmAvailable)}
+            data-checking-availability={String(isCheckingLlmAvailability)}
+        >
+            {routeBadge}
             <label>
                 Agent execution mode
                 <select value={executionMode} onChange={(event) => onExecutionModeChange?.(event.target.value)}>
@@ -366,6 +382,11 @@ function usePendingChatState(
     useStoreMock.mockImplementation(usePendingFixtureStore);
 }
 
+async function chooseFromMoreMenu(item: string): Promise<void> {
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'More chat actions' }), { pointerId: 1 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
 describe('ChatPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -416,7 +437,7 @@ describe('ChatPanel', () => {
 
     it('should render without crashing', () => {
         render(<ChatPanel />);
-        expect(screen.getByText('AI Chat')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Agent' })).toBeInTheDocument();
     });
 
     it('should render with custom style', () => {
@@ -431,20 +452,62 @@ describe('ChatPanel', () => {
         expect(screen.getByText(/Say something to get the dough rising/)).toBeInTheDocument();
     });
 
-    it('clears saved creative context after a reload leaves the chat transcript empty', () => {
+    it('clears saved creative context after a reload leaves the chat transcript empty', async () => {
         const storageKey = 'sourdaw-creative-thread-session';
         sessionStorage.setItem(storageKey, 'saved creative context');
         try {
             render(<ChatPanel />);
             expect(screen.getByText('The kitchen is quiet')).toBeInTheDocument();
-            const clearButton = screen.getByRole('button', { name: 'Clear chat history' });
-            expect(clearButton).toBeEnabled();
-            fireEvent.click(clearButton);
+            await chooseFromMoreMenu('Clear chat history');
             expect(clearChatMessages).toHaveBeenCalled();
             expect(sessionStorage.getItem(storageKey)).toBeNull();
         } finally {
             sessionStorage.removeItem(storageKey);
         }
+    });
+
+    it('refuses to clear the chat history while a request is generating', async () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({ ...chatState, isGenerating: true });
+        render(<ChatPanel />);
+
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'More chat actions' }), { pointerId: 1 });
+        const clearItem = await screen.findByRole('menuitem', { name: 'Clear chat history' });
+        expect(clearItem).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(clearItem);
+
+        expect(clearChatMessages).not.toHaveBeenCalled();
+    });
+
+    it('shows and hides the action history from the More menu', async () => {
+        render(<ChatPanel />);
+        expect(aiActionHistoryStore.value?.panelOpen).toBe(false);
+
+        await chooseFromMoreMenu('Action history');
+        expect(aiActionHistoryStore.value?.panelOpen).toBe(true);
+
+        await chooseFromMoreMenu('Action history');
+        expect(aiActionHistoryStore.value?.panelOpen).toBe(false);
+    });
+
+    it('shows and hides the mix analysis from the More menu', async () => {
+        render(<ChatPanel />);
+        expect(mixAnalysisStore.value?.panelOpen).toBe(false);
+
+        await chooseFromMoreMenu('Mix analysis');
+        expect(mixAnalysisStore.value?.panelOpen).toBe(true);
+
+        await chooseFromMoreMenu('Mix analysis');
+        expect(mixAnalysisStore.value?.panelOpen).toBe(false);
+    });
+
+    it('asks the shell to show the Agent tab from the More menu', async () => {
+        const emit = vi.fn(async () => undefined);
+        setWorkspaceEventBus({ emit, on: vi.fn(() => () => undefined) });
+        render(<ChatPanel />);
+
+        await chooseFromMoreMenu('Open the Agent tab');
+
+        expect(emit).toHaveBeenCalledExactlyOnceWith('bottomDock.showAgent', undefined);
     });
 
     it('should render close chat button', () => {
@@ -455,27 +518,30 @@ describe('ChatPanel', () => {
         expect(toggleChat).toHaveBeenCalled();
     });
 
-    it('should show LLM unavailable warning when not available', () => {
+    it('tells the composer the AI is unavailable when no model is ready', () => {
         capabilityStore.set({ phase: 'error', message: 'adapter unavailable' });
         (isLlmAvailable as ReturnType<typeof vi.fn>).mockReturnValue(false);
 
         render(<ChatPanel />);
-        expect(screen.getByText('AI Not Available')).toBeInTheDocument();
+        const composer = screen.getByTestId('chat-composer');
+        expect(composer).toHaveAttribute('data-llm-available', 'false');
+        expect(composer).toHaveAttribute('data-checking-availability', 'false');
     });
 
     it('re-renders from capability checking to available when BrowserAi detection completes', () => {
         capabilityStore.set({ phase: 'detecting' });
         (isLlmAvailable as ReturnType<typeof vi.fn>).mockImplementation(isWebGpuAvailable);
         render(<ChatPanel />);
-        expect(screen.getByText('Checking AI availability')).toBeInTheDocument();
+        const composer = screen.getByTestId('chat-composer');
+        expect(composer).toHaveAttribute('data-checking-availability', 'true');
         expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
 
         act(() => {
             capabilityStore.set({ phase: 'done', report: capabilityReport });
         });
 
-        expect(screen.queryByText('Checking AI availability')).not.toBeInTheDocument();
-        expect(screen.queryByText('AI Not Available')).not.toBeInTheDocument();
+        expect(composer).toHaveAttribute('data-checking-availability', 'false');
+        expect(composer).toHaveAttribute('data-llm-available', 'true');
         expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     });
 
@@ -834,11 +900,32 @@ describe('ChatPanel', () => {
         });
     });
 
-    it('shows the shell-supplied route badge in its header while AI is available', () => {
+    it('hands the shell-supplied route badge to the composer while AI is available', () => {
         render(<ChatPanel routeBadge={<span role="status">Answering with Browser · Pro</span>} />);
 
-        expect(screen.getByRole('status')).toHaveTextContent('Answering with Browser · Pro');
-        expect(screen.queryByText('AI Not Available')).not.toBeInTheDocument();
+        const composer = screen.getByTestId('chat-composer');
+        expect(composer).toHaveAttribute('data-llm-available', 'true');
+        expect(within(composer).getByRole('status')).toHaveTextContent('Answering with Browser · Pro');
+    });
+
+    it('marks a failed answer in words as well as with its lamp', () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            ...chatState,
+            messages: [
+                {
+                    id: 'failed-answer',
+                    role: 'assistant',
+                    content: 'The provider did not reply.',
+                    timestamp: 1,
+                    error: 'The provider did not reply.',
+                },
+            ],
+        });
+
+        render(<ChatPanel />);
+
+        expect(screen.getByText('The provider did not reply.')).toBeInTheDocument();
+        expect(screen.getByText('Failed')).toBeInTheDocument();
     });
 
     it('offers Skip batch and Stop run on a vibe batch card, skipping that card on activation', () => {
@@ -1931,7 +2018,8 @@ describe('ChatPanel', () => {
 
     it('should have correct accessibility attributes', () => {
         render(<ChatPanel />);
-        const panel = screen.getByText('AI Chat').closest('[class*="flex-col"]');
-        expect(panel).toBeInTheDocument();
+        const panel = screen.getByRole('complementary', { name: 'Agent' });
+        expect(within(panel).getByRole('heading', { name: 'Agent' })).toBeInTheDocument();
+        expect(within(panel).getByRole('log')).toBeInTheDocument();
     });
 });

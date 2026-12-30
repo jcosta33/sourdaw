@@ -21,10 +21,8 @@ test.describe('Workspace Panels', () => {
         const chatPanelEmptyState = page.getByText('The kitchen is quiet');
         await expect(chatPanelEmptyState).toBeVisible();
 
-        // Check for basic chat UI element (ChatComposer placeholder usually says 'Message...' or similar)
-        // ChatComposer uses a standard textarea
-        const input = page.getByPlaceholder(/message/i).or(page.getByRole('textbox'));
-        await expect(input.first()).toBeVisible();
+        const input = page.getByRole('textbox', { name: 'Chat message input' });
+        await expect(input).toBeVisible();
 
         // Close it
         await toggleButton.click();

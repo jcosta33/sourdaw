@@ -1,6 +1,6 @@
-import { type ReactElement } from 'react';
+import { Fragment, type ReactElement } from 'react';
 
-import { Bot, RotateCw } from 'lucide-react';
+import { RotateCw } from 'lucide-react';
 
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -35,14 +35,22 @@ export type ChatThreadProps = Pick<
 
 function ChatEmptyState(): ReactElement {
     return (
-        <Stack align="center" justify="center" className="h-full text-center px-6 opacity-60">
-            <Bot className="size-8 mx-auto mb-3 text-muted-foreground" />
-            <h3 className="text-sm font-medium text-foreground mb-1">The kitchen is quiet</h3>
-            <p className="text-xs text-muted-foreground">
-                Say something to get the dough rising. Ask about music production, navigating this DAW, or analyzing
-                your project.
+        <Stack className="gap-[3px]">
+            <h3 className="text-sm leading-5 text-text-primary">The kitchen is quiet</h3>
+            <p className="text-xs leading-[18px] text-text-secondary">
+                Say something to get the dough rising. Ask about music production, finding your way around, or your
+                project.
             </p>
         </Stack>
+    );
+}
+
+function TurnDivider(): ReactElement {
+    return (
+        <div
+            aria-hidden="true"
+            className="-mx-3 mt-[7px] mb-[9px] h-px shrink-0 bg-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]"
+        />
     );
 }
 
@@ -141,6 +149,63 @@ function PreparedStemRepairNotice({ recovery }: { recovery: PreparedStemImportMa
     );
 }
 
+type ChatRecoveryNoticesProps = Pick<
+    ChatThreadProps,
+    | 'pendingEffectContinuations'
+    | 'preparedStemManualRepairs'
+    | 'retainedSectionRenderManualReviews'
+    | 'handleRecoverPendingEffects'
+    | 'setRetainedReviewStatusMessage'
+    | 'retainedPreviewCoordinator'
+> & {
+    isGenerating: boolean;
+};
+
+function ChatRecoveryNotices({
+    pendingEffectContinuations,
+    preparedStemManualRepairs,
+    retainedSectionRenderManualReviews,
+    handleRecoverPendingEffects,
+    setRetainedReviewStatusMessage,
+    retainedPreviewCoordinator,
+    isGenerating,
+}: ChatRecoveryNoticesProps): ReactElement | null {
+    if (
+        pendingEffectContinuations.length === 0 &&
+        preparedStemManualRepairs.length === 0 &&
+        retainedSectionRenderManualReviews.length === 0
+    ) {
+        return null;
+    }
+    return (
+        <Stack className="mt-4 gap-5 first:mt-0">
+            {pendingEffectContinuations.map((continuation) => (
+                <PendingEffectRecoveryCard
+                    key={`${continuation.runId}:${continuation.batchId}`}
+                    continuation={continuation}
+                    retainedReviews={retainedSectionRenderManualReviews}
+                    isGenerating={isGenerating}
+                    onRecover={handleRecoverPendingEffects}
+                />
+            ))}
+            {retainedSectionRenderManualReviews.map((review) => (
+                <RetainedSectionRenderManualReview
+                    key={`${review.binding.runId}:${review.binding.batchId}`}
+                    review={review}
+                    onStatus={setRetainedReviewStatusMessage}
+                    previewCoordinator={retainedPreviewCoordinator}
+                />
+            ))}
+            {preparedStemManualRepairs.map((recovery) => (
+                <PreparedStemRepairNotice
+                    key={`${recovery.runId}:${recovery.batchId}:prepared-stems`}
+                    recovery={recovery}
+                />
+            ))}
+        </Stack>
+    );
+}
+
 export function ChatThread({
     chatState,
     pendingEffectContinuations,
@@ -163,42 +228,31 @@ export function ChatThread({
     ) {
         return <ChatEmptyState />;
     }
+    const firstRequestId = chatState.messages.find((message) => message.role === 'user')?.id;
     return (
-        <Stack className="w-full gap-5">
+        <Stack className="w-full gap-[3px]">
             {chatState.messages.map((msg) => (
-                <ChatMessageItem
-                    key={msg.id}
-                    msg={msg}
-                    isGenerating={chatState.isGenerating}
-                    onConfirmPendingActions={handleConfirmPendingActions}
-                    onCancelPendingActions={handleCancelPendingActions}
-                    onProposeSuggestion={handleProposeSuggestion}
-                    onStopRun={handleStopRun}
-                />
+                <Fragment key={msg.id}>
+                    {msg.role === 'user' && msg.id !== firstRequestId ? <TurnDivider /> : null}
+                    <ChatMessageItem
+                        msg={msg}
+                        isGenerating={chatState.isGenerating}
+                        onConfirmPendingActions={handleConfirmPendingActions}
+                        onCancelPendingActions={handleCancelPendingActions}
+                        onProposeSuggestion={handleProposeSuggestion}
+                        onStopRun={handleStopRun}
+                    />
+                </Fragment>
             ))}
-            {pendingEffectContinuations.map((continuation) => (
-                <PendingEffectRecoveryCard
-                    key={`${continuation.runId}:${continuation.batchId}`}
-                    continuation={continuation}
-                    retainedReviews={retainedSectionRenderManualReviews}
-                    isGenerating={chatState.isGenerating}
-                    onRecover={handleRecoverPendingEffects}
-                />
-            ))}
-            {retainedSectionRenderManualReviews.map((review) => (
-                <RetainedSectionRenderManualReview
-                    key={`${review.binding.runId}:${review.binding.batchId}`}
-                    review={review}
-                    onStatus={setRetainedReviewStatusMessage}
-                    previewCoordinator={retainedPreviewCoordinator}
-                />
-            ))}
-            {preparedStemManualRepairs.map((recovery) => (
-                <PreparedStemRepairNotice
-                    key={`${recovery.runId}:${recovery.batchId}:prepared-stems`}
-                    recovery={recovery}
-                />
-            ))}
+            <ChatRecoveryNotices
+                pendingEffectContinuations={pendingEffectContinuations}
+                preparedStemManualRepairs={preparedStemManualRepairs}
+                retainedSectionRenderManualReviews={retainedSectionRenderManualReviews}
+                handleRecoverPendingEffects={handleRecoverPendingEffects}
+                setRetainedReviewStatusMessage={setRetainedReviewStatusMessage}
+                retainedPreviewCoordinator={retainedPreviewCoordinator}
+                isGenerating={chatState.isGenerating}
+            />
             <div ref={messagesEndRef} className="h-2 w-full shrink-0" />
         </Stack>
     );

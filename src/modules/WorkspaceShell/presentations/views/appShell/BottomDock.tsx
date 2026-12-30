@@ -1,4 +1,13 @@
-import { type ReactElement, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import {
+    type Dispatch,
+    type ReactElement,
+    type ReactNode,
+    type RefObject,
+    type SetStateAction,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
@@ -18,6 +27,7 @@ import { AutomationBottomPanel, ClipView } from '#/modules/TimelineEditor/presen
 import { VIRTUAL_KEYBOARD_HEIGHT_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
 import { clamp } from '#/utils/Math/clamp';
 
+import { onShowBottomDockAgent } from '../../../useCases/panels/bottomDock/onShowBottomDockAgent';
 import { onShowBottomDockEditor } from '../../../useCases/panels/bottomDock/onShowBottomDockEditor';
 import { onShowDevicePanel } from '../../../useCases/panels/devicePanels/onShowDevicePanel';
 import { openMixer } from '../../../useCases/togglePanel/panelToggles/openMixer';
@@ -125,6 +135,18 @@ export type BottomDockTabs = {
     reviewAgentRun: (runId: string) => void;
 };
 
+const useShowAgentTabRequest = (
+    selectedClipId: string | null,
+    setBottomTabState: Dispatch<SetStateAction<BottomTabState>>
+): void => {
+    useEffect(() => {
+        return onShowBottomDockAgent(() => {
+            setBottomTabState({ value: 'agent', selectedClipId });
+            updateWorkspaceState({ mixerOpen: true });
+        });
+    }, [selectedClipId, setBottomTabState]);
+};
+
 export const useBottomDockTabs = ({
     selectedClipId,
     isAudioClipSelected,
@@ -213,6 +235,8 @@ export const useBottomDockTabs = ({
             }
         });
     }, [mixerOpen, selectedClipId]);
+
+    useShowAgentTabRequest(selectedClipId, setBottomTabState);
 
     const visibleBottomTabs = BOTTOM_TABS.filter((tab) =>
         isBottomTabVisible(tab.id, { isAudioClipSelected, takesTabAvailable })

@@ -55,8 +55,8 @@ test.describe('AI Chat Panel — Composer', () => {
         await page.getByRole('button', { name: 'Toggle AI chat panel' }).click();
         await page.waitForTimeout(500);
 
-        const composer = page.getByPlaceholder(/message/i).or(page.getByRole('textbox').last());
-        await expect(composer.first()).toBeVisible({ timeout: 5000 });
+        const composer = page.getByRole('textbox', { name: 'Chat message input' });
+        await expect(composer).toBeVisible({ timeout: 5000 });
     });
 });
 

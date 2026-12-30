@@ -88,6 +88,8 @@ function ComposerHarness({ mode = 'apply' }: { mode?: 'apply' | 'explain' }): Re
                     latestSubmission = sendChatMessage(input, { mode });
                 }}
                 onStop={stopGenerating}
+                llmAvailable={false}
+                isCheckingLlmAvailability={false}
             />
         </>
     );
@@ -163,7 +165,7 @@ describe('chat composer without a model backend', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Chat message input' }), {
             target: { value: 'toggle loop' },
         });
-        fireEvent.click(screen.getAllByRole('button').at(-1)!);
+        fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
         await act(async () => {
             await latestSubmission;
         });
@@ -189,7 +191,7 @@ describe('chat composer without a model backend', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Chat message input' }), {
             target: { value: 'make the chorus warmer' },
         });
-        fireEvent.click(screen.getAllByRole('button').at(-1)!);
+        fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
         await act(async () => {
             await latestSubmission;
         });
@@ -211,7 +213,7 @@ describe('chat composer without a model backend', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Chat message input' }), {
             target: { value: 'explain the chorus balance' },
         });
-        fireEvent.click(screen.getAllByRole('button').at(-1)!);
+        fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
 
         await expect(latestSubmission).rejects.toThrow('No AI backend available.');
         expect(captureProjectRevision()).toBe(revisionBefore);
@@ -226,7 +228,7 @@ describe('chat composer without a model backend', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Chat message input' }), {
             target: { value: 'set tempo to 128' },
         });
-        fireEvent.click(screen.getAllByRole('button').at(-1)!);
+        fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
         stopGenerating();
         await act(async () => {
             await latestSubmission;
