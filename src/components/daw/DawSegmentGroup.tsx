@@ -28,7 +28,7 @@ const PART_CLASS_NAME = cn(
 const IDLE_CLASS_NAME = cn(PICK_ONE_ROW_CLASS_NAMES.idle, CHOICE_HOVER_CLASS_NAME, 'cursor-pointer');
 
 /** A part that can't be used is dim, but the chosen one is a value and keeps its bright label. */
-const stateClassName = (chosen: boolean, disabled: boolean): string => {
+const stateClassName = ({ chosen, disabled }: { chosen: boolean; disabled: boolean }): string => {
     if (chosen) {
         return PICK_ONE_ROW_CLASS_NAMES.selected;
     }
@@ -64,7 +64,10 @@ export const DawSegmentGroup = <Value extends string>({
                     key={option.value}
                     value={option.value}
                     disabled={option.disabled}
-                    className={cn(PART_CLASS_NAME, stateClassName(option.value === value, option.disabled === true))}
+                    className={cn(
+                        PART_CLASS_NAME,
+                        stateClassName({ chosen: option.value === value, disabled: option.disabled === true })
+                    )}
                 >
                     {option.label}
                 </RadioGroup.Item>
