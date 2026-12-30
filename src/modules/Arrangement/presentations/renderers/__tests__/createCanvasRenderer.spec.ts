@@ -790,6 +790,13 @@ describe('createCanvasRenderer', () => {
                 const disjoint = labels.find(({ text }) => text === 'Take A')!;
                 expect(disjoint).toBeDefined();
                 expect(notes.some((note) => note.alpha === 1 && note.x + note.w < disjoint.x)).toBe(true);
+                const lastDisjointNote = Math.max(...notes.map((note) => note.paintCount));
+                const disjointBacking = paints.slice(0, disjoint.paintCount).some((paint, index) =>
+                    index >= lastDisjointNote && paint.ink === palette.lane.css && paint.alpha === 1 &&
+                    paint.x <= disjoint.x && paint.x + paint.w >= disjoint.x + 10 &&
+                    paint.y <= disjoint.y - 10 && paint.y + paint.h >= disjoint.y
+                );
+                expect(disjointBacking).toBe(false);
             } finally {
                 mocks.drawClip.mockReset();
             }

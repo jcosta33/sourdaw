@@ -5029,6 +5029,7 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
             };
             const clip = full_width_clip('c', {
                 type: 'midi',
+                endBeat: 8,
                 audioBufferId: undefined,
                 isInlineEditing: true,
                 midiNotes: [
@@ -5053,11 +5054,20 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
             const rects = decode_rects(handles, canvas);
             const palette = readTimelinePalette();
             const notes = rects_in(rects, palette.clipInk('#336699', 'selected').content.rgba, 1);
-            const labelQuad = handles.textQuadWrites.at(-1)!;
-            const x = ((labelQuad[0]! + 1) / 2) * canvas.width;
-            const top = ((1 - labelQuad[1]!) / 2) * canvas.height;
-            const right = ((labelQuad[6]! + 1) / 2) * canvas.width;
-            const bottom = ((1 - labelQuad[13]!) / 2) * canvas.height;
+            const labelBounds = () => {
+                const quad = handles.textQuadWrites.at(-1)!;
+                const vertices = [0, 4, 8, 12, 16, 20].map((offset) => ({
+                    x: Math.round(((quad[offset]! + 1) / 2) * canvas.width),
+                    y: Math.round(((1 - quad[offset + 1]!) / 2) * canvas.height),
+                }));
+                return {
+                    x: Math.min(...vertices.map((vertex) => vertex.x)),
+                    right: Math.max(...vertices.map((vertex) => vertex.x)),
+                    top: Math.min(...vertices.map((vertex) => vertex.y)),
+                    bottom: Math.max(...vertices.map((vertex) => vertex.y)),
+                };
+            };
+            const { x, top, right, bottom } = labelBounds();
             expect(notes.some((rect) => rect.x1 < right && rect.x2 > x && rect.y1 < bottom && rect.y2 > top)).toBe(true);
 
             const backing = rects_in(rects, palette.lane.rgba, 1).findLast((rect) =>
@@ -5094,6 +5104,14 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
             const disjoint = decode_rects(handles, canvas);
             const fullNotes = rects_in(disjoint, palette.clipInk('#336699', 'selected').content.rgba, 1);
             expect(fullNotes.some((rect) => rect.x1 < 60 && rect.x2 > 60)).toBe(true);
+            const disjointLabel = labelBounds();
+            const lastDisjointNote = Math.max(...fullNotes.map((note) => disjoint.indexOf(note)));
+            const disjointBacking = rects_in(disjoint, palette.lane.rgba, 1).some((rect) =>
+                disjoint.indexOf(rect) > lastDisjointNote &&
+                rect.x1 <= disjointLabel.x && rect.x2 >= disjointLabel.right &&
+                rect.y1 <= disjointLabel.top && rect.y2 >= disjointLabel.bottom
+            );
+            expect(disjointBacking).toBe(false);
         } finally {
             removeShippedTheme();
         }
