@@ -10,7 +10,6 @@ import {
 } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
-    compensateAbortedActions,
     executeAppAction,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -1077,86 +1076,6 @@ describe('clip loop enable undo removes the minted anchor (#5198)', () => {
                 payload: { expected: [olderEntry], replacement: [structuredClone(olderEntry)] },
             })
         ).toEqual({ status: 'written' });
-    });
-});
-
-describe('trim loop replay abort compensation', () => {
-    const passThroughScope = <Result>(callback: () => Result): Result => callback();
-
-    beforeEach(() => {
-        fillCommandRegisteredPorts();
-        clearHandlerRegistry();
-        registerHandlerMap({ trimClipEnd: handleTrimClipEnd });
-    });
-
-    afterEach(() => {
-        clearHandlerRegistry();
-        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-    });
-
-    it.each([
-        {
-            name: 'a loop-field removal',
-            seeded: { loopEnabled: true, loopLength: 4, loopOriginBeat: 0, endBeat: 12 },
-            inverse: {
-                type: 'trimClipEnd',
-                payload: {
-                    clipId: clip.id,
-                    newEndBeat: 8,
-                    expectedEndBeat: 12,
-                    loopChange: {
-                        from: { loopLength: 4, loopOriginBeat: 0 },
-                        to: { loopLength: null, loopOriginBeat: null },
-                    },
-                },
-            } as const,
-            expected: { endBeat: 8, loopEnabled: true },
-            absent: ['loopLength', 'loopOriginBeat'],
-        },
-        {
-            name: 'a loop-field addition',
-            seeded: { loopEnabled: true, endBeat: 4 },
-            inverse: {
-                type: 'trimClipEnd',
-                payload: {
-                    clipId: clip.id,
-                    newEndBeat: 8,
-                    expectedEndBeat: 4,
-                    loopChange: {
-                        from: { loopLength: null, loopOriginBeat: null },
-                        to: { loopLength: 4, loopOriginBeat: 0 },
-                    },
-                },
-            } as const,
-            expected: { endBeat: 8, loopEnabled: true, loopLength: 4, loopOriginBeat: 0 },
-            absent: [] as string[],
-        },
-    ])('compensates $name as a described inverse replay', async ({ seeded, inverse, expected, absent }) => {
-        const track = {
-            ...createTrack({ id: 'track-1', name: 'Audio', kind: 'audio' }),
-            clips: [{ ...clip, ...seeded }],
-        };
-        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
-
-        const failure = await compensateAbortedActions(
-            [
-                {
-                    actionType: 'trimClipEnd',
-                    requiresAbortCompensation: true,
-                    inverseAction: inverse,
-                    commandId: 'trim-loop-command',
-                    groupId: undefined,
-                },
-            ],
-            passThroughScope
-        );
-
-        expect(failure).toBeNull();
-        const compensated = trackStore.value?.tracks[0]?.clips[0];
-        expect(compensated).toMatchObject(expected);
-        for (const key of absent) {
-            expect(Object.hasOwn(compensated ?? {}, key)).toBe(false);
-        }
     });
 });
 

@@ -1116,7 +1116,7 @@ describe('clip edits batched with actions the plan does not project', () => {
 
         await executeAppAction({ type: 'splitClip', payload: { clipId: CLIP_ID, beat: 8 } });
         flushAutomergeStorageWrites();
-        const capturedSplit = undoStore.value?.past.at(-1);
+        const capturedSplit = undoHistoryStore.value?.past.at(-1);
         if (capturedSplit?.kind !== 'action' || capturedSplit.redoAction?.type !== 'restoreClipSplitState') {
             throw new Error('Expected the split redo snapshot');
         }
@@ -1132,7 +1132,7 @@ describe('clip edits batched with actions the plan does not project', () => {
 
         const groupId = 'legacy-leftward-split-group';
         const groupLabel = 'Legacy leftward trim then split';
-        undoStore.set({
+        undoHistoryStore.set({
             past: [],
             future: [
                 {

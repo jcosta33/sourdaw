@@ -13051,14 +13051,14 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         await executeAppAction({ type: 'trimClipEnd', payload: { clipId: 'clip-a', newEndBeat: 8 } });
         await vi.waitFor(() => expect(actionHistoryStore.value?.entries).toHaveLength(1));
         const originalHistory = actionHistoryStore.value!.entries[0]!;
-        await vi.waitFor(() => expect(undoStore.value?.past).toHaveLength(1));
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
         expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 4 });
 
         await expect(revertAction(originalHistory.id)).resolves.toEqual({ status: 'executed' });
         await vi.waitFor(() =>
             expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(2)
         );
-        const revertEntry = undoStore.value!.past[1]!;
+        const revertEntry = undoHistoryStore.value!.past[1]!;
         expect(revertEntry).toMatchObject({
             kind: 'action',
             forwardOrigin: 'revert',
@@ -13100,8 +13100,8 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
         stampSessionUndoWitness();
         reloadSavedProject();
-        expect(undoStore.value?.past).toHaveLength(2);
-        expect(undoStore.value?.past[1]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
+        expect(undoHistoryStore.value?.past[1]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
         expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 4, loopEnabled: true });
         expect(Object.hasOwn(clipOnTrack(TRACK_ID, 'clip-a') ?? {}, 'loopLength')).toBe(false);
 
@@ -13112,14 +13112,14 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         );
         stampSessionUndoWitness();
         reloadSavedProject();
-        expect(undoStore.value?.future).toHaveLength(1);
-        expect(undoStore.value?.future[0]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+        expect(undoHistoryStore.value?.future[0]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
         expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 4 });
 
         await redo();
         expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 4, loopEnabled: true });
         expect(Object.hasOwn(clipOnTrack(TRACK_ID, 'clip-a') ?? {}, 'loopLength')).toBe(false);
-        expect(undoStore.value?.future).toEqual([]);
+        expect(undoHistoryStore.value?.future).toEqual([]);
     });
 
     it('round-trips a revert-created trim after a later loop-length change', async () => {
@@ -13142,19 +13142,19 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         await executeAppAction({ type: 'trimClipEnd', payload: { clipId: 'clip-a', newEndBeat: 8 } });
         await vi.waitFor(() => expect(actionHistoryStore.value?.entries).toHaveLength(1));
         const originalHistory = actionHistoryStore.value!.entries[0]!;
-        await vi.waitFor(() => expect(undoStore.value?.past).toHaveLength(1));
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
         expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 4 });
 
         await executeAppAction({ type: 'setClipLoopLength', payload: { clipId: 'clip-a', loopLength: 2 } });
         await vi.waitFor(() => expect(actionHistoryStore.value?.entries).toHaveLength(2));
-        await vi.waitFor(() => expect(undoStore.value?.past).toHaveLength(2));
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(2));
         expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 2 });
 
         await expect(revertAction(originalHistory.id)).resolves.toEqual({ status: 'executed' });
         await vi.waitFor(() =>
             expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(3)
         );
-        const revertEntry = undoStore.value!.past[2]!;
+        const revertEntry = undoHistoryStore.value!.past[2]!;
         expect(revertEntry).toMatchObject({
             kind: 'action',
             forwardOrigin: 'revert',
@@ -13194,8 +13194,8 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
         stampSessionUndoWitness();
         reloadSavedProject();
-        expect(undoStore.value?.past).toHaveLength(3);
-        expect(undoStore.value?.past[2]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
+        expect(undoHistoryStore.value?.past).toHaveLength(3);
+        expect(undoHistoryStore.value?.past[2]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
         expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 4, loopEnabled: true, loopLength: 2 });
 
         expect((await undo()).headConsumed).toBe(true);
@@ -13205,12 +13205,12 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         );
         stampSessionUndoWitness();
         reloadSavedProject();
-        expect(undoStore.value?.future).toHaveLength(1);
-        expect(undoStore.value?.future[0]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+        expect(undoHistoryStore.value?.future[0]).toMatchObject({ kind: 'action', forwardOrigin: 'revert' });
         expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 8, loopLength: 2 });
 
         await redo();
         expect(clipOnTrack(TRACK_ID, 'clip-a')).toMatchObject({ endBeat: 4, loopEnabled: true, loopLength: 2 });
-        expect(undoStore.value?.future).toEqual([]);
+        expect(undoHistoryStore.value?.future).toEqual([]);
     });
 });

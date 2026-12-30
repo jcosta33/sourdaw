@@ -8,7 +8,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { projectOfflineAudioClipPlaybacks } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -340,7 +340,7 @@ describe('a looped clip repeats when its end is dragged out', () => {
         });
         flushAutomergeStorageWrites();
 
-        const entry = undoStore.value?.past.at(-1);
+        const entry = undoHistoryStore.value?.past.at(-1);
         expect(entry).toMatchObject({
             kind: 'action',
             forwardOrigin: 'revert',
@@ -376,16 +376,16 @@ describe('a looped clip repeats when its end is dragged out', () => {
         flushAutomergeStorageWrites();
 
         expect(readClip()).toMatchObject({ endBeat: 6, loopLength: TRIPLET_LENGTH });
-        expect(undoStore.value?.past).toHaveLength(2);
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
         await stepBack();
         expect(readClip()).toStrictEqual(before);
-        expect(undoStore.value?.past).toHaveLength(0);
-        expect(undoStore.value?.future).toHaveLength(2);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(undoHistoryStore.value?.future).toHaveLength(2);
 
         await stepForward();
         expect(readClip()).toMatchObject({ endBeat: 6, loopLength: TRIPLET_LENGTH });
-        expect(undoStore.value?.past).toHaveLength(2);
-        expect(undoStore.value?.future).toHaveLength(0);
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
+        expect(undoHistoryStore.value?.future).toHaveLength(0);
     });
 
     it('undoes grouped legacy no-loopChange trims without inventing loop fields', async () => {
@@ -393,7 +393,7 @@ describe('a looped clip repeats when its end is dragged out', () => {
         const before = readClip();
         const groupId = 'legacy-trim-group';
         const groupLabel = 'Legacy trims';
-        undoStore.set({
+        undoHistoryStore.set({
             past: [
                 {
                     kind: 'action',
