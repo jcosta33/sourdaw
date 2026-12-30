@@ -118,7 +118,7 @@ test.describe('Responsive transport bar', () => {
                 return { headerHeight: headerBounds.height, intersections, escaped, verticallyEscaped, outsidePlate };
             });
 
-            expect(geometry.headerHeight).toBe(72);
+            expect(geometry.headerHeight).toBe(102);
             expect(geometry.intersections, `${width}px overlaps`).toEqual([]);
             expect(geometry.escaped, `${width}px escape`).toEqual([]);
             expect(geometry.verticallyEscaped, `${width}px vertical escape`).toEqual([]);

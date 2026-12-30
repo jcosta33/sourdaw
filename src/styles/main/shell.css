@@ -61,9 +61,14 @@
  * context without one, such as the browser build sharing this stylesheet.
  */
 .desktop-titlebar-region--overlay {
-    /* The env values count from the window's edge; the row starts 6px in from it. */
-    margin-left: max(0px, env(titlebar-area-x, 0px) - 6px);
-    width: min(env(titlebar-area-width, 100%), 100% - max(0px, env(titlebar-area-x, 0px) - 6px));
+    /*
+     * The free title-bar area begins as far past the last window button as the first button stands from the
+     * window's edge, 20px. Starting the row at the last button leaves its own padding as the gap.
+     */
+    --window-buttons-inset: max(0px, env(titlebar-area-x, 0px) - 20px);
+
+    margin-left: var(--window-buttons-inset);
+    width: calc(min(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100%), 100%) - var(--window-buttons-inset));
 }
 
 /* The transport header owns its fit modes. These are container, not viewport,
@@ -92,11 +97,13 @@
 
 .transport-bar__project-plate {
     flex: none;
-    height: 28px;
+    height: 38px;
 }
 
 .transport-bar__title-row {
     height: 100%;
+    /* With the plate's 1px border, the drawn 8px from its edge. */
+    padding-inline: 7px;
     column-gap: 14px;
 }
 
@@ -130,6 +137,11 @@
     min-width: 0;
 }
 
+/* The command field's text is drawn larger than the shared inline field's. */
+.transport-bar__prompt-field input {
+    font-size: 13px;
+}
+
 /* Where the field is too narrow to centre its opened window on, the window spans the project plate instead. */
 @container (max-width: 727px) {
     .transport-bar__project-plate {
@@ -150,7 +162,7 @@
 
 .transport-bar__action-row {
     flex: none;
-    height: 38px;
+    height: 58px;
     /* With the plate's 1px border, the drawn 12px from its edge. */
     padding-inline: 11px;
     column-gap: 18px;

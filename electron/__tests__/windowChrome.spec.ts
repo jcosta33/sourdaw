@@ -7,6 +7,7 @@ describe('getWindowChromeOptions', () => {
         expect(getWindowChromeOptions('darwin')).toEqual({
             titleBarOverlay: true,
             titleBarStyle: 'hiddenInset',
+            trafficLightPosition: { x: 20, y: 18 },
         });
     });
 

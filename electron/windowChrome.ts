@@ -1,6 +1,9 @@
 import type { BrowserWindowConstructorOptions } from 'electron';
 
-type WindowChromeOptions = Pick<BrowserWindowConstructorOptions, 'frame' | 'titleBarOverlay' | 'titleBarStyle'>;
+type WindowChromeOptions = Pick<
+    BrowserWindowConstructorOptions,
+    'frame' | 'titleBarOverlay' | 'titleBarStyle' | 'trafficLightPosition'
+>;
 
 /**
  * The window chrome contract, per platform.
@@ -16,6 +19,8 @@ export const getWindowChromeOptions = (platform: NodeJS.Platform): WindowChromeO
         return {
             titleBarOverlay: true,
             titleBarStyle: 'hiddenInset',
+            // Centres the traffic lights in the project bar, 14px in from its left edge.
+            trafficLightPosition: { x: 20, y: 18 },
         };
     }
     if (platform === 'linux') {

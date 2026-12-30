@@ -210,14 +210,15 @@ let voiceInputAvailable = false;
 // jsdom applies no CSS, so a rendered class name proves nothing about the drag
 // region; match the element against the selector declared for the property.
 const STYLESHEET_DRAG_REGION_SELECTOR = selectorDeclaring('app-region', 'drag');
-// The env values count from the window's edge and the row starts 6px in, so both declarations take that off.
-const STYLESHEET_TITLEBAR_INSET_SELECTOR = selectorDeclaring(
-    'margin-left',
-    'max(0px, env(titlebar-area-x, 0px) - 6px)'
+// The free title-bar area begins 20px past the last window button, so the row takes that off to start at the button.
+const STYLESHEET_TITLEBAR_BUTTONS_SELECTOR = selectorDeclaring(
+    '--window-buttons-inset',
+    'max(0px, env(titlebar-area-x, 0px) - 20px)'
 );
+const STYLESHEET_TITLEBAR_INSET_SELECTOR = selectorDeclaring('margin-left', 'var(--window-buttons-inset)');
 const STYLESHEET_TITLEBAR_WIDTH_SELECTOR = selectorDeclaring(
     'width',
-    'min(env(titlebar-area-width, 100%), 100% - max(0px, env(titlebar-area-x, 0px) - 6px))'
+    'calc(min(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100%), 100%) - var(--window-buttons-inset))'
 );
 const VIEWPORT_FULL_WIDTH = 1440;
 const VIEWPORT_COMPACT_WIDTH = 1024;
@@ -641,6 +642,7 @@ describe('TransportBar', () => {
         renderTransportBar();
 
         const region = screen.getByTestId('window-titlebar-region');
+        expect(region.matches(STYLESHEET_TITLEBAR_BUTTONS_SELECTOR)).toBe(true);
         expect(region.matches(STYLESHEET_TITLEBAR_INSET_SELECTOR)).toBe(true);
         expect(region.matches(STYLESHEET_TITLEBAR_WIDTH_SELECTOR)).toBe(true);
         expect(region.matches(STYLESHEET_DRAG_REGION_SELECTOR)).toBe(true);

@@ -212,7 +212,7 @@ export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): Reac
                             <span
                                 className={cn(
                                     'w-[4.75ch] text-left text-[13px] leading-4 tabular-nums',
-                                    activeTimeSig.differsFromBase ? 'text-foreground' : 'text-muted-foreground'
+                                    activeTimeSig.differsFromBase && 'text-foreground'
                                 )}
                             >
                                 {activeTimeSig.numerator}/{activeTimeSig.denominator}

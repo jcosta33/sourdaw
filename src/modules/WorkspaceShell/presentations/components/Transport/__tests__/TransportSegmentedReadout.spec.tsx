@@ -87,10 +87,10 @@ describe('TransportSegmentedReadout', () => {
         expect(screen.getByText('240')).not.toHaveAttribute('class');
     });
 
-    it('draws the digits at the regular weight, not the key weight', () => {
+    it('draws the digits at the light weight of large text, not the key weight', () => {
         const button = renderPosition();
 
-        expect(button).toHaveClass('font-normal');
+        expect(button).toHaveClass('[font-weight:var(--weight-large)]');
         expect(button).not.toHaveClass('font-medium');
     });
 

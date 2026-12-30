@@ -219,7 +219,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             <div className="transport-bar__project-plate daw-panel-surface rounded-lg">
                 <div
                     className={cn(
-                        'transport-bar__title-row desktop-titlebar-region px-2',
+                        'transport-bar__title-row desktop-titlebar-region',
                         framelessChrome && 'desktop-titlebar-region--frameless',
                         overlayChrome && 'desktop-titlebar-region--overlay'
                     )}
