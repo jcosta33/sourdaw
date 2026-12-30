@@ -108,12 +108,8 @@ test.describe('Mixer & Routing', () => {
                 element.scrollLeft = offset;
                 return offset;
             }, fraction);
-            await expect
-                .poll(async () => Math.abs((await readGeometry()).scrollLeft - target))
-                .toBeLessThanOrEqual(1);
-            await expect
-                .poll(async () => Math.abs((await readGeometry()).masterRightGap))
-                .toBeLessThanOrEqual(1);
+            await expect.poll(async () => Math.abs((await readGeometry()).scrollLeft - target)).toBeLessThanOrEqual(1);
+            await expect.poll(async () => Math.abs((await readGeometry()).masterRightGap)).toBeLessThanOrEqual(1);
 
             const geometry = await readGeometry();
             const channelMovementError = geometry.channelLeft - initialGeometry.channelLeft + geometry.scrollLeft;
