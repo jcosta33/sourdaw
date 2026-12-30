@@ -80,7 +80,7 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.getByTestId('export-start')).toHaveTextContent('Export stems');
         expect(screen.getByTestId('export-start')).toBeDisabled();
 
-        fireEvent.click(screen.getByRole('button', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
         const renderToClip = screen.getByTestId('export-start');
         expect(renderToClip).toHaveTextContent('Render to clip');
         expect(renderToClip).toBeEnabled();
@@ -136,7 +136,7 @@ describe('ExportDialog browser export readiness', () => {
 
         render(<ExportDialog open onClose={() => {}} />);
 
-        fireEvent.click(screen.getByRole('button', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
         fireEvent.click(screen.getByTestId('export-start'));
 
         await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
@@ -160,7 +160,7 @@ describe('ExportDialog browser export readiness', () => {
 
         render(<ExportDialog open onClose={() => {}} />);
 
-        fireEvent.click(screen.getByRole('button', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
         fireEvent.click(screen.getByTestId('export-start'));
 
         await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
