@@ -232,6 +232,19 @@ describe('SendsEditor focus and presses', () => {
         expect(sendSlider()).toHaveFocus();
     });
 
+    it('keeps the Post key drawn while the row menu holds focus', () => {
+        writeProject([silentSend]);
+        render(<InspectedSends />);
+        const key = screen.getByRole('button', { name: 'Toggle send to Reverb pre-fader' });
+        act(() => sendSlider().focus());
+        expect(key.parentElement).toHaveClass('opacity-0');
+
+        fireEvent.keyDown(sendSlider(), { key: 'F10', shiftKey: true });
+
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' })).toHaveFocus();
+        expect(key.parentElement).not.toHaveClass('opacity-0');
+    });
+
     it('moves focus to the add key when the row goes while its menu holds focus', () => {
         writeProject([silentSend]);
         render(<InspectedSends />);

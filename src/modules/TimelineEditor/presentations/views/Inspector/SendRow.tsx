@@ -94,18 +94,22 @@ const useSendLevelGesture = (trackId: string, busId: string, send: SendState) =>
 type PreFaderKeyProps = {
     busName: string;
     isPreFader: boolean;
+    /** The row's menu is drawn outside the row, so focus in it is not focus in the row. */
+    isMenuOpen: boolean;
     onToggle: () => void;
 };
 
 /**
  * A pre-fader send says so at rest. A post-fader one shows its key only when
- * the row is pointed at or holds focus, where it stays in the tab order.
+ * the row is pointed at, holds focus or has its menu open, where it stays in the
+ * tab order.
  */
-const PreFaderKey = ({ busName, isPreFader, onToggle }: PreFaderKeyProps): ReactElement => (
+const PreFaderKey = ({ busName, isPreFader, isMenuOpen, onToggle }: PreFaderKeyProps): ReactElement => (
     <span
         className={cn(
             '-my-px shrink-0 rounded-micro',
             !isPreFader &&
+                !isMenuOpen &&
                 'opacity-0 group-hover/send:opacity-100 group-focus-within/send:opacity-100 [@media(hover:none)]:opacity-100'
         )}
     >
@@ -177,7 +181,12 @@ export const SendRow = ({ rowKey, trackId, bus, send, onFocusChange }: SendRowPr
                 <span className="min-w-0 truncate text-xs leading-4 text-text-primary" title={bus.name}>
                     {bus.name}
                 </span>
-                <PreFaderKey busName={bus.name} isPreFader={send.preFader} onToggle={togglePreFader} />
+                <PreFaderKey
+                    busName={bus.name}
+                    isPreFader={send.preFader}
+                    isMenuOpen={menu.position !== null}
+                    onToggle={togglePreFader}
+                />
                 <span className="ml-auto shrink-0 whitespace-nowrap pl-1.5 text-[11px] leading-[14px] tabular-nums text-text-secondary">
                     {formatSendLevel(gesture.level)}
                 </span>
