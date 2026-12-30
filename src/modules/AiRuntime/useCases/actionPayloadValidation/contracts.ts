@@ -17,6 +17,5 @@ type ContributedActionType = (
     RuntimeActionType;
 
 export type OwnedPayloadValidatorPool = {
-    [ActionType in Exclude<RuntimeActionType, ContributedActionType>]?:
-        PayloadValidator<ActionType> | 'unchecked';
+    [ActionType in Exclude<RuntimeActionType, ContributedActionType>]?: PayloadValidator<ActionType> | 'unchecked';
 };
