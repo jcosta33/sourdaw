@@ -12,6 +12,7 @@ import {
 } from '#/modules/MIDI/useCases';
 import { setProjectKeyRoot, setProjectScaleName } from '#/modules/Project/useCases';
 import { DEFAULT_NOTE_VELOCITY, HIGH_RESOLUTION_MAX, MAX_MIDI_DATA_7BIT, PITCH_BEND_CENTER } from '#/utils/midiData';
+import { cn } from '#/utils/Styles/cn';
 
 import { type MidiNote } from '../../../../models/MidiNoteViewTypes';
 import { editPianoRollTakeNote } from '../../../helpers/editPianoRollTakeNote';
@@ -243,54 +244,66 @@ function PianoRollCanvasRegion({ surface }: { surface: PianoRollViewSurface }): 
     const { openingScroll } = opening;
     const { expressionScrollRef, scrollRef, canvasRef } = refs;
     return (
+        // The canvas's focus line is drawn here: one around the canvas itself is covered on every side.
         <Row
             align="stretch"
             grow
-            className="min-h-[70px] overflow-auto"
-            ref={scrollRef}
-            onScroll={(event) => {
-                if (!openingScroll.isOpeningScroll(event.currentTarget)) {
-                    openingScroll.settle();
-                }
-                const sl = event.currentTarget.scrollLeft;
-                props.onScrollChange?.(sl);
-                if (expressionScrollRef.current) {
-                    expressionScrollRef.current.scrollLeft = sl;
-                }
-            }}
+            className={cn(
+                'relative min-h-[70px]',
+                'after:pointer-events-none after:absolute after:inset-0 after:z-20',
+                'has-[canvas:focus-visible]:after:outline-1 has-[canvas:focus-visible]:after:-outline-offset-1',
+                'has-[canvas:focus-visible]:after:outline-border-focus'
+            )}
         >
-            {/* Piano keys sidebar */}
-            <PianoRollKeyRail
-                visiblePitches={opening.visiblePitches}
-                rowHeight={viewport.rowHeight}
-                contentHeight={opening.contentHeight}
-                scaleName={project.scaleName}
-                scaleRoot={project.keyRoot}
-                pointed={surface.pointed}
-            />
+            <Row
+                align="stretch"
+                grow
+                className="overflow-auto"
+                ref={scrollRef}
+                onScroll={(event) => {
+                    if (!openingScroll.isOpeningScroll(event.currentTarget)) {
+                        openingScroll.settle();
+                    }
+                    const sl = event.currentTarget.scrollLeft;
+                    props.onScrollChange?.(sl);
+                    if (expressionScrollRef.current) {
+                        expressionScrollRef.current.scrollLeft = sl;
+                    }
+                }}
+            >
+                {/* Piano keys sidebar */}
+                <PianoRollKeyRail
+                    visiblePitches={opening.visiblePitches}
+                    rowHeight={viewport.rowHeight}
+                    contentHeight={opening.contentHeight}
+                    scaleName={project.scaleName}
+                    scaleRoot={project.keyRoot}
+                    pointed={surface.pointed}
+                />
 
-            <PianoRollCanvas
-                canvasRef={canvasRef}
-                rulerRef={refs.rulerRef}
-                contentWidth={projection.contentWidth}
-                contentHeight={opening.contentHeight}
-                cursor={models.hoverCursor}
-                onMouseDown={(event) => {
-                    openingScroll.settle();
-                    models.handleMouseDown(event);
-                }}
-                onMouseMove={models.handleMouseMove}
-                onMouseUp={models.handleMouseUp}
-                onMouseLeave={models.handleMouseLeave}
-                onPointerCancel={models.cancelLasso}
-                onBlur={models.cancelLasso}
-                onDoubleClick={models.handleDoubleClick}
-                onKeyDown={(event) => {
-                    openingScroll.settle();
-                    models.handleKeyDown(event);
-                }}
-                onContextMenu={models.handleContextMenu}
-            />
+                <PianoRollCanvas
+                    canvasRef={canvasRef}
+                    rulerRef={refs.rulerRef}
+                    contentWidth={projection.contentWidth}
+                    contentHeight={opening.contentHeight}
+                    cursor={models.hoverCursor}
+                    onMouseDown={(event) => {
+                        openingScroll.settle();
+                        models.handleMouseDown(event);
+                    }}
+                    onMouseMove={models.handleMouseMove}
+                    onMouseUp={models.handleMouseUp}
+                    onMouseLeave={models.handleMouseLeave}
+                    onPointerCancel={models.cancelLasso}
+                    onBlur={models.cancelLasso}
+                    onDoubleClick={models.handleDoubleClick}
+                    onKeyDown={(event) => {
+                        openingScroll.settle();
+                        models.handleKeyDown(event);
+                    }}
+                    onContextMenu={models.handleContextMenu}
+                />
+            </Row>
         </Row>
     );
 }

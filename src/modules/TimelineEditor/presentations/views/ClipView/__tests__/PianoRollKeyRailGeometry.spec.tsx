@@ -256,6 +256,25 @@ describe('PianoRoll key rail geometry', () => {
         expect(rail.className).not.toContain('shadow-[');
     });
 
+    it('draws the focus line of the grid around the whole recess, over the keys and ruler', () => {
+        const { scroller } = renderRoll();
+        const recess = scroller.parentElement;
+        const canvas = screen.getByLabelText('Piano roll editor');
+
+        expect(recess?.contains(canvas)).toBe(true);
+        expect(recess).toHaveClass(
+            'relative',
+            'after:pointer-events-none',
+            'after:absolute',
+            'after:inset-0',
+            'after:z-20',
+            'has-[canvas:focus-visible]:after:outline-1',
+            'has-[canvas:focus-visible]:after:-outline-offset-1',
+            'has-[canvas:focus-visible]:after:outline-border-focus'
+        );
+        expect(scroller).toHaveClass('overflow-auto');
+    });
+
     it('pins the ruler header to the top at the ruler height so it cannot shrink', () => {
         projectState.scaleName = 'chromatic';
         const { rail } = renderRoll();

@@ -43,7 +43,7 @@ export function PianoRollCanvas({
              */}
             <canvas
                 ref={canvasRef}
-                className="sticky col-start-1 row-start-1 self-start justify-self-start outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+                className="sticky col-start-1 row-start-1 self-start justify-self-start outline-none focus-visible:outline-none"
                 style={{ left: PITCH_RAIL_WIDTH, cursor, height: contentHeight }}
                 tabIndex={0}
                 // Global shortcut routing admits editor-safe keys on this
