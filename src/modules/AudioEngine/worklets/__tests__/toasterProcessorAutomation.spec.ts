@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TOASTER_AUTOMATION_PARAM_IDS } from '../../models/ToasterAutomationParams';
 import {
     loadProcessor,
     MINIMAL_WASM_MODULE,
@@ -8,6 +7,7 @@ import {
     resetToasterProcessorHarness,
     send,
 } from '../../__tests__/toasterProcessorHarness';
+import { TOASTER_AUTOMATION_PARAM_IDS } from '../../models/ToasterAutomationParams';
 
 beforeEach(() => {
     resetToasterProcessorHarness();

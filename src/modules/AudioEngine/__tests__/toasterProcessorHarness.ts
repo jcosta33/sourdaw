@@ -112,9 +112,9 @@ export class ToasterInstanceMock {
         const heap = new Float32Array(WASM_HEAP);
         heap.fill(0);
         heap.subarray(0, frames).fill(toasterMockState.padZeroDryRouted ? 0 : 0.25);
-        heap
-            .subarray(WASM_BLOCK_SAMPLES, WASM_BLOCK_SAMPLES + frames)
-            .fill(toasterMockState.padZeroDryRouted ? 0 : 0.5);
+        heap.subarray(WASM_BLOCK_SAMPLES, WASM_BLOCK_SAMPLES + frames).fill(
+            toasterMockState.padZeroDryRouted ? 0 : 0.5
+        );
         heap.subarray(2 * WASM_BLOCK_SAMPLES, 2 * WASM_BLOCK_SAMPLES + frames).fill(0.75);
         heap.subarray(3 * WASM_BLOCK_SAMPLES, 3 * WASM_BLOCK_SAMPLES + frames).fill(1);
         heap.subarray(4 * WASM_BLOCK_SAMPLES, 4 * WASM_BLOCK_SAMPLES + frames).fill(-0.25);
