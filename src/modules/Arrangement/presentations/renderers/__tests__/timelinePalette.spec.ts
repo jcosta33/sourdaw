@@ -405,12 +405,7 @@ const over = (ink: Rgba, alpha: number, ground: Rgba): Rgba => [
 /** The 8-bit fill the renderers emit; the palette's stored rgba remains raw. */
 function emittedFill(fill: Rgba): Rgba {
     const [red, green, blue, alpha] = clampRgba(fill);
-    return [
-        Math.round(red * 255) / 255,
-        Math.round(green * 255) / 255,
-        Math.round(blue * 255) / 255,
-        alpha,
-    ];
+    return [Math.round(red * 255) / 255, Math.round(green * 255) / 255, Math.round(blue * 255) / 255, alpha];
 }
 
 const CLIP_LOOKS = [false, true].flatMap((muted) =>
