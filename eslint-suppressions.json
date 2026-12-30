@@ -544,7 +544,7 @@
   },
   "src/modules/TimelineEditor/presentations/views/Timeline/ScratchPadView.tsx": {
     "no-void": {
-      "count": 3
+      "count": 2
     }
   },
   "src/modules/Toaster/presentations/components/PadGrid.tsx": {
