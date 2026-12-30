@@ -205,6 +205,14 @@ const drawEQGrid = (
         ctx.stroke();
     }
     ctx.setLineDash([]);
+
+    // Drawn with the grid so the curve passes over it.
+    if (height >= 100) {
+        ctx.fillStyle = palette.labelColor;
+        ctx.font = visualizerFont('mono');
+        ctx.textAlign = 'left';
+        ctx.fillText('0 dB', 6, zeroY - 4);
+    }
 };
 
 const computeBandLabelPosition = (
@@ -219,7 +227,11 @@ const computeBandLabelPosition = (
     if (aboveY < 12 && labelX < 100) {
         labelY = Math.max(labelY, 24);
     }
-    return { labelX, labelY: Math.min(labelY, size.height - 16) };
+    labelY = Math.min(labelY, size.height - 16);
+
+    const zeroY = size.height / 2;
+    const hitsZeroDbLabel = size.height >= 100 && labelX < 36 && labelY > zeroY - 12 && labelY < zeroY + 4;
+    return { labelX, labelY: hitsZeroDbLabel ? zeroY - 13 : labelY };
 };
 
 const drawEQBandDots = (
@@ -311,9 +323,6 @@ const drawEQLabels = (
     const minus12Y = zeroY - (-12 / DB_RANGE) * (height / 2);
     ctx.fillText('+12', 6, plus12Y + 3);
     ctx.fillText('-12', 6, minus12Y + 3);
-    if (height >= 100) {
-        ctx.fillText('0 dB', 6, zeroY + 3);
-    }
 
     if (activeDrag) {
         ctx.textAlign = 'left';
@@ -381,10 +390,6 @@ const drawEQCurve = (canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, p
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    if (height >= 100) {
-        ctx.fillStyle = palette.bgTop;
-        ctx.fillRect(4, zeroY - 7, 27, 13);
-    }
     drawEQBandDots(ctx, { bands, width, height, zeroY, isInteractive, activeDrag, palette });
     drawEQLabels(ctx, { width, height, zeroY, isInteractive, activeDrag, palette });
 };
