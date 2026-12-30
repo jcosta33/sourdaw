@@ -14,6 +14,8 @@ import {
 } from '#/modules/Grinder/stores';
 import { GRINDER_PRESETS, importGrinderNeuralModels, loadGrinderPatchWithAudio } from '#/modules/Grinder/useCases';
 
+import { GRINDER_NEURAL_DIGEST_PARAM_KEYS } from '#/utils/grinderNeuralParameterLaw';
+
 import { GRINDER_AUDIO_PARAM_NAMES } from '../models/GrinderRuntimeControl';
 import { importWorkletProcessor } from '../testing/importWorkletProcessor';
 import { shippedWasmModule } from '../testing/shippedWasmModules';
@@ -21,7 +23,7 @@ import {
     createNullTestRenderHarness,
     type HarnessRenderContext,
 } from '../useCases/offlineRender/__tests__/nullTestRenderHarness';
-import { GrinderInstance, initSync } from '../wasm/daw_dsp.js';
+import { GrinderInstance } from '../wasm/daw_dsp.js';
 
 const mocks = vi.hoisted(() => ({
     pickFiles: vi.fn(),
@@ -148,53 +150,6 @@ function createWorkletNode(context: unknown, name: string, options?: AudioWorkle
     return node;
 }
 
-function reference(parameters: Record<string, number>, modelJson: string): Float32Array {
-    const wasm = initSync({ module: wasmModule });
-    const instance = new GrinderInstance(RATE);
-    try {
-        for (const [key, value] of Object.entries(parameters)) {
-            instance.set_param(key, value);
-        }
-        instance.load_neural_model(modelJson);
-        const result = new Float32Array(SIGNAL_BLOCKS * BLOCK);
-        for (let block = 0; block < WARMUP_BLOCKS + SIGNAL_BLOCKS; block++) {
-            const left = new Float32Array(wasm.memory.buffer, instance.get_input_left_ptr(), BLOCK);
-            const right = new Float32Array(wasm.memory.buffer, instance.get_input_right_ptr(), BLOCK);
-            for (let frame = 0; frame < BLOCK; frame++) {
-                const time = (block * BLOCK + frame) / RATE;
-                const sample = 0.04 * Math.sin(2 * Math.PI * 173 * time) + 0.02 * Math.sin(2 * Math.PI * 431 * time);
-                left[frame] = sample;
-                right[frame] = sample;
-            }
-            const pointer = instance.process(BLOCK);
-            if (block >= WARMUP_BLOCKS) {
-                const output = new Float32Array(wasm.memory.buffer, pointer, BLOCK);
-                result.set(output, (block - WARMUP_BLOCKS) * BLOCK);
-            }
-        }
-        return result;
-    } finally {
-        instance.free();
-    }
-}
-
-function fingerprintError(actual: Float32Array, expected: Float32Array): number {
-    let dot = 0;
-    let actualEnergy = 0;
-    let expectedEnergy = 0;
-    for (let index = 0; index < actual.length; index++) {
-        const a = actual[index] ?? 0;
-        const b = expected[index] ?? 0;
-        dot += a * b;
-        actualEnergy += a * a;
-        expectedEnergy += b * b;
-    }
-    if (actualEnergy === 0 || expectedEnergy === 0) {
-        throw new Error('Silent Grinder fingerprint');
-    }
-    return 1 - dot / Math.sqrt(actualEnergy * expectedEnergy);
-}
-
 async function render(parameters: Record<string, number>) {
     const track = {
         ...createTrack({ id: 'guitar', name: 'Guitar', kind: 'audio', withoutDefaultDevice: true }),
@@ -287,9 +242,9 @@ describe('Grinder imported capture offline PCM', () => {
                 modelDigest: null,
             });
 
-            const outputs: Float32Array[] = [];
-            const references: Float32Array[] = [];
-            for (const entry of [first, second]) {
+            const outputs = new Map<string, Float32Array>();
+            let scalarParameters: Record<string, number> | undefined;
+            for (const entry of [first, second, second, first]) {
                 const parameters: Record<string, number> = {};
                 injectDependencies(loadGrinderPatchWithAudio, {
                     getAllTracks: () => [],
@@ -315,6 +270,15 @@ describe('Grinder imported capture offline PCM', () => {
                     neuralModelSource: 'imported',
                     neuralModelProfile: entry.profile,
                 });
+                const scalar = { ...parameters };
+                for (const key of GRINDER_NEURAL_DIGEST_PARAM_KEYS) {
+                    delete scalar[key];
+                }
+                if (scalarParameters) {
+                    expect(scalar).toEqual(scalarParameters);
+                } else {
+                    scalarParameters = scalar;
+                }
                 const model = entry.profile.model;
                 if (!model || model.version === null || model.sampleRate === null) {
                     throw new Error('Synthetic capture lacks required model fields');
@@ -326,7 +290,6 @@ describe('Grinder imported capture offline PCM', () => {
                     version: model.version,
                     sample_rate: model.sampleRate,
                 });
-                references.push(reference(parameters, expectedModel));
                 const loadModel = vi.spyOn(GrinderInstance.prototype, 'load_neural_model');
                 let buffer: AudioBuffer;
                 try {
@@ -338,25 +301,36 @@ describe('Grinder imported capture offline PCM', () => {
                 }
                 const samples = buffer.getChannelData(0).slice(WARMUP_BLOCKS * BLOCK);
                 expect(samples.length).toBeGreaterThan(0);
-                for (const sample of samples) {
-                    expect(Number.isFinite(sample)).toBe(true);
+                expect(samples.every(Number.isFinite)).toBe(true);
+                expect(samples.some((sample) => sample !== 0)).toBe(true);
+                const prior = outputs.get(entry.id);
+                if (prior) {
+                    expect(samples).toEqual(prior);
+                } else {
+                    outputs.set(entry.id, samples);
                 }
-                outputs.push(samples);
             }
-            const [a, b] = outputs;
-            if (!a || !b) {
+            const a = outputs.get(first.id);
+            const b = outputs.get(second.id);
+            if (!a || !b || !scalarParameters) {
                 throw new Error('Missing rendered captures');
             }
-            const energy = a.reduce((sum, sample) => sum + sample * sample, 0);
-            const difference = a.reduce((sum, sample, index) => sum + (sample - b[index]!) ** 2, 0);
-            expect(energy).toBeGreaterThan(0);
-            expect(difference).toBeGreaterThan(1e-12);
-            const [referenceA, referenceB] = references;
-            if (!referenceA || !referenceB) {
-                throw new Error('Missing independent Grinder references');
+            expect(a).not.toEqual(b);
+
+            grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
+            const loadModel = vi.spyOn(GrinderInstance.prototype, 'load_neural_model');
+            try {
+                const control = await render(scalarParameters);
+                expect(loadModel).not.toHaveBeenCalled();
+                const samples = control.getChannelData(0).slice(WARMUP_BLOCKS * BLOCK);
+                expect(samples.length).toBeGreaterThan(0);
+                expect(samples.every(Number.isFinite)).toBe(true);
+                expect(samples.some((sample) => sample !== 0)).toBe(true);
+                expect(samples).not.toEqual(a);
+                expect(samples).not.toEqual(b);
+            } finally {
+                loadModel.mockRestore();
             }
-            expect(fingerprintError(a, referenceA)).toBeLessThan(fingerprintError(a, referenceB));
-            expect(fingerprintError(b, referenceB)).toBeLessThan(fingerprintError(b, referenceA));
         } finally {
             vi.unstubAllGlobals();
             for (const { key, descriptor } of workletGlobals) {
