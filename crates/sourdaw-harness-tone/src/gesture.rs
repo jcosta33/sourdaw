@@ -227,10 +227,10 @@ impl Gesture {
 
     fn cancel_timer(&self) {
         if let Some(timer) = self.timer.take() {
-            // SAFETY: this is the matching CLAP timer extension type.
-            if let Some(timers) =
-                unsafe { self.host_extension::<clap_host_timer_support>(CLAP_EXT_TIMER_SUPPORT) }
-            {
+            let timers =
+                // SAFETY: this is the matching CLAP timer extension type.
+                unsafe { self.host_extension::<clap_host_timer_support>(CLAP_EXT_TIMER_SUPPORT) };
+            if let Some(timers) = timers {
                 if let Some(unregister) = timers.unregister_timer {
                     // SAFETY: this instance owns the registered timer id.
                     unsafe { unregister(self.host, timer) };
