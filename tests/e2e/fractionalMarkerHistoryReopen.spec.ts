@@ -218,7 +218,10 @@ test('fractional marker and section keyboard history survives a saved same-tab a
         .toBe(true);
     const saved = await snapshot(page);
     const entries = moveEntries(saved);
-    await info.attach('saved-marker-history', { body: JSON.stringify(saved, null, 2), contentType: 'application/json' });
+    await info.attach('saved-marker-history', {
+        body: JSON.stringify(saved, null, 2),
+        contentType: 'application/json',
+    });
 
     const timeOrigin = await page.evaluate(() => performance.timeOrigin);
     const boots = capabilities.length;
