@@ -327,7 +327,9 @@ it(
         const f = fixture();
         const text = String.fromCodePoint(0x200b).repeat(220);
         const source = Array.from({ length: 5 }, (_, index) => `export const value${index}= '${text}'`).join('\n');
-        for (const name of ['a', 'b', 'c', 'd']) {
+        const oversizedSource = `export const value = 1;${' '.repeat(65 * 1024)}\n`;
+        f.write('src/a.ts', oversizedSource);
+        for (const name of ['b', 'c', 'd']) {
             f.write(`src/${name}.ts`, source);
         }
         const result = f.run(ENTRY_PROCESSES + 6, { GITHUB_ACTIONS: 'true' });
@@ -338,6 +340,9 @@ it(
         expect(result.error).toBeUndefined();
         expect(result.status, output).toBe(1);
         expect(output).toContain('[suggestion output truncated]');
+        expect(suggestions.join('\n')).toContain(
+            'Prettier suggestion omitted for "src/a.ts": file exceeds the 64 KiB diagnostic input limit.'
+        );
         expect(suggestions.join('\n')).toContain('u{200b}');
         expect(suggestions.join('\n')).not.toContain(String.fromCodePoint(0x200b));
         expect(Buffer.byteLength(suggestions.join('\n'))).toBeLessThanOrEqual(16 * 1024);
