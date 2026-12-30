@@ -26,6 +26,8 @@ const SAMPLE_RATE = 48_000;
 const QUANTUM = 128;
 const SETTLE_BLOCKS = 256;
 const MEASURE_BLOCKS = 4;
+const LEFT_AMPLITUDE = 0.12;
+const RIGHT_AMPLITUDE = 0.08;
 const wasmModule = new WebAssembly.Module(readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm')));
 
 function send(processor: ProofProcessor, data: unknown): void {
@@ -86,9 +88,8 @@ describe('shipped Proof gain and metering', () => {
                 for (let block = 0; block < SETTLE_BLOCKS; block++) {
                     vi.stubGlobal('currentFrame', frame);
                     const input = makeChannels(2, QUANTUM, (channel, offset) => {
-                        const frequency = channel === 0 ? 750 : 1500;
-                        const amplitude = channel === 0 ? 0.12 : 0.08;
-                        return amplitude * Math.sin((2 * Math.PI * frequency * (frame + offset)) / SAMPLE_RATE);
+                        const amplitude = channel === 0 ? LEFT_AMPLITUDE : RIGHT_AMPLITUDE;
+                        return amplitude * Math.sin((2 * Math.PI * 1_000 * (frame + offset)) / SAMPLE_RATE);
                     });
                     const output = makeChannels(2, QUANTUM);
                     if (!processor.process([input], [output])) {
@@ -112,6 +113,10 @@ describe('shipped Proof gain and metering', () => {
                 return { inputEnergy, outputEnergy, meter };
             }
 
+            for (const parameter of ['eq_bypass', 'dyneq_bypass', 'dyn_bypass', 'img_bypass', 'exc_bypass', 'lim_bypass']) {
+                node.setParam(parameter, 1);
+            }
+
             const baseline = renderPhase();
             node.setParam('output_gain', -6);
             const attenuated = renderPhase();
@@ -125,8 +130,10 @@ describe('shipped Proof gain and metering', () => {
                 expect(Math.abs(gainDb + 6)).toBeLessThan(0.25);
             }
 
-            expect(baseline.meter.inputLufs).toBeGreaterThan(-60);
-            expect(baseline.meter.outputLufs).toBeGreaterThan(-60);
+            // At 1 kHz the BS.1770 K-weighting gain cancels the loudness offset.
+            const expectedLufs = 10 * Math.log10((LEFT_AMPLITUDE ** 2 + RIGHT_AMPLITUDE ** 2) / 2);
+            expect(Math.abs(baseline.meter.inputLufs - expectedLufs)).toBeLessThan(0.3);
+            expect(Math.abs(baseline.meter.outputLufs - expectedLufs)).toBeLessThan(0.3);
             expect(Math.abs(attenuated.meter.inputLufs - baseline.meter.inputLufs)).toBeLessThan(0.1);
             const meterGainChange =
                 attenuated.meter.outputLufs -
