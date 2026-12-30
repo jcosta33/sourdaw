@@ -81,6 +81,11 @@ apply only to real issues. [Session boards](references/session-boards.md)
 Follow [lane setup and checkpoints](references/lane-operations.md#author-lane-setup) in your owned lane.
 Satisfy the native PR requirements in [step d](#d-publish).
 
+Required PR CI owns checking. Do not run local automated validation checks: typechecking,
+linting, dependency-boundary checks (dep cruiser), unit tests, end-to-end tests, builds,
+formatting, or preflight. Booting the app, manual testing, and using the resource guard are not
+local checks and are allowed.
+
 ### c. Before publishing
 
 - Read the complete lane diff against the brief. In an ordinary lane use
@@ -192,12 +197,22 @@ Only after publishing a validated blocker:
 
 ### l. Gate and deliver
 
+Before delivery, test the reviewed change manually when the machine can support it, and make sure
+the machine has enough memory, disk, and CPU. If the machine cannot support the test, recheck about
+once a minute and wait. If it remains completely blocked for about 10 continuous minutes, the
+delivery agent may deliver and merge without manual testing and leaves the reason in the PR.
+Completely blocked means memory, disk, or CPU pressure prevents the manual test from running at
+all; it does not mean a merely slow test, an app defect, a missing device, or another non-resource
+failure. When manual testing is skipped, the PR record states that it was skipped, the resource
+blockage observed, and how long the agent waited. This guidance is advisory and not a delivery
+gate; CI and review remain required, and it does not bypass them.
+
 #### Deliver the approved head
 
 Confirm the whole `Health gates` workflow succeeded on the exact approved head. From the primary,
 run `pnpm deliver <pr>`. The author App verifies the exact-head approval, receipt and mergeability
-before the squash merge. Checking is CI-owned and required CI is the verification gate. Optional
-human verification may be recorded in the PR as context, never as a delivery gate.
+before the squash merge. Required CI is the verification gate. Optional human verification may
+be recorded in the PR as context, never as a delivery gate.
 
 #### Validation order
 
