@@ -37,12 +37,38 @@ import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } f
 import { defaultTransportState, playheadClockRef, transportStore } from '#/modules/Transport/stores';
 import { setPlayback, stopPlayback } from '#/modules/Transport/useCases';
 
+import { createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
+
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
 import { selectProofPatch } from '../../../useCases/selectProofPatch';
 
+fillAudioEngineToken();
+
 describe('master Proof target playback', () => {
+    const context = readAudioEngine().context;
+    const originalProperties = Object.getOwnPropertyDescriptors(context);
+
+    function installAudioPlatform(): void {
+        const platform = createMockAudioContext();
+        for (const name of ['createGain', 'createStereoPanner', 'createAnalyser', 'createBiquadFilter', 'createDelay'] as const) {
+            const factory = platform[name].getMockImplementation();
+            if (!factory) {
+                throw new Error(`Missing platform primitive ${name}`);
+            }
+            Object.defineProperty(context, name, { configurable: true, value: factory });
+        }
+        const WorkletNode = globalThis.AudioWorkletNode;
+        vi.stubGlobal('AudioWorkletNode', class extends WorkletNode {
+            constructor(...args: ConstructorParameters<typeof WorkletNode>) {
+                super(...args);
+                this.port.close = vi.fn();
+            }
+        });
+    }
+
     beforeEach(async () => {
         fillAudioEngineToken();
+        installAudioPlatform();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
@@ -85,13 +111,23 @@ describe('master Proof target playback', () => {
         flushAutomergeStorageWrites();
         removeCrdtDoc('root');
         configureAutomergeStoragePort(null);
+        vi.unstubAllGlobals();
+        for (const key of Object.keys(Object.getOwnPropertyDescriptors(context))) {
+            const original = originalProperties[key];
+            if (original) {
+                Object.defineProperty(context, key, original);
+            } else {
+                Reflect.deleteProperty(context, key);
+            }
+        }
     });
 
     function initializeMasterPlayback() {
         configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
         initEngineDeviceCollaborators();
-        expect(projectTrackToLiveStrip({ trackId: 'master-track' })).toMatchObject({
+        const initialization = projectTrackToLiveStrip({ trackId: 'master-track' });
+        expect(initialization).toEqual({
             acceptance: 'accepted',
             application: 'applied',
         });
