@@ -1,4 +1,4 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, useEffect, useId, useRef } from 'react';
 
 import { Button } from '#/components/ui/button';
 import { StoredProjectsList, TemplateGallery } from '#/modules/Project/presentations/views';
@@ -50,6 +50,18 @@ export const LaunchShelf = ({ flow }: FlowProps): ReactElement => {
 /** Every stored project, in the right plate's place. */
 export const LaunchAllProjects = ({ flow }: FlowProps): ReactElement => {
     const headingId = useId();
+    const sectionRef = useRef<HTMLElement>(null);
+    const backRef = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        backRef.current?.focus({ preventScroll: true });
+    }, []);
+
+    // In one column this view opens below the start plate. It scrolls up again once the list is in, when there
+    // is enough under the heading to scroll to.
+    useEffect(() => {
+        sectionRef.current?.scrollIntoView({ block: 'start' });
+    }, [flow.storedProjectsLoading]);
 
     const goHome = (): void => {
         // The Back key leaves with this view, so the focus goes first to the key that opens the view. A view
@@ -60,12 +72,16 @@ export const LaunchAllProjects = ({ flow }: FlowProps): ReactElement => {
     };
 
     return (
-        <section aria-labelledby={headingId} className={cn(SHELF_CLASS, 'gap-4 overflow-y-auto pb-[19px]')}>
+        <section
+            ref={sectionRef}
+            aria-labelledby={headingId}
+            className={cn(SHELF_CLASS, 'gap-4 overflow-y-auto pb-[19px]')}
+        >
             <div className="flex items-center justify-between gap-6">
                 <h2 id={headingId} className="text-xl">
                     All projects
                 </h2>
-                <Button type="button" onClick={goHome}>
+                <Button ref={backRef} type="button" onClick={goHome}>
                     Back to home
                 </Button>
             </div>

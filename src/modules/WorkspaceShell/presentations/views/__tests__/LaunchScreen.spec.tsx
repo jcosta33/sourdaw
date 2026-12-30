@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 import { branchStore } from '#/modules/CrdtDocument/stores';
@@ -99,6 +99,8 @@ const branchListFixture = (...names: string[]) => ({
     })),
 });
 
+const scrollIntoView = vi.fn<HTMLElement['scrollIntoView']>();
+
 describe('LaunchScreen', () => {
     let eventBus: ReturnType<typeof createFakeWorkspaceEventBus>;
 
@@ -118,6 +120,12 @@ describe('LaunchScreen', () => {
         mocks.loadRecentProject.mockResolvedValue(true);
         mocks.newProject.mockResolvedValue(true);
         mocks.pickAndImportDawProject.mockResolvedValue(true);
+        // jsdom has no scrollIntoView of its own.
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    });
+
+    afterEach(() => {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
     });
 
     it('keeps Tab and Shift+Tab inside the dialog while the app behind it has focusable controls', async () => {
@@ -782,6 +790,30 @@ describe('LaunchScreen', () => {
 
         expect(screen.getByRole('button', { name: /Basic Band/ })).toBeInTheDocument();
         expect(screen.queryByRole('heading', { name: 'All projects' })).not.toBeInTheDocument();
+    });
+
+    it('brings All projects into view when it opens, and again once listed, with the focus in it', async () => {
+        const listed = Promise.withResolvers<StoredProjectFixture[]>();
+        mocks.listStoredProjects.mockReturnValue(listed.promise);
+        render(<LaunchScreen exiting={false} />);
+
+        act(() => {
+            eventBus.fire('dialog.openAllProjects');
+        });
+        const section = await screen.findByRole('region', { name: 'All projects' });
+
+        expect(screen.getByRole('button', { name: 'Back to home' })).toHaveFocus();
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(section);
+        expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'start' });
+        const callsBeforeTheList = scrollIntoView.mock.calls.length;
+
+        await act(async () => {
+            listed.resolve([]);
+            await listed.promise;
+        });
+
+        await waitFor(() => expect(scrollIntoView.mock.calls.length).toBeGreaterThan(callsBeforeTheList));
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(section);
     });
 
     it('returns the focus to All projects… after Back to home', async () => {

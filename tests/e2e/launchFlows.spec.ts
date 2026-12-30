@@ -200,6 +200,16 @@ test.describe('Launch Screen & Project Entry', () => {
             await expect(page.getByRole('heading', { name: 'Create a project' })).toBeVisible();
             await expect(page.locator('#launch-new-project')).toBeVisible();
         });
+
+        test('brings All projects into view when it opens below the start plate', async ({ page }) => {
+            await page.setViewportSize({ width: 900, height: 700 });
+            await wait_for_launch_first_paint(page);
+
+            await page.getByRole('button', { name: 'All projects…' }).click();
+
+            await expect(page.getByRole('heading', { name: 'All projects' })).toBeInViewport({ ratio: 1 });
+            await expect(page.getByRole('button', { name: 'Back to home' })).toBeFocused();
+        });
     });
 
     test.describe('Project menu', () => {
