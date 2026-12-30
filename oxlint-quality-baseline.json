@@ -4034,9 +4034,6 @@
         }
     },
     "src/modules/Arrangement/handlers/device/handleRemoveDevice.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
