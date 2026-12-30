@@ -4,7 +4,7 @@ LLM orchestration, provider routing (WebLLM vs hosted cloud), prompt planning in
 
 ## Public Contract Surface
 
-Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/index.ts`.
+Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/index.ts`. `ports/index.ts` carries the registered-port fills, for the composition root only (ADR 0075).
 
 ## Key Subsystems
 

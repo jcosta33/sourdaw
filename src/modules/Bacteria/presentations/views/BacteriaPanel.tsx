@@ -51,12 +51,10 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 aria-label="Bacteria controls"
                 tabIndex={0}
                 gap={2}
-                // The margin keeps the scrollbar clear of the window's width handle where the frame leaves no room.
+                // Shapes scrolls only in a smaller window, whose body already leaves the width handle its room.
                 className={cn(
-                    '@container/bacteria-controls isolate min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0 [@container_device-window_((width>=1198px)_and_(height>=654px))]:mr-[3px]',
-                    // Shapes fills the height and scrolls only when narrow, so it keeps both side edges equal.
-                    section === 'Shapes' &&
-                        '[scrollbar-gutter:auto] [@container_device-window_((width>=1198px)_and_(height>=654px))]:mr-0'
+                    '@container/bacteria-controls isolate min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0',
+                    section === 'Shapes' ? '[scrollbar-gutter:auto]' : 'device-window-scroller'
                 )}
             >
                 <div

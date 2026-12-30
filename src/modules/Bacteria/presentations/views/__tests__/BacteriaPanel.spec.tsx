@@ -106,6 +106,22 @@ describe('BacteriaPanel', () => {
         expect(controls.scrollTop).toBe(0);
     });
 
+    it('clears the window width handle with its scroller, except on Shapes, which fills the window', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+        const controls = screen.getByRole('region', { name: 'Bacteria controls' });
+
+        expect(controls).toHaveClass('device-window-scroller');
+
+        fireEvent.click(tab('Motion'));
+        expect(controls).toHaveClass('device-window-scroller');
+
+        fireEvent.click(tab('Shapes'));
+        expect(controls).not.toHaveClass('device-window-scroller');
+
+        fireEvent.click(tab('Signal'));
+        expect(controls).toHaveClass('device-window-scroller');
+    });
+
     it('preserves Band 6 and Body across the tabs', () => {
         bacteriaStore.set({
             'dev-1': {

@@ -569,7 +569,6 @@
                 "src/modules/Fermenter/presentations/components/SignalFlowView.tsx",
                 "src/modules/Fermenter/presentations/components/XYPad.tsx",
                 "src/modules/Fermenter/presentations/views/TransformPad.tsx",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts",
                 "src/modules/Gluten/presentations/components/GlutenCurve.tsx",
                 "src/modules/Gluten/useCases/glutenParamBridge/hydrateGlutenPatchFromProject.ts",
                 "src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx",
