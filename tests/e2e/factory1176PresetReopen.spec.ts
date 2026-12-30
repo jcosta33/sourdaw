@@ -23,7 +23,7 @@ async function readPresetState(page: Page, trackId: string) {
             const document = crdt.getCrdtDoc<{ tracks?: { tracks: Track[] } }>('root');
             const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
             const devices = track?.devices ?? [];
-            const device = devices[0];
+            const device = devices.at(0);
             const output = device ? audio.getDeviceOutputNode(device.id) : null;
             const worklet = output instanceof AudioWorkletNode;
             const parameters: Record<string, number> = {};
@@ -226,7 +226,7 @@ test('factory 1176 preset controls and worklet parameters survive a fresh-realm 
     await preset.click();
     await expect.poll(async () => (await readPresetState(page, trackId)).devices.length).toBe(1);
     const inserted = await readPresetState(page, trackId);
-    const device = inserted.devices[0];
+    const device = inserted.devices.at(0);
     if (!device) {
         throw new Error('The factory preset did not create its device');
     }
