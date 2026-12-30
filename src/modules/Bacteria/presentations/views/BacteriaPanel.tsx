@@ -50,7 +50,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 aria-label="Bacteria controls"
                 tabIndex={0}
                 gap={2}
-                className="@container/bacteria-controls isolate min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0"
+                className="device-window-scroller @container/bacteria-controls isolate min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0"
             >
                 <div
                     id={panelId}

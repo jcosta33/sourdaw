@@ -209,6 +209,13 @@ test.describe('All device panels — open, verify, close', () => {
         if (!actionsBox) {
             throw new Error('Actions scroller has no bounding box');
         }
+        // The boxes below say something only of a wrapped row.
+        const bypassBox = await actions.getByRole('button', { name: 'Bypass', exact: true }).boundingBox();
+        const firstTabBox = await dialog.getByRole('tab', { name: 'Signal', exact: true }).boundingBox();
+        if (!bypassBox || !firstTabBox) {
+            throw new Error('The Bypass key or the Signal tab has no bounding box');
+        }
+        expect(firstTabBox.y).toBeGreaterThanOrEqual(bypassBox.y + bypassBox.height);
         for (const name of ['Signal', 'Motion', 'Shapes']) {
             const tab = dialog.getByRole('tab', { name, exact: true });
             const tabBox = await tab.boundingBox();

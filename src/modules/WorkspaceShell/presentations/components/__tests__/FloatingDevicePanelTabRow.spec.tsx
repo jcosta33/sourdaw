@@ -287,12 +287,21 @@ describe('FloatingDevicePanel device window inner edge', () => {
 
         expect(body()).toHaveClass(
             '[--device-window-width:100cqw]',
-            'mr-[3px]',
+            '@max-[1198px]/device-window:mr-[3px]',
+            '[@container_device-window_(height<654px)]:mr-[3px]',
             '@max-[1198px]/device-window:mb-[5px]',
             '[@container_device-window_(height<654px)]:mb-[5px]'
         );
-        // The right margin holds at every size, so no container variant sets one.
-        expect(body().className).not.toMatch(/:mr-/u);
+    });
+
+    it('tells a scroller to leave 3px only where the body does not leave it', () => {
+        renderEditor();
+
+        expect(body()).toHaveClass(
+            '[--device-window-scroll-room:3px]',
+            '@max-[1198px]/device-window:[--device-window-scroll-room:0px]',
+            '[@container_device-window_(height<654px)]:[--device-window-scroll-room:0px]'
+        );
     });
 
     it('gives a window without a device colour no edge', () => {

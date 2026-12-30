@@ -86,6 +86,12 @@ describe('BacteriaPanel', () => {
         expect(controls.scrollTop).toBe(0);
     });
 
+    it('clears the window width handle with its scroller', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+
+        expect(screen.getByRole('region', { name: 'Bacteria controls' })).toHaveClass('device-window-scroller');
+    });
+
     it('preserves Band 6 and Body across the tabs', () => {
         bacteriaStore.set({
             'dev-1': {
