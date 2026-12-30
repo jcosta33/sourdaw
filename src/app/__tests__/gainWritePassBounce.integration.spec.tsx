@@ -8,6 +8,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { cacheAudioBuffer, getCachedAudioBuffer, renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import { getAutomationValueAtBeat, insertAutomationLanePoints } from '#/modules/Automation/useCases';
+import { undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { getCrdtDoc, inspectCurrentAgentProjectRepairState } from '#/modules/CrdtDocument/useCases';
 
@@ -200,21 +201,24 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
         });
         expect(copiedLane(bounced.id)).toEqual(copy);
         expect(rawCopiedLane(bounced.id)).toEqual(copy);
+        expect(undoHistoryStore.value?.past.at(-1)).toMatchObject({ kind: 'callback', label: 'Bounce Track' });
         await act(async () => {
             expect((await undo()).headConsumed).toBe(true);
         });
-        expect(rawCopiedLane(bounced.id)).toBeUndefined();
         expect(automationStore.value?.lanes.some((lane) => lane.trackId === bounced.id)).toBe(false);
         expect(trackStore.value!.tracks).toEqual(tracksBefore);
-        expect(rawTracks()).toEqual(tracksBefore);
         expect(gainLane()).toEqual(source);
+        flushAutomergeStorageWrites();
+        expect(rawCopiedLane(bounced.id)).toBeUndefined();
+        expect(rawTracks()).toEqual(tracksBefore);
         expectValidProjectIdentity();
         await act(async () => {
             await redo();
         });
         expect(copiedLane(bounced.id)).toEqual(copy);
-        expect(rawCopiedLane(bounced.id)).toEqual(copy);
         expect(trackStore.value!.tracks).toEqual(tracksAfter);
+        flushAutomergeStorageWrites();
+        expect(rawCopiedLane(bounced.id)).toEqual(copy);
         expect(rawTracks()).toEqual(tracksAfter);
         await act(async () => {
             await redo();
