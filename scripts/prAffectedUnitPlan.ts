@@ -45,7 +45,11 @@ import {
     type AffectedUnitPlanRun,
     type ValidatedScopeManifest,
 } from './prAffectedUnitManifest.ts';
-import { boundAffectedUnitSelection, classifyAffectedUnitChanges } from './prAffectedUnitRules.ts';
+import {
+    boundAffectedUnitSelection,
+    classifyAffectedUnitChanges,
+    type AffectedUnitChangeClassification,
+} from './prAffectedUnitRules.ts';
 import { git } from './prValidationScopeCheckout.ts';
 
 export * from './prAffectedUnitContract.ts';
@@ -74,6 +78,71 @@ function errorContent(state: AffectedUnitPlanState, reason: AffectedUnitReason):
 
 function errorRun(state: AffectedUnitPlanState, reason: AffectedUnitReason): AffectedUnitPlanRun {
     return { manifest: sealAffectedUnitPlan(errorContent(state, reason)), exitCode: 1 };
+}
+
+type BoundedAffectedSelection = {
+    outcome: 'affected' | 'partial' | 'error';
+    reasons: AffectedUnitReason[];
+    selectedSpecs: string[];
+    affectedCount: number;
+};
+
+function selectBoundedAffectedUnits(
+    affected: ReadonlySet<string>,
+    classification: AffectedUnitChangeClassification,
+    coverageGaps: readonly AffectedUnitReason[],
+    coveredSources: readonly AffectedUnitReason[]
+): BoundedAffectedSelection {
+    const completeAffected = [...affected].sort(compareText);
+    const bounded = boundAffectedUnitSelection(completeAffected, classification.changedSpecs);
+    const selectedSet = new Set(bounded.selectedSpecs);
+    const omittedChangedSpecs = classification.changedSpecs.filter(
+        (path) => affected.has(path) && !selectedSet.has(path)
+    );
+    const omittedChangedReasons = omittedChangedSpecs.map((path): AffectedUnitReason => ({
+        code: 'changed-spec-budget-omitted',
+        path,
+    }));
+    if (bounded.selectedSpecs.length === 0) {
+        return {
+            outcome: 'error',
+            reasons: [
+                ...bounded.reasons,
+                ...omittedChangedReasons,
+                { code: 'budget-subset-empty' },
+                ...coverageGaps,
+                ...classification.outsideV1Reasons,
+            ],
+            selectedSpecs: [],
+            affectedCount: bounded.affectedCount,
+        };
+    }
+
+    if (omittedChangedReasons.length > 0) {
+        return {
+            outcome: 'error',
+            reasons: [
+                ...bounded.reasons,
+                ...omittedChangedReasons,
+                ...coverageGaps,
+                ...classification.outsideV1Reasons,
+            ],
+            selectedSpecs: [],
+            affectedCount: bounded.affectedCount,
+        };
+    }
+
+    const reasons: AffectedUnitReason[] = [
+        ...bounded.reasons,
+        ...coverageGaps,
+        ...classification.outsideV1Reasons,
+        ...coveredSources,
+        ...classification.changedSpecs
+            .filter((path) => selectedSet.has(path))
+            .map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
+    ];
+    const outcome = bounded.reasons.length > 0 || coverageGaps.length > 0 ? 'partial' : 'affected';
+    return { outcome, reasons, selectedSpecs: bounded.selectedSpecs, affectedCount: bounded.affectedCount };
 }
 
 /**
@@ -159,50 +228,8 @@ export async function buildAffectedUnitPlan(
         return make('not-applicable', reasons, [], 0);
     }
 
-    const completeAffected = [...affected].sort(compareText);
-    const bounded = boundAffectedUnitSelection(completeAffected, classification.changedSpecs);
-    const selectedSet = new Set(bounded.selectedSpecs);
-    const omittedChangedSpecs = classification.changedSpecs.filter(
-        (path) => affected.has(path) && !selectedSet.has(path)
-    );
-    const omittedChangedReasons = omittedChangedSpecs.map(
-        (path): AffectedUnitReason => ({ code: 'changed-spec-budget-omitted', path })
-    );
-    if (bounded.selectedSpecs.length === 0) {
-        return make(
-            'error',
-            [
-                ...bounded.reasons,
-                ...omittedChangedReasons,
-                { code: 'budget-subset-empty' },
-                ...coverageGaps,
-                ...classification.outsideV1Reasons,
-            ],
-            [],
-            bounded.affectedCount
-        );
-    }
-
-    if (omittedChangedReasons.length > 0) {
-        return make(
-            'error',
-            [...bounded.reasons, ...omittedChangedReasons, ...coverageGaps, ...classification.outsideV1Reasons],
-            [],
-            bounded.affectedCount
-        );
-    }
-
-    const reasons: AffectedUnitReason[] = [
-        ...bounded.reasons,
-        ...coverageGaps,
-        ...classification.outsideV1Reasons,
-        ...coveredSources,
-        ...classification.changedSpecs
-            .filter((path) => selectedSet.has(path))
-            .map((path): AffectedUnitReason => ({ code: 'changed-spec-selected', path })),
-    ];
-    const outcome = bounded.reasons.length > 0 || coverageGaps.length > 0 ? 'partial' : 'affected';
-    return make(outcome, reasons, bounded.selectedSpecs, bounded.affectedCount);
+    const selection = selectBoundedAffectedUnits(affected, classification, coverageGaps, coveredSources);
+    return make(selection.outcome, selection.reasons, selection.selectedSpecs, selection.affectedCount);
 }
 
 function readScopeFromDisk(root: string): ValidatedScopeManifest {
