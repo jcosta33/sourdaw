@@ -4,6 +4,7 @@ import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 
+import { POINT_LANE_LEAD } from '../../../helpers/pianoRollConstants';
 import { type LaneCanvasHandle, useLaneCanvas } from '../../../hooks/useLaneCanvas';
 import { drawLaneGround, prepareLaneCanvas } from '../../../renderers/notePropertyLane/laneCanvas';
 import { getNotePalette } from '../../../renderers/pianoRoll/notePalette';
@@ -38,7 +39,7 @@ const readPointColor = (clipColor: string, _themeRevision: number): string => ge
 export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLaneOptions): PointLane => {
     const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
     const { canvasRef, containerRef, height } = useLaneCanvas(scrollRef, (target) => {
-        const surface = prepareLaneCanvas(target);
+        const surface = prepareLaneCanvas({ ...target, lead: POINT_LANE_LEAD });
         if (surface) {
             const midY = laneYForValue(midValue, surface.height, POINT_LANE_BOTTOM_PAD);
             drawLaneGround({ ...surface, beatWidth, midY });

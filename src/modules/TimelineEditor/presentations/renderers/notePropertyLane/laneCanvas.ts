@@ -21,12 +21,18 @@ type LaneCanvas = {
  * Sizes the backing store to the visible slice and leaves the context in content coordinates, the
  * space that hit testing and the DOM handles over the canvas use.
  */
-export const prepareLaneCanvas = ({ canvas, container, scrollElement }: LaneCanvasTarget): LaneCanvas | null => {
+export const prepareLaneCanvas = ({
+    canvas,
+    container,
+    scrollElement,
+    lead = 0,
+}: LaneCanvasTarget & { lead?: number }): LaneCanvas | null => {
     const dpr = window.devicePixelRatio || 1;
     const height = container.getBoundingClientRect().height;
     // Viewport, not content extent: the wrapper around a lane carries the clip's width in CSS and owns
     // the scroll, and a backing store sized from the clip would outgrow what a canvas allows.
-    const viewportWidth = scrollElement?.clientWidth ?? 0;
+    // The scroller's `clientWidth` counts its lead-in padding, where the canvas never stands.
+    const viewportWidth = (scrollElement?.clientWidth ?? 0) - lead;
     if (viewportWidth <= 0) {
         // Not laid out yet, or the panel is collapsed to nothing.
         return null;

@@ -215,7 +215,8 @@ describe('PitchBendLane', () => {
             vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 85));
             const fillRect = vi.spyOn(document.createElement('canvas').getContext('2d')!, 'fillRect');
             const scroller = document.createElement('div');
-            Object.defineProperty(scroller, 'clientWidth', { value: 800 });
+            // 800px of lane and the 5px of padding that leads into it.
+            Object.defineProperty(scroller, 'clientWidth', { value: 805 });
 
             render(<PitchBendLane {...defaultProps} scrollRef={{ current: scroller }} />);
 
