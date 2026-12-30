@@ -121,11 +121,7 @@ function GlutenHeader({
                         size="panel"
                         aria-pressed={patch.gainMatchBypass}
                         onClick={() => {
-                            setGlutenParamWithAudio(
-                                deviceId,
-                                GLUTEN_PARAM_IDS.gainMatchBypass,
-                                !patch.gainMatchBypass
-                            );
+                            setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.gainMatchBypass, !patch.gainMatchBypass);
                         }}
                     >
                         Match

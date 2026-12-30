@@ -596,15 +596,19 @@ function resetLedger(): void {
 }
 
 function clearPreviews(deviceId: string, paramIds?: readonly GlutenPatchKey[]): void {
+    function clears(entryDeviceId: string, paramId: GlutenPatchKey): boolean {
+        return entryDeviceId === deviceId && (paramIds === undefined || paramIds.includes(paramId));
+    }
+
     nextGeneration += 1;
     for (const [key, entry] of entries) {
-        if (entry.deviceId === deviceId && (paramIds === undefined || paramIds.includes(entry.paramId))) {
+        if (clears(entry.deviceId, entry.paramId)) {
             paramBatcher.cancel(key);
             entries.delete(key);
         }
     }
     for (const [key, before] of truthBeforeReplay) {
-        if (before.owner.deviceId === deviceId && (paramIds === undefined || paramIds.includes(before.paramId))) {
+        if (clears(before.owner.deviceId, before.paramId)) {
             truthBeforeReplay.delete(key);
         }
     }
@@ -614,7 +618,7 @@ function clearPreviews(deviceId: string, paramIds?: readonly GlutenPatchKey[]): 
     }
 
     for (const [gestureId, source] of gestureSources) {
-        if (source.deviceId === deviceId && (paramIds === undefined || paramIds.includes(source.paramId))) {
+        if (clears(source.deviceId, source.paramId)) {
             gestureSources.delete(gestureId);
             gestureLinkedTargets.delete(gestureId);
             openSourceGestures.delete(parameterKey(source.deviceId, source.paramId));

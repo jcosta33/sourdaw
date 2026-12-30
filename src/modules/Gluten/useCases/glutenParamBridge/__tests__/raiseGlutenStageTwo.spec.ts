@@ -5,8 +5,8 @@ import { executeAppActionBatch } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getGlutenState, glutenStore, setGlutenParam } from '../../../stores/glutenStore';
-import { bridgeDeps, paramBatcher } from '../helpers';
 import { glutenPreviewLedger } from '../glutenParamPreviewLedger';
+import { bridgeDeps, paramBatcher } from '../helpers';
 import { raiseGlutenStageTwo } from '../raiseGlutenStageTwo';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
