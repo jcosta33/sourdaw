@@ -375,9 +375,11 @@ for (const theme of ['light', 'dark']) {
                     forcedColors === 'active' ? 0.3 : 0.8
                 );
                 expect(minimumContrast, `${name} painted focus edge contrast`).toBeGreaterThanOrEqual(3);
-                expect(selectedPaintRows / clip.height, `${name} selection paint differs from unselected`).toBeGreaterThanOrEqual(
-                    0.8
-                );
+                expect(
+                    selectedPaintRows / clip.height,
+                    `${name} selection paint differs from unselected`
+                )
+                    .toBeGreaterThanOrEqual(0.8);
                 expect(unchangedSelectionPixels, `${name} selection paint retained`).toBe(
                     clip.height * selectionColumns.length
                 );
