@@ -83,9 +83,24 @@ vi.mock('../Sidebar/InstrumentsTab', () => ({
 }));
 
 vi.mock('../Sidebar/EffectsTab', () => ({
-    EffectsTab: ({ plugins }: { plugins: { name: string }[] }) => (
-        <div data-testid="effects-tab" data-plugin-names={plugins.map((plugin) => plugin.name).join('|')}>
+    EffectsTab: ({
+        plugins,
+        currentRoute,
+        pushRoute,
+    }: {
+        plugins: { name: string }[];
+        currentRoute: { title: string };
+        pushRoute: (route: { id: string; title: string }) => void;
+    }) => (
+        <div
+            data-testid="effects-tab"
+            data-plugin-names={plugins.map((plugin) => plugin.name).join('|')}
+            data-route-title={currentRoute.title}
+        >
             Effects
+            <button type="button" onClick={() => pushRoute({ id: 'effects-midifx', title: 'MIDI Effects' })}>
+                open category
+            </button>
         </div>
     ),
 }));
@@ -268,7 +283,7 @@ describe('Sidebar', () => {
         const panel = screen.getByRole('tabpanel', { name: request.title });
         expect(within(panel).getByTestId(request.contentTestId)).toBeInTheDocument();
         expect(screen.queryByTestId('instruments-tab')).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Back' })).toHaveAccessibleDescription(request.title);
+        expect(screen.getByRole('button', { name: `${request.title}, back` })).toBeInTheDocument();
         expect(previewStop).toHaveBeenCalled();
         expect(onRequestedTabShown).toHaveBeenCalled();
     });
@@ -279,15 +294,28 @@ describe('Sidebar', () => {
         rerender(<Sidebar requestedTab="macros" />);
         expect(screen.queryByTestId('effects-tab')).not.toBeInTheDocument();
 
-        const back = screen.getByRole('button', { name: 'Back' });
+        const back = screen.getByRole('button', { name: 'Macros, back' });
         back.focus();
         fireEvent.click(back);
 
         const panel = screen.getByRole('tabpanel', { name: 'Effects' });
         expect(within(panel).getByTestId('effects-tab')).toBeInTheDocument();
         expect(screen.queryByTestId('macros-panel')).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /, back$/ })).not.toBeInTheDocument();
         expect(screen.getByRole('tab', { name: 'Effects' })).toHaveFocus();
+    });
+
+    it('keeps the open category when Back closes a view asked for over it', () => {
+        const { rerender } = render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        fireEvent.click(screen.getByRole('button', { name: 'open category' }));
+
+        rerender(<Sidebar requestedTab="macros" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Macros, back' }));
+
+        expect(screen.queryByTestId('macros-panel')).not.toBeInTheDocument();
+        expect(screen.getByTestId('effects-tab')).toHaveAttribute('data-route-title', 'MIDI Effects');
+        expect(screen.getByRole('button', { name: 'MIDI Effects, back' })).toBeInTheDocument();
     });
 
     it.each([
@@ -302,7 +330,7 @@ describe('Sidebar', () => {
         const panel = screen.getByRole('tabpanel', { name: tab.name });
         expect(within(panel).getByTestId(tab.contentTestId)).toBeInTheDocument();
         expect(screen.queryByTestId('macros-panel')).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /, back$/ })).not.toBeInTheDocument();
     });
 
     it('should expose the sections as tabs that control a panel labelled by the selected tab', () => {

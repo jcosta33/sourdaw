@@ -9,15 +9,15 @@ describe('RailBackBar — title and back button', () => {
         expect(screen.getByText('My Title')).toBeInTheDocument();
     });
 
-    it('describes the back button with the title', () => {
+    it('names the back button after the title it shows', () => {
         render(<RailBackBar title="My Title" onBack={vi.fn()} />);
-        expect(screen.getByRole('button', { name: 'Back' })).toHaveAccessibleDescription('My Title');
+        expect(screen.getByRole('button', { name: 'My Title, back' })).toHaveTextContent('My Title');
     });
 
     it('calls onBack when back button clicked', () => {
         const onBack = vi.fn();
         render(<RailBackBar title="X" onBack={onBack} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        fireEvent.click(screen.getByRole('button', { name: 'X, back' }));
         expect(onBack).toHaveBeenCalledTimes(1);
     });
 });

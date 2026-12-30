@@ -214,7 +214,7 @@ test.describe('Browser Panel', () => {
         await expect(synthRow).toBeVisible();
         await synthRow.click();
 
-        const backButton = browserPanel.getByRole('button', { name: 'Back' });
+        const backButton = browserPanel.getByRole('button', { name: /, back$/ });
         await expect(backButton).toBeVisible();
 
         const query = 'zzzz-no-matching-instrument';
