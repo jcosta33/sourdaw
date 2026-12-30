@@ -207,10 +207,11 @@ export const DistortionCurve = ({
         // Labels — very dim
         ctx.fillStyle = '#383838';
         ctx.font = visualizerFont('sans');
-        ctx.textAlign = 'left';
-        ctx.fillText('IN', pad, height - 1);
+        // The curve runs bottom left to top right, so the labels take the other two corners.
         ctx.textAlign = 'right';
-        ctx.fillText('OUT', pad + gw, pad + 1);
+        ctx.fillText('IN', pad + gw, height - 1);
+        ctx.textAlign = 'left';
+        ctx.fillText('OUT', pad, pad + 1);
 
         // "drag to adjust" hint
         if (isInteractive && !gestureRef.current) {

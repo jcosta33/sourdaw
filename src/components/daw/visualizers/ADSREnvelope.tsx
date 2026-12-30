@@ -34,6 +34,26 @@ type ReleaseDrag = { startClientX: number; startValue: number; secondsPerPixel: 
 
 /** The least distance between the centres of two phase letters, so a very short phase keeps both. */
 const PHASE_LABEL_SPACING = 9;
+const PHASE_LABEL_HALF_WIDTH = 4;
+const PHASE_LABEL_CAP_HEIGHT = 8;
+
+type PhaseLabel = { name: string; centre: number };
+
+/**
+ * Places each letter at its phase's centre, then moves it only as far as needed to stay at or after
+ * `firstMin`, apart from its neighbours and at or before `lastMax`.
+ */
+function placePhaseLabels(
+    labels: PhaseLabel[],
+    { firstMin, lastMax }: { firstMin: number; lastMax: number }
+): { name: string; x: number }[] {
+    let previousX = firstMin - PHASE_LABEL_SPACING;
+    return labels.map(({ name, centre }, index) => {
+        previousX = Math.max(centre, previousX + PHASE_LABEL_SPACING);
+        const roomForTheRest = (labels.length - 1 - index) * PHASE_LABEL_SPACING;
+        return { name, x: Math.min(previousX, lastMax - roomForTheRest) };
+    });
+}
 
 /** The sustain figure's baseline: over its dot, or under it near the top edge, and clear of the phase letters. */
 function sustainLabelY(sustainY: number, height: number): number {
@@ -231,10 +251,15 @@ export const ADSREnvelope = ({
             { name: 'S', centre: (dX + sX) / 2 },
             { name: 'R', centre: (sX + rX) / 2 },
         ];
-        let previousX = Number.NEGATIVE_INFINITY;
-        for (const phase of phases) {
-            previousX = Math.max(phase.centre, previousX + PHASE_LABEL_SPACING);
-            ctx.fillText(phase.name, previousX, labelY);
+        // "A" stays right of where the attack line passes its top, plus half the 2px line and a 1px gap.
+        const riseToLetterTop = (bottomY - (labelY - PHASE_LABEL_CAP_HEIGHT)) / (bottomY - topY);
+        const attackLineX = pad + (aX - pad) * riseToLetterTop;
+        const placed = placePhaseLabels(phases, {
+            firstMin: attackLineX + PHASE_LABEL_HALF_WIDTH + 2,
+            lastMax: width - PHASE_LABEL_HALF_WIDTH,
+        });
+        for (const label of placed) {
+            ctx.fillText(label.name, label.x, labelY);
         }
 
         // Sustain level label

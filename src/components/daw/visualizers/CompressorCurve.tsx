@@ -237,14 +237,14 @@ export const CompressorCurve = ({
         ctx.fillStyle = `${accentPeach}90`;
         ctx.font = visualizerFont('mono');
         ctx.textAlign = 'right';
-        ctx.fillText(`${ratio.toFixed(1)}:1`, width - pad, pad + 10);
+        ctx.fillText(`${ratio.toFixed(1)}:1`, width - pad, height - pad - 2);
 
         // "drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
             ctx.fillStyle = 'rgba(255,255,255,0.25)';
             ctx.font = visualizerFont('sans');
-            ctx.textAlign = 'center';
-            ctx.fillText('drag to adjust', width / 2, pad + 10);
+            ctx.textAlign = 'left';
+            ctx.fillText('drag to adjust', pad, pad + 10);
         }
     }, [threshold, ratio, knee, makeup, width, height, isInteractive, fontRevision]);
 
