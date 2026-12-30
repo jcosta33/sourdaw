@@ -4,7 +4,6 @@ use crate::vst3_module::tests::support::{
     ResidentFakeModule,
 };
 use crate::vst3_module::ModuleError;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::Arc;
@@ -246,6 +245,8 @@ fn a_module_file_replaced_while_its_old_image_is_held_is_refused() {
 #[cfg(unix)]
 #[test]
 fn a_same_size_same_age_replacement_is_told_apart_by_file_identity() {
+    use std::fs;
+
     let fixture = FixtureDirectory::new("replaced-same-size");
     let module_file = fixture.write(Path::new("Reverb.vst3/module"), b"build 1");
     let cache = fingerprint_cache();
