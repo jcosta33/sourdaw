@@ -695,6 +695,25 @@ function readsBox(box: GroundBox, line: Rgba): boolean {
     return false;
 }
 
+/** The boxes a deep take's outline reads over: chosen categories separate, other merged. */
+function stackOutlineBoxes(
+    palette: TimelinePalette,
+    take: TakeInk,
+    boxes: { bodies: GroundBox; all: GroundBox },
+    laneBox: GroundBox,
+    chosen: boolean
+): GroundBox[] {
+    if (!chosen) {
+        return [mergeGroundBoxes(groundBox([palette.lane.rgba]), overBox(palette.lane.rgba, 0.6, boxes.all))];
+    }
+    return [
+        boxes.bodies,
+        overBox(take.fill.rgba, take.fillAlpha, boxes.all),
+        laneBox,
+        overBox(take.fill.rgba, take.fillAlpha, laneBox),
+    ];
+}
+
 /** Names and both outlines of a deep stack read over the grounds it can make. */
 function expectDeepTakeReadable(
     palette: TimelinePalette,
@@ -723,25 +742,14 @@ function expectDeepTakeReadable(
 
     for (const chosen of [false, true]) {
         const take = palette.takeInk(trackColor, [stack], chosen);
-        let lineGrounds: GroundBox;
-        if (chosen) {
-            lineGrounds = mergeGroundBoxes(
-                boxes.bodies,
-                mergeGroundBoxes(
-                    overBox(take.fill.rgba, take.fillAlpha, boxes.all),
-                    mergeGroundBoxes(laneBox, overBox(take.fill.rgba, take.fillAlpha, laneBox))
-                )
-            );
-        } else {
-            lineGrounds = mergeGroundBoxes(groundBox([palette.lane.rgba]), overBox(palette.lane.rgba, 0.6, boxes.all));
-        }
+        const lineBoxes = stackOutlineBoxes(palette, take, boxes, laneBox, chosen);
         const label = chosen ? 'chosen' : 'other';
 
-        const plainOutlineReads = readsBox(lineGrounds, take.line.rgba);
-        const compOutlineReads = readsBox(
-            overBox(palette.comp.rgba, COMP_REGION_ALPHA, lineGrounds),
-            comp(take.line.rgba)
-        );
+        const plainOutlineReads = lineBoxes.every((box) => readsBox(box, take.line.rgba));
+        const compOutlineReads = lineBoxes.every((box) => {
+            const tinted = overBox(palette.comp.rgba, COMP_REGION_ALPHA, box);
+            return readsBox(tinted, comp(take.line.rgba));
+        });
         expect(plainOutlineReads, `${label} outline`).toBe(true);
         expect(compOutlineReads, `${label} outline under comp`).toBe(true);
         outlinesRead = outlinesRead && plainOutlineReads;
@@ -794,25 +802,16 @@ function expectDeepTakeNamesAndOutlines(
         { isChosen: false, take: other },
         { isChosen: true, take: chosen },
     ]) {
-        let lineGrounds: GroundBox;
-        if (isChosen) {
-            lineGrounds = mergeGroundBoxes(
-                boxes.bodies,
-                mergeGroundBoxes(
-                    overBox(take.fill.rgba, take.fillAlpha, boxes.all),
-                    mergeGroundBoxes(laneBox, overBox(take.fill.rgba, take.fillAlpha, laneBox))
-                )
-            );
-        } else {
-            lineGrounds = mergeGroundBoxes(groundBox([palette.lane.rgba]), overBox(palette.lane.rgba, 0.6, boxes.all));
-        }
+        const lineBoxes = stackOutlineBoxes(palette, take, boxes, laneBox, isChosen);
         const label = isChosen ? 'chosen' : 'other';
 
-        expect(readsBox(lineGrounds, take.line.rgba), `${label} outline`).toBe(true);
-        expect(
-            readsBox(overBox(palette.comp.rgba, COMP_REGION_ALPHA, lineGrounds), comp(take.line.rgba)),
-            `${label} outline under comp`
-        ).toBe(true);
+        const plainOutlineReads = lineBoxes.every((box) => readsBox(box, take.line.rgba));
+        const compOutlineReads = lineBoxes.every((box) => {
+            const tinted = overBox(palette.comp.rgba, COMP_REGION_ALPHA, box);
+            return readsBox(tinted, comp(take.line.rgba));
+        });
+        expect(plainOutlineReads, `${label} outline`).toBe(true);
+        expect(compOutlineReads, `${label} outline under comp`).toBe(true);
 
         const nameGrounds = isChosen ? names : [boxes.all.lo, boxes.all.hi, ...lanes];
         for (const ground of nameGrounds) {
@@ -1415,18 +1414,29 @@ describe('the chosen take outline after a fallback fade in the dark theme', () =
         const boxes = stackBoxes(palette, stack);
         const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
         const laneBox = groundBox(lanes);
-        const lineGrounds = mergeGroundBoxes(
-            boxes.bodies,
-            mergeGroundBoxes(
-                overBox(take.fill.rgba, take.fillAlpha, boxes.all),
-                mergeGroundBoxes(laneBox, overBox(take.fill.rgba, take.fillAlpha, laneBox))
-            )
-        );
-        const tinted = overBox(palette.comp.rgba, COMP_REGION_ALPHA, lineGrounds);
+        const lineBoxes = stackOutlineBoxes(palette, take, boxes, laneBox, true);
         const comp = over(palette.comp.rgba, COMP_REGION_ALPHA, take.line.rgba);
 
-        expect(luminance(comp)).toBeGreaterThan(luminance(tinted.hi));
-        expect(contrast(comp, tinted.hi)).toBeGreaterThanOrEqual(3.05);
+        for (const box of lineBoxes) {
+            const tinted = overBox(palette.comp.rgba, COMP_REGION_ALPHA, box);
+            expect(luminance(comp)).toBeGreaterThan(luminance(tinted.hi));
+            expect(contrast(comp, tinted.hi)).toBeGreaterThanOrEqual(3.05);
+        }
+    });
+});
+
+describe('an arbitrary saved track over a 4-deep saved stack in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it('keeps the take at its name-only fill', () => {
+        const palette = readTimelinePalette();
+        const trackColor = '#ef4444';
+        const stack = ['oklch(0.9 0.15 90)', 'oklch(0.9 0.15 165)', 'oklch(0.9 0.15 320)', 'oklch(0.9 0.15 200)'];
+
+        const { take, nameOnly } = expectDeepTakeNamesAndOutlines(palette, 'dark', trackColor, stack);
+
+        expect(channels(nameOnly)).toEqual([206, 27, 40]);
+        expect(channels(take.fill.rgba)).toEqual(channels(nameOnly));
     });
 });
 

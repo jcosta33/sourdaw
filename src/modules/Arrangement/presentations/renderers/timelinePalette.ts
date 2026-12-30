@@ -51,6 +51,8 @@ export type TakeInk = { fill: TimelineInk; fillAlpha: number; line: TimelineInk 
 type GroundBox = { lo: Rgba; hi: Rgba };
 /** Exact grounds, or a box covering every one when there are too many to enumerate. */
 type Grounds = readonly Rgba[] | GroundBox;
+type GroundBoxCategories = { boxes: readonly GroundBox[] };
+type LineGrounds = Grounds | GroundBoxCategories;
 
 const TOKEN_PROPERTIES = {
     lane: '--color-bg-well',
@@ -543,17 +545,15 @@ function readsBox(box: GroundBox, line: Rgba): boolean {
 }
 
 /** Whether a line reads on every ground, plain and under a comp region. */
-function lineReads(grounds: Grounds, tokens: Tokens): (line: Rgba) => boolean {
+function lineReads(grounds: LineGrounds, tokens: Tokens): (line: Rgba) => boolean {
     const comp = (color: Rgba): Rgba => over(tokens.comp.rgba, COMP_REGION_ALPHA, color);
-    if (!('hi' in grounds)) {
-        return (line) =>
-            grounds.every(
-                (ground) =>
-                    contrast(line, ground) >= MARK_CONTRAST && contrast(comp(line), comp(ground)) >= MARK_CONTRAST
-            );
+    const readsPair = (one: Rgba, two: Rgba): boolean => contrast(one, two) >= MARK_CONTRAST;
+    if (!('hi' in grounds) && !('boxes' in grounds)) {
+        return (line) => grounds.every((ground) => readsPair(line, ground) && readsPair(comp(line), comp(ground)));
     }
-    const tinted = overBox(tokens.comp.rgba, COMP_REGION_ALPHA, grounds);
-    return (line) => readsBox(grounds, line) && readsBox(tinted, comp(line));
+    const boxes = 'boxes' in grounds ? grounds.boxes : [grounds];
+    const read = boxes.map((box) => ({ box, tinted: overBox(tokens.comp.rgba, COMP_REGION_ALPHA, box) }));
+    return (line) => read.every(({ box, tinted }) => readsBox(box, line) && readsBox(tinted, comp(line)));
 }
 
 /** The nearest reading line to `preferred`, moved from the theme's text ink, white or black. */
@@ -567,13 +567,13 @@ function fallbackTakeLine(reads: (line: Rgba) => boolean, preferred: Rgba, token
 }
 
 /** The chosen take's line: its shown colour where it reads, else the nearest reading fallback. */
-function chosenTakeLine(grounds: Grounds, preferred: Rgba, tokens: Tokens): Rgba | null {
+function chosenTakeLine(grounds: LineGrounds, preferred: Rgba, tokens: Tokens): Rgba | null {
     const reads = lineReads(grounds, tokens);
     return reads(preferred) ? preferred : fallbackTakeLine(reads, preferred, tokens);
 }
 
 /** Every ground a chosen take's outline is read on, with its fill over each. */
-function chosenOutlineGrounds(own: TakeGrounds, fill: Rgba, lanes: readonly Rgba[]): Grounds {
+function chosenOutlineGrounds(own: TakeGrounds, fill: Rgba, lanes: readonly Rgba[]): LineGrounds {
     const laneFilled = lanes.map((lane) => over(fill, CHOSEN_TAKE_TINT_ALPHA, lane));
     if (!own.boxed) {
         const filled = own.all.map((ground) => over(fill, CHOSEN_TAKE_TINT_ALPHA, ground));
@@ -585,7 +585,7 @@ function chosenOutlineGrounds(own: TakeGrounds, fill: Rgba, lanes: readonly Rgba
         boundsOfPoints(lanes),
         boundsOfPoints(laneFilled),
     ];
-    return boxes.reduce(mergeBoxes);
+    return { boxes };
 }
 
 /**
