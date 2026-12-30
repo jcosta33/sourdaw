@@ -14,8 +14,13 @@ type GainStripInput = {
     top: number;
 };
 
+/** May lie outside the strip. */
 function yAtDb(top: number, db: number): number {
-    return top + Math.max(0, Math.min(GAIN_STRIP_HEIGHT, ZERO_DB_OFFSET - db * PIXELS_PER_DB));
+    return top + ZERO_DB_OFFSET - db * PIXELS_PER_DB;
+}
+
+function withinStrip(top: number, y: number): number {
+    return Math.max(top, Math.min(top + GAIN_STRIP_HEIGHT, y));
 }
 
 function strokeFlatLine({ ctx, frame, palette, scene, top }: GainStripInput): void {
@@ -58,6 +63,12 @@ function drawEnvelope(input: GainStripInput): void {
         }
     };
 
+    // Clipping the line, not its values, keeps its slope where it leaves the strip.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, top, frame.width, GAIN_STRIP_HEIGHT);
+    ctx.clip();
+
     ctx.fillStyle = palette.envelopeArea;
     ctx.beginPath();
     trace();
@@ -71,12 +82,13 @@ function drawEnvelope(input: GainStripInput): void {
     ctx.beginPath();
     trace();
     ctx.stroke();
+    ctx.restore();
 
     ctx.fillStyle = palette.wave;
     for (const point of points) {
         const at = placed(point.beatOffset, point.gainDb);
         ctx.beginPath();
-        ctx.arc(at.x, at.y, POINT_RADIUS, 0, Math.PI * 2);
+        ctx.arc(at.x, withinStrip(top, at.y), POINT_RADIUS, 0, Math.PI * 2);
         ctx.fill();
     }
 }
