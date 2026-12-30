@@ -106,10 +106,7 @@ describe('a disabled key', () => {
     });
 
     it('states the look outside every layer, so that no utility outranks it', () => {
-        const css = readStylesheet('src/styles/main.css').replaceAll(
-            /\/\*[\s\S]*?\*\//gu,
-            ''
-        );
+        const css = readStylesheet('src/styles/main.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
         const before = css.slice(0, css.indexOf('button.daw-key-quiet:disabled'));
 
         expect(before.length).toBeGreaterThan(0);

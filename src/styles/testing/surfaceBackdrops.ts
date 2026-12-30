@@ -6,10 +6,7 @@
 import { readStylesheet } from './readStylesheet';
 import { mix, readThemeToken, type Theme } from './themeTokens';
 
-const mainStylesheet = readStylesheet('src/styles/main.css').replaceAll(
-    /\/\*[\s\S]*?\*\//gu,
-    ''
-);
+const mainStylesheet = readStylesheet('src/styles/main.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
 const gradientUtilities: ReadonlyMap<string, string> = new Map(
     Array.from(mainStylesheet.matchAll(/@utility (daw-[\w-]+)\s*\{([^}]*)\}/gu))

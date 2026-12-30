@@ -8,10 +8,7 @@ import { readStylesheet } from './readStylesheet';
 import { readColour } from './surfaceBackdrops';
 import { mix, type Theme } from './themeTokens';
 
-const mainStylesheet = readStylesheet('src/styles/main.css').replaceAll(
-    /\/\*[\s\S]*?\*\//gu,
-    ''
-);
+const mainStylesheet = readStylesheet('src/styles/main.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
 type Stop = { readonly at: number; readonly colour: string };
 

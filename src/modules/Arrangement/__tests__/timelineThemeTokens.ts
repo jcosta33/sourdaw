@@ -55,7 +55,10 @@ function declarationsOf(source: string, selector: string): [string, string][] {
         const block = source.slice(start, source.indexOf('\n}', start));
         declarations.push(
             ...Array.from(block.matchAll(/(--[\w-]+):\s*([^;]+);/g)).map(
-                (match): [string, string] => [match[1]!, match[2]!.trim()]
+                (match): [string, string] => [
+                    match[1]!,
+                    match[2]!.trim(),
+                ]
             )
         );
         start = source.indexOf(`${selector} {`, start + 1);
@@ -65,10 +68,7 @@ function declarationsOf(source: string, selector: string): [string, string][] {
 
 /** The app's own tokens of one theme, read from the stylesheet. */
 export function applyShippedTheme(theme: 'dark' | 'light'): void {
-    const source = readStylesheet('src/styles/tokens.css').replaceAll(
-        /\/\*[\s\S]*?\*\//g,
-        ''
-    );
+    const source = readStylesheet('src/styles/tokens.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
     const light = theme === 'light' ? declarationsOf(source, ':root.light') : [];
     for (const [property, value] of [...declarationsOf(source, '@theme'), ...light]) {
         document.documentElement.style.setProperty(property, value);

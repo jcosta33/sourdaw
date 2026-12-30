@@ -9,10 +9,7 @@ export type Theme = 'dark' | 'light';
 
 export const THEMES: readonly Theme[] = ['dark', 'light'];
 
-const tokensStylesheet = readStylesheet('src/styles/tokens.css').replaceAll(
-    /\/\*[\s\S]*?\*\//gu,
-    ''
-);
+const tokensStylesheet = readStylesheet('src/styles/tokens.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
 function declarationsIn(blockStart: RegExp): ReadonlyMap<string, string> {
     const blocks = Array.from(tokensStylesheet.matchAll(blockStart), (match) => match[1] ?? '');

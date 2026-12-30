@@ -21,7 +21,7 @@ function expand(path: string, partialDirectory: string, active: Set<string>): st
     active.add(path);
     try {
         const source = readFileSync(path, 'utf8');
-        return source.replace(IMPORT, (match, _quote: string, request: string) => {
+        return source.replaceAll(IMPORT, (match, _quote: string, request: string) => {
             const target = resolve(dirname(path), request);
             if (!target.startsWith(`${partialDirectory}${sep}`)) {
                 return match;
