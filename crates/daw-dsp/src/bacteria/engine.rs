@@ -328,7 +328,7 @@ impl BacteriaEngine {
             self.crossover
                 .process_sample(in_l, in_r, &mut self.bands_l, &mut self.bands_r);
 
-            let (sum_l, sum_r) = self.process_bands(in_l, in_r);
+            let (mut sum_l, mut sum_r) = self.process_bands(in_l, in_r);
 
             // Apply output gain
             let og = self.output_gain.next_value();
