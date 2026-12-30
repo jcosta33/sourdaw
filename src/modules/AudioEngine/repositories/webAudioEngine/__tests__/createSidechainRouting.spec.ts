@@ -256,6 +256,72 @@ describe('createSidechainRouting', () => {
         expect(routing.pendingRoutes.size).toBe(0);
     });
 
+    it.each(['resolver', 'source', 'delay', 'target'] as const)(
+        'cleans a failed %s reattachment and preserves intent for the next graph reconciliation',
+        (failure) => {
+            const { routing, context, gains, delays, sourceTap, strips } = createFixture();
+            routing.wireRoute('src', 'dst', 'sc');
+            const resolver = vi.fn(() => 0.125);
+            routing.refreshAlignment(resolver);
+            const input = createFakeNode(2);
+            const target = createStrip([{ deviceId: 'sc', type: 'builtin-sidechain-compressor', inputNode: input }]);
+            strips.set('dst', target.strip);
+            const fault = new Error(`${failure} reattachment failed`);
+            const reject = () => {
+                throw fault;
+            };
+            const createGain = context.createGain.getMockImplementation();
+            const createDelay = context.createDelay.getMockImplementation();
+            if (!createGain || !createDelay) {
+                throw new Error('Expected the fixture node factories');
+            }
+
+            if (failure === 'resolver') {
+                resolver.mockImplementationOnce(reject);
+            } else if (failure === 'source') {
+                sourceTap.connect.mockImplementationOnce(reject);
+            } else if (failure === 'delay') {
+                context.createDelay.mockImplementationOnce((maximum) => {
+                    const delay = createDelay(maximum);
+                    delay.connect.mockImplementationOnce(reject);
+                    return delay;
+                });
+            } else {
+                context.createGain.mockImplementationOnce(() => {
+                    const gain = createGain();
+                    gain.connect.mockImplementationOnce(reject);
+                    return gain;
+                });
+            }
+
+            expect(() => routing.reconnectTrack('dst', target.strip)).toThrow(fault);
+
+            expect(gains[0]?.disconnect).toHaveBeenCalledTimes(1);
+            expect(routing.connectionCount()).toBe(0);
+            expect(routing.pendingRoutes.get('src→sc')).toEqual({
+                sourceTrackId: 'src',
+                targetTrackId: 'dst',
+                targetDeviceId: 'sc',
+            });
+            if (failure === 'resolver') {
+                expect(gains).toHaveLength(1);
+                expect(delays).toHaveLength(1);
+            } else {
+                expect(sourceTap.disconnect).toHaveBeenCalledWith(delays[1]);
+                expect(delays[1]?.disconnect).toHaveBeenCalledTimes(1);
+                expect(gains[1]?.disconnect).toHaveBeenCalledTimes(1);
+            }
+
+            routing.reconnectTrack('dst', target.strip);
+            routing.reconnectTrack('dst', target.strip);
+
+            expect(gains.at(-1)?.connect).toHaveBeenCalledExactlyOnceWith(input, 0, 1);
+            expect(delays.at(-1)?.delayTime.value).toBe(0.125);
+            expect(routing.pendingRoutes.size).toBe(0);
+            expect(routing.connectionCount()).toBe(1);
+        }
+    );
+
     it('retains a fallback route whose target is still absent when another route replays the queue', () => {
         const { routing, gains, strips, setFallback } = createFixture();
         setFallback(true);

@@ -117,6 +117,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
         const api = (globalThis as unknown as { __sidechainSignal: SignalApi }).__sidechainSignal;
         const sampleRate = 48_000;
         const frames = sampleRate * 2;
+        const keyDelaySeconds = 0.125;
 
         function makeStrip(ctx: OfflineAudioContext, trackId: string): TrackChannelStrip {
             return {
@@ -191,6 +192,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
                     },
                 });
                 routing.wireRoute('key', 'program', 'stock');
+                routing.refreshAlignment(() => keyDelaySeconds);
                 target.deviceNodes = [{ ...entry, ...detector }];
                 routing.reconnectTrack('program', target);
             } else {
@@ -202,7 +204,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
                     deviceEntriesByTrack: new Map([
                         ['program', [{ deviceId: 'stock', deviceType: 'builtin-sidechain-compressor', node: detector }]],
                     ]),
-                    keyDelaySecFor: () => 0,
+                    keyDelaySecFor: () => keyDelaySeconds,
                 });
             }
 
@@ -237,6 +239,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
                 carrier,
                 warnings,
                 before: rms(12_000, 21_600),
+                beforeArrival: rms(24_720, 29_520),
                 during: rms(36_000, 45_600),
                 after: rms(81_600, 91_200),
                 peak,
@@ -255,6 +258,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
         expect(program.warnings, diagnostic).toEqual([]);
         expect(keyOnly.warnings, diagnostic).toEqual([]);
         expect(program.before, diagnostic).toBeCloseTo(0.04 / Math.SQRT2, 4);
+        expect(program.beforeArrival / program.before, diagnostic).toBeCloseTo(1, 3);
         expect(program.during / program.before, diagnostic).toBeLessThan(0.6);
         expect(program.during / program.before, diagnostic).toBeGreaterThan(0.1);
         const expectedPostFaderGain = (0.1 / ((0.8 * 0.5) / Math.SQRT2)) ** (1 - 1 / 8);

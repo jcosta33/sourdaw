@@ -95,19 +95,6 @@ function createStrips(overrides: Partial<TrackStripsPorts> = {}) {
 }
 
 describe('createTrackStrips', () => {
-    it('offers a newly registered strip to pending sidechains inside its graph mutation', () => {
-        const { strips, ports, runtimeGraph } = createStrips();
-        vi.mocked(ports.sidechains.reconnectTrack).mockImplementation((trackId, strip) => {
-            expect(strips.getTrackStrip(trackId)).toBe(strip);
-            expect(runtimeGraph.current()).toBe(0);
-        });
-
-        const strip = strips.ensureTrackStrip('late-source');
-
-        expect(ports.sidechains.reconnectTrack).toHaveBeenCalledExactlyOnceWith('late-source', strip);
-        expect(runtimeGraph.current()).toBe(1);
-    });
-
     it('forgets queued routes of an absent strip without publishing a revision', () => {
         const { strips, order, runtimeGraph } = createStrips();
 

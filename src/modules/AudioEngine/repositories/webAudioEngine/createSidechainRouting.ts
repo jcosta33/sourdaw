@@ -38,6 +38,12 @@ type SidechainConnection = SidechainRoute & {
     gainNode: GainNode;
 };
 
+type SidechainEdges = {
+    sourceNode: AudioNode;
+    keyDelayNode?: DelayNode;
+    gainNode?: GainNode;
+};
+
 export type SidechainRouting = {
     /** Routes waiting for a live source or a compatible target endpoint. */
     readonly pendingRoutes: Map<string, SidechainRoute>;
@@ -86,19 +92,21 @@ function glideKeyDelay(connection: SidechainConnection, resolved: number, now: n
     connection.appliedKeyDelaySec = nextSeconds;
 }
 
-function disconnectConnection(connection: SidechainConnection): void {
+function disconnectConnection(connection: SidechainEdges): void {
     try {
-        connection.sourceNode.disconnect(connection.keyDelayNode);
+        if (connection.keyDelayNode) {
+            connection.sourceNode.disconnect(connection.keyDelayNode);
+        }
     } catch {
         // The source edge was already detached by a wider graph teardown.
     }
     try {
-        connection.keyDelayNode.disconnect();
+        connection.keyDelayNode?.disconnect();
     } catch {
         // The alignment line was already detached by a wider graph teardown.
     }
     try {
-        connection.gainNode.disconnect();
+        connection.gainNode?.disconnect();
     } catch {
         // The target edge was already detached by a wider graph teardown.
     }
@@ -146,36 +154,47 @@ function applyRoute(state: SidechainState, route: SidechainRoute): boolean {
         return false;
     }
 
+    if (endpoint.state === 'unsupported') {
+        pendingRoutes.delete(key);
+        return removeConnection(connections, key);
+    }
+
     const deferred = pendingRoutes.has(key) || previous !== undefined;
+    pendingRoutes.set(key, route);
     const removed = removeConnection(connections, key);
     if (endpoint.state === 'pending') {
-        pendingRoutes.set(key, route);
-        return removed;
-    }
-    pendingRoutes.delete(key);
-    if (endpoint.state === 'unsupported') {
         return removed;
     }
 
-    const context = readContext();
-    const scGain = context.createGain();
-    scGain.gain.value = 1;
-    // Deferred edges must be aligned before the first block can reach the detector.
-    const initialDelay = deferred && state.keyDelayFor ? state.keyDelayFor(route) : 0;
-    const keyDelayNode = context.createDelay(SIDECHAIN_KEY_MAX_DELAY_SECONDS);
-    keyDelayNode.delayTime.value = Math.min(Math.max(initialDelay, 0), SIDECHAIN_KEY_MAX_DELAY_SECONDS);
     const { sourceNode, targetNode } = endpoint;
-    sourceNode.connect(keyDelayNode);
-    keyDelayNode.connect(scGain);
-    scGain.connect(targetNode, 0, 1);
-    connections.set(key, {
-        ...route,
-        sourceNode,
-        targetNode,
-        keyDelayNode,
-        appliedKeyDelaySec: keyDelayNode.delayTime.value,
-        gainNode: scGain,
-    });
+    const candidate: SidechainEdges = { sourceNode };
+    try {
+        // Deferred edges must be aligned before the first block can reach the detector.
+        const initialDelay = deferred && state.keyDelayFor ? state.keyDelayFor(route) : 0;
+        const context = readContext();
+        const scGain = context.createGain();
+        candidate.gainNode = scGain;
+        scGain.gain.value = 1;
+        const keyDelayNode = context.createDelay(SIDECHAIN_KEY_MAX_DELAY_SECONDS);
+        candidate.keyDelayNode = keyDelayNode;
+        keyDelayNode.delayTime.value = Math.min(Math.max(initialDelay, 0), SIDECHAIN_KEY_MAX_DELAY_SECONDS);
+
+        sourceNode.connect(keyDelayNode);
+        keyDelayNode.connect(scGain);
+        scGain.connect(targetNode, 0, 1);
+        connections.set(key, {
+            ...route,
+            sourceNode,
+            targetNode,
+            keyDelayNode,
+            appliedKeyDelaySec: keyDelayNode.delayTime.value,
+            gainNode: scGain,
+        });
+        pendingRoutes.delete(key);
+    } catch (error) {
+        disconnectConnection(candidate);
+        throw error;
+    }
     return true;
 }
 
