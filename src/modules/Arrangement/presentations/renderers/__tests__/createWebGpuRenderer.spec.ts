@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
-import { type Rgba } from '#/utils/UI/signalInk';
+import { parseCssColor, type Rgba } from '#/utils/UI/signalInk';
 
 import {
     applyShippedTheme,
@@ -3627,6 +3627,64 @@ describe('createWebGpuRenderer frame composition', () => {
                 expect(rects_in(rects, expected.line.rgba, 1)).toHaveLength(4);
             }
         );
+
+        it('draws a selected take at the name cap accumulated across all its clip stacks', async () => {
+            applyShippedTheme('light');
+            const stacks = [
+                [
+                    'oklch(0.60 0.25 300)',
+                    'oklch(0.65 0.20 10)',
+                    'oklch(0.88 0.10 230)',
+                    'oklch(0.85 0.12 50)',
+                    'oklch(0.90 0.15 320)',
+                    'oklch(0.90 0.15 165)',
+                    'oklch(0.85 0.12 50)',
+                    'oklch(0.95 0.05 180)',
+                ],
+                [
+                    'oklch(0.88 0.10 230)',
+                    'oklch(0.90 0.15 90)',
+                    'oklch(0.50 0.20 100)',
+                    'oklch(0.75 0.18 260)',
+                    'oklch(0.85 0.12 50)',
+                    'oklch(0.55 0.22 200)',
+                    'oklch(0.75 0.18 260)',
+                    'oklch(0.90 0.15 165)',
+                ],
+                [
+                    'oklch(0.92 0.08 70)',
+                    'oklch(0.60 0.25 300)',
+                    'oklch(0.92 0.08 70)',
+                    'oklch(0.80 0.20 20)',
+                    'oklch(0.92 0.08 70)',
+                    'oklch(0.80 0.20 20)',
+                    'oklch(0.85 0.12 50)',
+                    'oklch(0.90 0.15 320)',
+                ],
+            ];
+            const clips = stacks.flatMap((colors, group) =>
+                colors.map((color, index) => ({
+                    ...clip_at(`clip-${group}-${index}`, group * 8, group * 8 + 8),
+                    color,
+                }))
+            );
+            mocks.takeLanes = {
+                lanes: [
+                    {
+                        id: 'lane-t',
+                        trackId: 't',
+                        takes: [take('Take', 0, 24, true)],
+                        activeCompRegions: [],
+                    },
+                ],
+            };
+
+            const { rects } = await render([{ ...track_of('t', 0, clips), height: 64 }], 160);
+
+            // Each stack's frontier is below 1024 (428, 503 and 745); their exact union is 1535.
+            // Before the global cap, the chosen fill was rgb(91, 147, 204).
+            expect(rects_in(rects, parseCssColor('rgb(94, 149, 205)')!, 0.65)).toHaveLength(1);
+        });
 
         // Takes 1 and 2 of three each veil the strip down to the take below, as wide as their own box,
         // wherever the rows leave a whole pixel there. Take 0 has none.

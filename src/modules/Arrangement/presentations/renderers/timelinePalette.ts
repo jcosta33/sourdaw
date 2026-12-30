@@ -463,14 +463,14 @@ function takeNameGrounds(stacks: ClipStacks, sources: TakeSources): Grounds {
         let all: Rgba[] = [sources.tokens.lane.rgba];
         for (const [index, color] of stack.entries()) {
             all = hardestGrounds(composePaints(all, clipPaints(color, index, true, sources), false), lightName);
-            if (all.length > MAX_NAME_GROUNDS) {
-                let box = boundsOfPoints(all);
+            if (all.length + names.length > MAX_NAME_GROUNDS) {
+                let box = boundsOfPoints(names.concat(all));
                 for (const [offset, rest] of stack.slice(index + 1).entries()) {
                     const paints = clipPaints(rest, index + 1 + offset, true, sources);
                     box = boundsOfPoints(composePaints(corners(box), paints, false));
                 }
                 boxes.push(box);
-                all = [];
+                all = names = [];
                 break;
             }
         }

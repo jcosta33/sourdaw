@@ -878,6 +878,74 @@ describe('createCanvasRenderer', () => {
         }
     );
 
+    it('draws a selected take at the name cap accumulated across all its clip stacks', () => {
+        applyShippedTheme('light');
+        const stacks = [
+            [
+                'oklch(0.60 0.25 300)',
+                'oklch(0.65 0.20 10)',
+                'oklch(0.88 0.10 230)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.90 0.15 320)',
+                'oklch(0.90 0.15 165)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.95 0.05 180)',
+            ],
+            [
+                'oklch(0.88 0.10 230)',
+                'oklch(0.90 0.15 90)',
+                'oklch(0.50 0.20 100)',
+                'oklch(0.75 0.18 260)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.55 0.22 200)',
+                'oklch(0.75 0.18 260)',
+                'oklch(0.90 0.15 165)',
+            ],
+            [
+                'oklch(0.92 0.08 70)',
+                'oklch(0.60 0.25 300)',
+                'oklch(0.92 0.08 70)',
+                'oklch(0.80 0.20 20)',
+                'oklch(0.92 0.08 70)',
+                'oklch(0.80 0.20 20)',
+                'oklch(0.85 0.12 50)',
+                'oklch(0.90 0.15 320)',
+            ],
+        ];
+        const clips = stacks.flatMap((colors, group) =>
+            colors.map((color, index) =>
+                createTestClip({
+                    id: `clip-${group}-${index}`,
+                    color,
+                    startBeat: group * 8,
+                    endBeat: group * 8 + 8,
+                })
+            )
+        );
+        takeLaneMock.takeLanes = {
+            lanes: [
+                {
+                    trackId: 't1',
+                    takes: [{ id: 'take', name: 'Take', startBeat: 0, endBeat: 24, selected: true }],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(600, 200);
+        const { fills } = recordTakes();
+
+        renderer.render(
+            createTestModel({
+                tracks: [createTestTrack({ id: 't1', index: 0, height: 64, clips })],
+            })
+        );
+
+        // Each stack's frontier is below 1024 (428, 503 and 745); their exact union is 1535.
+        // Before the global cap, the chosen fill was rgb(91, 147, 204).
+        expect(fills.find((fill) => fill.h === 15)).toEqual({ ink: 'rgb(94, 149, 205)', alpha: 0.65 });
+    });
+
     it('lays a take on whole device pixels after the scroll, where WebGPU lays it', () => {
         Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.5 });
         takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(1), activeCompRegions: [] }] };
