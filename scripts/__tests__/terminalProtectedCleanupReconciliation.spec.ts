@@ -1,12 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-    mkdtempSync,
-    readFileSync,
-    realpathSync,
-    rmSync,
-    writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -164,7 +158,9 @@ describe('terminal protected cleanup reconciliation', { timeout: 30_000 }, () =>
 
             expect(outcome).toMatchObject({ status: 'reconciled', lane: f.lane });
             expect(outcome.reason).toContain('terminal reconciliation confirmed');
-            expect(readCleanupRecords(f.root)[0]).toMatchObject({ status: 'reconciled' });
+            const savedRecord = readCleanupRecords(f.root)[0];
+            expect(savedRecord).toMatchObject({ status: 'reconciled' });
+            expect(savedRecord.reason).toContain('preserved guard, branch, index, archive, and lock custody');
             expect(readFileSync(receiptPath)).toEqual(receiptBytes);
             expect(f.git(['branch', '--list', 'fix/fixture'])).toContain('fix/fixture');
             expect(cleanupLanes(f.port)).toEqual([]);
