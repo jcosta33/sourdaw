@@ -23,11 +23,7 @@ function createRecordingContext(): { ctx: CanvasRenderingContext2D; fills: Fill[
     return { ctx: state as unknown as CanvasRenderingContext2D, fills };
 }
 
-// The dark shaded row is already almost black, so the veil has nowhere to take it.
-const GRID_ROWS = {
-    dark: ['--color-piano-roll-row'],
-    light: ['--color-piano-roll-row', '--color-piano-roll-row-shaded'],
-} as const;
+const GRID_ROWS = ['--color-piano-roll-row', '--color-piano-roll-row-shaded'] as const;
 
 describe.each(THEMES)('%s piano roll silent regions', (theme) => {
     it('shades the skipped notes darker than the grid and clearly apart from it', () => {
@@ -46,7 +42,7 @@ describe.each(THEMES)('%s piano roll silent regions', (theme) => {
         const veils = fills.filter((fill) => fill.width > 1);
         expect(veils.map((veil) => veil.width)).toEqual([80, 160]);
         for (const veil of veils) {
-            for (const row of GRID_ROWS[theme]) {
+            for (const row of GRID_ROWS) {
                 const grid = readThemeToken(theme, row);
                 const veiled = mix(veil.colour, grid, veil.alpha);
                 expect(contrastRatio(veiled, '#000000')).toBeLessThan(contrastRatio(grid, '#000000'));

@@ -31,19 +31,35 @@ describe('drawBeatRuler', () => {
         resetResolvedTokenCache();
         const ctx = createContext();
 
-        drawBeatRuler({ ctx, startPx: 0, widthPx: 200, beatWidth: 20 });
+        drawBeatRuler({ ctx, startPx: 0, widthPx: 200, beatWidth: 20, dpr: 1 });
 
         expect(ctx.font).toBe(`500 11px ${SANS_LIST}`);
+    });
+
+    it.each([
+        { dpr: 1, height: 18, lineWidth: 1, tickTop: 13, barLeft: 165 },
+        // 18px is 22.5 device pixels, so the canvas holds 23 of them.
+        { dpr: 1.25, height: 18.4, lineWidth: 0.8, tickTop: 13.4, barLeft: 164.8 },
+    ])('draws bar lines and beat ticks on whole device pixels at $dpr x', (at) => {
+        const ctx = createContext();
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+
+        drawBeatRuler({ ctx, startPx: 0, widthPx: 200, beatWidth: 41.2, dpr: at.dpr });
+
+        // Beat 4 is the second bar line, at 164.8px.
+        expect(fillRect).toHaveBeenCalledWith(0, 0, 200, at.height);
+        expect(fillRect).toHaveBeenCalledWith(at.barLeft, 0, at.lineWidth, at.height);
+        expect(fillRect).toHaveBeenCalledWith(expect.any(Number), expect.closeTo(at.tickTop), at.lineWidth, 5);
     });
 
     it('numbers bars only until a beat is 48px wide, then beats too', () => {
         const ctx = createContext();
         const fillText = vi.spyOn(ctx, 'fillText');
 
-        drawBeatRuler({ ctx, startPx: 0, widthPx: 188, beatWidth: 47 });
+        drawBeatRuler({ ctx, startPx: 0, widthPx: 188, beatWidth: 47, dpr: 1 });
         const narrowLabels = fillText.mock.calls.map(([text]) => text);
         fillText.mockClear();
-        drawBeatRuler({ ctx, startPx: 0, widthPx: 192, beatWidth: 48 });
+        drawBeatRuler({ ctx, startPx: 0, widthPx: 192, beatWidth: 48, dpr: 1 });
         const wideLabels = fillText.mock.calls.map(([text]) => text);
 
         expect(narrowLabels).toEqual(['1', '2']);
@@ -54,7 +70,7 @@ describe('drawBeatRuler', () => {
         const ctx = createContext();
         const fillText = vi.spyOn(ctx, 'fillText');
 
-        drawBeatRuler({ ctx, startPx: 90, widthPx: 100, beatWidth: 20 });
+        drawBeatRuler({ ctx, startPx: 90, widthPx: 100, beatWidth: 20, dpr: 1 });
 
         expect(fillText).toHaveBeenCalledWith('2', 84, 13);
     });
@@ -179,5 +195,59 @@ describe('drawNoteGrid fine lines', () => {
         const { snap } = fineLines({ theme: 'light', dpr, beatWidth: 41.3 });
 
         expect(snap.map((line) => line.left)).toEqual(lefts);
+    });
+});
+
+describe('drawNoteGrid time lines', () => {
+    type Fill = { style: unknown; left: number; width: number };
+
+    function gridFills(input: { beatWidth: number; gridSnap: number; dpr: number }): Fill[] {
+        const root = document.documentElement.style;
+        root.setProperty('--color-piano-roll-row-shaded', '#010203');
+        root.setProperty('--color-piano-roll-line-snap', '#040506');
+        resetResolvedTokenCache();
+        const ctx = createContext();
+        const fills: Fill[] = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation((left, _top, width) => {
+            fills.push({ style: ctx.fillStyle, left, width });
+        });
+
+        drawNoteGrid({
+            ctx,
+            visiblePitches: [61, 60],
+            startPx: 0,
+            widthPx: 80,
+            scaleType: 'chromatic',
+            scaleRoot: 0,
+            rowHeight: 16,
+            ...input,
+        });
+
+        return fills;
+    }
+
+    it('halves a 1/16 snap at 40px a beat, so its lines stay 20px apart', () => {
+        const fills = gridFills({ beatWidth: 40, gridSnap: 0.25, dpr: 1 });
+
+        const snapLefts = fills.filter((fill) => fill.style === '#040506').map((fill) => fill.left);
+        expect(snapLefts).toContain(20);
+        expect(snapLefts).not.toContain(10);
+    });
+
+    it('shades the rows before it draws a line down them', () => {
+        const fills = gridFills({ beatWidth: 40, gridSnap: 1, dpr: 1 });
+
+        const lastShading = fills.findLastIndex((fill) => fill.style === '#010203');
+        const firstVerticalLine = fills.findIndex((fill) => fill.width === 1);
+        expect(lastShading).toBeGreaterThanOrEqual(0);
+        expect(firstVerticalLine).toBeGreaterThan(lastShading);
+    });
+
+    it('draws beat lines in whole device pixels at 1.75x', () => {
+        const fills = gridFills({ beatWidth: 41.3, gridSnap: 1, dpr: 1.75 });
+
+        // 41.3px is 72.275 device pixels, and a CSS pixel rounds to 2 of them.
+        const beatLine = fills.find((fill) => fill.left === 72 / 1.75);
+        expect(beatLine?.width).toBe(2 / 1.75);
     });
 });

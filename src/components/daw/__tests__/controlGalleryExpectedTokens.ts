@@ -329,6 +329,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--piano-roll-fine-line-width', darkValue: '1px', lightValue: '0.5px' },
     { name: '--color-piano-roll-ink', darkValue: '#f0ece7', lightValue: '#26221f' },
     { name: '--color-piano-roll-silent', darkValue: '#000000', lightValue: '#a39d94' },
+    { name: '--piano-roll-silent-share', darkValue: '59%', lightValue: '55%' },
     { name: '--color-control-rail-edge', darkValue: '#857e78', lightValue: '#6b625a' },
     { name: '--color-scrollbar-thumb', darkValue: '#6f675e', lightValue: '#7b7368' },
     { name: '--slider-line-edge', darkValue: '1px', lightValue: '0px' },

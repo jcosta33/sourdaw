@@ -1,5 +1,6 @@
 import { resolveToken } from '#/utils/UI/resolveToken';
 
+import { parseShare } from './notePalette';
 import { type PianoRollClipWindow, type ViewportRange } from './pianoRollGeometry';
 
 const WASH_ALPHA = 0.06;
@@ -26,7 +27,7 @@ export function drawSilentRegions(input: DrawSilentRegionsInput): void {
     const startPx = window.startBeat * beatWidth;
     const endPx = window.endBeat * beatWidth;
     ctx.save();
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = parseShare(resolveToken('--piano-roll-silent-share', '59%'), 0.59);
     ctx.fillStyle = resolveToken('--color-piano-roll-silent', '#000000');
     const beforeLeftPx = Math.max(0, view.leftPx);
     if (startPx > beforeLeftPx) {

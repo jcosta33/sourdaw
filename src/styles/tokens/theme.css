@@ -308,6 +308,8 @@
     /* Frames, lasso, the edge of a dragged note and of the silent span. */
     --color-piano-roll-ink: #f0ece7;
     --color-piano-roll-silent: #000000;
+    /* How strongly the silent span is veiled in that colour. */
+    --piano-roll-silent-share: 59%;
 
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */

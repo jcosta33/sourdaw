@@ -896,6 +896,21 @@ describe('usePianoRollRenderer', () => {
             expect(fills).toContainEqual([160, 0, 1, NOTE_AREA_H]);
         });
 
+        it('draws no parting strip for a note that starts where the clip has ended', () => {
+            const fillRect = vi.spyOn(ctx, 'fillRect');
+            withClip({ endBeat: 16 });
+            const notes = [
+                { id: 'inside', pitch: 60, startBeat: 2, duration: 2, velocity: 100 },
+                { id: 'outside', pitch: 60, startBeat: 16, duration: 2, velocity: 100 },
+            ];
+            renderHook(() => usePianoRollRenderer(buildDeps({ beatWidth: 10, notes })));
+
+            runTick();
+
+            expect(fillRect).toHaveBeenCalledWith(19.5, rowY(60) + 0.5, 1.5, 14);
+            expect(fillRect).not.toHaveBeenCalledWith(159.5, rowY(60) + 0.5, 1.5, 14);
+        });
+
         it('shades before the window start when the clip is left-trimmed', () => {
             const fills = recordSilentFills();
             withClip({ endBeat: 16, midiOffsetBeats: 2 });
@@ -1150,6 +1165,34 @@ describe('usePianoRollRenderer', () => {
         scrollRef.current.scrollLeft = 40;
         runTick();
         expect(rulerGrounds()).toEqual([0, 40]);
+    });
+
+    it('paints the ruler shifted by the horizontal scroll', () => {
+        let transform: unknown[] = [];
+        const groundTransforms: unknown[][] = [];
+        vi.spyOn(ctx, 'setTransform').mockImplementation((...args: unknown[]) => {
+            transform = args;
+        });
+        vi.spyOn(ctx, 'fillRect').mockImplementation((_x, _y, width, height) => {
+            if (width === VIEWPORT_W && height === 18) {
+                groundTransforms.push(transform);
+            }
+        });
+        renderHook(() => usePianoRollRenderer(buildDeps({ scrollRef: scrollContainer(40) })));
+
+        runTick();
+
+        expect(groundTransforms).toEqual([[1, 0, 0, 1, -40, 0]]);
+    });
+
+    it('shows the ruler canvas at its backing height when 18px is not a whole number of device pixels', () => {
+        vi.stubGlobal('devicePixelRatio', 1.25);
+        const ruler = document.createElement('canvas');
+        renderHook(() => usePianoRollRenderer(buildDeps({ rulerRef: { current: ruler } })));
+
+        runTick();
+
+        expect([ruler.height, ruler.style.height]).toEqual([23, '18.4px']);
     });
 
     it('repaints with lighter ends on the note the pointer is over', () => {

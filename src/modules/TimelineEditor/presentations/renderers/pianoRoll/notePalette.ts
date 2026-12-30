@@ -10,7 +10,7 @@ export const DEFAULT_CLIP_COLOR = 'oklch(0.45 0.06 250)';
 const LINE_SHARE_OF_CLIP = 0.62;
 const OTHER_CLIP_EDGE_SHARE = 0.6;
 const VELOCITY_STEPS = 128;
-const CACHE_LIMIT = 64;
+const CACHE_LIMIT = 256;
 /** The relative luminance above which black reads better than white. */
 const BLACK_INK_LUMINANCE = 0.179;
 
@@ -48,7 +48,8 @@ function parseOpaque(color: string, fallback: string): Rgba {
     return [red, green, blue, 1];
 }
 
-function parseShare(value: string, fallback: number): number {
+/** A percentage token as a fraction. */
+export function parseShare(value: string, fallback: number): number {
     const percent = parseFloat(value);
     if (Number.isFinite(percent)) {
         return percent / 100;

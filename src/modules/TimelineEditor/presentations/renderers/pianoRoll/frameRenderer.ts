@@ -21,6 +21,7 @@ import { drawBackground, drawBeatRuler, drawNoteGrid, resolveRowColors } from '.
 import { drawActiveNotes, drawGhostNotes, drawNotePreview, drawOpenedClipNotes } from './noteRenderer';
 import { drawRubberBand, drawSilentRegions, drawStepCursor } from './overlayRenderer';
 import {
+    type PianoRollClipWindow,
     type PianoRollRenderTrack,
     type ViewportRange,
     buildPitchToRow,
@@ -379,6 +380,8 @@ function paintRuler(
         ruler.width = snapshot.targetW;
         ruler.height = targetH;
         ruler.style.width = `${snapshot.viewportWidth}px`;
+        // Shown at any other height the backing store is resampled, which blurs its last device row.
+        ruler.style.height = `${targetH / snapshot.dpr}px`;
     }
     ctx.setTransform(snapshot.dpr, 0, 0, snapshot.dpr, -snapshot.scrollDevicePx, 0);
     drawBeatRuler({
@@ -386,6 +389,7 @@ function paintRuler(
         startPx: snapshot.scrollPx,
         widthPx: snapshot.viewportWidth,
         beatWidth: snapshot.props.beatWidth,
+        dpr: snapshot.dpr,
     });
     state.sentinels.rulerScrollRef.current = snapshot.scrollDevicePx;
 }
@@ -443,9 +447,15 @@ function buildRowColorFor({ scaleType, scaleRoot }: MirroredProps): (pitch: numb
 }
 
 /** Notes of the other open clips, then the focused clip's own on top. */
-function drawNoteLayers(ctx: CanvasRenderingContext2D, snapshot: FrameSnapshot, deps: PianoRollRendererDeps): void {
+function drawNoteLayers(
+    ctx: CanvasRenderingContext2D,
+    snapshot: FrameSnapshot,
+    deps: PianoRollRendererDeps,
+    audibleWindow: PianoRollClipWindow | undefined
+): void {
     const shared = {
         ctx,
+        audibleWindow,
         pitchToRow: snapshot.pitchToRow,
         beatWidth: snapshot.props.beatWidth,
         selectedNoteIds: snapshot.props.selectedNoteIds,
@@ -482,9 +492,10 @@ function drawFrameLayers(
     // The primary clip's silent span is a background: other open
     // clips' notes sit at their own beats and play by their own
     // spans, so no note layer is painted over.
+    const audibleWindow = resolvePrimaryClipWindow(snapshot.tracks, snapshot.props.clipId);
     drawSilentRegions({
         ctx,
-        window: resolvePrimaryClipWindow(snapshot.tracks, snapshot.props.clipId),
+        window: audibleWindow,
         beatWidth: snapshot.props.beatWidth,
         view: snapshot.view,
         noteAreaHeight: snapshot.noteAreaHeight,
@@ -502,7 +513,7 @@ function drawFrameLayers(
             rowHeight: snapshot.props.rowHeight,
         });
     }
-    drawNoteLayers(ctx, snapshot, deps);
+    drawNoteLayers(ctx, snapshot, deps, audibleWindow);
     if (snapshot.props.stepInput) {
         drawStepCursor({
             ctx,

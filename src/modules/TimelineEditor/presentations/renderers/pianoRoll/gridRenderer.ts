@@ -32,6 +32,8 @@ export type DrawBeatRulerInput = {
     startPx: number;
     widthPx: number;
     beatWidth: number;
+    /** Device pixels per CSS pixel. */
+    dpr: number;
 };
 
 /**
@@ -39,9 +41,12 @@ export type DrawBeatRulerInput = {
  * caller has already translated the context to content coordinates.
  */
 export function drawBeatRuler(input: DrawBeatRulerInput): void {
-    const { ctx, startPx, widthPx, beatWidth } = input;
+    const { ctx, startPx, widthPx, beatWidth, dpr } = input;
+    // The canvas holds whole device pixels, so its height is not always the ruler's nominal one.
+    const height = toDevicePixel(RULER_HEIGHT, dpr);
+    const lineWidth = resolveTimeLineWidth(dpr);
     ctx.fillStyle = resolveToken('--color-piano-roll-ruler', '#080707');
-    ctx.fillRect(startPx, 0, widthPx, RULER_HEIGHT);
+    ctx.fillRect(startPx, 0, widthPx, height);
 
     const lineInk = resolveToken('--color-piano-roll-line-bar', 'rgba(255, 240, 218, 0.24)');
     const barNumberInk = resolveToken('--color-piano-roll-bar-number', '#f0ece7');
@@ -52,18 +57,18 @@ export function drawBeatRuler(input: DrawBeatRulerInput): void {
     const firstBeat = Math.max(0, Math.floor(startPx / beatWidth / BEATS_PER_BAR) * BEATS_PER_BAR);
     const lastBeat = Math.ceil((startPx + widthPx) / beatWidth);
     for (let beat = firstBeat; beat <= lastBeat; beat++) {
-        const x = Math.round(beat * beatWidth);
+        const x = toDevicePixel(beat * beatWidth, dpr);
         const barNumber = Math.floor(beat / BEATS_PER_BAR) + 1;
         const beatInBar = beat % BEATS_PER_BAR;
 
         ctx.fillStyle = lineInk;
         if (beatInBar === 0) {
-            ctx.fillRect(x, 0, 1, RULER_HEIGHT);
+            ctx.fillRect(x, 0, lineWidth, height);
             ctx.fillStyle = barNumberInk;
             ctx.fillText(String(barNumber), x + RULER_LABEL_INSET, RULER_LABEL_BASELINE);
             continue;
         }
-        ctx.fillRect(x, RULER_HEIGHT - BEAT_TICK_HEIGHT, 1, BEAT_TICK_HEIGHT);
+        ctx.fillRect(x, height - BEAT_TICK_HEIGHT, lineWidth, BEAT_TICK_HEIGHT);
         if (beatWidth >= BEAT_NUMBER_MIN_BEAT_WIDTH) {
             ctx.fillStyle = beatNumberInk;
             ctx.fillText(`${barNumber}.${beatInBar + 1}`, x + RULER_LABEL_INSET, RULER_LABEL_BASELINE);
@@ -96,6 +101,11 @@ function resolveFineLineWidth(dpr: number): number {
         width = token;
     }
     return Math.max(1, Math.round(width * dpr)) / dpr;
+}
+
+/** A bar, beat or ruler line's width: a CSS pixel in whole device pixels. */
+function resolveTimeLineWidth(dpr: number): number {
+    return Math.max(1, Math.round(dpr)) / dpr;
 }
 
 /** `value` moved onto a whole device pixel, measured from a canvas origin `origin` before it. */
@@ -146,13 +156,14 @@ function drawTimeLines(input: DrawNoteGridInput): void {
     const height = visiblePitches.length * rowHeight;
     const stepsPerBeat = resolveSnapStepsPerBeat({ beatWidth, gridSnap });
     const lineWidth = resolveFineLineWidth(dpr);
+    const timeLineWidth = resolveTimeLineWidth(dpr);
 
     const firstBeat = Math.max(0, Math.floor(startPx / beatWidth));
     const lastBeat = Math.ceil((startPx + widthPx) / beatWidth);
     for (let beat = firstBeat; beat <= lastBeat; beat++) {
         const x = beat * beatWidth;
         ctx.fillStyle = beat % BEATS_PER_BAR === 0 ? barLine : beatLine;
-        ctx.fillRect(Math.round(x), 0, 1, height);
+        ctx.fillRect(toDevicePixel(x, dpr), 0, timeLineWidth, height);
 
         ctx.fillStyle = snapLine;
         for (let step = 1; step < stepsPerBeat; step++) {

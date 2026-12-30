@@ -249,6 +249,13 @@ describe('PianoRoll key rail geometry', () => {
         expect(within(rail).queryByText('C#4')).toBeNull();
     });
 
+    it('takes the rail edge off so the keys keep their width and the first bar line shows', () => {
+        const { rail } = renderRoll();
+
+        expect(rail.classList.contains('border-r')).toBe(false);
+        expect(rail.className).not.toContain('shadow-[');
+    });
+
     it('pins the ruler header to the top at the ruler height so it cannot shrink', () => {
         projectState.scaleName = 'chromatic';
         const { rail } = renderRoll();

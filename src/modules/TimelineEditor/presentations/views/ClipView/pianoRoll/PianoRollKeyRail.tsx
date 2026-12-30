@@ -101,7 +101,8 @@ export function PianoRollKeyRail({
     return (
         <DawSideRail
             aria-hidden="true"
-            className="sticky left-0 z-10"
+            // The rail's usual edge would take a pixel off the keys and cover the first bar line.
+            className="sticky left-0 z-10 border-r-0 shadow-none"
             style={{ width: PITCH_RAIL_WIDTH, height: contentHeight }}
         >
             <div className="sticky top-0 z-[2] bg-piano-roll-ruler" style={{ height: RULER_HEIGHT }}>

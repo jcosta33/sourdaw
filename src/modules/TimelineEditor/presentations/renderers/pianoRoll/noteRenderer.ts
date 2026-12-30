@@ -12,6 +12,7 @@ import {
 
 import { DEFAULT_CLIP_COLOR, type NotePalette, getNotePalette } from './notePalette';
 import {
+    type PianoRollClipWindow,
     type PianoRollDragPreview,
     type PianoRollRenderTrack,
     type ViewportRange,
@@ -155,6 +156,8 @@ type ClipNotesInput = {
     /** The colour of the row a pitch is drawn on, which parts notes that touch. */
     rowColorFor: (pitch: number) => string;
     pointedNoteId: string | null;
+    /** The primary clip's audible beats, outside which the grid is veiled. */
+    audibleWindow: PianoRollClipWindow | undefined;
 };
 
 type ClipNoteStyle = { palette: NotePalette; edge: string; labelled: boolean };
@@ -193,6 +196,11 @@ function paintNoteName(ctx: CanvasRenderingContext2D, rect: NoteRect, pitch: num
     ctx.fillText(`${noteName}${Math.floor(pitch / 12) - 1}`, rect.left + 5, rect.top + rect.height / 2 + 4);
 }
 
+/** A strip in the row's own colour would show on the veil and cut the line at the window's edge. */
+function isOnVeiledGround(startBeat: number, window: PianoRollClipWindow | undefined): boolean {
+    return window !== undefined && (startBeat <= window.startBeat || startBeat >= window.endBeat);
+}
+
 function drawClipNote(input: ClipNotesInput, note: MidiNote, style: ClipNoteStyle): void {
     const display = resolveNoteDisplay(note, input.dragPreview);
     const row = input.pitchToRow.get(display.pitch) ?? -1;
@@ -208,8 +216,10 @@ function drawClipNote(input: ClipNotesInput, note: MidiNote, style: ClipNoteStyl
     const dragged = input.dragPreview?.noteIds.has(note.id) === true;
     const colors = resolveNoteColors(note, style, { selected, dragged });
 
-    ctx.fillStyle = input.rowColorFor(display.pitch);
-    ctx.fillRect(rect.left - 1, rect.top, 1.5, rect.height);
+    if (!isOnVeiledGround(display.startBeat, input.audibleWindow)) {
+        ctx.fillStyle = input.rowColorFor(display.pitch);
+        ctx.fillRect(rect.left - 1, rect.top, 1.5, rect.height);
+    }
 
     paintNoteBody({
         ctx,
