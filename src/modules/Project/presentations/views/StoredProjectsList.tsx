@@ -59,20 +59,14 @@ const isActiveEntry = (
 };
 
 const UnreadableStoredProjectRow = ({ entry }: { entry: UnreadableStoredProjectEntry }): ReactElement => (
-    <li className="px-2 py-[7px]">
-        <Row gap={4}>
-            <span
-                className="min-w-0 flex-1 truncate text-[13px] leading-[18px] text-text-secondary"
-                title={entry.label}
-            >
-                {entry.label}
-            </span>
-            <Row as="span" gap={1.5} shrink={false} className="text-caption text-state-warning">
-                <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-                Unreadable
-            </Row>
+    <li className="flex items-center gap-4 px-2">
+        <span className="min-w-0 flex-1 truncate text-[13px] leading-8 text-text-secondary" title={entry.label}>
+            {entry.label}
+        </span>
+        <Row as="span" gap={1.5} shrink={false} className="text-caption text-state-warning">
+            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+            Unreadable
         </Row>
-        <p className="text-caption leading-[15px] text-text-tertiary">This stored project could not be read.</p>
     </li>
 );
 

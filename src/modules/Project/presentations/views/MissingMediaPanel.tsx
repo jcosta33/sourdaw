@@ -198,9 +198,8 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
                     aria-label="Missing media"
                     className="w-80 p-4"
                 >
-                    <h2 className="text-base leading-5">Missing media</h2>
-                    <p className="mt-2 text-dense leading-4 text-text-secondary">
-                        The project is missing this audio. Playback is silent where it is referenced.
+                    <p className="text-dense leading-4 text-text-secondary">
+                        Playback is silent where this audio is used.
                     </p>
                     {referenceNote ? (
                         <p className="mt-2 text-caption leading-[15px] text-text-tertiary">{referenceNote}</p>

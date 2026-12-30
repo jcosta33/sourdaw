@@ -129,8 +129,9 @@ describe('MissingMediaPanel', () => {
         expect(rows).toHaveLength(2);
         expect(rows[0]?.textContent).toContain('Drop a replacement file on its waveform in the Editor to relink it');
         expect(screen.getByRole('dialog', { name: 'Missing media' })).toHaveTextContent(
-            'The project is missing this audio. Playback is silent where it is referenced.'
+            'Playback is silent where this audio is used.'
         );
+        expect(screen.queryByRole('heading')).toBeNull();
         expect(rows[1]?.textContent).toBe('Frozen track PadPadUnfreeze the track to re-render its audio');
         expect(screen.getByRole('button', { name: 'Locate…' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Reveal clip' })).toBeInTheDocument();

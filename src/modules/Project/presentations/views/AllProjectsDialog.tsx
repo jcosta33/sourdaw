@@ -135,7 +135,7 @@ const AllProjectsSheet = ({ children }: { children: ReactNode }): ReactElement =
             <div className="pt-[18px] pr-[53px] pb-[13px] pl-[23px]">
                 <DialogTitle className="text-xl leading-[26px]">All Projects</DialogTitle>
                 <DialogDescription className="mt-1 text-caption leading-[15px] text-text-tertiary">
-                    All projects stored {storedWhere}, newest first. Removing a project from Recent keeps it here.
+                    Stored {storedWhere}.
                 </DialogDescription>
             </div>
 

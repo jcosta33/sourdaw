@@ -78,15 +78,15 @@ describe('AllProjectsDialog', () => {
         expect(screen.getByRole('button', { name: /Older Song/ })).toBeInTheDocument();
         expect(screen.getByText('Unreadable')).toBeInTheDocument();
         expect(screen.getByText('999')).toBeInTheDocument();
-        expect(screen.getByText('This stored project could not be read.')).toBeInTheDocument();
+        expect(screen.getByText('999').closest('li')?.textContent).toBe('999Unreadable');
         expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Open Song/ })).toHaveAttribute('aria-current', 'true');
         expect(screen.getByRole('button', { name: /Older Song/ })).not.toHaveAttribute('aria-current');
     });
 
     it.each([
-        ['the browser', false, 'stored in this browser'],
-        ['the desktop app', true, 'stored on this computer'],
+        ['the browser', false, 'Stored in this browser.'],
+        ['the desktop app', true, 'Stored on this computer.'],
     ])('says where the projects are stored in %s', async (_host, isDesktop, words) => {
         if (isDesktop) {
             vi.stubGlobal('sourdaw', {});
@@ -94,9 +94,7 @@ describe('AllProjectsDialog', () => {
 
         render(<AllProjectsDialog open onClose={vi.fn()} />);
 
-        expect(screen.getByRole('dialog', { name: 'All Projects' })).toHaveAccessibleDescription(
-            expect.stringContaining(words)
-        );
+        expect(screen.getByRole('dialog', { name: 'All Projects' })).toHaveAccessibleDescription(words);
         expect(await screen.findByText('No stored projects found.')).toBeInTheDocument();
     });
 
