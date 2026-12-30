@@ -322,7 +322,7 @@ describe('telling a handler a dispatch replays recorded history', () => {
                 describe: () => ({ label: 'Set tool', inverseAction: null }),
                 prepareAbort: (_candidate, context) => {
                     abortContexts.push(context);
-                    return null;
+                    return () => undefined;
                 },
                 validate: () => true,
                 undoable: true,
@@ -352,7 +352,7 @@ describe('telling a handler a dispatch replays recorded history', () => {
                 describe: () => ({ label: 'Set tool', inverseAction: null }),
                 prepareAbort: (_candidate, context) => {
                     abortContexts.push(context);
-                    return null;
+                    return () => undefined;
                 },
                 validate: () => true,
                 undoable: true,

@@ -282,15 +282,17 @@ async function settleActions(): Promise<void> {
 function installAbortAfterWriteHandler(abortContexts: (HandlerValidationContext | undefined)[]): void {
     const handlers = getArrangementHandlers();
     const realHandler = handlers.setDeviceParameter;
+    const { previewExecution: _previewExecution, ...handlerBase } = realHandler;
+    void _previewExecution;
     clearHandlerRegistry();
     registerHandlerMap({
         ...handlers,
         setDeviceParameter: {
-            ...realHandler,
+            ...handlerBase,
             previewExecution: undefined,
             prepareAbort: (action, context) => {
                 abortContexts.push(context);
-                return realHandler.prepareAbort?.(action, context) ?? null;
+                return realHandler.prepareAbort?.(action, context) ?? (() => undefined);
             },
             execute: (action, context) => {
                 void realHandler.execute(action, context);
