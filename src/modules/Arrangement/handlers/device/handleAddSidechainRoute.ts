@@ -1,10 +1,11 @@
 import { getSidechainTargetCapability } from '#/modules/AudioEngine/useCases';
 import { addSidechainRouteSnapshot } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 
 import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveClapDetectorRoute';
 
@@ -70,11 +71,10 @@ function hasInvalidExplicitRouteFields(action: AddSidechainRouteAction): boolean
     );
 }
 
-function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
+function resolveRoute(action: AddSidechainRouteAction, tracks = getTrackStoreState()?.tracks): RouteResolution {
     if (hasInvalidExplicitRouteFields(action)) {
         return { status: 'conflict' };
     }
-    const tracks = getTrackStoreState()?.tracks;
     const sourceTrack = tracks?.find((track) => track.id === action.payload.sourceTrackId);
     const targetTrack = tracks?.find((track) => track.id === action.payload.targetTrackId);
     if (!targetTrack) {
@@ -115,8 +115,31 @@ function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
     };
 }
 
-function validateRoute(action: AddSidechainRouteAction): boolean {
+function hasRecordedTargetRestore(action: AddSidechainRouteAction, context: HandlerValidationContext): boolean {
+    if (!context.replaysRecordedHistory || !hasCompleteSnapshot(action)) {
+        return false;
+    }
+    return context.actions.slice(0, context.actionIndex).some((prior) => {
+        if (prior.type !== 'restoreDevice' || prior.payload.trackId !== action.payload.targetTrackId) {
+            return false;
+        }
+        const device = prior.payload.deviceSnapshot;
+        return (
+            device.id === action.payload.targetDeviceId &&
+            getSidechainTargetCapability(device.type)?.targetParameterId === action.payload.targetParameterId
+        );
+    });
+}
+
+function validateRoute(action: AddSidechainRouteAction, context?: HandlerValidationContext): boolean {
     if (action.payload.clapDetector === undefined) {
+        if (context && hasRecordedTargetRestore(action, context)) {
+            const tracks = [action.payload.sourceTrackId, action.payload.targetTrackId].flatMap((trackId) => {
+                const track = getPlannedTrackState(context, trackId);
+                return track ? [track] : [];
+            });
+            return resolveRoute(action, tracks).status !== 'conflict';
+        }
         return resolveRoute(action).status !== 'conflict';
     }
     return resolveClapDetectorRoute(action) !== null && !tracksAreProtected(action);

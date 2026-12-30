@@ -8,9 +8,9 @@ import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtil
 // Chromium's own adapter, outside Sourdaw's capability detection, so the badge
 // cannot satisfy this spec by agreeing with its own report. The general matrix
 // has no adapter and therefore proves only the withheld branch; the onboarding
-// branch is proven by browserAiAdmittedPresentation.spec.ts on the hardware leg,
-// and runs here as well on a developer machine with a GPU. Per-model labels also
-// have deterministic coverage in the LlmStatusBadge component spec.
+// branch is proven on the hardware leg, and runs here as well on a developer
+// machine with a GPU. Per-model labels also have deterministic component
+// coverage.
 test.describe('LlmStatusBadge — model download affordances', () => {
     test('offers model onboarding only when this browser admits a WebGPU device', async ({ page }, testInfo) => {
         test.setTimeout(120000);

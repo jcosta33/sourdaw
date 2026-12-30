@@ -19,6 +19,7 @@ use std::time::Duration;
 use super::*;
 use support::*;
 
+mod callback_recovery;
 mod errors;
 mod liveness;
 mod ownership;
