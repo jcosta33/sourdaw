@@ -19,11 +19,11 @@ function isPeaksReply(value: unknown, request: PeaksWorkerRequest): value is num
 export function reduceSamplePeaks(request: PeaksWorkerRequest): Promise<number[][]> {
     return new Promise((resolve, reject) => {
         const worker = new Worker(new URL('../../workers/peaksWorker.ts', import.meta.url), { type: 'module' });
-        const fail = (): void => {
+        function fail(): void {
             clearTimeout(timer);
             worker.terminate();
             reject(new Error('Waveform worker failed'));
-        };
+        }
         const timer = setTimeout(fail, TIMEOUT_MS);
         worker.onmessage = (event: MessageEvent<unknown>): void => {
             if (!isPeaksReply(event.data, request)) {
