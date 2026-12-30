@@ -106,7 +106,9 @@ const ReadableStoredProjectRow = ({
                 onClick={handleClick}
             >
                 <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                    <span className="truncate text-[13px] leading-7" title={entry.name}>{entry.name}</span>
+                    <span className="truncate text-[13px] leading-7" title={entry.name}>
+                        {entry.name}
+                    </span>
                     {isOpen ? <span className="shrink-0 text-caption">Open</span> : null}
                 </span>
                 {isOpening ? (
