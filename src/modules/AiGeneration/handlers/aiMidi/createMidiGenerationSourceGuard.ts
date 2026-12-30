@@ -73,7 +73,8 @@ export function createMidiGenerationSourceGuard(clipId: string): MidiGenerationS
                 return false;
             }
 
-            if (options?.matchMidiOffset && (currentClip.midiOffsetBeats ?? 0) !== (clipSnapshot.midiOffsetBeats ?? 0)) {
+            const midiOffsetChanged = (currentClip.midiOffsetBeats ?? 0) !== (clipSnapshot.midiOffsetBeats ?? 0);
+            if (options?.matchMidiOffset && midiOffsetChanged) {
                 return false;
             }
 
