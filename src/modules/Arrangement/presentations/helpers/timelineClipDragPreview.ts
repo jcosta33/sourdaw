@@ -5,6 +5,8 @@ import { type DragState } from '../../useCases/timelineInteractions/beginClipDra
 import { clipDropRejectionReason } from '../../useCases/timelineInteractions/clipDropRejectionReason';
 import { isClipDropCompatible } from '../../useCases/timelineInteractions/isClipDropCompatible';
 
+import { previewClipMovePosition } from './clipMovePreview';
+import { previewEndTrimPosition } from './trimEndPreview';
 import { previewAudioSource, resolveTrimStartPreviewPosition } from './trimStartPreview';
 
 import type { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
@@ -119,12 +121,7 @@ export function previewTimelineClipMove(input: {
             rejectReason = rejectReason ?? clipDropRejectionReason(destination.kind);
             return;
         }
-        const duration = orig.endBeat - orig.startBeat;
-        preview.positions.set(id, {
-            trackId: destination.id,
-            startBeat,
-            endBeat: startBeat + duration,
-        });
+        preview.positions.set(id, previewClipMovePosition(orig, destination, startBeat));
     };
 
     if (selectedIds.length > 1 && selectedIds.includes(drag.clipId) && primaryOrig) {
@@ -171,12 +168,13 @@ export function previewTimelineTrimStart(input: {
 export function previewTimelineClipStretch(input: {
     preview: ClipDragPreview;
     drag: DragState;
+    clip: Clip | undefined;
     newEnd: number;
 }): boolean {
     const orig = input.preview.originals.get(input.drag.clipId);
     if (!orig) {
         return false;
     }
-    input.preview.positions.set(input.drag.clipId, { ...orig, endBeat: input.newEnd });
+    input.preview.positions.set(input.drag.clipId, previewEndTrimPosition(orig, input.clip, input.newEnd));
     return true;
 }

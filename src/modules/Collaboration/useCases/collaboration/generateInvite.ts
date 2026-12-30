@@ -27,10 +27,6 @@ let currentInviteRequest = 0;
  *
  * Treat an invite as you would a write-capable share link — the way to
  * un-invite someone is to end the session.
- *
- * The invite also carries the session's relay capability, so it is the single
- * thing a joiner needs whether the session runs peer-to-peer or through the
- * WebSocket relay.
  */
 export async function generateInvite(): Promise<string> {
     const owner = runtime.captureOwner();
@@ -46,8 +42,7 @@ export async function generateInvite(): Promise<string> {
     clearCollaborationFailure();
     try {
         const peerManager = runtime.state.peerManager;
-        const sessionSecret = runtime.state.sessionSecret;
-        if (!peerManager || !sessionSecret) {
+        if (!peerManager) {
             throw createCollaborationError('No active session');
         }
 
@@ -94,7 +89,6 @@ export async function generateInvite(): Promise<string> {
             sessionId: state.sessionId!,
             sdp,
             pendingPeerId: joinerPeerId,
-            sessionSecret,
         };
 
         const compressedInvite = await runtime.compressInvite(JSON.stringify(invite));

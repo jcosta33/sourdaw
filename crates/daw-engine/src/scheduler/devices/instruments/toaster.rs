@@ -235,9 +235,9 @@ impl ToasterBody {
     /// divides by 127 itself; dividing here as well would sound every hit at a
     /// hundredth of its written dynamic.
     ///
-    /// The channel is ignored. A pad is addressed by note alone and holds no
-    /// channel of its own, so a note-off releases the pad its note names
-    /// whichever channel the part was written on.
+    /// A pad's voices keep the channel and source voice identity of the hit, so
+    /// a release can address one source's hit when another source shares the
+    /// pad and channel.
     pub(in crate::scheduler::devices) fn deliver(&mut self, event: &MidiNoteEvent) {
         // A pad is struck by a key and nothing else.
         if !event.is_note() {
@@ -246,12 +246,40 @@ impl ToasterBody {
         let Some(pad) = toaster_pad_for_note(event.note) else {
             return;
         };
+        let channel = u8::try_from(event.channel)
+            .ok()
+            .filter(|channel| *channel < 16);
         if event.is_note_on {
-            self.instance
-                .note_on(pad, f32::from(event.velocity), TOASTER_NEUTRAL_MIDI_NOTE);
+            if let Some(voice_id) = event.voice_id {
+                self.instance.note_on_with_voice(
+                    pad,
+                    f32::from(event.velocity),
+                    TOASTER_NEUTRAL_MIDI_NOTE,
+                    channel.unwrap_or(0),
+                    voice_id,
+                );
+            } else if let Some(channel) = channel {
+                self.instance.note_on_with_channel(
+                    pad,
+                    f32::from(event.velocity),
+                    TOASTER_NEUTRAL_MIDI_NOTE,
+                    channel,
+                );
+            } else {
+                self.instance
+                    .note_on(pad, f32::from(event.velocity), TOASTER_NEUTRAL_MIDI_NOTE);
+            }
             return;
         }
-        self.instance.note_off(pad);
+        if let Some(0) = event.voice_id {
+            self.instance.note_off(pad);
+        } else if let Some(voice_id) = event.voice_id {
+            self.instance.note_off_with_voice(pad, voice_id);
+        } else if let Some(channel) = channel {
+            self.instance.note_off_with_channel(pad, channel);
+        } else {
+            self.instance.note_off(pad);
+        }
     }
 
     /// Render one run into the instrument's own buffers and sum them out.

@@ -13,6 +13,7 @@ const FRAME_COUNT = 24_000;
 const HOT_GAIN = 10 ** (4 / 20);
 const PCM24_STEP = 1 / 8_388_608;
 const LOWERED_HINT = 'To keep the original level, export a 32-bit WAV with loudness set to As mixed.';
+const EXPORT_DIALOG_CLOSE_TIMEOUT_MS = 10_000;
 
 type BitDepth = 24 | 32;
 
@@ -37,7 +38,7 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
     await page.keyboard.press(`${modifier}+k`);
     const palette = page.getByTestId('command-palette-input');
     await palette.fill('Add Audio Track');
-    await expect(page.getByRole('option', { name: 'Add Audio Track', exact: true })).toBeVisible();
+    await expect(page.locator('#command-palette-option-add-audio-track')).toBeVisible();
     await palette.press('Enter');
 
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
@@ -80,7 +81,7 @@ async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', 
 }
 
 async function prepareMixer(page: Page): Promise<Locator> {
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }
@@ -104,10 +105,21 @@ async function prepareMixer(page: Page): Promise<Locator> {
     return trackGain;
 }
 
+/** A clean export closes the dialog itself after a short delay; only a lowered notice holds it open. */
+async function closeCompletedExportDialog(dialog: Locator, lowered: boolean): Promise<void> {
+    if (lowered) {
+        await dialog
+            .getByRole('button', { name: 'Close', exact: true })
+            .first()
+            .click({ timeout: EXPORT_DIALOG_CLOSE_TIMEOUT_MS });
+    }
+    await expect(dialog).toBeHidden({ timeout: EXPORT_DIALOG_CLOSE_TIMEOUT_MS });
+}
+
 async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: boolean): Promise<void> {
     const capture = await installFilePickerCapture(page, path);
     try {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
@@ -151,8 +163,7 @@ async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: 
         expect(capture.closeCount()).toBe(1);
         expect(capture.abortCount()).toBe(0);
         expect(capture.bytesWritten()).toBeGreaterThan(0);
-        await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
-        await expect(dialog).toBeHidden();
+        await closeCompletedExportDialog(dialog, lowered);
     } finally {
         await capture.dispose();
     }
@@ -265,7 +276,7 @@ async function importEndpoints(page: Page): Promise<void> {
     await page.keyboard.press(`${modifier}+k`);
     const palette = page.getByTestId('command-palette-input');
     await palette.fill('Add Audio Track');
-    await expect(page.getByRole('option', { name: 'Add Audio Track', exact: true })).toBeVisible();
+    await expect(page.locator('#command-palette-option-add-audio-track')).toBeVisible();
     await palette.press('Enter');
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(tracks.getByRole('row')).toHaveCount(1);
@@ -300,7 +311,7 @@ async function importEndpoints(page: Page): Promise<void> {
 async function exportEndpoints16(page: Page, path: string): Promise<void> {
     const capture = await installFilePickerCapture(page, path);
     try {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
@@ -329,8 +340,7 @@ async function exportEndpoints16(page: Page, path: string): Promise<void> {
         expect(capture.closeCount()).toBe(1);
         expect(capture.abortCount()).toBe(0);
         expect(capture.bytesWritten()).toBeGreaterThan(0);
-        await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
-        await expect(dialog).toBeHidden();
+        await closeCompletedExportDialog(dialog, false);
     } finally {
         await capture.dispose();
     }

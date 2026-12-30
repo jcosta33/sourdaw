@@ -81,6 +81,7 @@ fn fermenter_telemetry_publish_is_allocation_free_on_the_render_path() {
                 frame_offset: 0,
                 articulation_id: None,
                 message: MidiChannelMessage::Note,
+                voice_id: None,
             },
         ))
         .unwrap();

@@ -54,13 +54,13 @@ pub(in crate::scheduler::devices) const BACTERIA_PATCH_PRECEDENCE: &[&str] = &[]
 /// A live single-key write of it takes two different routes, neither of which
 /// is "held on the Web Audio fallback" as a whole. An automation write is kept
 /// off the native door entirely: `addressesParameter` refuses the name, and
-/// the automation write path gates on that answer
-/// before it ever builds a native `SetParam`. A panel write is not gated the
-/// same way — the panel update sends every live write natively through
-/// `nativeBuiltinWriteTarget` without consulting `addressesParameter` at all
-/// — so it does reach this door, and [`BacteriaBody::set_param`] is what
-/// drops it there. Either route leaves the parameter holding whatever value
-/// the record's own patch gave it.
+/// `readLiveAutomationWrites` gates on that answer before any native
+/// `SetParam` is built. A panel write is not gated the same way —
+/// `updateDeviceParam` sends every live write natively through
+/// `nativeBuiltinWriteTarget` without consulting `addressesParameter` at all —
+/// so it does reach this door, and [`BacteriaBody::set_param`] is what drops it
+/// there. Either route leaves the parameter holding whatever value the record's
+/// own patch gave it.
 pub(in crate::scheduler::devices) const BACTERIA_CONTROL_THREAD_ONLY: &[&str] = &["phaserStages"];
 /// `name` with an optional `band{digit}` prefix stripped: the bare name the
 /// engine resolves once it has picked a band.
@@ -176,10 +176,9 @@ pub(in crate::scheduler::devices) fn bare_bacteria_param_name(name: &str) -> &st
 /// latency at all, since the phaser is an all-pass network with no group delay
 /// term in the report.
 ///
-/// The TypeScript side is what stops this being counted twice. A carried
-/// strip's Web Audio chain is gated shut rather than torn down, so its
-/// `BacteriaNode` goes on posting `latency-changed` and the device registry
-/// goes on filling
+/// A carried strip's Web Audio chain is gated shut rather than torn down, so
+/// its `BacteriaNode` goes on receiving `latency-changed` from the worklet
+/// and `bacteriaDescriptor` goes on reporting through `reportLatency` into
 /// `externalLatencyRegistry` for the same device id. `getCompensationDelay`
 /// therefore takes the set of
 /// engine-hosted strips and skips a device whose type is
@@ -232,8 +231,7 @@ impl BacteriaBody {
     /// `publish_band_levels`, a copy of each band's current meter — so a
     /// callback rendered in one call and the same callback rendered in runs
     /// produce identical samples, and a run length here would be a constant
-    /// nothing reads. That equivalence is pinned by a test rather
-    /// than asserted, because it is what licenses the single call.
+    /// nothing reads.
     ///
     /// Both channels are then scrubbed of non-finite samples exactly as
     /// `BacteriaInstance::process` scrubs its own output buffers before handing

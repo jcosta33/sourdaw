@@ -28,7 +28,7 @@ import { readTempoScalarTransition } from './readTempoScalarTransition';
 type Input = {
     readonly promotion: Extract<AppAction, { type: 'restoreTempoEdit' }>['payload']['audioSourcePromotion'];
     readonly direction: 'promote' | 'restore';
-    readonly context?: Pick<HandlerValidationContext, 'actions' | 'actionIndex'>;
+    readonly context?: Pick<HandlerValidationContext, 'actions' | 'actionIndex' | 'replaysRecordedHistory'>;
 } & TempoAudioSourceWriteClock;
 type State = NonNullable<ReturnType<typeof projectClipReplayPrefix>>;
 type SourceState = Pick<State, 'tracks' | 'takeLanes'>;
@@ -83,6 +83,42 @@ function captureRowWitness(
     return witness;
 }
 
+function projectWitnessActions(
+    actions: readonly AppAction[],
+    index: number,
+    initial: State,
+    replaysRecordedHistory: boolean
+): { readonly owners: Map<string, OwnerFields>; readonly read: State; readonly state: State } | null {
+    const owners = new Map<string, OwnerFields>();
+    const replayContext = replaysRecordedHistory ? { replaysRecordedHistory: true } : undefined;
+    let read = initial;
+    let state = initial;
+    for (const [actionIndex, action] of actions.entries()) {
+        if (!state.tracks) {
+            return null;
+        }
+        if (actionIndex === index) {
+            read = state;
+        }
+        const next = projectClipReplayPrefix(
+            [action],
+            {
+                tracks: state.tracks,
+                takeLanes: state.takeLanes,
+                automationLanes: state.lanes,
+                clock: state.clock,
+            },
+            replayContext
+        );
+        if (!next?.tracks) {
+            return null;
+        }
+        addActionSourceOwners(owners, action, state, next);
+        state = next;
+    }
+    return { owners, read, state };
+}
+
 /** Current raw source owners, the actual prepared prefix and its final value.
  * Only their bounded source facets survive this function; no root snapshot,
  * callback or history authority enters adapter metadata. */
@@ -128,7 +164,7 @@ export function prepareAudioSourcePrefixWitness(
     } else {
         actions = [current];
     }
-    let state = projectClipReplayPrefix([], {
+    const state = projectClipReplayPrefix([], {
         tracks: projectAudioSourcePrefixTracks(rawTracks),
         takeLanes,
         automationLanes: [],
@@ -137,28 +173,11 @@ export function prepareAudioSourcePrefixWitness(
     if (!state?.tracks) {
         return null;
     }
-    const owners = new Map<string, OwnerFields>();
-    let read = state;
-    for (const [actionIndex, action] of actions.entries()) {
-        if (!state.tracks) {
-            return null;
-        }
-        if (actionIndex === index) {
-            read = state;
-        }
-        const next = projectClipReplayPrefix([action], {
-            tracks: state.tracks,
-            takeLanes: state.takeLanes,
-            automationLanes: state.lanes,
-            clock: state.clock,
-        });
-        if (!next?.tracks) {
-            return null;
-        }
-        addActionSourceOwners(owners, action, state, next);
-        state = next;
+    const projectedState = projectWitnessActions(actions, index, state, input.context?.replaysRecordedHistory === true);
+    if (!projectedState) {
+        return null;
     }
-    return captureWitness(document, owners, read, state);
+    return captureWitness(document, projectedState.owners, projectedState.read, projectedState.state);
 }
 
 function captureWitness(

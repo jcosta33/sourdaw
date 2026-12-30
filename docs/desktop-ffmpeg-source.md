@@ -110,7 +110,7 @@ for the same platform and CPU that preserves the Electron FFmpeg interface.
   inside the copy. Apply ad-hoc signing to the changed library, its enclosing
   framework, and the app, in that order. Preserve the existing entitlements and
   hardened runtime flags where present. Run `codesign --verify --deep --strict`
-  on the modified bundle, then launch it. [Sourdaw package layout](../scripts/releaseProof.ts) ·
+  on the modified bundle, then launch it. [Sourdaw package layout](../scripts/release-proof/contracts.ts) ·
   [Apple's nested signing instructions](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
 - **Windows x64.** Install the NSIS package and copy its installed directory to
   a writable location. Replace `ffmpeg.dll` alongside `Sourdaw.exe` and launch

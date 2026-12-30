@@ -40,7 +40,7 @@ function isBoundedString(value: unknown, maxLength: number): value is string {
 }
 
 function isFilterKey(key: string): key is (typeof FILTER_KEYS)[number] {
-    return FILTER_KEYS.some((candidate) => candidate === key);
+    return (FILTER_KEYS as readonly string[]).includes(key);
 }
 
 function parseFilters(value: unknown): AgentDiscoveryFilters | null {

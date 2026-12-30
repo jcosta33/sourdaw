@@ -54,10 +54,9 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 // DeviceParameterControl's modulation subscription uses the real
-// useStoreSelector hook (narrow subscription, audit M5). Feed it a `null`
-// snapshot — same as the untouched `useStore` default below — so every
-// existing case here keeps its prior "no modulation" behavior; modulation
-// coverage lives in DeviceParameterControl.modulationSubscription.spec.tsx.
+// useStoreSelector hook (narrow subscription). Feed it a `null` snapshot — same
+// as the untouched `useStore` default below — so every existing case here keeps
+// its prior "no modulation" behavior.
 vi.mock('#/infra/store/useStoreSelector', () => ({
     useStoreSelector: (_store: unknown, selector: (state: unknown) => unknown) => selector(null),
 }));
@@ -117,7 +116,7 @@ vi.mock('#/components/ui/bipolar-slider', () => ({
 }));
 
 // Spread `importOriginal` so a control added to the ControlSurface barrel later
-// does not resolve to `undefined` here and red every render in this file (#1393).
+// does not resolve to `undefined` here and red every render in this file.
 vi.mock('#/modules/ControlSurface/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/ControlSurface/presentations/views')>()),
     MidiLearnButton: () => <button data-testid="midi-learn-btn">Learn</button>,

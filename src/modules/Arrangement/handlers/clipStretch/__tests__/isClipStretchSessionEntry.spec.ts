@@ -168,4 +168,308 @@ describe('clip stretch session validators (#8312 slice 2)', () => {
             )
         ).toBe(false);
     });
+
+    it('accepts stretch ratio and fit entries whose loop fields scale with the effective source rate', () => {
+        const loopedBase = {
+            ...base,
+            loopLength: 8,
+            loopOriginBeat: 2,
+            audioLoopPassOriginBeat: 2,
+        };
+        const ratioNext = {
+            ...loopedBase,
+            endBeat: 2,
+            ratio: { present: true, value: 2 },
+            loopLength: 4,
+            loopOriginBeat: 1,
+            audioLoopPassOriginBeat: 1,
+        };
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, loopedBase, ratioNext)
+            )
+        ).toBe(true);
+
+        const fitPrevious = { ...loopedBase, mode: { present: true, value: 'off' as const } };
+        const fitNext = {
+            startBeat: 0,
+            endBeat: 8,
+            mode: { present: true, value: 'repitch' as const },
+            ratio: { present: true, value: 0.5 },
+            loopLength: 16,
+            loopOriginBeat: 4,
+            audioLoopPassOriginBeat: 4,
+        };
+        expect(
+            isFitClipToBeatsSessionEntry(
+                makeStretchEntry('fitClipToBeats', { clipId: 'c1', targetBeats: 8 }, fitPrevious, fitNext)
+            )
+        ).toBe(true);
+
+        const timestretchBase = {
+            ...loopedBase,
+            mode: { present: true, value: 'timestretch' as const },
+        };
+        const timestretchNext = {
+            ...timestretchBase,
+            ratio: { present: true, value: 2 },
+            loopLength: 4,
+            loopOriginBeat: 1,
+            audioLoopPassOriginBeat: 1,
+        };
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, timestretchBase, timestretchNext)
+            )
+        ).toBe(true);
+    });
+
+    it('accepts stretch mode entries whose retained rate scales their loop fields', () => {
+        const previous = {
+            startBeat: 0,
+            endBeat: 4,
+            mode: { present: true, value: 'off' as const },
+            ratio: { present: true, value: 0.5 },
+            loopLength: 8,
+            loopOriginBeat: 2,
+            audioLoopPassOriginBeat: 2,
+        };
+        const next = {
+            ...previous,
+            mode: { present: true, value: 'timestretch' as const },
+            loopLength: 16,
+            loopOriginBeat: 4,
+            audioLoopPassOriginBeat: 4,
+        };
+        expect(
+            isSetClipStretchModeSessionEntry(
+                makeStretchEntry('setClipStretchMode', { clipId: 'c1', mode: 'timestretch' }, previous, next)
+            )
+        ).toBe(true);
+
+        const boundedPrevious = {
+            ...previous,
+            ratio: { present: true, value: 200 },
+            loopLength: 100,
+            loopOriginBeat: 100,
+            audioLoopPassOriginBeat: 100,
+        };
+        const boundedNext = {
+            ...boundedPrevious,
+            mode: { present: true, value: 'timestretch' as const },
+            loopLength: 1,
+            loopOriginBeat: 1,
+            audioLoopPassOriginBeat: 1,
+        };
+        expect(
+            isSetClipStretchModeSessionEntry(
+                makeStretchEntry(
+                    'setClipStretchMode',
+                    { clipId: 'c1', mode: 'timestretch' },
+                    boundedPrevious,
+                    boundedNext
+                )
+            )
+        ).toBe(true);
+    });
+
+    it('accepts a beat-offset-only stretch that adds canonical source anchors and restores their original absence', () => {
+        const previous = {
+            startBeat: 5,
+            endBeat: 9,
+            mode: { present: true, value: 'timestretch' as const },
+            ratio: { present: true, value: 1 },
+            loopLength: 4,
+            loopOriginBeat: 0,
+            audioOffsetSeconds: null,
+            audioUnwrappedOffsetSeconds: null,
+            audioLoopStartSeconds: null,
+            audioLoopPassEntrySeconds: null,
+            audioLoopPassOriginBeat: null,
+        };
+        const next = {
+            ...previous,
+            ratio: { present: true, value: 2 },
+            loopLength: 2,
+            loopOriginBeat: 2.5,
+            audioOffsetSeconds: -1.5,
+            audioUnwrappedOffsetSeconds: 0.5,
+            audioLoopStartSeconds: -2,
+            audioLoopPassEntrySeconds: -1.5,
+            audioLoopPassOriginBeat: 5,
+        };
+        const entry = makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, previous, next);
+
+        expect(isSetClipStretchRatioSessionEntry(entry)).toBe(true);
+        expect(isRestoreClipStretchStatePayload({ clipId: 'c1', expected: next, replacement: previous })).toBe(true);
+        expect(isRestoreClipStretchStatePayload({ clipId: 'c1', expected: previous, replacement: next })).toBe(true);
+    });
+
+    it('rejects a beat-offset-only stretch that canonicalizes an incomplete or mistimed source state', () => {
+        const previous = {
+            startBeat: 5,
+            endBeat: 9,
+            mode: { present: true, value: 'timestretch' as const },
+            ratio: { present: true, value: 1 },
+            loopLength: 4,
+            loopOriginBeat: 0,
+            audioOffsetSeconds: null,
+            audioUnwrappedOffsetSeconds: null,
+            audioLoopStartSeconds: null,
+            audioLoopPassEntrySeconds: null,
+            audioLoopPassOriginBeat: null,
+        };
+        const next = {
+            ...previous,
+            ratio: { present: true, value: 2 },
+            loopLength: 2,
+            loopOriginBeat: 2.5,
+            audioOffsetSeconds: -1.5,
+            audioUnwrappedOffsetSeconds: 0.5,
+            audioLoopStartSeconds: -2,
+            audioLoopPassEntrySeconds: -1.5,
+            audioLoopPassOriginBeat: 5,
+        };
+
+        const { audioLoopStartSeconds: _omitted, ...partialNext } = next;
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, previous, partialNext)
+            )
+        ).toBe(false);
+        const { audioOffsetSeconds: _unnamed, ...partialPrevious } = previous;
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, partialPrevious, next)
+            )
+        ).toBe(false);
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, previous, {
+                    ...next,
+                    audioLoopPassOriginBeat: 6,
+                })
+            )
+        ).toBe(false);
+    });
+
+    it('rejects stretch and fit entries whose loop transition does not scale, is partial, or is malformed', () => {
+        const loopedBase = {
+            ...base,
+            loopLength: 8,
+            loopOriginBeat: 2,
+            audioLoopPassOriginBeat: 2,
+        };
+        const ratioNext = {
+            ...loopedBase,
+            endBeat: 2,
+            ratio: { present: true, value: 2 },
+            loopLength: 4,
+            loopOriginBeat: 1,
+            audioLoopPassOriginBeat: 1,
+        };
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, loopedBase, {
+                    ...ratioNext,
+                    loopLength: 5,
+                })
+            )
+        ).toBe(false);
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, loopedBase, {
+                    ...ratioNext,
+                    loopOriginBeat: 2,
+                })
+            )
+        ).toBe(false);
+        const { audioLoopPassOriginBeat: _omitted, ...partialNext } = ratioNext;
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, loopedBase, partialNext)
+            )
+        ).toBe(false);
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, loopedBase, {
+                    ...ratioNext,
+                    loopLength: Number.NaN,
+                })
+            )
+        ).toBe(false);
+
+        const fitPrevious = { ...loopedBase, mode: { present: true, value: 'off' as const } };
+        const fitNext = {
+            startBeat: 0,
+            endBeat: 8,
+            mode: { present: true, value: 'repitch' as const },
+            ratio: { present: true, value: 0.5 },
+            loopLength: 16,
+            loopOriginBeat: 4,
+            audioLoopPassOriginBeat: 4,
+        };
+        expect(
+            isFitClipToBeatsSessionEntry(
+                makeStretchEntry('fitClipToBeats', { clipId: 'c1', targetBeats: 8 }, fitPrevious, {
+                    ...fitNext,
+                    loopLength: 17,
+                })
+            )
+        ).toBe(false);
+    });
+
+    it('keeps legacy stretch entries that omit every loop field valid', () => {
+        const ratioNext = { ...base, endBeat: 2, ratio: { present: true, value: 2 } };
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, base, ratioNext)
+            )
+        ).toBe(true);
+        expect(
+            isSetClipStretchModeSessionEntry(
+                makeStretchEntry('setClipStretchMode', { clipId: 'c1', mode: 'timestretch' }, base, {
+                    ...base,
+                    mode: { present: true, value: 'timestretch' },
+                })
+            )
+        ).toBe(true);
+        const ratePrevious = {
+            ...base,
+            mode: { present: false, value: 'off' as const },
+            ratio: { present: true, value: 0.5 },
+        };
+        expect(
+            isSetClipStretchModeSessionEntry(
+                makeStretchEntry('setClipStretchMode', { clipId: 'c1', mode: 'timestretch' }, ratePrevious, {
+                    ...ratePrevious,
+                    mode: { present: true, value: 'timestretch' },
+                })
+            )
+        ).toBe(true);
+        expect(
+            isFitClipToBeatsSessionEntry(
+                makeStretchEntry('fitClipToBeats', { clipId: 'c1', targetBeats: 8 }, base, {
+                    startBeat: 0,
+                    endBeat: 8,
+                    mode: base.mode,
+                    ratio: { present: true, value: 0.5 },
+                })
+            )
+        ).toBe(true);
+    });
+
+    it.each([
+        { name: 'loop length', fields: { loopLength: 8 } },
+        { name: 'loop anchor', fields: { loopOriginBeat: 2 } },
+        { name: 'audio loop pass origin', fields: { audioLoopPassOriginBeat: 2 } },
+    ])('rejects setClipStretchMode entries carrying $name on both snapshots', ({ fields }) => {
+        const previous = { ...base, ...fields };
+        const next = { ...previous, mode: { present: true, value: 'timestretch' as const } };
+        expect(
+            isSetClipStretchModeSessionEntry(
+                makeStretchEntry('setClipStretchMode', { clipId: 'c1', mode: 'timestretch' }, previous, next)
+            )
+        ).toBe(false);
+    });
 });

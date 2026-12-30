@@ -127,10 +127,9 @@ export const TOPOLOGIES: readonly GlutenTopology[] = GLUTEN_TOPOLOGIES;
  * The printed label of each Character-card control, so a card notice can name
  * the ones it is reporting on.
  *
- * Keyed by the same patch keys `GLUTEN_TOPOLOGY_OWNED_CONTROLS` lists, and
- * asserted total against it in `glutenTopologyControlGating.spec.tsx` — a
- * control added to a Character block without a label here would drop silently
- * out of the notice.
+ * Keyed by the same patch keys `GLUTEN_TOPOLOGY_OWNED_CONTROLS` lists — a
+ * control added to a Character block without a label here would show its raw
+ * patch key in the notice.
  */
 export const CHARACTER_CONTROL_LABELS: Partial<Record<keyof GlutenPatch, string>> = {
     vcaCharacter: 'Color',
@@ -278,10 +277,9 @@ export function glutenPanelDerived(patch: GlutenPatch): GlutenPanelDerived {
      * stricter rule than the DSP's: `GlutenEngine` owns all four topology
      * structs and Stage two runs the second one on the first's output, so a
      * diode in stage two reads `recovery` — its *only* release control — and a
-     * FET in stage two reads `input_gain`, measured at `4.18e-2` and `7.40e-1`
-     * in `a_stage_two_topology_hears_its_own_character_controls`. Both were off
-     * screen with no way to reach them, while the shared controls directly
-     * above resolved against both stages correctly.
+     * FET in stage two reads `input_gain`, measured at `4.18e-2` and `7.40e-1`.
+     * Both were off screen with no way to reach them, while the shared
+     * controls directly above resolved against both stages correctly.
      *
      * Keyed on the *named* Stage-two topology rather than on
      * `glutenBlendStage`, which additionally requires `blendAmount > 0.001`.

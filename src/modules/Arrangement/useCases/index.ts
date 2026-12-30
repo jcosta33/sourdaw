@@ -206,6 +206,7 @@ export { persistDevicePatch } from './device/setDeviceParameter/persistDevicePat
 
 export { deleteTime } from './timeOperations/deleteTime';
 export { getLastClipEndBeat } from './getLastClipEndBeat';
+export { getCommittedLastClipEndBeat } from './getCommittedLastClipEndBeat';
 export { duplicateTimeRange } from './timeOperations/duplicateTimeRange';
 export { insertTime } from './timeOperations/insertTime';
 export { executeUndoableDuplicateTimeRange } from './timeOperations/executeUndoableDuplicateTimeRange';
@@ -364,6 +365,9 @@ export { isImportedStemSetApplied } from './stemImport/isImportedStemSetApplied'
 
 export { hasAutomaticRecordingMidiCapture } from './recording/hasAutomaticRecordingMidiCapture';
 export { changesTrackOutsideDevicePlan } from './device/changesTrackOutsideDevicePlan';
+
+export { trackLoopOwnership } from './trackLoopOwnership';
+
 export { setDeviceStateCopiers } from './device/deviceStateCopiers';
 export { setDeviceStateFactories } from './device/deviceCreationState';
 

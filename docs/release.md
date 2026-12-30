@@ -58,8 +58,9 @@ pnpm release:cut <X.Y.Z> --commit <merge-sha>
 Nightly owns the release inventory (tracked sets, licenses, trademark, and asset digests).
 Before cutting, prove the release candidate with
 `pnpm release:proof:assemble` as described under Release proof below: it runs the aggregate release
-inventory (`checkReleaseInventory` in `scripts/releaseProof.ts`) for the unchanged revision before
-it publishes the candidate. `release:cut` itself does not run it.
+inventory (`checkReleaseInventory`, invoked from
+`scripts/release-proof/release-assembly.ts`) for the unchanged revision before it publishes the
+candidate. `release:cut` itself does not run it.
 
 It creates the annotated tag on that exact revision and one GitHub Release bound to it, through the
 same author App the delivery scripts mint.

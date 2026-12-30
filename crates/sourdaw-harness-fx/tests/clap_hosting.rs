@@ -1,8 +1,8 @@
 //! Real-DSO CLAP module lifecycle tests through `ClapWrapper` and the scanner.
 //!
-//! Drives the cdylib `cargo test` just built (`HarnessFx.clap`) to prove that
-//! sibling instances, failed loads, reloads, and in-process metadata scans share
-//! one `ClapModule` and obey the CLAP `clap_entry.init` / `deinit` contract.
+//! Drives the cdylib `cargo test` just built to prove that sibling instances,
+//! failed loads, reloads, and in-process metadata scans share one `ClapModule`
+//! and obey the CLAP `clap_entry.init` / `deinit` contract.
 
 #![allow(
     clippy::unwrap_used,
@@ -106,7 +106,6 @@ fn sibling_clap_instances_share_one_init_and_defer_deinit_until_the_last_drops()
         "dropping one sibling must destroy only its instance and never call clap_entry.deinit"
     );
 
-    // Sibling 2 must still render cleanly with the entry active.
     let rendered = render_impulse(&mut second);
     assert_impulse_response(&rendered, GAIN_DEFAULT as f32);
 
@@ -212,7 +211,6 @@ fn a_failed_sibling_load_leaves_the_live_sibling_module_initialized() {
         "{refused:?}"
     );
 
-    // Live sibling must still be active and unaffected by the failed sibling load.
     let rendered = render_impulse(&mut live);
     assert_impulse_response(&rendered, GAIN_DEFAULT as f32);
     assert_eq!(
@@ -286,8 +284,7 @@ fn in_process_metadata_scan_shares_the_live_clap_module_and_never_deinits_under_
 
 /// Unix atomic rename over a mapped DSO replaces the file in place with a new
 /// `(dev, ino)` identity; Windows refuses `rename` over a mapped DLL with
-/// `ERROR_ACCESS_DENIED`. Non-Unix size/mtime replacement semantics are covered
-/// in `daw_plugin_host::clap_module::tests`.
+/// `ERROR_ACCESS_DENIED`.
 #[cfg(unix)]
 #[test]
 fn replacing_a_clap_binary_while_an_instance_is_live_is_refused_until_all_instances_drop() {
@@ -488,8 +485,6 @@ fn distinct_path_spellings_of_the_same_clap_binary_share_one_module() {
     #[cfg(unix)]
     drop(third);
 
-    // Remaining sibling opened through the non-canonical path must still render
-    // cleanly with the shared entry active.
     let rendered = render_impulse(&mut second);
     assert_impulse_response(&rendered, GAIN_DEFAULT as f32);
 

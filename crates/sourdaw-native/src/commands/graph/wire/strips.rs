@@ -9,6 +9,10 @@ pub struct StripStatePayload {
     pub pan: f64,
     pub muted: bool,
     pub solo_gated: bool,
+    /// Whether `solo_gated` is the shared planner's resolved gate and must be
+    /// used as-is instead of re-derived from the raw solo fields below.
+    #[serde(default)]
+    pub solo_gate_authoritative: bool,
     pub vca_multiplier: f64,
     #[serde(default)]
     pub soloed: bool,

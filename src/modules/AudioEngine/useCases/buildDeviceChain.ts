@@ -373,7 +373,7 @@ async function assembleChain({
             // Attaching it unconditionally made every first device in a
             // chain look like an instrument to the offline scheduler, so
             // a MIDI track carrying only effects routed its notes into a
-            // no-op instead of the fallback synth (MD-4).
+            // no-op instead of the fallback synth.
             //
             // The gate is the strategy's own `acceptsNotes` declaration,
             // not `strategy.noteOn`. Reading the method back only looked

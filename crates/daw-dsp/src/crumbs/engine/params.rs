@@ -15,15 +15,36 @@ impl CrumbsEngine {
             CrumbsCommand::NoteOn { note, velocity } => {
                 self.note_on(note, velocity);
             }
+            CrumbsCommand::NoteOnWithChannel {
+                note,
+                velocity,
+                channel,
+            } => {
+                self.note_on_channel(note, velocity, channel);
+            }
+            CrumbsCommand::NoteOnWithVoice {
+                note,
+                velocity,
+                channel,
+                voice_id,
+            } => {
+                self.note_on_voice(note, velocity, channel, voice_id);
+            }
             CrumbsCommand::NoteOff { note } => {
                 self.note_off(note);
+            }
+            CrumbsCommand::NoteOffWithChannel { note, channel } => {
+                self.note_off_channel(note, channel);
+            }
+            CrumbsCommand::NoteOffWithVoice { note, voice_id } => {
+                self.note_off_voice(note, voice_id);
             }
             CrumbsCommand::PadAuditionOn {
                 note,
                 velocity,
                 audition_id,
             } => {
-                self.trigger_note(note, velocity, Some(audition_id));
+                self.trigger_note(note, velocity, Some(audition_id), 0, None);
             }
             CrumbsCommand::PadAuditionOff { audition_id } => {
                 self.pad_audition_off(audition_id);

@@ -25,6 +25,7 @@ pub(in crate::scheduler) fn note_on(note: u8) -> MidiNoteEvent {
         frame_offset: 0,
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     }
 }
 

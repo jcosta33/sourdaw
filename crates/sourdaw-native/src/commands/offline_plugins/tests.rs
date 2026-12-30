@@ -76,6 +76,7 @@ mod sectioned_cancel;
 mod sectioned_lifecycle;
 mod sectioned_output;
 mod sectioned_replacement;
+mod serial_hosted_latency;
 mod support;
 mod ui_thread;
 mod vst3_detector;

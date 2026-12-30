@@ -66,6 +66,7 @@ fn probability_zero_is_gated_before_arpeggiation() {
                 frame_offset: 0,
                 articulation_id: None,
                 message: MidiChannelMessage::Note,
+                voice_id: None,
             },
         ))
         .unwrap();
@@ -134,6 +135,7 @@ fn send_midi_note_drops_newest_events_after_fixed_capacity() {
                     frame_offset: 0,
                     articulation_id: None,
                     message: MidiChannelMessage::Note,
+                    voice_id: None,
                 },
             ))
             .unwrap();

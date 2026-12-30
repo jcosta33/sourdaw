@@ -101,6 +101,11 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     getHeldClips: vi.fn(),
     getTrackEligibility: vi.fn(),
     isFrozenTrackRefusingRecording: vi.fn(),
+    readSoloPadWithholding: vi.fn(() => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    })),
+    readSoloWithheldPadTrackIds: vi.fn(() => new Set<string>()),
     shouldCreateLiveTrackStrip: vi.fn(),
 }));
 

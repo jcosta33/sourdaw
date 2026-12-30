@@ -130,7 +130,7 @@ test.describe('Launch Screen & Project Entry', () => {
             await page.getByRole('button', { name: /Nebula Drift/i }).click();
             await wait_for_workspace_ready(page);
 
-            await expect(page.getByRole('button', { name: /^Nebula Drift/ })).toBeVisible();
+            await expect(page.getByRole('button', { name: /^Project menu: Nebula Drift/ })).toBeVisible();
             const track_list = page.getByRole('grid', { name: /Track list/i });
             await expect(track_list.getByRole('row').filter({ hasText: 'Sub Drone' }).first()).toBeVisible();
             await expect(page.getByRole('region', { name: 'Arrangement sections' })).toContainText('Intro Drift');

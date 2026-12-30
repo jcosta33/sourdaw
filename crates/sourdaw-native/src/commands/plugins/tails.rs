@@ -229,6 +229,7 @@ pub(crate) fn send_note_to_engine_plugin(
                 frame_offset: 0,
                 articulation_id: None,
                 message: daw_engine::plugin_slot::MidiChannelMessage::Note,
+                voice_id: None,
             },
         )
         .map_err(PluginCommandError::Engine)

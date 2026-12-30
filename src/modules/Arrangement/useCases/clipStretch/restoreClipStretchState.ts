@@ -1,21 +1,53 @@
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
+import { type Clip } from '../../models/Track';
 import { updateClip } from '../../repositories/track/updateClip';
+
+import { STRETCH_LOOP_STATE_KEYS } from './planStretchLoopFields';
+import { stretchLoopFieldsForRestore } from './stretchLoopFieldsForRestore';
 
 type RestoreClipStretchStateInput = {
     clipId: string;
-    state: ClipStretchStateSnapshot;
+    expected: ClipStretchStateSnapshot;
+    replacement: ClipStretchStateSnapshot;
 };
 
-export function restoreClipStretchState({ clipId, state }: RestoreClipStretchStateInput): boolean {
+type StretchFieldKey = (typeof STRETCH_LOOP_STATE_KEYS)[number];
+
+function writeRestoredField(clip: Clip, key: StretchFieldKey, value: number | null | undefined): void {
+    if (value === undefined) {
+        return;
+    }
+    if (key === 'loopLength' || key === 'loopOriginBeat') {
+        if (value !== null) {
+            clip[key] = value;
+        }
+        return;
+    }
+    if (value === null) {
+        delete clip[key];
+        return;
+    }
+    clip[key] = value;
+}
+
+export function restoreClipStretchState({ clipId, expected, replacement }: RestoreClipStretchStateInput): boolean {
     return updateClip(clipId, (clip) => {
-        const updatedClip = { ...clip, startBeat: state.startBeat, endBeat: state.endBeat };
-        if (state.mode.present) {
-            updatedClip.stretchMode = state.mode.value;
+        const updatedClip = {
+            ...clip,
+            startBeat: replacement.startBeat,
+            endBeat: replacement.endBeat,
+        };
+        const restoredFields = stretchLoopFieldsForRestore(clip, expected, replacement);
+        for (const key of STRETCH_LOOP_STATE_KEYS) {
+            writeRestoredField(updatedClip, key, restoredFields[key]);
+        }
+        if (replacement.mode.present) {
+            updatedClip.stretchMode = replacement.mode.value;
         } else {
             delete updatedClip.stretchMode;
         }
-        if (state.ratio.present) {
-            updatedClip.stretchRatio = state.ratio.value;
+        if (replacement.ratio.present) {
+            updatedClip.stretchRatio = replacement.ratio.value;
         } else {
             delete updatedClip.stretchRatio;
         }

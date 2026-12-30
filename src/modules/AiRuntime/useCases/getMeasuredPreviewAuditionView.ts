@@ -1,4 +1,5 @@
 import { markerStore, trackStore } from '#/modules/Arrangement/stores';
+import { getCommittedLastClipEndBeat } from '#/modules/Arrangement/useCases';
 
 import { measuredPreviewAuditionStore } from '../stores/measuredPreviewAuditionStore';
 
@@ -12,6 +13,9 @@ function readMeasuredRange(
         return null;
     }
     if (range.sectionId === null) {
+        if (range.startBeat === 0 && range.endBeat === getCommittedLastClipEndBeat()) {
+            return null;
+        }
         return { ...range, sectionName: null };
     }
     const section = markerStore.value?.sections.find(

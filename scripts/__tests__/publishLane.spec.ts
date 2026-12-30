@@ -97,9 +97,14 @@ import {
 import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite } from '../sharedGitConfig.ts';
-import { trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
+import { trustedDependencyPaths } from '../trusted-github/command-closures.ts';
 
-import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import {
+    launcherFixtureOrigin,
+    publishLauncherOrigin,
+    writeLocalLauncher,
+    writeTrustedLauncherRuntime,
+} from './fixtures/trustedLauncherOrigin.ts';
 
 const PRIMARY_ROOT = '/repo';
 const DEFAULT_SUBJECT = 'feat(vcs): add identities';
@@ -843,6 +848,7 @@ describe('lane publish', () => {
                 initializeRepository(primary);
                 mkdirSync(join(primary, 'scripts'), { recursive: true });
                 for (const path of trustedDependencyPaths('lane:publish')) {
+                    mkdirSync(dirname(join(primary, path)), { recursive: true });
                     const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
                     const fetchFixture =
                         path === 'scripts/githubAppIdentity.ts'
@@ -859,6 +865,7 @@ describe('lane publish', () => {
                     join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
                     launcherFixtureOrigin(primary)
                 );
+                writeTrustedLauncherRuntime(primary);
                 writeFileSync(
                     join(primary, 'package.json'),
                     JSON.stringify({
@@ -1569,7 +1576,7 @@ describe('lane publish', () => {
         const { port, calls } = fakePort({ headSha: authorization.headSha, baseSha: 'c'.repeat(40) });
 
         expect(() => publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, authorization)).toThrow(
-            /origin\/main changed after its permission-scoped token was minted/
+            /GitHub main moved during authorization/
         );
         expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
         expect(calls.some((call) => call.startsWith('create:') || call.startsWith('edit:'))).toBe(false);
@@ -6503,7 +6510,7 @@ describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeo
             };
 
             expect(() => publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, authorization)).toThrow(
-                /origin\/main changed after its permission-scoped token was minted/
+                /GitHub main moved during authorization/
             );
             expect(fixtureGit(remote, ['ls-remote', remote, `refs/heads/${BRANCH}`])).toBe('');
         } finally {
@@ -6727,7 +6734,7 @@ describe('draft-to-ready transition (--ready)', () => {
                 headSha: READY_HEAD,
                 baseSha: READY_OTHER,
             })
-        ).toThrow(/origin\/main changed/);
+        ).toThrow(/GitHub main moved during authorization/);
     });
 
     it('wires shellPort REST and GraphQL readiness commands through the author GH_TOKEN', () => {
@@ -6812,6 +6819,7 @@ describe('draft-to-ready transition (--ready)', () => {
             initializeRepository(primary);
             mkdirSync(join(primary, 'scripts'), { recursive: true });
             for (const path of trustedDependencyPaths('lane:publish')) {
+                mkdirSync(dirname(join(primary, path)), { recursive: true });
                 const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
                 let fetchFixture = '';
                 if (path === 'scripts/githubAppIdentity.ts') {
@@ -6829,6 +6837,7 @@ describe('draft-to-ready transition (--ready)', () => {
                 join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
                 launcherFixtureOrigin(primary)
             );
+            writeTrustedLauncherRuntime(primary);
             writeFileSync(
                 join(primary, 'package.json'),
                 JSON.stringify({

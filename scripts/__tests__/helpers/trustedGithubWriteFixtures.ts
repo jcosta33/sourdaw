@@ -11,16 +11,32 @@ import { renderConfirmationReply } from '../../confirmReviewRepairs.ts';
 import { renderReviewRepairReply, type ReviewRepairRecord } from '../../reviewRepair.ts';
 import {
     BOOTSTRAP_PATH,
-    resolveTrustedExecutable,
     trustedDependencyGraphs,
-} from '../../trustedGithubWriteBootstrap.ts';
-import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from '../fixtures/trustedLauncherOrigin.ts';
+    trustedLauncherRuntimeFiles,
+} from '../../trusted-github/command-closures.ts';
+import { resolveTrustedExecutable } from '../../trustedGithubWriteBootstrap.ts';
+import {
+    launcherFixtureOrigin,
+    publishLauncherOrigin,
+    writeLocalLauncher,
+    writeTrustedLauncherRuntime,
+} from '../fixtures/trustedLauncherOrigin.ts';
 
 export const repositoryRoot = resolve(import.meta.dirname, '../../..');
 
 const supersessionPaths = [
     'scripts/trustedGithubWriteBootstrap.ts',
     'scripts/supersedePullRequest.ts',
+    'scripts/supersede-pr/contracts.ts',
+    'scripts/supersede-pr/validators.ts',
+    'scripts/supersede-pr/lineage.ts',
+    'scripts/supersede-pr/markers.ts',
+    'scripts/supersede-pr/parent-binding.ts',
+    'scripts/supersede-pr/provenance.ts',
+    'scripts/supersede-pr/stacked-proof.ts',
+    'scripts/supersede-pr/compensation.ts',
+    'scripts/supersede-pr/operation.ts',
+    'scripts/supersede-pr/cli.ts',
     'scripts/supersedePullRequestGh.ts',
     'scripts/supersedeStaleLineageRecovery.ts',
     'scripts/stackedLanes.ts',
@@ -31,9 +47,26 @@ const supersessionPaths = [
     'scripts/canonicalRecord.ts',
     'scripts/evidenceSafety.ts',
     'scripts/githubAppIdentity.ts',
+    'scripts/github-app/identity-permissions.ts',
+    'scripts/github-app/credentials-jwt.ts',
+    'scripts/github-app/request-retry-mint.ts',
+    'scripts/github-app/authorization.ts',
+    'scripts/github-app/child-env.ts',
+    'scripts/github-app/child-processes.ts',
+    'scripts/github-app/trusted-source.ts',
     'scripts/tokenBearingChildPlacement.ts',
     'scripts/prContract.ts',
     'scripts/guardFailureReceipt.ts',
+    'scripts/pr-contract/shared.ts',
+    'scripts/pr-contract/lane-contract.ts',
+    'scripts/pr-contract/pull-request-body.ts',
+    'scripts/pr-contract/publish-body.ts',
+    'scripts/pr-contract/review-publication.ts',
+    'scripts/pr-contract/supersession.ts',
+    'scripts/pr-contract/adoption-record.ts',
+    'scripts/pr-contract/adoption-ownership.ts',
+    'scripts/pr-contract/adoption-operation.ts',
+    ...trustedLauncherRuntimeFiles,
 ];
 export const retirementPaths = [...supersessionPaths, 'scripts/retirePullRequest.ts', 'scripts/retirementRecord.ts'];
 
@@ -76,9 +109,11 @@ export function withNativeReviewMutation(
         }
         env.PATH = [bin, dirname(process.execPath)].join(delimiter);
         for (const path of trustedDependencyGraphs[command]) {
+            mkdirSync(dirname(join(root, path)), { recursive: true });
             writeFileSync(join(root, path), readFileSync(join(repositoryRoot, path)));
         }
         writeLocalLauncher(join(root, BOOTSTRAP_PATH), launcherFixtureOrigin(root));
+        writeTrustedLauncherRuntime(root);
         const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'package.json'), 'utf8'));
         writeFileSync(
             join(root, 'package.json'),
@@ -94,13 +129,16 @@ export function withNativeReviewMutation(
             expect(source).toContain(fence);
             writeFileSync(path, source.replace(fence, ''));
         }
-        const identityPath = join(root, 'scripts/githubAppIdentity.ts');
-        const identity = readFileSync(identityPath, 'utf8');
+        const authorizationPath = join(root, 'scripts/github-app/authorization.ts');
+        const authorization = readFileSync(authorizationPath, 'utf8');
         const authDeclaration = 'export async function authenticateRole(';
-        expect(identity).toContain(authDeclaration);
+        expect(authorization).toContain(authDeclaration);
         writeFileSync(
-            identityPath,
-            `${identity.replace(authDeclaration, 'export async function unusedFixtureAuthenticateRole(')}
+            authorizationPath,
+            `import { spawnSync } from 'node:child_process';
+            import { writeFileSync } from 'node:fs';
+            import { join } from 'node:path';
+            ${authorization.replace(authDeclaration, 'export async function unusedFixtureAuthenticateRole(')}
             export async function authenticateRole(input) {
                 const git = args => {
                     const result = spawnSync(process.env.SOURDAW_TRUSTED_GIT_PATH, args,
@@ -187,9 +225,11 @@ export function withNativeSupersession(
         }
         env.PATH = [bin, dirname(process.execPath)].join(delimiter);
         for (const path of retirementMode === undefined ? supersessionPaths : retirementPaths) {
+            mkdirSync(dirname(join(root, path)), { recursive: true });
             writeFileSync(join(root, path), readFileSync(join(repositoryRoot, path)));
         }
         writeLocalLauncher(join(root, BOOTSTRAP_PATH), launcherFixtureOrigin(root));
+        writeTrustedLauncherRuntime(root);
         const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'package.json'), 'utf8'));
         writeFileSync(
             join(root, 'package.json'),
@@ -215,7 +255,7 @@ export function withNativeSupersession(
             writeFileSync(path, source.replace(fence, ''));
         }
         if (mutation === 'dropped-parent-argument') {
-            const path = join(root, 'scripts/supersedePullRequest.ts');
+            const path = join(root, 'scripts/supersede-pr/cli.ts');
             const source = readFileSync(path, 'utf8');
             const forwarding = 'supersededParentNumber: parsed.supersededParentNumber,';
             expect(source).toContain(forwarding);
@@ -240,6 +280,7 @@ export function withNativeSupersession(
             export const REQUIRED_BASE_BRANCH = 'main';
             export const isAuthorBotNodeId = value => value === AUTHOR_BOT_NODE_ID;
             export const assertTrustedExecutingBlob = () => undefined;
+            export const assertTrustedImportClosure = () => undefined;
             export const originMainBlob = () => 'controlled-source-port';
             export const resolvePrimaryRoot = () => process.cwd();
             export const assertRequiredRepository = value => {
@@ -417,6 +458,7 @@ function writeNativeRetirementPorts(root: string, mode: 'admission' | 'rollback'
         export const REQUIRED_BASE_BRANCH = 'main';
         export const isAuthorBotNodeId = value => value === AUTHOR_BOT_NODE_ID;
         export const assertTrustedExecutingBlob = () => undefined;
+        export const assertTrustedImportClosure = () => undefined;
         export const originMainBlob = () => 'controlled-source-port';
         export const resolvePrimaryRoot = () => process.cwd();
         export const assertRequiredRepository = value => { if (value !== REQUIRED_REPOSITORY) throw new Error('wrong repository'); };

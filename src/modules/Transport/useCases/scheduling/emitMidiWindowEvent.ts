@@ -17,7 +17,7 @@ import {
     type PlannedToasterNote,
     type PlannedWorkletSynthNote,
 } from './midiWindowTrackPlanTypes';
-import { type SchedulerTrack, type SchedulerTrackStrip } from './resolveMidiTrackPlayback';
+import { type SchedulerTrack, type SchedulerTrackStrip, type ToasterControls } from './resolveMidiTrackPlayback';
 import { type SameFramePostQueue } from './sameFramePostQueue';
 
 type BuiltinSynthVoicePort = ReturnType<typeof builtinSynthVoice.read>;
@@ -40,9 +40,21 @@ function resolveToasterPad(event: PlannedToasterNote): number | null {
     return resolveToasterPadIndex(event.pitch);
 }
 
+function toasterPadIsReady(pad: number | null, controls: ToasterControls): pad is number {
+    return pad !== null && controls.ready;
+}
+
+function canPlayToasterPad(
+    pad: number | null,
+    controls: ToasterControls,
+    withheldPadIndexes: ReadonlySet<number>
+): pad is number {
+    return toasterPadIsReady(pad, controls) && !withheldPadIndexes.has(pad);
+}
+
 function emitToasterNote(event: PlannedToasterNote): boolean {
     const pad = resolveToasterPad(event);
-    if (pad === null || !event.toaster.controls.ready) {
+    if (!canPlayToasterPad(pad, event.toaster.controls, event.toaster.withheldPadIndexes)) {
         return false;
     }
     event.toaster.controls.noteOn(pad, event.velocity, TOASTER_NEUTRAL_MIDI_NOTE, event.sampleFrame);
@@ -97,13 +109,10 @@ function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEv
     if (worklet.entry.controlsKey === 'levainControls' && worklet.node.levainControls) {
         const levainControls = worklet.node.levainControls;
         posts.add('on', event.sampleFrame, () =>
-            levainControls.noteOn(
-                event.pitch,
-                event.scaledVelocity,
-                event.sampleFrame,
-                event.noteChannel,
-                event.articulationId ?? undefined
-            )
+            levainControls.noteOn(event.pitch, event.scaledVelocity, event.sampleFrame, {
+                channel: event.noteChannel,
+                articulationId: event.articulationId ?? undefined,
+            })
         );
     } else {
         posts.add('on', event.sampleFrame, () =>

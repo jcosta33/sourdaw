@@ -313,7 +313,7 @@ export const LEGAL_DOCUMENTS = [
 export type LegalWindowOpenDocument = (typeof LEGAL_DOCUMENTS)[number];
 
 export const isLegalWindowOpenDocument = (value: string): value is LegalWindowOpenDocument =>
-    LEGAL_DOCUMENTS.some((document) => document === value);
+    (LEGAL_DOCUMENTS as readonly string[]).includes(value);
 
 /**
  * What to do with a window-open request.

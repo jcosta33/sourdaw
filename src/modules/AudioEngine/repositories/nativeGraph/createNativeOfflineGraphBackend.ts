@@ -3,10 +3,9 @@
  *
  * The rendering body is `daw-engine`'s timeline graph, reached through
  * `render_graph_offline` — the same scheduler the live CPAL callback drives,
- * with the calling thread standing in for the device (`crates/daw-engine/src/
- * offline.rs`). This file owns the TypeScript half: serialize contract batches
- * onto the wire mirror in `crates/sourdaw-native/src/commands/graph.rs`,
- * register clip material into the native sample pool, and drive the render.
+ * with the calling thread standing in for the device. This file owns the
+ * TypeScript half: serialize contract batches onto the wire mirror, register
+ * clip material into the native sample pool, and drive the render.
  *
  * ── Why `apply` maps, and renders nothing ─────────────────────────────────
  *
@@ -44,13 +43,13 @@
  * path, not the normal one.
  *
  * An offline backend deliberately never calls `apply_graph_commands`: that
- * command lazily starts the live CPAL engine (#1984), and a bounce must not
- * open an audio device. Its live sibling is `createNativeLiveGraphBackend`.
+ * command lazily starts the live CPAL engine, and a bounce must not open an
+ * audio device. Its live sibling is `createNativeLiveGraphBackend`.
  *
  * ── The strip reports ─────────────────────────────────────────────────────
  *
  * Reports are the native mapping's own observations, carried across the wire:
- * the same touched-strip reports `graph.rs` builds from its post-batch
+ * the same touched-strip reports the native mapper builds from its post-batch
  * registry on the live path, scoped to the incoming batch by the split
  * `map_graph_batch` draws between the graph it already held and the commands
  * this call adds. Nothing is restated TS-side — a device the native side
@@ -92,19 +91,19 @@ export const NATIVE_OFFLINE_BACKEND_ID = 'native/offline';
  * `map_graph_batch` answers refusals and seam faults down one error channel,
  * and this prefix is the only thing that tells them apart: it opens the
  * transport error the native side raises when the *already accepted* commands
- * fail to replay (`PRIOR_FAULT_PREFIX` in `crates/sourdaw-native/src/commands/
- * graph.rs`, where the same contract is recorded). It is a seam contract, not
- * a message — never reword one side alone.
+ * fail to replay (`PRIOR_FAULT_PREFIX` on the native side, where the same
+ * contract is recorded). It is a seam contract, not a message — never reword
+ * one side alone.
  */
 const PRIOR_FAULT_PREFIX = 'previously applied commands no longer map';
 
 /**
  * The wire's fault marker for a mapping session the native side no longer
- * holds (`SESSION_FAULT_PREFIX` in `crates/sourdaw-native/src/commands/
- * graph.rs`). Unlike a prior fault it is *recoverable by design*: the backend
- * answers it by resending its full committed history once, which re-establishes
- * the session, so an evicted or restarted native side costs one stateless
- * apply instead of an export. A seam contract — never reword one side alone.
+ * holds (`SESSION_FAULT_PREFIX` on the native side). Unlike a prior fault it
+ * is *recoverable by design*: the backend answers it by resending its full
+ * committed history once, which re-establishes the session, so an evicted or
+ * restarted native side costs one stateless apply instead of an export. A seam
+ * contract — never reword one side alone.
  */
 const SESSION_FAULT_PREFIX = 'mapping session unknown';
 
@@ -113,7 +112,7 @@ export type NativeOfflineGraphBackendDeps = Readonly<{
     sampleRate: number;
     /**
      * The command carrier: `createDesktopNativeGraphTransport()` in
-     * production, the built addon in-process in the null test. Everything
+     * production, the built addon in-process in tests. Everything
      * law-bearing happens on this side of it.
      */
     transport: NativeGraphTransport;
@@ -257,7 +256,7 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
      * destination channels at its offset; frames before the crop and after the
      * output range are discarded in the same bounded pass. The destination's
      * `AudioBuffer` scales with the output; bounded export working memory
-     * beyond it remains #4634.
+     * beyond it remains open.
      */
     async function renderInto(
         target: NativeOfflineRenderTarget,

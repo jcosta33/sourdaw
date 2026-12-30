@@ -3,10 +3,10 @@
 //! Every other shimmer assertion in this crate is a *stability* assertion: the
 //! output stays finite, stays under a ceiling, and settles. All three hold for
 //! a stage that emits broadband hiss, and all three hold for a stage that emits
-//! nothing at all — `plate_shimmer_stability.rs` passes with the granular
-//! shifter deleted. What the control claims on the panel is narrower, and this
-//! file is where it is covered: Shimmer Pitch offers a **fifth up** and an
-//! **octave up**, and the tail has to come back carrying that interval.
+//! nothing at all — the stability guard passes with the granular shifter
+//! deleted. What the control claims on the panel is narrower, and this file is
+//! where it is covered: Shimmer Pitch offers a **fifth up** and an **octave
+//! up**, and the tail has to come back carrying that interval.
 //!
 //! So the measurement is a spectral one, taken on a sustained tone rather than
 //! a burst: with the shifter inside the tank feedback and Amount at full, the
@@ -15,8 +15,6 @@
 //!
 //! Both rates, because the grain length is derived from the sample rate
 //! (`GranularShifter::new`) and a rate-dependent error is invisible at one.
-//!
-//! # What this holds the shifter to
 //!
 //! Three properties of `GranularShifter` have to hold together for the measured
 //! partial to exist at all, and each of them is a way the stage has been broken

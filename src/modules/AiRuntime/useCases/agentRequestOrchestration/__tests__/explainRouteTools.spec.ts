@@ -473,6 +473,54 @@ describe('Explain reaches the shared answer kernel', () => {
     });
 
     it.each([
+        { mode: 'explain', desktop: false, expectedAvailability: true },
+        { mode: 'explain', desktop: true, expectedAvailability: false },
+        { mode: 'plan', desktop: false, expectedAvailability: false },
+    ] as const)(
+        'grounds Crumbs browser availability in $mode on desktop=$desktop',
+        async ({ mode, desktop, expectedAvailability }) => {
+            expect(getPluginById('builtin-crumbs')).toMatchObject({ name: 'Crumbs' });
+            await selectHostedFixture();
+            const reply = 'Crumbs requires desktop processing.';
+            script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+            const verifyProject = observeProject();
+            const marker = Object.getOwnPropertyDescriptor(window, 'sourdaw');
+            try {
+                if (desktop) {
+                    Reflect.set(window, 'sourdaw', {});
+                }
+                await sendChatMessage('Can I use Crumbs in the browser?', { mode });
+            } finally {
+                if (marker) {
+                    Object.defineProperty(window, 'sourdaw', marker);
+                } else {
+                    Reflect.deleteProperty(window, 'sourdaw');
+                }
+                verifyProject();
+            }
+
+            expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+            expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+            expect(boundary.cloud).toHaveBeenCalledTimes(1);
+            const userContext = boundary.cloud.mock.calls[0]?.[1];
+            if (typeof userContext !== 'string') {
+                throw new TypeError('Expected provider user context');
+            }
+            const projectContext = userContext.split('<project_context>\n')[1]?.split('\n</project_context>')[0];
+            const available = asRecord(JSON.parse(projectContext ?? 'null')).availableDeviceTypes;
+            if (!Array.isArray(available)) {
+                throw new TypeError('Expected available device types');
+            }
+            expect(available.map(asRecord).some(({ id }) => id === 'builtin-crumbs')).toBe(desktop);
+            const lines = userContext.split('\n');
+            const facts = lines
+                .filter((_line, index) => lines[index - 1] === 'built_in_device_browser_availability:')
+                .map((line) => JSON.parse(line));
+            expect(facts).toEqual(expectedAvailability ? [{ name: 'Crumbs', browserAvailability: 'unavailable' }] : []);
+        }
+    );
+
+    it.each([
         { mode: 'explain', fragments: ['The Prompt Bar is in the center of the top transport bar.'] },
         { mode: 'plan', fragments: ['command.batch.propose', 'When a supplied specialized workflow'] },
     ] as const)('grounds Prompt Bar navigation through $mode', async ({ mode, fragments }) => {
@@ -490,6 +538,36 @@ describe('Explain reaches the shared answer kernel', () => {
         const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
         expect(systemPrompt).toEqual(expect.any(String));
         expect(fragments.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+    });
+
+    it.each([
+        {
+            mode: 'explain',
+            expected: [
+                'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+                'A current binding may differ from its default.',
+            ],
+        },
+        { mode: 'plan', expected: ['command.batch.propose'] },
+    ] as const)('grounds shortcut preferences navigation in $mode', async ({ mode, expected }) => {
+        await selectHostedFixture();
+        script([[{ ...answer, arguments: { answer: 'Open Preferences → Shortcuts.', receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where do I change a keyboard shortcut?', { mode });
+        } finally {
+            verifyProject();
+        }
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const candidates = [
+            'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+            'A current binding may differ from its default.',
+            'command.batch.propose',
+        ];
+        expect(candidates.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(expected);
     });
 
     it('shows a current Prompt Bar answer with its real query evidence', async () => {

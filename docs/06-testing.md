@@ -971,11 +971,10 @@ enforce it (ADR 0038). Pull-request CI runs no hosted quantum measurement.
 
 ## 9. Running tests
 
-Checking is CI-owned. Push the lane and let the exact-head required `Health gates` run decide the
-result; Nightly runs the complete unit suite, end-to-end train and coverage. Do not run local test,
-lint, typecheck, format, build, preflight or resource-guard checks, and do not reproduce a CI
-failure locally. Fix the named cause and push the lane for fresh CI. Optional human verification may
-be recorded in the PR as context and is never a delivery gate.
+PR CI owns automated checking; Nightly runs the complete unit suite, end-to-end train and coverage.
+Follow the [delivery workflow](../.agents/skills/delivery-orchestration/SKILL.md) for local-check and
+manual-testing guidance. Optional human verification may be recorded in the PR as context and is
+never a delivery gate.
 
 [Required artifact generation](../.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication)
 is scoped to affected packages.

@@ -1,3 +1,5 @@
+import { readSoloWithheldPadTrackIds } from '#/modules/Arrangement/stores';
+import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { type MidiStoreState, resolveFrozenMidiControllerPasses } from '#/modules/MIDI/stores';
 
 import {
@@ -11,6 +13,7 @@ import {
 } from '../../services/storedControllerEngagement';
 
 import { type MidiWindowClock } from './createMidiWindowClock';
+import { frozenBufferIdOf } from './frozenBufferIdOf';
 import { listMutedMidiClips } from './listMutedMidiClips';
 import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredControllers';
 import { type SchedulerTrack, type StoredControllerTarget } from './resolveMidiTrackPlayback';
@@ -66,17 +69,25 @@ export type MidiStoredControllerWindow = {
 
 type StoredWindowState = MidiStoredControllerWindowInput & {
     restoredStoredControllerDevices: Set<string>;
+    withheldPadTrackIds: ReadonlySet<string>;
 };
 
-function shouldWithholdTrackMidi(track: SchedulerTrack, busTrackIds: ReadonlySet<string>): boolean {
+function shouldWithholdTrackMidi(
+    track: SchedulerTrack,
+    busTrackIds: ReadonlySet<string>,
+    withheldPadTrackIds: ReadonlySet<string>
+): boolean {
     if (track.disabled) {
+        return true;
+    }
+    if (withheldPadTrackIds.has(track.id) && !frozenBufferIdOf(track)) {
         return true;
     }
     return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
 }
 
 function withholdTrackUnit(state: StoredWindowState, track: SchedulerTrack): boolean {
-    if (!shouldWithholdTrackMidi(track, state.busTrackIds)) {
+    if (!shouldWithholdTrackMidi(track, state.busTrackIds, state.withheldPadTrackIds)) {
         return false;
     }
     noteStoredControllersTrackMuteWithheld(track.id);
@@ -259,6 +270,7 @@ export function createMidiStoredControllerWindow(input: MidiStoredControllerWind
     const state: StoredWindowState = {
         ...input,
         restoredStoredControllerDevices: new Set<string>(),
+        withheldPadTrackIds: readSoloWithheldPadTrackIds(hostsPadOutputs),
     };
     return {
         withholdTrack(track) {

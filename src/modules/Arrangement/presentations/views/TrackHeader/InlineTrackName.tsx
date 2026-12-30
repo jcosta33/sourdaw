@@ -5,6 +5,8 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { type Track } from '../../../models/Track';
 
+import { focusTrackRow } from './openTrackMenu';
+
 type InlineTrackNameProps = {
     track: Track;
 };
@@ -13,6 +15,7 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
     const [editing, setEditing] = useState(false);
     const [value, setValue] = useState(track.name);
     const inputRef = useRef<HTMLInputElement>(null);
+    const skipBlurCommitRef = useRef(false);
 
     useEffect(() => {
         if (editing) {
@@ -39,7 +42,11 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
                 ref={inputRef}
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
-                onBlur={commit}
+                onBlur={() => {
+                    if (!skipBlurCommitRef.current) {
+                        commit();
+                    }
+                }}
                 onKeyDown={(event) => {
                     if (event.nativeEvent.isComposing) {
                         event.stopPropagation();
@@ -48,11 +55,15 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
                     if (event.key === 'Enter') {
                         event.preventDefault();
                         event.stopPropagation();
+                        skipBlurCommitRef.current = true;
+                        focusTrackRow(event.currentTarget);
                         commit();
                     }
                     if (event.key === 'Escape') {
                         event.preventDefault();
                         event.stopPropagation();
+                        skipBlurCommitRef.current = true;
+                        focusTrackRow(event.currentTarget);
                         cancel();
                     }
                 }}
@@ -70,6 +81,7 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
             className="min-w-0 flex-1 truncate text-[13px] font-[450] text-text-primary"
             onDoubleClick={(event) => {
                 event.stopPropagation();
+                skipBlurCommitRef.current = false;
                 setValue(track.name);
                 setEditing(true);
             }}
