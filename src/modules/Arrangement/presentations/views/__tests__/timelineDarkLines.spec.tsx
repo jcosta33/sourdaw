@@ -213,25 +213,18 @@ const paintedGrip = (theme: (typeof THEMES)[number], fill: string, under: string
     return mix(readThemeToken(theme, '--color-text-primary'), under, Number(share) / 100);
 };
 
-/** What a grip is read against: its edge, or without one whatever it lies on. */
-const besideGrip = (theme: (typeof THEMES)[number], edge: string | undefined, under: string): string => {
-    if (edge === undefined) {
-        return under;
-    }
-    return readThemeToken(theme, edge);
-};
-
 describe.each([...EDGE_GRIPS, ...FADE_GRIPS])('the grip of $name where regions overlap', ({ find }) => {
-    it.each(THEMES)('stands 3:1 from what is next to it in the %s theme', (theme) => {
+    it.each(THEMES)('stands 3:1 from its own edge in the %s theme', (theme) => {
         const fill = readThemeToken(theme, shownToken(find));
         const fadeShare = fadeShareUnder(find);
         const { unmount } = renderBand();
         const edge = edgeToken(find());
         unmount();
+        expect(edge).toBe('--color-timeline-header-slot');
+
+        const beside = readThemeToken(theme, '--color-timeline-header-slot');
         const overlapped = gripGrounds(theme, fadeShare).flatMap((ground) => tintedOver(ground));
-        const ratios = overlapped.map((under) =>
-            contrastRatio(paintedGrip(theme, fill, under), besideGrip(theme, edge, under))
-        );
+        const ratios = overlapped.map((under) => contrastRatio(paintedGrip(theme, fill, under), beside));
 
         expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
     });
