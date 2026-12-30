@@ -35,8 +35,8 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
 import { clearGlutenDevicePreviews } from '../../clearGlutenDevicePreviews';
 import { resetGlutenForProject } from '../../resetGlutenForProject';
-import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 import { glutenPreviewLedger } from '../glutenParamPreviewLedger';
+import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 beforeEach(() => {

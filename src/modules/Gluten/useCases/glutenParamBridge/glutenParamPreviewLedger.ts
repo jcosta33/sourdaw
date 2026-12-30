@@ -5,9 +5,19 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
+import {
+    type GestureSource,
+    type GestureTarget,
+    type GlutenCommitMove,
+    type ParameterEntry,
+    type ParameterMove,
+    type PendingSettlement,
+    type ScheduledMove,
+    type TrackedTruth,
+} from './glutenParamPreviewLedgerTypes';
 import { bridgeDeps, type GlutenBatchEntry, paramBatcher } from './helpers';
 import { type GlutenLinkedParamId } from './isGlutenParamId';
-import { type GlutenPreviewOwner, restingGlutenValue, samePreviewOwner } from './restingGlutenValue';
+import { type GlutenPreviewOwner, restingGlutenValue } from './restingGlutenValue';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
 
@@ -16,40 +26,7 @@ type GlutenPatchValue = GlutenPatch[GlutenPatchKey];
 
 export type GlutenLinkedParamWrite = { paramId: GlutenLinkedParamId; engine: number };
 
-type ParameterPreview = { panel: GlutenPatchValue; engine: number };
-
-export type ParameterMove = {
-    sequence: number;
-    generation: number;
-    owner: GlutenPreviewOwner;
-    preview: ParameterPreview | undefined;
-    truthRevision: number;
-    truthEncoded: number | undefined;
-    gestureId: number | null;
-    heldByCommits: number;
-};
-
-export type GlutenCommitMove = Pick<ParameterMove, 'sequence' | 'generation' | 'owner'> & { paramId: GlutenPatchKey };
-
-type ParameterEntry = {
-    deviceId: string;
-    paramId: GlutenPatchKey;
-    generation: number;
-    nextSequence: number;
-    moves: ParameterMove[];
-    directHolders: Map<number, number>;
-    lastReplayRevision: number | undefined;
-};
-
-type TrackedTruth = { owner: GlutenPreviewOwner; paramId: GlutenPatchKey; encoded: number | undefined };
-
-type GestureSource = { deviceId: string; paramId: GlutenPatchKey; sequence: number; owner: GlutenPreviewOwner };
-
-type GestureTarget = { owner: GlutenPreviewOwner; paramId: GlutenPatchKey };
-
-type ScheduledMove = ParameterMove & { paramId: GlutenPatchKey; engine: number };
-
-type PendingSettlement = { deviceId: string; settle: () => void };
+export type { GlutenCommitMove, ParameterMove } from './glutenParamPreviewLedgerTypes';
 
 let entries = new Map<string, ParameterEntry>();
 let truthBeforeReplay = new Map<string, TrackedTruth>();
@@ -97,6 +74,10 @@ function effectiveTruth(owner: GlutenPreviewOwner, paramId: GlutenPatchKey): num
 
 function movesSurviveReplay(entry: ParameterEntry, move: ParameterMove): boolean {
     return entry.lastReplayRevision === undefined || move.truthRevision >= entry.lastReplayRevision;
+}
+
+function samePreviewOwner(left: GlutenPreviewOwner, right: GlutenPreviewOwner): boolean {
+    return left.trackId === right.trackId && left.deviceId === right.deviceId;
 }
 
 function entryHasSurvivingLivePreview(deviceId: string, paramId: GlutenPatchKey, entry: ParameterEntry): boolean {
@@ -192,8 +173,20 @@ function openGesture(sourceKey: string, source: GestureSource): number {
     return gestureId;
 }
 
+function retireUnusedGestures(): void {
+    const moves = [...entries.values()].flatMap((entry) => entry.moves);
+    for (const gestureId of [...gestureSources.keys()]) {
+        if (gestureIsOpen(gestureId) || moves.some((move) => move.gestureId === gestureId)) {
+            continue;
+        }
+        gestureSources.delete(gestureId);
+        gestureLinkedTargets.delete(gestureId);
+    }
+}
+
 function closeGesture(sourceKey: string): void {
     openSourceGestures.delete(sourceKey);
+    retireUnusedGestures();
 }
 
 function removeGestureTargetMoves(gestureId: number): GestureTarget[] {
@@ -219,6 +212,7 @@ function removeGestureTargetMoves(gestureId: number): GestureTarget[] {
         entry.moves = entry.moves.filter((move) => move.gestureId !== gestureId);
         affected.push({ owner, paramId: entry.paramId });
     }
+    retireUnusedGestures();
     return affected;
 }
 
@@ -231,6 +225,7 @@ function abandonGesture(deviceId: string, paramId: GlutenPatchKey): void {
     paramBatcher.cancel(key);
     const affected = removeGestureTargetMoves(gestureId);
     openSourceGestures.delete(key);
+    retireUnusedGestures();
     reconcilePreviewDecision(deviceId, paramId);
     for (const target of affected) {
         reconcilePreviewDecision(target.owner.deviceId, target.paramId, target.owner);
@@ -322,6 +317,7 @@ function pruneIfUnheld(entry: ParameterEntry, key: string): void {
         return;
     }
     entry.moves = [];
+    retireUnusedGestures();
 }
 
 function releaseCommitMove(deviceId: string, key: GlutenPatchKey, move: GlutenCommitMove): void {

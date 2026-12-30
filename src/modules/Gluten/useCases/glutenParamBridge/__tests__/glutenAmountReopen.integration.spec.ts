@@ -44,10 +44,10 @@ import { GlutenInstance, initSync } from '../../../../../../public/wasm/daw-dsp/
 import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
 import { glutenStore } from '../../../stores/glutenStore';
 import { getGlutenHandlers } from '../../getGlutenHandlers';
+import { resetGlutenForProject } from '../../resetGlutenForProject';
 import { selectGlutenFactoryPreset } from '../../selectGlutenFactoryPreset';
 import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
-import { resetGlutenForProject } from '../../resetGlutenForProject';
 
 // What the musician hears after turning Amount, against what the saved song
 // plays when reopened. Only the live engine handle is stubbed, as a recorder;

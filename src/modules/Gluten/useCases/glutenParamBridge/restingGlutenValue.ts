@@ -12,10 +12,6 @@ export type RestingGlutenValue = {
 
 export type GlutenPreviewOwner = { trackId: string; deviceId: string };
 
-export function samePreviewOwner(left: GlutenPreviewOwner, right: GlutenPreviewOwner): boolean {
-    return left.trackId === right.trackId && left.deviceId === right.deviceId;
-}
-
 function previewOwnerDevice(deviceId: string, owner: GlutenPreviewOwner) {
     if (owner.deviceId !== deviceId) {
         return undefined;

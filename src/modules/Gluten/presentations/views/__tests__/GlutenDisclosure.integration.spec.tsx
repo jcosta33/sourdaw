@@ -45,8 +45,8 @@ import {
 
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
 import { setGlutenParamWithAudio } from '../../../useCases/glutenParamBridge/setGlutenParamWithAudio';
-import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
 import { resetGlutenForProject } from '../../../useCases/resetGlutenForProject';
+import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
 import { setGlutenPanelUiLevel } from '../../../useCases/setGlutenPanelUiLevel';
 import { GlutenPanel } from '../GlutenPanel';
 
