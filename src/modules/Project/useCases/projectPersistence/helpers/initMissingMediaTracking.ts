@@ -10,12 +10,12 @@ import { publishMissingMediaScan } from './publishMissingMediaScan';
  * Re-scan existing missing-media rows when track or committed loop content changes.
  */
 export function initMissingMediaTracking(): () => void {
-    const refresh = (): void => {
+    function refresh(): void {
         if (!projectStore.value || projectStore.value.loading) {
             return;
         }
         publishMissingMediaScan();
-    };
+    }
 
     const stopTracks = trackStore.subscribe(() => {
         if (missingMediaStore.value?.items.length) {

@@ -597,7 +597,8 @@ describe('saveProject audio durability integration', () => {
                     { fillCrdtDocumentRegisteredPorts },
                     { fillTransportRegisteredPorts },
                 ] = await loadProjectModules();
-                const { committedLoopStationStore, loopStationStore } = await import('#/modules/SessionLauncher/stores');
+                const { committedLoopStationStore, loopStationStore } =
+                    await import('#/modules/SessionLauncher/stores');
                 const { getSessionLauncherHandlers } = await import('#/modules/SessionLauncher/useCases');
                 const { executeAppAction } = await import('#/modules/Command/useCases');
                 const { initMissingMediaTracking } = await import('../../helpers/initMissingMediaTracking');
