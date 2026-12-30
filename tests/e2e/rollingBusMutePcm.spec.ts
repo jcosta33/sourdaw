@@ -105,7 +105,10 @@ async function prepareMixer(page: Page): Promise<Locator> {
     ] as const) {
         await expect(row.getByRole('button', { name: 'Master', exact: true })).toBeVisible();
         await expect(row.getByRole('button', { name: 'Mute', exact: true })).toBeVisible();
-        await expect(row.getByRole('slider', { name: `${name} pan`, exact: true })).toHaveAttribute('aria-valuenow', '0');
+        await expect(row.getByRole('slider', { name: `${name} pan`, exact: true })).toHaveAttribute(
+            'aria-valuenow',
+            '0'
+        );
         await setFader(page, row.getByRole('slider', { name: `${name} gain`, exact: true }), 'Track', gain);
     }
     await setFader(
@@ -140,14 +143,16 @@ async function prepareMixer(page: Page): Promise<Locator> {
                 master: master && { gain: master.gain, pan: master.pan, muted: master.muted },
                 tracks: ['Audio 1', 'Audio 2', 'Bus 1'].map((name) => {
                     const track = saved.find((candidate) => candidate.name === name);
-                    return track && {
-                        name,
-                        gain: track.gain,
-                        pan: track.pan,
-                        muted: track.muted,
-                        toMaster: track.outputId === master?.id,
-                        clips: track.clips.map((clip) => ({ name: clip.name, startBeat: clip.startBeat })),
-                    };
+                    return (
+                        track && {
+                            name,
+                            gain: track.gain,
+                            pan: track.pan,
+                            muted: track.muted,
+                            toMaster: track.outputId === master?.id,
+                            clips: track.clips.map((clip) => ({ name: clip.name, startBeat: clip.startBeat })),
+                        }
+                    );
                 }),
             };
         }, ENTRY);
@@ -228,7 +233,9 @@ async function captureMaster(page: Page): Promise<Capture> {
     );
 }
 
-test('muting a send-fed bus while playing removes only its stereo PCM and unmute restores it', async ({ page }, testInfo) => {
+test('muting a send-fed bus while playing removes only its stereo PCM and unmute restores it', async ({
+    page,
+}, testInfo) => {
     test.setTimeout(240_000);
     await setupWorkspace(page);
     await launch_new_project(page);
