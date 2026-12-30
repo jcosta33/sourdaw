@@ -1,5 +1,5 @@
 /**
- * The picture a two-axis pad draws on its screen: the grid, the crosshair, the dot and the dot's halo.
+ * The picture a two-axis pad draws on its screen: the grid, the crosshair and the dot.
  */
 import { type ReactElement, type ReactNode } from 'react';
 
@@ -23,7 +23,7 @@ type PadArtworkProps = {
     y: number;
     /** Draws the dot as a ring, for a place that does not yet say what is heard. */
     hollow?: boolean;
-    /** The pad's labels, drawn over the halo and under the dot. */
+    /** The pad's labels, drawn under the dot, so that it can be found wherever it stands. */
     children: ReactNode;
 };
 
@@ -61,17 +61,6 @@ export const PadArtwork = ({ x, y, hollow = false, children }: PadArtworkProps):
                 className="absolute inset-x-0 h-px bg-accent-lavender/30 group-has-[[aria-orientation=vertical]:focus-visible]/pad:bg-accent-lavender forced-colors:bg-[CanvasText] forced-colors:group-has-[[aria-orientation=vertical]:focus-visible]/pad:bg-[Highlight]"
                 style={{ top: puckTop }}
             />
-            {/* The dot comes in two layers: its halo under the labels, so they stay readable through it, and
-                the dot itself over them, so it can be found wherever it stands. The halo's box is 1px
-                inside the dot's, so that it reaches under the dot's soft edge and leaves no dark seam. */}
-            {/* A ring marks a place that is not in the sound yet, and has no halo. */}
-            {hollow ? null : (
-                <div
-                    data-pad-halo
-                    className="absolute -mt-[6px] -ml-[6px] size-3 rounded-full shadow-[0_0_16px_4px] shadow-accent-lavender/35 [:root.light_&]:shadow-none"
-                    style={{ left: puckLeft, top: puckTop }}
-                />
-            )}
             {children}
             <div
                 data-pad-puck

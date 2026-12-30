@@ -118,14 +118,14 @@ describe('XYPad', () => {
             expect(partOf('[data-pad-puck]').parentElement).toHaveClass('[clip-path:inset(1px)]');
         });
 
-        it("draws each label over the dot's halo and under the dot itself", () => {
+        it('draws each label under the dot, which is plain', () => {
             render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
-            const halo = partOf('[data-pad-halo]');
             const dot = partOf('[data-pad-puck]');
+            expect(dot.className).not.toContain('shadow');
+            expect(dot.parentElement?.querySelector('[class*="shadow-accent"]')).toBeNull();
             for (const text of ['X', 'Y']) {
                 const label = screen.getByText(text);
                 expect(label).toHaveClass('bg-screen');
-                expect(halo.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
                 expect(label.compareDocumentPosition(dot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
             }
         });
@@ -637,8 +637,6 @@ describe('XYPad', () => {
             render(<XYPad xValue={0.4} yValue={0.3} {...gestureProps()} />);
             const puck = partOf('[data-pad-puck]');
             expect([puck.style.left, puck.style.top]).toEqual(['40%', '70%']);
-            const halo = partOf('[data-pad-halo]');
-            expect([halo.style.left, halo.style.top]).toEqual(['40%', '70%']);
             expect(partOf('[data-pad-crosshair="x"]').style.left).toBe('40%');
             expect(partOf('[data-pad-crosshair="y"]').style.top).toBe('70%');
         });

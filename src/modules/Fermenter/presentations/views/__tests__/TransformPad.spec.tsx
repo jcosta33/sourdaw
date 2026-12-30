@@ -301,7 +301,7 @@ describe('TransformPad', () => {
             expect(slider('X')).toHaveAttribute('aria-valuenow', '50');
             expect(slider('X')).toHaveAttribute('aria-valuetext', 'Left to right 50%, not applied');
             expect(slider('Y')).toHaveAttribute('aria-valuetext', 'Bottom to top 50%, not applied');
-            expect(pad.querySelector('[data-pad-halo]')).toBeNull();
+            expect(part(pad, '[data-pad-puck]')).toHaveClass('border-2');
         });
 
         it.each([
@@ -329,7 +329,8 @@ describe('TransformPad', () => {
             expect(morphedAt()[1]).toBeCloseTo(yDown, 6);
             expect(slider(axis)).toHaveAttribute('aria-valuetext', text);
             expect(part(pad, '[data-pad-puck]')).toHaveClass('bg-accent-lavender');
-            expect(pad.querySelector('[data-pad-halo]')).not.toBeNull();
+            expect(part(pad, '[data-pad-puck]')).not.toHaveClass('border-2');
+            expect(part(pad, '[data-pad-puck]').className).not.toContain('shadow');
         });
 
         it('writes nothing for an arrow at its end, and writes Home and End even there', () => {
@@ -386,16 +387,14 @@ describe('TransformPad', () => {
             expect(spoken(pad)).toBe('');
         });
 
-        it('draws the corner names at 11px, over the dot’s halo and under the dot', () => {
+        it('draws the corner names at 11px, under the dot', () => {
             const pad = renderPad();
             press('X', 'End');
 
-            const halo = part(pad, '[data-pad-halo]');
             const puck = part(pad, '[data-pad-puck]');
             for (const name of NAMES) {
                 const label = corner(pad, name);
                 expect(label).toHaveClass('text-[11px]');
-                expect(halo.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
                 expect(label.compareDocumentPosition(puck)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
             }
         });
