@@ -27,8 +27,9 @@ async function importSource(page: Page): Promise<void> {
     await page.keyboard.press(`${modifier}+k`);
     const palette = page.getByTestId('command-palette-input');
     await palette.fill('Add Audio Track');
-    await expect(page.getByRole('option', { name: 'Add Audio Track', exact: true })).toBeVisible();
-    await palette.press('Enter');
+    const addAudioTrack = page.getByRole('option').and(page.locator('#command-palette-option-add-audio-track'));
+    await expect(addAudioTrack).toBeVisible();
+    await addAudioTrack.click();
 
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(tracks.getByRole('row')).toHaveCount(1);
@@ -56,7 +57,7 @@ async function importSource(page: Page): Promise<void> {
 async function exportWav(page: Page, path: string, sampleRate: 48_000 | 44_100): Promise<Float32Array> {
     const capture = await installFilePickerCapture(page, path);
     try {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
@@ -154,7 +155,5 @@ test('app WAV downsampling preserves the pilot and rejects the source tone above
     expect(Math.abs(pilotDifferenceDb), '1 kHz passband difference between exported rates, dB').toBeLessThanOrEqual(
         0.2
     );
-    expect(foldedRelativeDb, '44.1 kHz export: 21.1 kHz fold relative to 48 kHz export: 23 kHz, dB').toBeLessThan(
-        -90
-    );
+    expect(foldedRelativeDb, '44.1 kHz export: 21.1 kHz fold relative to 48 kHz export: 23 kHz, dB').toBeLessThan(-90);
 });
