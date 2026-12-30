@@ -17,7 +17,6 @@ import { useTracks } from '../hooks/useTracks';
 
 import { ClipEditorTray } from './ClipEditorTray';
 import { AutomationLane } from './ClipView/AutomationLane';
-import { type ClipReceiving } from './ClipView/ClipSlot';
 import { ClipToolRow } from './ClipView/ClipToolRow';
 import { KneadEditor } from './ClipView/KneadEditor';
 import { PianoRoll } from './ClipView/PianoRoll';
@@ -160,12 +159,11 @@ export const ClipView = (): ReactElement => {
         selectClip(clipId);
     };
 
-    const renderClipSlot = (receiving?: ClipReceiving): ReactElement => (
+    const trackClipSlot = (
         <TrackClipSlot
             track={selectedTrack}
             selectedClipId={selectedClip?.id ?? null}
             onSelectClip={handleSelectClip}
-            receiving={receiving}
             triggerRef={clipSlot.slotRef}
         />
     );
@@ -218,7 +216,7 @@ export const ClipView = (): ReactElement => {
                     onBeatWidthChange={setPianoRollBeatWidth}
                     onContentWidthChange={setPianoRollContentWidth}
                     editor={{
-                        renderClipSlot,
+                        clipSlot: trackClipSlot,
                         firstLane: {
                             shown: showAutomationTray,
                             name: firstLane.name,
@@ -249,7 +247,7 @@ export const ClipView = (): ReactElement => {
         <DawPanelSurface>
             {/* The piano roll draws this row itself, with its tools in it. */}
             {selectedClip?.type === 'midi' ? null : (
-                <ClipToolRow slot={renderClipSlot()}>{renderAudioEditModeToggle()}</ClipToolRow>
+                <ClipToolRow slot={trackClipSlot}>{renderAudioEditModeToggle()}</ClipToolRow>
             )}
             <Row align="stretch" grow className="min-h-[108px] overflow-hidden" data-testid="clip-editor-body-row">
                 {renderEditorBody()}

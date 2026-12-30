@@ -1,4 +1,4 @@
-import { type ReactElement, type RefObject } from 'react';
+import { type ReactElement, type RefObject, useRef, useState } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { logger } from '#/infra/logger/appLogger';
@@ -18,6 +18,7 @@ import { editPianoRollTakeNote } from '../../../helpers/editPianoRollTakeNote';
 import { PITCH_RAIL_WIDTH } from '../../../helpers/pianoRollConstants';
 import { NotePropertyLane } from '../../AutomationLane/NotePropertyLane';
 import { type NotePropertyWriter } from '../../AutomationLane/notePropertyLane/notePropertyLaneModel';
+import { ClipReceivingContext } from '../ClipReceivingContext';
 import { type ClipReceiving } from '../ClipSlot';
 import { PianoRollCanvas } from '../PianoRollCanvas';
 import { PianoRollContextMenu } from '../PianoRollContextMenu';
@@ -212,7 +213,9 @@ function PianoRollToolbarRegion({ surface, optionsRef, onOpenNavigator }: PianoR
     const stepActive = project.stepRecord.active;
     return (
         <PianoRollToolbar
-            clipSlot={props.editor.renderClipSlot(readClipReceiving(surface))}
+            clipSlot={
+                <ClipReceivingContext value={readClipReceiving(surface)}>{props.editor.clipSlot}</ClipReceivingContext>
+            }
             optionsRef={optionsRef}
             onOpenNavigator={onOpenNavigator}
             tool={activePianoRollTool(stepActive, modes.pointerTool)}
@@ -363,6 +366,8 @@ function PianoRollContextMenuRegion({ surface }: { surface: PianoRollViewSurface
 export function PianoRollView({ surface }: { surface: PianoRollViewSurface }): ReactElement {
     const { props, refs, projection, modes, setSelectedNoteIds } = surface;
     const { canvasRef, expressionScrollRef } = refs;
+    const [navigatorOpen, setNavigatorOpen] = useState(false);
+    const optionsRef = useRef<HTMLButtonElement>(null);
     return (
         <PianoRollNoteNavigator
             clipId={props.clipId}
@@ -372,9 +377,16 @@ export function PianoRollView({ surface }: { surface: PianoRollViewSurface }): R
             selectedNoteIds={props.selectedNoteIds}
             setSelectedNoteIds={setSelectedNoteIds}
             canvasRef={canvasRef}
-            renderToolbar={(optionsRef, onOpenNavigator) => (
-                <PianoRollToolbarRegion surface={surface} optionsRef={optionsRef} onOpenNavigator={onOpenNavigator} />
-            )}
+            open={navigatorOpen}
+            onClose={() => setNavigatorOpen(false)}
+            returnFocusRef={optionsRef}
+            toolbar={
+                <PianoRollToolbarRegion
+                    surface={surface}
+                    optionsRef={optionsRef}
+                    onOpenNavigator={() => setNavigatorOpen(true)}
+                />
+            }
             contextMenu={<PianoRollContextMenuRegion surface={surface} />}
         >
             <>

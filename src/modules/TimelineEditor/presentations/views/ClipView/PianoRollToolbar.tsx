@@ -1,16 +1,24 @@
 /** The piano roll's one tool row: clip slot, tools, Snap, Scale, Fold, Constrain, zoom and Options. */
-import { type FocusEvent, type ReactElement, type ReactNode, type RefObject, useLayoutEffect, useRef } from 'react';
+import {
+    type CSSProperties,
+    type FocusEvent,
+    type ReactElement,
+    type ReactNode,
+    type RefObject,
+    useLayoutEffect,
+    useRef,
+} from 'react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
 
-import { fitPianoRollToolbar, TOOL_ROW_PART_WIDTH } from '../../helpers/fitPianoRollToolbar';
+import { fitPianoRollToolbar, type PianoRollToolbarFit, TOOL_ROW_PART_WIDTH } from '../../helpers/fitPianoRollToolbar';
 import { type PianoRollChordType } from '../../hooks/pianoRollInteractions/interactionModel';
 import { useElementWidth } from '../../hooks/useElementWidth';
 
 import { ClipToolRow } from './ClipToolRow';
 import { PianoRollOptions, type PianoRollOptionsProps } from './toolbar/PianoRollOptions';
-import { PianoRollScaleSlot } from './toolbar/PianoRollScaleSlot';
+import { PianoRollScaleSlot, type PianoRollScaleSlotProps } from './toolbar/PianoRollScaleSlot';
 import { PianoRollSnapSlot } from './toolbar/PianoRollSnapSlot';
 import { HorizontalZoomIcon, VerticalZoomIcon } from './toolbar/PianoRollToolIcons';
 import { type PianoRollTool, PianoRollToolKeys } from './toolbar/PianoRollToolKeys';
@@ -72,6 +80,47 @@ function RowZoomSliders(props: PianoRollZoomProps): ReactElement {
     );
 }
 
+type ScaleGroupProps = PianoRollScaleSlotProps &
+    PianoRollToolbarFit &
+    Pick<PianoRollToolbarProps, 'isFolded' | 'onToggleFolded' | 'constrainToScale' | 'onToggleConstrainToScale'>;
+
+/** Scale, Fold and Constrain, as many as the row holds. Never narrower than them, so the clip slot gives way. */
+function ScaleGroup(props: ScaleGroupProps): ReactElement {
+    return (
+        <Row gap={1} style={{ flex: `1 0 ${props.scaleGroupWidth}px` }}>
+            {props.scaleInOptions ? null : (
+                <PianoRollScaleSlot
+                    scaleRoot={props.scaleRoot}
+                    onScaleRootChange={props.onScaleRootChange}
+                    scaleType={props.scaleType}
+                    onScaleTypeChange={props.onScaleTypeChange}
+                    maxWidth={props.scaleMaxWidth}
+                />
+            )}
+            {props.foldInRow ? (
+                <ScaleLatch
+                    label="Fold"
+                    name="Toggle fold to scale"
+                    testId="toolbar-fold-to-scale"
+                    on={props.isFolded}
+                    onToggle={props.onToggleFolded}
+                    width={TOOL_ROW_PART_WIDTH.fold}
+                />
+            ) : null}
+            {props.constrainInRow ? (
+                <ScaleLatch
+                    label="Constrain"
+                    name="Constrain notes to scale"
+                    testId="toolbar-constrain"
+                    on={props.constrainToScale}
+                    onToggle={props.onToggleConstrainToScale}
+                    width={TOOL_ROW_PART_WIDTH.constrain}
+                />
+            ) : null}
+        </Row>
+    );
+}
+
 type FocusHandOff = {
     /** Changes whenever a control joins or leaves the row. */
     layout: string;
@@ -79,16 +128,27 @@ type FocusHandOff = {
     rowRef: RefObject<HTMLDivElement | null>;
 };
 
+type RowFocusHandlers = {
+    onFocus: (event: FocusEvent<HTMLDivElement>) => void;
+    onBlur: (event: FocusEvent<HTMLDivElement>) => void;
+    onPointerDown: () => void;
+    onKeyDown: () => void;
+    onKeyUp: () => void;
+};
+
 /**
  * A focused control that a change of width takes away hands the focus on: a tool to the key that now stands
- * for the chosen tool, anything else to Options, where it has gone.
+ * for the chosen tool, anything else to Options, where it has gone. A change the pointer made hands nothing
+ * on, so that the next Space plays and does not press whatever took the focus.
  */
-function useFocusHandOff({ layout, optionsRef, rowRef }: FocusHandOff): (event: FocusEvent<HTMLDivElement>) => void {
+function useFocusHandOff({ layout, optionsRef, rowRef }: FocusHandOff): RowFocusHandlers {
     const lastFocusedRef = useRef<HTMLElement | null>(null);
+    const byPointerRef = useRef(false);
 
     useLayoutEffect(() => {
         const lastFocused = lastFocusedRef.current;
-        if (!lastFocused || lastFocused.isConnected || document.activeElement !== document.body) {
+        const lost = lastFocused && !lastFocused.isConnected && document.activeElement === document.body;
+        if (!lost || byPointerRef.current) {
             return;
         }
         if (lastFocused.dataset.toolControl === undefined) {
@@ -99,8 +159,26 @@ function useFocusHandOff({ layout, optionsRef, rowRef }: FocusHandOff): (event: 
         rowRef.current?.querySelector<HTMLElement>('[data-tool-control]:not([tabindex="-1"])')?.focus();
     }, [layout, optionsRef, rowRef]);
 
-    return (event) => {
-        lastFocusedRef.current = event.target;
+    const usedKeys = (): void => {
+        byPointerRef.current = false;
+    };
+    return {
+        // What is focused in the Options list is no control of the row.
+        onFocus: (event) => {
+            lastFocusedRef.current = event.target.closest('[data-toolbar-options]') ? null : event.target;
+        },
+        // Focus that leaves a control which stays is forgotten; a control taken away is not.
+        onBlur: (event) => {
+            if (event.target.isConnected) {
+                lastFocusedRef.current = null;
+            }
+        },
+        onPointerDown: () => {
+            byPointerRef.current = true;
+        },
+        onKeyDown: usedKeys,
+        // Tab's key up is what reaches the row when the keys bring the focus in from outside it.
+        onKeyUp: usedKeys,
     };
 }
 
@@ -113,7 +191,7 @@ export function PianoRollToolbar({ clipSlot, optionsRef, ...props }: PianoRollTo
         constrainOn: props.constrainToScale,
         foldOn: props.isFolded,
     });
-    const rememberFocus = useFocusHandOff({
+    const focusHandlers = useFocusHandOff({
         layout: [
             fit.toolsFolded,
             fit.slidersInOptions,
@@ -126,8 +204,10 @@ export function PianoRollToolbar({ clipSlot, optionsRef, ...props }: PianoRollTo
         rowRef,
     });
 
+    const rowStyle: CSSProperties & { '--clip-slot-max': string } = { '--clip-slot-max': `${fit.slotMaxWidth}px` };
+
     return (
-        <div ref={rowRef} className="w-full min-w-0 shrink-0" onFocus={rememberFocus}>
+        <div ref={rowRef} className="w-full min-w-0 shrink-0" style={rowStyle} {...focusHandlers}>
             <ClipToolRow slot={clipSlot}>
                 <PianoRollToolKeys
                     folded={fit.toolsFolded}
@@ -139,39 +219,7 @@ export function PianoRollToolbar({ clipSlot, optionsRef, ...props }: PianoRollTo
                 {fit.snapInOptions ? null : (
                     <PianoRollSnapSlot gridSnap={props.gridSnap} onGridSnapChange={props.onGridSnapChange} />
                 )}
-                {/* Never narrower than its parts, so the clip slot is what gives way. */}
-                {fit.scaleGroupWidth > 0 ? (
-                    <Row gap={1} style={{ flex: `1 0 ${fit.scaleGroupWidth}px` }}>
-                        {fit.scaleInOptions ? null : (
-                            <PianoRollScaleSlot
-                                scaleRoot={props.scaleRoot}
-                                onScaleRootChange={props.onScaleRootChange}
-                                scaleType={props.scaleType}
-                                onScaleTypeChange={props.onScaleTypeChange}
-                            />
-                        )}
-                        {fit.foldInRow ? (
-                            <ScaleLatch
-                                label="Fold"
-                                name="Toggle fold to scale"
-                                testId="toolbar-fold-to-scale"
-                                on={props.isFolded}
-                                onToggle={props.onToggleFolded}
-                                width={TOOL_ROW_PART_WIDTH.fold}
-                            />
-                        ) : null}
-                        {fit.constrainInRow ? (
-                            <ScaleLatch
-                                label="Constrain"
-                                name="Constrain notes to scale"
-                                testId="toolbar-constrain"
-                                on={props.constrainToScale}
-                                onToggle={props.onToggleConstrainToScale}
-                                width={TOOL_ROW_PART_WIDTH.constrain}
-                            />
-                        ) : null}
-                    </Row>
-                ) : null}
+                {fit.scaleGroupWidth > 0 ? <ScaleGroup {...props} {...fit} /> : null}
                 {fit.slidersInOptions ? null : <RowZoomSliders {...props} />}
                 <PianoRollOptions {...props} {...fit} triggerRef={optionsRef} />
             </ClipToolRow>

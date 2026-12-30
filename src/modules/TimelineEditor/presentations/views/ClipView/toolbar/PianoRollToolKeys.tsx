@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement, type Ref, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, type Ref, useId, useRef, useState } from 'react';
 
 import { ChevronDown } from 'lucide-react';
 
@@ -54,7 +54,7 @@ type ToolKeyProps = {
     chosen: boolean;
     onChoose: () => void;
     /** The chord type the chosen Chord key shows, and the list it opens. */
-    chordList?: { chordType: PianoRollChordType; open: boolean; onOpen: () => void };
+    chordList?: { chordType: PianoRollChordType; listId: string; open: boolean; onOpen: () => void };
     ref?: Ref<HTMLButtonElement>;
 };
 
@@ -69,11 +69,13 @@ function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): Rea
                     variant="ghost"
                     size={chordList ? 'sm' : 'icon-sm'}
                     lamp={false}
-                    style={chordList ? { width: TOOL_ROW_PART_WIDTH.chordKey } : undefined}
+                    style={{ width: chordList ? TOOL_ROW_PART_WIDTH.chordKey : TOOL_ROW_PART_WIDTH.toolKey }}
                     role="radio"
                     aria-checked={chosen}
                     aria-haspopup={chordList ? 'menu' : undefined}
                     aria-expanded={chordList?.open}
+                    // With the list's id the app's keys can tell that the pointer opened it from here.
+                    aria-controls={chordList?.open ? chordList.listId : undefined}
                     aria-label={chordList ? `${entry.name}, ${chordList.chordType}` : entry.name}
                     tabIndex={chosen ? 0 : -1}
                     data-testid={entry.testId}
@@ -141,6 +143,7 @@ type ChordKeyProps = ChordTypeChoiceProps & {
 function ChordKey({ entry, chosen, onChoose, chordType, onChordTypeChange }: ChordKeyProps): ReactElement {
     const [open, setOpen] = useState(false);
     const keyRef = useRef<HTMLButtonElement>(null);
+    const listId = useId();
 
     return (
         <span className="relative">
@@ -149,7 +152,7 @@ function ChordKey({ entry, chosen, onChoose, chordType, onChordTypeChange }: Cho
                 entry={entry}
                 chosen={chosen}
                 onChoose={onChoose}
-                chordList={chosen ? { chordType, open, onOpen: () => setOpen(true) } : undefined}
+                chordList={chosen ? { chordType, listId, open, onOpen: () => setOpen(true) } : undefined}
             />
             <DropdownMenu open={open} onOpenChange={setOpen}>
                 {/* Only places the list: the key itself opens it, and only once Chord is chosen. */}
@@ -157,6 +160,7 @@ function ChordKey({ entry, chosen, onChoose, chordType, onChordTypeChange }: Cho
                     <span aria-hidden="true" className="pointer-events-none absolute inset-0" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
+                    id={listId}
                     align="start"
                     aria-label="Chord type"
                     onCloseAutoFocus={(event) => {
@@ -196,7 +200,7 @@ function ToolMenuKey({ tool, onChooseTool, chordType, onChordTypeChange }: Piano
                             variant="bare"
                             size="bare"
                             className={cn(TOOL_SLOT_CLASS_NAME, 'shrink-0')}
-                            style={{ width: TOOL_ROW_PART_WIDTH.toolKey }}
+                            style={{ width: TOOL_ROW_PART_WIDTH.toolMenuKey }}
                             aria-label={`Tool: ${chosen?.name}`}
                             data-testid="toolbar-tool"
                             data-tool-control=""

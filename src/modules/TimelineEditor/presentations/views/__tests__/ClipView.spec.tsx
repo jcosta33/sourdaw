@@ -100,7 +100,7 @@ vi.mock('../ClipView/PianoRoll', () => ({
         >
             {/* The roll draws the tool row: the slot it is handed, and the first lane's switch from Options. */}
             <div role="toolbar" aria-label="Clip editor tools">
-                {editor.renderClipSlot(undefined)}
+                {editor.clipSlot}
                 <button
                     type="button"
                     data-testid="toggle-automation-tray-button"

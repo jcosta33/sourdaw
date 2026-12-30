@@ -230,6 +230,7 @@ export function PianoRollOptions(props: PianoRollOptionsProps): ReactElement {
                 align="end"
                 aria-label="Options"
                 className="w-[204px] p-1"
+                data-toolbar-options=""
                 onCloseAutoFocus={(event) => {
                     // The note list has taken the focus; returning it to Options would close the list.
                     if (openingNavigatorRef.current) {

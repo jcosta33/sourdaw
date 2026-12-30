@@ -54,7 +54,8 @@ export type PianoRollProps = {
     onContentWidthChange?: (contentWidth: number) => void;
     /** What the clip editor around the roll puts into the roll's tool row. */
     editor: {
-        renderClipSlot: (receiving: ClipReceiving | undefined) => ReactNode;
+        /** Reads which clip takes new notes from the context the roll provides around it. */
+        clipSlot: ReactNode;
         firstLane: { shown: boolean; name: string; onToggle: () => void };
     };
 };

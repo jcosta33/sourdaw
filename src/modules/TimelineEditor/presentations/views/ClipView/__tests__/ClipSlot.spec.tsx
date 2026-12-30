@@ -99,7 +99,7 @@ describe('ClipSlot', () => {
         const name = screen.getByTitle(LONG_NAME);
         expect(name).toHaveClass('truncate', 'leading-4');
         const slot = screen.getByRole('button');
-        expect(slot).toHaveClass('h-[26px]', 'basis-32', 'grow', 'shrink', 'max-w-45');
+        expect(slot).toHaveClass('h-[26px]', 'basis-32', 'grow', 'shrink', 'max-w-[var(--clip-slot-max,180px)]');
         expect(slot).toHaveStyle({ minWidth: '44px' });
     });
 
@@ -176,6 +176,10 @@ describe('ClipSlot', () => {
             />
         );
         const slot = screen.getByRole('button', { name: /^Pad \+1 / });
+        // Only the name gives way at the slot's smallest: the count keeps its width, inside tighter padding.
+        expect(within(slot).getByText('+1')).toHaveClass('shrink-0');
+        expect(slot).toHaveClass('px-1', 'gap-0.5');
+        expect(slot).not.toHaveClass('pl-[9px]');
         slot.focus();
         fireEvent.keyDown(slot, { key: 'Enter' });
         const rows = screen.getByRole('group', { name: 'New notes go to' });

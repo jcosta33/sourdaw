@@ -43,7 +43,10 @@ type ClipSlotProps = {
     triggerRef?: Ref<HTMLButtonElement>;
 };
 
-const SLOT_CLASS_NAME = cn(TOOL_SLOT_CLASS_NAME, 'max-w-45 shrink grow basis-32');
+/** The tool row around the slot lowers the ceiling where it has no width to spare. */
+const SLOT_CLASS_NAME = cn(TOOL_SLOT_CLASS_NAME, 'max-w-[var(--clip-slot-max,180px)] shrink grow basis-32');
+/** Tighter while other open clips are counted, so the count is whole at the slot's smallest. */
+const COUNTING_SLOT_CLASS_NAME = cn(SLOT_CLASS_NAME, 'gap-0.5 px-1');
 
 const DETAIL_CLASS_NAME = 'text-caption text-text-tertiary';
 
@@ -196,16 +199,14 @@ export const ClipSlot = ({
                     type="button"
                     variant="bare"
                     size="bare"
-                    className={SLOT_CLASS_NAME}
+                    className={shown.otherOpenCount > 0 ? COUNTING_SLOT_CLASS_NAME : SLOT_CLASS_NAME}
                     style={{ minWidth: TOOL_ROW_PART_WIDTH.slotMin }}
                 >
                     <span className="min-w-0 flex-1 truncate text-left text-[12.5px] leading-4" title={shown.name}>
                         {shown.name}
                     </span>{' '}
                     {shown.otherOpenCount > 0 ? (
-                        <span className={cn(DETAIL_CLASS_NAME, 'min-w-0 overflow-hidden')}>
-                            +{shown.otherOpenCount}
-                        </span>
+                        <span className={cn(DETAIL_CLASS_NAME, 'shrink-0')}>+{shown.otherOpenCount}</span>
                     ) : null}{' '}
                     {shown.details === undefined ? null : <ShownClipDetails clip={shown.details} />}{' '}
                     <ClipCount count={clips.length} trackName={trackName} />

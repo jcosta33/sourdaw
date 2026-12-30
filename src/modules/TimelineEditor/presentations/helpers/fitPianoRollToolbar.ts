@@ -1,22 +1,28 @@
 /** The widths, in px, of the tool row's parts that their own elements are given. */
 export const TOOL_ROW_PART_WIDTH = {
     slotMin: 44,
+    slot: 128,
+    slotMax: 180,
+    toolKey: 28,
     chordKey: 88,
+    /** The one key the five tools fold into: its icon and a chevron. */
+    toolMenuKey: 49,
     snap: 92,
-    scaleMin: 96,
+    scale: 96,
+    scaleMax: 140,
     fold: 53,
     constrain: 84,
     options: 80,
-    /** The one key the five tools fold into: its icon and a chevron. */
-    toolKey: 49,
 } as const;
+
+/** The row the parts are drawn for. The clip slot and the Scale slot grow only in a row wider than this. */
+const DRAWN_ROW_WIDTH = 942;
 
 const ROW_PADDING = 12;
 const GROUP_GAP = 12;
 const KEY_GAP = 4;
-const TOOL_KEY_WIDTH = 26;
 /** Five tool keys, 2px apart. */
-const TOOLS_WIDTH = 138;
+const TOOLS_WIDTH = 5 * TOOL_ROW_PART_WIDTH.toolKey + 4 * 2;
 /** Two sliders of 48px, each behind a 14px icon and 4px, with 10px between them. */
 const SLIDERS_WIDTH = 142;
 
@@ -32,6 +38,8 @@ export type PianoRollToolbarFit = {
     toolsFolded: boolean;
     /** The narrowest Scale, Fold and Constrain can stand together; 0 when none of them is in the row. */
     scaleGroupWidth: number;
+    slotMaxWidth: number;
+    scaleMaxWidth: number;
 };
 
 type FitInput = {
@@ -51,10 +59,10 @@ type RowParts = {
 };
 
 function scaleGroupWidth(inRow: RowParts): number {
-    const { scaleMin, fold, constrain } = TOOL_ROW_PART_WIDTH;
+    const { scale, fold, constrain } = TOOL_ROW_PART_WIDTH;
     const widths: number[] = [];
     if (inRow.scale) {
-        widths.push(scaleMin);
+        widths.push(scale);
     }
     if (inRow.fold) {
         widths.push(fold);
@@ -69,12 +77,12 @@ function scaleGroupWidth(inRow: RowParts): number {
 }
 
 function toolsWidth(inRow: RowParts, showsChordType: boolean): number {
-    const { chordKey, toolKey } = TOOL_ROW_PART_WIDTH;
+    const { toolKey, chordKey, toolMenuKey } = TOOL_ROW_PART_WIDTH;
     if (!inRow.fiveToolKeys) {
-        return toolKey;
+        return toolMenuKey;
     }
     if (showsChordType) {
-        return TOOLS_WIDTH + chordKey - TOOL_KEY_WIDTH;
+        return TOOLS_WIDTH + chordKey - toolKey;
     }
     return TOOLS_WIDTH;
 }
@@ -100,7 +108,7 @@ function neededWidth(inRow: RowParts, showsChordType: boolean): number {
 /**
  * Which controls the Options list takes over at this row width, one step at a time: the sliders, Constrain,
  * Fold, Scale, then Snap. A key that is on stays in the row until it would push Options out of it. Last, the
- * five tool keys fold into one.
+ * five tool keys fold into one, which makes room for keys that are on again.
  */
 export function fitPianoRollToolbar({ rowWidth, showsChordType, constrainOn, foldOn }: FitInput): PianoRollToolbarFit {
     const inRow: RowParts = {
@@ -112,6 +120,14 @@ export function fitPianoRollToolbar({ rowWidth, showsChordType, constrainOn, fol
         constrain: true,
     };
     const isShort = (): boolean => neededWidth(inRow, showsChordType) > rowWidth;
+    const dropOnKeysThatDoNotFit = (): void => {
+        if (isShort()) {
+            inRow.constrain = false;
+        }
+        if (isShort()) {
+            inRow.fold = false;
+        }
+    };
 
     const slidersInOptions = isShort();
     inRow.sliders = !slidersInOptions;
@@ -123,18 +139,19 @@ export function fitPianoRollToolbar({ rowWidth, showsChordType, constrainOn, fol
     inRow.scale = !scaleInOptions;
     const snapInOptions = isShort();
     inRow.snap = !snapInOptions;
+    dropOnKeysThatDoNotFit();
 
-    if (isShort()) {
-        inRow.constrain = false;
-    }
-    if (isShort()) {
-        inRow.fold = false;
-    }
     const toolsFolded = isShort();
-    inRow.fiveToolKeys = !toolsFolded;
+    if (toolsFolded) {
+        inRow.fiveToolKeys = false;
+        inRow.fold = foldOn;
+        inRow.constrain = constrainOn;
+        dropOnKeysThatDoNotFit();
+    }
 
+    const { slot, slotMax, scale, scaleMax } = TOOL_ROW_PART_WIDTH;
+    const beyondDrawn = Math.max(0, rowWidth - DRAWN_ROW_WIDTH);
     return {
-        toolsFolded,
         slidersInOptions,
         constrainInOptions,
         foldInOptions,
@@ -142,6 +159,9 @@ export function fitPianoRollToolbar({ rowWidth, showsChordType, constrainOn, fol
         snapInOptions,
         constrainInRow: inRow.constrain,
         foldInRow: inRow.fold,
+        toolsFolded,
         scaleGroupWidth: scaleGroupWidth(inRow),
+        slotMaxWidth: Math.min(slotMax, slot + beyondDrawn),
+        scaleMaxWidth: Math.min(scaleMax, scale + beyondDrawn),
     };
 }

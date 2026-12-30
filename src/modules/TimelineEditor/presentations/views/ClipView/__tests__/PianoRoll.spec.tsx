@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, use, useState } from 'react';
 
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -15,6 +15,8 @@ import {
 import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { usePianoRollInteractions } from '../../../hooks/usePianoRollInteractions';
 import { usePianoRollRenderer } from '../../../hooks/usePianoRollRenderer';
+import { ClipReceivingContext } from '../ClipReceivingContext';
+import { type ClipReceiving } from '../ClipSlot';
 import { PianoRoll } from '../PianoRoll';
 
 const { toolbarPropsRef, notePropertyLanePropsRef, contextMenuPropsRef } = vi.hoisted(() => ({
@@ -39,6 +41,12 @@ type NotePropertyLaneCapturedProps = {
     getValue: (note: { velocity?: number; pressure?: number; slide?: number; pitchBend?: number }) => number;
     setValue: (clipId: string, noteId: string, value: number) => void;
 };
+
+/** Stands in for the clip slot, and says what the roll provides around it. */
+function ReceivingProbe({ onRead }: { onRead: (receiving: ClipReceiving | undefined) => void }): null {
+    onRead(use(ClipReceivingContext));
+    return null;
+}
 
 function invokeToolbarHandler<TArgs extends unknown[]>(name: string, ...args: TArgs): void {
     const handler = toolbarPropsRef.current?.[name];
@@ -963,17 +971,17 @@ describe('PianoRoll', () => {
         pianoRollStoreState.tracks.tracks = [
             { id: 'track-1', devices: [], clips: [clip('clip-1', 'Verse'), clip('clip-2', 'Bridge')] },
         ];
-        const renderClipSlot = vi.fn(() => null);
+        const readReceiving = vi.fn();
 
         render(
             <PianoRoll
                 {...defaultProps}
-                editor={{ ...bareClipEditor, renderClipSlot }}
+                editor={{ ...bareClipEditor, clipSlot: <ReceivingProbe onRead={readReceiving} /> }}
                 openedClipIds={['clip-2']}
             />
         );
 
-        expect(renderClipSlot).toHaveBeenLastCalledWith(
+        expect(readReceiving).toHaveBeenLastCalledWith(
             expect.objectContaining({
                 clips: [
                     { id: 'clip-1', name: 'Verse' },

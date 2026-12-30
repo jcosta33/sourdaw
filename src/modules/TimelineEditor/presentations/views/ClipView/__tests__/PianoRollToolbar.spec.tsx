@@ -150,6 +150,24 @@ describe('PianoRollToolbar', () => {
         expect(handlers.onChooseTool).not.toHaveBeenCalled();
     });
 
+    it('names the list it controls only while the list is open', () => {
+        renderToolbar({ tool: 'chord' });
+        const key = tool('Chord, major');
+        const closed = key.getAttribute('aria-controls');
+
+        fireEvent.click(key);
+        const list = screen.getByRole('menu');
+
+        expect(closed).toBeNull();
+        expect(list.id).not.toBe('');
+        expect(key).toHaveAttribute('aria-controls', list.id);
+        expect(key).toHaveAttribute('aria-expanded', 'true');
+
+        fireEvent.keyDown(list, { key: 'Escape' });
+
+        expect(key).not.toHaveAttribute('aria-controls');
+    });
+
     it('lists the chord types on arrow down', () => {
         renderToolbar({ tool: 'chord' });
 
@@ -431,6 +449,59 @@ describe('PianoRollToolbar in a narrow row', () => {
         measured.width = 1280;
         const toolbar = renderToolbar();
         act(() => screen.getByRole('button', { name: 'Toggle fold to scale' }).focus());
+
+        measured.width = 540;
+        toolbar.rerender(<Toolbar />);
+
+        expect(screen.getByRole('button', { name: 'Options' })).toHaveFocus();
+    });
+
+    it('leaves the focus where it went after a control was left, when that control leaves the row later', () => {
+        measured.width = 1280;
+        const toolbar = renderToolbar();
+        const fold = screen.getByRole('button', { name: 'Toggle fold to scale' });
+        act(() => fold.focus());
+        act(() => fold.blur());
+
+        measured.width = 540;
+        toolbar.rerender(<Toolbar />);
+
+        expect(document.body).toHaveFocus();
+    });
+
+    it('does not take a row of the Options list for a control of the row', () => {
+        measured.width = 540;
+        const toolbar = renderToolbar();
+        const row = within(openOptions()).getByRole('checkbox', { name: 'Fold' });
+        act(() => row.focus());
+
+        measured.width = 1280;
+        toolbar.rerender(<Toolbar />);
+
+        expect(row).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Options' })).not.toHaveFocus();
+    });
+
+    it('hands no focus on after the pointer, so that the next Space is left to playback', () => {
+        measured.width = 1280;
+        const toolbar = renderToolbar();
+        const fold = screen.getByRole('button', { name: 'Toggle fold to scale' });
+        fireEvent.pointerDown(fold);
+        act(() => fold.focus());
+
+        measured.width = 540;
+        toolbar.rerender(<Toolbar />);
+
+        expect(document.body).toHaveFocus();
+    });
+
+    it('hands the focus on again once the keys have been used', () => {
+        measured.width = 1280;
+        const toolbar = renderToolbar();
+        const fold = screen.getByRole('button', { name: 'Toggle fold to scale' });
+        fireEvent.pointerDown(fold);
+        act(() => fold.focus());
+        fireEvent.keyUp(fold, { key: 'Tab' });
 
         measured.width = 540;
         toolbar.rerender(<Toolbar />);

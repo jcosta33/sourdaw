@@ -53,7 +53,8 @@ export function PianoRollScaleSlot({
     scaleType,
     onScaleTypeChange,
     inOptions = false,
-}: PianoRollScaleSlotProps & { inOptions?: boolean }): ReactElement {
+    maxWidth,
+}: PianoRollScaleSlotProps & { inOptions?: boolean; maxWidth?: number }): ReactElement {
     let label = getScaleLabel(scaleType);
     if (scaleType !== 'chromatic') {
         label = `${SCALE_ROOT_LABELS[scaleRoot]} ${label}`;
@@ -71,8 +72,8 @@ export function PianoRollScaleSlot({
                         type="button"
                         variant="bare"
                         size="bare"
-                        className={cn(TOOL_SLOT_CLASS_NAME, 'max-w-35 shrink grow basis-24')}
-                        style={{ minWidth: TOOL_ROW_PART_WIDTH.scaleMin }}
+                        className={cn(TOOL_SLOT_CLASS_NAME, 'shrink grow basis-24')}
+                        style={{ minWidth: TOOL_ROW_PART_WIDTH.scale, maxWidth }}
                         aria-label={`Scale, ${label}`}
                         data-testid="toolbar-scale"
                     >

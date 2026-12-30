@@ -123,28 +123,33 @@ type NoteSelection = {
 type NoteNavigatorProps = NoteSource &
     NoteSelection & {
         canvasRef: RefObject<HTMLCanvasElement | null>;
-        /** The tool row, whose `returnFocusRef` control opens the list and takes the focus back on Escape. */
-        renderToolbar: (returnFocusRef: RefObject<HTMLButtonElement | null>, onOpen: () => void) => ReactNode;
+        open: boolean;
+        onClose: () => void;
+        /** The control that opened the list, which takes the focus back on Escape. */
+        returnFocusRef: RefObject<HTMLButtonElement | null>;
+        /** The tool row above the list. */
+        toolbar: ReactNode;
         contextMenu: ReactNode;
         children: ReactNode;
     };
 
 export function PianoRollNoteNavigator({
     canvasRef,
-    renderToolbar,
+    open,
+    onClose,
+    returnFocusRef,
+    toolbar,
     contextMenu,
     children,
     selectedNoteIds,
     setSelectedNoteIds,
     ...source
 }: NoteNavigatorProps): ReactElement {
-    const [open, setOpen] = useState(false);
-    const triggerRef = useRef<HTMLButtonElement>(null);
     const id = useId();
 
     return (
         <Stack className="min-h-0 min-w-0 flex-1 overflow-hidden">
-            {renderToolbar(triggerRef, () => setOpen(true))}
+            {toolbar}
             <Stack className="relative min-h-0 flex-1 overflow-hidden">
                 {open ? (
                     <PianoRollNoteList
@@ -152,13 +157,13 @@ export function PianoRollNoteNavigator({
                         entries={orderedNotes(source)}
                         selectedNoteIds={selectedNoteIds}
                         setSelectedNoteIds={setSelectedNoteIds}
-                        onDismiss={() => setOpen(false)}
+                        onDismiss={onClose}
                         onEscape={() => {
-                            setOpen(false);
-                            triggerRef.current?.focus({ preventScroll: true });
+                            onClose();
+                            returnFocusRef.current?.focus({ preventScroll: true });
                         }}
                         onCommit={() => {
-                            setOpen(false);
+                            onClose();
                             canvasRef.current?.focus({ preventScroll: true });
                         }}
                     />

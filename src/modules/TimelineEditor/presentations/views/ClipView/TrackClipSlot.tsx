@@ -1,4 +1,4 @@
-import { type ReactElement, type Ref } from 'react';
+import { type ReactElement, type Ref, use } from 'react';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
@@ -7,13 +7,13 @@ import { formatMusicalPosition } from '#/modules/Transport/useCases';
 import { useMeterInput } from '../../hooks/useMeterInput';
 import { type useTracks } from '../../hooks/useTracks';
 
-import { type ClipReceiving, ClipSlot } from './ClipSlot';
+import { ClipReceivingContext } from './ClipReceivingContext';
+import { ClipSlot } from './ClipSlot';
 
 type TrackClipSlotProps = {
     track: ReturnType<typeof useTracks>['tracks'][number];
     selectedClipId: string | null;
     onSelectClip: (clipId: string) => void;
-    receiving?: ClipReceiving;
     triggerRef?: Ref<HTMLButtonElement>;
 };
 
@@ -29,9 +29,9 @@ export const TrackClipSlot = ({
     track,
     selectedClipId,
     onSelectClip,
-    receiving,
     triggerRef,
 }: TrackClipSlotProps): ReactElement => {
+    const receiving = use(ClipReceivingContext);
     const meter = useMeterInput();
     const noteCounts = useStoreSelector(
         midiStore,
