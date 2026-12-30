@@ -8,13 +8,14 @@ import { CrossoverDisplay } from '../components/CrossoverDisplay';
 import { FitRendererWidth } from '../components/FitRendererWidth';
 import { ModulationDock } from '../components/ModulationDock';
 import { NodeGraphEditor } from '../components/NodeGraphEditor';
+import { ROUTING_MODE_LABELS } from '../components/routingModeLabels';
 import { SpectralBinEditor } from '../components/SpectralBinEditor';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { StepSequencerEditor } from '../components/StepSequencerEditor';
 import { WaveshaperEditor } from '../components/WaveshaperEditor';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
-import { BandStrips, BChip, K, ROUTING_MODE_LABELS, ROUTING_MODES, SectionHeader } from './BacteriaPanelParts';
+import { BandStrips, BChip, K, ROUTING_MODES, SectionHeader } from './BacteriaPanelParts';
 
 type StageSectionProps = { panel: BacteriaPanelModel };
 

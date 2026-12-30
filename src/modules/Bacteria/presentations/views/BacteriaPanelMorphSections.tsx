@@ -6,11 +6,12 @@ import { Grid, Row, Stack } from '#/components/layout';
 import { type BacteriaSnapshot } from '../../models/BacteriaPatch';
 import { CrossoverDisplay } from '../components/CrossoverDisplay';
 import { FitRendererWidth } from '../components/FitRendererWidth';
+import { ROUTING_MODE_LABELS } from '../components/routingModeLabels';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { XYMorphPad } from '../components/XYMorphPad';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
-import { BChip, K, ROUTING_MODE_LABELS, SectionHeader } from './BacteriaPanelParts';
+import { BChip, K, SectionHeader } from './BacteriaPanelParts';
 
 type MorphSectionProps = { panel: BacteriaPanelModel };
 

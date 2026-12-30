@@ -740,7 +740,7 @@ const ProofMacros = ({
         <Stack grow gap={2} className="px-3 py-2">
             <div className="grid w-full min-w-0 gap-2 @3xl:grid-cols-[minmax(9rem,1fr)_minmax(0,5fr)]">
                 <Row align="start" className="w-full min-w-0 justify-start">
-                    <ProofTapMeter deviceId={deviceId} tapIndex={0} label="IN" />
+                    <ProofTapMeter deviceId={deviceId} tapIndex={0} label="In" />
                 </Row>
                 <div className="grid min-w-0 grid-cols-2 gap-2 @lg:grid-cols-3 @3xl:grid-cols-5">
                     {patch.chainOrder.map((moduleIdx, slot) => {
