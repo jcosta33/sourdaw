@@ -1,4 +1,4 @@
-// Workspace/stores — public contract surface for cross-module store access.
+// Public contract surface for cross-module store access.
 // Re-exports only from files within this folder.
 
 export { workspaceStore, defaultWorkspaceState } from './workspaceStore';
