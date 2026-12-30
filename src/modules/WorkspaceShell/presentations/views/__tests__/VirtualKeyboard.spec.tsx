@@ -175,6 +175,23 @@ describe('VirtualKeyboard', () => {
         expect(control('Octave up')).toHaveAttribute('aria-keyshortcuts', 'X');
     });
 
+    it('drops the velocity word on a short panel, and keeps the value and the slider’s name', () => {
+        render(<VirtualKeyboard />);
+        const shortPanelRules = stylesheetRules().filter(({ conditional }) =>
+            conditional.includes('@container virtual-keyboard (height < 108px)')
+        );
+        const isHidden = (element: HTMLElement): boolean =>
+            shortPanelRules.some(
+                ({ selector, declarations }) =>
+                    element.matches(selector) &&
+                    declarations.some(({ property, value }) => property === 'display' && value === 'none')
+            );
+
+        expect(isHidden(screen.getByText('Velocity'))).toBe(true);
+        expect(isHidden(screen.getByText('100'))).toBe(false);
+        expect(screen.getByRole('slider', { name: 'Note velocity' })).toBeInTheDocument();
+    });
+
     it('should display current octave', () => {
         render(<VirtualKeyboard onClose={mockOnClose} />);
         expect(screen.getByText('4')).toBeInTheDocument();

@@ -149,15 +149,20 @@
     translate: 0 1px;
 }
 
-/* Under a 110px panel the rows close up, in the same order, and the velocity takes one line. */
+/* Under a 110px panel the rows close up, in the same order, and the velocity takes one line, without its
+ * word so that the slider keeps its length. */
 @container virtual-keyboard (height < 108px) {
     .virtual-keyboard-controls {
         grid-template-rows: 26px 26px 16px;
         padding: 0;
     }
 
+    .virtual-keyboard-velocity-label {
+        display: none;
+    }
+
     .virtual-keyboard-velocity {
-        grid-template-columns: auto auto minmax(0, 1fr);
+        grid-template-columns: auto minmax(0, 1fr);
         column-gap: 6px;
     }
 

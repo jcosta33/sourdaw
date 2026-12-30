@@ -93,7 +93,7 @@ const OctaveControls = ({ octave }: { octave: number }): ReactElement => (
 
 const VelocityControl = ({ velocity }: { velocity: number }): ReactElement => (
     <div className="virtual-keyboard-velocity text-dense leading-4">
-        <span className="text-text-tertiary">Velocity</span>
+        <span className="virtual-keyboard-velocity-label text-text-tertiary">Velocity</span>
         {/* Three digits wide, so the short slider beside it keeps its place while it is dragged. */}
         <span className="min-w-[3ch] text-right tabular-nums text-text-primary">{velocity}</span>
         <div className="virtual-keyboard-velocity-slider flex min-w-0 items-center">
