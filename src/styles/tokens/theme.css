@@ -339,6 +339,7 @@
     --color-virtual-key-held-mix: #fff0d6;
     --virtual-key-held-min-lightness: 0.62;
     --virtual-key-held-max-lightness: 1;
+    --color-virtual-key-velocity-fill: var(--color-control-fill-patina);
 
     /* Controls: a key is cut into the panel, brass fills the primary action and a cap is brushed metal that
        stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */

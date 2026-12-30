@@ -20,7 +20,7 @@ type VirtualKeyboardToolbarProps = {
 const KeyboardTitle = ({ liveNoteStatus }: { liveNoteStatus: string | null }): ReactElement => (
     <div className="virtual-keyboard-title flex min-w-0 items-center">
         {liveNoteStatus === null ? (
-            <span className="virtual-keyboard-word text-[13px] leading-4 text-text-primary">Keyboard</span>
+            <span className="text-[13px] leading-4 text-text-primary">Keyboard</span>
         ) : null}
         <span
             role="status"
@@ -42,6 +42,7 @@ const CloseControl = ({ onClose }: { onClose: () => void }): ReactElement => (
                 size="bar"
                 onClick={onClose}
                 aria-label="Close virtual keyboard"
+                aria-keyshortcuts="Escape"
                 className="virtual-keyboard-close -mr-[9px] gap-[5px]"
             >
                 Esc
@@ -60,6 +61,7 @@ const OctaveControls = ({ octave }: { octave: number }): ReactElement => (
                     size="bar"
                     onClick={() => setVirtualKeyboardOctave(octave - 1)}
                     aria-label="Octave down"
+                    aria-keyshortcuts="Z"
                     disabled={octave <= 0}
                     className="gap-0.5 px-0"
                 >
@@ -77,6 +79,7 @@ const OctaveControls = ({ octave }: { octave: number }): ReactElement => (
                     size="bar"
                     onClick={() => setVirtualKeyboardOctave(octave + 1)}
                     aria-label="Octave up"
+                    aria-keyshortcuts="X"
                     disabled={octave >= 8}
                     className="gap-0.5 px-0"
                 >
@@ -90,7 +93,7 @@ const OctaveControls = ({ octave }: { octave: number }): ReactElement => (
 
 const VelocityControl = ({ velocity }: { velocity: number }): ReactElement => (
     <div className="virtual-keyboard-velocity text-dense leading-4">
-        <span className="virtual-keyboard-velocity-label text-text-tertiary">Velocity</span>
+        <span className="text-text-tertiary">Velocity</span>
         {/* Three digits wide, so the short slider beside it keeps its place while it is dragged. */}
         <span className="min-w-[3ch] text-right tabular-nums text-text-primary">{velocity}</span>
         <div className="virtual-keyboard-velocity-slider flex min-w-0 items-center">
@@ -99,7 +102,7 @@ const VelocityControl = ({ velocity }: { velocity: number }): ReactElement => (
                 min={1}
                 max={127}
                 step={1}
-                rangeClassName="bg-control-fill-lavender"
+                rangeClassName="bg-virtual-key-velocity-fill"
                 aria-label="Note velocity"
                 onValueChange={(values) => {
                     const nextValue = values[0];
@@ -118,7 +121,7 @@ export const VirtualKeyboardToolbar = ({
     octave,
     velocity,
 }: VirtualKeyboardToolbarProps): ReactElement => (
-    <div className="virtual-keyboard-controls w-32 shrink-0" data-failed={liveNoteStatus === null ? undefined : true}>
+    <div className="virtual-keyboard-controls w-32 shrink-0">
         <KeyboardTitle liveNoteStatus={liveNoteStatus} />
         {onClose ? <CloseControl onClose={onClose} /> : null}
         <OctaveControls octave={octave} />

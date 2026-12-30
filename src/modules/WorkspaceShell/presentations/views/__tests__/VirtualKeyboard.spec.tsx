@@ -13,6 +13,7 @@ import { setVirtualKeyboardOctave } from '#/modules/WorkspaceShell/useCases/togg
 import { setVirtualKeyboardVelocity } from '#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/setVirtualKeyboardVelocity';
 import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 
+import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { FloatingDevicePanel, type DevicePanelGeometry } from '../../components/FloatingDevicePanel';
 import { VirtualKeyboard } from '../VirtualKeyboard';
@@ -76,8 +77,8 @@ vi.mock('#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/setVirtualKe
 
 // Mock UI components
 vi.mock('#/components/ui/button', () => ({
-    Button: ({ children, onClick, 'aria-label': ariaLabel }: any) => (
-        <button onClick={onClick} aria-label={ariaLabel}>
+    Button: ({ children, onClick, 'aria-label': ariaLabel, 'aria-keyshortcuts': ariaKeyshortcuts }: any) => (
+        <button onClick={onClick} aria-label={ariaLabel} aria-keyshortcuts={ariaKeyshortcuts}>
             {children}
         </button>
     ),
@@ -161,8 +162,17 @@ describe('VirtualKeyboard', () => {
 
     it('should display octave controls', () => {
         render(<VirtualKeyboard onClose={mockOnClose} />);
-        expect(screen.getByLabelText(/Octave down/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/Octave up/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Octave down/i)).toHaveTextContent(/^Z$/);
+        expect(screen.getByLabelText(/Octave up/i)).toHaveTextContent(/^X$/);
+    });
+
+    it('tells a screen reader which computer keys close the keyboard and shift the octave', () => {
+        render(<VirtualKeyboard onClose={mockOnClose} />);
+        const control = (name: string): HTMLElement => screen.getByRole('button', { name });
+
+        expect(control('Close virtual keyboard')).toHaveAttribute('aria-keyshortcuts', 'Escape');
+        expect(control('Octave down')).toHaveAttribute('aria-keyshortcuts', 'Z');
+        expect(control('Octave up')).toHaveAttribute('aria-keyshortcuts', 'X');
     });
 
     it('should display current octave', () => {
@@ -258,7 +268,7 @@ describe('VirtualKeyboard', () => {
 
         it('tells a screen reader which computer key plays each lettered key', () => {
             render(<VirtualKeyboard />);
-            const keys = panelRegion().querySelectorAll('[aria-keyshortcuts]');
+            const keys = panelRegion().querySelectorAll('[data-midi-note][aria-keyshortcuts]');
             const shortcuts = Array.from(keys, (key): [number, string | null] => [
                 Number(key.getAttribute('data-midi-note')),
                 key.getAttribute('aria-keyshortcuts'),
@@ -596,8 +606,16 @@ describe('VirtualKeyboard', () => {
             expect(status).toHaveAttribute('aria-live', 'polite');
             expect(status).toHaveAttribute('aria-atomic', 'true');
             expect(status).toHaveTextContent('Note could not be played.');
-            expect(status).not.toHaveClass('hidden');
             expect(screen.queryByText('Keyboard')).not.toBeInTheDocument();
+
+            // The status sits in the title row, which no rule hides or lifts at any panel height.
+            expect(status.parentElement).toHaveClass('virtual-keyboard-title');
+            const titleRowRules = stylesheetRules().filter(({ selector }) =>
+                selector.includes('.virtual-keyboard-title')
+            );
+            expect(titleRowRules.flatMap((rule) => rule.declarations)).toEqual([
+                { property: 'grid-area', value: 'title' },
+            ]);
 
             fireEvent.keyDown(panel(), { code: 'KeyS' });
 

@@ -149,45 +149,21 @@
     translate: 0 1px;
 }
 
-/* Under a 110px panel the velocity moves up beside Esc and the word gives up its place. A failed note
- * still needs that place, so the velocity then stays in the last row. */
+/* Under a 110px panel the rows close up, in the same order, and the velocity takes one line. */
 @container virtual-keyboard (height < 108px) {
     .virtual-keyboard-controls {
         grid-template-rows: 26px 26px 16px;
         padding: 0;
     }
 
-    .virtual-keyboard-controls:not([data-failed]) {
-        grid-template-rows: 26px 26px;
-        grid-template-areas:
-            'velocity close'
-            'octave octave';
-    }
-
-    /* Out of the grid's rows but still in the page, so the status it holds can announce. */
-    .virtual-keyboard-controls:not([data-failed]) .virtual-keyboard-title {
-        position: absolute;
-    }
-
-    .virtual-keyboard-word,
-    .virtual-keyboard-velocity-label {
-        display: none;
-    }
-
     .virtual-keyboard-velocity {
-        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-columns: auto auto minmax(0, 1fr);
         column-gap: 6px;
     }
 
     .virtual-keyboard-velocity-slider {
         grid-column: auto;
         height: 16px;
-    }
-
-    /* The slider's type-in box opens above its cap, which from the first row is off the panel; it opens over
-       the cap instead. */
-    .virtual-keyboard-velocity-slider [data-slot='slider-thumb'] > input {
-        top: -2px;
     }
 }
 

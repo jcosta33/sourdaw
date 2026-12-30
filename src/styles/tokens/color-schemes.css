@@ -351,4 +351,6 @@
     --color-virtual-key-held-mix: #2a1a0e;
     --virtual-key-held-min-lightness: 0;
     --virtual-key-held-max-lightness: 0.48;
+    /* Patina is too faint on the light slot. */
+    --color-virtual-key-velocity-fill: var(--color-control-fill-lavender);
 }
