@@ -158,6 +158,7 @@ import { getProductionCommandHandlerMaps } from './getProductionCommandHandlerMa
 import { initAudioBufferCacheAccess } from './initAudioBufferCacheAccess';
 import { initCrumbsModePush } from './initCrumbsModePush';
 import { initDeviceStateReconciliation } from './initDeviceStateReconciliation';
+import { initHostedPluginTouchRecording } from './initHostedPluginTouchRecording';
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
 import { initYeastRackReachability } from './initYeastRackReachability';
@@ -551,6 +552,7 @@ export function bootstrapApplication(): void {
     initInputMonitoringProjectAccess();
     installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor);
     configureDeviceControlDependencies();
+    initHostedPluginTouchRecording();
     configureDeviceRuntimeSink();
     registerCommandHandlers();
     startDeviceStateSubscribers();

@@ -1,6 +1,6 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 
-import { findLaneId } from './findLaneId';
+import { findRecordingLaneId } from './findRecordingLaneId';
 import { activeRecording, touchActive } from './recordingSessionState';
 
 /**
@@ -10,7 +10,7 @@ import { activeRecording, touchActive } from './recordingSessionState';
 export function isWritingAutomation(): boolean {
     const tracks = trackStore.value?.tracks ?? [];
     return Array.from(activeRecording).some(([key, session]) => {
-        if (findLaneId(session.trackId, session.parameterId) === null) {
+        if (findRecordingLaneId(session) === null) {
             return false;
         }
         const mode = tracks.find((track) => track.id === session.trackId)?.automationMode;

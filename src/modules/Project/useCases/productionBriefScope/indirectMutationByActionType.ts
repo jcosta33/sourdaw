@@ -234,6 +234,7 @@ export const indirectMutationByActionType: {
     thinAutomation: indirectMutationRules.none,
     quantizeAutomation: indirectMutationRules.none,
     restoreAutomationLanePoints: indirectMutationRules.none,
+    recordHostedParameterTouch: indirectMutationRules.none,
     restoreAutomationPointPresence: indirectMutationRules.none,
     loadPreset: indirectMutationRules.none,
     restorePresetDeviceChain: indirectMutationRules.none,

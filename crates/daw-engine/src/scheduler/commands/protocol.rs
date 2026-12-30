@@ -4,6 +4,7 @@
 //! producer, and a retirement carrier carries queued commands. Co-locating them keeps the
 //! protocol acyclic and its public paths unchanged.
 
+use crate::hosted_touch::{TouchReceipt, TouchRequest};
 use crate::midi::note_store::MidiNoteStore;
 use crate::midi::note_store::TimedMidiNote;
 use crate::midi::stored_pedals::LiveHolds;
@@ -41,6 +42,7 @@ use crate::transport_map::TransportMaps;
 use daw_dsp::grinder::nam::native_admission::NativePreparedNam;
 use rtrb::Consumer;
 use rtrb::Producer;
+use std::sync::Arc;
 
 /// Commands sent from the UI/main thread to the audio thread (lock-free via rtrb).
 pub enum GraphCommand {
@@ -636,6 +638,12 @@ pub enum GraphCommand {
         at_frame: u64,
     },
 
+    HostedParameterTouch {
+        effect_id: usize,
+        request: TouchRequest,
+        receipt: Arc<TouchReceipt>,
+    },
+
     /// Put a registered plugin on the engine's native input bus, so the
     /// render callback hands it every chunk the capture ring serves
     /// ([`AudioScheduler::deliver_capture`]).
@@ -658,6 +666,7 @@ pub enum GraphCommand {
 /// `Producer` of these across the public command vocabulary; the fields and
 /// constructors stay crate-private.
 pub struct RetiredGraphObjects {
+    pub(in crate::scheduler) hosted_touch_receipt: Option<Arc<TouchReceipt>>,
     pub(in crate::scheduler) grinder_update: Option<Box<GrinderModelUpdate>>,
     pub(in crate::scheduler) grinder_model: Option<NativePreparedNam>,
     pub(in crate::scheduler) effect: Option<ActiveEffect>,
@@ -684,6 +693,7 @@ impl RetiredGraphObjects {
         midi_fx: Option<Box<dyn MidiFx>>,
     ) -> Self {
         Self {
+            hosted_touch_receipt: None,
             grinder_update: None,
             grinder_model: None,
             effect,
@@ -696,6 +706,12 @@ impl RetiredGraphObjects {
             queued_commands: Vec::new(),
             command_rx: None,
         }
+    }
+
+    pub(in crate::scheduler) fn hosted_touch(receipt: Arc<TouchReceipt>) -> Self {
+        let mut retired = Self::removed(None, None);
+        retired.hosted_touch_receipt = Some(receipt);
+        retired
     }
 
     pub(in crate::scheduler) fn timeline(object: RetiredTimelineObject) -> Self {
@@ -743,6 +759,7 @@ impl RetiredGraphObjects {
         let mut pending = pending.unwrap_or_else(|| Self::removed(None, None));
 
         Self {
+            hosted_touch_receipt: pending.hosted_touch_receipt.take(),
             grinder_update: pending.grinder_update.take(),
             grinder_model: pending.grinder_model.take(),
             effect: pending.effect.take(),
