@@ -8,6 +8,7 @@ import { acquireCrumbsTelemetry, prepareCrumbsEngine } from '#/modules/Crumbs/us
 import { updateCrustMeters, deleteCrustMeters } from '#/modules/Crust/stores';
 import { acquireFermenterTelemetry, updateNativeFermenterTelemetry } from '#/modules/Fermenter/stores';
 import { updateGlutenMeters, deleteGlutenMeters } from '#/modules/Gluten/stores';
+import { clearGlutenDevicePreviews } from '#/modules/Gluten/useCases';
 import { updateGrinderTelemetry } from '#/modules/Grinder/stores';
 import { setEngineReady } from '#/modules/Levain/stores';
 import { registerLevainDevice, unregisterLevainDevice } from '#/modules/Levain/useCases';
@@ -87,7 +88,10 @@ export function configureDeviceRuntimeSink(): void {
         // reveals it without a gap.
         updateNativeFermenterTelemetry,
         updateGlutenMeters,
-        deleteGlutenMeters,
+        deleteGlutenMeters: (deviceId) => {
+            deleteGlutenMeters(deviceId);
+            clearGlutenDevicePreviews(deviceId);
+        },
         // Crust's patch and meter stores are per-device maps: the engine
         // registry emits each frame with its device id, and a second Crust instance
         // ticking must not move the first one's readout. The device id travels
