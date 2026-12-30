@@ -6,8 +6,8 @@ use vst3::com_scrape_types::Guid;
 use vst3::Steinberg::kNoInterface;
 use vst3::Steinberg::Linux::IRunLoop;
 use vst3::Steinberg::Vst::{
-    IAttributeList, IAttributeListTrait, IComponentHandler, IComponentHandler2, IMessage,
-    IMessageTrait, String128,
+    IAttributeList, IAttributeListTrait, IComponentHandler, IComponentHandler2,
+    IHostApplicationTrait, IMessage, IMessageTrait, IPlugInterfaceSupportTrait, String128,
 };
 use vst3::Steinberg::{
     kNotImplemented, kResultFalse, kResultOk, tresult, uint32, FUnknown, IPlugView, TUID,
