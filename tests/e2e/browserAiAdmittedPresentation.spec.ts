@@ -87,6 +87,8 @@ test('enables the chat composer once a WebGPU device is admitted', async ({ page
 
     const input = page.getByRole('textbox', { name: 'Chat message input', exact: true });
     await expect(input).toBeEnabled();
-    await expect(page.getByText('AI Not Available', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('Checking AI availability', { exact: true })).toHaveCount(0);
+    const panel = page.getByRole('complementary', { name: 'Agent', exact: true });
+    await expect(panel.getByText('Checking…', { exact: true })).toHaveCount(0);
+    await expect(panel.getByText('None', { exact: true })).toHaveCount(0);
+    await expect(input).toHaveAttribute('placeholder', 'Ask, or say what to change');
 });

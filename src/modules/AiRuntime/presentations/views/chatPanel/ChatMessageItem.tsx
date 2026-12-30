@@ -1,10 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { Bot, User, Zap } from 'lucide-react';
-
-import { Row } from '#/components/layout';
 import { SafeMarkdown } from '#/components/SafeMarkdown';
-import { cn } from '#/utils/Styles/cn';
 
 import { type ChatMessage } from '../../../models/Chat';
 
@@ -14,49 +10,40 @@ import { ReasoningBlock } from './ReasoningBlock';
 
 export type { ChatMessageItemProps } from './chatMessageItemProps';
 
-type MessageAppearance = {
-    icon: ReactElement;
-    roleLabel: string;
-    bubbleClassName: string;
-    alignmentClassName: string;
-};
+const REQUEST_CLASS_NAME = 'text-sm leading-5 text-text-primary';
+const ANSWER_CLASS_NAME = 'text-xs leading-normal text-text-secondary';
 
-function getMessageAppearance(msg: ChatMessage): MessageAppearance {
-    let icon = <User className="size-3" />;
+const MARKDOWN_CLASS_NAME = [
+    'break-words [&>*+*]:mt-1.5',
+    '[&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4 [&_li+li]:mt-0.5',
+    '[&_a]:text-text-primary [&_a]:underline [&_strong]:text-text-primary',
+    '[&_h1]:text-text-primary [&_h2]:text-text-primary [&_h3]:text-text-primary [&_h4]:text-text-primary',
+    '[&_code]:daw-recess [&_code]:rounded-micro [&_code]:px-1',
+    '[&_pre]:daw-recess [&_pre]:overflow-x-auto [&_pre]:rounded-sm [&_pre]:px-2 [&_pre]:py-1.5',
+    '[&_pre_code]:bg-transparent [&_pre_code]:px-0 [&_pre_code]:shadow-none',
+    '[&_blockquote]:border-l [&_blockquote]:border-border-soft [&_blockquote]:pl-2',
+    '[&_th]:pr-2 [&_th]:text-left [&_td]:pr-2',
+].join(' ');
+
+function getRoleLabel(msg: ChatMessage): string {
     if (msg.isCommandAction) {
-        icon = <Zap className="size-3 text-emerald-400" />;
-    } else if (msg.role === 'assistant') {
-        icon = <Bot className="size-3 text-[var(--color-accent-lavender)]" />;
+        return 'Action';
     }
-
-    let roleLabel = 'You';
-    if (msg.isCommandAction) {
-        roleLabel = 'Action';
-    } else if (msg.role === 'assistant') {
-        roleLabel = 'Assistant';
+    if (msg.role === 'assistant') {
+        return 'Assistant';
     }
-
-    let bubbleClassName = 'bg-surface-raised text-foreground border border-border/50 rounded-tl-sm w-full';
-    if (msg.role === 'user') {
-        bubbleClassName = 'bg-surface-recess text-text-primary border border-border rounded-tr-sm';
-    } else if (msg.isCommandAction) {
-        bubbleClassName = 'bg-emerald-500/10 text-foreground border border-emerald-500/20 rounded-tl-sm w-full';
-    }
-
-    let alignmentClassName = 'items-start';
-    if (msg.role === 'user') {
-        alignmentClassName = 'items-end';
-    }
-    return { icon, roleLabel, bubbleClassName, alignmentClassName };
+    return 'You';
 }
 
 function ChatMessageContent({ msg }: { msg: ChatMessage }): ReactElement {
     if (msg.role === 'assistant') {
         return (
-            <div className="prose prose-invert prose-xs max-w-none prose-p:my-1.5 prose-pre:my-2 prose-pre:bg-black/40 prose-pre:border prose-pre:border-white/5 prose-a:text-[var(--color-accent-lavender)] hover:prose-a:text-[var(--color-accent-lavender)] prose-ul:my-1.5 prose-ul:pl-4 prose-li:my-0.5 prose-strong:text-[var(--color-accent-lavender)] prose-code:text-[var(--color-accent-lavender)] prose-code:bg-[var(--color-accent-lavender)]/10 prose-code:px-1 prose-code:rounded-sm">
-                <SafeMarkdown>{msg.content}</SafeMarkdown>
+            <div>
+                <div className={MARKDOWN_CLASS_NAME}>
+                    <SafeMarkdown>{msg.content}</SafeMarkdown>
+                </div>
                 {msg.isStreaming && !!msg.content ? (
-                    <span className="inline-block w-1.5 h-3.5 bg-[var(--color-accent-lavender)] ml-1 translate-y-[2px] animate-pulse" />
+                    <span className="inline-block w-1.5 h-3.5 bg-text-primary ml-1 translate-y-[2px] animate-pulse" />
                 ) : null}
             </div>
         );
@@ -64,27 +51,42 @@ function ChatMessageContent({ msg }: { msg: ChatMessage }): ReactElement {
     return <span className="whitespace-pre-wrap break-words">{msg.content}</span>;
 }
 
-export function ChatMessageItem(props: ChatMessageItemProps): ReactElement {
-    const { msg } = props;
-    const appearance = getMessageAppearance(msg);
+function ChatMessageBody({ msg }: { msg: ChatMessage }): ReactElement {
+    if (!msg.error) {
+        return <ChatMessageContent msg={msg} />;
+    }
     return (
-        <div className={cn('flex w-full flex-col', appearance.alignmentClassName)}>
-            <Row gap={1.5} className="mb-1 opacity-70">
-                {appearance.icon}
-                <span className="text-[10px] font-medium tracking-wide">{appearance.roleLabel}</span>
-            </Row>
+        <div className="flex items-start gap-[7px]">
+            <span
+                aria-hidden="true"
+                className="daw-led mt-[5.5px] size-[7px] shrink-0 rounded-full [--lamp:var(--color-lamp-record)]"
+            />
+            <span className="sr-only">Failed</span>
+            <div className="min-w-0 flex-1">
+                <ChatMessageContent msg={msg} />
+            </div>
+        </div>
+    );
+}
+
+export function ChatMessageItem({
+    followsAnswer,
+    ...props
+}: ChatMessageItemProps & { followsAnswer: boolean }): ReactElement {
+    const { msg } = props;
+    const textClassName = msg.role === 'user' ? REQUEST_CLASS_NAME : ANSWER_CLASS_NAME;
+    const separationClassName = followsAnswer ? 'mt-2' : '';
+    return (
+        <div className={`relative flex w-full flex-col ${separationClassName}`}>
+            <span className="sr-only">{getRoleLabel(msg)}</span>
             {/* Reasoning (collapsible) */}
             {msg.reasoning ? (
                 <ReasoningBlock reasoning={msg.reasoning} isStreaming={msg.isStreaming && !msg.content} />
             ) : null}
-            <div
-                className={cn(
-                    'text-xs px-3 py-2.5 rounded-lg max-w-[92%] leading-relaxed',
-                    appearance.bubbleClassName,
-                    msg.error && 'bg-destructive/10 border-edge-sheet text-destructive'
-                )}
-            >
-                <ChatMessageContent msg={msg} />
+            <div className={textClassName}>
+                <ChatMessageBody msg={msg} />
+            </div>
+            <div className="text-xs leading-relaxed text-foreground">
                 <ChatMessageActions {...props} />
             </div>
         </div>
