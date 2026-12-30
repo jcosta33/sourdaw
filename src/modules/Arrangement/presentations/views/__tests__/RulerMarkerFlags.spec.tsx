@@ -5,6 +5,7 @@ import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutom
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { disableLooping, seekPlayhead, setLoopRegion } from '#/modules/Transport/useCases';
+import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { MARKER_COLOR_PRESETS } from '../../../models/ColorPalette';
 import { type Marker } from '../../../models/Marker';
@@ -1413,13 +1414,12 @@ describe('the colours of the flag menu', () => {
         ]);
     });
 
-    it('paints its colour chips in the section tone', () => {
+    it('fills a colour chip from its colour', () => {
         openColours(MARKER_COLOR_PRESETS[2]);
 
         const chip = swatch('Set color amber');
 
-        expect(chip).not.toHaveClass('track-color-chip');
-        expect(chip.style.getPropertyValue('--signal')).not.toBe('');
+        expect(chip.style.getPropertyValue('--signal')).toBe(liftSignalColor(MARKER_COLOR_PRESETS[2]));
     });
 
     it.each([

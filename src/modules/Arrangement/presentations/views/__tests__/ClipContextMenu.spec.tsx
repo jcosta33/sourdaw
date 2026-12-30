@@ -1059,6 +1059,14 @@ describe('ClipContextMenu', () => {
         expect(swatchRow?.parentElement).toHaveClass('pl-[26px]', 'pr-2', 'pt-1', 'pb-1.5');
     });
 
+    it('fills the Default color chip from the secondary text colour', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const chip = screen.getByRole('button', { name: 'Default color' });
+
+        expect(chip.style.getPropertyValue('--signal')).toBe('var(--color-text-secondary)');
+    });
+
     it('dispatches setClipColor through executeUserAppAction and closes menu', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
 

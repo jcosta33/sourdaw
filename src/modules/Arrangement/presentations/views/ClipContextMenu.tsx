@@ -41,7 +41,7 @@ const getClipChipLabel = (color: (typeof CLIP_COLOR_OPTIONS)[number]): string =>
 const CLIP_SWATCHES = CLIP_COLOR_OPTIONS.map((color) => ({
     value: color,
     label: getClipChipLabel(color),
-    paint: color ? undefined : 'var(--color-muted)',
+    paint: color ? undefined : 'var(--color-text-secondary)',
 }));
 
 const readClipColor = (clip: { color: string } | undefined): string | undefined => clip?.color;

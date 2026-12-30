@@ -39,7 +39,6 @@ const SectionColorSwatches = ({ shownColor, onPick, onClose }: SectionColorSwatc
         <DawSwatchRow
             colors={SECTION_SWATCHES}
             value={shownColor}
-            tone="section"
             onChange={(color) => {
                 // Picking what the section already shows writes nothing.
                 if (color !== shownColor) {

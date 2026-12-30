@@ -389,13 +389,12 @@ describe('ArrangementBar', () => {
         fireEvent.contextMenu(screen.getByTitle('Intro'), { clientX: 50, clientY: 10 });
     };
 
-    it('paints its colour chips in the section tone', () => {
+    it('fills a colour chip from its colour', () => {
         openIntroMenu(SECTION_COLORS[0]);
 
         const chip = screen.getByRole('button', { name: 'Set color sage' });
 
-        expect(chip).not.toHaveClass('track-color-chip');
-        expect(chip.style.getPropertyValue('--signal')).not.toBe('');
+        expect(chip.style.getPropertyValue('--signal')).toBe(liftSignalColor(SECTION_COLORS[1]));
     });
 
     it('sets the section colour from a swatch called by its name and closes the menu', () => {

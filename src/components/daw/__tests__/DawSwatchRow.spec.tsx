@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { DawSwatchRow } from '../DawSwatchRow';
@@ -13,7 +12,7 @@ const COLORS = [
 
 const WITH_DEFAULT = [{ value: '', label: 'Default', paint: 'var(--color-muted)' }, ...COLORS] as const;
 
-const SECTION_FILL_CLASS = 'bg-[color:color-mix(in_oklab,var(--signal)_85%,var(--color-timeline-section-line))]';
+const FILL_CLASS = 'bg-[color:color-mix(in_oklab,var(--signal)_85%,var(--color-timeline-section-line))]';
 
 const RING_SHADOW = 'shadow-[inset_0_0_0_1.5px_var(--color-text-primary),inset_0_0_0_4px_var(--surface-base)]';
 
@@ -24,20 +23,6 @@ const shadowsInForce = (chip: HTMLElement): string[] => {
         .split(' ')
         .filter((name) => name.startsWith(`${holds}shadow-`))
         .map((name) => name.slice(holds.length));
-};
-
-/** The selector lists of the shipped rules that name `selector` and set `property`. */
-const rulesSetting = (selector: string, property: string): string[][] => {
-    const rules = stylesheetRules().map((rule) => ({
-        ...rule,
-        selectors: rule.selector.split(',').map((part) => part.trim()),
-    }));
-    const matching = rules.filter(
-        (rule) =>
-            rule.selectors.includes(selector) &&
-            rule.declarations.some((declaration) => declaration.property === property)
-    );
-    return matching.map((rule) => rule.selectors);
 };
 
 describe('DawSwatchRow', () => {
@@ -96,7 +81,7 @@ describe('DawSwatchRow', () => {
 
         fireEvent.click(chip);
 
-        expect(chip.style.getPropertyValue('--track-color')).toBe('var(--color-muted)');
+        expect(chip.style.getPropertyValue('--signal')).toBe('var(--color-muted)');
         expect(chip).toHaveAttribute('aria-pressed', 'true');
         expect(onChange).toHaveBeenCalledExactlyOnceWith('');
     });
@@ -134,24 +119,11 @@ describe('DawSwatchRow', () => {
         expect(shadowsInForce(chip('Navy'))).toEqual([]);
     });
 
-    it('fills a track chip by the rules of the arrangement row’s colour strip', () => {
+    it('fills a chip with its lifted colour, taken toward the section line', () => {
         render(<DawSwatchRow colors={COLORS} value={undefined} onChange={vi.fn()} />);
         const chip = screen.getByRole('button', { name: 'Navy' });
 
-        expect(chip).toHaveClass('track-color-chip');
-        expect(chip.style.getPropertyValue('--track-color')).toBe('#112233');
-        expect(rulesSetting('.track-row-strip', 'background')).toEqual([['.track-row-strip', '.track-color-chip']]);
-        expect(rulesSetting('.track-color-chip', '--track-color-shown')).toEqual([
-            ['.track-row-ground', '.track-color-chip'],
-        ]);
-    });
-
-    it('fills a section chip with its lifted colour, taken toward the section line', () => {
-        render(<DawSwatchRow colors={COLORS} value={undefined} onChange={vi.fn()} tone="section" />);
-        const chip = screen.getByRole('button', { name: 'Navy' });
-
-        expect(chip).toHaveClass(SECTION_FILL_CLASS);
-        expect(chip).not.toHaveClass('track-color-chip');
+        expect(chip).toHaveClass(FILL_CLASS);
         expect(chip.style.getPropertyValue('--signal')).toBe(liftSignalColor('#112233'));
     });
 
