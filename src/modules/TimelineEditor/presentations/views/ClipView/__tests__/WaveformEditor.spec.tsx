@@ -2001,6 +2001,56 @@ describe('WaveformEditor', () => {
             });
         });
 
+        it('opens a clip from the middle of a long recording on the clip', () => {
+            const context = stubCanvasContext();
+            sizeElements(400, 219);
+            showClipsInStore([audioClip({ startBeat: 64, endBeat: 68, audioOffsetSeconds: 30 })]);
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(60));
+
+            render(<WaveformEditor {...defaultProps} />);
+
+            // Four beats before the clip, so the clip is painted from x = 160 although the recording starts at beat 4.
+            expect(context.fillRect).toHaveBeenCalledWith(160, 0, 160, 219);
+        });
+
+        it('scrolls on from where a marker release left the view', async () => {
+            const context = stubCanvasContext();
+            const clipGroundXs: number[] = [];
+            context.fillRect.mockImplementation((x: number, _y: number, width: number, height: number) => {
+                if (width === 160 && height === 219) {
+                    clipGroundXs.push(x);
+                }
+            });
+            sizeElements(400, 219);
+            showClipsInStore([audioClip({ startBeat: 16, endBeat: 20 })]);
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
+            warpedWith([{ id: 'm1', originalBeat: 0, warpedBeat: 0 }]);
+            vi.mocked(commitWarpMarkerBeatDrag).mockReturnValueOnce(new Promise(() => {}));
+            render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            canvas.setPointerCapture = vi.fn();
+            const scroller = canvas.parentElement?.parentElement as HTMLElement;
+            // A scroller never goes below zero, as in the browser.
+            let scrolled = 0;
+            Object.defineProperty(scroller, 'scrollLeft', {
+                configurable: true,
+                get: () => scrolled,
+                set: (value: number) => {
+                    scrolled = Math.max(0, value);
+                },
+            });
+            fireEvent.pointerDown(canvas, { clientX: 160, clientY: 60, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 240, clientY: 60, pointerId: 7 });
+            fireEvent.pointerUp(canvas, { pointerId: 7 });
+            clipGroundXs.length = 0;
+
+            scroller.scrollLeft = 40;
+            fireEvent.scroll(scroller);
+
+            // Released two beats left of the content at x = 240; forty pixels on, the clip is at 200.
+            await waitFor(() => expect(clipGroundXs.at(-1)).toBe(200));
+        });
+
         it('reads a press in a scrolled view from the canvas left edge', () => {
             warpedWith([{ id: 'm1', originalBeat: 2, warpedBeat: 3 }]);
             render(<WaveformEditor {...defaultProps} />);

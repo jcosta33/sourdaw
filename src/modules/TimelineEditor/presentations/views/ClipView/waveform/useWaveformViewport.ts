@@ -14,6 +14,8 @@ type UseWaveformViewportOptions = {
     leftBeatRef: RefObject<number>;
     /** False while the recording or the clip is still unknown and the content is a stand-in. */
     hasContent: boolean;
+    /** Where the view of a clip begins. */
+    openingBeat: number;
     contentStartBeat: number;
     contentEndBeat: number;
     beatWidth: number;
@@ -21,11 +23,30 @@ type UseWaveformViewportOptions = {
     paint: (frame: WaveformViewportFrame) => void;
 };
 
+type ScrollStep = {
+    leftBeat: number;
+    scrollLeft: number;
+    previousScrollLeft: number;
+    maxScrollLeft: number;
+    contentStartBeat: number;
+    beatWidth: number;
+};
+
+// The view can stand off the content, so a scroll moves it by what was scrolled; at either end it lands exactly.
+function scrolledLeftBeat(step: ScrollStep): number {
+    const { leftBeat, scrollLeft, previousScrollLeft, maxScrollLeft, contentStartBeat, beatWidth } = step;
+    if (scrollLeft <= 0 || scrollLeft >= maxScrollLeft - 1) {
+        return contentStartBeat + scrollLeft / beatWidth;
+    }
+    return leftBeat + (scrollLeft - previousScrollLeft) / beatWidth;
+}
+
 type PlacedView = { clipId: string; hasContent: boolean; beatWidth: number; width: number };
 
 type ViewToPlace = PlacedView & {
     leftBeat: number;
     shiftBeats: number;
+    openingBeat: number;
     contentStartBeat: number;
     contentEndBeat: number;
 };
@@ -36,12 +57,12 @@ function placeView(previous: PlacedView | null, next: ViewToPlace): { leftBeat: 
     const sameClip = previous !== null && previous.clipId === clipId;
     const hadContent = sameClip && previous.hasContent;
     const placed = { clipId, beatWidth, width, hasContent: hadContent || next.hasContent };
-    if (!sameClip || (next.hasContent && !hadContent)) {
-        return { leftBeat: contentStartBeat, placed };
-    }
-
     const visibleBeats = width / beatWidth;
     const latestBeat = Math.max(contentStartBeat, contentEndBeat - visibleBeats);
+    if (!sameClip || (next.hasContent && !hadContent)) {
+        return { leftBeat: Math.max(contentStartBeat, Math.min(next.openingBeat, latestBeat)), placed };
+    }
+
     const keptBeat = Math.max(contentStartBeat, Math.min(next.leftBeat, latestBeat));
 
     const shownBeat = next.leftBeat - next.shiftBeats;
@@ -79,17 +100,41 @@ const useScrollerSize = (scrollerRef: RefObject<HTMLDivElement | null>): Wavefor
     return size;
 };
 
+/** Runs one draw on the next frame, however often it is asked before then. */
+const useOneDrawPerFrame = (): ((draw: () => void) => void) => {
+    const pendingFrameRef = useRef<number | null>(null);
+
+    useEffect(
+        () => () => {
+            if (pendingFrameRef.current !== null) {
+                cancelAnimationFrame(pendingFrameRef.current);
+            }
+        },
+        []
+    );
+
+    return (draw) => {
+        if (pendingFrameRef.current !== null) {
+            return;
+        }
+        pendingFrameRef.current = requestAnimationFrame(() => {
+            pendingFrameRef.current = null;
+            draw();
+        });
+    };
+};
+
 export const useWaveformViewport = (
     options: UseWaveformViewportOptions
 ): { size: WaveformViewportSize; spacerWidth: number; handleScroll: () => void } => {
     const { clipId, scrollerRef, leftBeatRef, hasContent, contentStartBeat, contentEndBeat } = options;
-    const { beatWidth, shiftBeats, paint } = options;
+    const { openingBeat, beatWidth, shiftBeats, paint } = options;
     const size = useScrollerSize(scrollerRef);
     const themeRevision = useThemeRevision();
     const fontRevision = useFontRevision();
     const placedRef = useRef<PlacedView | null>(null);
     const syncedScrollRef = useRef(0);
-    const pendingFrameRef = useRef<number | null>(null);
+    const drawOnNextFrame = useOneDrawPerFrame();
     const paintRef = useRef(paint);
     const spacerWidth = Math.max(0, (contentEndBeat - contentStartBeat) * beatWidth);
 
@@ -103,6 +148,7 @@ export const useWaveformViewport = (
                 width: scroller.clientWidth,
                 leftBeat: leftBeatRef.current,
                 shiftBeats,
+                openingBeat,
                 contentStartBeat,
                 contentEndBeat,
             });
@@ -111,7 +157,18 @@ export const useWaveformViewport = (
             scroller.scrollLeft = (view.leftBeat - contentStartBeat) * beatWidth;
             syncedScrollRef.current = scroller.scrollLeft;
         }
-    }, [clipId, hasContent, contentStartBeat, contentEndBeat, beatWidth, shiftBeats, size, scrollerRef, leftBeatRef]);
+    }, [
+        clipId,
+        hasContent,
+        openingBeat,
+        contentStartBeat,
+        contentEndBeat,
+        beatWidth,
+        shiftBeats,
+        size,
+        scrollerRef,
+        leftBeatRef,
+    ]);
 
     useLayoutEffect(() => {
         paintRef.current = paint;
@@ -121,33 +178,27 @@ export const useWaveformViewport = (
         }
     }, [paint, size, themeRevision, fontRevision, scrollerRef, leftBeatRef]);
 
-    useEffect(
-        () => () => {
-            if (pendingFrameRef.current !== null) {
-                cancelAnimationFrame(pendingFrameRef.current);
-            }
-        },
-        []
-    );
-
     const handleScroll = (): void => {
         const scroller = scrollerRef.current;
         if (!scroller || scroller.scrollLeft === syncedScrollRef.current) {
             return;
         }
+        leftBeatRef.current = scrolledLeftBeat({
+            leftBeat: leftBeatRef.current,
+            scrollLeft: scroller.scrollLeft,
+            previousScrollLeft: syncedScrollRef.current,
+            maxScrollLeft: spacerWidth - scroller.clientWidth,
+            contentStartBeat,
+            beatWidth,
+        });
         syncedScrollRef.current = scroller.scrollLeft;
-        leftBeatRef.current = contentStartBeat + scroller.scrollLeft / beatWidth;
-        if (pendingFrameRef.current !== null) {
-            return;
-        }
-        pendingFrameRef.current = requestAnimationFrame(() => {
-            pendingFrameRef.current = null;
+        drawOnNextFrame(() =>
             paintRef.current({
                 width: scroller.clientWidth,
                 height: scroller.clientHeight,
                 leftBeat: leftBeatRef.current,
-            });
-        });
+            })
+        );
     };
 
     return { size, spacerWidth, handleScroll };

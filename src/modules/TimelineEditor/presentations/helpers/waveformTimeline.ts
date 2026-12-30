@@ -46,6 +46,8 @@ export type WaveformTimeline = {
     clipWindow: { startBeat: number; endBeat: number } | null;
     contentStartBeat: number;
     contentEndBeat: number;
+    /** Where a view of this clip begins: just before the clip, however far back the recording starts. */
+    openingBeat: number;
     stretchRatio: number;
     heardSourceSecondsAt: (beat: number) => number | null;
     recordedSourceSecondsAt: (beat: number) => number | null;
@@ -122,6 +124,7 @@ const EMPTY_TIMELINE: WaveformTimeline = {
     clipWindow: null,
     contentStartBeat: 0,
     contentEndBeat: EMPTY_CONTENT_BEATS,
+    openingBeat: 0,
     stretchRatio: 1,
     heardSourceSecondsAt: () => null,
     recordedSourceSecondsAt: () => null,
@@ -359,10 +362,12 @@ export function buildWaveformTimeline(input: WaveformTimelineInput): WaveformTim
         lastRecordedBeat = beatAtLineSource(read, headSeconds, sourceDurationSeconds);
     }
 
+    const contentStartBeat = Math.min(firstRecordedBeat, Math.max(0, startBeat - LEAD_BEATS));
     return {
         clipWindow: { startBeat, endBeat },
-        contentStartBeat: Math.min(firstRecordedBeat, Math.max(0, startBeat - LEAD_BEATS)),
+        contentStartBeat,
         contentEndBeat: Math.max(lastRecordedBeat, endBeat) + LEAD_BEATS,
+        openingBeat: Math.max(contentStartBeat, startBeat - LEAD_BEATS),
         stretchRatio: read.rate,
         heardSourceSecondsAt,
         recordedSourceSecondsAt,

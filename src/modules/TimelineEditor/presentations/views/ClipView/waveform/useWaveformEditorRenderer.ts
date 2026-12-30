@@ -39,6 +39,7 @@ export const useWaveformEditorRenderer = (
         scrollerRef,
         leftBeatRef,
         hasContent: scene.timeline.clipWindow !== null,
+        openingBeat: scene.timeline.openingBeat,
         contentStartBeat: scene.timeline.contentStartBeat,
         contentEndBeat: scene.timeline.contentEndBeat,
         beatWidth,
