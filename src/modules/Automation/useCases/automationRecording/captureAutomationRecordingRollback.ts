@@ -1,9 +1,10 @@
 import { type AutomationPoint } from '../../models/Automation';
 
-import { ordinaryGainHistory, pendingOrdinaryGainHistory } from './ordinaryGainRecordingHistory';
 import {
     activeRecording,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
     pendingOwners,
     pendingPoints,
     touchActive,

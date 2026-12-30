@@ -4,11 +4,12 @@ import { transportStore } from '#/modules/Transport/stores';
 import { automationStore } from '../../stores/automationStore';
 
 import { makeKey } from './makeKey';
-import { ordinaryGainHistory, pendingOrdinaryGainHistory } from './ordinaryGainRecordingHistory';
 import {
     RECORDING_MODES,
     activeRecording,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
     pendingOwners,
     pendingPoints,
     touchActive,

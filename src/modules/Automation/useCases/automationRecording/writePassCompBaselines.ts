@@ -4,7 +4,7 @@ import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp
 
 import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { gainWriteIdentityKey } from './gainWriteIdentityKey';
-import { noteOrdinaryGainHistory } from './ordinaryGainRecordingHistory';
+import { noteOrdinaryGainHistory } from './noteOrdinaryGainHistory';
 
 type CapturedSegment = {
     beforePoints: AutomationPoint[];

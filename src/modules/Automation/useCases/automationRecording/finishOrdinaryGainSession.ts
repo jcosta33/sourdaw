@@ -1,5 +1,5 @@
 import { commitRecordedPass } from './commitRecordedPass';
-import { queueOrdinaryGainHistory } from './ordinaryGainRecordingHistory';
+import { queueOrdinaryGainHistory } from './queueOrdinaryGainHistory';
 import { activeRecording, pendingPoints } from './recordingSessionState';
 import { retireRecordingSession } from './retireRecordingSession';
 

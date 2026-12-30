@@ -7,18 +7,16 @@ import { automationStore } from '../../stores/automationStore';
 import { pendingAutoMatch } from './autoMatchState';
 import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { commitGainWritePass } from './commitGainWritePass';
+import { commitOrdinaryGainHistoryPrefixes } from './commitOrdinaryGainHistoryPrefixes';
 import { commitRecordedPass } from './commitRecordedPass';
 import { commitRecordingLaneHistory, type RecordingLaneEdit } from './commitRecordingLaneHistory';
 import { finishGainWriteSession } from './finishGainWriteSession';
 import { gainWriteIdentityKey } from './gainWriteIdentityKey';
 import {
-    commitOrdinaryGainHistoryPrefixes,
-    ordinaryGainHistory,
-    pendingOrdinaryGainHistory,
-} from './ordinaryGainRecordingHistory';
-import {
     activeRecording,
     laneBaselines,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
     pendingOwners,
     pendingPoints,
     type RecordingSession,

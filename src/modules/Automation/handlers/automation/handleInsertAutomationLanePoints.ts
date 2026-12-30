@@ -293,10 +293,7 @@ function captureInsertionRecordingBoundary(
             return;
         }
         const raw = findRawAutomationLane(current, lane.id);
-        if (
-            !raw ||
-            !valuesEqual(readAutomationWritePassComp(raw, is_exact_automation_point) ?? null, expectedComp)
-        ) {
+        if (!raw || !valuesEqual(readAutomationWritePassComp(raw, is_exact_automation_point) ?? null, expectedComp)) {
             return;
         }
         completeRecording();
