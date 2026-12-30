@@ -141,8 +141,7 @@ describe('EQCurve', () => {
 
         // Letters are 8px tall, and the reference spans x 6 to 32 above its baseline.
         const lettersOnLabel = fillText.mock.calls.filter(
-            ([text, x, y]) =>
-                ['L', 'M', 'H'].includes(text) && x < 36 && y > labelBaseline - 8 && y - 8 < labelBaseline
+            ([text, x, y]) => ['L', 'M', 'H'].includes(text) && x < 36 && y > labelBaseline - 8 && y - 8 < labelBaseline
         );
         expect(lettersOnLabel).toEqual([]);
         expect(fillText.mock.calls.map(([text]) => text)).toEqual(expect.arrayContaining(['+12', '-12']));
