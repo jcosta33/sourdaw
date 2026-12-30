@@ -1,7 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { commitUndoEntry, createUndoEntry } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-import { type AppAction } from '#/utils/handlerContract';
 
 import { type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
@@ -10,6 +8,7 @@ import { pendingAutoMatch } from './autoMatchState';
 import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { commitGainWritePass } from './commitGainWritePass';
 import { commitRecordedPass } from './commitRecordedPass';
+import { commitRecordingLaneHistory, type RecordingLaneEdit } from './commitRecordingLaneHistory';
 import { finishGainWriteSession } from './finishGainWriteSession';
 import { gainWriteIdentityKey } from './gainWriteIdentityKey';
 import {
@@ -23,9 +22,6 @@ import {
 import { retainedGainWritePasses } from './retainedGainWritePasses';
 import { recordingLifecycle } from './withheldTouchTerminalState';
 import { ordinaryGainRecordingWrites, writePassCompBaselines } from './writePassCompBaselines';
-
-type LaneEdit = { laneId: string; beforePoints: AutomationPoint[]; afterPoints: AutomationPoint[] };
-type Restore = Extract<AppAction, { type: 'restoreAutomationLanePoints' }>;
 
 function hasOtherModeRecording(trackId: string): boolean {
     return [...activeRecording.values()].some(
@@ -84,8 +80,8 @@ function commitActivePasses(
     }
 }
 
-function collectLaneEdits(failedGainLaneIds: ReadonlySet<string>): LaneEdit[] {
-    const laneEdits: LaneEdit[] = [];
+function collectLaneEdits(failedGainLaneIds: ReadonlySet<string>): RecordingLaneEdit[] {
+    const laneEdits: RecordingLaneEdit[] = [];
     for (const [laneId, initialPoints] of laneBaselines) {
         if (failedGainLaneIds.has(laneId)) {
             continue;
@@ -94,38 +90,14 @@ function collectLaneEdits(failedGainLaneIds: ReadonlySet<string>): LaneEdit[] {
         const beforePoints = segment?.beforePoints ?? initialPoints;
         const afterPoints = segment?.afterPoints ?? snapshotLanePoints(laneId) ?? [];
         if (!pointsEqual(beforePoints, afterPoints) || segment !== undefined) {
-            laneEdits.push({ laneId, beforePoints, afterPoints });
+            const edit: RecordingLaneEdit = { laneId, beforePoints, afterPoints };
+            if (segment !== undefined) {
+                edit.comp = { before: segment.beforeComp, after: segment.afterComp };
+            }
+            laneEdits.push(edit);
         }
     }
     return laneEdits;
-}
-
-function commitLaneHistory(laneEdits: LaneEdit[]): void {
-    if (laneEdits.length === 0) {
-        return;
-    }
-    const groupId = `record-automation-${crypto.randomUUID()}`;
-    for (const { laneId, beforePoints, afterPoints } of laneEdits) {
-        const segment = writePassCompBaselines.get(laneId);
-        const beforeComp = segment?.beforeComp ?? null;
-        const afterComp = segment?.afterComp ?? null;
-        const action: Restore = {
-            type: 'restoreAutomationLanePoints',
-            payload: { laneId, points: afterPoints, expectedPoints: beforePoints },
-        };
-        const inverse: Restore = {
-            type: 'restoreAutomationLanePoints',
-            payload: { laneId, points: beforePoints, expectedPoints: afterPoints },
-        };
-        if (segment !== undefined) {
-            action.payload.comp = { expected: beforeComp, replacement: afterComp };
-            inverse.payload.comp = { expected: afterComp, replacement: beforeComp };
-        }
-        const entry = createUndoEntry('Record Automation', action, inverse);
-        entry.groupId = groupId;
-        entry.groupLabel = 'Record Automation';
-        commitUndoEntry(entry);
-    }
 }
 
 /** Snapshot the points of one lane, or null if the lane is absent. */
@@ -199,7 +171,7 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
 
     // Replay only the lanes this session touched, and only while their points
     // still match the captured side. One group makes every lane restore atomic.
-    commitLaneHistory(collectLaneEdits(failedGainLaneIds));
+    commitRecordingLaneHistory(collectLaneEdits(failedGainLaneIds));
 
     for (const session of activeRecording.values()) {
         session.lanePin?.dispose();
