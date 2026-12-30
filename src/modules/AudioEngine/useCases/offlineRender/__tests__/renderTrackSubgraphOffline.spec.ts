@@ -3861,9 +3861,9 @@ describe('renderTrackSubgraphOffline', () => {
             expect(
                 commands.some((command) => command.kind === 'create-track-strip' && command.trackId === source.id)
             ).toBe(false);
-            expect(
-                commands.some((command) => command.kind === 'add-send' && command.trackId === source.id)
-            ).toBe(false);
+            expect(commands.some((command) => command.kind === 'add-send' && command.trackId === source.id)).toBe(
+                false
+            );
             expect(
                 commands.some((command) => command.kind === 'schedule-clip' && command.playback.trackId === source.id)
             ).toBe(false);
@@ -3885,8 +3885,10 @@ describe('renderTrackSubgraphOffline', () => {
         it('degrades to Web when a MIDI-only routed source carries a Yeast transform', async () => {
             const { configureOfflineYeastMidiProcessing } = await import('../../configureOfflineYeastMidiProcessing');
             configureOfflineYeastMidiProcessing({
-                createProcessor: () => ({ events }) =>
-                    events.map((event) => ({ ...event, timePpq: event.timePpq ?? 0 })),
+                createProcessor:
+                    () =>
+                    ({ events }) =>
+                        events.map((event) => ({ ...event, timePpq: event.timePpq ?? 0 })),
             });
             const destination = TrackDummy.create({
                 id: 'destination',
