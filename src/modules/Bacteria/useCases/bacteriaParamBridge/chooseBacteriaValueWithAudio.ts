@@ -35,6 +35,10 @@ type BandChoice = { bandIndex: number } & (
 
 export type BacteriaChoice = BandChoice | { key: 'bypass'; value: boolean };
 
+type ChoicePayload = { deviceId: string; paramId: string; value: number; automationRecordingPolicy?: 'suppressed' };
+
+const choicesInFlight = new Map<string, Promise<void>>();
+
 /**
  * Make one discrete choice on a Bacteria device: a switch or a mode.
  *
@@ -42,7 +46,8 @@ export type BacteriaChoice = BandChoice | { key: 'bypass'; value: boolean };
  * puts it on the undo stack and in the document, and sends it to the engine. The
  * session store moves first so the keys answer at once, and is read back from
  * the document afterwards, so a refused or failed write leaves the panel showing
- * what is saved.
+ * what is saved. Choices on one parameter are committed in the order they were
+ * made, and the document is read back after the last of them.
  */
 export async function chooseBacteriaValueWithAudio(deviceId: string, choice: BacteriaChoice): Promise<void> {
     const target = resolveEligibleDeviceWriteTarget(deviceId);
@@ -56,27 +61,37 @@ export async function chooseBacteriaValueWithAudio(deviceId: string, choice: Bac
     }
 
     showChoice(deviceId, choice);
-    paramBatcher.cancel(`${target.deviceId}:${paramId}`);
-    if (playedValue(target.deviceId, paramId) === value) {
-        return;
-    }
+    const parameter = `${target.deviceId}:${paramId}`;
+    paramBatcher.cancel(parameter);
 
-    const payload: { deviceId: string; paramId: string; value: number; automationRecordingPolicy?: 'suppressed' } = {
-        deviceId: target.deviceId,
-        paramId,
-        value,
-    };
+    const payload: ChoicePayload = { deviceId: target.deviceId, paramId, value };
     // A body choice is recorded as automation; no switch or other type is.
     if (choice.key !== 'convolutionIr') {
         payload.automationRecordingPolicy = 'suppressed';
     }
 
+    // A choice is compared with what plays only once the one before it has landed, so a second press
+    // is not taken for no change.
+    const previous = choicesInFlight.get(parameter);
+    const next = previous ? previous.then(() => commitChoice(payload)) : commitChoice(payload);
+    choicesInFlight.set(parameter, next);
+    await next;
+
+    if (choicesInFlight.get(parameter) === next) {
+        choicesInFlight.delete(parameter);
+        hydrateBacteriaPatchFromProject(deviceId);
+    }
+}
+
+/** Never rejects, so a failed write does not block the choice queued behind it. */
+async function commitChoice(payload: ChoicePayload): Promise<void> {
+    if (playedValue(payload.deviceId, payload.paramId) === payload.value) {
+        return;
+    }
     try {
         await executeUserAppAction({ type: 'setDeviceParameter', payload });
     } catch (error) {
         notifyUser(error instanceof Error ? error.message : 'Unable to change Bacteria', 'error');
-    } finally {
-        hydrateBacteriaPatchFromProject(deviceId);
     }
 }
 

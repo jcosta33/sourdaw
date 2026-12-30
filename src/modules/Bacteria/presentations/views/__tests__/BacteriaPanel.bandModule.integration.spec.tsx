@@ -118,6 +118,14 @@ function refuseProjectWrites(): void {
     });
 }
 
+type NoticeEvents = { 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload };
+
+function listenForNotices(listener: (notice: NotifyPayload) => void): void {
+    const bus = createEventBus<NoticeEvents>();
+    bus.on('ui.notify', listener);
+    setNotificationEventBus(bus);
+}
+
 const MODULES = [
     {
         id: 'distortion',
@@ -567,6 +575,8 @@ describe('Bacteria chosen module', () => {
     });
 
     it('puts a module key back when the write is refused', async () => {
+        const warned = vi.fn();
+        listenForNotices(warned);
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
         const drive = moduleKey('Band 1 Drive', 'Drive');
         refuseProjectWrites();
@@ -574,7 +584,64 @@ describe('Bacteria chosen module', () => {
         fireEvent.click(drive);
 
         await waitFor(() => expect(drive).toHaveAttribute('aria-pressed', 'false'));
+        expect(warned).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' }));
         expect(savedValues()).toEqual({});
         expect(undoDepth()).toBe(0);
+    });
+
+    it('ends off when a module key is pressed twice before the first write lands', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKey('Band 1 Drive', 'Drive');
+
+        fireEvent.click(drive);
+        fireEvent.click(drive);
+
+        await waitFor(() => expect(undoDepth()).toBe(2));
+        expect(savedValues()).toEqual({ band0_distortionEnabled: 0 });
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_distortionEnabled', 0);
+        expect(drive).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('writes the second choice when the first is refused', async () => {
+        listenForNotices(() => agentProjectRepairStateStore.set(null));
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        refuseProjectWrites();
+
+        fireEvent.click(moduleKey('Band 1 Drive', 'Hard clip'));
+        fireEvent.click(moduleKey('Band 1 Drive', 'Foldback'));
+
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(savedValues()).toEqual({ band0_distortionMode: 2 });
+        expect(moduleKey('Band 1 Drive', 'Foldback')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('shows, speaks and moves a saved fraction of Bits as the whole number the engine plays', async () => {
+        seed({ band0_bitDepth: 15.9, band0_distortionMode: 4 });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const bits = moduleKnob('Band 1 Drive', 'Bits');
+
+        expect(bits).toHaveAttribute('aria-valuenow', '15');
+        expect(bits).toHaveAttribute('aria-valuetext', '15');
+        expect(savedValues()).toEqual({ band0_bitDepth: 15.9, band0_distortionMode: 4 });
+
+        fireEvent.keyDown(bits, { key: 'ArrowUp', shiftKey: true });
+
+        await waitFor(() => expect(savedValues()).toHaveProperty('band0_bitDepth', 16));
+    });
+
+    it.each(['Bits', 'Rate divide'])('lands a fine drag of %s on a whole number', async (name) => {
+        seed({ band0_distortionMode: 4 });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const knob = moduleKnob('Band 1 Drive', name);
+        const start = Number(knob.getAttribute('aria-valuenow'));
+
+        fireEvent.pointerDown(knob, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(knob, { pointerId: 1, clientY: -63, shiftKey: true });
+        const dragged = Number(knob.getAttribute('aria-valuenow'));
+        fireEvent.pointerUp(knob, { pointerId: 1 });
+
+        expect(dragged).toBeGreaterThan(start);
+        expect(Number.isInteger(dragged)).toBe(true);
+        await waitFor(() => expect(undoDepth()).toBe(1));
     });
 });
