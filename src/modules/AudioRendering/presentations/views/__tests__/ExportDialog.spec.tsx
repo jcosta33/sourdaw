@@ -3004,6 +3004,82 @@ describe('ExportDialog', () => {
         expect(shown()).toBe(100);
     });
 
+    it('climbs strictly while unheld stems take turns at rendering and encoding', async () => {
+        setProjectTracks([
+            { id: 'bass', name: 'Bass', kind: 'audio', clips: [] },
+            { id: 'keys', name: 'Keys', kind: 'audio', clips: [] },
+        ]);
+        const stems = createDeferred<Map<string, AudioBuffer>>();
+        const first = createDeferred<Uint8Array>();
+        const second = createDeferred<Uint8Array>();
+        mocks.encodeWav.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        let reportRender: (fraction: number) => void = () => {};
+        let takeStem: (id: string, index: number) => void = () => {};
+        mocks.exportStems.mockImplementation(async (options) => {
+            reportRender = (fraction) => options.onProgress?.(fraction);
+            takeStem = (id, index) => void options.onStem?.(id, MockAudioBuffer.create(2, 128, 44100), index, 2);
+            await options.onStemPlan?.(['bass', 'keys'], STEM_SHAPE);
+            return stems.promise;
+        });
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
+        fireEvent.click(screen.getByRole('radio', { name: '−14 LUFS' }));
+        fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
+        await waitFor(() => {
+            expect(mocks.exportStems).toHaveBeenCalledTimes(1);
+        });
+        const step = () => within(screen.getByRole('group', { name: 'Export progress' })).getByRole('status');
+        const seen: number[] = [];
+        const record = (report: () => void) => {
+            act(report);
+            seen.push(Number(screen.getByRole('progressbar').getAttribute('aria-valuenow')));
+        };
+        const encodeStem = async (id: string, index: number) => {
+            await act(async () => takeStem(id, index));
+            await waitFor(() => {
+                expect(mocks.encodeWav).toHaveBeenCalledTimes(index + 1);
+            });
+            const report = mocks.encodeWav.mock.calls[index]?.[2];
+            record(() => report?.(0.5));
+            record(() => report?.(1));
+        };
+
+        record(() => reportRender(0.25));
+        await encodeStem('bass', 0);
+        await act(async () => first.resolve(new Uint8Array([1])));
+        record(() => reportRender(0.5));
+        record(() => reportRender(0.75));
+        expect(step().textContent).toBe('Rendering stems…');
+        await encodeStem('keys', 1);
+        expect(step()).toHaveTextContent('Encoding Custom (WAV)…');
+
+        expect(seen).toEqual([13, 25, 38, 50, 63, 75, 88]);
+
+        await act(async () => {
+            second.resolve(new Uint8Array([2]));
+            stems.resolve(new Map());
+        });
+    });
+
+    it('does not carry the last file name into a later render to clip', async () => {
+        const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(screen.getByText('sourdaw-export.wav')).toBeInTheDocument();
+        });
+        view.rerender(<ExportDialog open={false} onClose={vi.fn()} />);
+        view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
+        const rendering = createDeferred<AudioBuffer>();
+        mocks.renderOffline.mockReturnValue(rendering.promise);
+
+        fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
+        await screen.findByRole('progressbar');
+
+        expect(screen.queryByText('sourdaw-export.wav')).not.toBeInTheDocument();
+        await act(async () => rendering.resolve(MockAudioBuffer.create(2, 128, 44100)));
+    });
+
     it('names the file being written beside the step, whole in its tooltip', async () => {
         const encoding = createDeferred<Uint8Array>();
         mocks.encodeWav.mockReturnValue(encoding.promise);
@@ -4360,6 +4436,7 @@ describe('ExportDialog', () => {
             expect(saveExportSettings).not.toHaveBeenCalled();
             const emptied = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
             expect(emptied).toHaveAttribute('aria-valuenow', '-3');
+            fireEvent.blur(emptied);
             expect(emptied).toHaveValue('−3.0');
         });
 
@@ -4387,8 +4464,46 @@ describe('ExportDialog', () => {
                 expect(ceiling).toHaveValue('−4.5');
             }
 
+            fireEvent.change(ceiling, { target: { value: '-3' } });
+            expect(ceiling).toHaveValue('−3');
             fireEvent.blur(ceiling);
-            expect(ceiling).toHaveValue('−4.5');
+            expect(ceiling).toHaveValue('−3.0');
+        });
+
+        it('leaves the text and a select-all alone on focus, and restores them when input is refused', () => {
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            const ceiling: HTMLInputElement = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            ceiling.setSelectionRange(0, ceiling.value.length);
+
+            fireEvent.focus(ceiling);
+
+            expect(ceiling).toHaveValue('−1.0');
+            expect([ceiling.selectionStart, ceiling.selectionEnd]).toEqual([0, 4]);
+
+            ceiling.setSelectionRange(1, 3);
+            fireEvent.keyDown(ceiling, { key: 'x' });
+            fireEvent.change(ceiling, { target: { value: '−x0' } });
+            expect(ceiling).toHaveValue('−1.0');
+            expect([ceiling.selectionStart, ceiling.selectionEnd]).toEqual([1, 3]);
+
+            ceiling.setSelectionRange(0, 4);
+            fireEvent.paste(ceiling);
+            fireEvent.change(ceiling, { target: { value: 'loud' } });
+            expect(ceiling).toHaveValue('−1.0');
+            expect([ceiling.selectionStart, ceiling.selectionEnd]).toEqual([0, 4]);
+        });
+
+        it('does not step when a modifier is held with an arrow key', () => {
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+
+            for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
+                fireEvent.keyDown(ceiling, { key: 'ArrowUp', [modifier]: true });
+                fireEvent.keyDown(ceiling, { key: 'ArrowDown', [modifier]: true });
+            }
+
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
+            expect(saveExportSettings).not.toHaveBeenCalled();
         });
 
         it('steps a loudness field with the arrow keys and holds it at its limits', () => {

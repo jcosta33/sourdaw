@@ -99,6 +99,8 @@ export type ExportRunContext = {
     startBeat: number;
     durationBeats: number;
     tail: number;
-    encodingStartsAt: number;
-    reachedProgress: number;
+    /** The part of the bar, out of 100, that rendering fills. */
+    renderShare: number;
+    renderedFraction: number;
+    encodedFraction: number;
 };

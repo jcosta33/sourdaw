@@ -34,15 +34,18 @@ import type {
     TargetPlan,
 } from './exportDialogSessionTypes';
 
-/** How much of the bar a mixdown's render fills. Encoding takes the rest. */
+/** How much of the bar rendering fills. Encoding takes the rest. */
 const MIXDOWN_RENDER_SHARE = 60;
+const STEMS_RENDER_SHARE = 50;
 
 const currentSession = (run: ExportRunContext): boolean => run.control.ownsDialog(run.session);
 
-/** The bar only climbs, and stops short of 100 until what it counts has been saved. */
-const reportProgress = (run: ExportRunContext, percent: number): void => {
-    run.reachedProgress = Math.max(run.reachedProgress, Math.min(99, percent));
-    run.input.setters.setProgress(run.reachedProgress);
+/** Stems take turns at rendering and encoding, so each climbs on its own. 100 is kept for what is saved. */
+const reportProgress = (run: ExportRunContext, done: { rendered?: number; encoded?: number }): void => {
+    run.renderedFraction = Math.max(run.renderedFraction, done.rendered ?? 0);
+    run.encodedFraction = Math.max(run.encodedFraction, done.encoded ?? 0);
+    const percent = run.renderedFraction * run.renderShare + run.encodedFraction * (100 - run.renderShare);
+    run.input.setters.setProgress(Math.min(99, percent));
 };
 
 const clearActiveExport = (run: ExportRunContext): void => {
@@ -135,6 +138,7 @@ const openExportStorage = async (run: ExportRunContext, native: boolean): Promis
     const primaryExt = primaryDeliveryTarget(run.targetPlan).formats[0] ?? 'wav';
     const extension = archive ? '.zip' : `.${primaryExt}`;
     setters.setExporting(true);
+    setters.setFileName('');
     setters.setStatusText('Opening export storage...');
     let destination: Parameters<typeof streamExport>[0]['destination'];
     if (native) {
@@ -307,7 +311,7 @@ const serializeExportAudio = async (
             run.input.setters.setStatusText(`Encoding ${target.name} (${format.toUpperCase()})…`);
             run.input.setters.setFileName(fileName);
             const encoded = (input.index + (pass + fraction) / passes.length) / input.total;
-            reportProgress(run, run.encodingStartsAt + encoded * (100 - run.encodingStartsAt));
+            reportProgress(run, { encoded });
         }),
         onLimited: (target) => {
             const ceiling = `${withMinusSign(padDecimal(target.ceilingDbTp))} dBTP`;
@@ -324,6 +328,7 @@ const serializeExportAudio = async (
 
 const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
     const { setters } = run.input;
+    setters.setFileName('');
     setters.setStatusText('Rendering clip…');
     const renderSampleRate = run.audioContextSnapshot?.sampleRate ?? 48_000;
     const rtcWarnings = new Set<string>();
@@ -335,7 +340,7 @@ const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
         sampleRate: renderSampleRate,
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * 100;
-            reportProgress(run, barPct);
+            reportProgress(run, { rendered: frac });
             if (Math.round(barPct) % 5 === 0) {
                 setters.setStatusText('Rendering clip…');
             }
@@ -387,8 +392,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
     if (!stemSet) {
         throw new Error('Export storage is unavailable.');
     }
-    const renderShare = stemSet.holds ? 50 : 100;
-    run.encodingStartsAt = 100 - renderShare;
+    run.renderShare = STEMS_RENDER_SHARE;
     await exportStems({
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
@@ -403,7 +407,14 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
             const name = stemBaseNames.get(trackId) ?? trackId;
             await stemSet.add(buffer, { name, index, total, stemId: trackId });
         },
-        onProgress: whileNotCancelled(run, (fraction: number) => reportProgress(run, fraction * renderShare)),
+        onProgress: whileNotCancelled(run, (fraction: number) => {
+            reportProgress(run, { rendered: fraction });
+            // Short of the last stem, rendering goes on, so an encoded file's line no longer holds.
+            if (fraction < 1) {
+                setters.setStatusText('Rendering stems…');
+                setters.setFileName('');
+            }
+        }),
         onWarning: whileNotCancelled(run, (message: string) => {
             logger.warn(message);
             stemWarnings.add(message);
@@ -421,7 +432,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
 const runMixdownExport = async (run: ExportRunContext): Promise<void> => {
     const { setters } = run.input;
     setters.setStatusText('Rendering mixdown…');
-    run.encodingStartsAt = MIXDOWN_RENDER_SHARE;
+    run.renderShare = MIXDOWN_RENDER_SHARE;
     const mixWarnings = new Set<string>();
     await renderOffline({
         onRendered: async (source) =>
@@ -437,7 +448,7 @@ const runMixdownExport = async (run: ExportRunContext): Promise<void> => {
             run.targetPlan.every((target) => target.sampleRate === run.canonicalSampleRate),
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * MIXDOWN_RENDER_SHARE;
-            reportProgress(run, barPct);
+            reportProgress(run, { rendered: frac });
             if (Math.round(barPct) % 5 === 0) {
                 setters.setStatusText('Rendering mixdown…');
             }
@@ -581,7 +592,8 @@ export const createExportRun = (input: {
         startBeat: 0,
         durationBeats: 0,
         tail: 0,
-        encodingStartsAt: 0,
-        reachedProgress: 0,
+        renderShare: 100,
+        renderedFraction: 0,
+        encodedFraction: 0,
     };
 };

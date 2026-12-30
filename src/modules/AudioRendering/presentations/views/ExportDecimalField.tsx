@@ -1,4 +1,4 @@
-import { type ChangeEvent, type KeyboardEvent, type ReactElement, useState } from 'react';
+import { type ChangeEvent, type KeyboardEvent, type ReactElement, type SyntheticEvent, useRef, useState } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 
@@ -55,18 +55,24 @@ export const ExportDecimalField = ({
     describedBy,
     onValueChange,
 }: ExportDecimalFieldProps): ReactElement => {
-    // The decimal is added only at rest: rewriting a field that is being typed in would fight the typing.
-    const [editing, setEditing] = useState(false);
+    // Focus alone changes nothing shown: rewriting the text then would undo a select-all.
     const [typed, setTyped] = useState<string | null>(null);
+    const selectionRef = useRef<{ start: number | null; end: number | null }>({ start: null, end: null });
     const rest = showDecimalText(padDecimal(value));
-    let shown = rest;
-    if (editing) {
-        shown = typed ?? showDecimalText(String(value));
-    }
+    const shown = typed ?? rest;
+
+    const rememberSelection = (event: SyntheticEvent<HTMLInputElement>): void => {
+        const { selectionStart, selectionEnd } = event.currentTarget;
+        selectionRef.current = { start: selectionStart, end: selectionEnd };
+    };
 
     const handleChange = (event: ChangeEvent<HTMLInputElement>): void => {
-        const taken = takeTypedText(event.currentTarget, { min, max });
+        const input = event.currentTarget;
+        const taken = takeTypedText(input, { min, max });
         if (!taken) {
+            // A refused keystroke or paste leaves the text and the selection as they were.
+            input.value = shown;
+            input.setSelectionRange(selectionRef.current.start, selectionRef.current.end);
             return;
         }
         setTyped(taken.text);
@@ -76,7 +82,9 @@ export const ExportDecimalField = ({
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+        rememberSelection(event);
+        const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+        if (modified || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) {
             return;
         }
         event.preventDefault();
@@ -100,13 +108,12 @@ export const ExportDecimalField = ({
             aria-describedby={describedBy}
             value={shown}
             disabled={disabled}
-            onFocus={() => setEditing(true)}
-            onBlur={() => {
-                setEditing(false);
-                setTyped(null);
-            }}
+            onBlur={() => setTyped(null)}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
+            onPaste={rememberSelection}
+            onCut={rememberSelection}
+            onDrop={rememberSelection}
         />
     );
 };
