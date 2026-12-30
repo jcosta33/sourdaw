@@ -147,7 +147,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:4ecc1e339c1920400091434608bef47aa3c2b45389efed2cb8488ac29a7ef56f:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:37699e9be5728ca228957211c1655b8f4d08b16c40e93f6c24d863689388ffbf:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:4e2e066a17c4982eb2ba13c1ec0b11cbd5641ddcfd33b4532131cfaa3f10b24b:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -266,7 +266,7 @@
                 "exact pnpm lock graph"
             ],
             "digests": [
-                "sha256:02f86ead089877e4188cee9a380837eab7c1a68d6529b2f2d5070acdbc4afd07",
+                "sha256:9a5eca1bb11ab0630ce04cd7caa2ea3bb6c5d1d124ca996d847741ac1812d858",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
             ],
@@ -1895,12 +1895,12 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "f7561f1693dbdbadd379c9edf290fe922ffad7006a424b85e41aa0b670868ef5",
+            "sha256": "fd9595d5c5816d18d5838b9461c73cd189bd1338dc52f00fa8fa66f21504a2b2",
             "projection": "package-json-packaging"
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "02f86ead089877e4188cee9a380837eab7c1a68d6529b2f2d5070acdbc4afd07"
+            "sha256": "9a5eca1bb11ab0630ce04cd7caa2ea3bb6c5d1d124ca996d847741ac1812d858"
         },
         {
             "path": "Cargo.toml",
