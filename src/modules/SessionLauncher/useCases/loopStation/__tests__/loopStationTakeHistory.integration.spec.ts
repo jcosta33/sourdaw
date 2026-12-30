@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -8,11 +9,12 @@ import {
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, readUndoHistoryAudioBufferIds } from '#/modules/Arrangement/useCases';
 import { openCachedAudioBufferHold } from '#/modules/AudioEngine/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeUserAppAction,
     redo,
+    registerProductionCommandHandlers,
     resetActionReplayAuthority,
     undo,
 } from '#/modules/Command/useCases';
@@ -32,6 +34,7 @@ import { loopStationStore } from '../../../stores/loopStationStore';
 import { getSessionLauncherHandlers } from '../../getSessionLauncherHandlers';
 import { clearSlot } from '../clearSlot';
 import { loopSlotAudio } from '../loopSlotAudio';
+import { projectCommittedLoopSlots } from '../projectCommittedLoopSlots';
 import { publishCommittedLoopTake } from '../publishCommittedLoopTake';
 import { resetLoopStationForProject } from '../resetLoopStationForProject';
 import { updateLoopSlot } from '../updateLoopSlot';
@@ -90,6 +93,20 @@ async function finishTake(...bufferIds: string[]): Promise<void> {
         publication.previousBufferId = previous.audioBufferId;
     }
     await publishCommittedLoopTake(publication);
+}
+
+/** The handlers and replay contracts a boot registers. */
+function registerProduction(): void {
+    clearHandlerRegistry();
+    registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+}
+
+/** Runtime pads and live history go; the saved loops and the session history come back. */
+function reloadPage(): void {
+    undoHistoryStore.set({ past: [], future: [] });
+    registerProduction();
+    resetLoopStationForProject();
+    projectCommittedLoopSlots();
 }
 
 function pressUndoKey(): Promise<void> {
@@ -366,5 +383,54 @@ describe('Loop Station takes in app history', () => {
 
         expect(committed()).toEqual([loopOf('theirs')]);
         expect(pad()).toMatchObject({ audioBufferId: 'theirs' });
+    });
+
+    describe('after a page reload', () => {
+        beforeEach(async () => {
+            // Boot registers the replay contracts before any edit; session history keeps only what they cover.
+            registerProduction();
+            resetLoopStationForProject();
+            clearUndoHistory();
+            await executeUserAppAction({ type: 'editLoopStationSlot', payload: { kind: 'create', pad: PAD } });
+        });
+
+        afterEach(() => {
+            sessionStorage.removeItem('sourdaw-undo-session');
+        });
+
+        it('redoes an undone take into the slot the reload dropped, and reaches the history before it', async () => {
+            await finishTake('take-1');
+            await undo();
+
+            reloadPage();
+            expect(pad()).toBeUndefined();
+
+            await redo();
+            expect(committed()).toEqual([loopOf('take-1')]);
+            expect(pad()).toMatchObject({ state: 'stopped', audioBufferId: 'take-1' });
+            await undo();
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            expect(loopStationStore.value?.slots).toEqual([]);
+        });
+
+        it('brings a cleared take back after the reload dropped its slot', async () => {
+            await finishTake('take-1');
+            await clearSlot(PAD.id);
+
+            reloadPage();
+            await undo();
+
+            expect(committed()).toEqual([loopOf('take-1')]);
+            expect(pad()).toMatchObject({ state: 'stopped', audioBufferId: 'take-1' });
+        });
+
+        it('undoes and redoes New slot when the reload already dropped the empty slot', async () => {
+            reloadPage();
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            await redo();
+
+            expect(pad()).toMatchObject({ ...PAD, state: 'empty' });
+        });
     });
 });

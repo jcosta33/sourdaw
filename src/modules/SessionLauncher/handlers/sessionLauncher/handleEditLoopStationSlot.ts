@@ -221,6 +221,18 @@ function refuseReplayWhileRecording(replaysRecordedHistory: boolean | undefined)
     return { status: 'conflict', blocked: true, reported: true, reason: 'A loop slot is recording.' };
 }
 
+// A page reload keeps only the pads that hold a take, so replayed history can meet one that is gone.
+function isPadGone(slotId: string): boolean {
+    return !readPad(slotId) && !readCommitted(slotId);
+}
+
+function readDroppedPad(payload: Exclude<Payload, { kind: 'completeTake' | 'create' }>): LoopSlot | undefined {
+    if (payload.kind !== 'restore' || !canAddPad(payload.pad)) {
+        return undefined;
+    }
+    return createEmptyLoopSlot(payload.pad);
+}
+
 function editExistingPad(
     payload: Exclude<Payload, { kind: 'completeTake' | 'create' }>,
     replaysRecordedHistory: boolean | undefined
@@ -230,7 +242,7 @@ function editExistingPad(
     }
 
     const slotId = payload.kind === 'restore' ? payload.pad.id : payload.slotId;
-    const pad = readPad(slotId);
+    const pad = readPad(slotId) ?? readDroppedPad(payload);
     // Removing a pad must never take a recorded loop with it, so it expects none.
     const expectedBufferId = payload.kind === 'remove' ? undefined : payload.expectedBufferId;
     if (!pad || !hasActiveTrack(pad.trackId) || readCommitted(slotId)?.audioBufferId !== expectedBufferId) {
@@ -257,6 +269,9 @@ export const handleEditLoopStationSlot = createHandler<'editLoopStationSlot'>({
         }
         if (payload.kind === 'create') {
             return createPad(payload.pad);
+        }
+        if (payload.kind === 'remove' && context?.replaysRecordedHistory && isPadGone(payload.slotId)) {
+            return { status: 'written' };
         }
         return editExistingPad(payload, context?.replaysRecordedHistory);
     },
