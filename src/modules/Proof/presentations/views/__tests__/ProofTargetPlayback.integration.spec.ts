@@ -106,8 +106,8 @@ describe('master Proof target playback', () => {
     beforeEach(async () => {
         fillAudioEngineToken();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
-        installAudioPlatform();
         registerDeviceEnginePorts();
+        installAudioPlatform();
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         configureAutomergeStoragePort(null);
