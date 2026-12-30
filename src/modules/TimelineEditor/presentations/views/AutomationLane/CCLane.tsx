@@ -16,6 +16,7 @@ import {
 import { type MidiCC } from '../../../models/MidiNoteViewTypes';
 import { handleClipLaneInsertKeyDown, readLaneValueAtBeat } from '../../helpers/clipLaneKeyboardInsert';
 import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
+import { POINT_LANE_LEAD } from '../../helpers/pianoRollConstants';
 import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
 import { useLaneDragSession, type LanePointerPosition } from '../../hooks/useLaneDragSession';
 
@@ -313,7 +314,7 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
             ref={containerRef}
             // `clip`, not `hidden`: a hidden box is a scroll container, which the sticky canvas would pin to.
             className="relative h-full w-full cursor-crosshair overflow-clip outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
-            style={{ touchAction: 'none' }}
+            style={{ touchAction: 'none', overflowClipMargin: POINT_LANE_LEAD }}
             onClick={handleContainerClick}
             onKeyDown={(event) => handleClipLaneInsertKeyDown(event, insertPointAtPlayhead)}
             role="toolbar"

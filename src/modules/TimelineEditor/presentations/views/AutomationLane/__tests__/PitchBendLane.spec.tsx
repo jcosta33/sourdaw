@@ -383,6 +383,21 @@ describe('PitchBendLane', () => {
             );
         });
 
+        it('shows the whole press area of a point at beat 0, where a click adds no second point', () => {
+            seedPoint();
+            const { container } = render(<PitchBendLane {...defaultProps} />);
+            const point = getPoint(container);
+
+            // Half of the 10px press area lies left of beat 0, and the lane clips that much further out.
+            expect(point.style.left).toBe('0px');
+            expect(point).toHaveClass('size-2.5', '-translate-x-1/2');
+            expect(screen.getByRole('toolbar').style.overflowClipMargin).toBe('5px');
+
+            fireEvent.click(point, { clientX: -4, clientY: 40 });
+
+            expect(addPitchBend).not.toHaveBeenCalled();
+        });
+
         it.each([
             { to: 'bottom edge', clientY: 84, value: -8192 },
             { to: 'top edge', clientY: 0, value: 8191 },
