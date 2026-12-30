@@ -140,7 +140,8 @@ export const DeviceChainSection = ({ track }: DeviceChainSectionProps): ReactEle
                 </h3>
                 <InsertsAddMenu track={track} />
             </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
+            {/* The rows keep their place while the box that clips them starts a pixel left, clear of a lamp's ring. */}
+            <div className="-ml-px flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pl-px scrollbar-thin scrollbar-thumb-white/10">
                 <MidiFxSection track={track} />
                 {track.devices.map((device, index) => (
                     <DeviceRow
