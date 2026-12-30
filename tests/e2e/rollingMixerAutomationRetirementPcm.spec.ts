@@ -127,8 +127,11 @@ async function prepareLanes(page: Page, rate: number): Promise<string[]> {
             if (!track) {
                 throw new Error(`Missing ${name}`);
             }
+            if (track.clips.length !== 1) {
+                throw new Error(`Incomplete stereo fixture on ${name}`);
+            }
             const clip = track.clips[0];
-            const buffer = clip?.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : undefined;
+            const buffer = clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : undefined;
             if (
                 !buffer ||
                 buffer.sampleRate !== rate ||
@@ -142,7 +145,6 @@ async function prepareLanes(page: Page, rate: number): Promise<string[]> {
                 track.pan !== 0 ||
                 track.muted ||
                 track.devices.length > 0 ||
-                track.clips.length !== 1 ||
                 track.sends.length > 0 ||
                 !masterId ||
                 track.outputId !== masterId
@@ -152,7 +154,10 @@ async function prepareLanes(page: Page, rate: number): Promise<string[]> {
             return track;
         });
         for (const track of tracks) {
-            await executeAppAction({ type: 'setTrackGain', payload: { trackId: track.id, gain: base } });
+            await executeAppAction({
+                type: 'setTrackGain',
+                payload: { trackId: track.id, gain: base, expectedGain: track.gain },
+            });
             await executeAppAction({ type: 'setAutomationMode', payload: { trackId: track.id, mode: 'read' } });
         }
         restoreAutomationLanes(
