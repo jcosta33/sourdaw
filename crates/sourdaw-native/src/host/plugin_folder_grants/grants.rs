@@ -8,7 +8,8 @@ use super::refusal::PluginFolderRefusal;
 use super::store::{
     production_store_location, read_grants, save_grants, MAX_PLUGIN_FOLDER_GRANTS, WRITE_LOCK,
 };
-use super::validation::{revalidate, resolve_forbidden_root, validate_folder, ForbiddenRoots};
+use super::validate_folder;
+use super::validation::{revalidate, resolve_forbidden_root, ForbiddenRoots};
 
 /// One stored grant and whether it grants anything right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +25,7 @@ pub(crate) struct GrantStatus {
 /// A stored grant counts even while it is unavailable: once its folder is back
 /// it is authority again, with whatever was written there in the meantime.
 pub(crate) fn plugin_code_roots() -> Vec<PathBuf> {
-    plugin_code_roots_at(production_store_location().as_deref())
+    super::plugin_code_roots_at(production_store_location().as_deref())
 }
 
 /// [`plugin_code_roots`] over the grant store at `store`, if any.

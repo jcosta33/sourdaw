@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::host::plugin_scan_policy::ScanPathRefusal;
 
-use super::store::MAX_PLUGIN_FOLDER_GRANTS;
+use super::MAX_PLUGIN_FOLDER_GRANTS;
 
 /// Why a folder cannot be, or no longer is, a plugin folder.
 ///
