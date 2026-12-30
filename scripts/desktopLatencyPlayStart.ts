@@ -157,7 +157,7 @@ export function resolvePlayStart(probe: PlayStartProbe): PlayStartRecord {
     };
 }
 
-/** One line for the play-start bracket, printed alongside the rest of a run's console output. */
+/** One `reportLeg`-style line for the play-start bracket, printed alongside the rest of a run's console output. */
 export function describePlayStart(record: PlayStartRecord): string {
     if ('outcome' in record) {
         return `play start: not observed — ${record.reason}`;

@@ -533,9 +533,9 @@ describe('Fader', () => {
     });
 
     /**
-     * The settle-then-commit half of the `onChange` contract. Without it a caller
-     * that persists on every sample turns one drag into one project write per
-     * pointer move — and one undo entry each.
+     * The settle-then-commit half of the `onChange` contract, mirroring
+     * `RotaryKnob`. Without it a caller that persists on every sample turns one
+     * drag into one project write per pointer move — and one undo entry each.
      */
     describe('gesture settling', () => {
         type ChangeSpy = ReturnType<typeof vi.fn<(value: number, isTransient?: boolean) => void>>;

@@ -4,9 +4,9 @@
  * back off the packed binary.
  *
  * Fuses are bytes patched into the shipped Electron binary — on macOS into
- * `Electron Framework`, not the app's own executable — so they are the only
- * hardening in this repository that cannot be expressed in code the shell
- * runs. The fuses set here:
+ * the Electron framework binary, not the app's own executable — so they are
+ * the only hardening in this repository that cannot be expressed in code the
+ * shell runs. The fuses set here:
  *
  * - `RunAsNode: false` — `ELECTRON_RUN_AS_NODE=1` in the environment otherwise
  *   turns the signed, entitled app bundle into a general-purpose Node
@@ -15,10 +15,9 @@
  *   candidate plugin — which this fuse silently broke: the child started
  *   the full Electron application instead, every candidate burned its bound,
  *   and the scan budget expired before a musician's plugin was ever reached.
- *   The leaf now runs in `sourdaw-plugin-scan-helper`, a native executable the
- *   application ships and the Rust scan policy launches directly, so this fuse
- *   holds with no exception: nothing in the shell needs `ELECTRON_RUN_AS_NODE`
- *   any more.
+ *   The leaf now runs in a native plugin-scan helper the application ships and
+ *   the Rust scan policy launches directly, so this fuse holds with no
+ *   exception: nothing in the shell needs `ELECTRON_RUN_AS_NODE` any more.
  * - `OnlyLoadAppFromAsar: true` — collapses Electron's archive search to a
  *   single entry, so dropping an unpacked app directory beside the archive
  *   cannot substitute code for the shipped app.
@@ -113,8 +112,8 @@ export const resolvePackagedResourcesPath = (context: AfterPackContext): string 
 };
 
 // electron-builder cleans up the extracted distribution before afterExtract: macOS moves both
-// legal files into the app bundle's Resources, while other platforms retain them at appOutDir.
-// All platforms rename the extracted license file during that cleanup.
+// legal files into the app bundle's resource directory, while other platforms retain them at
+// appOutDir. All platforms rename the extracted license file during that cleanup.
 export const stageElectronLegalFiles = async (
     context: AfterPackContext,
     contract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
