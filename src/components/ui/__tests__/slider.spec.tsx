@@ -154,6 +154,193 @@ describe('Slider', () => {
         expect(onValueCommit).toHaveBeenCalledWith([150]);
     });
 
+    describe('the bar form', () => {
+        const partOf = (container: HTMLElement, slot: string): HTMLElement => {
+            const part = container.querySelector(`[data-slot="${slot}"]`);
+            if (!(part instanceof HTMLElement)) {
+                throw new TypeError(`Missing ${slot}`);
+            }
+            return part;
+        };
+
+        /** jsdom lays nothing out, so the root gets a 100px box and the capture a browser would hold. */
+        const layOut = (container: HTMLElement): HTMLElement => {
+            const root = partOf(container, 'slider');
+            let held = false;
+            Object.defineProperties(root, {
+                setPointerCapture: { configurable: true, value: () => (held = true) },
+                releasePointerCapture: { configurable: true, value: () => (held = false) },
+                hasPointerCapture: { configurable: true, value: () => held },
+            });
+            vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 26));
+            return root;
+        };
+
+        it('is a named slider with no cap, on a 24px target', () => {
+            render(<Slider look="bar" defaultValue={[50]} aria-label="Send" />);
+            const thumb = screen.getByRole('slider', { name: 'Send' });
+
+            expect(thumb).toHaveAttribute('aria-valuenow', '50');
+            expect(thumb).toHaveClass('h-6', 'w-4');
+            expect(thumb.querySelector('span')).toBeNull();
+        });
+
+        it('lays a 3px slot across the whole row, with a line in it only in forced colours', () => {
+            const { container } = render(<Slider look="bar" defaultValue={[50]} aria-label="Send" />);
+            const track = partOf(container, 'slider-track');
+
+            expect(track).toHaveClass(
+                'h-[3px]',
+                'w-full',
+                'bg-slider-slot',
+                'forced-colors:before:absolute',
+                'forced-colors:before:bg-[CanvasText]'
+            );
+            expect(track).not.toHaveClass('data-[orientation=horizontal]:mx-0.5');
+            expect(track).not.toHaveClass('before:absolute');
+            expect(track).not.toHaveClass('before:bg-slider-line');
+        });
+
+        it.each([
+            { value: 0, right: '100%' },
+            { value: 25, right: '75%' },
+            { value: 100, right: '0%' },
+        ])('ends the fill at $value of the full width', ({ value, right }) => {
+            const { container } = render(<Slider look="bar" value={[value]} aria-label="Send" />);
+            const fill = partOf(container, 'slider-range');
+
+            expect(fill.style.left).toBe('0%');
+            expect(fill.style.right).toBe(right);
+        });
+
+        it('takes 26px of height, or the height its caller gives', () => {
+            const plain = render(<Slider look="bar" aria-label="Send" />);
+            const sized = render(<Slider look="bar" className="h-8" aria-label="Tall send" />);
+
+            expect(partOf(plain.container, 'slider')).toHaveClass('h-[26px]');
+            expect(partOf(sized.container, 'slider')).toHaveClass('h-8');
+            expect(partOf(sized.container, 'slider')).not.toHaveClass('h-[26px]');
+        });
+
+        it('takes a press, a drag and an arrow key through one commit each', () => {
+            const calls: [string, number[]][] = [];
+            const { container } = render(
+                <Slider
+                    look="bar"
+                    defaultValue={[20]}
+                    onValueChange={(next) => calls.push(['change', next])}
+                    onValueCommit={(next) => calls.push(['commit', next])}
+                    aria-label="Send"
+                />
+            );
+            const root = layOut(container);
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 40, clientY: 2 });
+            fireEvent.pointerMove(root, { pointerId: 1, clientX: 65, clientY: 2 });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+            fireEvent.lostPointerCapture(root, { pointerId: 1 });
+            fireEvent.keyDown(screen.getByRole('slider', { name: 'Send' }), { key: 'ArrowRight' });
+
+            expect(calls).toEqual([
+                ['change', [40]],
+                ['change', [65]],
+                ['commit', [65]],
+                ['change', [66]],
+                ['commit', [66]],
+            ]);
+        });
+
+        it('refuses a press, keys, a double click and a modified click when disabled', () => {
+            const onValueChange = vi.fn();
+            const onValueCommit = vi.fn();
+            const { container } = render(
+                <Slider
+                    look="bar"
+                    disabled
+                    value={[30]}
+                    defaultValue={[25]}
+                    onValueChange={onValueChange}
+                    onValueCommit={onValueCommit}
+                    aria-label="Send"
+                />
+            );
+            const root = layOut(container);
+            const thumb = screen.getByRole('slider', { name: 'Send' });
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 80, clientY: 2 });
+            fireEvent.pointerMove(root, { pointerId: 1, clientX: 90, clientY: 2 });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+            fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+            fireEvent.keyDown(thumb, { key: 'End' });
+            fireEvent.doubleClick(thumb);
+            fireEvent.pointerDown(thumb, { pointerId: 2, metaKey: true });
+
+            expect(screen.queryByRole('textbox')).toBeNull();
+            expect(onValueChange).not.toHaveBeenCalled();
+            expect(onValueCommit).not.toHaveBeenCalled();
+            expect(root).not.toHaveClass('data-[disabled]:opacity-50');
+            expect(partOf(container, 'slider-range')).toHaveClass('bg-choice-idle', 'forced-colors:bg-[GrayText]');
+        });
+
+        it('keeps the level of an off bar readable and editable', () => {
+            const onValueCommit = vi.fn();
+            const { container } = render(
+                <Slider
+                    look="bar"
+                    off
+                    value={[30]}
+                    defaultValue={[25]}
+                    onValueChange={vi.fn()}
+                    onValueCommit={onValueCommit}
+                    aria-label="Send"
+                />
+            );
+            const thumb = screen.getByRole('slider', { name: 'Send' });
+
+            expect(thumb).toHaveAttribute('aria-valuenow', '30');
+            expect(partOf(container, 'slider-range')).toHaveClass('bg-choice-idle', 'forced-colors:bg-[GrayText]');
+
+            fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+            fireEvent.doubleClick(thumb);
+            fireEvent.change(screen.getByRole('textbox'), { target: { value: '80' } });
+            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+            fireEvent.pointerDown(thumb, { pointerId: 1, metaKey: true });
+
+            expect(onValueCommit.mock.calls).toEqual([[[31]], [[80]], [[25]]]);
+        });
+
+        it('fills a bar that is on with the patina, and Highlight in forced colours', () => {
+            const { container } = render(<Slider look="bar" value={[30]} aria-label="Send" />);
+            const fill = partOf(container, 'slider-range');
+
+            expect(fill).toHaveClass('bg-control-fill-patina', 'forced-colors:bg-[Highlight]');
+            expect(fill).not.toHaveClass('bg-choice-idle');
+        });
+
+        it('draws the focus line inside the row while the thumb has keyboard focus', () => {
+            const { container } = render(<Slider look="bar" aria-label="Send" />);
+
+            expect(partOf(container, 'slider')).toHaveClass(
+                'outline-ring',
+                'has-[[data-slot=slider-thumb]:focus-visible]:outline-1',
+                'has-[[data-slot=slider-thumb]:focus-visible]:-outline-offset-1'
+            );
+        });
+
+        it.each([
+            { value: 0, left: '0px' },
+            { value: 100, left: '-32px' },
+        ])('keeps the typed-value box inside the row at $value', ({ value, left }) => {
+            render(<Slider look="bar" value={[value]} aria-label="Send" />);
+            fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+            const box = screen.getByRole('textbox');
+
+            expect(box.style.left).toBe(left);
+            expect(box).toHaveClass('top-1/2', '-translate-y-1/2');
+            expect(box).not.toHaveClass('-top-6');
+        });
+    });
+
     describe('gesture completion', () => {
         type Harness = {
             view: RenderResult;

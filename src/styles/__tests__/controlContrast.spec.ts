@@ -665,3 +665,24 @@ describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
         expect(failures).toEqual([]);
     });
 });
+
+describe.each(THEMES)('list row level bar contrast in %s', (theme) => {
+    // The row's ground, not the slot, is what both fills are held to: light's slot is a mid tone near the fills.
+    it.each([
+        { name: 'on', off: false },
+        { name: 'off', off: true },
+    ])('keeps the fill of a bar that is $name at 3:1 or better on the row', ({ off }) => {
+        const { container } = render(createElement(Slider, { look: 'bar', off, value: [50], 'aria-label': 'Send' }));
+        const fill = container.querySelector('[data-slot="slider-range"]');
+        if (fill === null) {
+            throw new Error('The Slider draws no fill');
+        }
+        const name = Array.from(fill.classList).find((className) => className.startsWith('bg-'));
+        if (name === undefined) {
+            throw new Error(`No fill among: ${fill.className}`);
+        }
+        const color = tokenColor(theme, `--color-${name.slice('bg-'.length)}`);
+
+        expect(shortfalls(theme, color, rowGrounds(theme), 3)).toEqual([]);
+    });
+});
