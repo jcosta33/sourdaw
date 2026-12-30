@@ -225,7 +225,8 @@ function parseCheckoutIdentity(value: unknown): CheckoutIdentity | undefined {
     if (!Array.isArray(parsed) || parsed.length !== 3) {
         return undefined;
     }
-    const [device, inode, birthtimeMs] = parsed;
+    const entries: unknown[] = parsed;
+    const [device, inode, birthtimeMs] = entries;
     if (typeof device !== 'number' || typeof inode !== 'number' || typeof birthtimeMs !== 'number') {
         return undefined;
     }
