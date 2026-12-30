@@ -517,7 +517,7 @@ describe('Explain reaches the shared answer kernel', () => {
                 .filter((_line, index) => lines[index - 1] === 'built_in_device_browser_availability:')
                 .map((line) => JSON.parse(line));
             expect(facts).toEqual(expectedAvailability ? [{ name: 'Crumbs', browserAvailability: 'unavailable' }] : []);
-        },
+        }
     );
 
     it.each([
