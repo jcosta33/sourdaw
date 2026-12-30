@@ -12,6 +12,7 @@ import {
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { Stack } from '#/components/layout';
+import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { automationStore } from '#/modules/Automation/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -279,6 +280,7 @@ export const TrackListView = ({
                 event.stopPropagation();
                 const track = visibleTracks.find((time) => time.id === selectedTrackId);
                 if (track) {
+                    const originalGrid = gridRef.current;
                     void (async () => {
                         const ok = await confirmUser({
                             title: `Delete "${track.name}"?`,
@@ -290,10 +292,21 @@ export const TrackListView = ({
                             // Same gesture as the context menu's Delete Track,
                             // so it takes the same undoable route: the bare
                             // `removeTrack` use case captures nothing for undo.
-                            void executeUserAppAction({
-                                type: 'removeTrack',
-                                payload: { trackId: selectedTrackId },
-                            });
+                            void executeUserAppAction(
+                                {
+                                    type: 'removeTrack',
+                                    payload: { trackId: selectedTrackId },
+                                },
+                                {
+                                    onCommitted: () => {
+                                        requestAnimationFrame(() => {
+                                            if (originalGrid && !originalGrid.isConnected) {
+                                                focusLandmarkIfUnfocused();
+                                            }
+                                        });
+                                    },
+                                }
+                            );
                         }
                     })();
                 }
