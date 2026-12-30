@@ -3067,10 +3067,7 @@
     },
     "src/modules/AiRuntime/useCases/evaluateMetricGoalAdmission.ts": {
         "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-params": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/AiRuntime/useCases/evaluateRequestNumericLiterals.ts": {
@@ -3512,11 +3509,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/validateActionPayload.ts": {
-        "eslint/complexity": {
-            "count": 3
         }
     },
     "src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts": {
