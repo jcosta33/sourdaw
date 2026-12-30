@@ -74,10 +74,14 @@ const recordingCanvas = (): {
     fills: FilledShape[];
     strokes: { color: string; points: [number, number][] }[];
     fonts: string[];
+    texts: string[];
+    rects: { color: string; box: number[]; textsBefore: number }[];
 } => {
     const fills: FilledShape[] = [];
     const strokes: { color: string; points: [number, number][] }[] = [];
     const fonts: string[] = [];
+    const texts: string[] = [];
+    const rects: { color: string; box: number[]; textsBefore: number }[] = [];
     let points: [number, number][] = [];
     const context = {
         fillStyle: '',
@@ -87,7 +91,9 @@ const recordingCanvas = (): {
         font: '',
         setTransform: vi.fn(),
         clearRect: vi.fn(),
-        fillRect: vi.fn(),
+        fillRect: (x: number, y: number, width: number, height: number) => {
+            rects.push({ color: context.fillStyle, box: [x, y, width, height], textsBefore: texts.length });
+        },
         beginPath: () => {
             points = [];
         },
@@ -106,14 +112,15 @@ const recordingCanvas = (): {
             const top = Math.min(...points.map(([, y]) => y));
             fills.push({ color: context.fillStyle, top, points });
         },
-        fillText: () => {
+        fillText: (text: string) => {
             fonts.push(context.font);
+            texts.push(text);
         },
         measureText: () => ({ width: 30 }),
     };
     const canvas = document.createElement('canvas');
     Object.defineProperty(canvas, 'getContext', { value: () => context });
-    return { canvas, fills, strokes, fonts };
+    return { canvas, fills, strokes, fonts, texts, rects };
 };
 
 const audioClip = (overrides: Partial<Clip> = {}): Clip => ({
@@ -183,14 +190,62 @@ describe('drawWaveform', () => {
         resetResolvedTokenCache();
         const scene = sceneFor(audioClip());
 
-        const { fonts, canvas } = drawScene({
+        const { fonts, rects } = drawScene({
             ...scene,
             warpState: { ...scene.warpState, enabled: true, markers: [{ id: 'm', originalBeat: 1, warpedBeat: 1 }] },
         });
 
         expect(fonts).toEqual([`500 11px ${SANS_LIST}`]);
-        // A ground just larger than the 30 wide label at x 45, over the wave's lower edge at 172.
-        expect(canvas.getContext('2d')?.fillRect).toHaveBeenCalledWith(44, 158, 32, 12);
+        // A ground just larger than the 30 wide label at x 45, over the wave's lower edge at 172, painted before it.
+        expect(rects).toContainEqual({ color: DARK.row, box: [44, 158, 32, 12], textsBefore: 0 });
+    });
+
+    const drawMarkers = (beats: number[], leftBeat = 0) => {
+        const scene = sceneFor(audioClip());
+        const recording = recordingCanvas();
+        drawWaveform({
+            canvas: recording.canvas,
+            devicePixelRatio: 1,
+            frame: { ...FRAME, leftBeat },
+            scene: {
+                ...scene,
+                warpState: {
+                    ...scene.warpState,
+                    enabled: true,
+                    markers: beats.map((beat) => ({ id: `m${beat}`, originalBeat: beat, warpedBeat: beat })),
+                },
+                formatPosition: (beat) => `b${beat}`,
+            },
+        });
+        return recording;
+    };
+
+    // At 40 a beat, a 30 wide label needs 39 to the next line.
+    it('labels a marker only when its text fits before the next marker', () => {
+        expect(drawMarkers([1, 1.5]).texts).toEqual(['b1.5']);
+        expect(drawMarkers([1, 1]).texts).toEqual(['b1']);
+    });
+
+    it('leaves a marker just before the clip end unlabelled', () => {
+        expect(drawMarkers([2, 3.8]).texts).toEqual(['b2']);
+    });
+
+    it('labels the same markers at another scroll position', () => {
+        expect(drawMarkers([1, 1.5, 2.8]).texts).toEqual(['b1.5', 'b2.8']);
+        expect(drawMarkers([1, 1.5, 2.8], 1.2).texts).toEqual(['b1.5', 'b2.8']);
+    });
+
+    it('outlines each flag in the row colour', () => {
+        const { strokes } = drawMarkers([1]);
+
+        expect(strokes).toContainEqual({
+            color: DARK.row,
+            points: [
+                [35.5, 18],
+                [44.5, 18],
+                [40, 24.5],
+            ],
+        });
     });
 
     it('scales the bright wave by clip gain and fades while the recording stays dim at full height', () => {
@@ -259,6 +314,10 @@ describe('drawWaveform detail', () => {
         );
 
         const outsideXs = fills.find((fill) => fill.color === palette.dimOutside)?.points.map(([x]) => x) ?? [];
+        // Against black, the darker of the two has the lower contrast.
+        expect(contrastRatio(hex(palette.dimOutside), '#000000')).toBeLessThan(
+            contrastRatio(hex(palette.dimInside), '#000000')
+        );
         expect(topAt(palette.dimOutside, 20.5)).toBeCloseTo(MIDDLE - HALF_LEVEL);
         expect(topAt(palette.dimInside, 60.5)).toBeCloseTo(MIDDLE - HALF_LEVEL);
         expect(outsideXs).not.toContain(60.5);

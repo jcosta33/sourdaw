@@ -181,7 +181,7 @@ export const useWaveformAudioDrop = (
     isDragging: boolean;
     bufferVersion: number;
     handleDragOver: (event: DragEvent<HTMLDivElement>) => void;
-    handleDragLeave: () => void;
+    handleDragLeave: (event: DragEvent<HTMLDivElement>) => void;
     handleDrop: (event: DragEvent<HTMLDivElement>) => Promise<void>;
 } => {
     const [isDragging, setIsDragging] = useState(false);
@@ -191,7 +191,10 @@ export const useWaveformAudioDrop = (
         event.preventDefault();
         setIsDragging(true);
     };
-    const handleDragLeave = (): void => {
+    const handleDragLeave = (event: DragEvent<HTMLDivElement>): void => {
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) {
+            return;
+        }
         setIsDragging(false);
     };
     const handleDrop = async (event: DragEvent<HTMLDivElement>): Promise<void> => {

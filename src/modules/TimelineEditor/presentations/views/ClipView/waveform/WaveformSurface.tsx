@@ -86,7 +86,7 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
 
     return (
         <div
-            className="flex min-h-0 flex-1"
+            className="relative flex min-h-0 flex-1"
             onDragOver={drop.handleDragOver}
             onDragLeave={drop.handleDragLeave}
             onDrop={drop.handleDrop}
@@ -113,6 +113,9 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
                     onContextMenu,
                 }}
             />
+            {drop.isDragging ? (
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[var(--color-choice-fill)]" />
+            ) : null}
         </div>
     );
 };

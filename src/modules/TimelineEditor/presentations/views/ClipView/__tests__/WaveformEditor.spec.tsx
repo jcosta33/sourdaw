@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, createEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
@@ -1575,6 +1575,46 @@ describe('WaveformEditor', () => {
         fireEvent.dragOver(screen.getByText('Gain'));
 
         expect(screen.getByText('Drop an audio file here')).toHaveClass('bg-surface-overlay');
+    });
+
+    it('keeps the drop sentence while the drag moves to a child and hides it once it leaves the area', () => {
+        stubCanvasContext();
+        sizeElements(400, 219);
+        showClipsInStore([audioClip()]);
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
+        render(<WaveformEditor {...defaultProps} />);
+        const rail = screen.getByText('Gain');
+        // jsdom has no DragEvent, so the element moved to is set on the event by hand.
+        const leaveFor = (next: Element) => {
+            const event = createEvent.dragLeave(rail);
+            Object.defineProperty(event, 'relatedTarget', { value: next });
+            fireEvent(rail, event);
+        };
+
+        fireEvent.dragOver(rail);
+        leaveFor(screen.getByLabelText('Waveform editor'));
+        expect(screen.getByText('Drop an audio file here')).toBeInTheDocument();
+
+        leaveFor(document.body);
+        expect(screen.queryByText('Drop an audio file here')).not.toBeInTheDocument();
+    });
+
+    it('takes a file dropped on the level rail', async () => {
+        stubCanvasContext();
+        sizeElements(400, 219);
+        showClipsInStore([audioClip()]);
+        vi.mocked(decodeAudioFile).mockResolvedValue({ id: 'audio-dropped', buffer: decodedAudioBuffer() });
+        render(<WaveformEditor {...defaultProps} />);
+        const audioFile = new File(['data'], 'rail.wav', { type: 'audio/wav' });
+
+        fireEvent.drop(screen.getByText('Gain'), { dataTransfer: { files: [audioFile] } });
+
+        await waitFor(() => {
+            expect(vi.mocked(relinkClipAudioSource)).toHaveBeenCalledWith(
+                expect.objectContaining({ replacementBufferId: 'audio-dropped' })
+            );
+        });
+        expect(vi.mocked(decodeAudioFile)).toHaveBeenCalledWith(audioFile);
     });
 
     it('keeps the level rail as tall as the canvas viewport', () => {

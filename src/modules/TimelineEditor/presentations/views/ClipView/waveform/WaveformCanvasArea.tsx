@@ -27,13 +27,7 @@ export const WaveformCanvasArea = ({
             </div>
         </div>
         {isDraggingFile || !hasAudio ? (
-            <Row
-                justify="center"
-                className={cn(
-                    'pointer-events-none absolute inset-0',
-                    isDraggingFile && 'bg-[var(--color-choice-fill)]'
-                )}
-            >
+            <Row justify="center" className="pointer-events-none absolute inset-0 z-10">
                 <span className={cn('text-xs text-foreground', hasAudio && 'rounded-sm bg-surface-overlay px-2 py-1')}>
                     Drop an audio file here
                 </span>

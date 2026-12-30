@@ -11,7 +11,7 @@ const LABEL_BASELINE_GAP = 5;
 const LABEL_GAP = 4;
 const LABEL_ASCENT = 9;
 const LABEL_HEIGHT = 12;
-/** How far left of the view a marker can stand and still reach into it with its label. */
+/** Wider than any label: how far off the view a marker still decides or shows one. */
 const LABEL_REACH = 120;
 const SAME_BEAT = 1e-6;
 
@@ -33,13 +33,14 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
     ctx.textAlign = 'left';
 
-    const placed = timeline.placeMarkers(
-        warpState.markers,
-        beatAtX(frame, -LABEL_REACH),
-        beatAtX(frame, frame.width + FLAG_HALF_WIDTH)
-    );
-    let labelEnd = -Infinity;
-    for (const { beat, originalBeat } of placed.toSorted((left, right) => left.beat - right.beat)) {
+    const placed = timeline
+        .placeMarkers(warpState.markers, beatAtX(frame, -LABEL_REACH), beatAtX(frame, frame.width + LABEL_REACH))
+        .toSorted((left, right) => left.beat - right.beat);
+    const markers = placed.filter((entry, index) => {
+        const previous = placed[index - 1];
+        return !previous || entry.beat - previous.beat > SAME_BEAT;
+    });
+    for (const [index, { beat, originalBeat }] of markers.entries()) {
         const x = xAtBeat(frame, beat);
 
         ctx.fillStyle = palette.markerLine;
@@ -51,23 +52,35 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
         ctx.lineTo(x, layout.waveTop + FLAG_HEIGHT);
         ctx.closePath();
         ctx.fill();
+        // A boosted wave can reach the flag, so it is outlined off it.
+        ctx.strokeStyle = rowColorAt(beat, scene, palette);
+        ctx.lineWidth = 1;
+        ctx.stroke();
 
         const labelX = x + LABEL_INSET;
-        if (labelX < labelEnd) {
-            continue;
-        }
         let text = formatPosition(beat);
         if (Math.abs(beat - originalBeat) > SAME_BEAT) {
             text = `was ${formatPosition(originalBeat)}`;
         }
         const textWidth = ctx.measureText(text).width;
+        const nextLine = nextLineBeat(beat, markers[index + 1]?.beat, scene);
+        if (labelX + textWidth + LABEL_GAP > xAtBeat(frame, nextLine)) {
+            continue;
+        }
         const baseline = waveBottom - LABEL_BASELINE_GAP;
         ctx.fillStyle = rowColorAt(beat, scene, palette);
         ctx.fillRect(labelX - 1, baseline - LABEL_ASCENT, textWidth + 2, LABEL_HEIGHT);
         ctx.fillStyle = palette.label;
         ctx.fillText(text, labelX, baseline);
-        labelEnd = labelX + textWidth + LABEL_GAP;
     }
+}
+
+/** The closest line to the right of a marker: the next marker or a clip edge. */
+function nextLineBeat(beat: number, nextMarkerBeat: number | undefined, scene: WaveformScene): number {
+    const clipWindow = scene.timeline.clipWindow;
+    const lines = [nextMarkerBeat, clipWindow?.startBeat, clipWindow?.endBeat];
+    const ahead = lines.filter((line): line is number => line !== undefined && line > beat + SAME_BEAT);
+    return Math.min(Infinity, ...ahead);
 }
 
 function rowColorAt(beat: number, scene: WaveformScene, palette: WaveformPalette): string {
