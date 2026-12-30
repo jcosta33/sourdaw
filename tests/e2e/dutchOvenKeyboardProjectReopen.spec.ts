@@ -161,7 +161,7 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
     await expect(decay).toBeFocused();
     await page.keyboard.press('Space');
 
-    const freeze = panel.getByRole('button', { name: 'Freeze' });
+    const freeze = panel.getByRole('button', { name: 'Freeze', exact: true });
     await freeze.focus();
     await page.keyboard.press('Space');
     await expect(freeze).toHaveAttribute('aria-pressed', 'true');
@@ -217,7 +217,10 @@ test('Dutch Oven keyboard decay EQ edits survive a project reopen', async ({ pag
             .getByRole('button', { name: 'Decay EQ' });
         await restoredDecay.focus();
         await reopened.keyboard.press('Space');
-        await expect(restoredPanel.getByRole('button', { name: 'Freeze' })).toHaveAttribute('aria-pressed', 'true');
+        await expect(restoredPanel.getByRole('button', { name: 'Freeze', exact: true })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
         const restoredBand = restoredPanel.getByRole('slider', { name: 'Decay EQ Mid' });
         await expect(restoredBand).toHaveValue(edited);
         await restoredBand.focus();
