@@ -36,8 +36,8 @@ import {
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { defaultTransportState, playheadClockRef, transportStore } from '#/modules/Transport/stores';
 import { setPlayback, stopPlayback } from '#/modules/Transport/useCases';
-import { createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
 
+import { createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
 import { selectProofPatch } from '../../../useCases/selectProofPatch';
 
