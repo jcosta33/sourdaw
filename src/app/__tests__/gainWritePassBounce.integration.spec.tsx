@@ -140,7 +140,9 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
         const copyIds = pointIds(copy);
         expect(copyIds.size).toBe(sourceIds.size);
         expect([...copyIds].every((id) => !sourceIds.has(id))).toBe(true);
-        expect(copy.points.every((point) => point.id !== undefined)).toBe(true);
+        expect(copy.points.map((point) => point.id !== undefined)).toEqual(
+            source.points.map((point) => point.id !== undefined)
+        );
         expect(copyComp.editId).not.toBe(sourceComp.editId);
         const passIds = new Map(sourceComp.passes.map((pass, index) => [pass.id, copyComp.passes[index]?.id]));
         expect(copyComp.passes).toHaveLength(sourceComp.passes.length);
