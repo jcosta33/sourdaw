@@ -21,7 +21,6 @@ export const OrphanLoopSlots = (): ReactElement | null => {
     return (
         <section
             aria-label="Loops with missing tracks"
-            tabIndex={0}
             className="max-h-24 shrink-0 overflow-y-auto border-b border-border-hairline px-3 py-2"
         >
             <p className="text-xs text-muted-foreground">These loops cannot play because their tracks are missing.</p>

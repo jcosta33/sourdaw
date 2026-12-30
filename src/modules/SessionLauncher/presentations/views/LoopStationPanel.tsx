@@ -33,9 +33,9 @@ import { toggleArm } from '../../useCases/loopStation/toggleArm';
 import { toggleSync } from '../../useCases/loopStation/toggleSync';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
 
-import { OrphanLoopSlots } from './OrphanLoopSlots';
 import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
 import { LoopStationBarReadout } from './LoopStationBarReadout';
+import { OrphanLoopSlots } from './OrphanLoopSlots';
 
 const emptyLoopState: LoopStationState = {
     slots: [],

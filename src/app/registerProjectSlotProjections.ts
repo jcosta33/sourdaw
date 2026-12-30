@@ -37,7 +37,10 @@ type ProjectSlotProjections = Parameters<typeof projectSlotProjectionRegistry.co
 const productionTrackLoopOwnership = {
     snapshot: readCommittedTrackLoopSlots,
     stageRemove: (trackId: string) =>
-        stageTrackLoopRemoval(trackId, hasLiveTrackReference(trackId, trackStore.value?.tracks, arrangementStore.value)),
+        stageTrackLoopRemoval(
+            trackId,
+            hasLiveTrackReference(trackId, trackStore.value?.tracks, arrangementStore.value)
+        ),
     stageRestore: stageTrackLoopRestore,
 };
 
