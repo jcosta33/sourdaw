@@ -1086,8 +1086,13 @@ describe('initial browser playback window', () => {
         };
         await startPlayback();
         expect(sources).toHaveLength(2);
-        expect(sources[0]!.start).toHaveBeenCalledExactlyOnceWith(8.1, 0.25);
-        const liveStart = sources[1]!.start.mock.calls[0];
+        const startArgCount = (source: SourceStart): number => source.start.mock.calls[0]?.length ?? 0;
+        const liveSources = sources.filter((source) => startArgCount(source) === 3);
+        const frozenSources = sources.filter((source) => startArgCount(source) === 2);
+        expect(liveSources).toHaveLength(1);
+        expect(frozenSources).toHaveLength(1);
+        expect(frozenSources[0]!.start).toHaveBeenCalledExactlyOnceWith(8.1, 0.25);
+        const liveStart = liveSources[0]!.start.mock.calls[0];
         expect(liveStart?.[0]).toBeCloseTo(8.1, 12);
         expect(liveStart?.[1]).toBeCloseTo(0.35, 12);
         expect(liveStart?.[2]).toBeCloseTo(0.25, 12);
