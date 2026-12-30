@@ -9,15 +9,20 @@ type StepVelocityDrag = {
 
 /** A press toggles a step; with Alt held it starts a drag that sets the step's velocity instead. */
 export function useStepVelocityDrag({ onToggleStep, onSetVelocity }: StepVelocityDrag) {
-    const dragRef = useRef<{ padIndex: number; stepIndex: number; startY: number } | null>(null);
+    const dragRef = useRef<{ padIndex: number; stepIndex: number; startY: number; startVelocity: number } | null>(null);
 
-    function handleStepPointerDown(padIndex: number, stepIndex: number, event: PointerEvent<HTMLDivElement>): void {
+    function handleStepPointerDown(
+        padIndex: number,
+        stepIndex: number,
+        startVelocity: number,
+        event: PointerEvent<HTMLDivElement>
+    ): void {
         if (event.button > 0) {
             return;
         }
 
         if (event.altKey) {
-            dragRef.current = { padIndex, stepIndex, startY: event.clientY };
+            dragRef.current = { padIndex, stepIndex, startY: event.clientY, startVelocity };
             event.currentTarget.setPointerCapture(event.pointerId);
             return;
         }
@@ -31,7 +36,7 @@ export function useStepVelocityDrag({ onToggleStep, onSetVelocity }: StepVelocit
         }
 
         const delta = dragRef.current.startY - event.clientY;
-        const velocity = clampStepStrength(0.5 + delta / 100);
+        const velocity = clampStepStrength(dragRef.current.startVelocity + delta / 100);
         onSetVelocity(dragRef.current.padIndex, dragRef.current.stepIndex, velocity);
     }
 

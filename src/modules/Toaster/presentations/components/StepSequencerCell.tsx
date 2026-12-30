@@ -15,7 +15,12 @@ type StepSequencerCellProps = {
     step: Step;
     isCurrent: boolean;
     narrowSteps: boolean;
-    onPointerDown: (padIndex: number, stepIndex: number, event: React.PointerEvent<HTMLDivElement>) => void;
+    onPointerDown: (
+        padIndex: number,
+        stepIndex: number,
+        startVelocity: number,
+        event: React.PointerEvent<HTMLDivElement>
+    ) => void;
     onToggle: (padIndex: number, stepIndex: number) => void;
     onSetVelocity: (padIndex: number, stepIndex: number, velocity: number) => void;
     onOpenMenu: (padIndex: number, stepIndex: number, anchor: StepCardAnchor) => void;

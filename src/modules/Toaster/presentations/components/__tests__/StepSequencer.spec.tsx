@@ -249,6 +249,33 @@ describe('StepSequencer — pointer interaction', () => {
         expect(stepIdx).toBe(1);
         expect(velocity).toBeGreaterThan(0.5);
     });
+
+    it('adjusts the existing step velocity during an alt-drag', () => {
+        const onSetVelocity = vi.fn();
+        const pattern = makePattern(1, 2);
+        pattern.tracks[0]!.steps[1] = { ...baseStep, active: true, velocity: 0.75 };
+        render(
+            <StepSequencer
+                pattern={pattern}
+                pads={[makePad(0)]}
+                currentStep={0}
+                isPlaying={false}
+                onToggleStep={vi.fn()}
+                onSetVelocity={onSetVelocity}
+            />
+        );
+
+        const cell = screen.getAllByRole('checkbox')[1]!;
+        fireEvent.pointerDown(cell, { clientY: 50, pointerId: 1, altKey: true });
+        fireEvent.pointerMove(cell.parentElement!, { clientY: 40, pointerId: 1 });
+        expect(onSetVelocity).toHaveBeenLastCalledWith(0, 1, 0.85);
+        fireEvent.pointerMove(cell.parentElement!, { clientY: 100, pointerId: 1 });
+        expect(onSetVelocity).toHaveBeenLastCalledWith(0, 1, 0.25);
+        fireEvent.pointerMove(cell.parentElement!, { clientY: 0, pointerId: 1 });
+        expect(onSetVelocity).toHaveBeenLastCalledWith(0, 1, 1);
+        fireEvent.pointerMove(cell.parentElement!, { clientY: 150, pointerId: 1 });
+        expect(onSetVelocity).toHaveBeenLastCalledWith(0, 1, 0.05);
+    });
 });
 
 function queryStepCard(): HTMLElement | null {

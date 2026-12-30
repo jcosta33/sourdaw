@@ -9,7 +9,12 @@ type StepCellInputTarget = {
     padIndex: number;
     stepIndex: number;
     step: Step;
-    onPointerDown: (padIndex: number, stepIndex: number, event: PointerEvent<HTMLDivElement>) => void;
+    onPointerDown: (
+        padIndex: number,
+        stepIndex: number,
+        startVelocity: number,
+        event: PointerEvent<HTMLDivElement>
+    ) => void;
     onToggle: (padIndex: number, stepIndex: number) => void;
     onSetVelocity: (padIndex: number, stepIndex: number, velocity: number) => void;
     onOpenMenu: (padIndex: number, stepIndex: number, anchor: StepCardAnchor) => void;
@@ -42,7 +47,8 @@ export function getStepCellInput(target: StepCellInputTarget) {
     }
 
     return {
-        onPointerDown: (event: PointerEvent<HTMLDivElement>) => target.onPointerDown(padIndex, stepIndex, event),
+        onPointerDown: (event: PointerEvent<HTMLDivElement>) =>
+            target.onPointerDown(padIndex, stepIndex, step.velocity, event),
         onContextMenu: (event: MouseEvent<HTMLDivElement>) => {
             event.preventDefault();
             // Closing the card gives the focus back to whatever held it, which should be this step.
