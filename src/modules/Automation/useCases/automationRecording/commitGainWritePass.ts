@@ -27,6 +27,7 @@ type Input = {
     retained?: ReturnType<typeof retainedGainWritePasses.get>;
 };
 type Pin = NonNullable<RecordingSession['gainWriteIdentity']>;
+type Result = 'unhandled' | 'handled' | 'retained';
 
 function eligibleLane(lane: AutomationLane | undefined): lane is AutomationLane {
     return (
@@ -50,10 +51,10 @@ function writableGainLane({ laneId, trackId, retained }: Input): AutomationLane 
     return lane;
 }
 
-function retainUnavailablePass(input: Input, pin: Pin | undefined, passId: string): boolean {
+function retainUnavailablePass(input: Input, pin: Pin | undefined, passId: string): Result {
     const { laneId, trackId, points, startBeat, endBeat, retained } = input;
     if (pin === undefined || points.length === 0 || !(endBeat > startBeat)) {
-        return false;
+        return 'unhandled';
     }
     retainedGainWritePasses.set(gainWriteIdentityKey(pin), {
         laneId,
@@ -69,7 +70,7 @@ function retainUnavailablePass(input: Input, pin: Pin | undefined, passId: strin
         'The Gain automation pass is retained in this session because its original lane is unavailable.',
         'error'
     );
-    return true;
+    return 'retained';
 }
 
 function prepareGainPass(lane: AutomationLane, input: Input, passId: string) {
@@ -138,7 +139,7 @@ function publishPreparedPass(
     lane: AutomationLane,
     passId: string,
     prepared: NonNullable<ReturnType<typeof prepareGainPass>>
-): boolean {
+): Result {
     const { laneId, points, startBeat, endBeat, identity, retained } = input;
     const { merged, writePassComp } = prepared;
     const previous = retained?.segment ?? writePassCompBaselines.get(laneId);
@@ -158,7 +159,7 @@ function publishPreparedPass(
         });
         logger.error(new Error('Gain automation recording publication failed', { cause: published.error }));
         notifyUser('The Gain automation pass is retained in this session. Press Stop again to save it.', 'error');
-        return true;
+        return 'retained';
     }
     retainedGainWritePasses.delete(gainWriteIdentityKey(published.pin));
     if (published.warning !== undefined) {
@@ -175,10 +176,10 @@ function publishPreparedPass(
         beforeComp,
         afterComp: structuredClone(writePassComp),
     });
-    return true;
+    return 'handled';
 }
 
-export function commitGainWritePass(input: Input): boolean {
+export function commitGainWritePass(input: Input): Result {
     const { laneId, points, startBeat, endBeat, identity, retained } = input;
     const lane = writableGainLane(input);
     const passId = retained?.passId ?? crypto.randomUUID();
@@ -187,12 +188,12 @@ export function commitGainWritePass(input: Input): boolean {
         return retainUnavailablePass(input, pin, passId);
     }
     if (points.length === 0 || !Number.isFinite(startBeat) || !Number.isFinite(endBeat) || endBeat <= startBeat) {
-        return false;
+        return 'unhandled';
     }
     captureLaneBaseline(laneId);
     const prepared = prepareGainPass(lane, input, passId);
     if (prepared === null) {
-        return true;
+        return 'handled';
     }
     return publishPreparedPass(input, lane, passId, prepared);
 }

@@ -5,9 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { setTimeOperationDependencies } from '#/modules/Arrangement/useCases';
 import { captureOfflineRenderInput, readAudioEngine, renderOfflineInput } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationValueAtBeat, insertAutomationLanePoints } from '#/modules/Automation/useCases';
+import {
+    getAutomationValueAtBeat,
+    insertAutomationLanePoints,
+    isValidAutomationTimeStateRestorePlan,
+    prepareAutomationTimeOperation,
+    prepareAutomationTimeStateRestore,
+} from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, undoStore } from '#/modules/Command/stores';
 import {
     executeAppAction,
@@ -22,8 +29,18 @@ import {
     projectCrdtToStores,
     replaceCrdtDocInLineage,
 } from '#/modules/CrdtDocument/useCases';
+import {
+    isValidMidiTimeStateRestorePlan,
+    prepareMidiGlobalTimeTransaction,
+    prepareMidiTimeStateRestore,
+} from '#/modules/MIDI/useCases';
 import { projectStore } from '#/modules/Project/stores';
-import { stopPlayback } from '#/modules/Transport/useCases';
+import {
+    isValidTimelineMapStateRestorePlan,
+    prepareTimelineMapStateRestore,
+    prepareTimelineMapTimeOperation,
+    stopPlayback,
+} from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
@@ -163,6 +180,65 @@ describe('Gain Write pass comp through production composition', () => {
         expect(rawBrief()).toEqual(brief);
         expect(undoStore.value?.past).toHaveLength(1);
         expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('moves recorded Gain sources and selection through Insert Time with exact undo and redo', async () => {
+        setTimeOperationDependencies({
+            savedRestorePlanValidators: {
+                automation: isValidAutomationTimeStateRestorePlan,
+                midi: isValidMidiTimeStateRestorePlan,
+                timelineMap: isValidTimelineMapStateRestorePlan,
+            },
+            prepareAutomationTimeOperation,
+            prepareAutomationTimeStateRestore,
+            prepareMidiGlobalTimeTransaction,
+            prepareMidiTimeStateRestore,
+            prepareTimelineMapTimeOperation,
+            prepareTimelineMapStateRestore,
+        });
+        await recordFader(0.4);
+        resetHistory();
+        const before = structuredClone(gainLane());
+        const comp = before.writePassComp;
+        const recorded = comp?.passes.find((pass) => pass.kind === 'recorded');
+        if (!comp || !recorded) {
+            throw new Error('Expected a recorded Gain source before inserting time.');
+        }
+
+        await act(async () => {
+            await executeAppAction({ type: 'insertTime', payload: { atBeat: 2, durationBeats: 3 } });
+        });
+        flushAutomergeStorageWrites();
+        const shifted = structuredClone(gainLane());
+        const shiftedPoint = (point: (typeof before.points)[number]) => ({
+            ...point,
+            beat: point.beat < 2 ? point.beat : point.beat + 3,
+        });
+        expect(shifted.points).toEqual(before.points.map(shiftedPoint));
+        expect(shifted.writePassComp).toEqual({
+            ...comp,
+            editPoints: comp.editPoints.map(shiftedPoint),
+            passes: comp.passes.map((pass) => ({
+                ...pass,
+                startBeat: 5,
+                endBeat: 11,
+                points: pass.points.map(shiftedPoint),
+            })),
+            selection: [{ passId: recorded.id, startBeat: 5, endBeat: 11 }],
+        });
+        expect(rawGainLane()).toEqual(shifted);
+        expect(undoStore.value?.past).toHaveLength(1);
+
+        await act(async () => {
+            expect((await undo()).headConsumed).toBe(true);
+        });
+        expect(gainLane()).toEqual(before);
+        expect(rawGainLane()).toEqual(before);
+        await act(async () => {
+            await redo();
+        });
+        expect(gainLane()).toEqual(shifted);
+        expect(rawGainLane()).toEqual(shifted);
     });
 
     it('records real fader passes, swipes a prior interval, and replays it after a cold document projection', async () => {

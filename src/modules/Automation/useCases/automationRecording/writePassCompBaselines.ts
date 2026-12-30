@@ -1,4 +1,9 @@
-import { type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
+import { valuesEqual } from '#/utils/structuralEquality';
+
+import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
+
+import { captureGainWriteIdentity } from './captureGainWriteIdentity';
+import { gainWriteIdentityKey } from './gainWriteIdentityKey';
 
 type CapturedSegment = {
     beforePoints: AutomationPoint[];
@@ -8,3 +13,22 @@ type CapturedSegment = {
 };
 
 export const writePassCompBaselines = new Map<string, CapturedSegment>();
+export const ordinaryGainRecordingWrites = new Set<string>();
+
+export function recordOrdinaryAutomationWrite(before: AutomationLane, afterPoints: AutomationPoint[]): void {
+    if (before.parameterId === 'gain') {
+        const identity = captureGainWriteIdentity(before.trackId);
+        if (identity?.laneId === before.id) {
+            ordinaryGainRecordingWrites.add(gainWriteIdentityKey(identity));
+        }
+    }
+    const segment = writePassCompBaselines.get(before.id);
+    if (
+        segment === undefined ||
+        !valuesEqual(segment.afterPoints, before.points) ||
+        !valuesEqual(segment.afterComp, before.writePassComp ?? null)
+    ) {
+        return;
+    }
+    writePassCompBaselines.set(before.id, { ...segment, afterPoints: structuredClone(afterPoints) });
+}

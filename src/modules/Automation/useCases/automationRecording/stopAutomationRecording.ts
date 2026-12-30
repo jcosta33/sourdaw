@@ -14,7 +14,7 @@ import { gainWriteIdentityKey } from './gainWriteIdentityKey';
 import { activeRecording, laneBaselines, pendingOwners, pendingPoints, touchActive } from './recordingSessionState';
 import { retainedGainWritePasses } from './retainedGainWritePasses';
 import { recordingLifecycle } from './withheldTouchTerminalState';
-import { writePassCompBaselines } from './writePassCompBaselines';
+import { ordinaryGainRecordingWrites, writePassCompBaselines } from './writePassCompBaselines';
 
 type LaneEdit = { laneId: string; beforePoints: AutomationPoint[]; afterPoints: AutomationPoint[] };
 type Restore = Extract<AppAction, { type: 'restoreAutomationLanePoints' }>;
@@ -36,6 +36,7 @@ function retryRetainedPasses(rootIdentity: string): Set<string> {
             retained.pin.rootIdentity !== rootIdentity ||
             currentIdentity === undefined ||
             gainWriteIdentityKey(currentIdentity) !== identityKey ||
+            ordinaryGainRecordingWrites.has(identityKey) ||
             hasOtherModeRecording(retained.trackId)
         ) {
             continue;
@@ -196,6 +197,7 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     touchActive.clear();
     laneBaselines.clear();
     writePassCompBaselines.clear();
+    ordinaryGainRecordingWrites.clear();
     // A stop or locate ends the session outright, so any AutoMatch glide
     // still in flight is abandoned rather than resumed against a clock that has
     // since jumped. Without this a pending release would blend on the first tick

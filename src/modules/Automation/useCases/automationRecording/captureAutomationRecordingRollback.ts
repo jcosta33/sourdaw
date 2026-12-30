@@ -9,7 +9,7 @@ import {
     type RecordingSession,
 } from './recordingSessionState';
 import { retainedGainWritePasses } from './retainedGainWritePasses';
-import { writePassCompBaselines } from './writePassCompBaselines';
+import { ordinaryGainRecordingWrites, writePassCompBaselines } from './writePassCompBaselines';
 
 function cloneSessions(source: ReadonlyMap<string, RecordingSession>): Map<string, RecordingSession> {
     return new Map([...source].map(([key, session]) => [key, { ...session }]));
@@ -38,6 +38,7 @@ export function captureAutomationRecordingRollback(): () => void {
     const touchSnapshot = new Set(touchActive);
     const compSnapshot = new Map(writePassCompBaselines);
     const retainedSnapshot = new Map(retainedGainWritePasses);
+    const ordinarySnapshot = new Set(ordinaryGainRecordingWrites);
 
     return () => {
         restoreMap(activeRecording, cloneSessions(activeSnapshot));
@@ -46,6 +47,10 @@ export function captureAutomationRecordingRollback(): () => void {
         restoreMap(laneBaselines, clonePointMap(baselineSnapshot));
         restoreMap(writePassCompBaselines, compSnapshot);
         restoreMap(retainedGainWritePasses, retainedSnapshot);
+        ordinaryGainRecordingWrites.clear();
+        for (const identity of ordinarySnapshot) {
+            ordinaryGainRecordingWrites.add(identity);
+        }
         touchActive.clear();
         for (const key of touchSnapshot) {
             touchActive.add(key);

@@ -13,7 +13,7 @@ import {
     touchActive,
 } from './recordingSessionState';
 import { recordingLifecycle } from './withheldTouchTerminalState';
-import { writePassCompBaselines } from './writePassCompBaselines';
+import { ordinaryGainRecordingWrites, writePassCompBaselines } from './writePassCompBaselines';
 
 export function startAutomationRecording(): void {
     for (const session of activeRecording.values()) {
@@ -28,6 +28,7 @@ export function startAutomationRecording(): void {
     // would make this session's undo restore that one's starting state.
     laneBaselines.clear();
     writePassCompBaselines.clear();
+    ordinaryGainRecordingWrites.clear();
 
     const tracks = trackStore.value?.tracks ?? [];
 

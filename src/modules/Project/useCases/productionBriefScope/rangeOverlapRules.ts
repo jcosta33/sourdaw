@@ -304,12 +304,28 @@ function importedStems(action: ActionOf<'importStemSet'>, scope: ProductionBrief
     );
 }
 
+function recordedPassRegionOverlap(insertion: unknown, scope: ProductionBriefRangeScope): boolean | null {
+    if (
+        isRecord(insertion) &&
+        insertion.kind === 'recorded-pass-region' &&
+        typeof insertion.startBeat === 'number' &&
+        typeof insertion.endBeat === 'number'
+    ) {
+        return intervalOverlapsRange(insertion.startBeat, insertion.endBeat, scope);
+    }
+    return null;
+}
+
 function insertedAutomationLanePoints(
     action: ActionOf<'insertAutomationLanePoints'>,
     scope: ProductionBriefRangeScope
 ): boolean {
     const { capture } = action.payload;
     const insertion: unknown = action.payload.insertion;
+    const recordedOverlap = recordedPassRegionOverlap(insertion, scope);
+    if (recordedOverlap !== null) {
+        return recordedOverlap;
+    }
     if (
         isRecord(insertion) &&
         insertion.kind === 'shape' &&

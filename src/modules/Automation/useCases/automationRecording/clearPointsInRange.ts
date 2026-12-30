@@ -1,19 +1,16 @@
 import { automationStore } from '../../stores/automationStore';
 
+import { recordOrdinaryAutomationWrite } from './writePassCompBaselines';
+
 export function clearPointsInRange(laneId: string, fromBeat: number, toBeat: number): void {
     const state = automationStore.value;
-    if (!state) {
+    const before = state?.lanes.find((lane) => lane.id === laneId);
+    if (!state || !before) {
         return;
     }
+    const points = before.points.filter((point) => point.beat < fromBeat || point.beat > toBeat);
     automationStore.set({
-        lanes: state.lanes.map((lane) => {
-            if (lane.id !== laneId) {
-                return lane;
-            }
-            return {
-                ...lane,
-                points: lane.points.filter((param) => param.beat < fromBeat || param.beat > toBeat),
-            };
-        }),
+        lanes: state.lanes.map((lane) => (lane.id === laneId ? { ...lane, points } : lane)),
     });
+    recordOrdinaryAutomationWrite(before, points);
 }

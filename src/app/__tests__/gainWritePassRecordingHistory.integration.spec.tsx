@@ -388,7 +388,10 @@ describe('Gain Write recording ownership through production composition', () => 
 
     it('does not send samples from a removed lane into a recreated lane with the same logical id', async () => {
         await recordFader(0.4, [[2, 0.4]], async () => {
-            await executeAppAction({ type: 'removeAutomationLane', payload: { laneId: 'gain-ride' } });
+            await executeAppAction({
+                type: 'removeAutomationLane',
+                payload: { laneId: 'gain-ride', expectedPoints: structuredClone(gainLane().points) },
+            });
             await executeAppAction({
                 type: 'addAutomationLane',
                 payload: {

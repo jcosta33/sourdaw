@@ -113,20 +113,22 @@ function commitBuiltInGainPass(input: {
     ) {
         return false;
     }
-    if (
-        !commitGainWritePass({
-            laneId: gainLaneId,
-            trackId: session.trackId,
-            points,
-            startBeat,
-            endBeat,
-            identity: session.gainWriteIdentity,
-        })
-    ) {
+    const result = commitGainWritePass({
+        laneId: gainLaneId,
+        trackId: session.trackId,
+        points,
+        startBeat,
+        endBeat,
+        identity: session.gainWriteIdentity,
+    });
+    if (result === 'unhandled') {
         return false;
     }
     pendingPoints.set(key, []);
     pendingOwners.set(key, []);
+    if (result === 'retained') {
+        retireRecordingSession(key);
+    }
     return true;
 }
 
