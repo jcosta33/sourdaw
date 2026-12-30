@@ -33,6 +33,7 @@ import {
 } from '../pullRequestReadiness.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite, sharedConfigWriteEnv } from '../sharedGitConfig.ts';
+import { isFormattingTarget, shouldWarnFormattingGrowth } from '../formattingSizeAdvisory.ts';
 import {
     assertStackAcyclic,
     parseStackParents,
@@ -249,6 +250,19 @@ function createGitWritePort(
                     console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
                     console.log('Consider splitting independent changes.');
                 }
+                const names = spawnCapture(shell.executables.git, ['diff', '--name-only', '-z', `${base}...${head}`], {
+                    cwd: lane,
+                    env: tokenFreeGitEnv(shell.session.env),
+                });
+                const paths = names.split('\0').filter((path) => path.length > 0 && isFormattingTarget(path));
+                const warnings = paths.filter((path) => {
+                    const before = readBlobSize(lane, base, path, shell.executables.git);
+                    const after = readBlobSize(lane, head, path, shell.executables.git);
+                    return shouldWarnFormattingGrowth(before, after);
+                });
+                if (warnings.length > 0) {
+                    console.log(`Formatting diagnostic advisory: ${warnings.join(', ')} exceed the 64 KiB suggestion limit.`);
+                }
             } catch {
                 console.log('PR size advisory unavailable. Publication will continue.');
             }
@@ -280,6 +294,19 @@ function createGitWritePort(
             return result.status === 1 ? conflictingPathsFromMergeTree(result.stdout) : [];
         },
     };
+}
+
+function readBlobSize(cwd: string, revision: string, path: string, git: string): number | undefined {
+    const result = spawnSync(git, ['cat-file', '-s', `${revision}:${path}`], {
+        cwd,
+        env: tokenFreeGitEnv(process.env),
+        encoding: 'utf8',
+    });
+    if (result.status !== 0) {
+        return undefined;
+    }
+    const size = Number(result.stdout.trim());
+    return Number.isSafeInteger(size) && size >= 0 ? size : undefined;
 }
 
 function createGitHubReadPort(

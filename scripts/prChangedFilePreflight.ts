@@ -11,10 +11,11 @@ import { stripVTControlCharacters } from 'node:util';
 import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
 import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
 import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
+import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, isFormattingTarget } from './formattingSizeAdvisory.ts';
 
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.
-const SUPPORTED_PATH = /^(?:src\/.+\.tsx?|(?:scripts|electron|tests\/e2e)\/.+\.ts)$/u;
+const SUPPORTED_PATH = isFormattingTarget;
 const UNSAFE_CHARACTERS = '*?[]{}!\\:';
 
 function unsafeTarget(path: string): boolean {
@@ -220,13 +221,13 @@ async function formattingSuggestion(root: string, target: string, budget: Sugges
             }
         } else if (!stat.isFile()) {
             return;
-        } else if (stat.size > 64 * 1024) {
+        } else if (stat.size > FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
             reportOversizedFormattingSuggestion(target, budget);
             return;
         }
     }
     const source = readFileSync(path, 'utf8');
-    if (Buffer.byteLength(source) > 64 * 1024) {
+    if (Buffer.byteLength(source) > FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
         reportOversizedFormattingSuggestion(target, budget);
         return;
     }
@@ -238,7 +239,7 @@ async function formattingSuggestion(root: string, target: string, budget: Sugges
         const child = execFile(
             process.execPath,
             [prettier, '--stdin-filepath', target],
-            { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024, timeout: 2000, killSignal: 'SIGKILL' },
+            { cwd: root, encoding: 'utf8', maxBuffer: FORMAT_DIAGNOSTIC_BYTE_LIMIT, timeout: 2000, killSignal: 'SIGKILL' },
             (error, stdout) => {
                 if (error || inputFailed) {
                     _resolve(null);
@@ -275,7 +276,7 @@ async function checkFormatting(root: string, batch: string[], budget: Suggestion
                     child.stderr.pause();
                     process.stderr.once('drain', () => child.stderr.resume());
                 }
-                if (!saturated && bytes + chunk.length <= 64 * 1024) {
+                if (!saturated && bytes + chunk.length <= FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
                     chunks.push(chunk);
                     bytes += chunk.length;
                 } else {
