@@ -239,19 +239,36 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
         expect(after.points).not.toEqual(manual.points);
         expect(getAutomationValueAtBeat(after.id, 9)).toBe(0.55);
         expect(rawGainLane()).toEqual(after);
-        for (const expected of [manual, firstLap, before]) {
+        const transitions = [
+            { action: 'restoreAutomationLanePoints', before, after: firstLap },
+            { action: 'insertAutomationLanePoints', before: firstLap, after: manual },
+            { action: 'setTrackGain', before: manual, after: manual },
+            { action: 'restoreAutomationLanePoints', before: manual, after },
+        ];
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+        ).toEqual(transitions.map((transition) => transition.action));
+        for (const transition of [...transitions].reverse()) {
+            expect(undoHistoryStore.value?.past.at(-1)).toMatchObject({
+                kind: 'action',
+                action: { type: transition.action },
+            });
             await act(async () => {
                 expect((await undo()).headConsumed).toBe(true);
             });
-            expect(gainLane()).toEqual(expected);
-            expect(rawGainLane()).toEqual(expected);
+            expect(gainLane()).toEqual(transition.before);
+            expect(rawGainLane()).toEqual(transition.before);
         }
-        for (const expected of [firstLap, manual, after]) {
+        for (const transition of transitions) {
+            expect(undoHistoryStore.value?.future[0]).toMatchObject({
+                kind: 'action',
+                action: { type: transition.action },
+            });
             await act(async () => {
                 await redo();
             });
-            expect(gainLane()).toEqual(expected);
-            expect(rawGainLane()).toEqual(expected);
+            expect(gainLane()).toEqual(transition.after);
+            expect(rawGainLane()).toEqual(transition.after);
         }
     });
 });

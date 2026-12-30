@@ -60,7 +60,9 @@ describe('Gain Write recording ownership through production composition', () => 
             { beat: 7, value: expect.closeTo(0.5, 8), curve: 'linear', tension: 0 },
             before.points[1],
         ]);
-        expect(undoStore.value?.past).toHaveLength(1);
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+        ).toEqual(['setTrackGain', 'restoreAutomationLanePoints']);
         expect(rawGainLane()).toEqual(after);
         await act(async () => {
             expect((await undo()).headConsumed).toBe(true);
