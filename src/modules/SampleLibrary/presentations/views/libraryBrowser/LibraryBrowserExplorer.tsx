@@ -121,7 +121,7 @@ function LibrarySampleRow({
             isPlaying={previewController.isAuditioning(sample.id)}
             isShownInPlayer={sample.id === playerSampleId}
             sourceBpmStatus={previewController.sourceBpmStatus(sample)}
-            onFocus={syncToProjectTempo ? () => setActiveIndex(index) : undefined}
+            onFocus={index === listCursor ? undefined : () => setActiveIndex(index)}
             actionTabIndex={index === listCursor ? undefined : -1}
             showBrowserDecodeWarnings={showBrowserDecodeWarnings}
             tabIndex={index === listCursor ? 0 : -1}
@@ -223,6 +223,7 @@ type ActiveLibraryPanelProps = {
     previewController: LibraryBrowserPreviewController;
     listRef: RefObject<HTMLDivElement | null>;
     setActiveIndex: (index: number) => void;
+    onPickSample: (sample: SampleRecord) => void;
     onAddSample?: AddSamplePlacement;
 };
 
@@ -241,6 +242,7 @@ function ActiveLibraryPanel({
     previewController,
     listRef,
     setActiveIndex,
+    onPickSample,
     onAddSample,
 }: ActiveLibraryPanelProps): ReactElement {
     return (
@@ -284,7 +286,12 @@ function ActiveLibraryPanel({
                 </div>
             </div>
             {playerSample ? (
-                <LibraryPlayerSection preview={preview} previewController={previewController} sample={playerSample} />
+                <LibraryPlayerSection
+                    preview={preview}
+                    previewController={previewController}
+                    sample={playerSample}
+                    onPick={onPickSample}
+                />
             ) : null}
         </Stack>
     );
@@ -358,6 +365,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     previewController={previewController}
                     listRef={listRef}
                     setActiveIndex={moveCursor}
+                    onPickSample={pickSample}
                     onAddSample={onAddSample}
                 />
             ) : null}

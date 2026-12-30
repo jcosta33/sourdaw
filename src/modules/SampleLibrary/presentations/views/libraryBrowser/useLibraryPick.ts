@@ -8,27 +8,32 @@ type UseLibraryPickInput = {
 };
 
 /**
- * The list cursor and the sample the player shows, the one picked last: the cursor's, or one auditioned from
- * outside the list until the cursor moves.
+ * The sample picked last, and the list cursor on it. Only a pick changes what the player shows, so another folder,
+ * a search or a re-sort leaves it alone.
  */
 export function useLibraryPick({ rootSamples, shownFiles }: UseLibraryPickInput) {
-    const [activeIndex, setActiveIndex] = useState(0);
-    const [unlistedId, setUnlistedId] = useState<string | null>(null);
-    const listCursor = Math.min(activeIndex, Math.max(0, shownFiles.length - 1));
+    const [pickedId, setPickedId] = useState<string | null>(null);
+    const [lastIndex, setLastIndex] = useState(0);
 
-    const moveCursor = (index: number): void => {
-        setUnlistedId(null);
-        setActiveIndex(index);
-    };
+    let listCursor = shownFiles.findIndex(({ id }) => id === pickedId);
+    if (listCursor === -1) {
+        listCursor = Math.min(lastIndex, Math.max(0, shownFiles.length - 1));
+    }
+    const playerSample = rootSamples.find(({ id }) => id === pickedId) ?? shownFiles[listCursor];
+
     const pickSample = (sample: SampleRecord): void => {
+        setPickedId(sample.id);
         const index = shownFiles.findIndex(({ id }) => id === sample.id);
-        if (index === -1) {
-            setUnlistedId(sample.id);
-            return;
+        if (index !== -1) {
+            setLastIndex(index);
         }
-        moveCursor(index);
     };
-    const playerSample = rootSamples.find(({ id }) => id === unlistedId) ?? shownFiles[listCursor];
+    const moveCursor = (index: number): void => {
+        const sample = shownFiles[index];
+        if (sample) {
+            pickSample(sample);
+        }
+    };
 
     return { listCursor, playerSample, moveCursor, pickSample };
 }

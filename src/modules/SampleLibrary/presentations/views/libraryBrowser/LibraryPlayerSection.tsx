@@ -15,38 +15,49 @@ import { useSampleOutline } from './useSampleOutline';
 import { useSongSetting } from './useSongFit';
 
 /**
- * Says why a chosen Cue cannot be used when it stops being usable and again when it refuses a play; the words
- * go when the player moves to another sample.
+ * Says why a chosen Cue cannot be used when it stops being usable and again each time it refuses a play; the
+ * words go when the player moves to another sample.
  */
 function useCueNotice(
     { output, availability }: LibraryBrowserPreviewController['auditionOutput'],
     sampleId: string,
     refusal: PlayRefusal | null
-): string | undefined {
+): { words: string; turn: number } | undefined {
     const reason = output === 'cue' ? CUE_UNAVAILABLE_REASONS[availability] : undefined;
     const [notice, setNotice] = useState<{
         reason: string | undefined;
         sampleId: string | null;
         refusal: PlayRefusal | null;
-    }>({ reason: undefined, sampleId: null, refusal: null });
+        turn: number;
+    }>({ reason: undefined, sampleId: null, refusal: null, turn: 0 });
 
     if (reason !== notice.reason) {
-        setNotice({ reason, sampleId, refusal });
+        setNotice({ ...notice, reason, sampleId, refusal });
     } else if (refusal !== notice.refusal) {
-        setNotice({ reason, sampleId: refusal?.sampleId ?? null, refusal });
+        setNotice({ reason, sampleId: refusal?.sampleId ?? null, refusal, turn: notice.turn + 1 });
     } else if (notice.sampleId !== null && notice.sampleId !== sampleId) {
-        setNotice({ reason, sampleId: null, refusal });
+        setNotice({ ...notice, sampleId: null });
     }
-    return notice.sampleId === sampleId ? notice.reason : undefined;
+    if (notice.reason === undefined || notice.sampleId !== sampleId) {
+        return undefined;
+    }
+    return { words: notice.reason, turn: notice.turn };
 }
 
 type LibraryPlayerSectionProps = {
     preview: LibraryPreview;
     previewController: LibraryBrowserPreviewController;
     sample: SampleRecord;
+    /** Working in the player picks its sample, so nothing swaps it from under an open editor. */
+    onPick: (sample: SampleRecord) => void;
 };
 
-export function LibraryPlayerSection({ preview, previewController, sample }: LibraryPlayerSectionProps): ReactElement {
+export function LibraryPlayerSection({
+    preview,
+    previewController,
+    sample,
+    onPick,
+}: LibraryPlayerSectionProps): ReactElement {
     const { songTempo, songKey } = useSongSetting();
     const seconds = usePlayhead(previewController.isAuditioning(sample.id) ? sample.id : null, preview.playheadSeconds);
     const cueNotice = useCueNotice(previewController.auditionOutput, sample.id, previewController.playRefusal);
@@ -73,6 +84,7 @@ export function LibraryPlayerSection({ preview, previewController, sample }: Lib
 
     return (
         <LibrarySamplePlayer
+            onFocus={() => onPick(sample)}
             screen={{
                 sample: { id: sample.id, name: sample.displayName },
                 outline,

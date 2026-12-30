@@ -1,6 +1,8 @@
 export type SourceBpmStatus = 'unknown' | 'invalid' | undefined;
 
 export const SOURCE_BPM_PROMPT = 'Enter a source BPM, 20 to 400';
+/** The same ask in the words that fit on one line of the narrowest sidebar. */
+export const SOURCE_BPM_RANGE_LINE = 'BPM must be 20 to 400';
 
 export function getSourceBpmStatus(enabled: boolean, draft: string, bpm: number | undefined): SourceBpmStatus {
     if (!enabled || bpm !== undefined) {

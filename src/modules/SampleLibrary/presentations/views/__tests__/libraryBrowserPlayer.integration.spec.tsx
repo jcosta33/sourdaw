@@ -7,7 +7,7 @@ import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/
 import { type SampleOutline } from '#/utils/sampleOutline';
 
 import { makeMusicalKey, toBpm, type SampleRecord } from '../../../models/LibraryTypes';
-import { defaultLibraryState, libraryStore } from '../../../stores/libraryStore';
+import { defaultLibraryState, libraryStore, setCurrentFolder, setSearchQuery } from '../../../stores/libraryStore';
 import { LibraryBrowser } from '../LibraryBrowser';
 import { type LibraryPreview } from '../libraryPreviewTypes';
 import { LibrarySourceBpmDraftsProvider } from '../LibrarySourceBpmDrafts';
@@ -64,6 +64,7 @@ vi.mock('../SpatialMapRenderer', () => ({
 
 const SYNC_NAME = 'Sync to project tempo';
 const PROMPT = 'Enter a source BPM, 20 to 400';
+const RANGE_LINE = 'BPM must be 20 to 400';
 const STEREO_REASON = 'Cue needs an output with at least four channels.';
 const NATIVE_REASON = 'Cue is unavailable while native playback owns the output.';
 
@@ -259,7 +260,7 @@ describe('Library sample player', () => {
 
         fireEvent.click(screen.getByRole('button', { name: SYNC_NAME }));
         expect(screen.getByText('Needs a source BPM')).toBeInTheDocument();
-        expect(fitLine()).toHaveTextContent('Enter a source BPM, 20 to 400');
+        expect(within(fitLine()!).getByText(RANGE_LINE)).toHaveAttribute('aria-hidden', 'true');
         expect(fitLine()).toHaveTextContent('Source BPM is unknown.');
 
         enterSourceBpm('401', 'Enter');
@@ -299,7 +300,8 @@ describe('Library sample player', () => {
 
         enterSourceBpm('401', 'Enter');
 
-        expect(fitLine()).toHaveTextContent(PROMPT);
+        expect(within(fitLine()!).getByText(RANGE_LINE)).toHaveAttribute('aria-hidden', 'true');
+        expect(within(fitLine()!).getByText(PROMPT)).toHaveClass('sr-only');
         expect(fitLine()).not.toHaveTextContent('turn off Sync');
         expect(sourceBpmFigure()).toHaveAccessibleDescription(PROMPT);
         expect(screen.getByRole('button', { name: SYNC_NAME })).toHaveAccessibleDescription(
@@ -481,9 +483,79 @@ describe('Library sample player', () => {
         view.rerender(<LibraryBrowser preview={preview} />);
         expect(screen.getByRole('group', { name: 'Player, Tail' })).toBeInTheDocument();
 
+        // Tabbing back into the list lands on the cursor row, which is no new pick.
+        act(() => row('Loop').focus());
+        expect(screen.getByRole('group', { name: 'Player, Tail' })).toBeInTheDocument();
+
         fireEvent.keyDown(row('Loop'), { key: 'ArrowDown' });
         expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
         expect(row('Shot')).toHaveClass('bg-choice-fill', 'daw-forced-on');
+    });
+
+    it('keeps the sample picked last while the list shows another folder or another search', () => {
+        engine.getCachedAudioBuffer.mockReturnValue(createBuffer());
+        renderLibrary(createPreview().preview);
+        fireEvent.click(screen.getByRole('button', { name: 'Play Shot' }));
+
+        act(() => setCurrentFolder('Kits'));
+        expect(row('Tail')).not.toHaveClass('bg-choice-fill');
+        expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
+
+        act(() => setSearchQuery('loop'));
+        expect(row('Loop')).not.toHaveClass('bg-choice-fill');
+        expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
+
+        act(() => setSearchQuery('nothing by this name'));
+        expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
+    });
+
+    it('keeps a source BPM editor and its draft when the list is re-sorted under it', () => {
+        renderLibrary(createPreview().preview);
+        fireEvent.click(sourceBpmFigure());
+        const input = screen.getByRole('spinbutton', { name: 'Source BPM' });
+        fireEvent.change(input, { target: { value: '12' } });
+
+        // A rescan finds the other sample under a name that sorts ahead of the one in the player.
+        act(() => {
+            const state = libraryStore.value!;
+            const samples = state.samples.map((sample) =>
+                sample.id === 'sample2' ? { ...sample, displayName: 'Aha' } : sample
+            );
+            libraryStore.set({ ...state, samples });
+        });
+
+        expect(screen.getAllByRole('option')[0]).toHaveAccessibleName('Sample Aha');
+        expect(screen.getByRole('group', { name: 'Player, Loop' })).toBeInTheDocument();
+        expect(input).toHaveFocus();
+        expect(input).toHaveValue(12);
+        expect(row('Loop')).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it("moves the cursor to a row that receives focus, so that row's buttons can be reached", () => {
+        renderLibrary(createPreview().preview);
+
+        act(() => row('Shot').focus());
+
+        expect(row('Shot')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('button', { name: 'Play Shot' })).not.toHaveAttribute('tabindex', '-1');
+        expect(screen.getByRole('button', { name: 'Play Loop' })).toHaveAttribute('tabindex', '-1');
+        expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
+    });
+
+    it('says why again for each play refused while the words are already up', () => {
+        auditionOutputStore.set('cue');
+        const { preview } = createPreview();
+        renderLibrary({ ...preview, begin: () => null });
+        const status = screen.getByRole('status');
+        const onArrival = within(status).getByText(STEREO_REASON);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+        const afterOne = within(status).getByText(STEREO_REASON);
+        fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+        const afterTwo = within(status).getByText(STEREO_REASON);
+
+        expect(afterOne).not.toBe(onArrival);
+        expect(afterTwo).not.toBe(afterOne);
     });
 
     it('keeps a source BPM being typed, and its focus, when a playback ends', () => {
