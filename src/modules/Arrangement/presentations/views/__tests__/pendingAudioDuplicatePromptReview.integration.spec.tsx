@@ -55,6 +55,7 @@ import { type TimelineRenderModel } from '../../../models/TimelineRenderModel';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
 import { timelineViewStore } from '../../../stores/timelineViewStore';
 import { trackStore } from '../../../stores/trackStore';
+import { setWarpState } from '../../../stores/warpStates';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { resetArrangementStoresForProject } from '../../../useCases/resetArrangementStoresForProject';
@@ -75,7 +76,8 @@ registerDeviceEnginePorts();
 
 const audioBufferId = 'buffer-1';
 const source = ClipDummy.create({ id: 'source-audio', trackId: 'audio-track', name: 'Source audio', audioBufferId });
-const prompt = 'Duplicate Source audio on Audio track at beat 8.';
+const destinationTrackId = 'destination-audio';
+const prompt = 'Duplicate Source audio on Destination audio at beat 8.';
 const endpoint = 'http://127.0.0.1:4444/v1';
 const model = 'audio-duplicate-fixture';
 
@@ -90,7 +92,7 @@ function readProject() {
 
 function drawnClips() {
     const latest = drawing.render.mock.calls.at(-1)?.[0];
-    return latest?.tracks.find((track) => track.id === source.trackId)?.clips ?? [];
+    return latest?.tracks.find((track) => track.id === destinationTrackId)?.clips ?? [];
 }
 
 async function expectPendingGhost() {
@@ -145,7 +147,15 @@ beforeEach(async () => {
     registerCrdtStorageRuntime();
     resetArrangementStoresForProject();
     trackStore.set({
-        tracks: [TrackDummy.create({ id: source.trackId, name: 'Audio track', clips: [source] })],
+        tracks: [
+            TrackDummy.create({ id: source.trackId, name: 'Audio track', clips: [source] }),
+            TrackDummy.create({
+                id: destinationTrackId,
+                name: 'Destination audio',
+                activeAlternativeId: 'destination-alternative',
+                alternatives: [{ id: 'destination-alternative', name: 'Destination', clips: [] }],
+            }),
+        ],
         selectedTrackId: null,
         ghostClips: [],
     });
@@ -220,7 +230,7 @@ beforeEach(async () => {
                                                         name: 'duplicateClipAt',
                                                         arguments: {
                                                             clipId: source.id,
-                                                            destinationTrackId: source.trackId,
+                                                            destinationTrackId,
                                                             startBeat: 8,
                                                         },
                                                     },
@@ -230,7 +240,7 @@ beforeEach(async () => {
                                                     objective: prompt,
                                                     constraints: [],
                                                     scope: {
-                                                        targetIds: [source.id, source.trackId],
+                                                        targetIds: [source.id, source.trackId, destinationTrackId],
                                                         targetRanges: [],
                                                         protectedTargetIds: [],
                                                         protectedRanges: [],
@@ -325,16 +335,20 @@ describe('pending hosted audio duplicate on the Arrangement surface', () => {
         const confirmationId = await propose();
         await expectPendingGhost();
         expect(readProject()).toEqual(before);
+        const proposedClipId = drawnClips().find((clip) => clip.isGhost)?.id;
+        expect(proposedClipId).toEqual(expect.any(String));
 
         await act(async () => {
             expect(await confirmPendingChatActions({ confirmationId })).toEqual({ status: 'executed' });
         });
         await waitFor(() => expect(drawnClips().filter((clip) => clip.isGhost)).toEqual([]));
-        const clips = trackStore.value?.tracks[0]?.clips ?? [];
-        expect(clips).toHaveLength(2);
-        expect(clips.find((clip) => clip.id !== source.id)).toMatchObject({
+        expect(trackStore.value?.tracks[0]?.clips).toEqual([source]);
+        const clips = trackStore.value?.tracks[1]?.clips ?? [];
+        expect(clips).toHaveLength(1);
+        expect(clips[0]).toMatchObject({
+            id: proposedClipId,
             type: 'audio',
-            trackId: source.trackId,
+            trackId: destinationTrackId,
             startBeat: 8,
             endBeat: 12,
             audioBufferId: source.audioBufferId,
@@ -345,5 +359,48 @@ describe('pending hosted audio duplicate on the Arrangement surface', () => {
             expect((await confirmPendingChatActions({ confirmationId })).status).not.toBe('executed');
         });
         expect(readProject()).toEqual(committed);
+    });
+
+    it('draws the existing trimmed loop and source warp without materializing duplicate state', async () => {
+        const trimmed = {
+            ...source,
+            audioOffsetBeats: 1,
+            audioOffsetSeconds: 0.25,
+            audioLoopPassOriginBeat: 0,
+            loopEnabled: true,
+            loopLength: 2,
+            loopOriginBeat: 1,
+        };
+        const warp = {
+            enabled: true,
+            markers: [{ id: 'source-warp', originalBeat: 1, warpedBeat: 1.5 }],
+            stretchMode: 'repitch' as const,
+            originalTempo: 120,
+        };
+        await act(async () => {
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) => {
+                    if (track.id === source.trackId) {
+                        return { ...track, clips: [trimmed] };
+                    }
+                    return track;
+                }),
+            });
+            setWarpState(source.id, warp);
+        });
+        const before = readProject();
+        await propose();
+        await expectPendingGhost();
+        expect(drawnClips().find((clip) => clip.isGhost)).toMatchObject({
+            audioOffsetBeats: 1,
+            audioOffsetSeconds: 0.25,
+            audioLoopPassOriginBeat: 8,
+            loopEnabled: true,
+            loopLength: 2,
+            loopOriginBeat: 9,
+            warp,
+        });
+        expect(readProject()).toEqual(before);
     });
 });

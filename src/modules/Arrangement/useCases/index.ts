@@ -21,6 +21,7 @@ export { runtimeGraphTopology } from './runtimeGraphTopology';
 export { getTrackById } from './getTrackById';
 export { getSynthParamsForTrack } from './getSynthParamsForTrack';
 export { getTrackStoreState } from './getTrackStoreState';
+export { readAudioClipDuplicatePreview } from './clip/readAudioClipDuplicatePreview';
 export { getAutomationDeviceDescriptor } from './getAutomationDeviceDescriptor';
 export { getAutomationParameterUnavailableReason } from './getAutomationParameterUnavailableReason';
 export { getDeviceAutomationUnavailableReason } from './getDeviceAutomationUnavailableReason';

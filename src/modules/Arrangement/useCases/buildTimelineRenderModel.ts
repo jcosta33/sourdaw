@@ -35,6 +35,7 @@ import { getVisibleTimelineTracks } from '../transformers/getVisibleTimelineTrac
 import { applyInlineMidiNotePreview } from './applyInlineMidiNotePreview';
 import { audioProgrammePart } from './audioProgrammePart';
 import { captureWaveformTimeline } from './captureWaveformTimeline';
+import { type readAudioClipDuplicatePreview } from './clip/readAudioClipDuplicatePreview';
 import { relocateAudioSourceTimeFields } from './clip/relocateAudioSourceTimeFields';
 import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
 import { hasAudibleCompProgramme } from './comping/hasAudibleCompProgramme';
@@ -152,6 +153,7 @@ const renderCache: {
     automationSubLanes: unknown;
     showHiddenTracks: boolean | null;
     silentTrackIds: ReadonlySet<string> | null;
+    pendingAudioClip: ReturnType<typeof readAudioClipDuplicatePreview>;
 } = {
     model: null,
     track: null,
@@ -168,6 +170,7 @@ const renderCache: {
     automationSubLanes: null,
     showHiddenTracks: null,
     silentTrackIds: null,
+    pendingAudioClip: null,
 };
 
 // The cached render model consumes one render-affecting transport field
@@ -213,7 +216,8 @@ function updateRenderInputCache(
 
 export function buildTimelineRenderModel(
     inlineAutomation?: InlineAutomationSnapshot,
-    trackHeightMode = getTimelineTrackHeightMode()
+    trackHeightMode = getTimelineTrackHeightMode(),
+    pendingAudioClip: ReturnType<typeof readAudioClipDuplicatePreview> = null
 ): TimelineRenderModel {
     const trackState = trackStore.value;
     const viewState = timelineViewStore.value;
@@ -239,6 +243,7 @@ export function buildTimelineRenderModel(
         transportTempo !== renderCache.transport ||
         timeSigState !== renderCache.timeSig ||
         tempoMapState !== renderCache.tempoMap ||
+        pendingAudioClip !== renderCache.pendingAudioClip ||
         inputsChanged;
 
     if (dataChanged) {
@@ -249,6 +254,7 @@ export function buildTimelineRenderModel(
         renderCache.transport = transportTempo;
         renderCache.timeSig = timeSigState;
         renderCache.tempoMap = tempoMapState;
+        renderCache.pendingAudioClip = pendingAudioClip;
 
         const timeline = captureWaveformTimeline(
             transportState?.tempo ?? DEFAULT_TEMPO_BPM,
@@ -328,7 +334,11 @@ export function buildTimelineRenderModel(
 
             // E1: Add ghost clips for this track
             const ghosts = (trackState?.ghostClips ?? []).filter((gain) => gain.trackId === track.id);
+            if (pendingAudioClip?.clip.trackId === track.id) {
+                ghosts.push(pendingAudioClip.clip);
+            }
             for (const ghost of ghosts) {
+                const warpClipId = ghost.id === pendingAudioClip?.clip.id ? pendingAudioClip.sourceClipId : ghost.id;
                 mappedClips.push({
                     id: ghost.id,
                     startBeat: ghost.startBeat,
@@ -352,7 +362,7 @@ export function buildTimelineRenderModel(
                     midiOffsetBeats: ghost.midiOffsetBeats,
                     stretchRatio: ghost.stretchRatio,
                     stretchMode: ghost.stretchMode,
-                    warp: ghost.type === 'audio' ? warpStatesState?.states[ghost.id] : undefined,
+                    warp: ghost.type === 'audio' ? warpStatesState?.states[warpClipId] : undefined,
                     fadeInBeats: ghost.fadeInBeats,
                     fadeOutBeats: ghost.fadeOutBeats,
                     fadeInStartGain: ghost.fadeInStartGain,
