@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { configureDeviceRuntimeSink } from '#/app/configureDeviceRuntimeSink';
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import {
@@ -213,6 +214,7 @@ describe('Grinder imported capture offline PCM', () => {
         }));
         try {
             harness.installWorkletGlobals({ sampleRate: RATE });
+            vi.stubGlobal('AudioBuffer', MockAudioBuffer);
             vi.stubGlobal('AudioWorkletNode', createWorkletNode);
             vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
             await importWorkletProcessor('metering-processor');
