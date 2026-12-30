@@ -16,12 +16,7 @@ const UNSAFE_CHARACTERS = '*?[]{}!\\:';
 export function unsafeFormattingTarget(path: string): boolean {
     return [...path].some((character) => {
         const code = character.codePointAt(0)!;
-        return (
-            code < 32 ||
-            code === 127 ||
-            code === 0xfffd ||
-            UNSAFE_CHARACTERS.includes(character)
-        );
+        return code < 32 || code === 127 || code === 0xfffd || UNSAFE_CHARACTERS.includes(character);
     });
 }
 
