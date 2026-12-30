@@ -246,9 +246,15 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
                 payload: { trackId, name: 'Stereo probe', startBeat: 0, endBeat: 2, type: 'audio', audioBufferId },
             });
             await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
-            if (!arrangement.trackStore.value?.tracks.some((track) => track.id === trackId)) {
+            const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+            if (!track) {
                 throw new Error('Probe track was not committed');
             }
+            await command.executeAppAction({
+                type: 'setTrackGain',
+                payload: { trackId, gain: 1, expectedGain: track.gain },
+            });
+            await command.executeAppAction({ type: 'setMasterGain', payload: { gain: 1 } });
             await command.executeAppAction({ type: 'addDevice', payload: { trackId, deviceId, deviceType: 'gluten' } });
             for (const [paramId, value] of Object.entries({
                 topology: 0,
