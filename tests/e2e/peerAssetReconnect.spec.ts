@@ -20,7 +20,9 @@ type WireProbe = {
     firstToken: string | null;
     requests: { hash: string; attemptToken: string; missingChunks: number[] }[];
 };
-type ProbeWindow = Window & { reconnectProbe: WireProbe };
+declare global {
+    var reconnectProbe: WireProbe | undefined;
+}
 
 function fixtureWav(): Buffer {
     const wav = Buffer.alloc(44 + FRAMES * 2);
@@ -50,7 +52,7 @@ async function installWireProbe(page: Page, gate: boolean) {
     await page.addInitScript(
         ({ gate, hash }) => {
             const probe: WireProbe = { blocked: 0, firstToken: null, requests: [] };
-            Object.assign(window, { reconnectProbe: probe });
+            window.reconnectProbe = probe;
             const NativeConnection = window.RTCPeerConnection;
             window.RTCPeerConnection = class extends NativeConnection {
                 constructor(configuration?: RTCConfiguration) {
@@ -177,7 +179,7 @@ async function partialChunk(page: Page, ownerId: string) {
             const database = await new Promise<IDBDatabase>((resolve, reject) => {
                 const request = indexedDB.open('sourdaw-collaboration-partial-assets', 1);
                 request.onsuccess = () => resolve(request.result);
-                request.onerror = () => reject(request.error);
+                request.onerror = () => reject(request.error ?? new Error('Could not open partial asset database'));
             });
             try {
                 if (!database.objectStoreNames.contains('transfers')) {
@@ -188,8 +190,8 @@ async function partialChunk(page: Page, ownerId: string) {
                         const transaction = database.transaction(['transfers', 'chunks'], 'readonly');
                         const metadata = transaction.objectStore('transfers').get([ownerId, hash]);
                         const chunks = transaction.objectStore('chunks').getAll();
-                        transaction.onerror = () => reject(transaction.error);
-                        transaction.onabort = () => reject(transaction.error);
+                        transaction.onerror = () => reject(transaction.error ?? new Error('Partial asset read failed'));
+                        transaction.onabort = () => reject(transaction.error ?? new Error('Partial asset read aborted'));
                         transaction.oncomplete = () => {
                             const entry = metadata.result;
                             if (!entry) {
@@ -314,9 +316,7 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
                 .toEqual([imported.raw, imported.projected]);
             expect(await state(guest)).toMatchObject({ bytes: null, pcm: null });
             await guest.getByTestId('transport-play').click();
-            await expect
-                .poll(() => host.evaluate(() => (window as ProbeWindow).reconnectProbe.blocked))
-                .toBeGreaterThan(0);
+            await expect.poll(() => host.evaluate(() => window.reconnectProbe?.blocked)).toBeGreaterThan(0);
             await expect
                 .poll(() => partialChunk(guest, initial.project!))
                 .toEqual({
@@ -326,7 +326,10 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
                     bytes: CHUNK_BYTES,
                 });
             expect(await state(guest)).toMatchObject({ bytes: null, pcm: null });
-            const firstRequests = await guest.evaluate(() => (window as ProbeWindow).reconnectProbe.requests);
+            const firstRequests = await guest.evaluate(() => window.reconnectProbe?.requests);
+            if (!firstRequests) {
+                throw new Error('Guest wire probe was not installed');
+            }
             expect(firstRequests).toHaveLength(1);
             expect(firstRequests[0]).toMatchObject({ hash: HASH, missingChunks: [] });
             await guest.getByTestId('transport-stop').click();
@@ -371,7 +374,10 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
                     { timeout: 38_000 }
                 )
                 .toEqual([WAV.length, FRAMES]);
-            const requests = await guest.evaluate(() => (window as ProbeWindow).reconnectProbe.requests);
+            const requests = await guest.evaluate(() => window.reconnectProbe?.requests);
+            if (!requests) {
+                throw new Error('Guest wire probe disappeared after reconnect');
+            }
             expect(requests).toHaveLength(2);
             expect(requests[1]).toMatchObject({ hash: HASH, missingChunks: [1] });
             expect(requests[1].attemptToken).not.toBe(requests[0].attemptToken);
