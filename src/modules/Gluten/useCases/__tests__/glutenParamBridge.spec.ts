@@ -143,6 +143,36 @@ describe('glutenParamBridge', () => {
         expect(mockUpdateDeviceParam).toHaveBeenCalledWith('t1', 'd1', 'knee', 6);
     });
 
+    it('clears a transient preview on style load so replay cannot reassert it', () => {
+        mockTrackStoreValue.value = {
+            tracks: [{ id: 't1', devices: [{ id: 'd1', type: 'gluten', parameterValues: {} }] }],
+        };
+
+        setGlutenParamWithAudio('d1', 'threshold', -12, true);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive('d1', 'threshold')).toBe(true);
+
+        loadGlutenPatchWithAudio('d1', { ...DEFAULT_PATCH, threshold: -30 });
+
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive('d1', 'threshold')).toBe(false);
+        expect(mockUpdateDeviceParam.mock.calls.findLast(([, , key]) => key === 'threshold')).toEqual([
+            't1',
+            'd1',
+            'threshold',
+            -30,
+        ]);
+        const writesAfterLoad = mockUpdateDeviceParam.mock.calls.length;
+
+        glutenPreviewLedger.reapplyPreview('d1', 'threshold');
+
+        expect(mockUpdateDeviceParam.mock.calls).toHaveLength(writesAfterLoad);
+        expect(mockUpdateDeviceParam.mock.calls.findLast(([, , key]) => key === 'threshold')).toEqual([
+            't1',
+            'd1',
+            'threshold',
+            -30,
+        ]);
+    });
+
     it('setGlutenParamWithAudio noops when device cannot be found', () => {
         mockTrackStoreValue.value = { tracks: [] };
 
