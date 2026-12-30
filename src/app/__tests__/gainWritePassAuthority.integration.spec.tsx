@@ -1,15 +1,17 @@
 import { getObjectId } from '@automerge/automerge';
-import { act } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import { getAutomationValueAtBeat, insertAutomationLanePoints } from '#/modules/Automation/useCases';
-import { undoStore } from '#/modules/Command/stores';
+import { undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { stopPlayback } from '#/modules/Transport/useCases';
+import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
@@ -17,6 +19,7 @@ import {
     rawGainLane,
     recordFader,
     resetHistory,
+    setCursorBeat,
     setupGainWritePassFixture,
     teardownGainWritePassFixture,
 } from './gainWritePassCompFixture';
@@ -88,6 +91,113 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
             expect(notifyUser).toHaveBeenCalledWith(expect.stringMatching(/held.*session/), 'error');
         }
     );
+
+    it('keeps old Write samples held when a recreated lane receives a real Touch gesture before Stop', async () => {
+        const originalObjectId = getObjectId(rawGainLane());
+        let replacement: ReturnType<typeof gainLane> | undefined;
+        let rawReplacement: ReturnType<typeof gainLane> | undefined;
+        let beforeStop: ReturnType<typeof gainLane> | undefined;
+        let rawBeforeStop: ReturnType<typeof gainLane> | undefined;
+        let beforeStopNotices: Array<Parameters<typeof notifyUser>> = [];
+        await recordFader(
+            0.7,
+            [
+                [2, 0.4],
+                [6, 0.7],
+            ],
+            async () => {
+                await act(async () => {
+                    await executeAppAction({
+                        type: 'removeAutomationLane',
+                        payload: { laneId: 'gain-ride', expectedPoints: structuredClone(gainLane().points) },
+                    });
+                    await executeAppAction({
+                        type: 'addAutomationLane',
+                        payload: {
+                            trackId: 'track',
+                            parameterId: 'gain',
+                            parameterName: 'Gain',
+                            laneId: 'gain-ride',
+                        },
+                    });
+                    for (const beat of [0, 12]) {
+                        await insertAutomationLanePoints(gainLane(), {
+                            kind: 'point',
+                            point: { beat, value: 0.2, curve: 'linear', tension: 0 },
+                        });
+                    }
+                    await executeAppAction({
+                        type: 'setAutomationMode',
+                        payload: { trackId: 'track', mode: 'touch' },
+                    });
+                });
+                replacement = structuredClone(gainLane());
+                rawReplacement = structuredClone(rawGainLane());
+                resetHistory();
+                vi.mocked(notifyUser).mockClear();
+                const fader = screen.getByRole('slider', { name: 'Gain Comp gain' });
+                const cap = fader.querySelector('[data-role="fader-cap"]');
+                if (!cap) {
+                    throw new Error('Expected the real Touch fader cap.');
+                }
+                const startPosition = faderValueToPosition(0.7, 0, FADER_MAX_GAIN, 'gain');
+                const touchSamples: Array<[number, number]> = [
+                    [9, 0.9],
+                    [10, 0.6],
+                ];
+                await act(async () => {
+                    fireEvent.pointerDown(cap, { button: 0, pointerId: 3, clientY: 50 });
+                    for (const [beat, value] of touchSamples) {
+                        setCursorBeat(beat);
+                        const position = faderValueToPosition(value, 0, FADER_MAX_GAIN, 'gain');
+                        fireEvent.pointerMove(fader, { pointerId: 3, clientY: 50 + (startPosition - position) * 100 });
+                    }
+                    fireEvent.pointerUp(fader, { button: 0, pointerId: 3 });
+                });
+                await vi.waitFor(() =>
+                    expect(trackStore.value?.tracks.find((track) => track.id === 'track')?.gain).toBeCloseTo(0.6, 8)
+                );
+                flushAutomergeStorageWrites();
+                beforeStop = structuredClone(gainLane());
+                rawBeforeStop = structuredClone(rawGainLane());
+                beforeStopNotices = vi.mocked(notifyUser).mock.calls.slice();
+            }
+        );
+        expect(getObjectId(rawGainLane())).not.toBe(originalObjectId);
+        expect(replacement?.points.map(({ beat, value }) => [beat, value])).toEqual([
+            [0, 0.2],
+            [12, 0.2],
+        ]);
+        expect(rawReplacement).toEqual(replacement);
+        expect(beforeStop?.points.map(({ beat, value }) => [beat, value])).toEqual([
+            [0, 0.2],
+            [9, expect.closeTo(0.9, 8)],
+            [10, expect.closeTo(0.6, 8)],
+            [10, 0.2],
+            [12, 0.2],
+        ]);
+        expect(beforeStop?.writePassComp).toBeUndefined();
+        expect(rawBeforeStop).toEqual(beforeStop);
+        expect(beforeStopNotices).toContainEqual([expect.stringMatching(/held.*session/), 'error']);
+        expect(transportStore.value?.isPlaying).toBe(false);
+        expect(gainLane()).toEqual(beforeStop);
+        expect(rawGainLane()).toEqual(beforeStop);
+        const entry = undoHistoryStore.value?.past.at(-1);
+        if (entry?.kind !== 'action' || entry.action.type !== 'restoreAutomationLanePoints') {
+            throw new Error('Expected the replacement lane Touch recording history.');
+        }
+        expect(entry.action.payload).not.toHaveProperty('comp');
+        await act(async () => {
+            expect((await undo()).headConsumed).toBe(true);
+        });
+        expect(gainLane()).toEqual(replacement);
+        expect(rawGainLane()).toEqual(replacement);
+        await act(async () => {
+            await redo();
+        });
+        expect(gainLane()).toEqual(beforeStop);
+        expect(rawGainLane()).toEqual(beforeStop);
+    });
 
     it('replays each owned lap around a manual lane insertion in the order the producer made them', async () => {
         const before = structuredClone(gainLane());
