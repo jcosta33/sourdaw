@@ -340,7 +340,10 @@ test('whole-project WAV follows continuous track gain automation on both stereo 
         const { trackStore }: typeof import('../../src/modules/Arrangement/stores') = await import(trackUrl);
         const trackId = crypto.randomUUID();
         await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
-        await command.executeAppAction({ type: 'addTrack', payload: { id: trackId, name: 'Gain probe', kind: 'audio' } });
+        await command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: trackId, name: 'Gain probe', kind: 'audio' },
+        });
         const source = new AudioBuffer({ numberOfChannels: 2, length: 96_000, sampleRate: 48_000 });
         source.getChannelData(0).fill(0.25);
         source.getChannelData(1).fill(-0.125);
