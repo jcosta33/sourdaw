@@ -110,6 +110,17 @@ const EXTERNAL_PLUGIN_EDITOR_HINTS: Record<ExternalPluginEditorAccess, string> =
     'not-loaded': "Its editor can be opened from its device in the track's device list once the plugin is loaded.",
 };
 
+/** A third-party plugin's title says its format, once the scan knows the plugin. */
+function readPluginFormat(
+    device: Device,
+    scannedPlugins: Parameters<typeof findScannedPluginForDevice>[1]
+): string | undefined {
+    if (!isExternalPluginDeviceType(device.type)) {
+        return undefined;
+    }
+    return findScannedPluginForDevice(device, scannedPlugins)?.format.toUpperCase();
+}
+
 export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProps): ReactElement => {
     const pluginScanState = useStore(pluginScanStore, defaultPluginScanState);
     const activationState = useStore(externalPluginActivationStore, defaultExternalPluginActivationState);
@@ -121,10 +132,7 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
     const plugin = resolveDevicePlugin(getBuiltinPlugins(), device);
     const { tracks } = useTracks();
     const track = tracks.find((candidate) => candidate.id === trackId);
-    // A third-party plugin's title says its format, once the scan knows the plugin.
-    const pluginFormat = isExternalPluginDeviceType(device.type)
-        ? findScannedPluginForDevice(device, pluginScanState.scannedPlugins)?.format.toUpperCase()
-        : undefined;
+    const pluginFormat = readPluginFormat(device, pluginScanState.scannedPlugins);
 
     // Use static descriptor params, or derive from parameterValues for Faust/dynamic devices
     const parameters = plugin?.parameters ?? deriveParamsFromValues(device);

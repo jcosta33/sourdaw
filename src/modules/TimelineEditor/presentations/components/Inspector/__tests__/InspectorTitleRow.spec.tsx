@@ -15,7 +15,11 @@ describe('InspectorTitleRow', () => {
     it('names the heading by the given name alone and leaves the control inside it its own name', () => {
         render(
             <InspectorTitleRow
-                title={<button type="button" aria-label="Rename track: Bass">Bass</button>}
+                title={
+                    <button type="button" aria-label="Rename track: Bass">
+                        Bass
+                    </button>
+                }
                 headingName="Bass"
             />
         );
