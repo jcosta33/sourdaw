@@ -66,18 +66,7 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
             getCurve,
             colorForClip,
         });
-    }, [
-        laneNotes,
-        selectedNoteIds,
-        beatWidth,
-        colorForClip,
-        getValue,
-        getCurve,
-        label,
-        scrollRef,
-        fontRevision,
-        themeRevision,
-    ]);
+    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef, fontRevision, themeRevision]);
 
     // Invariant: the ancestor that owns `scrollRef` mounts its element in the
     // same commit as this lane and never swaps the DOM node behind the same ref.
