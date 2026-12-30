@@ -42,6 +42,7 @@ async function boot() {
         { registerLiveMidiInputPorts },
         { registerSupportingServicePorts },
         { configureOfflineRenderProjections },
+        { configureDeviceRuntimeSink },
     ] = await Promise.all([
         import('./fillAudioEngineToken'),
         import('./fillCommandRegisteredPorts'),
@@ -55,6 +56,7 @@ async function boot() {
         import('../registerLiveMidiInputPorts'),
         import('../registerSupportingServicePorts'),
         import('../configureOfflineRenderProjections'),
+        import('../configureDeviceRuntimeSink'),
     ]);
 
     fillAudioEngineToken();
@@ -70,6 +72,7 @@ async function boot() {
     registerSupportingServicePorts();
     registerLiveMidiInputPorts();
     configureOfflineRenderProjections();
+    configureDeviceRuntimeSink();
     arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
     command.registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
     command.setActionHistoryMetadataPort({
