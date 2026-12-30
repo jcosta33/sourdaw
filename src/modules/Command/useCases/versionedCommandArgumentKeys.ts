@@ -5765,6 +5765,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             enabled: 13,
+            loopLength: 458,
             loopOriginBeat: 458,
             present: 13,
         },
@@ -5881,7 +5882,14 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            audioLoopPassEntrySeconds: 458,
+            audioLoopPassOriginBeat: 458,
+            audioLoopStartSeconds: 458,
+            audioOffsetSeconds: 458,
+            audioUnwrappedOffsetSeconds: 458,
             endBeat: 0,
+            loopLength: 0,
+            loopOriginBeat: 0,
             mode: 725,
             ratio: 717,
             startBeat: 0,
@@ -8496,8 +8504,27 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            loopLength: 458,
+            loopOriginBeat: 458,
+        },
+        required: [],
+        additionalProperties: false,
+    },
+    {
+        type: 'object',
+        properties: {
+            from: 1032,
+            to: 1032,
+        },
+        required: ['from', 'to'],
+        additionalProperties: false,
+    },
+    {
+        type: 'object',
+        properties: {
             clipId: 1,
             expectedEndBeat: 0,
+            loopChange: 1033,
             newEndBeat: 0,
         },
         required: ['clipId', 'newEndBeat'],
@@ -8569,9 +8596,9 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
-            expectedPatch: 1037,
+            expectedPatch: 1039,
             modulatorId: 1,
-            patch: 1037,
+            patch: 1039,
         },
         required: ['modulatorId', 'patch'],
         additionalProperties: false,
@@ -8991,18 +9018,18 @@ const schemaIdByActionType = {
     toggleUndoTree: 135,
     transposeNotes: 1030,
     triggerScene: 1031,
-    trimClipEnd: 1032,
-    trimClipStart: 1033,
+    trimClipEnd: 1034,
+    trimClipStart: 1035,
     undo: 135,
     unfreezeTrack: 191,
-    ungroupTracks: 1034,
-    updateChordEvent: 1035,
-    updateMidiFxParam: 1036,
-    updateModulator: 1038,
-    variationMidi: 1039,
+    ungroupTracks: 1036,
+    updateChordEvent: 1037,
+    updateMidiFxParam: 1038,
+    updateModulator: 1040,
+    variationMidi: 1041,
     zoomToFit: 135,
     zoomToSelection: 135,
-    zoomTracksVertical: 1040,
+    zoomTracksVertical: 1042,
 } as const satisfies Readonly<Record<AppActionType, number>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -34,7 +34,7 @@ Sourdaw is a browser-based and desktop DAW with these key areas:
 - **Add an effect**: Open Inspector (right panel), click "+" in device chain, or use prompt bar: "add reverb to vocals"
 - **Record**: Arm a track (click arm button), then press record in transport
 - **Change tempo**: Click the BPM display in transport bar, or prompt: "set tempo to 120"
-- **Add samples**: Go to Library tab > Folders > Connect Folder, then drag samples to timeline
+- **Add samples**: In the Library tab's Folders sub-tab, use the Connect Folder control, then drag samples to the timeline
 - **Edit MIDI**: Double-click a MIDI clip to open Piano Roll
 - **Mix**: Open Mixer panel (bottom), adjust volume/pan per channel
 - **Export**: File menu > Export, or Cmd/Ctrl+Shift+E

@@ -91,6 +91,21 @@ vi.mock('../../../useCases/clipEditing/muteClip', () => ({
 // test) and `useContextMenuDismiss` (the Escape / outside-click dismissal the
 // focus restore must not break).
 
+const firstEnabledMenuEntry = (menu: HTMLElement): HTMLElement => {
+    const entries = Array.from(
+        menu.querySelectorAll<HTMLElement>(
+            'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
+        )
+    );
+    const entry = entries.find(
+        (candidate) => !candidate.hasAttribute('disabled') && candidate.getAttribute('aria-disabled') !== 'true'
+    );
+    if (!entry) {
+        throw new Error('Expected the menu to have an enabled entry');
+    }
+    return entry;
+};
+
 type MenuHarnessProps = {
     onClose: () => void;
 };
@@ -137,12 +152,13 @@ describe('ClipContextMenu focus management', () => {
         fireEvent.contextMenu(screen.getByTestId('timeline'));
 
         const menu = screen.getByRole('menu');
-        expect(menu).toHaveFocus();
+        const entry = firstEnabledMenuEntry(menu);
+        expect(entry).toHaveFocus();
 
         // Focus inside the surface makes the Escape keydown originate inside
         // the gated role="menu" element; the document-level dismiss listener
         // in useContextMenuDismiss must still receive it.
-        fireEvent.keyDown(menu, { key: 'Escape' });
+        fireEvent.keyDown(entry, { key: 'Escape' });
 
         expect(onClose).toHaveBeenCalledOnce();
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
@@ -157,7 +173,7 @@ describe('ClipContextMenu focus management', () => {
         priorControl.focus();
         fireEvent.contextMenu(screen.getByTestId('timeline'));
 
-        expect(screen.getByRole('menu')).toHaveFocus();
+        expect(firstEnabledMenuEntry(screen.getByRole('menu'))).toHaveFocus();
 
         fireEvent.click(screen.getByRole('menuitem', { name: 'Mute Clip' }));
 
@@ -175,12 +191,13 @@ describe('ClipContextMenu focus management', () => {
         fireEvent.contextMenu(screen.getByTestId('timeline'));
 
         const menu = screen.getByRole('menu');
-        expect(menu).toHaveFocus();
+        const entry = firstEnabledMenuEntry(menu);
+        expect(entry).toHaveFocus();
 
         // The surface must hold the parent's close callback: a focusout with
         // no inside related target is the surface closing itself, so the clip
         // menu cannot stay open behind ungated keydowns.
-        fireEvent.focusOut(menu, { relatedTarget: document.createElement('button') });
+        fireEvent.focusOut(entry, { relatedTarget: document.createElement('button') });
 
         expect(onClose).toHaveBeenCalledOnce();
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();

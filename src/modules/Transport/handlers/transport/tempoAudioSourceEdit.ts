@@ -105,7 +105,11 @@ export function materializeTempoAudioSources(action: SetTempoAction, context?: P
     const source = clockBeforeEdit(target.tempoChangeId, target.tempo, priorActions);
     let promotion: ReturnType<typeof prepareTempoAudioSources> = null;
     if (source) {
-        promotion = prepareTempoAudioSources({ timeline: source.timeline, priorActions });
+        promotion = prepareTempoAudioSources({
+            timeline: source.timeline,
+            priorActions,
+            replaysRecordedHistory: context?.replaysRecordedHistory === true,
+        });
     }
     if (!promotion) {
         return;
@@ -132,7 +136,7 @@ function sourceInput(payload: RestoreAction['payload'], priorActions: readonly A
 export function tempoAudioSourcesApply(payload: RestoreAction['payload'], context?: PrefixContext): boolean {
     const priorActions = prefixActions(context);
     const input = sourceInput(payload, priorActions);
-    return input !== null && canApplyTempoAudioSources(input, priorActions);
+    return input !== null && canApplyTempoAudioSources(input, priorActions, context?.replaysRecordedHistory === true);
 }
 
 function clockTransitions(actions: readonly AppAction[], actionIndex: number) {

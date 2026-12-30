@@ -90,6 +90,42 @@ describe('projectClipAction', () => {
         expect(projected?.tracks?.[0]?.clips.find((clip) => clip.id === 'a')?.gain).toBe(0.4);
     });
 
+    it('keeps a recorded no-loopChange end trim unchanged through the replay prefix', () => {
+        const initial = {
+            tracks: [
+                TrackDummy.create({
+                    id: 'track',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'looped',
+                            trackId: 'track',
+                            startBeat: 0,
+                            endBeat: 4,
+                            loopEnabled: true,
+                        }),
+                    ],
+                }),
+            ],
+            takeLanes: [],
+            automationLanes: [],
+            clock: { tempo: 120, changes: [] },
+        };
+        const action = { type: 'trimClipEnd', payload: { clipId: 'looped', newEndBeat: 8 } } as const;
+
+        const fresh = projectClipReplayPrefix([action], initial);
+        const replayed = projectClipReplayPrefix([action], initial, { replaysRecordedHistory: true });
+        const replayedClip = replayed?.clips.find((owner) => owner.clip.id === 'looped')?.clip;
+
+        expect(fresh?.clips.find((owner) => owner.clip.id === 'looped')?.clip).toMatchObject({
+            endBeat: 8,
+            loopLength: 4,
+            loopOriginBeat: 0,
+        });
+        expect(replayedClip).toMatchObject({ endBeat: 8, loopEnabled: true });
+        expect(Object.hasOwn(replayedClip ?? {}, 'loopLength')).toBe(false);
+        expect(Object.hasOwn(replayedClip ?? {}, 'loopOriginBeat')).toBe(false);
+    });
+
     it('projects restoreTrack with tracks, clips, routing patches, automation lanes, and take lanes', () => {
         if (!start) {
             throw new Error('the fixture prefix must project');

@@ -293,6 +293,21 @@ vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn((_store: unknown, defaultValue: unknown) => defaultValue),
 }));
 
+const firstEnabledMenuEntry = (menu: HTMLElement): HTMLElement => {
+    const entries = Array.from(
+        menu.querySelectorAll<HTMLElement>(
+            'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
+        )
+    );
+    const entry = entries.find(
+        (candidate) => !candidate.hasAttribute('disabled') && candidate.getAttribute('aria-disabled') !== 'true'
+    );
+    if (!entry) {
+        throw new Error('Expected the menu to have an enabled entry');
+    }
+    return entry;
+};
+
 describe('WaveformEditor', () => {
     const defaultProps = {
         clipId: 'clip-1',
@@ -823,9 +838,11 @@ describe('WaveformEditor', () => {
             trigger.focus();
 
             fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
-            expect(screen.getByRole('menu')).toHaveFocus();
+            const menu = screen.getByRole('menu');
+            const entry = firstEnabledMenuEntry(menu);
+            expect(entry).toHaveFocus();
 
-            fireEvent.keyDown(document, { key: 'Escape' });
+            fireEvent.keyDown(entry, { key: 'Escape' });
 
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
             expect(trigger).toHaveFocus();

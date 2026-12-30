@@ -9,6 +9,21 @@ vi.mock('#/utils/Styles/cn', () => ({
     cn: (...inputs: unknown[]) => inputs.filter(Boolean).join(' '),
 }));
 
+const firstEnabledMenuEntry = (menu: HTMLElement): HTMLElement => {
+    const entries = Array.from(
+        menu.querySelectorAll<HTMLElement>(
+            'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
+        )
+    );
+    const entry = entries.find(
+        (candidate) => !candidate.hasAttribute('disabled') && candidate.getAttribute('aria-disabled') !== 'true'
+    );
+    if (!entry) {
+        throw new Error('Expected the menu to have an enabled entry');
+    }
+    return entry;
+};
+
 const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
 };
@@ -96,12 +111,12 @@ describe('AutomationContextMenu', () => {
 
     it('takes focus when it opens, so the keyboard reaches its items', () => {
         renderWithTooltip(<AutomationContextMenu {...defaultProps} />);
-        expect(screen.getByRole('menu')).toHaveFocus();
+        expect(firstEnabledMenuEntry(screen.getByRole('menu'))).toHaveFocus();
     });
 
     it('closes on Escape', () => {
         renderWithTooltip(<AutomationContextMenu {...defaultProps} />);
-        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        fireEvent.keyDown(firstEnabledMenuEntry(screen.getByRole('menu')), { key: 'Escape' });
         expect(defaultProps.onClose).toHaveBeenCalled();
     });
 
