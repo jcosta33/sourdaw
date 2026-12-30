@@ -1558,4 +1558,167 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
             expect(warnings.filter((message) => message.includes('Web Audio renderer'))).toEqual([]);
         });
     });
+
+    describe('MIDI output routing gates', () => {
+        const hostedSynth: Device = {
+            id: 'synth-1',
+            name: 'Synth',
+            type: 'external-plugin',
+            bypassed: false,
+            parameterValues: {},
+            externalPluginId: 'synth-a',
+            externalInstanceId: 'inst-synth-a',
+        };
+        const hostedRuntime: NativeOfflineHostedRuntime = {
+            loadedInstanceIds: new Set(['inst-synth-a']),
+            onDesktopRuntime: true,
+            pluginKind: ({ externalPluginId }) => (externalPluginId === 'synth-a' ? 'instrument' : null),
+        };
+
+        it('admits a MIDI track routed to a hosted instrument destination to the native render', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: 'dest',
+                clips: [createClip({ id: 'c1', trackId: 'src', type: 'midi' })],
+            });
+            const destination = createTrack({
+                id: 'dest',
+                name: 'Dest',
+                kind: 'midi',
+                devices: [hostedSynth],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [source, destination],
+                scheduledTracks: [source, destination],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
+        });
+
+        it('degrades to Web Audio when a routed MIDI source routes to a non-hosted destination', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: 'dest',
+                clips: [createClip({ id: 'c1', trackId: 'src', type: 'midi' })],
+            });
+            const destination = createTrack({
+                id: 'dest',
+                name: 'Dest',
+                kind: 'midi',
+                devices: [],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [source, destination],
+                scheduledTracks: [source, destination],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({
+                engine: 'web-audio/offline',
+                reason: 'track "Source" plays MIDI programme',
+                degraded: true,
+            });
+        });
+
+        it('does not degrade when a routed MIDI source has a broken or disabled destination (plays silence)', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: 'missing-dest',
+                clips: [createClip({ id: 'c1', trackId: 'src', type: 'midi' })],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [source],
+                scheduledTracks: [source],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
+        });
+
+        it('degrades to Web Audio when an unsoloed routed source feeds a soloed Web Audio destination track', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                soloed: false,
+                midiOutputTrackId: 'dest',
+                clips: [createClip({ id: 'c1', trackId: 'src', type: 'midi' })],
+            });
+            const destination = createTrack({
+                id: 'dest',
+                name: 'Soloed Dest',
+                kind: 'midi',
+                soloed: true,
+                devices: [],
+                clips: [],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [source, destination],
+                scheduledTracks: [destination],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({
+                engine: 'web-audio/offline',
+                reason: 'track "Source" plays MIDI programme',
+                degraded: true,
+            });
+        });
+
+        it('keeps audio-clip gates off MIDI-only sources while gating their MIDI programme', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            seedEnvelope('clip-audio', [{ id: 'gep-1', beatOffset: 0, gainDb: -12 }], true);
+            const source = createTrack({
+                id: 'src',
+                name: 'Source',
+                kind: 'midi',
+                midiOutputTrackId: 'dest',
+                clips: [
+                    createClip({ id: 'clip-midi', trackId: 'src', type: 'midi' }),
+                    createClip({ id: 'clip-audio', trackId: 'src', audioBufferId: 'mat-a' }),
+                ],
+            });
+            const destination = createTrack({
+                id: 'dest',
+                name: 'Dest',
+                kind: 'midi',
+                devices: [hostedSynth],
+                clips: [],
+            });
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [destination],
+                scheduledTracks: [destination],
+                midiProgrammeTracks: [source, destination],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+                hostedPluginRuntime: hostedRuntime,
+            });
+
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
+        });
+    });
 });

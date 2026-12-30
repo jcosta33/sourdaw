@@ -32,7 +32,7 @@ const SEND_SEAM_NAMED_IN = [
 
 /** Where the wire command is built or carried: the model, the serializer, the offline backend and the seam. */
 const WIRE_KIND_NAMED_IN = [
-    'modules/AudioEngine/models/audioGraph/AudioGraphMidiContract.ts',
+    'modules/AudioEngine/models/AudioGraph/AudioGraphMidiContract.ts',
     'modules/AudioEngine/repositories/nativeGraph/serializeAudioGraphCommand.ts',
     'modules/AudioEngine/useCases/livePlayback/sendNativeLiveMidiChannel.ts',
     'modules/AudioEngine/useCases/offlineRender/createWebAudioOfflineBackend.ts',

@@ -7525,11 +7525,6 @@
             "count": 2
         }
     },
-    "src/modules/AudioEngine/useCases/offlineRender/selectOfflineRenderEngine.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/useCases/offlineRender/wireAdjustmentBusChain.ts": {
         "typescript/no-non-null-assertion": {
             "count": 3
@@ -14138,9 +14133,6 @@
         }
     },
     "src/modules/Transport/useCases/scheduling/prepareInitialMidiWindow.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }

@@ -155,12 +155,14 @@ files it replaced, which keeps the chain short; it never deletes objects, packs 
 `commit-graph-chain.lock` serializes concurrent writers, and the loser is reported on one line. A
 failure or timeout of that refresh is reported on one line and never fails a completed delivery.
 
-### Optional human verification
+### Manual test report
 
-Human verification is optional context for the pull request, never a delivery gate. Record what was
-observed and what remained unavailable in the pull request conversation when useful. Delivery
-requires the exact-head review approval, the whole exact-head `Health gates` result, mergeability,
-the delivery receipt, issue closure and cleanup.
+An open delivery requires `--manual-test-report <json>`. `head` must be the full lowercase reviewed
+commit SHA. `tested` lists `{ action, observed, outcome: "passed" }` for checks performed.
+`untested` lists `{ behavior, reason }` for each behavior that could not be tested, including
+unavailable resources or a change that cannot be exercised. The report is required even when
+`tested` is empty; an all-untested report must still name each behavior and its concrete reason.
+Recovery of an already merged pull request uses its historical receipt.
 
 ## CI admission
 

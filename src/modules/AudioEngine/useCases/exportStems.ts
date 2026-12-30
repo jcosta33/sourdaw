@@ -23,6 +23,7 @@ import { canPreemptAgentRender } from './offlineRender/canPreemptAgentRender';
 import { captureLiveLatencyInput } from './offlineRender/captureLiveLatencyInput';
 import { checkCancel } from './offlineRender/checkCancel';
 import { collectDeviceRuntimeFailures } from './offlineRender/collectDeviceRuntimeFailures';
+import { collectStemRoutedAllTracks } from './offlineRender/collectStemRoutedAllTracks';
 import { connectOfflineOutputWithRouteDelay } from './offlineRender/connectOfflineOutputWithRouteDelay';
 import { connectOfflinePadOutputs } from './offlineRender/connectOfflinePadOutputs';
 import { connectOfflineStemRoutes } from './offlineRender/connectOfflineStemRoutes';
@@ -294,6 +295,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 track,
                 ...boundPads.map((pad) => (pad.freezeState.status === 'frozen' ? { ...pad, clips: [] } : pad)),
             ];
+            const stemAllTracks = collectStemRoutedAllTracks(groupedTopology, tracks.tracks);
             const stemGraph = planStemGraph({
                 stemTrackIds: new Set(groupedTracks.map((groupedTrack) => groupedTrack.id)),
                 allTracks: tracks.tracks,
@@ -419,7 +421,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         projections,
                         onWarning,
                         pendingWorkletEvents,
-                        allTracks: groupedTopology,
+                        allTracks: stemAllTracks,
                         deviceEntriesByTrack,
                         honorMuted: false,
                         regionStartBeat: 0,
