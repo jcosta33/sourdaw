@@ -81,7 +81,7 @@ type BuildReceipt = BuildIdentity & {
     files: Record<string, string>;
 };
 function packageSpec(id: string) {
-    if (!supportedIds.includes(id)) {
+    if (!(supportedIds as readonly string[]).includes(id)) {
         throw new Error(`Unsupported hosted WASM package: ${id}`);
     }
     const spec = wasmArtifacts.packages.find((candidate) => candidate.id === id);

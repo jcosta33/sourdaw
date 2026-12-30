@@ -44,7 +44,7 @@ function finite(value: unknown): value is number {
 }
 
 function transformUnit(value: unknown): value is DeclarativeTransformUnit {
-    return typeof value === 'string' && DECLARATIVE_TRANSFORM_UNITS.includes(value);
+    return typeof value === 'string' && (DECLARATIVE_TRANSFORM_UNITS as readonly string[]).includes(value);
 }
 
 /** Refuse oversized and cyclic provider objects before any recursive grammar walk. */

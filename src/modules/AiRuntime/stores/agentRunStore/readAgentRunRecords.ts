@@ -204,7 +204,12 @@ export function readBatch(value: unknown): AgentRunBatch | null {
         'failed',
         'cancelled',
     ];
-    if (batchId === null || commandIds === null || receiptIdentity === undefined || !statuses.includes(value.status)) {
+    if (
+        batchId === null ||
+        commandIds === null ||
+        receiptIdentity === undefined ||
+        !(typeof value.status === 'string' && (statuses as readonly string[]).includes(value.status))
+    ) {
         return null;
     }
     return { batchId, commandIds, status: value.status as AgentRunBatch['status'], receiptIdentity };
@@ -232,7 +237,12 @@ export function readArtifact(value: unknown): AgentRunArtifact | null {
     const workId = readString(value.workId);
     const summary = readNullableString(value.summary);
     const statuses: AgentRunArtifact['status'][] = ['pending', 'completed', 'failed'];
-    if (artifactId === null || workId === null || summary === undefined || !statuses.includes(value.status)) {
+    if (
+        artifactId === null ||
+        workId === null ||
+        summary === undefined ||
+        !(typeof value.status === 'string' && (statuses as readonly string[]).includes(value.status))
+    ) {
         return null;
     }
     return { artifactId, workId, status: value.status as AgentRunArtifact['status'], summary };
@@ -283,21 +293,40 @@ function hasValidErrorRemediation(remediation: UnknownRecord | null): boolean {
     if (remediation === null) {
         return false;
     }
-    if (!(['never', 'read-only', 'owner-proven-idempotent'] as const).includes(remediation.retry)) {
+    if (!(
+        typeof remediation.retry === 'string' &&
+        (['never', 'read-only', 'owner-proven-idempotent'] as const as readonly string[]).includes(remediation.retry)
+    )) {
         return false;
     }
-    if (
-        !(
-            ['none', 'review-scope', 'resolve-conflict', 'retry-later', 'manual-repair', 'reconfigure'] as const
+    if (!(
+        typeof remediation.userAction === 'string' &&
+        (
+            [
+                'none',
+                'review-scope',
+                'resolve-conflict',
+                'retry-later',
+                'manual-repair',
+                'reconfigure',
+            ] as const as readonly string[]
         ).includes(remediation.userAction)
-    ) {
+    )) {
         return false;
     }
-    if (
-        !(['not-needed', 'available', 'attempted', 'completed', 'uncompensated', 'manual-repair'] as const).includes(
-            remediation.compensation
-        )
-    ) {
+    if (!(
+        typeof remediation.compensation === 'string' &&
+        (
+            [
+                'not-needed',
+                'available',
+                'attempted',
+                'completed',
+                'uncompensated',
+                'manual-repair',
+            ] as const as readonly string[]
+        ).includes(remediation.compensation)
+    )) {
         return false;
     }
     return true;

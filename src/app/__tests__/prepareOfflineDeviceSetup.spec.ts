@@ -242,7 +242,9 @@ describe('prepareOfflineDeviceSetup — hydration table routing', () => {
         'bacteria',
         'grinder',
     ] as const;
-    const NON_HYDRATING_TYPES = NATIVE_DSP_DEVICE_TYPES.filter((type) => !HYDRATING_TYPES.includes(type));
+    const NON_HYDRATING_TYPES = NATIVE_DSP_DEVICE_TYPES.filter(
+        (type) => !(HYDRATING_TYPES as readonly string[]).includes(type)
+    );
 
     it.each(NON_HYDRATING_TYPES)('posts nothing at the port for %s', async (deviceType) => {
         const { port, postMessage } = makePort();

@@ -74,7 +74,7 @@ export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
 export const DEFAULT_LEVAIN_INSTRUMENT_ID: InstrumentId = 'violin-1';
 
 export function isInstrumentId(value: unknown): value is InstrumentId {
-    return typeof value === 'string' && INSTRUMENT_IDS.includes(value);
+    return typeof value === 'string' && (INSTRUMENT_IDS as readonly string[]).includes(value);
 }
 
 export type ArticulationType =

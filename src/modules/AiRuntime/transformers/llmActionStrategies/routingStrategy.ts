@@ -302,7 +302,7 @@ export const routingStrategyRegistry = createLlmActionStrategyRegistry<
 >(routingStrategyDefinitions, routingActionNames);
 
 function isRoutingCallName(value: string): value is RoutingCallName {
-    return routingActionNames.includes(value);
+    return (routingActionNames as readonly string[]).includes(value);
 }
 
 export function bridgeRoutingToolCall(input: RoutingStrategyInput): RuntimeAction | LlmActionRejection | null {

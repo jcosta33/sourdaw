@@ -21,5 +21,5 @@ export function servesDrumPart(
     ) {
         return true;
     }
-    return recipe.drumParts.includes(canonicalRole);
+    return (recipe.drumParts as readonly string[]).includes(canonicalRole);
 }
