@@ -319,11 +319,27 @@ describe('stock sidechain target device removal', () => {
         const retainedRoutes = routes.filter((route) => route.targetDeviceId === retainedDeviceId);
         expectState(replacementDevices, retainedRoutes);
 
-        await undo();
-        expectState(originalDevices, routes);
+        const initialGain = targetDevices(root()).find((device) => device.id === removedDeviceId);
+        if (!initialGain) {
+            throw new Error('Expected the published gain device');
+        }
+        let previousGainObjectId = Automerge.getObjectId(initialGain);
+        expect(typeof previousGainObjectId).toBe('string');
+        for (let cycle = 0; cycle < 2; cycle += 1) {
+            await undo();
+            expectState(originalDevices, routes);
 
-        await redo();
-        expectState(replacementDevices, retainedRoutes);
+            await redo();
+            expectState(replacementDevices, retainedRoutes);
+            const gain = targetDevices(root()).find((device) => device.id === removedDeviceId);
+            if (!gain) {
+                throw new Error('Expected the replayed gain device');
+            }
+            const gainObjectId = Automerge.getObjectId(gain);
+            expect(typeof gainObjectId).toBe('string');
+            expect(gainObjectId).not.toBe(previousGainObjectId);
+            previousGainObjectId = gainObjectId;
+        }
     });
 
     it('preserves a peer gain incarnation when Undo would reverse the stock replacement group', async () => {
@@ -528,10 +544,12 @@ describe('stock sidechain target device removal', () => {
                     const index = target.devices.findIndex((device) => device.id === removedDeviceId);
                     expect(index).toBeGreaterThanOrEqual(0);
                     target.devices[index] = replacement;
+                    const obsoleteRouteIndex = document.sidechainRoutes.routes.findIndex(
+                        (route) => route.id === 'stock-route-remove'
+                    );
+                    expect(obsoleteRouteIndex).toBeGreaterThanOrEqual(0);
                     if (replacementType === 'builtin-gain') {
-                        document.sidechainRoutes.routes = document.sidechainRoutes.routes.filter(
-                            (route) => route.targetDeviceId !== removedDeviceId
-                        );
+                        document.sidechainRoutes.routes.splice(obsoleteRouteIndex, 1);
                     }
                 },
             });

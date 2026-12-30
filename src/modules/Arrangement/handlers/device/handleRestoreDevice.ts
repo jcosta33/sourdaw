@@ -14,6 +14,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { captureDeviceHistoryCommitValidation } from '../../useCases/device/captureDeviceHistoryCommitValidation';
 import { captureDeviceSidechainHistory } from '../../useCases/device/captureDeviceSidechainHistory';
+import { getDevicePatchOwnerIncarnation } from '../../useCases/device/getDevicePatchOwnerIncarnation';
 import { getDeviceSidechainRoutes } from '../../useCases/device/getDeviceSidechainRoutes';
 import { restoreDevice } from '../../useCases/device/restoreDevice';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -137,6 +138,9 @@ function captureSidechainRestoreValidation(action: RestoreDeviceAction, context:
     const { removedOwner } = action.payload;
     const rebind = context?.rebindDeviceHistory;
     if (!removedOwner || !rebind) {
+        if (getDevicePatchOwnerIncarnation(target)) {
+            return null;
+        }
         return guard();
     }
     return guard({
@@ -144,6 +148,7 @@ function captureSidechainRestoreValidation(action: RestoreDeviceAction, context:
         rebind,
         restoresMissingTrack: hasPriorTrackRestore(target.trackId, context),
         retiresOccupant: hasPriorDeviceRetirement(target, context),
+        replacementOwner: action.payload.replacementOwner,
     });
 }
 

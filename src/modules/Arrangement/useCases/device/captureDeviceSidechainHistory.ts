@@ -20,7 +20,9 @@ type Restoration = {
     rebind: (owner: HandlerDeviceOwnerChange) => void;
     restoresMissingTrack: boolean;
     retiresOccupant: boolean;
+    replacementOwner?: DeviceOwnerIncarnation;
 };
+type RecordReplacementOwner = (owner: DeviceOwnerIncarnation) => void;
 
 function readRouteSlot(document: Readonly<Record<string, unknown>>) {
     const slot = document.sidechainRoutes;
@@ -87,13 +89,36 @@ function restorationMatchesBase(
         return false;
     }
     const owner = readRawDevicePatchOwner(root, target);
-    if (owner?.deviceObjectId && !restoration.retiresOccupant) {
-        return false;
-    }
     if (owner && owner.trackObjectId !== restoration.previous.trackObjectId) {
         return false;
     }
+    if (owner?.deviceObjectId) {
+        if (!restoration.retiresOccupant) {
+            return false;
+        }
+        return valuesEqual(restoration.replacementOwner, {
+            trackObjectId: owner.trackObjectId,
+            deviceObjectId: owner.deviceObjectId,
+        });
+    }
     return owner !== null || restoration.restoresMissingTrack;
+}
+
+function recordCandidateReplacement(
+    document: Readonly<Record<string, unknown>>,
+    target: Target,
+    trackObjectId: string | undefined,
+    record: RecordReplacementOwner | undefined
+): string | null {
+    if (!record) {
+        return null;
+    }
+    const owner = readRawDevicePatchOwner(document, target);
+    if (!owner?.deviceObjectId || owner.trackObjectId !== trackObjectId) {
+        return 'The grouped device replacement did not create its recorded owner';
+    }
+    record({ trackObjectId: owner.trackObjectId, deviceObjectId: owner.deviceObjectId });
+    return null;
 }
 
 export function captureDeviceSidechainHistory(target: Target, isHistoryCurrent?: () => boolean) {
@@ -111,7 +136,10 @@ export function captureDeviceSidechainHistory(target: Target, isHistoryCurrent?:
         return null;
     }
 
-    return (restoration?: Restoration): HandlerCommitValidation | null | undefined => {
+    return (
+        restoration?: Restoration,
+        recordReplacement?: RecordReplacementOwner
+    ): HandlerCommitValidation | null | undefined => {
         if (!root) {
             return undefined;
         }
@@ -143,6 +171,15 @@ export function captureDeviceSidechainHistory(target: Target, isHistoryCurrent?:
             validateDocument: (document) => {
                 if (!expected || !valuesEqual(expected, readCandidate(document, target))) {
                     return 'The device sidechain edit did not reach its recorded owners';
+                }
+                const replacementRefusal = recordCandidateReplacement(
+                    document,
+                    target,
+                    source.owner?.trackObjectId,
+                    recordReplacement
+                );
+                if (replacementRefusal) {
+                    return replacementRefusal;
                 }
                 if (restoration) {
                     const owner = readRawDevicePatchOwner(document, target);

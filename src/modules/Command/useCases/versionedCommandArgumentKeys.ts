@@ -5912,6 +5912,7 @@ const schemaDefinitions = [
             expectedDeviceIds: 2,
             expectedFrozen: 44,
             removedOwner: 725,
+            replacementOwner: 725,
             sidechainRouteSnapshots: 727,
             trackId: 1,
         },

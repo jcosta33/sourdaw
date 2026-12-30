@@ -108,6 +108,7 @@ export type ArrangementDeviceAppAction =
               expectedFrozen?: boolean;
               /** Raw owner retired by a locally recorded device removal. */
               removedOwner?: DeviceOwnerIncarnation;
+              replacementOwner?: DeviceOwnerIncarnation;
               /** Internal grouped-history context for compositionally restoring sibling devices. */
               batchRestoreDevices?: readonly BatchRestoreDeviceSnapshot[];
               sidechainRouteSnapshots?: readonly SidechainRouteSnapshot[];
