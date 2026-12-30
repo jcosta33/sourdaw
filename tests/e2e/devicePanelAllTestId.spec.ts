@@ -203,12 +203,31 @@ test.describe('All device panels — open, verify, close', () => {
             'aria-description',
             'Populated; capturing overwrites the stored snapshot'
         );
-        // The tabs wrap inside the short title row here, so take the keyboard route to the other one.
-        await motion.focus();
-        await page.keyboard.press('ArrowLeft');
+        // The tabs wrap inside the short title row here, and all of them stay in sight.
+        const actions = dialog.getByTestId('floating-device-panel-actions-scroller');
+        const actionsBox = await actions.boundingBox();
+        if (!actionsBox) {
+            throw new Error('Actions scroller has no bounding box');
+        }
+        for (const name of ['Signal', 'Motion', 'Shapes']) {
+            const tab = dialog.getByRole('tab', { name, exact: true });
+            const tabBox = await tab.boundingBox();
+            if (!tabBox) {
+                throw new Error(`The ${name} tab has no bounding box`);
+            }
+            expect(tabBox.x, name).toBeGreaterThanOrEqual(actionsBox.x - 0.5);
+            expect(tabBox.x + tabBox.width, name).toBeLessThanOrEqual(actionsBox.x + actionsBox.width + 0.5);
+            expect(tabBox.y, name).toBeGreaterThanOrEqual(actionsBox.y - 0.5);
+            expect(tabBox.y + tabBox.height, name).toBeLessThanOrEqual(actionsBox.y + actionsBox.height + 0.5);
+            const hit = await tab.evaluate((element) => {
+                const rect = element.getBoundingClientRect();
+                const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                return element.contains(target);
+            });
+            expect(hit, name).toBe(true);
+        }
         const signal = dialog.getByRole('tab', { name: 'Signal', exact: true });
-        await expect(signal).toBeFocused();
-        await page.keyboard.press('Enter');
+        await signal.click();
         await expect(signal).toHaveAttribute('aria-selected', 'true');
         await expect.poll(() => controls.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
         await closePanel(page, 'Bacteria');

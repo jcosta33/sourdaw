@@ -107,8 +107,8 @@ function DeviceName({
  * The move control covers the whole row and comes first, so empty space moves the window and Tab reads the
  * row as it is drawn. What lies over it is transparent to the pointer apart from real controls. A narrow row
  * keeps the actions and close beside the name and puts the preset on a line under them. The two slots and
- * close are keyed, so changing their order moves them without remounting what a panel drew into them. The
- * slots scroll once the row reaches half the window's height, and close stays outside their scrollers.
+ * close are keyed, so changing their order moves them without remounting what a panel drew into them. In a
+ * low window the slots scroll, and close stays outside their scrollers.
  */
 export function DeviceTitleRow({
     stacked,
@@ -142,10 +142,10 @@ export function DeviceTitleRow({
         <HeaderScroller
             key="actions"
             testId="floating-device-panel-actions-scroller"
-            // Narrow: at most about a quarter of the window's height, and never less than one line and its ring.
+            // Narrow: at most about a quarter of the window's height, and never less than two lines and their ring.
             className={cn(
                 'peer/actions',
-                stacked ? 'col-start-2 row-start-1 max-h-[max(25cqh,32px)] justify-self-end' : 'ml-auto'
+                stacked ? 'col-start-2 row-start-1 max-h-[max(25cqh,75px)] justify-self-end' : 'ml-auto'
             )}
             onHost={onActionsHost}
         />
@@ -177,10 +177,13 @@ export function DeviceTitleRow({
             shrink={false}
             gap={2.5}
             className={cn(
-                'relative z-10 max-h-[50cqh] min-h-[43px] border-b border-shadow-edge px-(--device-window-inset) py-1.5 shadow-[0_1px_0_var(--color-edge-sheet)]',
-                stacked &&
-                    // A lone first line is centred in the row rather than stretched to it.
-                    'grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto] auto-rows-[minmax(0,1fr)] gap-y-1.5 [align-content:safe_center]'
+                'relative z-10 min-h-[43px] border-b border-shadow-edge px-(--device-window-inset) py-1.5 shadow-[0_1px_0_var(--color-edge-sheet)]',
+                // The preset line has what a one-line first row, the padding, gap and border (48px together)
+                // leave of half the window, and never less than a line of keys, however tall the first row is.
+                // A lone first line is centred in the row rather than stretched to it.
+                stacked
+                    ? 'grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto] auto-rows-[fit-content(max(28px,calc(50cqh_-_48px)))] gap-y-1.5 [align-content:safe_center]'
+                    : 'max-h-[50cqh]'
             )}
         >
             <button

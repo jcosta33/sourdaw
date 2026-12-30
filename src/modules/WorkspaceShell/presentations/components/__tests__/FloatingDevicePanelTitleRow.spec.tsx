@@ -228,11 +228,13 @@ describe('FloatingDevicePanel device window row in two lines', () => {
             'grid',
             'grid-cols-[auto_minmax(0,1fr)_auto]',
             'grid-rows-[auto]',
-            'auto-rows-[minmax(0,1fr)]',
+            'auto-rows-[fit-content(max(28px,calc(50cqh_-_48px)))]',
             'gap-y-1.5'
         );
+        // The lines are capped one by one, so no cap on the row can squeeze the preset line out.
+        expect(close.parentElement?.className).not.toMatch(/max-h-/u);
         expect(screen.getByText('Gluten').parentElement).toHaveClass('col-start-1', 'row-start-1', 'min-w-0');
-        expect(scroller('actions')).toHaveClass('col-start-2', 'row-start-1', 'max-h-[max(25cqh,32px)]');
+        expect(scroller('actions')).toHaveClass('col-start-2', 'row-start-1', 'max-h-[max(25cqh,75px)]');
         expect(close).toHaveClass('col-start-3', 'row-start-1', 'mb-px');
         expect(close).not.toHaveClass('ml-auto');
         expect(scroller('preset')).toHaveClass('col-span-3', 'col-start-1', 'row-start-2', 'min-h-0');
@@ -248,8 +250,10 @@ describe('FloatingDevicePanel device window row in two lines', () => {
         expect(close).not.toHaveClass('self-center');
         expect(name).toHaveClass('self-start', 'h-[29px]', 'items-center');
         expect(close.parentElement).toHaveClass('[align-content:safe_center]');
+        expect(close.parentElement).not.toHaveClass('max-h-[50cqh]');
 
         row.resizeTo(1198);
+        expect(close.parentElement).toHaveClass('max-h-[50cqh]');
         expect(close).toHaveClass('self-center');
         expect(close).not.toHaveClass('self-start');
         expect(name).not.toHaveClass('self-start');
