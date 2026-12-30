@@ -134,8 +134,7 @@ async function exportWav(page: Page, path: string) {
         await expect(failed).toBeHidden();
         await expect(complete).toBeVisible();
         await capture.waitForClose();
-        await dialog.getByRole('button', { name: 'Close' }).first().click();
-        await expect(dialog).toBeHidden();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
     } finally {
         await capture.dispose();
     }

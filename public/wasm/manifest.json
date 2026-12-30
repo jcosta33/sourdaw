@@ -24,13 +24,13 @@
       "crate": "crates/proof-chamber",
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
-        "public/wasm/proof-chamber/proof_chamber.js": "sha256:bced7a430acad28619bce0d6014b8ecc6f576f21496857868d13afecf8a2a083",
-        "public/wasm/proof-chamber/proof_chamber_bg.wasm": "sha256:f29115ccda117c27b778fe555462c867e4490646f62e50bdebc410e81f99e908",
-        "public/wasm/proof-chamber/proof_chamber.d.ts": "sha256:e29be00967dd83214476a35df1e7d6aa05ffbb42d23d01380078922a7f26a672",
+        "public/wasm/proof-chamber/proof_chamber.js": "sha256:634fe62145515081fd2d4ab1dfd5e23212a8c999f081c3719ea6c97c7ae29e73",
+        "public/wasm/proof-chamber/proof_chamber_bg.wasm": "sha256:ad976b73cef9d7ed6f103617d77076be187945ea5b7b855c32d84e30c1c77a00",
+        "public/wasm/proof-chamber/proof_chamber.d.ts": "sha256:056717e9983d333ddc079c9d19bd2eb1816537466f207e5caf68be9e543ce86a",
         "public/wasm/proof-chamber/proof_chamber_bg.wasm.d.ts": "sha256:a874f6c0d8bf4aee245df38dcffd44d5dba3cca7427a8e31d725f7c15448a869",
         "public/wasm/proof-chamber/package.json": "sha256:471aaa2241867add74165e63ee00ba9b88f50747255948b6957fd8201680e565",
-        "src/modules/AudioEngine/wasm/proof_chamber.js": "sha256:8915bd66751a0993e6431d0eb7a60be048cb0ef82311df35d92631468e1892c6",
-        "src/modules/AudioEngine/wasm/proof_chamber.d.ts": "sha256:e29be00967dd83214476a35df1e7d6aa05ffbb42d23d01380078922a7f26a672"
+        "src/modules/AudioEngine/wasm/proof_chamber.js": "sha256:c4da205f3ce570c6252df99b609a8fe2d0e104521751c7b4d75a1c5a0038e2da",
+        "src/modules/AudioEngine/wasm/proof_chamber.d.ts": "sha256:056717e9983d333ddc079c9d19bd2eb1816537466f207e5caf68be9e543ce86a"
       }
     },
     "scoring": {
