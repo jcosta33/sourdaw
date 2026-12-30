@@ -139,6 +139,17 @@ describe('TemplateGallery', () => {
         expect(screen.getByRole('tabpanel')).toHaveClass('[scrollbar-gutter:stable]');
     });
 
+    it('leaves the scrolling to whatever holds it on the launch shelf, so the heading moves with the cards', () => {
+        render(
+            <TemplateGallery layout="launch" templates={TEMPLATES} onSelect={vi.fn()} heading={<h2>New project</h2>} />
+        );
+
+        const panel = screen.getByRole('tabpanel');
+        expect(panel).toHaveClass('p-2');
+        expect(panel).not.toHaveClass('overflow-y-auto');
+        expect(panel).not.toHaveClass('flex-1');
+    });
+
     it('renders cards as native buttons that can wrap their short text', () => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 

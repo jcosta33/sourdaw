@@ -18,7 +18,9 @@ const LAUNCH_COLUMNS = 'grid-cols-2 max-[960px]:@min-[568px]:grid-cols-3 min-[96
 /** How the gallery is laid out in each place it stands. */
 const LAYOUTS = {
     dialog: {
-        headRow: '@min-[620px]:flex-row @min-[620px]:items-center',
+        // The cards scroll under the head row, which keeps their gutter so that both end on one line.
+        headRow: '[scrollbar-gutter:stable] @min-[620px]:flex-row @min-[620px]:items-center',
+        panel: 'min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]',
         tabs: '@min-[620px]:shrink-0',
         tabsBesideHeading: '@min-[620px]:ml-auto',
         templates: DIALOG_COLUMNS,
@@ -26,6 +28,8 @@ const LAYOUTS = {
     },
     launch: {
         headRow: '@min-[568px]:flex-row @min-[568px]:items-center @min-[568px]:gap-6',
+        // Whatever holds the gallery scrolls all of it.
+        panel: '',
         tabs: '@min-[568px]:shrink-0',
         tabsBesideHeading: '@min-[568px]:ml-auto',
         templates: cn(LAUNCH_COLUMNS, 'min-[960px]:@min-[802px]:grid-cols-5'),
@@ -103,13 +107,7 @@ export const TemplateGallery = ({
 
     return (
         <div className={cn('@container flex min-h-0 flex-col', className)}>
-            {/* The row keeps the scroll area's gutter, so the tabs and the cards end on the same line. */}
-            <div
-                className={cn(
-                    '-m-2 flex shrink-0 flex-col items-start gap-3 overflow-hidden p-2 [scrollbar-gutter:stable]',
-                    classes.headRow
-                )}
-            >
+            <div className={cn('-m-2 flex shrink-0 flex-col items-start gap-3 overflow-hidden p-2', classes.headRow)}>
                 {heading}
                 <DawTabStrip
                     label="Template category"
@@ -126,7 +124,7 @@ export const TemplateGallery = ({
                 id={panelId}
                 role="tabpanel"
                 aria-labelledby={getDawTabId(tabsId, category)}
-                className="@container -mx-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2 [scrollbar-gutter:stable]"
+                className={cn('@container -mx-2 p-2', classes.panel)}
             >
                 {starters.length > 0 ? (
                     <TemplateGroup

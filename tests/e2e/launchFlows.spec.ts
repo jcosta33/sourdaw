@@ -70,6 +70,22 @@ test.describe('Launch Screen & Project Entry', () => {
             expect(overflow).toBeLessThanOrEqual(0);
         });
 
+        test('scrolls the heading and tabs away with the cards', async ({ page }) => {
+            await page.setViewportSize({ width: 1000, height: 700 });
+            await wait_for_launch_first_paint(page);
+            const heading = page.getByRole('heading', { name: 'Create a project' });
+            const tab_list = page.getByRole('tablist', { name: 'Template category' });
+            const last_card = page.getByRole('tabpanel').getByRole('button').last();
+            const heading_box = await boxOf(heading, 'Gallery heading');
+            const tabs_box = await boxOf(tab_list, 'Template category tabs');
+
+            await last_card.scrollIntoViewIfNeeded();
+
+            await expect(last_card).toBeInViewport({ ratio: 1 });
+            expect((await boxOf(heading, 'Gallery heading')).y).toBeLessThan(heading_box.y);
+            expect((await boxOf(tab_list, 'Template category tabs')).y).toBeLessThan(tabs_box.y);
+        });
+
         test('Can browse the template grid and filter by category', async ({ page }) => {
             const launch_screen = page.getByLabel('Sourdaw — start a project');
             await launch_screen.waitFor({ state: 'visible' });

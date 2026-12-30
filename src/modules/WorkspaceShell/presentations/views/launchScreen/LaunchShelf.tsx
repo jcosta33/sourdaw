@@ -27,14 +27,21 @@ export const LaunchShelf = ({ flow }: FlowProps): ReactElement => {
     const recipes = flow.templates.filter((template) => template.category !== 'empty');
 
     return (
-        // The gallery's scroll area pads 8px below its last card, which makes up the plate's foot.
-        <div className={cn(SHELF_CLASS, 'pb-[11px]')}>
+        // With two columns the whole plate scrolls, heading and tabs with the cards. The gallery pads 8px below
+        // its last card, which makes up the plate's foot.
+        <div
+            className={cn(
+                SHELF_CLASS,
+                'pb-[11px] min-[960px]:overflow-x-hidden min-[960px]:overflow-y-auto',
+                'min-[960px]:[scrollbar-gutter:stable]'
+            )}
+        >
             <TemplateGallery
                 layout="launch"
                 heading={<ShelfHeading />}
                 templates={recipes}
                 onSelect={flow.handleTemplateSelect}
-                className="flex-1"
+                className="shrink-0"
             />
         </div>
     );
