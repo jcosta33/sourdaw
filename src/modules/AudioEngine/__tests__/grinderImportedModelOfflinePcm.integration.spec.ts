@@ -118,7 +118,6 @@ function createWorkletNode(context: unknown, name: string, options?: AudioWorkle
     return node;
 }
 
-
 function reference(parameters: Record<string, number>, modelJson: string): Float32Array {
     const wasm = initSync({ module: wasmModule });
     const instance = new GrinderInstance(RATE);
