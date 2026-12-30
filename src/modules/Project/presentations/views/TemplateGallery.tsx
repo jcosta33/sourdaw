@@ -12,7 +12,7 @@ const COLUMN_CLASSES = {
     2: 'grid-cols-2',
     // Three cards of 180px and their two 16px gaps: any narrower and the summaries clip.
     3: 'grid-cols-2 @min-[572px]:grid-cols-3',
-    4: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[880px]:grid-cols-4',
+    4: 'grid-cols-2 @min-[572px]:grid-cols-3 @min-[880px]:grid-cols-4',
 } as const;
 
 type Columns = keyof typeof COLUMN_CLASSES;
