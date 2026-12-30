@@ -91,34 +91,38 @@ const BitDepthKeys = ({ patch, setParam }: ViewProps): ReactElement => {
     const ditherLabel = DITHER_OPTIONS.find((option) => option.id === patch.dither)?.label ?? patch.dither;
     const reason = isFixed ? `Fixed at ${impliedBitDepth}-bit by ${ditherLabel}.` : null;
 
+    // The label and its keys are one box, so a narrow row wraps them together.
     return (
-        <div ref={keepFocusInDeviceWindow} className="flex w-36 *:flex-1">
-            <DeviceControlReason reason={reason}>
-                {(reasonId) => (
-                    <DawKeySlot size="panel" role="group" aria-label="Output bit depth">
-                        {BIT_DEPTHS.map((depth) => (
-                            <Button
-                                key={depth}
-                                type="button"
-                                variant="segment"
-                                size="panel-segment"
-                                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
-                                aria-label={`${depth}-bit`}
-                                aria-pressed={effectiveBitDepth === depth}
-                                aria-disabled={isFixed || undefined}
-                                aria-describedby={reasonId}
-                                onClick={() => {
-                                    if (!isFixed) {
-                                        setParam(CRUST_PARAM_IDS.outputBitDepth, depth);
-                                    }
-                                }}
-                            >
-                                {depth}
-                            </Button>
-                        ))}
-                    </DawKeySlot>
-                )}
-            </DeviceControlReason>
+        <div className="flex items-center gap-2.5">
+            <span className={HEADING_CLASS_NAME}>Bit depth</span>
+            <div ref={keepFocusInDeviceWindow} className="flex w-36 *:flex-1">
+                <DeviceControlReason reason={reason}>
+                    {(reasonId) => (
+                        <DawKeySlot size="panel" role="group" aria-label="Output bit depth">
+                            {BIT_DEPTHS.map((depth) => (
+                                <Button
+                                    key={depth}
+                                    type="button"
+                                    variant="segment"
+                                    size="panel-segment"
+                                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                                    aria-label={`${depth}-bit`}
+                                    aria-pressed={effectiveBitDepth === depth}
+                                    aria-disabled={isFixed || undefined}
+                                    aria-describedby={reasonId}
+                                    onClick={() => {
+                                        if (!isFixed) {
+                                            setParam(CRUST_PARAM_IDS.outputBitDepth, depth);
+                                        }
+                                    }}
+                                >
+                                    {depth}
+                                </Button>
+                            ))}
+                        </DawKeySlot>
+                    )}
+                </DeviceControlReason>
+            </div>
         </div>
     );
 };

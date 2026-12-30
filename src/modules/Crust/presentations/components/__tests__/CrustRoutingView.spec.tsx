@@ -94,6 +94,16 @@ describe('Crust Routing view', () => {
         expect(curveHeight('Punchy', 199)).toBeCloseTo(14.206, 1);
     });
 
+    it('redraws the curves for a manual attack and a longer look-ahead', () => {
+        const { rerenderPatch } = renderRouting();
+        expect(curveHeight('Punchy', 13)).toBeCloseTo(4, 1);
+
+        rerenderPatch({ attackAuto: false, attack: 5, lookahead: 8 });
+
+        // Point 13 is sample 1560, 19 samples into a 240 sample ramp: 1 - 19/240, about -0.716 dB.
+        expect(curveHeight('Punchy', 13)).toBeCloseTo(7.009, 1);
+    });
+
     it('shows the splits the patch makes', () => {
         const { rerenderPatch } = renderRouting();
         expect(screen.getByRole('img', { name: 'One band from 20 Hz to 20 kHz' })).toBeInTheDocument();
