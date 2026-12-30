@@ -378,8 +378,7 @@ for (const theme of ['light', 'dark']) {
                 expect(
                     selectedPaintRows / clip.height,
                     `${name} selection paint differs from unselected`
-                )
-                    .toBeGreaterThanOrEqual(0.8);
+                ).toBeGreaterThanOrEqual(0.8);
                 expect(unchangedSelectionPixels, `${name} selection paint retained`).toBe(
                     clip.height * selectionColumns.length
                 );
