@@ -386,6 +386,22 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-fader-cap-heel', darkValue: '#442717', lightValue: '#5d3822' },
     { name: '--color-fader-cap-foot', darkValue: '#341d10', lightValue: '#492a19' },
     {
+        name: '--color-fader-cap-lying-edge-light',
+        darkValue: 'rgba(255, 214, 180, 0.22)',
+        lightValue: 'rgba(255, 224, 196, 0.3)',
+    },
+    {
+        name: '--color-fader-cap-lying-edge-shade',
+        darkValue: 'rgba(0, 0, 0, 0.5)',
+        lightValue: 'rgba(48, 24, 10, 0.4)',
+    },
+    { name: '--color-fader-cap-lying-start', darkValue: '#3f2415', lightValue: '#643c25' },
+    { name: '--color-fader-cap-lying-bevel', darkValue: '#7a4a2e', lightValue: '#a5673f' },
+    { name: '--color-fader-cap-lying-shoulder', darkValue: '#5e3822', lightValue: '#835033' },
+    { name: '--color-fader-cap-lying-mid', darkValue: '#754730', lightValue: '#9c6240' },
+    { name: '--color-fader-cap-lying-chamfer', darkValue: '#6b4128', lightValue: '#8f5838' },
+    { name: '--color-fader-cap-lying-foot', darkValue: '#341d10', lightValue: '#4d2d1b' },
+    {
         name: '--shadow-fader-slot',
         darkValue: 'var(--shadow-recess)',
         lightValue:

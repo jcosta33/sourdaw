@@ -54,7 +54,14 @@ const focusOutlines = [
 ] as const;
 
 // The shared parts that draw a shadow of their own where a focus ring is put.
-const ringedParts = ['daw-brass', 'daw-brass-pressed', 'daw-cap', 'daw-fader-cap', 'daw-fader-slot'] as const;
+const ringedParts = [
+    'daw-brass',
+    'daw-brass-pressed',
+    'daw-cap',
+    'daw-fader-cap',
+    'daw-fader-cap-lying',
+    'daw-fader-slot',
+] as const;
 
 const css = compiler.build([
     ...onClasses,
@@ -245,12 +252,17 @@ describe('marks under forced colours', () => {
         expect(forcedBlocks().filter((block) => block.includes('gradient('))).toEqual([]);
     });
 
-    it.each(['daw-fader-tick', 'daw-fader-mark', 'daw-cap', 'daw-fader-cap', 'daw-fader-slot', 'daw-bulb'])(
-        'draws %s its own way',
-        (utility) => {
-            expect(utilityBody(utility)).toContain('@media (forced-colors: active) {');
-        }
-    );
+    it.each([
+        'daw-fader-tick',
+        'daw-fader-mark',
+        'daw-cap',
+        'daw-fader-cap',
+        'daw-fader-cap-lying',
+        'daw-fader-slot',
+        'daw-bulb',
+    ])('draws %s its own way', (utility) => {
+        expect(utilityBody(utility)).toContain('@media (forced-colors: active) {');
+    });
 
     // A block that only recolours a gradient drawn outside it has to keep that gradient.
     it('keeps the gradient wherever a block only hands it a system colour', () => {

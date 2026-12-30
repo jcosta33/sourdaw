@@ -11,6 +11,7 @@ export function SliderGallery(): ReactElement {
     const [pan, setPan] = useState(0);
     const [send, setSend] = useState([70]);
     const [offSend, setOffSend] = useState([55]);
+    const [fader, setFader] = useState([65]);
     return (
         <GallerySection title="Slider">
             <Slider className="w-48" value={level} onValueChange={setLevel} aria-label="Gallery level slider" />
@@ -29,6 +30,8 @@ export function SliderGallery(): ReactElement {
                 aria-label="Gallery off bar"
             />
             <Slider look="bar" className="w-48" value={[60]} disabled aria-label="Gallery disabled bar" />
+            <Slider look="fader" className="w-48" value={fader} onValueChange={setFader} aria-label="Gallery fader" />
+            <Slider look="fader" className="w-48" value={[40]} disabled aria-label="Gallery disabled fader" />
         </GallerySection>
     );
 }

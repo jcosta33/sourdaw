@@ -154,28 +154,33 @@ describe('Slider', () => {
         expect(onValueCommit).toHaveBeenCalledWith([150]);
     });
 
+    const partOf = (container: HTMLElement, slot: string): HTMLElement => {
+        const part = container.querySelector(`[data-slot="${slot}"]`);
+        if (!(part instanceof HTMLElement)) {
+            throw new TypeError(`Missing ${slot}`);
+        }
+        return part;
+    };
+
+    /** jsdom lays nothing out and holds no pointer, so the element gets the capture a browser would hold. */
+    const holdPointer = (element: HTMLElement): void => {
+        let held = false;
+        Object.defineProperties(element, {
+            setPointerCapture: { configurable: true, value: () => (held = true) },
+            releasePointerCapture: { configurable: true, value: () => (held = false) },
+            hasPointerCapture: { configurable: true, value: () => held },
+        });
+    };
+
+    /** The root gets a box, 100px wide unless a test needs another, and holds the pointer. */
+    const layOut = (container: HTMLElement, width = 100): HTMLElement => {
+        const root = partOf(container, 'slider');
+        holdPointer(root);
+        vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 26));
+        return root;
+    };
+
     describe('the bar form', () => {
-        const partOf = (container: HTMLElement, slot: string): HTMLElement => {
-            const part = container.querySelector(`[data-slot="${slot}"]`);
-            if (!(part instanceof HTMLElement)) {
-                throw new TypeError(`Missing ${slot}`);
-            }
-            return part;
-        };
-
-        /** jsdom lays nothing out, so the root gets a 100px box and the capture a browser would hold. */
-        const layOut = (container: HTMLElement): HTMLElement => {
-            const root = partOf(container, 'slider');
-            let held = false;
-            Object.defineProperties(root, {
-                setPointerCapture: { configurable: true, value: () => (held = true) },
-                releasePointerCapture: { configurable: true, value: () => (held = false) },
-                hasPointerCapture: { configurable: true, value: () => held },
-            });
-            vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 26));
-            return root;
-        };
-
         it('is a named slider with no cap, on a thumb 24px high and 16px wide', () => {
             render(<Slider look="bar" defaultValue={[50]} aria-label="Send" />);
             const thumb = screen.getByRole('slider', { name: 'Send' });
@@ -455,7 +460,329 @@ describe('Slider', () => {
         });
     });
 
-    it.each(['cap', 'bar'] as const)('keeps a press in the typed-value box of a %s slider to itself', (look) => {
+    describe('the lying fader', () => {
+        const capOf = (name: string): HTMLElement => {
+            const cap = screen.getByRole('slider', { name }).querySelector('span');
+            if (!(cap instanceof HTMLElement)) {
+                throw new TypeError(`${name} draws no cap`);
+            }
+            return cap;
+        };
+
+        it('is a named slider on a thumb 28px wide and 22px high, filled by the lying cap', () => {
+            render(<Slider look="fader" defaultValue={[50]} aria-label="Level" />);
+            const thumb = screen.getByRole('slider', { name: 'Level' });
+
+            expect(thumb).toHaveAttribute('aria-valuenow', '50');
+            expect(thumb).toHaveClass('h-[22px]', 'w-7');
+            expect(capOf('Level')).toHaveClass('daw-fader-cap-lying', 'size-full', 'rounded-micro');
+        });
+
+        it("stands the cap's line from 13.5px to 14.5px across it", () => {
+            expect(utilityBody('daw-fader-cap-lying')).toMatch(
+                /linear-gradient\(\s*90deg,\s*transparent 13\.5px,\s*var\(--fader-line, var\(--color-fader-cap-line\)\) 0 14\.5px,/u
+            );
+        });
+
+        it('lays the 4px fader slot across the whole row, with no line along it and no fill', () => {
+            const { container } = render(<Slider look="fader" defaultValue={[50]} aria-label="Level" />);
+            const track = partOf(container, 'slider-track');
+
+            expect(track).toHaveClass('daw-fader-slot', 'h-1', 'w-full', 'rounded-micro');
+            expect(track).not.toHaveClass('bg-slider-slot');
+            expect(track).not.toHaveClass('before:absolute');
+            expect(track).not.toHaveClass('data-[orientation=horizontal]:mx-0.5');
+            expect(container.querySelector('[data-slot="slider-range"]')).toBeNull();
+        });
+
+        it('takes a 28px row, or the height its caller gives', () => {
+            const plain = render(<Slider look="fader" aria-label="Level" />);
+            const sized = render(<Slider look="fader" className="h-9" aria-label="Tall level" />);
+
+            expect(partOf(plain.container, 'slider')).toHaveClass('h-7');
+            expect(partOf(sized.container, 'slider')).toHaveClass('h-9');
+            expect(partOf(sized.container, 'slider')).not.toHaveClass('h-7');
+        });
+
+        it('takes a press, a drag and the keys through one commit each', () => {
+            const calls: [string, number[]][] = [];
+            const { container } = render(
+                <Slider
+                    look="fader"
+                    defaultValue={[20]}
+                    onValueChange={(next) => calls.push(['change', next])}
+                    onValueCommit={(next) => calls.push(['commit', next])}
+                    aria-label="Level"
+                />
+            );
+            const root = layOut(container);
+            const thumb = screen.getByRole('slider', { name: 'Level' });
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 40, clientY: 2 });
+            fireEvent.pointerMove(root, { pointerId: 1, clientX: 65, clientY: 2 });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+            fireEvent.lostPointerCapture(root, { pointerId: 1 });
+            fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+            fireEvent.keyDown(thumb, { key: 'End' });
+
+            expect(calls).toEqual([
+                ['change', [40]],
+                ['change', [65]],
+                ['commit', [65]],
+                ['change', [66]],
+                ['commit', [66]],
+                ['change', [100]],
+                ['commit', [100]],
+            ]);
+        });
+
+        it('keeps the cap under the pointer that holds it, without a jump when the drag begins', () => {
+            const onValueChange = vi.fn();
+            const { container } = render(
+                <Slider look="fader" defaultValue={[50]} onValueChange={onValueChange} aria-label="Level" />
+            );
+            layOut(container, 128);
+            const thumb = screen.getByRole('slider', { name: 'Level' });
+            holdPointer(thumb);
+            Object.defineProperty(thumb, 'offsetWidth', { configurable: true, value: 28 });
+
+            // At 50 the cap's centre is at 64, so this grabs it 6px to the right of its line.
+            fireEvent.pointerDown(thumb, { pointerId: 1, button: 0, clientX: 70, clientY: 2 });
+            fireEvent.pointerMove(thumb, { pointerId: 1, clientX: 71, clientY: 2 });
+
+            // The centre travels 100px between the ends, so 1px is one step.
+            expect(onValueChange.mock.calls).toEqual([[[51]]]);
+        });
+
+        it('centres the cap under a press on the row', () => {
+            const onValueChange = vi.fn();
+            const { container } = render(
+                <Slider look="fader" defaultValue={[50]} onValueChange={onValueChange} aria-label="Level" />
+            );
+            const root = layOut(container, 128);
+            const thumb = screen.getByRole('slider', { name: 'Level' });
+            Object.defineProperty(thumb, 'offsetWidth', { configurable: true, value: 28 });
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 39, clientY: 2 });
+
+            expect(onValueChange.mock.calls).toEqual([[[25]]]);
+        });
+
+        it('commits a typed value once', () => {
+            const onValueChange = vi.fn();
+            const onValueCommit = vi.fn();
+            render(
+                <Slider
+                    look="fader"
+                    value={[30]}
+                    onValueChange={onValueChange}
+                    onValueCommit={onValueCommit}
+                    aria-label="Level"
+                />
+            );
+
+            fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+            fireEvent.change(screen.getByRole('textbox'), { target: { value: '80' } });
+            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+            expect(onValueChange.mock.calls).toEqual([[[80]]]);
+            expect(onValueCommit.mock.calls).toEqual([[[80]]]);
+        });
+
+        it.each(['metaKey', 'ctrlKey'])('resets on a %s press anywhere across the row, in one edit', (modifier) => {
+            const calls: [string, number[]][] = [];
+            const { container } = render(
+                <Slider
+                    look="fader"
+                    value={[30]}
+                    defaultValue={[25]}
+                    onValueChange={(next) => calls.push(['change', next])}
+                    onValueCommit={(next) => calls.push(['commit', next])}
+                    aria-label="Level"
+                />
+            );
+            const root = layOut(container);
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 80, clientY: 2, [modifier]: true });
+            fireEvent.pointerMove(root, { pointerId: 1, clientX: 90, clientY: 2 });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+
+            expect(calls).toEqual([
+                ['change', [25]],
+                ['commit', [25]],
+            ]);
+        });
+
+        it('leaves a modified press inside its typed-value box to the box', () => {
+            const onValueChange = vi.fn();
+            render(
+                <Slider
+                    look="fader"
+                    value={[30]}
+                    defaultValue={[25]}
+                    onValueChange={onValueChange}
+                    aria-label="Level"
+                />
+            );
+            fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+            const box = screen.getByRole('textbox');
+
+            fireEvent.pointerDown(box, { pointerId: 1, metaKey: true });
+
+            expect(onValueChange).not.toHaveBeenCalled();
+            expect(screen.getByRole('textbox')).toBe(box);
+        });
+
+        it('refuses a press, keys, a double click and a modified click when disabled', () => {
+            const onValueChange = vi.fn();
+            const onValueCommit = vi.fn();
+            const { container } = render(
+                <Slider
+                    look="fader"
+                    disabled
+                    value={[30]}
+                    defaultValue={[25]}
+                    onValueChange={onValueChange}
+                    onValueCommit={onValueCommit}
+                    aria-label="Level"
+                />
+            );
+            const root = layOut(container);
+            const thumb = screen.getByRole('slider', { name: 'Level' });
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 80, clientY: 2 });
+            fireEvent.pointerMove(root, { pointerId: 1, clientX: 90, clientY: 2 });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+            fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+            fireEvent.keyDown(thumb, { key: 'End' });
+            fireEvent.doubleClick(thumb);
+            fireEvent.pointerDown(thumb, { pointerId: 2, metaKey: true });
+
+            expect(screen.queryByRole('textbox')).toBeNull();
+            expect(onValueChange).not.toHaveBeenCalled();
+            expect(onValueCommit).not.toHaveBeenCalled();
+        });
+
+        it('refuses a double click and a modified press inside a disabled fieldset', () => {
+            const onValueChange = vi.fn();
+            const onValueCommit = vi.fn();
+            const { container } = render(
+                <fieldset disabled>
+                    <Slider
+                        look="fader"
+                        value={[30]}
+                        defaultValue={[25]}
+                        onValueChange={onValueChange}
+                        onValueCommit={onValueCommit}
+                        aria-label="Level"
+                    />
+                </fieldset>
+            );
+            const thumb = screen.getByRole('slider', { name: 'Level' });
+
+            fireEvent.doubleClick(thumb);
+            fireEvent.pointerDown(thumb, { pointerId: 1, metaKey: true });
+            fireEvent.pointerDown(partOf(container, 'slider'), { pointerId: 2, ctrlKey: true });
+
+            expect(thumb).toHaveAttribute('data-disabled');
+            expect(screen.queryByRole('textbox')).toBeNull();
+            expect(onValueChange).not.toHaveBeenCalled();
+            expect(onValueCommit).not.toHaveBeenCalled();
+        });
+
+        it('takes no value from a box left open when the fader is disabled', () => {
+            const onValueCommit = vi.fn();
+            const fader = (disabled: boolean) => (
+                <Slider
+                    look="fader"
+                    disabled={disabled}
+                    value={[30]}
+                    onValueChange={vi.fn()}
+                    onValueCommit={onValueCommit}
+                    aria-label="Level"
+                />
+            );
+            const view = render(fader(false));
+            fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+            fireEvent.change(screen.getByRole('textbox'), { target: { value: '80' } });
+
+            view.rerender(fader(true));
+            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+            expect(onValueCommit).not.toHaveBeenCalled();
+        });
+
+        it("tells a disabled fader by the line's colour, which follows the thumb's state, not by opacity", () => {
+            const { container } = render(<Slider look="fader" disabled value={[30]} aria-label="Level" />);
+            const thumb = screen.getByRole('slider', { name: 'Level' });
+
+            expect(thumb).toHaveAttribute('data-disabled');
+            expect(thumb).toHaveClass('group/thumb');
+            expect(capOf('Level')).toHaveClass('group-data-[disabled]/thumb:[--fader-line:var(--color-choice-idle)]');
+            expect(partOf(container, 'slider')).not.toHaveClass('data-[disabled]:opacity-50');
+        });
+
+        it('keeps the groove, the cap and its line in forced colours, in GrayText when disabled', () => {
+            const { container } = render(<Slider look="fader" disabled value={[30]} aria-label="Level" />);
+            const track = partOf(container, 'slider-track');
+
+            expect(track).toHaveAttribute('data-disabled');
+            expect(track).toHaveClass('daw-fader-slot', 'forced-colors:data-[disabled]:border-[GrayText]');
+            expect(utilityBody('daw-fader-slot')).toContain('border: 1px solid CanvasText;');
+            expect(utilityBody('daw-fader-cap-lying')).toContain('border: 1px solid CanvasText;');
+            expect(capOf('Level')).toHaveClass(
+                'forced-colors:bg-[Canvas]',
+                'forced-colors:after:absolute',
+                'forced-colors:after:inset-y-0',
+                'forced-colors:after:left-[12.5px]',
+                'forced-colors:after:w-px',
+                'forced-colors:after:bg-[CanvasText]',
+                'forced-colors:group-data-[disabled]/thumb:border-[GrayText]',
+                'forced-colors:group-data-[disabled]/thumb:after:bg-[GrayText]'
+            );
+        });
+
+        it('draws the focus line 2px outside the row while the thumb has keyboard focus', () => {
+            const { container } = render(<Slider look="fader" aria-label="Level" />);
+
+            expect(partOf(container, 'slider')).toHaveClass(
+                'outline-ring',
+                'has-[[data-slot=slider-thumb]:focus-visible]:outline-1',
+                'has-[[data-slot=slider-thumb]:focus-visible]:outline-offset-2'
+            );
+        });
+
+        it.each([
+            { value: 0, min: 0, max: 100, left: '0px' },
+            { value: 50, min: 0, max: 100, left: '-10px' },
+            { value: 100, min: 0, max: 100, left: '-20px' },
+            { value: 150, min: 0, max: 100, left: '-20px' },
+            { value: -20, min: 0, max: 100, left: '0px' },
+            { value: 5, min: 5, max: 5, left: '0px' },
+        ])('keeps the typed-value box inside the row at $value of $min to $max', ({ value, min, max, left }) => {
+            render(<Slider look="fader" value={[value]} min={min} max={max} aria-label="Level" />);
+            fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+            const box = screen.getByRole('textbox');
+
+            expect(box.style.left).toBe(left);
+            expect(box).toHaveClass('w-12', 'top-1/2', '-translate-y-1/2');
+        });
+
+        it('refuses a standing, inverted or off fader in its types', () => {
+            // @ts-expect-error a fader's cap, slot and box are drawn for travel from side to side
+            const standing: ComponentProps<typeof Slider> = { look: 'fader', orientation: 'vertical' };
+            // @ts-expect-error a fader's box is placed from the left end
+            const inverted: ComponentProps<typeof Slider> = { look: 'fader', inverted: true };
+            // @ts-expect-error a fader draws no fill to quiet
+            const off: ComponentProps<typeof Slider> = { look: 'fader', off: true };
+
+            expect([standing.look, inverted.look, off.look]).toEqual(['fader', 'fader', 'fader']);
+        });
+    });
+
+    const EVERY_LOOK = ['cap', 'bar', 'fader'] as const;
+
+    it.each(EVERY_LOOK)('keeps a press in the typed-value box of a %s slider to itself', (look) => {
         render(<Slider look={look} defaultValue={[20]} aria-label="Send" />);
         fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
         const box = screen.getByRole('textbox');
@@ -469,7 +796,7 @@ describe('Slider', () => {
         expect(screen.getByRole('textbox')).toBe(box);
     });
 
-    it.each(['cap', 'bar'] as const)('keeps the typed text on a double click in the box of a %s slider', (look) => {
+    it.each(EVERY_LOOK)('keeps the typed text on a double click in the box of a %s slider', (look) => {
         render(<Slider look={look} defaultValue={[20]} aria-label="Send" />);
         fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
         fireEvent.change(screen.getByRole('textbox'), { target: { value: '75' } });
@@ -490,7 +817,7 @@ describe('Slider', () => {
         expect(box).toHaveValue('0');
     });
 
-    it.each(['cap', 'bar'] as const)('keeps a drag in the typed-value box of a %s slider to itself', (look) => {
+    it.each(EVERY_LOOK)('keeps a drag in the typed-value box of a %s slider to itself', (look) => {
         const moved = vi.fn();
         const released = vi.fn();
         render(
