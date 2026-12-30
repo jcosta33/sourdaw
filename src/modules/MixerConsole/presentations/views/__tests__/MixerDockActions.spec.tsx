@@ -192,7 +192,13 @@ describe('mixer snapshots', () => {
         render(<MixerDockActions />);
         openMenu();
 
-        expect(screen.getByTestId('mixer-recall-snapshot')).toHaveAttribute('aria-disabled', 'true');
+        const recall = screen.getByTestId('mixer-recall-snapshot');
+        expect(recall).toHaveAttribute('aria-disabled', 'true');
+        expect(recall).toHaveClass(
+            'data-[disabled]:text-label-unavailable',
+            'data-[disabled]:[&_svg]:text-label-unavailable'
+        );
+        expect(recall.className).not.toMatch(/opacity/u);
     });
 
     it('recalls the snapshot through the apply action', () => {
