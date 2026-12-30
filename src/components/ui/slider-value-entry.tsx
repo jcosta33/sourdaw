@@ -74,7 +74,8 @@ function SliderValueEntry({
                 }
                 if (keyEvent.key === 'Enter') {
                     const num = Number(text);
-                    if (!isNaN(num)) {
+                    // An emptied box reads as 0, which nobody typed.
+                    if (text.trim() !== '' && !isNaN(num)) {
                         onAccept(num);
                     }
                     onClose();

@@ -36,8 +36,9 @@ const CAP_ROOT_CLASS_NAME =
 const BAR_ROOT_CLASS_NAME =
     'h-[26px] cursor-pointer data-[disabled]:cursor-default outline-ring has-[[data-slot=slider-thumb]:focus-visible]:outline-1 has-[[data-slot=slider-thumb]:focus-visible]:-outline-offset-1';
 
+// The minimum width keeps the row wider than the cap: in a narrower one the travel, and so the values, would invert.
 const FADER_ROOT_CLASS_NAME =
-    'h-7 cursor-pointer data-[disabled]:cursor-default outline-ring has-[[data-slot=slider-thumb]:focus-visible]:outline-1 has-[[data-slot=slider-thumb]:focus-visible]:outline-offset-2';
+    'h-7 min-w-14 cursor-pointer data-[disabled]:cursor-default outline-ring has-[[data-slot=slider-thumb]:focus-visible]:outline-1 has-[[data-slot=slider-thumb]:focus-visible]:outline-offset-2';
 
 const CAP_TRACK_CLASS_NAME = cn(
     'bg-slider-slot',

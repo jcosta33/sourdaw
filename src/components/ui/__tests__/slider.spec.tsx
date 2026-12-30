@@ -504,6 +504,14 @@ describe('Slider', () => {
             expect(partOf(sized.container, 'slider')).not.toHaveClass('h-7');
         });
 
+        it('keeps its row wider than its cap, whatever the room it is given', () => {
+            const { container } = render(<Slider look="fader" aria-label="Level" />);
+            const root = partOf(container, 'slider');
+
+            expect(root).toHaveClass('min-w-14');
+            expect(root).not.toHaveClass('min-w-0');
+        });
+
         it('takes a press, a drag and the keys through one commit each', () => {
             const calls: [string, number[]][] = [];
             const { container } = render(
@@ -815,6 +823,37 @@ describe('Slider', () => {
 
         expect(box.style.left).toBe('-32px');
         expect(box).toHaveValue('0');
+    });
+
+    it.each(EVERY_LOOK)('sets nothing from an emptied box of a %s slider, on Enter or on blur', (look) => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <Slider
+                look={look}
+                value={[30]}
+                onValueChange={onValueChange}
+                onValueCommit={onValueCommit}
+                aria-label="Send"
+            />
+        );
+        const accepts = [
+            (box: HTMLElement) => fireEvent.keyDown(box, { key: 'Enter' }),
+            (box: HTMLElement) => fireEvent.blur(box),
+        ];
+
+        for (const text of ['', '   ']) {
+            for (const accept of accepts) {
+                fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+                const box = screen.getByRole('textbox');
+                fireEvent.change(box, { target: { value: text } });
+                accept(box);
+
+                expect(screen.queryByRole('textbox')).toBeNull();
+            }
+        }
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
     });
 
     it.each(EVERY_LOOK)('keeps a drag in the typed-value box of a %s slider to itself', (look) => {
