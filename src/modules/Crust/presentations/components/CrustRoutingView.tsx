@@ -218,7 +218,7 @@ const DitherSection = ({ patch, setParam }: ViewProps): ReactElement => (
 /** What the limiter does to the signal's shape on its way through: style, bands, stereo and dither. */
 export const CrustRoutingView = ({ patch, setParam }: ViewProps): ReactElement => (
     // On the right, the gutter the scroll region reserves counts toward the margin, whatever its width.
-    <div className="grid grid-cols-1 gap-y-3.5 pt-1.5 pr-[max(0px,calc(100%+1.5rem-100cqw))] pl-2 @[720px]:grid-cols-[280px_38px_minmax(0,1fr)] @[720px]:grid-rows-[28px_12px_380px_18px_28px] @[720px]:gap-y-0">
+    <div className="grid grid-cols-1 gap-y-3.5 pt-1.5 pr-[max(0px,calc(100%+1.5rem-100cqw))] pl-2 @[720px]:grid-cols-[280px_38px_minmax(0,1fr)] @[720px]:grid-rows-[28px_12px_380px_18px_28px_25px_91px] @[720px]:gap-y-0">
         <div
             aria-hidden="true"
             className="hidden border-l border-shadow-edge shadow-[1px_0_0_var(--color-edge-sheet)] @[720px]:col-start-2 @[720px]:row-span-full @[720px]:block @[720px]:justify-self-center"

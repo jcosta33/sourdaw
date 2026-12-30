@@ -120,7 +120,7 @@ export const CrustBandsDisplay = ({
             <div className="absolute inset-x-2 inset-y-px font-display text-[11px] leading-[13px] text-screen-label">
                 <FrequencyScale />
                 {/* Two splits can fall on one frequency, which needs one line. */}
-                {[...new Set(splits)].map((hz) => <CrossoverLine key={hz} hz={hz} />)}
+                {Array.from(new Set(splits)).map((hz) => <CrossoverLine key={hz} hz={hz} />)}
             </div>
         </div>
     );
