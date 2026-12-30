@@ -310,7 +310,8 @@ describe('Proof cumulative disclosure in project truth', () => {
         if (!track) {
             throw new Error('Missing the master track');
         }
-        const compiledIds = runtimeGraphTopology.createWebAudioNode(track).devices.map((node) => node.parameterIds);
+        const compiledDevices = runtimeGraphTopology.createWebAudioNode(track).devices;
+        const compiledIds = compiledDevices.map((node) => node.parameterIds);
         expect(compiledIds).toEqual(nodes.map((node) => node.parameterIds));
 
         const generation = playheadClockRef.generation;
@@ -321,7 +322,9 @@ describe('Proof cumulative disclosure in project truth', () => {
         });
         expect(engine.getTrackStrip('master-track')).toBe(strip);
         expect(strip.deviceNodes).toHaveLength(nodes.length);
-        nodes.forEach((node, index) => expect(strip.deviceNodes[index]).toBe(node));
+        for (const [index, node] of nodes.entries()) {
+            expect(strip.deviceNodes[index]).toBe(node);
+        }
         expect(strip.deviceNodes.map((node) => node.parameterIds)).toEqual(compiledIds);
     }
 
@@ -353,6 +356,7 @@ describe('Proof cumulative disclosure in project truth', () => {
     it('admits playback with an untouched master Proof and Crust', async () => {
         const fixture = initializeMasterPlayback();
         try {
+            expect(fixture.nodes.map((node) => node.deviceId)).toEqual(['a', 'c']);
             await expectMasterPlayback(fixture);
         } finally {
             await releaseMasterPlayback();
