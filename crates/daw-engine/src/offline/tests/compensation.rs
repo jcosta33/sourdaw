@@ -46,10 +46,7 @@ impl crate::plugin_slot::NativePlugin for FixedDelayPlugin {
     }
 }
 
-fn asymmetric_send_pdc_commands(
-    impulse_frames: usize,
-    latency_frames: usize,
-) -> Vec<GraphCommand> {
+fn asymmetric_send_pdc_commands(impulse_frames: usize, latency_frames: usize) -> Vec<GraphCommand> {
     use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
     use crate::timeline::{ChainEntry, DeviceKind, SendTap, TimelineBus};
 

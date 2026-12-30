@@ -1,6 +1,6 @@
 use super::{
-    retrospective_capacity_frames, retrospective_capture, RetrospectiveWriter,
-    COMMAND_CAPACITY, RETROSPECTIVE_SECONDS,
+    retrospective_capacity_frames, retrospective_capture, RetrospectiveWriter, COMMAND_CAPACITY,
+    RETROSPECTIVE_SECONDS,
 };
 
 const RATE: f32 = 100.0;
