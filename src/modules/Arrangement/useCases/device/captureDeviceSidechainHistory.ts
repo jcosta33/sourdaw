@@ -1,13 +1,22 @@
 import { getObjectId } from '@automerge/automerge';
 
+import { getSidechainTargetCapability } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import {
     type DeviceOwnerIncarnation,
     type HandlerCommitValidation,
     type HandlerDeviceOwnerChange,
 } from '#/utils/handlerContract';
+import {
+    type RoutingCycleSidechainRoute,
+    type RoutingCycleTrack,
+    wouldCreateRoutingCycle,
+} from '#/utils/routingCycle';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
+import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
+import { getTrackEligibility } from '../../stores/trackEligibility';
+import { decodeTrackSnapshot } from '../../stores/trackSnapshotDecode';
 import { getTrackStoreState } from '../getTrackStoreState';
 
 import { getDeviceSidechainRoutes } from './getDeviceSidechainRoutes';
@@ -23,6 +32,10 @@ type Restoration = {
     replacementOwner?: DeviceOwnerIncarnation;
 };
 type RecordReplacementOwner = (owner: DeviceOwnerIncarnation) => void;
+type StockRouteEndpoint = Pick<
+    SidechainRouteSnapshot,
+    'sourceTrackId' | 'targetTrackId' | 'targetDeviceId' | 'targetParameterId'
+>;
 
 function readRouteSlot(document: Readonly<Record<string, unknown>>) {
     const slot = document.sidechainRoutes;
@@ -121,7 +134,136 @@ function recordCandidateReplacement(
     return null;
 }
 
-export function captureDeviceSidechainHistory(target: Target, isHistoryCurrent?: () => boolean) {
+function isRoutingTrack(value: unknown): value is RoutingCycleTrack {
+    if (!isRecord(value) || typeof value.id !== 'string') {
+        return false;
+    }
+    if (value.outputId !== undefined && typeof value.outputId !== 'string') {
+        return false;
+    }
+    return (
+        value.sends === undefined ||
+        (Array.isArray(value.sends) && value.sends.every((send) => isRecord(send) && typeof send.busId === 'string'))
+    );
+}
+
+function isRoutingEdge(value: unknown): value is RoutingCycleSidechainRoute {
+    return isRecord(value) && typeof value.sourceTrackId === 'string' && typeof value.targetTrackId === 'string';
+}
+
+function readCandidateRoutingTracks(document: Readonly<Record<string, unknown>>) {
+    if (!isRecord(document.tracks) || !Array.isArray(document.tracks.tracks)) {
+        return null;
+    }
+    const tracks: unknown[] = document.tracks.tracks;
+    return tracks.every(isRoutingTrack) ? tracks : null;
+}
+
+function readCandidateRoutingEdges(document: Readonly<Record<string, unknown>>) {
+    const slot = document.sidechainRoutes;
+    if (!isRecord(slot) || !Array.isArray(slot.routes)) {
+        return null;
+    }
+    const edges: unknown[] = [...slot.routes];
+    if (slot.clapDetectorRoute !== undefined) {
+        edges.push(slot.clapDetectorRoute);
+    }
+    return edges.every(isRoutingEdge) ? edges : null;
+}
+
+function decodeRoutingEndpoint(tracks: readonly RoutingCycleTrack[], trackId: string) {
+    const owners = tracks.filter((track) => track.id === trackId);
+    if (owners.length !== 1) {
+        return null;
+    }
+    return decodeTrackSnapshot(owners[0]);
+}
+
+function isStockRouteEndpoint(value: Record<string, unknown>): value is Record<string, unknown> & StockRouteEndpoint {
+    return (
+        typeof value.sourceTrackId === 'string' &&
+        typeof value.targetTrackId === 'string' &&
+        typeof value.targetDeviceId === 'string' &&
+        typeof value.targetParameterId === 'string'
+    );
+}
+
+function restoredRouteIsValid(
+    route: StockRouteEndpoint,
+    tracks: readonly RoutingCycleTrack[],
+    edges: readonly RoutingCycleSidechainRoute[]
+): boolean {
+    const source = decodeRoutingEndpoint(tracks, route.sourceTrackId);
+    const target = decodeRoutingEndpoint(tracks, route.targetTrackId);
+    if (
+        !source ||
+        !target ||
+        !getTrackEligibility(source.kind).acceptsRoutingEndpoint ||
+        !getTrackEligibility(target.kind).acceptsRoutingEndpoint
+    ) {
+        return false;
+    }
+    const devices = target.devices.filter((device) => device.id === route.targetDeviceId);
+    const device = devices[0];
+    if (devices.length !== 1 || !device) {
+        return false;
+    }
+    if (getSidechainTargetCapability(device.type)?.targetParameterId !== route.targetParameterId) {
+        return false;
+    }
+    return !wouldCreateRoutingCycle({
+        sourceId: route.sourceTrackId,
+        targetId: route.targetTrackId,
+        tracks,
+        sidechainRoutes: edges,
+    });
+}
+
+function readCandidateStockRows(document: Readonly<Record<string, unknown>>) {
+    const slot = document.sidechainRoutes;
+    if (slot === undefined) {
+        return [];
+    }
+    if (!isRecord(slot) || !Array.isArray(slot.routes)) {
+        return null;
+    }
+    const rows: unknown[] = slot.routes;
+    return rows.every(isRecord) ? rows : null;
+}
+
+function validateRestoredRoutes(
+    document: Readonly<Record<string, unknown>>,
+    declared: readonly SidechainRouteSnapshot[] | undefined
+): string | null {
+    if (!declared || declared.length === 0) {
+        return null;
+    }
+    const candidateRows = readCandidateStockRows(document);
+    if (!candidateRows) {
+        return 'The restored sidechain routing dependencies are unreadable';
+    }
+    const surviving = candidateRows.filter((candidate) => declared.some((route) => route.id === candidate.id));
+    if (surviving.length === 0) {
+        return null;
+    }
+    const tracks = readCandidateRoutingTracks(document);
+    const edges = readCandidateRoutingEdges(document);
+    if (!tracks || !edges) {
+        return 'The restored sidechain routing dependencies are unreadable';
+    }
+    for (const route of surviving) {
+        if (!isStockRouteEndpoint(route) || !restoredRouteIsValid(route, tracks, edges)) {
+            return 'The restored sidechain route lost its eligible endpoints or became cyclic';
+        }
+    }
+    return null;
+}
+
+export function captureDeviceSidechainHistory(
+    target: Target,
+    isHistoryCurrent?: () => boolean,
+    restoredRoutes?: readonly SidechainRouteSnapshot[]
+) {
     const root = getCrdtDoc('root');
     const identity = captureProjectRootIdentity();
     const source = root ? readRawAuthority(root, target) : null;
@@ -169,8 +311,13 @@ export function captureDeviceSidechainHistory(target: Target, isHistoryCurrent?:
             },
             beforeMutation: validateSource,
             validateDocument: (document) => {
-                if (!expected || !valuesEqual(expected, readCandidate(document, target))) {
+                const candidate = readCandidate(document, target);
+                if (!expected || !candidate || !valuesEqual(expected, candidate)) {
                     return 'The device sidechain edit did not reach its recorded owners';
+                }
+                const routeRefusal = validateRestoredRoutes(document, restoredRoutes);
+                if (routeRefusal) {
+                    return routeRefusal;
                 }
                 const replacementRefusal = recordCandidateReplacement(
                     document,
