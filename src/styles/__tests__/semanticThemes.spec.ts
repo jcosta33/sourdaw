@@ -854,10 +854,11 @@ describe('semantic light theme', () => {
                 /\btext-(?:muted-foreground|foreground|text-[a-z]+|\[var\(--color-[a-z-]+\)\])\/\d+/u
             );
         }
-        // The Routing view's printed names and its Style description share the one dim colour.
-        const routingColours = crustRoutingSource.match(/\btext-(?:muted-foreground|foreground|text-[a-z]+)\b/gu);
-        expect([...new Set(routingColours)]).toEqual(['text-text-tertiary']);
-        expect(crustTargetMenuSource).toContain('text-text-tertiary');
+        // Every colour these two set on their own text is the one dim colour.
+        for (const source of [crustRoutingSource, crustTargetMenuSource]) {
+            const colours = source.match(/\btext-(?:muted-foreground|foreground|text-[a-z]+)\b/gu);
+            expect([...new Set(colours)]).toEqual(['text-text-tertiary']);
+        }
 
         // The Routing view lies on the panel's faceplate; Target and its list lie on the window's own sheet.
         const readColor = theme === 'light' ? readLightColor : readDarkColor;

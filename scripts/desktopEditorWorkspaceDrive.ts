@@ -398,13 +398,11 @@ async function nestedEscape(
     row.instanceIds.push(id);
     const dialog = deviceEditor(page, 'Crust');
     const opener = browser.getByRole('button', { name: /^Crust\b/u });
-    const trigger = dialog
-        .getByRole('group', { name: 'Preset selector', exact: true })
-        .getByRole('button', { expanded: false });
+    const trigger = exactButton(dialog, 'Presets');
     await trigger.click();
-    const list = page.getByRole('listbox', { name: 'Crust presets', exact: true });
+    const list = page.getByRole('dialog', { name: 'Crust presets', exact: true });
     await list.waitFor({ state: 'visible' });
-    const option = list.getByRole('option').first();
+    const option = list.getByRole('group', { name: 'Factory presets', exact: true }).getByRole('button').first();
     await option.focus();
     await option.and(page.locator(':focus')).waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
