@@ -230,7 +230,13 @@ async function formattingSuggestion(root: string, target: string, budget: Sugges
         const child = execFile(
             process.execPath,
             [prettier, '--stdin-filepath', target],
-            { cwd: root, encoding: 'utf8', maxBuffer: FORMAT_DIAGNOSTIC_BYTE_LIMIT, timeout: 2000, killSignal: 'SIGKILL' },
+            {
+                cwd: root,
+                encoding: 'utf8',
+                maxBuffer: FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+                timeout: 2000,
+                killSignal: 'SIGKILL',
+            },
             (error, stdout) => {
                 if (error || inputFailed) {
                     _resolve(null);
