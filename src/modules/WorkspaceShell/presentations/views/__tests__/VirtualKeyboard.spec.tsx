@@ -329,16 +329,48 @@ describe('VirtualKeyboard', () => {
             screen.getByLabelText('C4 (MIDI 60)').closest<HTMLElement>('.overflow-x-auto');
         const scrollLeft = (): number | undefined => scroller()?.scrollLeft;
 
-        // jsdom lays nothing out, so each case says how wide the keybed is.
+        // jsdom lays nothing out and resizes nothing, so each case says how wide the keybed is and when it changes.
         let keybedWidth: { mockReturnValue: (width: number) => unknown; mockRestore: () => void };
+        const sizeListeners = new Set<() => void>();
+        const originalResizeObserver = globalThis.ResizeObserver;
+
+        class ListeningResizeObserver implements ResizeObserver {
+            private readonly notify: () => void;
+
+            constructor(callback: ResizeObserverCallback) {
+                this.notify = () => callback([], this);
+            }
+
+            observe(): void {
+                sizeListeners.add(this.notify);
+            }
+
+            unobserve(): void {
+                sizeListeners.delete(this.notify);
+            }
+
+            disconnect(): void {
+                sizeListeners.delete(this.notify);
+            }
+        }
+
+        const resizeKeybed = (width: number): void => {
+            keybedWidth.mockReturnValue(width);
+            for (const notify of sizeListeners) {
+                notify();
+            }
+        };
 
         beforeEach(() => {
             keybedWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get');
             keybedWidth.mockReturnValue(784);
+            globalThis.ResizeObserver = ListeningResizeObserver;
         });
 
         afterEach(() => {
             keybedWidth.mockRestore();
+            globalThis.ResizeObserver = originalResizeObserver;
+            sizeListeners.clear();
         });
 
         // Each octave is seven 28px white keys, and C-1 is the first key of the strip.
@@ -377,6 +409,56 @@ describe('VirtualKeyboard', () => {
             workspaceState.virtualKeyboardVelocity = 40;
             rerender(<VirtualKeyboard />);
             expect(scrollLeft()).toBe(300);
+        });
+
+        it('gives up the lead as the keybed narrows, and takes it back as it widens', () => {
+            render(<VirtualKeyboard />);
+
+            resizeKeybed(364);
+            expect(scrollLeft()).toBe(896);
+
+            resizeKeybed(784);
+            expect(scrollLeft()).toBe(784);
+        });
+
+        it('keeps a hand-scrolled position through a resize that leaves the lead unchanged', () => {
+            render(<VirtualKeyboard />);
+            scroller()!.scrollLeft = 300;
+
+            resizeKeybed(600);
+
+            expect(scrollLeft()).toBe(300);
+        });
+
+        it('moves a hand-scrolled position only by the change in lead', () => {
+            render(<VirtualKeyboard />);
+            scroller()!.scrollLeft = 300;
+
+            // Three of the lead's seven keys still fit, so 112px of its 196px go.
+            resizeKeybed(364);
+
+            expect(scrollLeft()).toBe(412);
+        });
+
+        it('brings the playable keys back on a keybed so wide that the end of the strip held it short', () => {
+            keybedWidth.mockReturnValue(1290);
+            render(<VirtualKeyboard />);
+            // The 1792px strip scrolls no further than this; jsdom does not clamp, so the case does.
+            scroller()!.scrollLeft = 502;
+
+            resizeKeybed(364);
+
+            expect(scrollLeft()).toBe(896);
+        });
+
+        it('follows the width for the octave now playable', () => {
+            const { rerender } = render(<VirtualKeyboard />);
+            workspaceState.virtualKeyboardOctave = 5;
+            rerender(<VirtualKeyboard />);
+
+            resizeKeybed(364);
+
+            expect(scrollLeft()).toBe(1092);
         });
     });
 

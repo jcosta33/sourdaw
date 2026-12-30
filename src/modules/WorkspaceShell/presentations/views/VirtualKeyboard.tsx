@@ -5,7 +5,8 @@
  * - Each white key is a fixed 28px wide. The full keyboard is 9 octaves = 63 whites + C8 = 64 whites = 1792px total.
  * - Black keys are absolutely positioned over the white key row using exact pixel math.
  * - The keyboard container scrolls horizontally. On mount and on each octave change it puts the
- *   octave below the playable one at the left edge, or as much of it as fits beside the playable keys.
+ *   octave below the playable one at the left edge, or as much of it as fits beside the playable keys,
+ *   and it keeps to that as the keybed's width changes.
  * - Mouse: pointerdown = noteOn, pointerup = noteOff. Drag across keys glides. A white-key
  *   pointerdown calls setPointerCapture, so dragging off the key keeps it sounding until
  *   pointerup; re-entering the same held key does not re-trigger it. A global pointerup AND
@@ -23,7 +24,7 @@
  * - Routes through triggerLiveNoteOn/Off use cases → same path as a physical MIDI controller.
  */
 
-import { type ReactElement, useLayoutEffect, useRef } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row } from '#/components/layout';
@@ -33,7 +34,7 @@ import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 
 import { defaultWorkspaceState, workspaceStore } from '../../stores/workspaceStore';
 
-import { octaveScrollLeft } from './virtualKeyboard/keyboardKeys';
+import { useKeybedScroll } from './virtualKeyboard/useKeybedScroll';
 import { useVirtualKeyboardInput } from './virtualKeyboard/useVirtualKeyboardInput';
 import { useVirtualKeyboardNotes, useVirtualKeyboardTeardown } from './virtualKeyboard/useVirtualKeyboardNotes';
 import { useVirtualKeyboardPointer } from './virtualKeyboard/useVirtualKeyboardPointer';
@@ -83,13 +84,7 @@ export const VirtualKeyboard = ({ onClose }: VirtualKeyboardProps): ReactElement
         releaseSoundingNotes: notes.releaseSoundingNotes,
     });
 
-    // Only mount and an octave change move the strip, so a render never undoes the musician's scrolling.
-    useLayoutEffect(() => {
-        if (!scrollRef.current) {
-            return;
-        }
-        scrollRef.current.scrollLeft = octaveScrollLeft(octave, scrollRef.current.clientWidth);
-    }, [octave]);
+    useKeybedScroll(scrollRef, octave);
 
     return (
         <DawPanelSurface

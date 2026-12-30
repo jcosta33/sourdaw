@@ -155,6 +155,23 @@ export function octaveScrollLeft(octave: number, keybedWidth: number): number {
     return octaveToFirstWhiteIdx(octave) * KEY_W - lead;
 }
 
+/**
+ * Where the strip goes as the keybed's width changes. A position the musician scrolled to moves only by the
+ * change in lead. A strip still where the keyboard put it is placed afresh, because the strip's end can have
+ * held it short of that place.
+ */
+export function resizedScrollLeft(octave: number, scrollLeft: number, width: { from: number; to: number }): number {
+    const placed = octaveScrollLeft(octave, width.from);
+    const next = octaveScrollLeft(octave, width.to);
+
+    // A widening keybed has already been clamped by the time it is measured, a narrowing one has not.
+    const held = Math.min(placed, TOTAL_WIDTH_PX - Math.max(width.from, width.to));
+    if (Math.abs(scrollLeft - held) < 1) {
+        return next;
+    }
+    return scrollLeft + next - placed;
+}
+
 /** Physical-key codes for octave down / up (Z / X). */
 export const OCTAVE_DOWN_CODE = 'KeyZ';
 export const OCTAVE_UP_CODE = 'KeyX';
