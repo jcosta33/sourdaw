@@ -43,7 +43,6 @@ import {
     RENDERER_SESSION_QUIESCE_CANCEL_CHANNEL,
     RENDERER_SESSION_QUIESCE_CHANNEL,
     STREAM_CHANNEL,
-    WINDOW_FULL_SCREEN_CHANGED_CHANNEL,
     WINDOW_HIDDEN_CHANGED_CHANNEL,
     WINDOW_MAXIMIZED_CHANGED_CHANNEL,
 } from './channels.js';
@@ -107,6 +106,7 @@ import { registerVoiceDictation } from './voiceDictation.js';
 import { getWindowChromeOptions } from './windowChrome.js';
 import { createWindowCloseCoordinator } from './windowCloseCoordinator.js';
 import { askToSaveBeforeClose } from './windowCloseDialog.js';
+import { reportWindowFullScreen } from './windowFullScreen.js';
 import { reportWindowVisibility } from './windowVisibility.js';
 
 import type { ScanSupervisor } from './scan.js';
@@ -463,8 +463,7 @@ const createWindow = (): BrowserWindow => {
     // window reports its own transitions so a recreated window is wired fresh.
     window.on('maximize', () => window.webContents.send(WINDOW_MAXIMIZED_CHANGED_CHANNEL, true));
     window.on('unmaximize', () => window.webContents.send(WINDOW_MAXIMIZED_CHANGED_CHANNEL, false));
-    window.on('enter-full-screen', () => window.webContents.send(WINDOW_FULL_SCREEN_CHANGED_CHANNEL, true));
-    window.on('leave-full-screen', () => window.webContents.send(WINDOW_FULL_SCREEN_CHANGED_CHANNEL, false));
+    reportWindowFullScreen(window);
     reportWindowVisibility(window, (hidden) => {
         window.webContents.send(WINDOW_HIDDEN_CHANGED_CHANNEL, hidden);
     });
