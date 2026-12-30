@@ -818,6 +818,110 @@ describe('TrackListView keys pressed in what a row opens outside the list', () =
     });
 });
 
+describe('TrackListView pointer use of what a row opens outside the list', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    const openBounceDialog = async (): Promise<HTMLElement> => {
+        renderList([makeTrack('a'), makeTrack('b'), makeTrack('c')]);
+        chooseFromMenu('b', 'Bounce…');
+        const dialog = await screen.findByRole('dialog', { name: 'Bounce Track b' });
+        return within(dialog).getByText('Render this track to a high-quality audio clip.');
+    };
+
+    const getGrid = (): HTMLElement => screen.getByRole('grid', { name: 'Track list', hidden: true });
+
+    it('opens no track menu on a right-click in the Bounce dialog', async () => {
+        const inDialog = await openBounceDialog();
+        const event = createEvent.contextMenu(inDialog);
+
+        fireEvent(inDialog, event);
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(event.defaultPrevented).toBe(false);
+    });
+
+    it('still opens the track menu on a right-click on the row', () => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        const name = within(getRow('b')).getByText('Track b');
+        const event = createEvent.contextMenu(name);
+
+        fireEvent(name, event);
+
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        expect(event.defaultPrevented).toBe(true);
+    });
+
+    it('leaves the row menu in place on a right-click inside it', () => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        fireEvent.contextMenu(within(getRow('b')).getByText('Track b'), { clientX: 20, clientY: 30 });
+        const menu = screen.getByRole('menu');
+        const { left, top } = menu.style;
+
+        fireEvent.contextMenu(screen.getByRole('menuitem', { name: 'Duplicate Track' }), {
+            clientX: 120,
+            clientY: 130,
+        });
+
+        expect(menu.style.left).toBe(left);
+        expect(menu.style.top).toBe(top);
+    });
+
+    it('does not mark the list for a touch press in the Bounce dialog', async () => {
+        const inDialog = await openBounceDialog();
+
+        fireEvent.pointerDown(inDialog, { pointerType: 'touch' });
+
+        expect(getGrid()).not.toHaveAttribute('data-touch-pointer');
+    });
+
+    it.each([
+        ['a click', (target: HTMLElement) => fireEvent.click(target)],
+        ['a cancelled press', (target: HTMLElement) => fireEvent.pointerCancel(target, { pointerType: 'touch' })],
+        ['a mouse move', (target: HTMLElement) => fireEvent.pointerMove(target, { pointerType: 'mouse' })],
+        ['a mouse entering', (target: HTMLElement) => fireEvent.pointerEnter(target, { pointerType: 'mouse' })],
+    ])('keeps the touch mark of a press on a row through %s in the Bounce dialog', async (_case, pointAt) => {
+        const inDialog = await openBounceDialog();
+        fireEvent.pointerDown(getRow('a'), { pointerType: 'touch' });
+
+        pointAt(inDialog);
+
+        expect(getGrid()).toHaveAttribute('data-touch-pointer', 'pressing');
+    });
+
+    it('starts no track drag from the Bounce dialog', async () => {
+        const inDialog = await openBounceDialog();
+        const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+
+        fireEvent.dragStart(inDialog, { dataTransfer });
+
+        expect(dataTransfer.setData).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['dragged over', createEvent.dragOver],
+        ['dropped on', createEvent.drop],
+    ])('leaves what is %s the Bounce dialog to the dialog', async (_case, createDragEvent) => {
+        const inDialog = await openBounceDialog();
+        const event = createDragEvent(inDialog, { dataTransfer: { dropEffect: '' } });
+
+        fireEvent(inDialog, event);
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(getRow('b')).not.toHaveAttribute('data-drop-target');
+    });
+
+    it('keeps the drop target when a drag ends in the Bounce dialog', async () => {
+        const inDialog = await openBounceDialog();
+        fireEvent.dragOver(getRow('b'), { dataTransfer: { dropEffect: '' } });
+
+        fireEvent.dragEnd(inDialog);
+
+        expect(getRow('b')).toHaveAttribute('data-drop-target');
+    });
+});
+
 /** A browser names the pointer that asked for a menu; a menu key or Shift+F10 names none. */
 const pressContextMenu = (target: Element, pointerType: string): void => {
     const event = createEvent.contextMenu(target);

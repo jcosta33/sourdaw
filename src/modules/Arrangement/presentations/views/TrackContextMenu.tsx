@@ -18,6 +18,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { importAudioClipToTrack } from '../../useCases/importAudioClipToTrack';
 import { importMidiFile } from '../../useCases/importMidiFile';
 import { saveTrackAsTemplate } from '../../useCases/saveTrackAsTemplate';
+import { isFromOutsideElement } from '../helpers/isFromOutsideElement';
 import { useTrackMuteToggle } from '../hooks/useTrackMuteToggle';
 import { useTracks } from '../hooks/useTracks';
 
@@ -189,6 +190,9 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     const menuRef = useRef<HTMLDivElement>(null);
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+        if (isFromOutsideElement(event)) {
+            return;
+        }
         event.preventDefault();
 
         // A menu key or Shift+F10 names no pointer. A press inside the open menu leaves focus in it.

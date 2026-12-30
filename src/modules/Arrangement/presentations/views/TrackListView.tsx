@@ -25,6 +25,7 @@ import { timelineViewStore, setScrollY } from '../../stores/timelineViewStore';
 import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { getTabStopTrackId } from '../helpers/getTabStopTrackId';
+import { isFromOutsideElement } from '../helpers/isFromOutsideElement';
 import { getDrawnRow, useTrackListFocusRestore } from '../hooks/useTrackListFocusRestore';
 import { useTracks } from '../hooks/useTracks';
 
@@ -84,6 +85,9 @@ function getHeaderSpacerHeight(scrollerHeight: number, canvasViewportHeight: num
  * in place before that click.
  */
 function markTouchPress(event: PointerEvent<HTMLDivElement>): void {
+    if (isFromOutsideElement(event)) {
+        return;
+    }
     // A list already `used` stays so: what it draws is on screen, and this press may be for it.
     if (event.pointerType !== 'touch' || event.currentTarget.hasAttribute('data-touch-pointer')) {
         return;
@@ -109,20 +113,19 @@ const LIST_FOCUS_CLASS = 'focus-visible:outline-1 focus-visible:-outline-offset-
 
 /** A click has its target by now, and a cancelled press gets none, so nothing drawn here can take the tap. */
 function markTouchUsed(event: SyntheticEvent<HTMLDivElement>): void {
+    if (isFromOutsideElement(event)) {
+        return;
+    }
     if (event.currentTarget.getAttribute('data-touch-pointer') === 'pressing') {
         event.currentTarget.setAttribute('data-touch-pointer', 'used');
     }
 }
 
 function clearTouchPointer(event: PointerEvent<HTMLDivElement>): void {
-    if (event.pointerType !== 'touch') {
-        event.currentTarget.removeAttribute('data-touch-pointer');
+    if (isFromOutsideElement(event) || event.pointerType === 'touch') {
+        return;
     }
-}
-
-/** React bubbles a key here from a dialog or menu that is rendered from inside the list but drawn outside it. */
-function isFromOutsideElement(event: KeyboardEvent<HTMLElement>): boolean {
-    return !(event.target instanceof Node && event.currentTarget.contains(event.target));
+    event.currentTarget.removeAttribute('data-touch-pointer');
 }
 
 export const TrackListView = ({

@@ -10,6 +10,7 @@ import {
     VARIATION_LANE_HEIGHT,
 } from '../../models/TimelineTrackExtent';
 import { type Track } from '../../models/Track';
+import { isFromOutsideElement } from '../helpers/isFromOutsideElement';
 
 import { TrackHeader } from './TrackHeader';
 import { openTrackMenu } from './TrackHeader/openTrackMenu';
@@ -109,20 +110,33 @@ export function TrackListRow({
                     onKeyDown={handleMenuKey}
                     onPointerMove={handleNamePointerMove}
                     onDragStart={(event) => {
+                        if (isFromOutsideElement(event)) {
+                            return;
+                        }
                         event.dataTransfer.setData('text/plain', track.id);
                         event.dataTransfer.effectAllowed = 'move';
                         onDragStart();
                     }}
                     onDragOver={(event) => {
+                        if (isFromOutsideElement(event)) {
+                            return;
+                        }
                         event.preventDefault();
                         event.dataTransfer.dropEffect = 'move';
                         onDragOver();
                     }}
                     onDrop={(event) => {
+                        if (isFromOutsideElement(event)) {
+                            return;
+                        }
                         event.preventDefault();
                         onDrop();
                     }}
-                    onDragEnd={onDragEnd}
+                    onDragEnd={(event) => {
+                        if (!isFromOutsideElement(event)) {
+                            onDragEnd();
+                        }
+                    }}
                     data-track-id={track.id}
                     data-drop-target={isDragOver ? true : undefined}
                     // `main.css` outlines the focused row inside its ground.
