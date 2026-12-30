@@ -271,7 +271,8 @@ export const handleEditLoopStationSlot = createHandler<'editLoopStationSlot'>({
             return createPad(payload.pad);
         }
         if (payload.kind === 'remove' && context?.replaysRecordedHistory && isPadGone(payload.slotId)) {
-            return { status: 'written' };
+            // Reporting a write would make the history panel's Revert a new edit, which drops Redo.
+            return { status: 'no-write' };
         }
         return editExistingPad(payload, context?.replaysRecordedHistory);
     },

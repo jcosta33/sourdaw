@@ -16,16 +16,25 @@ import {
     redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
+    revertAction,
+    setActionHistoryMetadataPort,
+    syncActionReplayMetadata,
     undo,
 } from '#/modules/Command/useCases';
+import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     captureProjectRootIdentity,
+    clearActionHistory,
     createCrdtDoc,
     DOC_PREFIX_ROOT,
     getCrdtDoc,
+    markActionHistoryEntryReverted,
+    recordActionHistoryEntries,
+    recordActionHistoryEntry,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
+    subscribeToPublishedActionHistory,
 } from '#/modules/CrdtDocument/useCases';
 import { readCommittedLoopStation, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
@@ -383,6 +392,45 @@ describe('Loop Station takes in app history', () => {
 
         expect(committed()).toEqual([loopOf('theirs')]);
         expect(pad()).toMatchObject({ audioBufferId: 'theirs' });
+    });
+
+    describe('through the history panel', () => {
+        let unsubscribeFromHistory: () => void = () => undefined;
+
+        beforeEach(async () => {
+            setActionHistoryMetadataPort({
+                record: recordActionHistoryEntry,
+                recordBatch: recordActionHistoryEntries,
+                markReverted: markActionHistoryEntryReverted,
+                clear: clearActionHistory,
+            });
+            unsubscribeFromHistory = subscribeToPublishedActionHistory({
+                onHistory: syncActionReplayMetadata,
+                onRootReplaced: resetActionReplayAuthority,
+            });
+            resetLoopStationForProject();
+            clearUndoHistory();
+            await executeUserAppAction({ type: 'editLoopStationSlot', payload: { kind: 'create', pad: PAD } });
+        });
+
+        afterEach(() => {
+            unsubscribeFromHistory();
+            clearActionHistory();
+        });
+
+        it('keeps Redo through Revert of New slot once Undo has already removed the slot', async () => {
+            await finishTake('take-1');
+            await undo();
+            await undo();
+            const created = actionHistoryStore.value?.entries.find((entry) => entry.label === 'Create loop slot');
+
+            await expect(revertAction(created?.id ?? '')).resolves.toEqual({ status: 'executed' });
+            await redo();
+            await redo();
+
+            expect(committed()).toEqual([loopOf('take-1')]);
+            expect(pad()).toMatchObject({ state: 'stopped', audioBufferId: 'take-1' });
+        });
     });
 
     describe('after a page reload', () => {
