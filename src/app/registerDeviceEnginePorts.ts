@@ -67,7 +67,13 @@ import {
     readAppliedAutomationValue,
 } from '#/modules/Transport/useCases';
 import { readYeastRack, setActiveYeastDevice } from '#/modules/Yeast/stores';
-import { addYeastProcessor, processYeastMidi, setYeastProcessorParam, yeastPanic } from '#/modules/Yeast/useCases';
+import {
+    acceptYeastPreparedOutputNotes,
+    addYeastProcessor,
+    processYeastMidi,
+    setYeastProcessorParam,
+    yeastPanic,
+} from '#/modules/Yeast/useCases';
 
 type DeviceEnginePorts = {
     nativeBodyVocabularies: Parameters<typeof nativeBodyVocabularyRegistry.configure>[0];
@@ -133,6 +139,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         liveMidiProcessor: {
             processBlock: processYeastMidi,
             readRackProcessors: (rackId) => readYeastRack(rackId).processors,
+            acceptPreparedOutputNotes: acceptYeastPreparedOutputNotes,
         },
         notePanicParticipants: {
             settleGeneratedNotes: yeastPanic,
@@ -187,10 +194,11 @@ function buildProductionPorts(): DeviceEnginePorts {
  * processing, note releases, live state, saved racks, template content,
  * stored kit voices and the built-in synth and drum synth voices reach them
  * through ports this composition root fills. Called by `bootstrapApplication`
- * and by `main.tsx` before it first renders `App`, because `main.tsx` loads
- * the two independently and the preset browser can render before bootstrap
- * has run; registering the same ports twice is a no-op. It also builds the
- * audio engine, once, and registers it on `AudioEngineToken`, the engine's only holder.
+ * and by the app entry point before it first renders `App`, because the entry
+ * point loads the two independently and the preset browser can render before
+ * bootstrap has run; registering the same ports twice is a no-op. It also
+ * builds the audio engine, once, and registers it on `AudioEngineToken`, the
+ * engine's only holder.
  */
 export function registerDeviceEnginePorts(): void {
     productionEngine ??= createAudioEngine();

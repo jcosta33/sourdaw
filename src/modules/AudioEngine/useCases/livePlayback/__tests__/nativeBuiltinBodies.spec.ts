@@ -1,5 +1,5 @@
 /**
- * The renderer's mirror of the built-in bodies `daw-engine` builds (#3893).
+ * The renderer's mirror of the built-in bodies `daw-engine` builds.
  *
  * Two facts are under test and both are mirrors of something on the Rust side,
  * which is exactly why they need pinning here: what the engine will build a
@@ -9,9 +9,9 @@
  *
  * The registry is pure, so nothing is mocked. The Fermenter vocabulary is the
  * module's own, read through its published translation rather than restated.
- * The Knead vocabulary is welded the same way, below, against the Rust arms
- * themselves rather than against a hand-copied list that could drift from
- * them without either side noticing.
+ * The Knead vocabulary is welded the same way, against the Rust arms
+ * themselves rather than against a hand-copied list that could drift from them
+ * without either side noticing.
  */
 
 import { readFileSync } from 'node:fs';
@@ -89,10 +89,10 @@ function readBalancedBlock(source: string, openIndex: number): string {
 }
 
 /**
- * Every string-literal match arm inside `DeviceParam::from_name`
- * (`crates/daw-engine/src/timeline.rs`) — the closed set of names Knead's
- * body resolves. Read from the Rust source itself rather than restated, so a
- * new or removed arm on the Rust side moves this set without an edit here.
+ * Every string-literal match arm inside `DeviceParam::from_name` — the closed
+ * set of names Knead's body resolves. Read from the Rust implementation itself
+ * rather than restated, so a new or removed arm on the Rust side moves this set
+ * without an edit here.
  */
 function readKneadEngineArmsFromRust(): readonly string[] {
     const source = stripComments(
@@ -110,16 +110,16 @@ function readKneadEngineArmsFromRust(): readonly string[] {
 }
 
 /**
- * Every string-literal match arm inside `ScoringEngine::set_param`
- * (`crates/scoring/src/lib.rs`) — the closed set of names the Tuner's body
- * resolves. Read from the Rust source for the same reason Knead's set is: the
- * Tuner's descriptor declares no parameters either, so this table is the only
- * thing standing between a lane and any id it can spell, and a hand-copied
- * list would drift from the engine without either side noticing.
+ * Every string-literal match arm inside `ScoringEngine::set_param` — the closed
+ * set of names the Tuner's body resolves. Read from the Rust implementation for
+ * the same reason Knead's set is: the Tuner's descriptor declares no parameters
+ * either, so this table is the only thing standing between a lane and any id
+ * it can spell, and a hand-copied list would drift from the engine without
+ * either side noticing.
  *
  * Anchored on the `impl ScoringEngine` block rather than on the first
- * `fn set_param` in the file: `ScoringInstance` — the worklet's binding —
- * declares one too, which merely forwards to this one.
+ * `fn set_param`: `ScoringInstance` — the worklet's binding — declares one
+ * too, which merely forwards to this one.
  */
 function readScoringEngineArmsFromRust(): readonly string[] {
     const source = stripComments(readFileSync(resolve(REPO_ROOT, 'crates/scoring/src/lib.rs'), 'utf8'));
@@ -141,23 +141,27 @@ function readScoringEngineArmsFromRust(): readonly string[] {
 
 /**
  * The two names `ScoringBody` refuses at both its doors
- * (`SCORING_NATIVE_REFUSED`, `crates/daw-engine/src/scheduler.rs`), read from
- * the Rust source for the same reason the arms are: the renderer's set is the
- * arms *less* these, and a name added to or removed from the refusal has to
- * move this side without an edit here.
+ * (`SCORING_NATIVE_REFUSED`), read from the Rust implementation for the same
+ * reason the arms are: the renderer's set is the arms *less* these, and a name
+ * added to or removed from the refusal has to move this side without an edit
+ * here.
  */
 function readScoringNativeRefusedFromRust(): readonly string[] {
-    const source = stripComments(readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/scheduler.rs'), 'utf8'));
+    const source = stripComments(
+        readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/scheduler/devices/scoring.rs'), 'utf8')
+    );
     const declaration = /\bconst\s+SCORING_NATIVE_REFUSED\s*:[^=]*=\s*&\[([^\]]*)]/.exec(source);
     if (declaration === null) {
-        throw new Error("could not find 'const SCORING_NATIVE_REFUSED' in crates/daw-engine/src/scheduler.rs");
+        throw new Error(
+            "could not find 'const SCORING_NATIVE_REFUSED' in crates/daw-engine/src/scheduler/devices/scoring.rs"
+        );
     }
     return [...declaration[1]!.matchAll(/"([\w-]+)"/g)].map((match) => match[1]!);
 }
 
 /**
- * The string literals of `SCORING_ENGINE_PARAM_NAMES` in
- * `nativeBuiltinBodies.ts`, read from the module's own source.
+ * The string literals of `SCORING_ENGINE_PARAM_NAMES`, read from its
+ * initializer.
  *
  * The registry's two Tuner closures ask the set `has`, so they answer for the
  * names a test thinks to probe and say nothing about the ones it does not: an
@@ -185,7 +189,7 @@ function bodyOf(deviceType: string): NativeBuiltinBody {
     return body;
 }
 
-/** `FermenterPatch['macros']` (`#/modules/Fermenter/models`) is an 8-slot tuple. */
+/** `FermenterPatch['macros']` is an 8-slot tuple. */
 const FERMENTER_MACRO_COUNT = 8;
 
 describe('nativeBuiltinBody', () => {
@@ -299,11 +303,11 @@ describe('nativeBuiltinBody', () => {
     });
 
     // What `projectLiveMidiProgramme` reads before it writes a clip's release.
-    // Toaster is the exception the web carrier already makes
-    // (`scheduleTrackClips.ts` withholds the release for it), because a pad
-    // decays on its own envelope and a release chokes it. Every other entry
-    // answers `true`: a keyboard body's clip note holds its key, and a body
-    // that sounds no notes never receives a clip release to withhold.
+    // Toaster is the exception the web carrier already makes (it withholds the
+    // release for it), because a pad decays on its own envelope and a release
+    // chokes it. Every other entry answers `true`: a keyboard body's clip note
+    // holds its key, and a body that sounds no notes never receives a clip
+    // release to withhold.
     it('states which bodies take a clip note’s release', () => {
         expect(bodyOf('toaster').takesClipNoteReleases).toBe(false);
         expect(bodyOf('grand-boule').takesClipNoteReleases).toBe(true);
@@ -354,10 +358,9 @@ describe('nativeBuiltinBody', () => {
 });
 
 // Pins the carrier's own byte boundary, not any one body's vocabulary:
-// `BUILTIN_PARAM_NAME_CAPACITY` (`crates/daw-engine/src/timeline.rs`) is 40
-// because Levain's longest name, `legato_portamento_velocity_threshold`, is
-// 36 bytes — a narrower carrier would drop it from a projected patch before
-// the wire.
+// `BUILTIN_PARAM_NAME_CAPACITY` is 40 because Levain's longest name,
+// `legato_portamento_velocity_threshold`, is 36 bytes — a narrower carrier
+// would drop it from a projected patch before the wire.
 describe('BUILTIN_PARAM_NAME_SHAPE', () => {
     it('admits Levain’s longest name and the carrier’s full 40-byte capacity, and refuses one byte more', () => {
         expect(BUILTIN_PARAM_NAME_SHAPE.test('legato_portamento_velocity_threshold')).toBe(true);
@@ -421,13 +424,11 @@ describe('the fermenter body', () => {
 });
 
 /**
- * Grand Boule's vocabulary is welded in a chain rather than restated here.
- * `descriptorEngineParamWeld.spec.ts` holds every `GRAND_BOULE_DESCRIPTOR`
- * parameter id to an entry in the worklet's `PARAM_MAP`;
- * `models/__tests__/grandBouleDspParamNames.spec.ts` holds
- * `GRAND_BOULE_DSP_PARAM_NAMES` equal to that map. What is left for this file is
- * the last link: that the registry entry actually answers through that table,
- * rather than through identity or a private copy of it.
+ * Grand Boule's vocabulary is welded in a chain rather than restated. Every
+ * `GRAND_BOULE_DESCRIPTOR` parameter id has an entry in the worklet's
+ * `PARAM_MAP`, and `GRAND_BOULE_DSP_PARAM_NAMES` equals that map. What remains
+ * here is the last link: that the registry entry actually answers through that
+ * table, rather than through identity or a private copy of it.
  */
 describe('the grand boule body', () => {
     it('spells a project id in the instrument vocabulary the engine matches on', () => {
@@ -473,13 +474,11 @@ describe('the grand boule body', () => {
 });
 
 /**
- * Gluten's vocabulary is welded in a chain, the way Grand Boule's is.
- * `descriptorEngineParamWeld.spec.ts` holds every `GLUTEN_DESCRIPTOR` parameter
- * id to an entry in `GLUTEN_DSP_PARAM_NAMES`, and
- * `models/__tests__/glutenDspParamNames.spec.ts` holds that table to the shape
- * the engine's parameter carrier admits. What is left for this file is the last
- * link: that the registry entry actually answers through that table, rather
- * than through identity or a private copy of it.
+ * Gluten's vocabulary is welded in a chain, the way Grand Boule's is. Every
+ * `GLUTEN_DESCRIPTOR` parameter id has an entry in `GLUTEN_DSP_PARAM_NAMES`,
+ * and that table has the shape the engine's parameter carrier admits. What
+ * remains here is the last link: that the registry entry actually answers
+ * through that table, rather than through identity or a private copy of it.
  */
 describe('the gluten body', () => {
     it('spells a project id in the engine vocabulary the compressor matches on', () => {
@@ -518,13 +517,11 @@ describe('the gluten body', () => {
 });
 
 /**
- * Crust's vocabulary is welded in the same chain Gluten's is.
- * `descriptorEngineParamWeld.spec.ts` holds every `CRUST_DESCRIPTOR` parameter
- * id to an entry in `CRUST_DSP_PARAM_NAMES`, and
- * `models/__tests__/crustDspParamNames.spec.ts` holds that table to the shape
- * the engine's parameter carrier admits. What is left for this file is the last
- * link: that the registry entry actually answers through that table, rather
- * than through identity or a private copy of it.
+ * Crust's vocabulary is welded in the same chain Gluten's is. Every
+ * `CRUST_DESCRIPTOR` parameter id has an entry in `CRUST_DSP_PARAM_NAMES`, and
+ * that table has the shape the engine's parameter carrier admits. What remains
+ * here is the last link: that the registry entry actually answers through that
+ * table, rather than through identity or a private copy of it.
  */
 describe('the crust body', () => {
     it('spells a project id in the engine vocabulary the limiter matches on', () => {
@@ -564,14 +561,13 @@ describe('the crust body', () => {
 
 /**
  * Grinder carries no translation table: its engine spells its own parameters
- * in camelCase (`crates/daw-dsp/src/grinder/engine.rs`), and project truth
- * authors the same camelCase ids for them, so a project id already is the
- * engine's own name. What this body resolves is therefore a question of wire
- * shape alone, the same `BUILTIN_PARAM_NAME_SHAPE` every other body's
- * translated output is held to above — never a closed list, because the
- * engine's own vocabulary already reaches past a fixed set into the
- * dynamically named `neuralCustomConvWeight{layer}_{idx}` family
- * (`crates/daw-dsp/src/grinder/neural.rs`).
+ * in camelCase, and project truth authors the same camelCase ids for them, so
+ * a project id already is the engine's own name. What this body resolves is
+ * therefore a question of wire shape alone, the same
+ * `BUILTIN_PARAM_NAME_SHAPE` every other body's translated output is held to —
+ * never a closed list, because the engine's own vocabulary already reaches
+ * past a fixed set into the dynamically named
+ * `neuralCustomConvWeight{layer}_{idx}` family.
  */
 describe('the grinder body', () => {
     it('keeps the names the project already stores, because the engine answers to those names', () => {
@@ -682,19 +678,18 @@ describe('the grinder body', () => {
 
 /**
  * Bacteria's vocabulary is welded by shape rather than by a table, like
- * Grinder's above: project truth authors the engine's own camelCase ids, and
- * the engine's two addressing families — a `band{N}_` prefix aiming a name at
- * one band, and `stepSeqVal_{n}` indexing a sequencer step — live inside the
- * shape rule rather than beside it, so there is no closed list to hold the
+ * Grinder's: project truth authors the engine's own camelCase ids, and the
+ * engine's two addressing families — a `band{N}_` prefix aiming a name at one
+ * band, and `stepSeqVal_{n}` indexing a sequencer step — live inside the shape
+ * rule rather than beside it, so there is no closed list to hold the
  * translation to.
  *
  * What is its own is the refusal: two of the engine's arms allocate, so the
- * native audio-thread door drops those names
- * (`BACTERIA_CONTROL_THREAD_ONLY`, `crates/daw-engine/src/scheduler.rs`). This
- * is what `addressesParameter` answers, which is what gates an *automation*
- * write off the native route entirely (`readLiveAutomationWrites.ts`); a
- * panel write does not consult this answer and reaches the native door
- * regardless, where the same refusal drops it on the Rust side instead.
+ * native audio-thread door drops those names (`BACTERIA_CONTROL_THREAD_ONLY`).
+ * This is what `addressesParameter` answers, which is what gates an
+ * *automation* write off the native route entirely; a panel write does not
+ * consult this answer and reaches the native door regardless, where the same
+ * refusal drops it on the Rust side instead.
  */
 describe('the bacteria body', () => {
     it('carries the creation marker in native project data without advertising a scalar address', () => {
@@ -1011,11 +1006,10 @@ describe('the dutch oven body', () => {
 
 /**
  * Toaster's vocabulary is welded in a chain rather than restated here, the way
- * Grand Boule's is. `descriptorEngineParamWeld.spec.ts` holds every
- * `TOASTER_DESCRIPTOR` parameter id to an entry in `TOASTER_KIT_PARAM_NAMES`
- * (with `swing` exempted there, host-side by design). What is left for this
- * file is the last link: that the registry entry actually answers through that
- * table, rather than through identity or a private copy of it.
+ * Grand Boule's is. Every `TOASTER_DESCRIPTOR` parameter id has an entry in
+ * `TOASTER_KIT_PARAM_NAMES` (with `swing` exempted host-side by design). What
+ * remains here is the last link: that the registry entry actually answers
+ * through that table, rather than through identity or a private copy of it.
  *
  * The kit itself — everything `deviceState` carries — is deliberately outside
  * this body's vocabulary: `parameterValues` never holds it, so `projectPatch`
@@ -1076,9 +1070,9 @@ describe('the toaster body', () => {
 describe('the levain body', () => {
     // The one vocabulary this table does not hold itself: Levain delivers its
     // panel writes into AudioEngine, so its map arrives through the runtime
-    // sink the composition root registers (`nativeBuiltinParameterNames.ts`)
-    // rather than through an import that would close a cycle. The map itself is
-    // still the module's own, read through its published translation.
+    // sink the composition root registers rather than through an import that
+    // would close a cycle. The map itself is still the module's own, read
+    // through its published translation.
     beforeEach(() => {
         setAudioDeviceRuntimeSink({
             ...createNoopAudioDeviceRuntimeSink(),
@@ -1160,13 +1154,11 @@ describe('the knead body', () => {
         });
     });
 
-    // `DeviceParam::from_name` (`crates/daw-engine/src/timeline.rs`) is the
-    // closed set this mirrors. Knead's own descriptor declares no parameters
-    // at all, so this is the only thing that stops the descriptor law from
-    // admitting any id a lane can spell for it (#3893). Welded against the
-    // Rust arms themselves — a hard-coded list on either side could drift
-    // without either side noticing, the way `KNEAD_ENGINE_PARAM_NAMES` and
-    // `DeviceParam::from_name` could before this case read one from the other.
+    // `DeviceParam::from_name` is the closed set this mirrors. Knead's own
+    // descriptor declares no parameters at all, so this is the only thing that
+    // stops the descriptor law from admitting any id a lane can spell for it.
+    // Welded against the Rust arms themselves — a hard-coded list on either
+    // side could drift without either side noticing.
     it('resolves exactly the arms DeviceParam::from_name matches, and nothing else', () => {
         const engineArms = readKneadEngineArmsFromRust();
         // Presence pin: a broken extraction (a truncated body, a signature the
@@ -1211,12 +1203,12 @@ describe('the scoring body', () => {
         });
     });
 
-    // `ScoringEngine::set_param` (`crates/scoring/src/lib.rs`) is the closed
-    // set this mirrors, less the two names `ScoringBody` refuses at both its
-    // doors (`SCORING_NATIVE_REFUSED`, `crates/daw-engine/src/scheduler.rs`).
-    // Welded against the Rust sources themselves the same way Knead's is: the
-    // Tuner's descriptor declares no parameters, so nothing else stops a
-    // lane's id from reaching a door the engine would drop it at.
+    // `ScoringEngine::set_param` is the closed set this mirrors, less the two
+    // names `ScoringBody` refuses at both its doors
+    // (`SCORING_NATIVE_REFUSED`). Welded against the Rust sources themselves
+    // the same way Knead's is: the Tuner's descriptor declares no parameters,
+    // so nothing else stops a lane's id from reaching a door the engine would
+    // drop it at.
     //
     // The set equality is read from the module's own initializer rather than
     // probed name by name. A loop over a sample of names cannot see a literal
@@ -1431,7 +1423,12 @@ describe('the Transient Shaper native body', () => {
             takesClipNoteReleases: true,
             latencyCompensatedByEngine: false,
         });
-        const source = stripComments(readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/scheduler.rs'), 'utf8'));
+        const source = stripComments(
+            readFileSync(
+                resolve(REPO_ROOT, 'crates/daw-engine/src/scheduler/devices/effects/transient_shaper.rs'),
+                'utf8'
+            )
+        );
         const start = source.indexOf('impl TransientShaperBody');
         expect(start).toBeGreaterThan(-1);
         const block = readBalancedBlock(source, source.indexOf('{', start));

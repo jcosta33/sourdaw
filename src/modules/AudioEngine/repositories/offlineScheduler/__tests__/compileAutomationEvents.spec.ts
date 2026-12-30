@@ -179,7 +179,7 @@ describe('compileAutomationEvents — deduplication', () => {
 });
 
 describe('compileAutomationEvents — point normalization', () => {
-    // #4654: two points on one beat are a hard jump, not a duplicate — the
+    // Two points on one beat are a hard jump, not a duplicate — the
     // array-earlier point is the value held approaching the jump, the
     // array-later one takes over at and after it. Ties are kept, and the held
     // value resolves to the array-later point exactly as the live lookup's
@@ -299,10 +299,11 @@ describe('compileAutomationEvents — device-param slew (AU-2)', () => {
         expect(events).toEqual([{ type: 'set', timeSeconds: 0, value: 0.5 }]);
     });
 
-    // #4598: a one-point device lane above its declared range must still export
+    // A one-point device lane above its declared range must still export
     // the clamped value — live plays every write through
     // clampDeviceParameterValue regardless of whether there is anything to
-    // smooth, and the `events.length <= 1` early return skipped that clamp.
+    // smooth; the `events.length <= 1` early return skips the IIR, never the
+    // clamp/quantise pair.
     it('clamps a single-point lane above its declared range (#4598)', () => {
         const clampStep = (value: number): number => Math.min(12, Math.max(0, value));
         const events = compileAutomationEvents([point(0, 20)], 1, [], 0, FLAT_TEMPO_PROJECTOR, {
@@ -329,10 +330,9 @@ describe('compileAutomationEvents — device-param slew (AU-2)', () => {
         }
     });
 
-    // #4598: a multi-point device lane whose active window closes at or before
-    // the first event (the `endTime <= startTime` path — built the way the
-    // #4684 zero-width-window cases are, in compileAutomationSegments.spec.ts
-    // and automationScheduling.spec.ts) must still clamp what it does emit.
+    // A multi-point device lane whose active window closes at or before the
+    // first event (the `endTime <= startTime` path — the zero-width-window
+    // cases) must still clamp what it does emit.
     it('clamps a lane whose active window closes at the first event (#4598)', () => {
         const clampStep = (value: number): number => Math.min(12, Math.max(0, value));
         const events = compileAutomationEvents([point(0, 20), point(2, 25)], 1, [], 0, FLAT_TEMPO_PROJECTOR, {
@@ -345,7 +345,7 @@ describe('compileAutomationEvents — device-param slew (AU-2)', () => {
         }
     });
 
-    // #4598: `tickSeconds: 0` disables the IIR grid entirely (the third early
+    // `tickSeconds: 0` disables the IIR grid entirely (the third early
     // return) but the compiled curve still carries values above the declared
     // range that must be clamped on the way out.
     it('clamps every event when the slew tick is zero (#4598)', () => {

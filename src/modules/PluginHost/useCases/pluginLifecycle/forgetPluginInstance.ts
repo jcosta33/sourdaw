@@ -27,9 +27,11 @@ import {
     loadedExternalInstances,
 } from './loadedExternalInstances';
 import { pluginGuiShownWindowLabels } from './pluginGuiState';
+import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 
 export function forgetPluginInstance(instanceId: string): void {
+    setExternalPluginEditorTouchActivation(instanceId, undefined);
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     loadedExternalInstances.delete(instanceId);
     loadedExternalInstancePluginIds.delete(instanceId);

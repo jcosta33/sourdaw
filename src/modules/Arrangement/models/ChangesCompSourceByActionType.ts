@@ -151,6 +151,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     removeShortMidiOverlaps: false,
     createDrumPreviewBranches: false,
     deleteDrumPreviewBranches: false,
+    pruneUnreachableYeastRacks: false,
     copyMidiArticulations: false,
     restoreMidiClipNotes: false,
     quantizeNoteLengths: false,
@@ -227,6 +228,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     thinAutomation: false,
     quantizeAutomation: false,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,
@@ -404,6 +406,10 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     discardRecording: false,
     restoreRecording: false,
     appendOverdubControllers: false,
+    addMidiFx: false,
+    removeMidiFx: false,
+    bypassMidiFx: false,
+    updateMidiFxParam: false,
     removeOverdubControllers: false,
 };
 

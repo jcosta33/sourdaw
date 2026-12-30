@@ -6,7 +6,7 @@ import {
     requireBrowserWebGpuHardware,
 } from './browserAiHardware';
 import { expect, test } from './e2eTest';
-import { launch_new_project_via_ui, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project_via_ui, setupWorkspace } from './e2eUtils';
 
 const CAPABILITY_STORAGE_KEY = 'sourdaw-browser-ai-capability';
 
@@ -147,7 +147,7 @@ async function renderDdspAfterViteWorkerOptimization(
 }
 
 async function openBrowserAiPreferences(page: Page): Promise<Locator> {
-    await page.getByTestId('toggle-preferences').click();
+    await choose_view_entry(page, 'toggle-preferences');
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'AI', exact: true }).click();
     return dialog;

@@ -191,7 +191,6 @@
             "files": [
                 "scripts/**/*.{js,mjs,cjs}",
                 "tests/e2e/**/*.ts",
-                "server/**/*.ts",
                 "crates/daw-dsp/benches/wasm/**/*.{js,mjs,d.mts}"
             ],
             "env": {
@@ -501,7 +500,6 @@
                 "src/modules/AudioEngine/useCases/offlineRender/renderInSegments.ts",
                 "src/modules/AudioEngine/useCases/offlineRender/renderOfflineWithNativeEngine.ts",
                 "src/modules/AudioEngine/useCases/offlineRender/renderTrackSubgraphOffline.ts",
-                "src/modules/AudioEngine/useCases/offlineRender/scheduleTrackClips.ts",
                 "src/modules/AudioEngine/useCases/renderOffline.ts",
                 "src/modules/AudioEngine/worklets/bacteriaProcessor.ts",
                 "src/modules/AudioEngine/worklets/bitcrusherRateProcessor.ts",
@@ -718,11 +716,7 @@
                 "src/modules/Toaster/useCases/sequencerPlayback.ts",
                 "src/modules/Transport/stores/transportStore.ts",
                 "src/modules/Transport/useCases/evaluateFollowActions.ts",
-                "src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts",
                 "src/modules/Transport/useCases/scheduling/applyAutomation/reconcileVcaRuntimeGain.ts",
-                "src/modules/Transport/useCases/scheduling/processLiveYeastTrackBlock.ts",
-                "src/modules/Transport/useCases/scheduling/scheduleAudioClips.ts",
-                "src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts",
                 "src/modules/Transport/useCases/tempoMap/prepareTimelineMapStateRestore.ts",
                 "src/modules/Transport/useCases/tempoMap/prepareTimelineMapTimeOperation.ts",
                 "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx",

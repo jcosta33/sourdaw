@@ -1,13 +1,13 @@
 /**
  * The Analyze handler's stall, asserted behaviourally and without a clock.
  *
- * `handleAnalyze` (`../ClipAudioAiSection.tsx:66-85`) is declared `(): void`. It
- * calls `setIsAnalyzing(true)`, then `summarizeFeatures` and
+ * `handleAnalyze` is declared `(): void`. It calls `setIsAnalyzing(true)`, then
+ * `summarizeFeatures` and
  * `detectDominantPitch` back to back with no `await` and no yield of any kind,
  * then `setIsAnalyzing(false)` in its `finally`. React 19 batches both state
  * updates into a single re-render, and that render sees `isAnalyzing === false`
- * — so the "Analyzing…" spinner the component renders at `:246-248` **can never
- * paint**, no matter how long the two analyses take.
+ * — so the "Analyzing…" spinner the component renders **can never paint**, no
+ * matter how long the two analyses take.
  *
  * That is a claim about control flow, not about speed, and this is where it is
  * asserted. The two mocked analyses record what the DOM showed at the moment

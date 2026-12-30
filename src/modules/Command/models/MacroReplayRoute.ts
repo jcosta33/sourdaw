@@ -48,6 +48,12 @@ const mixerSnapshotRefusal: MacroReplayRoute = {
     precedence: 5,
 };
 
+const unreachableYeastRackPruningRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Unreachable Yeast rack pruning is internal maintenance.',
+    precedence: 6,
+};
+
 /** How a saved macro replays each action: dispatched as recorded, through the tempo map, or refused. */
 export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: MacroReplayRoute } = {
     importStemSet: replayRoute,
@@ -196,6 +202,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     removeShortMidiOverlaps: replayRoute,
     createDrumPreviewBranches: replayRoute,
     deleteDrumPreviewBranches: replayRoute,
+    pruneUnreachableYeastRacks: unreachableYeastRackPruningRefusal,
     copyMidiArticulations: replayRoute,
     restoreMidiClipNotes: replayRoute,
     quantizeNoteLengths: replayRoute,
@@ -272,6 +279,11 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     thinAutomation: replayRoute,
     quantizeAutomation: replayRoute,
     restoreAutomationLanePoints: replayRoute,
+    recordHostedParameterTouch: {
+        kind: 'refuse',
+        reason: 'Plugin Touch automation requires a live native gesture.',
+        precedence: 0,
+    },
     restoreAutomationPointPresence: replayRoute,
     loadPreset: replayRoute,
     restorePresetDeviceChain: replayRoute,
@@ -449,5 +461,9 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     discardRecording: replayRoute,
     restoreRecording: replayRoute,
     appendOverdubControllers: replayRoute,
+    addMidiFx: replayRoute,
+    removeMidiFx: replayRoute,
+    bypassMidiFx: replayRoute,
+    updateMidiFxParam: replayRoute,
     removeOverdubControllers: replayRoute,
 };

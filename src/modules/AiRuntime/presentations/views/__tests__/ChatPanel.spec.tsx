@@ -50,7 +50,6 @@ const retainedPreviewMocks = vi.hoisted(() => ({
     stopChorus: vi.fn(),
 }));
 
-// Mock external dependencies - factories are hoisted, so define mocks inside
 vi.mock('#/infra/store/useStore', () => ({ useStore: useStoreMock }));
 
 vi.mock('#/modules/AiRuntime/stores/chatStore', () => ({
@@ -147,7 +146,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     releasePreviewAudioBuffer: retainedPreviewMocks.release,
 }));
 
-// Non-spread so the AudioRendering barrel does not walk unread AudioEngine names.
+// Non-spread so the AudioRendering mock does not walk unread AudioEngine names.
 vi.mock('#/modules/AudioRendering/useCases', () => ({
     exportExactAgentSectionRenderArtifactAsWav: retainedPreviewMocks.exportWav,
     getExactAgentSectionRenderArtifact: retainedPreviewMocks.getExact,
@@ -157,7 +156,7 @@ vi.mock('../../../useCases/settleRetainedSectionRenderManualReview', () => ({
     settleRetainedSectionRenderManualReview: retainedPreviewMocks.settle,
 }));
 
-// The shared comparison's own behaviour is `measuredPreviewAuditionSurfaces.spec.tsx`'s; here, what the card mounts.
+// Here the test asserts what the card mounts, not the audition component's playback behaviour.
 const auditionMock = vi.hoisted(() => vi.fn());
 vi.mock('../MeasuredPreviewAudition', () => ({
     MeasuredPreviewAudition: (props: { confirmationId: string; surface: string }) => {
@@ -213,7 +212,6 @@ vi.mock('../../components/ChatComposer', () => ({
     ),
 }));
 
-// Import the mocked modules to access mock functions
 const { useStore } = await import('#/infra/store/useStore');
 const { useStore: useRealStore } =
     await vi.importActual<typeof import('#/infra/store/useStore')>('#/infra/store/useStore');

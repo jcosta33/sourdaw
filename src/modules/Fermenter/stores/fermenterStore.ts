@@ -1,8 +1,4 @@
-/**
- * Fermenter synth state store.
- * Holds the current patch and UI state. Reactive — UI subscribes via useStore from #/infra/store/useStore.
- * Keyed by deviceId to support multiple simultaneous instances.
- */
+/** Keyed by deviceId so multiple Fermenter instances can coexist. */
 
 import { createStore } from '#/infra/store/createStore';
 

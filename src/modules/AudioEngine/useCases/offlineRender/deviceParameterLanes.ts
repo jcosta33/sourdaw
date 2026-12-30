@@ -1,15 +1,13 @@
 /**
  * Enabled lanes on one strip that name neither the fader, the pan, nor a send
- * — the device-parameter family (#3068, #3568).
+ * — the device-parameter family.
  *
- * Mirrors `scheduleTrackAutomation`'s own drop conditions
- * (`repositories/offlineScheduler/automationScheduling.ts`) so no caller ever
+ * Mirrors `scheduleTrackAutomation`'s own drop conditions so no caller ever
  * judges a lane the scheduler would never have carried anyway: a clip-scoped
  * lane whose clip is not in `clipBounds` (the clip was removed or never built),
  * and a lane that resolves — after following its link chain — to no points at
- * all. The live producer excludes what it cannot carry from this set
- * (`projectLiveAutomationWrites.ts`), and the native export declines over it
- * (`renderOfflineWithNativeEngine.ts`), so both answer about the same lanes.
+ * all. The live producer excludes what it cannot carry from this set, and the
+ * native export declines over it, so both answer about the same lanes.
  */
 
 import { resolveLinkedLane } from '#/utils/automationLaneLink';

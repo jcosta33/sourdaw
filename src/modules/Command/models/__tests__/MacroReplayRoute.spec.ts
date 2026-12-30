@@ -14,6 +14,10 @@ describe('macroReplayRouteByActionType', () => {
             'insertAutomationLanePoints',
             { kind: 'refuse', reason: 'Automation lane insertions are local edits.', precedence: 0 },
         ],
+        [
+            'recordHostedParameterTouch',
+            { kind: 'refuse', reason: 'Plugin Touch automation requires a live native gesture.', precedence: 0 },
+        ],
         ['setLevainIdentity', { kind: 'refuse', reason: 'Levain identity changes are local edits.', precedence: 1 }],
         [
             'setToasterMasterGain',
@@ -39,6 +43,14 @@ describe('macroReplayRouteByActionType', () => {
             'applyMixerSnapshot',
             { kind: 'refuse', reason: 'Mixer snapshots belong to the current project.', precedence: 5 },
         ],
+        [
+            'pruneUnreachableYeastRacks',
+            {
+                kind: 'refuse',
+                reason: 'Unreachable Yeast rack pruning is internal maintenance.',
+                precedence: 6,
+            },
+        ],
         ['togglePlayback', { kind: 'replay' }],
     ] as const)('routes %s', (type, expected) => {
         expect(macroReplayRouteByActionType[type]).toEqual(expected);
@@ -53,12 +65,14 @@ describe('macroReplayRouteByActionType', () => {
             'editTempoMap',
             'restoreTempoMapEdit',
             'insertAutomationLanePoints',
+            'recordHostedParameterTouch',
             'setLevainIdentity',
             'setToasterMasterGain',
             'editMidiNotes',
             'setAuditionOutput',
             'editMixerSnapshot',
             'applyMixerSnapshot',
+            'pruneUnreachableYeastRacks',
         ]);
         const others = Object.entries(macroReplayRouteByActionType).filter(([type]) => !special.has(type));
         expect(others.length).toBeGreaterThan(300);

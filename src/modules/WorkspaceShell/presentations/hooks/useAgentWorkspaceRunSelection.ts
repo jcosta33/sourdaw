@@ -64,8 +64,7 @@ export function useAgentWorkspaceRunSelection(requestedRun: { runId: string } | 
         .flatMap((confirmation) => getAgentApprovalView({ confirmationId: confirmation.id }) ?? []);
     const historyGroups = historyState.groups.toSorted((left, right) => right.timestamp - left.timestamp);
 
-    // React's recommended "adjust state during render" pattern (same precedent
-    // as Bacteria/SpectralBinEditor's signature re-sync), not an effect:
+    // React's recommended "adjust state during render" pattern, not an effect:
     // clearing the stale selection in the same render that first observes it
     // missing is what stops this branch from re-firing — once selectedRunId is
     // null, selectionRemoved is false on the very next check below.

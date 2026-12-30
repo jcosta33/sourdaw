@@ -65,9 +65,10 @@ pub fn class_is_instrument(factory: &ComPtr<IPluginFactory>, class_id: &TUID) ->
 ///
 /// Separate from `class_name`, which answers `None` for a class the factory does
 /// list under an empty name. The two questions only look alike: a bundle whose
-/// `moduleinfo.json` advertises a CID its factory does not implement is either
-/// stale metadata or a file describing someone else's plugin, and asking such a
-/// factory to instantiate that CID is handing untrusted bytes to a loader.
+/// class-description metadata advertises a CID its factory does not implement is
+/// either stale metadata or a description of someone else's plugin, and asking
+/// such a factory to instantiate that CID is handing untrusted bytes to a
+/// loader.
 pub fn factory_declares_class(factory: &ComPtr<IPluginFactory>, class_id: &TUID) -> bool {
     // SAFETY: the `ComPtr` holds a reference on a live factory.
     let count = unsafe { factory.countClasses() };

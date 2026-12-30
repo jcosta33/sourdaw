@@ -12,8 +12,13 @@ import {
     pendingPoints,
     touchActive,
 } from './recordingSessionState';
+import { recordingLifecycle } from './withheldTouchTerminalState';
 
 export function startAutomationRecording(): void {
+    for (const session of activeRecording.values()) {
+        session.lanePin?.dispose();
+    }
+    recordingLifecycle.generation += 1;
     activeRecording.clear();
     pendingPoints.clear();
     pendingOwners.clear();

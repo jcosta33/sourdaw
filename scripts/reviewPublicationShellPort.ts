@@ -8,12 +8,14 @@ import {
     spawnCaptureBytes,
     type GhSession,
 } from './githubAppIdentity.ts';
+import { readGateProvenance } from './healthGateProvenance.ts';
 import { fail, TRUSTED_ORIGIN_COMMIT_ENV } from './prContract.ts';
 import { EXPECTED_REVIEW_STATE, reviewPublicationPayload, type PublishReviewPort } from './publishReview.ts';
 import { readPullRequestReviewState } from './pullRequestReviewState.ts';
 import { readPublicReviewComments, readPublicReviews } from './reconstructReviewRounds.ts';
 import {
     readLiveApprovalContext,
+    readSupplementalApprovalContext,
     readLiveReviewComparison,
     readLiveReviewBaseRefName,
     readLiveReviewMergeBase,
@@ -39,7 +41,13 @@ export function shellPort(
     const gh = (args: string[], input?: string) => capture('gh', args, { cwd: primaryRoot, env: session.env, input });
     return {
         primaryRoot: () => primaryRoot,
+        approvalHealth: (number, head) =>
+            readGateProvenance(REQUIRED_REPOSITORY, number, head, {
+                capture: (_command, args) => gh(args),
+            }),
         pullRequest: (number) => readPublicationPullRequest(number, gh),
+        supplementalApprovalContext: (number, head, bundle) =>
+            readSupplementalApprovalContext(primaryRoot, number, head, bundle, session, capture),
         reviewState: (number, head) => readPullRequestReviewState(number, head, REQUIRED_REPOSITORY, gh),
         readReviewJson: (path) => JSON.parse(readFileSync(path, 'utf8')) as unknown,
         bundleFileExists: (path) => existsSync(path),

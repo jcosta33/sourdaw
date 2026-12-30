@@ -18,9 +18,8 @@ import { selectMidiInputNative } from './selectMidiInputNative';
 import { toNativeMidiInputInfos } from './toNativeMidiInputInfos';
 
 /**
- * Mirrors `MIDI_PORTS_CHANGED_EVENT` in
- * `crates/sourdaw-native/src/commands/midi_watcher.rs`. The event name is a
- * wire contract — never rename one side alone.
+ * Mirrors the native `MIDI_PORTS_CHANGED_EVENT`. The event name is a wire
+ * contract — never rename one side alone.
  */
 const MIDI_PORTS_CHANGED_EVENT = 'midi-ports-changed';
 

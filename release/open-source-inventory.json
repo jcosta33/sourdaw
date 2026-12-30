@@ -24,10 +24,10 @@
                 "release/open-source-inventory.json",
                 "release/web-artifact-manifest.json",
                 "scripts/**",
-                "server/**",
                 "src/**",
                 "tests/**",
                 ".dependency-cruiser-known-violations-contract-reexports.json",
+                ".dependency-cruiser-warning-census.json",
                 ".dependency-cruiser.cjs",
                 ".editorconfig",
                 ".gitignore",
@@ -75,7 +75,6 @@
             "sources": [
                 "git:github.com/jcosta33/sourdaw",
                 "package.json",
-                "server/package.json",
                 "Cargo.toml"
             ],
             "revisions": [
@@ -119,14 +118,9 @@
                 "public/legal/SOURDAW-NOTICE.txt",
                 "public/legal/THIRD-PARTY-NOTICES.md",
                 "package.json",
-                "server/LICENSE",
-                "server/NOTICE",
-                "server/THIRD-PARTY-NOTICES.md",
-                "server/package.json",
                 "Cargo.toml",
                 "crates/**",
                 "release/dependency-license-proofs.json",
-                "release/dependency-license-proofs/**",
                 "release/spdx-license-texts/**",
                 "release/upstream-proofs/**",
                 "scripts/dependencyLicenseReport.ts"
@@ -140,14 +134,9 @@
                 "public/legal/SOURDAW-NOTICE.txt",
                 "public/legal/THIRD-PARTY-NOTICES.md",
                 "package.json",
-                "server/LICENSE",
-                "server/NOTICE",
-                "server/THIRD-PARTY-NOTICES.md",
-                "server/package.json",
                 "Cargo.toml",
                 "crates/**",
                 "release/dependency-license-proofs.json",
-                "release/dependency-license-proofs/**",
                 "release/spdx-license-texts/**",
                 "release/upstream-proofs/**",
                 "scripts/dependencyLicenseReport.ts"
@@ -158,8 +147,8 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:8e5fc4d4519ca605d4dcf0ac7884900480e9c8055652ef0dba001e3d243407c3:public/legal/DEPENDENCY-LICENSES.txt",
-                "sha256:c0e977c75751eeb61f0336c603e3b7afd10e16c026ae50c976412bed154fb320:@curated-packages:release/dependency-license-proofs.json"
+                "sha256:094ff28adfaa71e4bcc2ec0d91b1a496f93957896e7599d70ff6b4b401f2df50:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:4e2e066a17c4982eb2ba13c1ec0b11cbd5641ddcfd33b4532131cfaa3f10b24b:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -198,7 +187,8 @@
                 "public/legal/THIRD-PARTY-NOTICES.md",
                 "scripts/checkElectronRuntimeProvenance.ts",
                 "scripts/electronRuntimeContract.ts",
-                "scripts/flipElectronFuses.ts"
+                "scripts/flipElectronFuses.ts",
+                "scripts/patentFreeElectronFfmpeg.ts"
             ],
             "sources": [
                 "https://github.com/electron/electron",
@@ -253,8 +243,6 @@
             ],
             "paths": [
                 "package.json",
-                "server/package.json",
-                "server/package-lock.json",
                 "pnpm-lock.yaml",
                 "pnpm-workspace.yaml",
                 "public/legal/MLC-WEB-NOTICES.txt",
@@ -262,8 +250,6 @@
             ],
             "sources": [
                 "package.json",
-                "server/package.json",
-                "server/package-lock.json",
                 "pnpm-lock.yaml",
                 "https://raw.githubusercontent.com/mlc-ai/xgrammar/ace2321a29471130f3f64fb1882741a5547c6f36/NOTICE",
                 "https://raw.githubusercontent.com/msgpack/msgpack-c/8c602e8579c7e7d65d6f9c6703c9699db3fb0488/COPYING",
@@ -277,12 +263,10 @@
                 "https://registry.npmjs.org/@mlc-ai/web-runtime/-/web-runtime-0.28.0-dev2.tgz"
             ],
             "revisions": [
-                "exact pnpm lock graph",
-                "exact collaboration-server npm lock graph"
+                "exact pnpm lock graph"
             ],
             "digests": [
-                "sha256:84e1d1b2b180fc64c0722a17e666b2dab4f0f2a69fe5241e594b30cb5f72f290",
-                "sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896",
+                "sha256:a75513e5b424aa2c3f67461073616e839aff685b751fbf3fd7e005c57112ea90",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
             ],
@@ -291,11 +275,10 @@
             ],
             "productSurfaces": [
                 "browser application",
-                "desktop application",
-                "collaboration server"
+                "desktop application"
             ],
             "evidence": [
-                "pnpm-lock.yaml and server/package-lock.json freeze both resolved JavaScript dependency graphs; dependencies are applied without patches.",
+                "pnpm-lock.yaml freezes the resolved JavaScript dependency graph; dependencies are applied without patches.",
                 "MLC-WEB-NOTICES.txt preserves separately sourced SDK and bundled third-party notices; assembled dependency records bind installed metadata and canonical terms without authenticating package attribution or proving the SDK build genealogy."
             ],
             "obligations": [
@@ -357,7 +340,7 @@
                 "sha256:45259c508c8dad298d975a2559fc2f8e0b0d707a18ccc501e74f3aa889cd281d:src/modules/BrowserAi/models/InferenceRequest.ts",
                 "sha256:c4e4e5ba9ceb16f7da586195bbc498d4235fefaae49f068f934234bf5fbb723b:src/modules/BrowserAi/repositories/inferenceWorkerBridge.ts",
                 "sha256:7e5f06c67a7824cf43f307d7e1c92d8de1c1396759c52f43d7564f05c17a8848:src/modules/BrowserAi/services/computeDdspSessionKey.ts",
-                "sha256:79825048a714b52c3da3ef8059f9d5ae8bbd956e9a5429b4f6cd835b9d4b34cb:src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
+                "sha256:7ec2006854879a204f107d749a6e8a07b4f5ed50be66b70e14756cab334ed0a7:src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
                 "sha256:4ca8247600f2ca71acaea7eb4269da043d100268b32a200eb8950f7d274c83b8:src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts",
                 "sha256:98e7e51a748d7682e40641b0900c3d24c51841a5909b2218478bff6ab1ded4a7:src/modules/BrowserAi/workers/tfjs/artifactSchema.ts",
                 "sha256:e60470a259d6312007330c3aef12090c6a17887108ff722d5f5b6a9a8b3e7d9b:src/modules/BrowserAi/workers/tfjs/sessions.ts",
@@ -828,7 +811,7 @@
             ],
             "digests": [
                 "sha256:fe07e455eac9d4466f7bf6d988fbfe3b95c2c054eadc361c9868b64ecbae3e0b:.agents/decisions/0035-admit-direct-magenta-ddsp-checkpoint-downloads.md",
-                "sha256:ec25b17fc93206734d733645554b4c98c0d0420be49d468479a82ac3e84f41a5:.agents/decisions/0077-withhold-ddsp-checkpoints-unverified-weight-license.md",
+                "sha256:4ede2ef5cb25f89580c37573d63a9de037faf44ef204b030135a1534f9cb0a45:.agents/decisions/0077-withhold-ddsp-checkpoints-unverified-weight-license.md",
                 "sha256:2fc160c66b037ad729dfb6924f6dfdb855f7ceea419da38b7e3fd57711690b9f:electron/protocol.ts",
                 "sha256:6a7b205c37f9cce4ce4592d5a8ba686ea861ab0b031f9d7589332b9f48121757:vercel.json",
                 "sha256:6f39f28c5ad181ce246a368bb4764d5faf5c48c433150482b4429832eb3424ec:src/modules/BrowserAi/models/DdspArtifactManifest.ts",
@@ -849,7 +832,7 @@
                 "sha256:baa63486b4260c285cece311e25c2d26d07dcb18ac64526e8983bd1d2aa3d35a:src/modules/BrowserAi/workers/modelStorage/writes.ts",
                 "sha256:6a4d7376cefebb663ab4a21e07d573e2095da84ae4fea229e9f63ec70280892b:src/infra/release/modelReleaseAdmission.ts",
                 "sha256:18b18d9f09369884d0a41b78fa584c04858c167e1738fe56f7cf524960511a8a:src/modules/BrowserAi/models/DdspInstrumentCatalog.ts",
-                "sha256:d573d9a780eaf545d8bd8808de2f7494605b087f4c20d23331831b3e05c52928:src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
+                "sha256:bf453da79463db02031d22a841f1ffd8002353b5a4fd934dab6237f57299e80f:src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
                 "sha256:ff966a7faa3d3dd4869be77f717af0f0b237a442b6d992af386eb5f69b3baf0e:src/modules/BrowserAi/repositories/removeDdspInstrumentGenerations.ts",
                 "sha256:6da80760b2f0457d3aac04463423c7167a5753c1031eed57f405a9c3911bb023:src/modules/BrowserAi/useCases/downloadModel.ts",
                 "sha256:9c203c47da8270554775737be5517f111078d809ea9c31d1bcf96dd2e7f97a49:src/modules/BrowserAi/useCases/initBrowserAi.ts",
@@ -1071,50 +1054,6 @@
             ]
         },
         {
-            "id": "collaboration-server",
-            "kind": "network-runtime",
-            "retention": "keep-with-obligations",
-            "owner": "OS-10",
-            "releaseModes": [
-                "source",
-                "server"
-            ],
-            "paths": [
-                "server/collab-server.ts",
-                "server/package.json",
-                "server/package-lock.json",
-                "server/LICENSE",
-                "server/NOTICE",
-                "server/THIRD-PARTY-NOTICES.md"
-            ],
-            "sources": [
-                "server/collab-server.ts",
-                "server/package-lock.json",
-                "server/LICENSE",
-                "server/NOTICE",
-                "server/THIRD-PARTY-NOTICES.md"
-            ],
-            "revisions": [
-                "exact collaboration-server npm lock graph"
-            ],
-            "digests": [
-                "sha256:b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896"
-            ],
-            "licenses": [
-                "Apache-2.0",
-                "MIT:ws"
-            ],
-            "productSurfaces": [
-                "self-hosted collaboration WebSocket server"
-            ],
-            "evidence": [
-                "The server binds a configurable host and port with authenticated WebSocket sessions."
-            ],
-            "obligations": [
-                "Ship the sibling project license, project notice, and ws notice with the server."
-            ]
-        },
-        {
             "id": "mi-plaits-dsp-rs-adaptation",
             "kind": "adapted-source",
             "retention": "keep-with-obligations",
@@ -1201,7 +1140,16 @@
                 "src/modules/AudioEngine/repositories/webAudioEngine/**",
                 "src/modules/AudioEngine/workers/grandBouleEngineWorker.ts",
                 "src/modules/AudioEngine/worklets/grandBoule*.ts",
+                "src/modules/Transport/useCases/scheduling/createMidiNoteExpressionWindow.ts",
+                "src/modules/Transport/useCases/scheduling/createMidiStoredControllerWindow.ts",
+                "src/modules/Transport/useCases/scheduling/createMidiWindowClock.ts",
+                "src/modules/Transport/useCases/scheduling/createMidiWindowNoteSelection.ts",
+                "src/modules/Transport/useCases/scheduling/emitMidiWindowEvent.ts",
+                "src/modules/Transport/useCases/scheduling/midiWindowTrackPlanTypes.ts",
+                "src/modules/Transport/useCases/scheduling/planMidiWindowTrackEvents.ts",
+                "src/modules/Transport/useCases/scheduling/resolveMidiTrackPlayback.ts",
                 "src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts",
+                "src/modules/Transport/useCases/scheduling/scheduleMidiTrackWindow.ts",
                 "src/modules/GrandBoule/**",
                 "src/modules/Command/useCases/versionedCommandArgumentKeys.ts",
                 "src/modules/Arrangement/useCases/index.ts",
@@ -1401,7 +1349,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:12d05cd91093b476cc267d28ed3ed51b5a6b67fe9ba96c4695fa58df18c151f9:public/wasm/manifest.json"
+                "sha256:a659978de1ed94b579f1fd55239c9f8d08b851eb12df5ebc33a0250a7baa6222:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1659,6 +1607,7 @@
                 "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/OnlineSampleBrowser.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/searchInstrumentCards.tsx",
                 "src/modules/FactorySynthesis/transformers/bass.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
                 "src/modules/Fermenter/models/FermenterPatch.ts",
@@ -1932,20 +1881,12 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "b83b9f161ea032ecda36342dad9728c2c6e697f643fcbd4e3672053b2109f104",
+            "sha256": "6408c2880eb331397dd102acbc17ce6ba64ef7fb0c24d257000066800902499b",
             "projection": "package-json-packaging"
         },
         {
-            "path": "server/package.json",
-            "sha256": "b2a31ab377847a92eefe765acc29ef8144a0938292b985501d8371b7a5fd2dd9"
-        },
-        {
-            "path": "server/package-lock.json",
-            "sha256": "b3e3dad92aa9ceef776b2c151646eef168f11a44bdd7dd17d4167ff15c99f896"
-        },
-        {
             "path": "pnpm-lock.yaml",
-            "sha256": "84e1d1b2b180fc64c0722a17e666b2dab4f0f2a69fe5241e594b30cb5f72f290"
+            "sha256": "a75513e5b424aa2c3f67461073616e839aff685b751fbf3fd7e005c57112ea90"
         },
         {
             "path": "Cargo.toml",
@@ -1962,7 +1903,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "12d05cd91093b476cc267d28ed3ed51b5a6b67fe9ba96c4695fa58df18c151f9"
+            "sha256": "a659978de1ed94b579f1fd55239c9f8d08b851eb12df5ebc33a0250a7baa6222"
         }
     ],
     "externalReferences": [
@@ -2327,6 +2268,12 @@
             "value": "https://api.vercel.com/v9/projects"
         },
         {
+            "surface": "desktop-shell",
+            "file": "scripts/patentFreeElectronFfmpeg.ts",
+            "value": "https://github.com/electron/electron/releases/download/v${slot}/${slot}",
+            "templateSha256": "52a3785745bed7ff083b2712c77eee4d15ceeffc3e8b96d1c86c983748dcb644"
+        },
+        {
             "surface": "project-source",
             "file": "scripts/reconcileTrackerIssue.ts",
             "value": "https://api.github.com/repos/${slot}",
@@ -2441,11 +2388,6 @@
             "surface": "project-source",
             "file": "scripts/trustedGithubWriteBootstrap.ts",
             "value": "https://github.com/jcosta33/sourdaw.git"
-        },
-        {
-            "surface": "collaboration-server",
-            "file": "server/collab-server.ts",
-            "value": "runtime:WebSocketServer"
         },
         {
             "surface": "faust-runtime",
@@ -2934,6 +2876,7 @@
             "value": "SSL",
             "paths": [
                 "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/searchInstrumentCards.tsx",
                 "src/modules/Gluten/models/GlutenPatch.ts"
             ]
         }

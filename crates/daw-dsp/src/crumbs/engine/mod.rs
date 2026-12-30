@@ -60,8 +60,6 @@ impl Default for CrumbsMetering {
     }
 }
 
-// ── Crumbs Engine ─────────────────────────────────────────────────────
-
 /// One 49-tap octave-up voice costs 49 units, so this preserves the full
 /// 128-voice pool at ordinary pitch-up while bounding more expensive ratios.
 const MAX_RESAMPLING_WORK_UNITS: usize = 49 * MAX_VOICES;
@@ -98,7 +96,6 @@ pub struct PendingRecordCommit {
 }
 
 pub struct CrumbsEngine {
-    // Voice management
     voices: Vec<CrumbsVoice>,
     allocator: VoiceAllocator,
 
@@ -125,25 +122,21 @@ pub struct CrumbsEngine {
     /// slots per sample nor grows storage on the audio thread.
     active_steal_tails: Vec<usize>,
 
-    // Sample data (shared read-only with audio thread in the in-memory path)
     sample_pool: SamplePool,
     active_sample_id: Option<SampleId>,
 
     // Per-mode note mapping. Each owns the settings its mode is defined by and
-    // builds the `VoiceTriggerParams` for a note in that mode, so these are the
-    // storage for the voice settings the engine used to duplicate: `quick` and
+    // builds the `VoiceTriggerParams` for a note in that mode: `quick` and
     // `slice` carry the shared envelope/filter/loop settings `set_param`
     // writes, and `drum` carries them per pad.
     quick: QuickMode,
     drum: DrumMode,
     slice: SliceMode,
 
-    // Global parameters
     mode: CrumbsMode,
     master_gain: ParamSmoother,
     tune_cents: f32,
 
-    // Voice stacking (unison)
     stack_count: u8,
     detune_spread: f32,
     stack_spread: f32,
@@ -151,7 +144,6 @@ pub struct CrumbsEngine {
     /// every new voice opens on; the stack spread offsets around it.
     pan: f32,
 
-    // Recording (SP-404 style threshold-triggered capture)
     // Buffers are pre-allocated at engine init to the maximum recording
     // duration. arm_recording() only resets len to 0 — no RT allocation.
     record_state: RecordState,
@@ -160,17 +152,15 @@ pub struct CrumbsEngine {
     record_threshold: f32,
     record_target_pad: u8,
     record_max_samples: usize,
-    // Off-thread commit handoff (ledger #568 / audit F4 follow-up). When
-    // enabled, commit_recording moves the filled buffers into
-    // `pending_commit` in O(1) — no clone, no pool insertion on the audio
-    // thread. The host slot forwards them over an SPSC ring to the command
-    // side, which clones/builds the SampleData off-thread and mirrors it
-    // back through CrumbsCommand::AddSample/AssignRecordedSample; the emptied
-    // buffers are recycled via return_record_buffers.
+    // Off-thread commit handoff. When enabled, commit_recording moves the
+    // filled buffers into `pending_commit` in O(1) — no clone, no pool
+    // insertion on the audio thread. The host slot forwards them over an SPSC
+    // ring to the command side, which clones/builds the SampleData off-thread
+    // and mirrors it back through CrumbsCommand::AddSample/AssignRecordedSample;
+    // the emptied buffers are recycled via return_record_buffers.
     commit_handoff: bool,
     pending_commit: Option<PendingRecordCommit>,
 
-    // Metering (shared with UI thread)
     metering: Arc<CrumbsMetering>,
 
     sample_rate: f32,
@@ -196,8 +186,8 @@ impl CrumbsEngine {
             active_steal_tails: Vec::with_capacity(MAX_VOICES),
             sample_pool: SamplePool::new(),
             active_sample_id: None,
-            // `QuickMode::default` releases in 50 ms; the engine has always
-            // shipped 10 ms, and moving the storage must not move the sound.
+            // `QuickMode::default` releases in 50 ms; the engine ships 10 ms,
+            // so the override is deliberate.
             quick: QuickMode {
                 release: 0.01,
                 ..QuickMode::default()
@@ -236,8 +226,6 @@ impl CrumbsEngine {
         }
     }
 
-    // ── Sample Management ──────────────────────────────────────────────
-
     /// Add a sample to the pool, allocating its id.
     ///
     /// Decoding the PCM and wrapping it in an `Arc` is the management thread's
@@ -251,9 +239,7 @@ impl CrumbsEngine {
     /// Set a sample at a specific ID (useful for synced pools across threads).
     ///
     /// This is the audio-thread path: `CrumbsCommand::AddSample` is drained
-    /// inside the process callback, so it must not allocate. Pinned by
-    /// `crumbs_add_sample_command_does_not_allocate` in
-    /// `tests/device_process_rt.rs`.
+    /// inside the process callback, so it must not allocate.
     pub fn set_sample(&mut self, id: SampleId, sample: std::sync::Arc<super::sample::SampleData>) {
         self.sample_pool.set(id, sample);
     }
@@ -309,8 +295,6 @@ impl CrumbsEngine {
         self.drum.set_default_sample(sample_id);
     }
 
-    // ── Metering Accessors (read from UI/management thread) ────────────
-
     /// Read the peak level for the left channel (last block).
     pub fn read_peak_left(&self) -> f32 {
         f32::from_bits(self.metering.peak_left.load(Ordering::Relaxed))
@@ -356,8 +340,7 @@ impl CrumbsEngine {
     ///
     /// Exists so allocation behaviour can be asserted by note identity rather
     /// than by level: a summed pool cannot show whether one particular voice
-    /// was overwritten, and a test that measured the sum passed with the bug
-    /// reverted. Read-only, and not on any audio-thread path.
+    /// was overwritten. Read-only, and not on any audio-thread path.
     pub fn any_active_voice_has_note(&self, note: u8) -> bool {
         self.voices
             .iter()

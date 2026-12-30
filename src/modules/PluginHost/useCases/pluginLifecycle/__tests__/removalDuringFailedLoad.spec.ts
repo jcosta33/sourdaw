@@ -22,10 +22,9 @@ import { unloadPluginCarryingLiveState } from '../unloadPluginCarryingLiveState'
 
 import type { unloadPlugin as unloadPluginRepoSignature } from '../../../repositories/pluginBridge/unloadPlugin';
 
-// The native host is doubled at the IPC repository boundary, as in overtakenLoadFailureSlot.spec.ts; every
-// PluginHost use case between a removal and the settled load is real. These rows pin that a removal admitted
-// while a load is pending leaves the instance forgotten once the load has failed, as a removal of a loaded
-// instance does.
+// The native host is doubled at the IPC repository boundary; every PluginHost use case between a removal
+// and the settled load is real. These rows pin that a removal admitted while a load is pending leaves the
+// instance forgotten once the load has failed, as a removal of a loaded instance does.
 const mocks = vi.hoisted(() => ({
     loadPlugin: vi.fn<(pluginId: string, instanceId: string) => Promise<PluginInstance>>(),
     getPluginState: vi.fn<(instanceId: string) => Promise<Uint8Array>>(),

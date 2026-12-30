@@ -190,6 +190,7 @@ const seedMaterializerByActionType: {
     removeShortMidiOverlaps: leaveSeedUnminted,
     createDrumPreviewBranches: leaveSeedUnminted,
     deleteDrumPreviewBranches: leaveSeedUnminted,
+    pruneUnreachableYeastRacks: leaveSeedUnminted,
     copyMidiArticulations: leaveSeedUnminted,
     restoreMidiClipNotes: leaveSeedUnminted,
     quantizeNoteLengths: leaveSeedUnminted,
@@ -266,6 +267,7 @@ const seedMaterializerByActionType: {
     thinAutomation: leaveSeedUnminted,
     quantizeAutomation: leaveSeedUnminted,
     restoreAutomationLanePoints: leaveSeedUnminted,
+    recordHostedParameterTouch: leaveSeedUnminted,
     restoreAutomationPointPresence: leaveSeedUnminted,
     loadPreset: leaveSeedUnminted,
     restorePresetDeviceChain: leaveSeedUnminted,
@@ -443,6 +445,10 @@ const seedMaterializerByActionType: {
     discardRecording: leaveSeedUnminted,
     restoreRecording: leaveSeedUnminted,
     appendOverdubControllers: leaveSeedUnminted,
+    addMidiFx: leaveSeedUnminted,
+    removeMidiFx: leaveSeedUnminted,
+    bypassMidiFx: leaveSeedUnminted,
+    updateMidiFxParam: leaveSeedUnminted,
     removeOverdubControllers: leaveSeedUnminted,
 };
 

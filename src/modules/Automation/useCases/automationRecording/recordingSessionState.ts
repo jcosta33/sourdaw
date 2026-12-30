@@ -25,7 +25,14 @@ export type GestureLaneSnapshot = {
     origins: GesturePointProvenance[];
 };
 
+export type RecordingLanePin = {
+    laneId: string;
+    isEligible: () => boolean;
+    dispose: () => void;
+};
+
 export type RecordingSession = {
+    lanePin?: RecordingLanePin;
     parameterId: string;
     trackId: string;
     startBeat: number;
@@ -49,6 +56,7 @@ export type RecordingSession = {
      * Absent/`null` until the first value lands.
      */
     lastRawBeat?: number | null;
+    lastNativeLoopWraps?: number;
     /**
      * The compensated beat of the FIRST gesture of the current writing span —
      * where latch's overwrite begins. Tracked on the session rather than read
@@ -81,7 +89,7 @@ export type RecordingSession = {
 export const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 'latch']);
 
 type RecordingSessionState = {
-    /** Active recording sessions keyed by `makeKey(trackId, parameterId)`. */
+    /** Ordinary control keys and private hosted producer keys. */
     activeRecording: Map<string, RecordingSession>;
     /** Points buffered during a session, flushed to the store on release/stop. */
     pendingPoints: Map<string, AutomationPoint[]>;

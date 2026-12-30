@@ -2,7 +2,7 @@ import { type Page } from '@playwright/test';
 
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { close_view_menu, launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -131,19 +131,24 @@ test.describe('Panel shortcuts', () => {
     });
 
     test('Cmd+Shift+K shows then hides the virtual keyboard', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle virtual keyboard' });
+        const toggle = page.getByTestId('toggle-virtual-keyboard');
         const keyboard = page.getByRole('region', { name: /Virtual Piano Keyboard/i });
 
-        await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
+        await open_view_menu(page);
+        await expect(toggle).toHaveAttribute('aria-checked', 'false');
+        await close_view_menu(page);
         await expect(keyboard).toHaveCount(0);
 
         await page.keyboard.press(`${MOD}+Shift+k`);
-        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
         await expect(keyboard).toBeVisible();
+        await open_view_menu(page);
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
+        await close_view_menu(page);
 
         await page.keyboard.press(`${MOD}+Shift+k`);
-        await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
         await expect(keyboard).toHaveCount(0);
+        await open_view_menu(page);
+        await expect(toggle).toHaveAttribute('aria-checked', 'false');
     });
 });
 

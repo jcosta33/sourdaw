@@ -28,8 +28,10 @@ const prefixesWithoutMerging = [
     'slider',
     'double',
     'key',
-    // Plain custom properties that no utility reads: the arrangement track row's light and shares.
+    // Plain custom properties that no utility reads: the arrangement track row's light and shares,
+    // and the mixer strip's light, edge and wash share.
     'track',
+    'mixer',
     'lamp',
     // Tailwind reads `--default-*` as its fallback for a family, not as a utility.
     'default',
@@ -54,6 +56,9 @@ const tokensWithoutMerging = [
     '--timeline-clip-body-top-weight',
     '--timeline-clip-body-bottom-weight',
     '--timeline-clip-handle-alpha',
+    '--card-tint',
+    '--card-tint-hover',
+    '--card-kind-share',
     '--master-bar-quiet-alpha',
 ];
 

@@ -390,9 +390,10 @@ async function nestedEscape(
     row: WorkspaceObservation
 ): Promise<void> {
     await addEffectTrack(page);
-    const keyboard = page.getByTestId('toggle-virtual-keyboard');
-    await keyboard.click();
-    assert.equal(await keyboard.getAttribute('aria-pressed'), 'true');
+    await page.getByTestId('view-menu').click();
+    await page.getByTestId('toggle-virtual-keyboard').click();
+    const keyboard = page.getByTestId('virtual-keyboard-dock');
+    await keyboard.waitFor({ state: 'visible' });
     const { id } = await addEffect(browser, inspector, 'Crust');
     row.instanceIds.push(id);
     const dialog = deviceEditor(page, 'Crust');
@@ -410,17 +411,13 @@ async function nestedEscape(
     await list.waitFor({ state: 'detached' });
     await trigger.and(page.locator(':focus')).waitFor({ state: 'visible' });
     await dialog.waitFor({ state: 'visible' });
-    assert.equal(await keyboard.getAttribute('aria-pressed'), 'true');
+    await keyboard.waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
     await opener.and(page.locator(':focus')).waitFor({ state: 'visible' });
-    assert.equal(await keyboard.getAttribute('aria-pressed'), 'true');
+    await keyboard.waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
-    await until(
-        () => keyboard.getAttribute('aria-pressed'),
-        (value) => value === 'false'
-    );
-    await page.getByTestId('virtual-keyboard-dock').waitFor({ state: 'detached' });
+    await keyboard.waitFor({ state: 'detached' });
 }
 
 async function removeInstance(

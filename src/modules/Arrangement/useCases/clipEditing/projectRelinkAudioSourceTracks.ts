@@ -273,6 +273,7 @@ const relinkPrefixStepByActionType: {
     removeShortMidiOverlaps: keepTracks,
     createDrumPreviewBranches: keepTracks,
     deleteDrumPreviewBranches: keepTracks,
+    pruneUnreachableYeastRacks: keepTracks,
     copyMidiArticulations: keepTracks,
     restoreMidiClipNotes: keepTracks,
     quantizeNoteLengths: keepTracks,
@@ -349,6 +350,7 @@ const relinkPrefixStepByActionType: {
     thinAutomation: keepTracks,
     quantizeAutomation: keepTracks,
     restoreAutomationLanePoints: keepTracks,
+    recordHostedParameterTouch: keepTracks,
     restoreAutomationPointPresence: keepTracks,
     loadPreset: keepTracks,
     restorePresetDeviceChain: keepTracks,
@@ -526,6 +528,10 @@ const relinkPrefixStepByActionType: {
     discardRecording: keepTracks,
     restoreRecording: keepTracks,
     appendOverdubControllers: keepTracks,
+    addMidiFx: keepTracks,
+    removeMidiFx: keepTracks,
+    bypassMidiFx: keepTracks,
+    updateMidiFxParam: keepTracks,
     removeOverdubControllers: keepTracks,
 };
 

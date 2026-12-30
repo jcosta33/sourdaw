@@ -4,26 +4,19 @@ import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission'
 
 import { hasOwnPresetExplorer } from '../../../../models/DevicePresetExplorerByDeviceType';
 import { type SoundPresetView as SoundPreset, type SoundPresetCategory } from '../../../../models/SoundPresetViewTypes';
-import { CATEGORY_COLORS, CATEGORY_ICONS, PRESET_CATEGORIES } from '../../../components/Sidebar/sidebarConstants';
+import { CATEGORY_COLORS, CATEGORY_ICONS } from '../../../components/Sidebar/sidebarConstants';
 import { type SidebarRoute } from '../SidebarTypes';
 
-export type InstrumentGroup = {
-    label: string;
-    description: string;
-    categories: SoundPresetCategory[];
-};
-
-export const INSTRUMENT_GROUPS: InstrumentGroup[] = [
-    {
-        label: 'Synth Instruments',
-        description: 'Subtractive, FM & morphing synthesis',
-        categories: ['synth', 'bass', 'lead', 'pad', 'keys'],
-    },
-    {
-        label: 'Acoustic & Percussion',
-        description: 'Strings, guitar & drums — plays on MIDI or audio tracks',
-        categories: ['strings', 'drums', 'guitar'],
-    },
+/** The Standard Grain rows, in the order the browser lists them. */
+export const INSTRUMENT_CATEGORY_ORDER: readonly SoundPresetCategory[] = [
+    'synth',
+    'bass',
+    'lead',
+    'pad',
+    'keys',
+    'strings',
+    'drums',
+    'guitar',
 ];
 
 export const GRAND_BOULE_RELEASED = isDeviceReleaseAdmitted('grand-boule');
@@ -33,14 +26,14 @@ export const EFFECTS_CATEGORIES = new Set<SoundPresetCategory>(['fx', 'vocal']);
 
 // Per-category descriptions for richer context in the browser
 export const CATEGORY_SUBTITLES: Partial<Record<SoundPresetCategory, string>> = {
-    synth: 'Subtractive — osc + filter',
+    synth: 'Subtractive, osc + filter',
     bass: 'Sub, acid & analog bass',
     lead: 'Mono leads & arpeggios',
     pad: 'Evolving ambient pads',
-    keys: 'Rhodes, organ & FM piano',
-    drums: '808 kits & acoustic drums',
+    keys: 'Rhodes, organ, FM piano',
+    drums: '808 & acoustic kits',
     guitar: 'Guitar FX chains',
-    strings: 'String ensemble patches',
+    strings: 'String ensembles',
 };
 
 export type PremiumInstrumentId = 'fermenter' | 'toaster' | 'levain' | 'crumbs' | 'grand-boule';
@@ -143,9 +136,7 @@ export function buildInstrumentCategoryRoute(category: SoundPresetCategory): Sid
 }
 
 export function getCategoriesWithPresets(soundPresets: readonly SoundPreset[]): SoundPresetCategory[] {
-    return PRESET_CATEGORIES.filter(
-        (category) => !EFFECTS_CATEGORIES.has(category) && soundPresets.some((preset) => preset.category === category)
-    );
+    return INSTRUMENT_CATEGORY_ORDER.filter((category) => soundPresets.some((preset) => preset.category === category));
 }
 
 export function countCategoryPresets(soundPresets: readonly SoundPreset[], category: SoundPresetCategory): number {

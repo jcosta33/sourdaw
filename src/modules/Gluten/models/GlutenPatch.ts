@@ -46,6 +46,54 @@ export function clampOversampling(value: number): OversamplingFactor {
     return 2;
 }
 
+export type GlutenPresetMetadataSnapshot = {
+    presetName: string | null;
+};
+
+/** Reads the persisted preset display name from a version-1 chunk; unknown versions or invalid values yield `null`. */
+export function glutenPresetMetadataFromState(
+    state: { version: number; data: { [key: string]: unknown } } | undefined
+): GlutenPresetMetadataSnapshot {
+    if (state?.version !== 1) {
+        return { presetName: null };
+    }
+    const rawName = state.data.presetName;
+    if (typeof rawName !== 'string' || rawName.trim().length === 0) {
+        return { presetName: null };
+    }
+    return { presetName: rawName };
+}
+
+/**
+ * Applies preset metadata to a version-1 chunk while preserving disclosure and unrelated keys.
+ * Returns `deviceState: null` when removing `presetName` leaves the chunk empty.
+ */
+export function applyGlutenPresetMetadataToDeviceState<TValue>(
+    prior: { version: number; data: { [key: string]: TValue } } | null,
+    metadata: GlutenPresetMetadataSnapshot
+):
+    | { status: 'unsupported-version' }
+    | { status: 'ok'; deviceState: { version: number; data: { [key: string]: TValue | string } } | null } {
+    if (prior && prior.version !== 1) {
+        return { status: 'unsupported-version' };
+    }
+    const nextData: { [key: string]: TValue | string } = {};
+    if (prior) {
+        for (const [key, value] of Object.entries(prior.data)) {
+            if (key !== 'presetName') {
+                nextData[key] = value;
+            }
+        }
+    }
+    if (metadata.presetName !== null) {
+        nextData.presetName = metadata.presetName;
+    }
+    if (Object.keys(nextData).length === 0) {
+        return { status: 'ok', deviceState: null };
+    }
+    return { status: 'ok', deviceState: { version: 1, data: nextData } };
+}
+
 export type GlutenPatch = {
     name: string;
 
