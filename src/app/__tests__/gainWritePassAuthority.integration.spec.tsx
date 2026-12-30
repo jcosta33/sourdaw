@@ -76,7 +76,6 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
             expect(replacementObjectId).not.toBe(originalObjectId);
             expect(trackStore.value?.tracks.find((track) => track.id === 'track')?.automationMode).toBe('read');
             expect(transportStore.value?.isPlaying).toBe(false);
-            expect(notifyUser).toHaveBeenCalledWith(expect.stringMatching(/held.*session/), 'error');
             expect(automationStore.value?.lanes.find((lane) => lane.id === 'gain-ride')).toEqual(replacement);
             const stopped = getCrdtDoc<{ automation: AutomationStoreState }>('root');
             expect(stopped?.automation.lanes.find((lane) => lane.id === 'gain-ride')).toEqual(replacement);
@@ -88,6 +87,7 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
             const retried = getCrdtDoc<{ automation: AutomationStoreState }>('root');
             expect(retried?.automation.lanes.find((lane) => lane.id === 'gain-ride')).toEqual(replacement);
             expect(undoStore.value?.past).toHaveLength(0);
+            expect(notifyUser).toHaveBeenCalledWith(expect.stringMatching(/held.*session/), 'error');
         }
     );
 

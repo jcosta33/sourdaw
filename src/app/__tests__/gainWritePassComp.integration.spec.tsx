@@ -556,7 +556,7 @@ describe('Gain Write pass comp through production composition', () => {
         await act(async () => {
             expect(() => {
                 replaceCrdtDocInLineage({ id: 'root', doc: merged });
-                projectCrdtToStores({ resetProjections: true });
+                projectCrdtToStores();
             }).not.toThrow();
         });
         expect(agentProjectRepairStateStore.value).toMatchObject({
