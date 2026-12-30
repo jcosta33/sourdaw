@@ -62,12 +62,14 @@ export function createDefaultPattern(length: number): ArpStep[] {
  * `groove_timing_<index>` / `groove_dynamics_<index>` numeric params.
  *
  * The encoding is SPARSE: a field equal to `defaultStep()`'s value is omitted
- * and restored on decode. That keeps a default pattern down to a single
- * `pattern_len` key instead of eleven keys per step in the CRDT document, and
- * it is what makes the format forward-compatible in both directions — a
- * projection written before this codec existed has no `pattern_len` and decodes
- * to the default pattern, and a field added to `ArpStep` later decodes to its
- * own default out of documents that predate it.
+ * and restored on decode. The exact default pattern — eight steps, every field
+ * default — encodes to no `pattern_` keys at all, the same representation a
+ * projection written before this codec existed carries. Every other pattern
+ * carries `pattern_len` so the decoder reads its step keys. That keeps the
+ * default down to zero keys instead of eleven per step in the CRDT document,
+ * and it is what makes the format forward-compatible in both directions — a
+ * field added to `ArpStep` later decodes to its own default out of documents
+ * that predate it.
  */
 export const ARP_PATTERN_PARAM_PREFIX = 'pattern_';
 export const ARP_PATTERN_LENGTH_PARAM = 'pattern_len';
@@ -80,6 +82,19 @@ export const DEFAULT_ARP_PATTERN_LENGTH = 8;
 
 const STEP_TYPES: readonly StepType[] = ['note', 'rest', 'tie', 'chord', 'random'];
 const NOTE_SELECTOR_TYPES = ['next', 'previous', 'index', 'random', 'lowest', 'highest'] as const;
+const ARP_STEP_PARAM_SUFFIXES = new Set([
+    'active',
+    'type',
+    'select',
+    'select_index',
+    'velocity',
+    'velocity_override',
+    'gate',
+    'octave',
+    'semitone',
+    'probability',
+    'ratchet',
+]);
 export const MAX_NOTE_SELECTOR_INDEX = 127;
 
 function clamp(value: number, min: number, max: number): number {
@@ -162,6 +177,34 @@ export function clampArpPatternLength(length: number): number {
     return clamp(Math.round(length), MIN_ARP_PATTERN_LENGTH, MAX_ARP_PATTERN_LENGTH);
 }
 
+/** The step count carried by recognized step keys when no finite length header survives. */
+function carriedStepCount(params: Readonly<Record<string, number>>): number {
+    let count = DEFAULT_ARP_PATTERN_LENGTH;
+    for (const name of Object.keys(params)) {
+        if (!name.startsWith(ARP_PATTERN_PARAM_PREFIX)) {
+            continue;
+        }
+
+        const key = name.slice(ARP_PATTERN_PARAM_PREFIX.length);
+        const separator = key.indexOf('_');
+        if (separator === -1) {
+            continue;
+        }
+
+        const indexText = key.slice(0, separator);
+        if (!/^(0|[1-9]\d*)$/.test(indexText)) {
+            continue;
+        }
+
+        if (!ARP_STEP_PARAM_SUFFIXES.has(key.slice(separator + 1))) {
+            continue;
+        }
+
+        count = Math.max(count, Math.min(MAX_ARP_PATTERN_LENGTH, Number(indexText) + 1));
+    }
+    return count;
+}
+
 /** Encode a pattern as the `pattern_`-prefixed subset of a processor's params. */
 export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string, number> {
     const length = clampArpPatternLength(steps.length);
@@ -190,6 +233,9 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
         put('probability', step.probability, base.probability);
         put('ratchet', step.ratchet, base.ratchet);
     }
+    if (length === DEFAULT_ARP_PATTERN_LENGTH && Object.keys(params).length === 1) {
+        return {};
+    }
     return params;
 }
 
@@ -198,19 +244,26 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
  *
  * Params reaching here come out of a CRDT any peer can write, so the decoded
  * step goes through the same `sanitizeArpStep` table the encoder uses rather
- * than being trusted. Params without `pattern_len` decode to the default
- * pattern.
+ * than being trusted. An explicit finite `pattern_len` sets the step count
+ * (clamped). A missing or non-finite one derives the count from the highest
+ * recognized carried `pattern_<index>_<suffix>` key, at least
+ * `DEFAULT_ARP_PATTERN_LENGTH` and capped at `MAX_ARP_PATTERN_LENGTH`,
+ * because per-key merges can remove the header while a peer's step edit
+ * survives. Only the codec's step suffixes extend the count; malformed keys
+ * and negative or non-numeric indexes do not. A record carrying neither the
+ * header nor a recognized step field decodes to the default pattern.
  */
 export function decodeArpPatternParams(params: Readonly<Record<string, number>> | undefined): ArpStep[] {
-    const storedLength = params?.[ARP_PATTERN_LENGTH_PARAM];
-    if (params === undefined || storedLength === undefined || !Number.isFinite(storedLength)) {
-        return createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH);
+    const source = params ?? {};
+    const headerLength = source[ARP_PATTERN_LENGTH_PARAM];
+    let length = carriedStepCount(source);
+    if (headerLength !== undefined && Number.isFinite(headerLength)) {
+        length = clampArpPatternLength(headerLength);
     }
-    const length = clampArpPatternLength(storedLength);
     const base = defaultStep();
     const steps: ArpStep[] = [];
     for (let index = 0; index < length; index++) {
-        const read = (suffix: string): number | undefined => params[`${ARP_PATTERN_PARAM_PREFIX}${index}_${suffix}`];
+        const read = (suffix: string): number | undefined => source[`${ARP_PATTERN_PARAM_PREFIX}${index}_${suffix}`];
         const readFlag = (suffix: string, fallback: boolean): boolean => {
             const value = read(suffix);
             return value === undefined || !Number.isFinite(value) ? fallback : value > 0.5;
