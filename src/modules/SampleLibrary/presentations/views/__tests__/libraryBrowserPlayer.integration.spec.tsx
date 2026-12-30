@@ -48,12 +48,17 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeUserAppAction: engine.executeUserAppAction,
 }));
 
-// The map is drawn on a canvas; one button stands in for the dot of the second sample.
+// The map is drawn on a canvas; buttons stand in for the dots of a listed sample and of one in a folder.
 vi.mock('../SpatialMapRenderer', () => ({
     SpatialMapRenderer: ({ onSampleClick }: { onSampleClick?: (id: string) => void }) => (
-        <button type="button" onClick={() => onSampleClick?.('sample2')}>
-            Map dot
-        </button>
+        <>
+            <button type="button" onClick={() => onSampleClick?.('sample2')}>
+                Map dot
+            </button>
+            <button type="button" onClick={() => onSampleClick?.('sample3')}>
+                Map dot in a folder
+            </button>
+        </>
     ),
 }));
 
@@ -162,6 +167,7 @@ describe('Library sample player', () => {
             samples: [
                 createSample('sample1', 'Loop', { bpm: toBpm(132), key: makeMusicalKey('A', 'minor') }),
                 createSample('sample2', 'Shot', undefined),
+                { ...createSample('sample3', 'Tail', undefined), folder: 'Kits', relativePath: 'Kits/Tail.wav' },
             ],
             folderTrees: {},
             activeRootId: 'root1',
@@ -455,6 +461,29 @@ describe('Library sample player', () => {
 
         expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
         expect(row('Shot')).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('shows a map dot from outside the list, with no row filled for it, until the cursor moves', () => {
+        engine.getCachedAudioBuffer.mockReturnValue(createBuffer());
+        const { preview, play } = createPreview();
+        const view = renderLibrary(preview);
+        fireEvent.click(screen.getByRole('button', { name: 'Timbral spatial map' }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Map dot in a folder' }));
+
+        expect(play).toHaveBeenCalledWith('sample3', expect.anything());
+        expect(screen.getByRole('group', { name: 'Player, Tail' })).toBeInTheDocument();
+        expect(row('Loop')).not.toHaveClass('bg-choice-fill');
+        expect(row('Shot')).not.toHaveClass('bg-choice-fill');
+        expect(row('Loop')).toHaveAttribute('aria-selected', 'true');
+
+        view.rerender(<LibraryBrowser preview={{ ...preview, playingId: 'sample3' }} />);
+        view.rerender(<LibraryBrowser preview={preview} />);
+        expect(screen.getByRole('group', { name: 'Player, Tail' })).toBeInTheDocument();
+
+        fireEvent.keyDown(row('Loop'), { key: 'ArrowDown' });
+        expect(screen.getByRole('group', { name: 'Player, Shot' })).toBeInTheDocument();
+        expect(row('Shot')).toHaveClass('bg-choice-fill', 'daw-forced-on');
     });
 
     it('keeps a source BPM being typed, and its focus, when a playback ends', () => {

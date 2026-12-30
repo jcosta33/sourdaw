@@ -32,6 +32,7 @@ function renderRow(sample: SampleRecord, props: Record<string, unknown> = {}) {
             sample={sample}
             songFit={{ tempoFits: false, keyFits: false }}
             isPlaying={false}
+            isShownInPlayer={false}
             showBrowserDecodeWarnings={false}
             onPlay={vi.fn()}
             onStop={vi.fn()}

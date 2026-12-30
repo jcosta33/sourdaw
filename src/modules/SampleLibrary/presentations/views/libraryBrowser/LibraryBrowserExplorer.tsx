@@ -29,6 +29,7 @@ import {
 } from './LibraryBrowserSections';
 import { LibraryPlayerSection } from './LibraryPlayerSection';
 import { useLibraryBrowserPreview, type LibraryBrowserPreviewController } from './useLibraryBrowserPreview';
+import { useLibraryPick } from './useLibraryPick';
 import { useSongFitReader } from './useSongFit';
 
 export type AddSamplePlacement = (sample: { id: string; name: string; path: string; libraryRootId: string }) => void;
@@ -69,6 +70,7 @@ function createAddToTrackHandler(sample: SampleRecord, onAddSample?: AddSamplePl
 type LibrarySampleListProps = {
     shownFiles: SampleRecord[];
     listCursor: number;
+    playerSampleId: string | undefined;
     listRef: RefObject<HTMLDivElement | null>;
     setActiveIndex: (index: number) => void;
     previewController: LibraryBrowserPreviewController;
@@ -81,6 +83,7 @@ type LibrarySampleRowProps = {
     sample: SampleRecord;
     index: number;
     listCursor: number;
+    playerSampleId: string | undefined;
     syncToProjectTempo: boolean;
     showBrowserDecodeWarnings: boolean;
     previewController: LibraryBrowserPreviewController;
@@ -94,6 +97,7 @@ function LibrarySampleRow({
     sample,
     index,
     listCursor,
+    playerSampleId,
     syncToProjectTempo,
     showBrowserDecodeWarnings,
     previewController,
@@ -115,6 +119,7 @@ function LibrarySampleRow({
             sample={sample}
             songFit={readSongFit(sample.analysis)}
             isPlaying={previewController.isAuditioning(sample.id)}
+            isShownInPlayer={sample.id === playerSampleId}
             sourceBpmStatus={previewController.sourceBpmStatus(sample)}
             onFocus={syncToProjectTempo ? () => setActiveIndex(index) : undefined}
             actionTabIndex={index === listCursor ? undefined : -1}
@@ -141,6 +146,7 @@ function LibrarySampleRow({
 function LibrarySampleList({
     shownFiles,
     listCursor,
+    playerSampleId,
     listRef,
     setActiveIndex,
     previewController,
@@ -187,6 +193,7 @@ function LibrarySampleList({
                     sample={sample}
                     index={index}
                     listCursor={listCursor}
+                    playerSampleId={playerSampleId}
                     syncToProjectTempo={syncToProjectTempo}
                     showBrowserDecodeWarnings={showBrowserDecodeWarnings}
                     previewController={previewController}
@@ -206,6 +213,7 @@ type ActiveLibraryPanelProps = {
     shownFiles: SampleRecord[];
     fileCountIndex: Map<string, number>;
     listCursor: number;
+    playerSample: SampleRecord | undefined;
     searchQuery: string;
     /** True inside a folder with no search: the folder's own "Samples" header replaces the status line. */
     folderView: boolean;
@@ -224,6 +232,7 @@ function ActiveLibraryPanel({
     shownFiles,
     fileCountIndex,
     listCursor,
+    playerSample,
     searchQuery,
     folderView,
     showMap,
@@ -234,8 +243,6 @@ function ActiveLibraryPanel({
     setActiveIndex,
     onAddSample,
 }: ActiveLibraryPanelProps): ReactElement {
-    const playerSample = shownFiles[listCursor];
-
     return (
         // In a short window the list keeps two rows and the whole column scrolls, so the player stays reachable.
         <Stack grow className="overflow-y-auto">
@@ -261,6 +268,7 @@ function ActiveLibraryPanel({
                     <LibrarySampleList
                         shownFiles={shownFiles}
                         listCursor={listCursor}
+                        playerSampleId={playerSample?.id}
                         listRef={listRef}
                         setActiveIndex={setActiveIndex}
                         previewController={previewController}
@@ -287,7 +295,6 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
     // preview controller, not from values the compiler can see change.
     'use no memo';
     const [showMap, setShowMap] = useState(false);
-    const [activeIndex, setActiveIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
 
     const { roots, samples, currentFolder, searchQuery, favoritesOnly, scanning, scanProgress, activeRootId } = state;
@@ -295,13 +302,12 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
     const rootSamples = activeRootId ? samples.filter((sample) => sample.libraryRootId === activeRootId) : [];
     const visible = deriveVisibleLibraryEntries({ rootSamples, currentFolder, searchQuery, favoritesOnly });
     const shownFiles = visible.files.slice(0, 500);
-    const listCursor = Math.min(activeIndex, Math.max(0, shownFiles.length - 1));
+    const { listCursor, playerSample, moveCursor, pickSample } = useLibraryPick({ rootSamples, shownFiles });
     const nativeRuntimeAvailable = isNativeSampleLibraryRuntimeAvailable();
     const previewController = useLibraryBrowserPreview({
         preview,
         roots,
-        shownFiles,
-        setActiveIndex,
+        onPick: pickSample,
         nativeRuntimeAvailable,
     });
     const fileCountIndex = buildFileCountIndex(activeRootId ? state.folderTrees[activeRootId] : undefined);
@@ -343,6 +349,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     shownFiles={shownFiles}
                     fileCountIndex={fileCountIndex}
                     listCursor={listCursor}
+                    playerSample={playerSample}
                     searchQuery={searchQuery}
                     folderView={!searchQuery.trim()}
                     showMap={showMap}
@@ -350,7 +357,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     preview={preview}
                     previewController={previewController}
                     listRef={listRef}
-                    setActiveIndex={setActiveIndex}
+                    setActiveIndex={moveCursor}
                     onAddSample={onAddSample}
                 />
             ) : null}

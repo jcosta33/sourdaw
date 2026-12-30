@@ -29,8 +29,8 @@ type PreviewContext = {
 type UseLibraryBrowserPreviewInput = {
     preview: LibraryPreview;
     roots: readonly LibraryRoot[];
-    shownFiles: readonly SampleRecord[];
-    setActiveIndex: (index: number) => void;
+    /** Called for every audition asked for, so the player can follow it. */
+    onPick: (sample: SampleRecord) => void;
     nativeRuntimeAvailable: boolean;
 };
 
@@ -230,8 +230,7 @@ type PlayLibrarySampleInput = {
     context: PreviewContext;
     sample: SampleRecord;
     syncToProjectTempo: boolean;
-    shownFiles: readonly SampleRecord[];
-    setActiveIndex: (index: number) => void;
+    onPick: (sample: SampleRecord) => void;
     setLoadingSyncId: (id: string | null) => void;
     setPlayRefusal: (refusal: PlayRefusal) => void;
     readSourceBpm: (sample: SampleRecord | undefined) => Bpm | undefined;
@@ -241,17 +240,13 @@ async function playLibrarySample({
     context,
     sample,
     syncToProjectTempo,
-    shownFiles,
-    setActiveIndex,
+    onPick,
     setLoadingSyncId,
     setPlayRefusal,
     readSourceBpm,
 }: PlayLibrarySampleInput): Promise<void> {
     stopLibraryPreview(context, setLoadingSyncId);
-    const sampleIndex = shownFiles.findIndex(({ id }) => id === sample.id);
-    if (sampleIndex !== -1) {
-        setActiveIndex(sampleIndex);
-    }
+    onPick(sample);
     const requestId = context.previewRequestIdRef.current;
     const request = beginLibraryRequest(
         context.previewRef.current,
@@ -294,8 +289,7 @@ async function playLibrarySample({
 export function useLibraryBrowserPreview({
     preview,
     roots,
-    shownFiles,
-    setActiveIndex,
+    onPick,
     nativeRuntimeAvailable,
 }: UseLibraryBrowserPreviewInput): LibraryBrowserPreviewController {
     const [syncToProjectTempo, setSyncToProjectTempo] = useState(false);
@@ -347,8 +341,7 @@ export function useLibraryBrowserPreview({
                 context,
                 sample,
                 syncToProjectTempo,
-                shownFiles,
-                setActiveIndex,
+                onPick,
                 setLoadingSyncId,
                 setPlayRefusal,
                 readSourceBpm,

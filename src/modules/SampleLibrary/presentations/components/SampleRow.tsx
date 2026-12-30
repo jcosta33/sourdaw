@@ -29,6 +29,8 @@ type SampleRowProps = {
     /** How this sample's tempo and key compare with the song. */
     songFit: SampleSongFit;
     isPlaying: boolean;
+    /** The player under the list shows this sample's figures. */
+    isShownInPlayer: boolean;
     sourceBpmStatus?: SourceBpmStatus;
     onFocus?: () => void;
     actionTabIndex?: number;
@@ -327,6 +329,7 @@ export const SampleRow = ({
     sample,
     songFit,
     isPlaying,
+    isShownInPlayer,
     sourceBpmStatus,
     onFocus,
     actionTabIndex,
@@ -345,7 +348,7 @@ export const SampleRow = ({
     const description = sourceBpmMessage(sourceBpmStatus);
     const isCursor = tabIndex === 0;
     let fillClassName = 'hover:bg-choice-fill-hover';
-    if (isPlaying || isCursor) {
+    if (isPlaying || isShownInPlayer) {
         fillClassName = 'bg-choice-fill daw-forced-on';
     }
 
