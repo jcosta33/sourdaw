@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 
 import { ledgerMeasurementReadShellPort } from '../deliverLedgerMeasurementShell.ts';
 import { trustedDeliveryGitEnv } from '../deliveryGit.ts';
-import { readLiveDeliveryTarget } from '../deliveryRemoteInspection.ts';
+import { readLiveDeliveryTarget, type DeliveryPair } from '../deliveryRemoteInspection.ts';
 import { readDeliveryReviewAuthorization } from '../deliveryReviewAuthorization.ts';
 import { GITHUB_HTTPS_REMOTE, parseJson } from '../githubAppIdentity.ts';
 import { readGateProvenance } from '../healthGateProvenance.ts';
@@ -14,7 +14,6 @@ import { readPullRequestReviewState } from '../pullRequestReviewState.ts';
 
 import {
     classifyGithubMergeRejection,
-    type DeliveryPair,
     DeliveryMergeRejectedError,
     type DeliveryPort,
     type ShellRunner,

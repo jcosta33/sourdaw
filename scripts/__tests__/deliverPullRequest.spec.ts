@@ -1560,8 +1560,8 @@ function deliverPullRequest(
         complete: (issueNumber: number) => expect.fail(`unexpected issue completion: ${issueNumber}`),
     },
     markRemoteMutationKnownAbsent?: () => void
-): void {
-    deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent);
+): string {
+    return deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent);
 }
 
 function deliverPullRequestWithRequiredCi(
@@ -11299,10 +11299,11 @@ describe('delivery author authentication', () => {
             },
             deliver: (number, deliveredPort) => {
                 events.push(`deliver:${number}`);
-                delivered = builtPorts.find((entry) => entry.port === deliveredPort)?.authentication;
+                delivered = builtPorts.find((entry) => entry.port.merge === deliveredPort.merge)?.authentication;
                 if (input.deliverError !== undefined) {
                     throw input.deliverError;
                 }
+                return input.headSha;
             },
         };
         if (ledgerRefPort !== undefined) {
@@ -11686,9 +11687,10 @@ describe('delivery author authentication', () => {
                     });
                     dependencies.deliveryPort = () => merged.port;
                     dependencies.deliver = (number, port) => {
-                        deliverPullRequest(number, port, merged.tracker);
+                        const deliveredHead = deliverPullRequest(number, port, merged.tracker);
                         expect(merged.calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
                         events.push('recovered merged delivery');
+                        return deliveredHead;
                     };
                 } else {
                     dependencies.deliver = () => {
@@ -11696,6 +11698,7 @@ describe('delivery author authentication', () => {
                         if (scenario === 'delivery failure') {
                             throw new Error('delivery refused');
                         }
+                        return headSha;
                     };
                 }
                 dependencies.cleanupAfterDelivery = async (primary, head) => {
@@ -11745,6 +11748,7 @@ describe('delivery author authentication', () => {
                 if (options.deliveryFails) {
                     throw new Error('delivery refused');
                 }
+                return headSha;
             };
             dependencies.cleanupAfterDelivery = async () => {
                 events.push('cleanup');

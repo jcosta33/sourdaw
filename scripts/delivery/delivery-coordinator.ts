@@ -7,10 +7,15 @@ import {
 import { ledgerMeasurementRefShellPort } from '../deliverLedgerMeasurementShell.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from '../deliveryGit.ts';
 import {
+    classifiedDeliveryPort,
+    classifyDeliveryTarget,
+    retryDeliveryClassification,
+    type DeliveryPair,
+} from '../deliveryRemoteInspection.ts';
+import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
     DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
-    authorWorkflowWriteRequired,
     assertRequiredRepository,
     authenticateRole,
     authenticateTrackerAuthor,
@@ -127,29 +132,18 @@ export async function coordinateDelivery(
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
-    const deliveredHead = await dependencies.serializeDelivery(
-        primaryRoot,
-        number,
-        async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
+    const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
+        async function deliverAttempt(markAttempt: () => void, observedPair?: DeliveryPair): Promise<string> {
             let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
             let trackerAuth: DeliveryAuthentication | undefined;
             try {
                 const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
                 assertRequiredRepository(repository);
-                // The snapshot read itself needs a session token, so delivery authenticates
-                // ordinarily first and classifies the pull request's committed merge diff
-                // afterwards: GitHub refuses a merge whose diff changes workflows unless the
-                // merging token carries workflows write. The derivation is fixed here, never
-                // caller input, and runs before any remote mutation.
-                const classificationPort = dependencies.deliveryPort(
-                    repository,
-                    authorAuth,
-                    primaryRoot,
-                    markRemoteMutationAttempt
-                );
+                const classificationPort = dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt);
                 classificationPort.fetch();
                 const mergeSnapshot = classificationPort.pullRequest(number);
-                if (authorWorkflowWriteRequired(primaryRoot, mergeSnapshot.baseRefOid, mergeSnapshot.headRefOid)) {
+                const classification = classifyDeliveryTarget(primaryRoot, mergeSnapshot, observedPair);
+                if (classification.workflow) {
                     const ordinary = authorAuth;
                     authorAuth = await dependencies.authenticateAuthor(
                         primaryRoot,
@@ -164,12 +158,18 @@ export async function coordinateDelivery(
                 trackerAuth = authenticatedTracker;
                 const trackerPort = markTrackerMutationAttempts(
                     dependencies.trackerPort(authenticatedTracker.session),
-                    markRemoteMutationAttempt
+                    markAttempt
                 );
+                let verifiedHead: string;
                 try {
-                    dependencies.deliver(
+                    verifiedHead = dependencies.deliver(
                         number,
-                        dependencies.deliveryPort(repository, authorAuth, primaryRoot, markRemoteMutationAttempt),
+                        classifiedDeliveryPort(
+                            number,
+                            primaryRoot,
+                            classification,
+                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt)
+                        ),
                         {
                             complete: (issueNumber) =>
                                 dependencies.completeIssue(
@@ -178,7 +178,7 @@ export async function coordinateDelivery(
                                     trackerPort
                                 ),
                         },
-                        markRemoteMutationKnownAbsent
+                        boundary.markRemoteMutationKnownAbsent
                     );
                 } catch (error) {
                     if (!(error instanceof LedgerMeasurementDispatchRequired)) {
@@ -187,19 +187,21 @@ export async function coordinateDelivery(
                     return await dispatchRequiredLedgerMeasurement(error, repository, primaryRoot, dependencies);
                 }
                 sweepLedgerMeasurementRefsAfterDelivery(
-                    mergeSnapshot.headRefOid,
+                    verifiedHead,
                     repository,
                     authorAuth,
                     primaryRoot,
                     dependencies
                 );
-                return mergeSnapshot.headRefOid;
+                return verifiedHead;
             } finally {
                 trackerAuth?.session.dispose();
                 authorAuth.session.dispose();
             }
         }
-    );
+
+        return retryDeliveryClassification(deliverAttempt, boundary, number);
+    });
     // Cleanup is local follow-up work. A retained lane must never turn a completed merge into failure.
     if (dependencies.cleanupAfterDelivery !== undefined) {
         try {

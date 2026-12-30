@@ -39,6 +39,8 @@ import {
     AUTHOR_LOCK_REASON,
     ORCHESTRATOR_USER_NODE_ID,
     AUTHOR_BOT_NODE_ID,
+    AUTHOR_MINT_PERMISSIONS,
+    DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
     REQUIRED_REPOSITORY,
     REVIEWER_BOT_NODE_ID,
     createGhSession,
@@ -549,6 +551,204 @@ function deliveryReceiptComment(body: string, id = 'comment-1'): DeliveryReceipt
         createdAt: '2026-08-29T08:00:00Z',
         updatedAt: '2026-08-29T08:00:00Z',
     };
+}
+
+async function coordinateMovedDeliveryHead(
+    headKind: 'ordinary' | 'workflow',
+    alreadyMerged: boolean,
+    mainAdvance?: 'same-scope' | 'changed-scope' | 'before-proof'
+) {
+    const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-transaction-'));
+    initializeDeliveryLockRepository(root);
+    const base = commitBase(root);
+    writeFileSync(join(root, 'ordinary.txt'), 'first head\n');
+    runGit(root, ['add', 'ordinary.txt']);
+    runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: ordinary head']);
+    const preliminaryHead = runGit(root, ['rev-parse', 'HEAD']);
+    const selectedPath = headKind === 'workflow' ? '.github/workflows/fixture.yml' : 'ordinary.txt';
+    mkdirSync(dirname(join(root, selectedPath)), { recursive: true });
+    writeFileSync(join(root, selectedPath), 'selected head\n');
+    runGit(root, ['add', selectedPath]);
+    runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: selected head']);
+    let advancedMain = preliminaryHead;
+    if (mainAdvance === 'changed-scope' || mainAdvance === 'before-proof') {
+        advancedMain = runGit(root, ['rev-parse', 'HEAD']);
+        writeFileSync(join(root, 'ordinary.txt'), 'after shared workflow edit\n');
+        runGit(root, ['add', 'ordinary.txt']);
+        runGit(root, ['commit', '--no-gpg-sign', '--quiet', '-m', 'chore: extend workflow head']);
+    }
+    const selectedHead = runGit(root, ['rev-parse', 'HEAD']);
+    const restorePs = writeTrustedPsFixture(root);
+    const ordinary = pullRequestSnapshot({
+        baseRefOid: base,
+        headRefOid: mainAdvance === 'before-proof' ? selectedHead : preliminaryHead,
+    });
+    const selected = pullRequestSnapshot({
+        baseRefOid: base,
+        headRefOid: selectedHead,
+        body: ordinary.body?.replace('Closes #2406', 'None.') ?? '',
+    });
+    const mintedPermissions: Array<DeliveryAuthentication['minted']['permissions']> = [];
+    const merges: Array<{ head: string; permissions: DeliveryAuthentication['minted']['permissions'] }> = [];
+    const receiptPermissions: Array<DeliveryAuthentication['minted']['permissions']> = [];
+    const sweptHeads: string[] = [];
+    const deletedRefs: string[] = [];
+    const queuedHeads: string[] = [];
+    const proofPairs: Array<{ head: string; main: string }> = [];
+    let liveMain = mainAdvance === 'before-proof' ? advancedMain : base;
+    let mintCountAtReceipt = 0;
+    let observedPreliminary = false;
+    let merged = alreadyMerged;
+    let receipt: DeliveryReceiptComment | undefined;
+    let authority: PersistedDeliveryReceiptAuthority | undefined;
+    const measurementRef = `refs/heads/ledger-measurement/${selectedHead}/${base}`;
+    const authentication = (permissions: DeliveryAuthentication['minted']['permissions']): DeliveryAuthentication => ({
+        minted: {
+            token: 'fixture-author',
+            login: 'sourdaw-author[bot]',
+            actorNodeId: AUTHOR_BOT_NODE_ID,
+            permissions,
+        },
+        session: { configDir: root, env: {}, dispose: () => undefined },
+    });
+    const dependencies: DeliveryCoordinatorDependencies = {
+        primaryRoot: () => root,
+        serializeDelivery: withPullRequestDeliveryLock,
+        authenticateAuthor: async (_root, permissions) => {
+            mintedPermissions.push(structuredClone(permissions));
+            return authentication(structuredClone(permissions));
+        },
+        authenticateTracker: async () => authentication({ issues: 'write' }),
+        repositoryName: () => 'jcosta33/sourdaw',
+        deliveryPort: (_repository, auth, _root, markRemoteMutationAttempt): DeliveryPort => ({
+            liveDeliveryTarget: () => ({ head: selectedHead, main: liveMain }),
+            fetch: () => undefined,
+            lintLedgerCrossing: (pair) => {
+                proofPairs.push(pair);
+                return { main: pair.main, mergeBase: base, paths: [] };
+            },
+            lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
+            liveLedgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
+            ledgerMeasurementJobs: () => expect.fail('an empty crossing reads no measurement'),
+            pullRequest: (number) => {
+                expect(number).toBe(2495);
+                if (!observedPreliminary) {
+                    observedPreliminary = true;
+                    return ordinary;
+                }
+                if (merged) {
+                    return { ...selected, state: 'MERGED', mergedByActorNodeId: AUTHOR_BOT_NODE_ID };
+                }
+                return selected;
+            },
+            gateProvenance: (_number, head) => cleanGateProvenance(head),
+            gateRequiredCheckNames: () => new Set(['Gate']),
+            gateRequiredSkipAliases: () => new Map(),
+            headCheckRuns: () => [],
+            requiredStatusCheckContexts: () => ['Gate'],
+            reviewState: (_number, head) => {
+                expect(head).toBe(selectedHead);
+                return {
+                    latestReviewerReviewDatabaseId: null,
+                    latestReviewerStateOnHead: 'APPROVED',
+                    unresolvedThreads: 0,
+                };
+            },
+            reviewBundleDeliveryAuthorization: (_number, head) => {
+                expect(head).toBe(selectedHead);
+                return { kind: 'legacy' };
+            },
+            dependents: () => [],
+            repositoryDeletesMergedBranches: () => false,
+            mergeCommitMessage: () => expect.fail('there is no closing issue to recover'),
+            merge: (_number, pair) => {
+                markRemoteMutationAttempt();
+                merges.push({ head: pair.head, permissions: auth.minted.permissions });
+                merged = true;
+            },
+            retarget: () => expect.fail('there are no dependents'),
+            deliveryReceipts: () => (receipt === undefined ? [] : [receipt]),
+            deliveryReceiptProof: () => deliveryReceiptProof(receipt === undefined ? [] : [receipt]),
+            addDeliveryReceipt: (_number, body) => {
+                markRemoteMutationAttempt();
+                receiptPermissions.push(auth.minted.permissions);
+                receipt = deliveryReceiptComment(body);
+                mintCountAtReceipt = mintedPermissions.length;
+                if (mainAdvance !== undefined) {
+                    liveMain = advancedMain;
+                }
+                return receipt;
+            },
+            readDeliveryReceiptAuthority: () => authority,
+            writeDeliveryReceiptAuthority: (_number, next) => {
+                authority = next;
+            },
+            clearDeliveryReceiptAuthority: () => {
+                authority = undefined;
+            },
+            log: () => undefined,
+        }),
+        ledgerMeasurementRefPort: () => ({
+            headRefs: (head) => {
+                sweptHeads.push(head);
+                return [{ ref: measurementRef, sha: base }];
+            },
+            liveLedgerMeasurementRuns: () => [],
+            mainContains: () => true,
+            createRef: () => expect.fail('delivery must not create a measurement'),
+            deleteRef: (ref) => deletedRefs.push(ref),
+            dispatch: () => expect.fail('delivery must not dispatch a measurement'),
+            log: () => undefined,
+        }),
+        trackerPort: () => ({
+            withMutationLease: (operation) => operation(),
+            inspect: () => expect.fail('there is no closing issue'),
+            update: () => expect.fail('there is no closing issue'),
+            comment: () => expect.fail('there is no closing issue'),
+            log: () => undefined,
+        }),
+        completeIssue: () => expect.fail('there is no closing issue'),
+        deliver: deliverPullRequest,
+        cleanupAfterDelivery: async (_root, head) => {
+            queuedHeads.push(head);
+        },
+    };
+
+    try {
+        const outcome = await coordinateDelivery(2495, dependencies).then(
+            () => ({ status: 'fulfilled' as const }),
+            (error: unknown) => ({ status: 'rejected' as const, error })
+        );
+        if (outcome.status === 'rejected' && mainAdvance !== 'changed-scope') {
+            throw outcome.error;
+        }
+        const lockHeld = deliveryLockExists(root, 2495);
+        expect(lockHeld).toBe(outcome.status === 'rejected');
+        const lockOwnerOid = lockHeld ? readDeliveryLockOid(root, 2495) : undefined;
+        return {
+            preliminaryHead,
+            selectedHead,
+            mintedPermissions,
+            merges,
+            receiptPermissions,
+            sweptHeads,
+            deletedRefs,
+            queuedHeads,
+            measurementRef,
+            receipt,
+            advancedMain,
+            proofPairs,
+            mintCountAtReceipt,
+            outcome,
+            lockHeld,
+            lockOwnerOid,
+        };
+    } finally {
+        restorePs();
+        removeTemporaryDirectory(root);
+    }
 }
 
 type LockContender = {
@@ -1886,6 +2086,91 @@ describe('package scripts and gitignore', () => {
             'PR #2495 became merged during delivery; repaired 1 dependent(s)',
         ]);
     });
+
+    it.each(['workflow', 'ordinary'] as const)(
+        'reclassifies a moved %s head before merging and follows up only its verified delivery',
+        async (headKind) => {
+            const result = await coordinateMovedDeliveryHead(headKind, false);
+            const selectedPermissions =
+                headKind === 'workflow' ? DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS : AUTHOR_MINT_PERMISSIONS;
+
+            expect(result.selectedHead).not.toBe(result.preliminaryHead);
+            expect(result.merges).toEqual([{ head: result.selectedHead, permissions: selectedPermissions }]);
+            expect(result.mintedPermissions[0]).toEqual(AUTHOR_MINT_PERMISSIONS);
+            const elevatedMints = result.mintedPermissions.filter((permissions) => permissions.workflows !== undefined);
+            expect(elevatedMints).toEqual(headKind === 'workflow' ? [DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS] : []);
+            expect(result.receiptPermissions).toEqual([selectedPermissions]);
+            expect(result.receipt?.body).toContain(`head: ${result.selectedHead}`);
+            expect(result.sweptHeads).toEqual([result.selectedHead]);
+            expect(result.deletedRefs).toEqual([result.measurementRef]);
+            expect(result.queuedHeads).toEqual([result.selectedHead]);
+        },
+        30_000
+    );
+
+    it('sweeps and queues the verified merged recovery head after its preliminary classification moved', async () => {
+        const result = await coordinateMovedDeliveryHead('ordinary', true);
+
+        expect(result.selectedHead).not.toBe(result.preliminaryHead);
+        expect(result.merges).toEqual([]);
+        expect(result.receipt).toBeUndefined();
+        expect(result.receiptPermissions).toEqual([]);
+        expect(result.sweptHeads).toEqual([result.selectedHead]);
+        expect(result.deletedRefs).toEqual([result.measurementRef]);
+        expect(result.queuedHeads).toEqual([result.selectedHead]);
+        expect(result.mintedPermissions.every((permissions) => permissions.workflows === undefined)).toBe(true);
+    }, 30_000);
+
+    it('retains the native owner when main changes workflow authority after a receipt write', async () => {
+        const result = await coordinateMovedDeliveryHead('workflow', false, 'changed-scope');
+
+        expect(result.outcome).toEqual({
+            status: 'rejected',
+            error: expect.objectContaining({
+                message: `PR #2495 delivery target changed authority; inspect pnpm deliver --recover-lock 2495 --owner ${result.lockOwnerOid}`,
+            }),
+        });
+        expect(result.receipt?.body).toContain(`head: ${result.selectedHead}`);
+        expect(result.receiptPermissions).toEqual([DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS]);
+        expect(result.mintedPermissions).toHaveLength(result.mintCountAtReceipt);
+        expect(result.merges).toEqual([]);
+        expect(result.sweptHeads).toEqual([]);
+        expect(result.deletedRefs).toEqual([]);
+        expect(result.queuedHeads).toEqual([]);
+        expect(result.lockHeld).toBe(true);
+    }, 30_000);
+
+    it('restarts once with ordinary authority when live main already contains the workflow ancestor', async () => {
+        const result = await coordinateMovedDeliveryHead('workflow', false, 'before-proof');
+
+        expect(result.outcome.status).toBe('fulfilled');
+        expect(result.mintedPermissions).toEqual([
+            AUTHOR_MINT_PERMISSIONS,
+            DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS,
+            AUTHOR_MINT_PERMISSIONS,
+        ]);
+        expect(result.proofPairs).toEqual([
+            { head: result.selectedHead, main: result.advancedMain },
+            { head: result.selectedHead, main: result.advancedMain },
+        ]);
+        expect(result.receiptPermissions).toEqual([AUTHOR_MINT_PERMISSIONS]);
+        expect(result.merges).toEqual([{ head: result.selectedHead, permissions: AUTHOR_MINT_PERMISSIONS }]);
+        expect(result.sweptHeads).toEqual([result.selectedHead]);
+        expect(result.queuedHeads).toEqual([result.selectedHead]);
+        expect(result.lockHeld).toBe(false);
+    }, 30_000);
+
+    it('renews the exact main proof without another receipt when its permission class stays ordinary', async () => {
+        const result = await coordinateMovedDeliveryHead('ordinary', false, 'same-scope');
+
+        expect(result.outcome.status).toBe('fulfilled');
+        expect(result.proofPairs.at(-1)).toEqual({ head: result.selectedHead, main: result.advancedMain });
+        expect(result.receiptPermissions).toEqual([AUTHOR_MINT_PERMISSIONS]);
+        expect(result.mintedPermissions).toHaveLength(result.mintCountAtReceipt);
+        expect(result.merges).toEqual([{ head: result.selectedHead, permissions: AUTHOR_MINT_PERMISSIONS }]);
+        expect(result.sweptHeads).toEqual([result.selectedHead]);
+        expect(result.queuedHeads).toEqual([result.selectedHead]);
+    }, 30_000);
 
     it('defines the trusted pnpm commands as direct node invocations', () => {
         const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
@@ -4095,6 +4380,7 @@ describe('package scripts and gitignore', () => {
             completeIssue: () => expect.fail('tracker completion should not start'),
             deliver: () => {
                 entered.push('deliver');
+                return expect.fail('delivery must not start');
             },
         };
 
@@ -4224,6 +4510,7 @@ describe('package scripts and gitignore', () => {
             completeIssue: () => expect.fail('tracker completion should not start'),
             deliver: () => {
                 entered.push('deliver');
+                return expect.fail('delivery must not start');
             },
         };
 
@@ -4560,7 +4847,10 @@ describe('package scripts and gitignore', () => {
                             (operation) => operation()
                         ),
                     completeIssue: (_issueNumber, _actorNodeId, port) => mutate(port),
-                    deliver: (_number, _port, tracker) => tracker.complete(2406),
+                    deliver: (_number, _port, tracker) => {
+                        tracker.complete(2406);
+                        return baseSha;
+                    },
                 };
                 await coordinateDelivery(number, dependencies);
             });
@@ -5334,8 +5624,9 @@ try {
                 seen.push(`complete:${login}`);
             },
             deliver: (_number, port, completion) => {
-                expect(port).toBe(deliveryPort);
+                expect(port.merge).toBe(deliveryPort.merge);
                 completion.complete(2406);
+                return baseSha;
             },
         };
 

@@ -1,10 +1,10 @@
 import { validateLintLedgerCrossing } from '../deliverLedgerMeasurement.ts';
 import { type DeliveryReceiptPayload } from '../deliveryReceipt.ts';
+import { observeDeliveryPair, type DeliveryPair } from '../deliveryRemoteInspection.ts';
 import { fail, PR_STATE } from '../prContract.ts';
 
 import {
     type CurrentPersistedPreparedDeliveryReceiptAuthority,
-    type DeliveryPair,
     DeliveryMergeRejectedError,
     type DeliveryPort,
     type DeliveryReceiptComment,
@@ -211,7 +211,7 @@ function deliverAlreadyMergedPullRequest(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode
-): void {
+): string {
     if (rawInitial.state !== PR_STATE.MERGED) {
         validateFreshMerger(initial);
     }
@@ -248,7 +248,7 @@ function deliverAlreadyMergedPullRequest(
         const target = trackerCompletionTarget(initial);
         if (remaining.length === 0 && target === undefined) {
             port.log(`PR #${number} was already merged; repaired 0 remaining dependent(s)`);
-            return;
+            return initial.headRefOid;
         }
         if (target !== undefined) {
             assertClosingTargetBoundToMergeCommit(initial, target, port);
@@ -269,14 +269,7 @@ function deliverAlreadyMergedPullRequest(
     completeIssueAfterMerge(number, receiptPayload.closingIssue, tracker);
     persistTerminalDeliveryReceiptAuthority(number, receipt, recoveryPostMergeValidation, port);
     port.log(`PR #${number} was already merged; repaired ${remaining.length} remaining dependent(s)`);
-}
-
-function observeDeliveryPair(number: number, head: string, port: DeliveryPort): DeliveryPair {
-    const target = port.liveDeliveryTarget(number);
-    if (target.head !== head) {
-        fail(`PR #${number} live delivery target does not match the approved head and base`);
-    }
-    return target;
+    return initial.headRefOid;
 }
 
 function proveDeliveryPair(number: number, pair: DeliveryPair, port: DeliveryPort): void {
@@ -352,7 +345,7 @@ function deliverMergedDuringDelivery(
     prepared: OpenDeliveryPreparation,
     port: DeliveryPort,
     tracker: TrackerCompletionPort
-): void {
+): string {
     validateFreshMerger(finalSnapshot);
     validatePostMergeSnapshot(prepared.preparedPostMergeValidation, finalSnapshot, number);
     const recoveredReceipt = readStableExactDeliveryReceipt(finalSnapshot, port, prepared.receipt.id);
@@ -388,6 +381,7 @@ function deliverMergedDuringDelivery(
     completeIssueAfterMerge(number, recoveredPayload.closingIssue, tracker);
     persistTerminalDeliveryReceiptAuthority(number, recoveredReceipt, prepared.preparedPostMergeValidation, port);
     port.log(`PR #${number} became merged during delivery; repaired ${finalDependents.length} dependent(s)`);
+    return finalSnapshot.headRefOid;
 }
 
 function prepareFinalDeliveryAfterFetch(
@@ -468,7 +462,7 @@ function finishOpenDelivery(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     markRemoteMutationKnownAbsent?: () => void
-): void {
+): string {
     const preMergeDependents = port
         .dependents(finalSnapshot.headRefName)
         .filter((candidate) => candidate.number !== number);
@@ -526,6 +520,7 @@ function finishOpenDelivery(
         persistedPreparedPostMergeValidation(finalSnapshot, finalDelivery.finalTrackerTarget),
         port
     );
+    return mergedSnapshot.headRefOid;
 }
 
 function deliverOpenPullRequest(
@@ -535,7 +530,7 @@ function deliverOpenPullRequest(
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
     markRemoteMutationKnownAbsent?: () => void
-): void {
+): string {
     const prepared = prepareOpenDelivery(number, initial, port, ciAdmissionMode);
     const finalSnapshot = resolveFinalSnapshotWithRestorablePreparedAuthority(
         number,
@@ -544,11 +539,10 @@ function deliverOpenPullRequest(
         port
     );
     if (finalSnapshot.state === PR_STATE.MERGED) {
-        deliverMergedDuringDelivery(number, finalSnapshot, prepared, port, tracker);
-        return;
+        return deliverMergedDuringDelivery(number, finalSnapshot, prepared, port, tracker);
     }
     const finalDelivery = prepareStableFinalDelivery(number, initial, finalSnapshot, prepared, port, ciAdmissionMode);
-    finishOpenDelivery(number, finalSnapshot, finalDelivery, port, tracker, markRemoteMutationKnownAbsent);
+    return finishOpenDelivery(number, finalSnapshot, finalDelivery, port, tracker, markRemoteMutationKnownAbsent);
 }
 
 function deliverPullRequestWithCiAdmission(
@@ -557,7 +551,7 @@ function deliverPullRequestWithCiAdmission(
     tracker: TrackerCompletionPort,
     ciAdmissionMode: CiAdmissionMode,
     markRemoteMutationKnownAbsent?: () => void
-): void {
+): string {
     port.fetch();
     const rawInitial = port.pullRequest(number);
     if (rawInitial.state === PR_STATE.CLOSED) {
@@ -568,10 +562,9 @@ function deliverPullRequestWithCiAdmission(
         restoreDeliveryReceiptAuthorityBeforeClosedRetry(number, port);
     }
     if (initial.state === PR_STATE.MERGED) {
-        deliverAlreadyMergedPullRequest(number, rawInitial, initial, port, tracker, ciAdmissionMode);
-        return;
+        return deliverAlreadyMergedPullRequest(number, rawInitial, initial, port, tracker, ciAdmissionMode);
     }
-    deliverOpenPullRequest(number, initial, port, tracker, ciAdmissionMode, markRemoteMutationKnownAbsent);
+    return deliverOpenPullRequest(number, initial, port, tracker, ciAdmissionMode, markRemoteMutationKnownAbsent);
 }
 
 export function deliverPullRequest(
@@ -579,8 +572,14 @@ export function deliverPullRequest(
     port: DeliveryPort,
     tracker: TrackerCompletionPort,
     markRemoteMutationKnownAbsent?: () => void
-): void {
-    deliverPullRequestWithCiAdmission(number, port, tracker, ACTIVE_CI_ADMISSION_MODE, markRemoteMutationKnownAbsent);
+): string {
+    return deliverPullRequestWithCiAdmission(
+        number,
+        port,
+        tracker,
+        ACTIVE_CI_ADMISSION_MODE,
+        markRemoteMutationKnownAbsent
+    );
 }
 
 /** Retained as the snapshot-backed cutover path if CI becomes merge-authoritative again. */

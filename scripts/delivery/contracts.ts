@@ -12,11 +12,11 @@ import {
 } from '../recoverDeliveryLock.ts';
 import { type ReconcileTrackerIssuePort } from '../trackerIssueReconciliation.ts';
 
-import type { readLiveDeliveryTarget } from '../deliveryRemoteInspection.ts';
+import type { DeliveryPair } from '../deliveryRemoteInspection.ts';
 import type { GateProvenanceFacts } from '../healthGateProvenance.ts';
 import type { RecordedDeliveryAuthorization } from '../reviewDossierViews.ts';
 
-export type DeliveryPair = ReturnType<typeof readLiveDeliveryTarget>;
+export type { DeliveryPair } from '../deliveryRemoteInspection.ts';
 
 export type HeadCheckRun = {
     name: string;
@@ -286,7 +286,7 @@ export type DeliveryCoordinatorDependencies = {
         port: DeliveryPort,
         tracker: TrackerCompletionPort,
         markRemoteMutationKnownAbsent?: () => void
-    ) => void;
+    ) => string;
 };
 
 export type DeliverCliTrustedDependencies = {
