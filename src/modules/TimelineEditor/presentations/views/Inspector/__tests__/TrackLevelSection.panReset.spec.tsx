@@ -116,7 +116,7 @@ function InspectorLevel() {
     return <TrackLevelSection track={track} />;
 }
 
-describe('TrackLevelSection — inspector pan knob reset defaults', () => {
+describe('TrackLevelSection — inspector pan reset', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
@@ -152,16 +152,16 @@ describe('TrackLevelSection — inspector pan knob reset defaults', () => {
         vi.restoreAllMocks();
     });
 
-    it('resets pan from -20 to center (0) on double-click in one undo entry and restores on undo/redo', async () => {
+    it('resets pan from -20 to center (0) on Ctrl-click in one undo entry and restores on undo/redo', async () => {
         trackStore.set({ tracks: [seedTrack(-20)], selectedTrackId: TRACK_ID, ghostClips: [] });
         settlePendingProjectWritesAndCaptureRevision();
 
         render(<InspectorLevel />);
-        const knob = screen.getByRole('slider', { name: 'Lead Vocal pan' });
-        const panCard = screen.getByTestId('inspector-track-pan').parentElement!;
+        const control = screen.getByRole('spinbutton', { name: 'Lead Vocal pan' });
+        const panCard = screen.getByTestId('inspector-track-pan');
         expect(within(panCard).getByText('L20')).toBeInTheDocument();
 
-        fireEvent.doubleClick(knob);
+        fireEvent.click(control, { ctrlKey: true });
 
         await waitFor(() => {
             expect(rawPan()).toBe(0);
@@ -183,14 +183,15 @@ describe('TrackLevelSection — inspector pan knob reset defaults', () => {
         expect(within(panCard).getByText('C')).toBeInTheDocument();
     });
 
-    it('is a no-op when double-clicking the pan knob already at center (0)', async () => {
+    it('is a no-op when resetting a pan already at center (0)', async () => {
         trackStore.set({ tracks: [seedTrack(0)], selectedTrackId: TRACK_ID, ghostClips: [] });
         settlePendingProjectWritesAndCaptureRevision();
 
         render(<InspectorLevel />);
-        const knob = screen.getByRole('slider', { name: 'Lead Vocal pan' });
+        const control = screen.getByRole('spinbutton', { name: 'Lead Vocal pan' });
 
-        fireEvent.doubleClick(knob);
+        fireEvent.click(control, { ctrlKey: true });
+        fireEvent.keyDown(control, { key: 'Delete' });
         await act(async () => {});
 
         expect(rawPan()).toBe(0);
@@ -198,16 +199,30 @@ describe('TrackLevelSection — inspector pan knob reset defaults', () => {
         expect(undoLabels()).toEqual([]);
     });
 
-    it('resets pan from 20 to center (0) on Alt-click in one undo entry', async () => {
+    it('opens typed entry on double-click without moving the pan', async () => {
+        trackStore.set({ tracks: [seedTrack(-20)], selectedTrackId: TRACK_ID, ghostClips: [] });
+        settlePendingProjectWritesAndCaptureRevision();
+
+        render(<InspectorLevel />);
+
+        fireEvent.doubleClick(screen.getByRole('spinbutton', { name: 'Lead Vocal pan' }));
+        await act(async () => {});
+
+        expect(screen.getByRole('textbox', { name: 'Lead Vocal pan' })).toHaveValue('L20');
+        expect(rawPan()).toBe(-20);
+        expect(undoLabels()).toEqual([]);
+    });
+
+    it('resets pan from 20 to center (0) on the Delete key in one undo entry', async () => {
         trackStore.set({ tracks: [seedTrack(20)], selectedTrackId: TRACK_ID, ghostClips: [] });
         settlePendingProjectWritesAndCaptureRevision();
 
         render(<InspectorLevel />);
-        const knob = screen.getByRole('slider', { name: 'Lead Vocal pan' });
-        const panCard = screen.getByTestId('inspector-track-pan').parentElement!;
+        const control = screen.getByRole('spinbutton', { name: 'Lead Vocal pan' });
+        const panCard = screen.getByTestId('inspector-track-pan');
         expect(within(panCard).getByText('R20')).toBeInTheDocument();
 
-        fireEvent.pointerDown(knob, { button: 0, altKey: true });
+        fireEvent.keyDown(control, { key: 'Delete' });
 
         await waitFor(() => {
             expect(rawPan()).toBe(0);

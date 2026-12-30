@@ -1,7 +1,7 @@
 import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace } from './e2eUtils';
 
-// Track gain keyboard response. Existing specs assert the gain slider EXISTS
+// Track gain keyboard response. Existing specs assert the gain control EXISTS
 // (has a numeric aria-valuenow) but never test that keyboard changes the value.
 // The pan keyboard test exists (inspectorDeepTestId:46) but uses ArrowRight
 // behind a skip-guard. This asserts gain responds to ArrowUp.
@@ -12,8 +12,8 @@ test.describe('Inspector track gain — keyboard response', () => {
         await launch_from_template({ page, template_name: /EDM/i });
     });
 
-    test('track gain slider responds to ArrowUp', async ({ page }) => {
-        const gain = page.getByTestId('inspector-track-gain').getByRole('slider');
+    test('track gain readout responds to ArrowUp', async ({ page }) => {
+        const gain = page.getByTestId('inspector-track-gain').getByRole('spinbutton');
         await expect(gain).toBeVisible({ timeout: 10_000 });
         await gain.focus();
         const before = Number(await gain.getAttribute('aria-valuenow'));

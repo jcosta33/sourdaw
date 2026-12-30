@@ -1,5 +1,8 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+
+import { logger } from '#/infra/logger/appLogger';
+import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { TrackLevelSection } from '../TrackLevelSection';
 
@@ -73,219 +76,415 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     };
 });
 
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ title }: { title?: string }) => <div data-testid="header-band">{title}</div>,
-}));
-
-vi.mock('#/components/ui/slider', () => ({
-    Slider: ({
-        value,
-        onValueChange,
-        onValueCommit,
-        'aria-label': ariaLabel,
-    }: {
-        value: number[];
-        onValueChange: (values: number[]) => void;
-        onValueCommit?: (values: number[]) => void;
-        'aria-label'?: string;
-    }) => (
-        <>
-            <input
-                type="range"
-                data-testid="slider"
-                data-label={ariaLabel}
-                value={value[0]}
-                onChange={(event) => onValueChange([Number(event.target.value)])}
-            />
-            <button type="button" data-testid="slider-commit" onClick={() => onValueCommit?.(value)}>
-                Commit
-            </button>
-        </>
-    ),
-}));
-
-vi.mock('#/components/daw/RotaryKnob', () => ({
-    RotaryKnob: ({
-        value,
-        onChange,
-        'aria-label': ariaLabel,
-    }: {
-        value: number;
-        onChange: (v: number, isTransient?: boolean) => void;
-        'aria-label'?: string;
-    }) => (
-        <button
-            data-testid="rotary-knob"
-            data-label={ariaLabel}
-            data-value={value}
-            onClick={() => onChange(value + 1, false)}
-        >
-            Knob
-        </button>
-    ),
-}));
-
 vi.mock('#/modules/ControlSurface/presentations/views', () => ({
     MidiLearnButton: ({ targetType }: { targetType: string }) => (
-        <button data-testid="midi-learn-btn" data-target={targetType}>
+        <button type="button" data-testid="midi-learn-btn" data-target={targetType}>
             Learn
         </button>
     ),
 }));
 
-vi.mock('../../../components/Inspector/ControlHeader', () => ({
-    ControlHeader: ({ label, value }: { label: string; value?: React.ReactNode }) => (
-        <div data-testid="control-header">
-            <span>{label}</span>
-            {value ? <div data-testid="control-value">{value}</div> : null}
-        </div>
-    ),
-}));
+const mockTrack: Track = {
+    id: 'track-1',
+    name: 'Test Track',
+    kind: 'audio',
+    muted: false,
+    soloed: false,
+    armed: false,
+    gain: 0.75,
+    pan: 10,
+    color: '#ff0000',
+    clips: [],
+    devices: [],
+    midiFx: [],
+    sends: [],
+    frozen: false,
+    freezeState: { status: 'unfrozen' },
+    parentId: null,
+    collapsed: false,
+    inputMonitoring: 'auto',
+    hidden: false,
+    disabled: false,
+    height: 100,
+    outputId: 'master',
+    automationMode: 'read',
+    groupId: null,
+    soloSafe: false,
+    notes: '',
+    inputId: null,
+    activeAlternativeId: 'alt-1',
+    alternatives: [],
+    vcaGroupId: null,
+    midiOutputTrackId: null,
+    followChordTrack: false,
+};
 
-vi.mock('../../../components/Inspector/SurfaceCard', () => ({
-    SurfaceCard: ({ children }: { children: React.ReactNode }) => <div data-testid="surface-card">{children}</div>,
-}));
+const gainControl = (): HTMLElement => screen.getByRole('spinbutton', { name: 'Test Track gain' });
+const panControl = (): HTMLElement => screen.getByRole('spinbutton', { name: 'Test Track pan' });
+
+/** A press at y=100 moved to `clientY`, still held. Each pixel upwards is half a step. */
+function drag(control: HTMLElement, clientY: number): void {
+    fireEvent.pointerDown(control, { button: 0, pointerId: 1, clientY: 100 });
+    fireEvent.pointerMove(control, { pointerId: 1, clientY });
+}
+
+function lift(control: HTMLElement): void {
+    fireEvent.pointerUp(control, { pointerId: 1 });
+}
+
+function typeInto(control: HTMLElement, text: string): void {
+    fireEvent.keyDown(control, { key: 'Enter' });
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+}
+
+/** The shipped slider with a 100px box, so a pointer's x is its travel position. */
+function readSliderRoot(): HTMLElement {
+    const root = screen.getByRole('slider', { name: 'Test Track gain' }).closest('[data-slot="slider"]');
+    if (!(root instanceof HTMLElement)) {
+        throw new TypeError('Missing Slider root');
+    }
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        bottom: 20,
+        left: 0,
+        right: 100,
+        width: 100,
+        height: 20,
+        toJSON: () => ({}),
+    });
+    return root;
+}
+
+function gainWrite(gain: unknown, expectedGain = 0.75) {
+    return { type: 'setTrackGain', payload: { trackId: 'track-1', gain, expectedGain } };
+}
+
+function panWrite(pan: number) {
+    return { type: 'setTrackPan', payload: { trackId: 'track-1', pan, expectedPan: 10 } };
+}
 
 describe('TrackLevelSection', () => {
-    const mockTrack: Track = {
-        id: 'track-1',
-        name: 'Test Track',
-        kind: 'audio',
-        muted: false,
-        soloed: false,
-        armed: false,
-        gain: 0.75,
-        pan: 10,
-        color: '#ff0000',
-        clips: [],
-        devices: [],
-        midiFx: [],
-        sends: [],
-        frozen: false,
-        freezeState: { status: 'unfrozen' },
-        parentId: null,
-        collapsed: false,
-        inputMonitoring: 'auto',
-        hidden: false,
-        disabled: false,
-        height: 100,
-        outputId: 'master',
-        automationMode: 'read',
-        groupId: null,
-        soloSafe: false,
-        notes: '',
-        inputId: null,
-        activeAlternativeId: 'alt-1',
-        alternatives: [],
-        vcaGroupId: null,
-        midiOutputTrackId: null,
-        followChordTrack: false,
-    };
-
     beforeEach(() => {
         vi.clearAllMocks();
         mockExecuteAppAction.mockResolvedValue(undefined);
     });
 
-    it('should render without crashing', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        expect(screen.getByText('Level')).toBeInTheDocument();
-    });
+    describe('what it shows', () => {
+        it('shows the Volume readout in dB and the Pan readout, named for the track', () => {
+            render(<TrackLevelSection track={mockTrack} />);
 
-    it('should render gain slider', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        const slider = screen.getByTestId('slider');
-        expect(slider).toBeInTheDocument();
-        expect(slider).toHaveAttribute('data-label', 'Test Track gain');
-    });
-
-    it('should display gain percentage', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        expect(screen.getByText('75%')).toBeInTheDocument();
-    });
-
-    it('should render pan rotary knob', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        const knob = screen.getByTestId('rotary-knob');
-        expect(knob).toBeInTheDocument();
-        expect(knob).toHaveAttribute('data-label', 'Test Track pan');
-    });
-
-    it('should display pan value with R for right', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        expect(screen.getByText('R10')).toBeInTheDocument();
-    });
-
-    it('should display pan value with L for left', () => {
-        const leftPannedTrack = { ...mockTrack, pan: -20 };
-        render(<TrackLevelSection track={leftPannedTrack} />);
-        expect(screen.getByText('L20')).toBeInTheDocument();
-    });
-
-    it('should display C for center pan', () => {
-        const centerTrack = { ...mockTrack, pan: 0 };
-        render(<TrackLevelSection track={centerTrack} />);
-        expect(screen.getByText('C')).toBeInTheDocument();
-    });
-
-    it('should render MIDI learn buttons for gain and pan', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        const midiLearnBtns = screen.getAllByTestId('midi-learn-btn');
-        expect(midiLearnBtns.length).toBe(2);
-        expect(midiLearnBtns[0]).toHaveAttribute('data-target', 'trackGain');
-        expect(midiLearnBtns[1]).toHaveAttribute('data-target', 'trackPan');
-    });
-
-    it('should call setTrackGain when slider value changes', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        const slider = screen.getByTestId('slider');
-        fireEvent.change(slider, { target: { value: '80' } });
-        expect(mockSetTrackGain).toHaveBeenCalledWith('track-1', 0.8, true);
-        expect(mockExecuteAppAction).not.toHaveBeenCalled();
-    });
-
-    it('commits settled gain through executeAppAction so undo can restore it', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        const slider = screen.getByTestId('slider');
-        fireEvent.change(slider, { target: { value: '80' } });
-        fireEvent.click(screen.getByTestId('slider-commit'));
-        expect(mockExecuteAppAction).toHaveBeenCalledWith({
-            type: 'setTrackGain',
-            payload: { trackId: 'track-1', gain: 0.8, expectedGain: 0.75 },
+            expect(screen.getByText('Volume')).toBeInTheDocument();
+            expect(screen.getByText('Pan')).toBeInTheDocument();
+            expect(gainControl()).toHaveAttribute('aria-valuetext', '-2.5 dB');
+            expect(panControl()).toHaveAttribute('aria-valuetext', 'R10');
+            expect(screen.queryByRole('slider')).not.toBeInTheDocument();
         });
-        expect(mockSetTrackGain).not.toHaveBeenCalledWith('track-1', 0.8, false);
-    });
 
-    it('commits settled pan through executeAppAction so undo can restore it', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        fireEvent.click(screen.getByTestId('rotary-knob'));
-        expect(mockExecuteAppAction).toHaveBeenCalledWith({
-            type: 'setTrackPan',
-            payload: { trackId: 'track-1', pan: 11, expectedPan: 10 },
+        it('reads silence as minus infinity', () => {
+            render(<TrackLevelSection track={{ ...mockTrack, gain: 0 }} />);
+
+            expect(gainControl()).toHaveAttribute('aria-valuetext', '-∞ dB');
         });
-        expect(mockSetTrackPan).not.toHaveBeenCalledWith('track-1', 11, false);
+
+        it.each([
+            [-20, 'L20'],
+            [0, 'C'],
+            [33.333_333, 'R33.3'],
+        ])('reads pan %s as %s', (pan, text) => {
+            render(<TrackLevelSection track={{ ...mockTrack, pan }} />);
+
+            expect(panControl()).toHaveAttribute('aria-valuetext', text);
+        });
+
+        it('keeps a MIDI learn key for gain and one for pan', () => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            const keys = screen.getAllByTestId('midi-learn-btn');
+            expect(keys).toHaveLength(2);
+            expect(keys[0]).toHaveAttribute('data-target', 'trackGain');
+            expect(keys[1]).toHaveAttribute('data-target', 'trackPan');
+        });
     });
 
-    it('disarms Touch recording on pointerup even when the gesture never committed', () => {
-        render(<TrackLevelSection track={{ ...mockTrack, automationMode: 'touch' }} />);
-        fireEvent.pointerUp(screen.getByTestId('inspector-track-gain-release'));
-        expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
-        expect(mockExecuteAppAction).not.toHaveBeenCalled();
-        fireEvent.pointerUp(screen.getByTestId('inspector-track-pan'));
-        expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'pan');
+    describe('gain gestures', () => {
+        it('previews a drag on the engine and writes it once on release', () => {
+            render(<TrackLevelSection track={mockTrack} />);
+            const control = gainControl();
+
+            // Twenty pixels up reach the 70% of travel where the fader law puts unity.
+            drag(control, 80);
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 1, true);
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+
+            lift(control);
+            expect(mockExecuteAppAction).toHaveBeenCalledTimes(1);
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(1));
+            expect(mockSetTrackGain).not.toHaveBeenCalledWith('track-1', 1, false);
+        });
+
+        it('steps along the fader travel on an arrow key', () => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            fireEvent.keyDown(gainControl(), { key: 'ArrowUp' });
+
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(expect.closeTo(0.766, 3)));
+        });
+
+        it.each([
+            ['0', 1],
+            ['0 dB', 1],
+            ['-inf', 0],
+            ['-∞', 0],
+        ])('writes typed %s as gain %s', (text, gain) => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            typeInto(gainControl(), text);
+
+            expect(mockExecuteAppAction).toHaveBeenCalledTimes(1);
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(gain));
+        });
+
+        it('reads typed text in dB', () => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            typeInto(gainControl(), '-6');
+
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(expect.closeTo(0.501_187, 5)));
+        });
+
+        it.each(['12', '-70', 'loud', ''])('writes nothing for the typed text "%s"', (text) => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            typeInto(gainControl(), text);
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
+        it.each(['Delete', 'Backspace'])('resets to 0 dB on %s', (key) => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            fireEvent.keyDown(gainControl(), { key });
+
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(1));
+        });
+
+        it('writes nothing for a drag that returns to where it began, and restores the engine', () => {
+            render(<TrackLevelSection track={mockTrack} />);
+            const control = gainControl();
+
+            drag(control, 80);
+            fireEvent.pointerMove(control, { pointerId: 1, clientY: 100 });
+            lift(control);
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, true);
+        });
+
+        it('writes nothing when the saved level changes under a drag', () => {
+            const view = render(<TrackLevelSection track={mockTrack} />);
+            const control = gainControl();
+            drag(control, 80);
+
+            view.rerender(<TrackLevelSection track={{ ...mockTrack, gain: 0.5 }} />);
+            lift(control);
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.5, true);
+            expect(control).toHaveAttribute('aria-valuetext', '-6.0 dB');
+        });
+
+        it('restores the engine and releases touch when the section leaves mid-drag', () => {
+            const view = render(<TrackLevelSection track={{ ...mockTrack, automationMode: 'touch' }} />);
+            drag(gainControl(), 80);
+
+            view.unmount();
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, true);
+            expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
+        });
+
+        it('restores the engine when the write fails', async () => {
+            const logged = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+            onTestFinished(() => {
+                logged.mockRestore();
+            });
+            mockExecuteAppAction.mockRejectedValue(new Error('refused'));
+            render(<TrackLevelSection track={mockTrack} />);
+
+            fireEvent.keyDown(gainControl(), { key: 'Delete' });
+
+            await waitFor(() => {
+                expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, true);
+            });
+            expect(logged).toHaveBeenCalledTimes(1);
+        });
+
+        it('leaves a saved level above the travel alone until the control is moved down or reset', () => {
+            render(<TrackLevelSection track={{ ...mockTrack, gain: 2.5 }} />);
+            const control = gainControl();
+            expect(control).toHaveAttribute('aria-valuetext', '8.0 dB');
+
+            fireEvent.pointerDown(control, { button: 0, pointerId: 1, clientY: 100 });
+            lift(control);
+            drag(control, 60);
+            lift(control);
+            fireEvent.keyDown(control, { key: 'ArrowUp' });
+            fireEvent.keyDown(control, { key: 'End' });
+            fireEvent.keyDown(control, { key: 'Enter' });
+            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+
+            fireEvent.keyDown(control, { key: 'Delete' });
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(1, 2.5));
+        });
     });
 
-    it('should render two surface cards', () => {
-        render(<TrackLevelSection track={mockTrack} />);
-        const surfaceCards = screen.getAllByTestId('surface-card');
-        expect(surfaceCards.length).toBe(2);
+    describe('pan gestures', () => {
+        it('previews a drag on the engine and writes it once on release', () => {
+            render(<TrackLevelSection track={mockTrack} />);
+            const control = panControl();
+
+            drag(control, 80);
+            expect(mockSetTrackPan).toHaveBeenLastCalledWith('track-1', 20, true);
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+
+            lift(control);
+            expect(mockExecuteAppAction).toHaveBeenCalledTimes(1);
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(panWrite(20));
+            expect(mockSetTrackPan).not.toHaveBeenCalledWith('track-1', 20, false);
+        });
+
+        it('steps one on an arrow key, through executeAppAction so undo can restore it', () => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            fireEvent.keyDown(panControl(), { key: 'ArrowRight' });
+
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(panWrite(11));
+        });
+
+        it.each([
+            ['C', 0],
+            ['c', 0],
+            ['L10', -10],
+            ['r 25', 25],
+            ['-25', -25],
+            ['+25', 25],
+            ['L80', -50],
+        ])('writes typed %s as pan %s', (text, pan) => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            typeInto(panControl(), text);
+
+            expect(mockExecuteAppAction).toHaveBeenCalledTimes(1);
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(panWrite(pan));
+        });
+
+        it.each(['R10', '10', 'left', 'L-10', ''])('writes nothing for the typed text "%s" at R10', (text) => {
+            render(<TrackLevelSection track={mockTrack} />);
+
+            typeInto(panControl(), text);
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
+        it('restores the engine when the saved pan changes under a drag', () => {
+            const view = render(<TrackLevelSection track={mockTrack} />);
+            const control = panControl();
+            drag(control, 80);
+
+            view.rerender(<TrackLevelSection track={{ ...mockTrack, pan: -5 }} />);
+            lift(control);
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            expect(mockSetTrackPan).toHaveBeenLastCalledWith('track-1', -5, true);
+        });
     });
 
-    it('omits the pan card and renders only gain for vca tracks', () => {
-        render(<TrackLevelSection track={{ ...mockTrack, kind: 'vca' }} />);
-        expect(screen.getByTestId('slider')).toBeInTheDocument();
-        expect(screen.queryByTestId('rotary-knob')).not.toBeInTheDocument();
-        expect(screen.queryByText('Pan')).not.toBeInTheDocument();
-        expect(screen.getAllByTestId('surface-card')).toHaveLength(1);
+    describe('touch automation', () => {
+        it('disarms Touch recording on pointerup even when the gesture never committed', () => {
+            render(<TrackLevelSection track={{ ...mockTrack, automationMode: 'touch' }} />);
+
+            fireEvent.pointerUp(screen.getByTestId('inspector-track-gain-release'));
+            expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
+            fireEvent.pointerUp(screen.getByTestId('inspector-track-pan'));
+            expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'pan');
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+
+        it('disarms Touch recording on keyup even when the key changed nothing', () => {
+            render(<TrackLevelSection track={{ ...mockTrack, automationMode: 'touch' }} />);
+
+            fireEvent.keyUp(gainControl(), { key: 'ArrowUp' });
+            expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
+            fireEvent.keyUp(panControl(), { key: 'ArrowRight' });
+            expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'pan');
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('a VCA', () => {
+        const vca: Track = { ...mockTrack, kind: 'vca' };
+
+        it('shows its level readout with a slider under it, and no pan', () => {
+            render(<TrackLevelSection track={vca} />);
+
+            expect(screen.getByText('Level')).toBeInTheDocument();
+            expect(gainControl()).toHaveAttribute('aria-valuetext', '-2.5 dB');
+            expect(screen.getByRole('slider', { name: 'Test Track gain' })).toHaveAttribute(
+                'aria-valuetext',
+                '-2.5 dB'
+            );
+            expect(screen.queryByRole('spinbutton', { name: 'Test Track pan' })).not.toBeInTheDocument();
+            expect(screen.queryByText('Pan')).not.toBeInTheDocument();
+            expect(screen.getAllByTestId('midi-learn-btn')).toHaveLength(1);
+        });
+
+        it('previews a slider drag and writes it once on release', () => {
+            render(<TrackLevelSection track={vca} />);
+            const root = readSliderRoot();
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 70, clientY: 10 });
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 1, true);
+            expect(gainControl()).toHaveAttribute('aria-valuetext', '0.0 dB');
+            fireEvent.pointerUp(root, { pointerId: 1, clientX: 70, clientY: 10 });
+
+            expect(mockExecuteAppAction).toHaveBeenCalledTimes(1);
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(1));
+        });
+
+        it('lets the slider reach the fader ceiling', () => {
+            render(<TrackLevelSection track={vca} />);
+
+            fireEvent.keyDown(screen.getByRole('slider', { name: 'Test Track gain' }), { key: 'End' });
+
+            expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(FADER_MAX_GAIN));
+        });
+
+        it('writes nothing for a slider drag that leaves a level above the travel and returns', () => {
+            render(<TrackLevelSection track={{ ...vca, gain: 2.5 }} />);
+            const root = readSliderRoot();
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 100, clientY: 10 });
+            fireEvent.pointerMove(root, { pointerId: 1, clientX: 50, clientY: 10 });
+            fireEvent.pointerMove(root, { pointerId: 1, clientX: 100, clientY: 10 });
+            fireEvent.pointerUp(root, { pointerId: 1, clientX: 100, clientY: 10 });
+            fireEvent.lostPointerCapture(root, { pointerId: 1 });
+
+            expect(mockExecuteAppAction).not.toHaveBeenCalled();
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 2.5, true);
+        });
+
+        it('keeps the slider’s own typed entry, which would read raw travel, shut', () => {
+            render(<TrackLevelSection track={vca} />);
+
+            fireEvent.doubleClick(screen.getByRole('slider', { name: 'Test Track gain' }));
+
+            expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        });
     });
 });

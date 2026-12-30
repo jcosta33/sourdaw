@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SignalFlowSection } from '../Inspector/SignalFlowSection';
@@ -8,6 +8,7 @@ import { InspectorPanel } from '../InspectorPanel';
 import type { Track } from '../../../models/TrackViewTypes';
 
 const mockExecuteAppAction = vi.fn<(action: unknown) => Promise<void>>(() => Promise.resolve());
+const mockSetTrackGain = vi.fn<(trackId: string, gain: number, isTransient: boolean) => void>();
 const mockUseTracks = vi.fn((): { tracks: Track[]; selectedTrackId: string | null } => ({
     tracks: [],
     selectedTrackId: null,
@@ -45,7 +46,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     clearClipSelection: vi.fn(),
     clearDeviceSelection: vi.fn(),
     selectDevice: vi.fn(),
-    setTrackGain: vi.fn(),
+    setTrackGain: (trackId: string, gain: number, isTransient: boolean) => mockSetTrackGain(trackId, gain, isTransient),
     setTrackPan: vi.fn(),
 }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({ toggleInspector: vi.fn() }));
@@ -128,62 +129,32 @@ const selectTrack = (selected: Track): void => {
     mockUseTracks.mockReturnValue({ tracks: [trackA, trackB, master], selectedTrackId: selected.id });
 };
 
-const readSliderRoot = (name: string): HTMLElement => {
-    const root = screen.getByRole('slider', { name }).closest('[data-slot="slider"]');
-    if (!(root instanceof HTMLElement)) {
-        throw new TypeError(`Missing Slider root for ${name}`);
-    }
-    Object.defineProperties(root, {
-        setPointerCapture: { configurable: true, value: vi.fn() },
-        hasPointerCapture: { configurable: true, value: () => true },
-    });
-    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
-        x: 0,
-        y: 0,
-        top: 0,
-        bottom: 20,
-        left: 0,
-        right: 100,
-        width: 100,
-        height: 20,
-        toJSON: () => ({}),
-    });
-    return root;
-};
-
 describe('InspectorPanel track switch', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('keeps a half-finished gain drag on its own track when the selection moves', async () => {
+    it('drops a half-finished gain drag on its own track when the selection moves', () => {
         selectTrack(trackA);
         const view = render(<InspectorPanel />);
-        const rootA = readSliderRoot('Track A gain');
-        fireEvent.pointerDown(rootA, { pointerId: 1, button: 0, clientX: 40, clientY: 10 });
-        fireEvent.pointerMove(rootA, { pointerId: 1, clientX: 65, clientY: 10 });
-        expect(screen.getByRole('slider', { name: 'Track A gain' })).toHaveAttribute('aria-valuenow', '130');
+        const controlA = screen.getByRole('spinbutton', { name: 'Track A gain' });
+        fireEvent.pointerDown(controlA, { pointerId: 1, button: 0, clientY: 100 });
+        fireEvent.pointerMove(controlA, { pointerId: 1, clientY: 80 });
+        expect(controlA).toHaveAttribute('aria-valuenow', '40');
+        expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-a', expect.closeTo(0.338, 3), true);
 
         selectTrack(trackB);
         view.rerender(<InspectorPanel />);
 
-        expect(screen.getByRole('slider', { name: 'Track B gain' })).toHaveAttribute('aria-valuenow', '80');
-        await waitFor(() => {
-            expect(mockExecuteAppAction).toHaveBeenCalledTimes(1);
-        });
-        expect(mockExecuteAppAction).toHaveBeenCalledWith({
-            type: 'setTrackGain',
-            payload: { trackId: 'track-a', gain: 1.3, expectedGain: 0.2 },
-        });
+        const controlB = screen.getByRole('spinbutton', { name: 'Track B gain' });
+        expect(controlB).toHaveAttribute('aria-valuetext', '-1.9 dB');
+        expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-a', 0.2, true);
 
-        const rootB = readSliderRoot('Track B gain');
-        mockExecuteAppAction.mockClear();
-        act(() => {
-            fireEvent.pointerUp(rootB, { pointerId: 1 });
-            fireEvent.lostPointerCapture(rootB, { pointerId: 1 });
-        });
+        fireEvent.pointerUp(controlB, { pointerId: 1 });
+        fireEvent.lostPointerCapture(controlB, { pointerId: 1 });
         expect(mockExecuteAppAction).not.toHaveBeenCalled();
-        expect(screen.getByRole('slider', { name: 'Track B gain' })).toHaveAttribute('aria-valuenow', '80');
+        expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-a', 0.2, true);
+        expect(controlB).toHaveAttribute('aria-valuetext', '-1.9 dB');
     });
 
     it('keeps the Signal Flow disclosure open when the selection moves between tracks and to master', () => {

@@ -238,11 +238,11 @@ test('integer stems preserve stereo balance above unity and leave a below-unity 
     );
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
-    const masterTrack = page.getByTestId('inspector-track-gain').getByRole('slider');
-    await masterTrack.dblclick();
-    await masterTrack.getByRole('textbox').fill('100');
+    const masterTrack = page.getByTestId('inspector-track-gain');
+    await masterTrack.getByRole('spinbutton').dblclick();
+    await masterTrack.getByRole('textbox').fill('0');
     await masterTrack.getByRole('textbox').press('Enter');
-    await expect(masterTrack).toHaveAttribute('aria-valuenow', '100');
+    await expect(masterTrack.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
     await page.getByRole('button', { name: 'Mixer options', exact: true }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Sends', exact: true }).click();
     await page.keyboard.press('Escape');

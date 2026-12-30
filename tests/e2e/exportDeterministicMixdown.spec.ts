@@ -341,11 +341,11 @@ test.describe('repeatable offline mixdown PCM', () => {
         }
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Select master track' }).click();
-        const inspectorGain = page.getByTestId('inspector-track-gain').getByRole('slider');
-        await inspectorGain.dblclick();
-        await inspectorGain.getByRole('textbox').fill('100');
+        const inspectorGain = page.getByTestId('inspector-track-gain');
+        await inspectorGain.getByRole('spinbutton').dblclick();
+        await inspectorGain.getByRole('textbox').fill('0');
         await inspectorGain.getByRole('textbox').press('Enter');
-        await expect(inspectorGain).toHaveAttribute('aria-valuenow', '100');
+        await expect(inspectorGain.getByRole('spinbutton')).toHaveAttribute('aria-valuetext', '0.0 dB');
         const outputPath = testInfo.outputPath('pcm16-roundtrip.wav');
         await exportMixdown(page, outputPath, {
             bitDepth: 16,
