@@ -156,9 +156,12 @@ describe('DevicePresetMenu', () => {
         Object.defineProperty(scroller, 'clientHeight', { value: 100 });
         layOutRow(plain, 200);
         const matches = plain.matches.bind(plain);
-        vi.spyOn(plain, 'matches').mockImplementation((selectors: string) =>
-            selectors === ':focus-visible' ? true : matches(selectors)
-        );
+        vi.spyOn(plain, 'matches').mockImplementation((selectors: string) => {
+            if (selectors === ':focus-visible') {
+                return true;
+            }
+            return matches(selectors);
+        });
 
         act(() => plain.focus({ preventScroll: true }));
 

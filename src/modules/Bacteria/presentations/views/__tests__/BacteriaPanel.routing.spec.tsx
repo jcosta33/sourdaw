@@ -78,7 +78,9 @@ function makeState(overrides: Partial<BacteriaState>): BacteriaState {
  */
 function clickKnobByLabel(label: string): void {
     // The routing graph draws some of the same words as SVG text, whose `className` is not a string.
-    const labelNodes = screen.getAllByText(label).filter((node) => node.getAttribute('class')?.includes('leading-none'));
+    const labelNodes = screen
+        .getAllByText(label)
+        .filter((node) => node.getAttribute('class')?.includes('leading-none'));
     expect(labelNodes).toHaveLength(1);
     const stack = labelNodes[0]?.parentElement;
     expect(stack).not.toBeNull();
