@@ -4,6 +4,7 @@ import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 import { keepFocusInDeviceWindow } from '#/utils/UI/keepFocusInDeviceWindow';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
@@ -163,7 +164,7 @@ const StyleSection = ({ patch, setParam }: ViewProps): ReactElement => {
 };
 
 const BandsSection = ({ patch, setParam }: ViewProps): ReactElement => (
-    <div className={SECTION_CLASS_NAME}>
+    <div className={cn(SECTION_CLASS_NAME, 'grow')}>
         <div className="flex items-center justify-between gap-2">
             <h2 className={HEADING_CLASS_NAME}>Bands</h2>
             <RoutingPickOne
@@ -173,12 +174,14 @@ const BandsSection = ({ patch, setParam }: ViewProps): ReactElement => (
                 onChoose={(value) => setParam(CRUST_PARAM_IDS.multiBand, value)}
             />
         </div>
-        <div className="h-28 @[720px]:h-[190px]">
-            <CrustBandsDisplay
-                multiBand={patch.multiBand}
-                crossover1={patch.crossover1}
-                crossover2={patch.crossover2}
-            />
+        <div className="relative min-h-28 flex-1 @[720px]:min-h-18">
+            <div className="absolute inset-0">
+                <CrustBandsDisplay
+                    multiBand={patch.multiBand}
+                    crossover1={patch.crossover1}
+                    crossover2={patch.crossover2}
+                />
+            </div>
         </div>
     </div>
 );
@@ -222,7 +225,7 @@ const DitherSection = ({ patch, setParam }: ViewProps): ReactElement => (
 /** What the limiter does to the signal's shape on its way through: style, stereo, bands and dither. */
 export const CrustRoutingView = ({ patch, setParam }: ViewProps): ReactElement => (
     // On the right, the gutter the scroll region reserves counts toward the margin, whatever its width.
-    <div className="grid grid-cols-1 gap-y-3.5 pt-1.5 pr-[max(0px,calc(100%+1.5rem-100cqw))] pl-2 @[720px]:grid-cols-[280px_38px_minmax(0,1fr)]">
+    <div className="grid grow grid-cols-1 grid-rows-[auto_1fr] gap-y-3.5 pt-1.5 pr-[max(0px,calc(100%+1.5rem-100cqw))] pb-2 pl-2 @[720px]:grid-cols-[280px_38px_minmax(0,1fr)] @[720px]:grid-rows-[1fr]">
         <div className={COLUMN_CLASS_NAME}>
             <StyleSection patch={patch} setParam={setParam} />
             <StereoSection patch={patch} setParam={setParam} />
