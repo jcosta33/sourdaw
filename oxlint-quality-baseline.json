@@ -1061,7 +1061,7 @@
     },
     "src/components/ui/slider.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         }
     },
     "src/helpers/__tests__/offlineWorkletRenderHarness.ts": {
