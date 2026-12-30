@@ -32,7 +32,7 @@ const hardware = await vi.hoisted(async () => {
             return node;
         })
     );
-    return { meters };
+    return { context, createMockAudioNode, meters };
 });
 
 const scheduler = vi.hoisted(() => new Map<string, (time: number, delta: number) => void>());
@@ -74,7 +74,21 @@ describe('real master peak fanout into mixer displays', () => {
         vi.unstubAllGlobals();
     });
 
-    it('shares the actual drained master sample with the peak hold and instantaneous meter in one frame', () => {
+    it('shares the actual drained master sample between the peak hold and both sides in one frame', () => {
+        // Only their ratio is the meter's to use, so no amplitude here equals a level the accumulator holds.
+        const sides = { left: 0.375, right: 0.1875 };
+        const tapAnalyser = (side: keyof typeof sides) => {
+            const analyser = hardware.createMockAudioNode('analyser');
+            analyser.getFloatTimeDomainData.mockImplementation((samples: Float32Array) => {
+                samples.fill(sides[side]);
+            });
+            return analyser;
+        };
+        // The display tap is built on the first meter read, so its two analysers are the next ones made.
+        hardware.context.createAnalyser
+            .mockImplementationOnce(() => tapAnalyser('left'))
+            .mockImplementationOnce(() => tapAnalyser('right'));
+        const sideValues = () => screen.getAllByRole('meter').map((meter) => meter.getAttribute('aria-valuetext'));
         render(
             <TooltipProvider>
                 <MixerLevelReadout channelName="Master" trackId={null} control={null} value={null} />
@@ -85,32 +99,36 @@ describe('real master peak fanout into mixer displays', () => {
         const firstReader = getMasterPeakLevel(1234);
         expect(firstReader).toBe(0.5);
         expect(accumulator[0]).toBe(0);
-        expect(scheduler.size).toBe(2);
+        expect(scheduler.size).toBe(3);
         const hold = screen.getByTitle('Peak n/a');
         for (const tick of scheduler.values()) {
             act(() => tick(1234, 16));
         }
         expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
-        expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', '-6.0 dB');
+        expect(sideValues()).toEqual(['-6.0 dB', '-12.0 dB']);
         accumulator[0] = 0.25;
+        sides.left = 0.1875;
         for (const tick of scheduler.values()) {
             act(() => tick(1235, 16));
         }
         expect(accumulator[0]).toBe(0);
         expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
-        expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', '-12.0 dB');
+        expect(sideValues()).toEqual(['-12.0 dB', '-12.0 dB']);
+        sides.left = 0;
+        sides.right = 0;
         for (const tick of scheduler.values()) {
             act(() => tick(1236, 16));
         }
-        expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', '-60.0 dB');
+        expect(sideValues()).toEqual(['-60.0 dB', '-60.0 dB']);
         expect(hold).toHaveAttribute('title', 'Peak -6.0 dB. Click to reset');
         fireEvent.click(hold);
         expect(hold).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
         accumulator[0] = 1;
+        sides.left = 0.375;
         for (const tick of scheduler.values()) {
             act(() => tick(1237, 16));
         }
-        expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', '0.0 dB');
+        expect(sideValues()).toEqual(['0.0 dB', '-60.0 dB']);
         expect(hold).toHaveAttribute('title', 'Peak 0.0 dB. Click to reset');
     });
 });

@@ -204,6 +204,7 @@ const publishLaneModuleFiles = [
     'scripts/publish-lane/github-queries.ts',
     'scripts/publish-lane/adoption.ts',
     'scripts/publish-lane/ports.ts',
+    'scripts/formattingSizeAdvisory.ts',
 ];
 
 function removeTemporaryDirectory(root: string): void {
@@ -2100,9 +2101,7 @@ describe('package scripts and gitignore', () => {
             { head: initial.headRefOid, main: 'a'.repeat(40) },
         ]);
         expect(receiptBody).toContain(`head: ${initial.headRefOid}`);
-        expect(receiptBody).toContain(
-            'Tested Inspect the stack — Observed The dependent PR targets the approved branch'
-        );
+        expect(receiptBody).toContain('Inspect the stack — The dependent PR targets the approved branch');
         expect(retargets).toEqual([{ number: 2601, base: 'main' }]);
         expect(trackerCompletions).toEqual([2406]);
         expect(logs).toEqual([

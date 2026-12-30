@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
+import {
+    launch_from_template,
+    launch_new_project,
+    open_browser_instrument,
+    open_browser_project_settings,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -21,11 +27,12 @@ test.describe('Instrument panels via Browser', () => {
         await launch_new_project(page);
     });
 
-    test('Fermenter card creates a track and opens the panel with the Macro combobox', async ({ page }) => {
+    test('Fermenter card creates a track and opens the panel with a macro chosen', async ({ page }) => {
         await open_browser_instrument({ page, instrument: 'Fermenter' });
 
-        // The Macro rig combobox is always visible in the Fermenter panel.
-        await expect(page.getByRole('combobox', { name: 'Macro' })).toBeVisible();
+        // The macro rig is always visible in the Fermenter panel, with a macro chosen.
+        const rig = page.getByRole('complementary', { name: 'Macro rig', exact: true });
+        await expect(rig.getByRole('button', { name: 'Brightness', exact: true, pressed: true })).toBeVisible();
     });
 
     test('Toaster card opens the panel with the kit search input', async ({ page }) => {
@@ -168,7 +175,7 @@ test.describe('Browser tab switching', () => {
         await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
         await expect(browser.getByText(/Effects/i).first()).toBeVisible();
 
-        await browser.getByRole('tab', { name: 'Project', exact: true }).click();
+        await open_browser_project_settings(page);
         await expect(browser.getByText(/Project/i).first()).toBeVisible();
     });
 });

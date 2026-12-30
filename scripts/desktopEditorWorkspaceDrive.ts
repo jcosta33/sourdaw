@@ -476,11 +476,11 @@ async function observeFermenterWorkspace(
         const host = await box(dialog.locator('../..'));
         await waitRectangle(dialog, {
             width: Math.min(1200, host.width - 32),
-            height: Math.min(760, host.height - 32),
+            height: Math.min(656, host.height - 32),
         });
         const initial = await fitted(dialog, row);
         near(initial.width, Math.min(1200, host.width - 32));
-        near(initial.height, Math.min(760, host.height - 32));
+        near(initial.height, Math.min(656, host.height - 32));
         near(initial.x, host.x + (host.width - initial.width) / 2);
         near(initial.y, host.y + (host.height - initial.height) / 2);
     });

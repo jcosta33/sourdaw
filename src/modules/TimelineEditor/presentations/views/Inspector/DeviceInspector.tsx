@@ -166,6 +166,7 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
     return (
         <InspectorBody className="@container">
             <div
+                data-device-view-header=""
                 data-testid="device-inspector-header"
                 className="sticky top-0 z-10 -mx-[11px] -mt-[13px] -mb-2 border-b border-border-soft bg-(--surface-plate-top) px-[11px] pt-[13px] pb-[7px]"
             >

@@ -44,7 +44,8 @@ test.describe('Toaster and Fermenter device panels', () => {
 
     test('Fermenter and Toaster can be opened sequentially', async ({ page }) => {
         await open_browser_instrument({ page, instrument: 'Fermenter' });
-        await expect(page.getByRole('combobox', { name: 'Macro' })).toBeVisible();
+        const rig = page.getByRole('complementary', { name: 'Macro rig', exact: true });
+        await expect(rig.getByRole('button', { name: 'Brightness', exact: true, pressed: true })).toBeVisible();
         await closeInstrument(page, 'Fermenter');
         await open_browser_instrument({ page, instrument: 'Toaster' });
         await page.getByRole('button', { name: 'Kits', exact: true }).click();

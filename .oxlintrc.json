@@ -1254,7 +1254,6 @@
                 "src/modules/BrowserAi/useCases/renderDdspInstrument.ts",
                 "src/modules/ControlSurface/presentations/views/__tests__/midiLearnCapability.integration.spec.tsx",
                 "src/modules/DawInterchange/useCases/__tests__/parseProjectXml.spec.ts",
-                "src/modules/Fermenter/presentations/components/FmSection.tsx",
                 "src/modules/GrandBoule/models/GrandBoulePerNoteParams.ts",
                 "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
                 "src/modules/Levain/presentations/components/ArticulationList.tsx",
@@ -1280,7 +1279,6 @@
         {
             // Burn-down baseline for promise/always-return: these files already violate it. A path leaves once the file complies; none is ever added.
             "files": [
-                "electron/main.ts",
                 "electron/scanWorker.ts",
                 "electron/shellComposition.ts",
                 "electron/shutdown.ts",
@@ -1370,7 +1368,6 @@
                 "src/modules/Project/useCases/projectPersistence/helpers/__tests__/runProjectLoadTransaction.spec.ts",
                 "src/modules/Project/useCases/projectPersistence/saveProject/initPluginStateDirtyTracking.ts",
                 "src/modules/TimelineEditor/presentations/views/ClipView/PianoRollContextMenu.tsx",
-                "src/modules/TimelineEditor/presentations/views/Inspector/SendsEditor.tsx",
                 "src/modules/Toaster/useCases/setMorphPosition/commitToasterMorphKitChange.ts",
                 "src/modules/Transport/handlers/transport/handleRehearseSection.ts",
                 "src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts",

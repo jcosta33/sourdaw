@@ -50,6 +50,8 @@ test.describe('Onboarding tour (fresh profile, no bypass)', () => {
         await expect(tour).toBeVisible();
         await expect(tour.getByText('Step 1 of 10')).toBeVisible();
         await expect(tour.getByRole('heading', { name: 'Transport' })).toBeVisible();
+        await expect(tour.getByText('Tracks with recorded or imported material play back from here.')).toBeVisible();
+        await expect(tour.getByText(/pre-wired|hear what you've got/i)).toHaveCount(0);
         await expect(tour.getByRole('button', { name: 'Back' })).toBeDisabled();
     });
 

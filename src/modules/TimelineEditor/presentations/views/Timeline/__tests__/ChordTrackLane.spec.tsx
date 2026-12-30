@@ -2042,15 +2042,15 @@ describe('ChordTrackLane', () => {
             render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
 
             expect(screen.getByRole('button', { name: 'Fm7 chord at beat 0' })).toHaveTextContent('Fm7');
-            const dbChip = screen.getByRole('button', { name: 'Dbmaj7 chord at beat 4' });
-            expect(dbChip).toHaveTextContent('Dbmaj7');
-            expect(dbChip).toHaveAttribute('title', 'Dbmaj7 — 4 beats');
-            const abChip = screen.getByRole('button', { name: 'Ab chord at beat 8' });
-            expect(abChip).toHaveTextContent('Ab');
-            expect(abChip).toHaveAttribute('title', 'Ab — 4 beats');
-            const ebChip = screen.getByRole('button', { name: 'Eb chord at beat 12' });
-            expect(ebChip).toHaveTextContent('Eb');
-            expect(ebChip).toHaveAttribute('title', 'Eb — 4 beats');
+            const dbChip = screen.getByRole('button', { name: 'D♭maj7 chord at beat 4' });
+            expect(dbChip).toHaveTextContent('D♭maj7');
+            expect(dbChip).toHaveAttribute('title', 'D♭maj7 — 4 beats');
+            const abChip = screen.getByRole('button', { name: 'A♭ chord at beat 8' });
+            expect(abChip).toHaveTextContent('A♭');
+            expect(abChip).toHaveAttribute('title', 'A♭ — 4 beats');
+            const ebChip = screen.getByRole('button', { name: 'E♭ chord at beat 12' });
+            expect(ebChip).toHaveTextContent('E♭');
+            expect(ebChip).toHaveAttribute('title', 'E♭ — 4 beats');
         });
 
         it('spells the chord context menu and dispatches numeric root when a flat root is chosen', () => {
@@ -2060,17 +2060,17 @@ describe('ChordTrackLane', () => {
             };
             render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
 
-            fireEvent.keyDown(screen.getByRole('button', { name: 'Dbmaj7 chord at beat 4' }), { key: 'Enter' });
-            const menu = screen.getByRole('menu', { name: 'Chord actions for Dbmaj7' });
-            expect(within(menu).getByText('Dbmaj7')).toBeInTheDocument();
+            fireEvent.keyDown(screen.getByRole('button', { name: 'D♭maj7 chord at beat 4' }), { key: 'Enter' });
+            const menu = screen.getByRole('menu', { name: 'Chord actions for D♭maj7' });
+            expect(within(menu).getByText('D♭maj7')).toBeInTheDocument();
 
             const rootGroup = within(menu).getByRole('group', { name: 'Root' });
             const roots = within(rootGroup)
                 .getAllByRole('menuitemradio')
                 .map((item) => item.textContent);
-            expect(roots).toEqual(['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']);
+            expect(roots).toEqual(['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B']);
 
-            fireEvent.click(within(rootGroup).getByRole('menuitemradio', { name: 'Ab' }));
+            fireEvent.click(within(rootGroup).getByRole('menuitemradio', { name: 'A♭' }));
             expectAction({ type: 'updateChordEvent', payload: { eventId: 'c1', root: 8 } });
         });
 
@@ -2084,20 +2084,20 @@ describe('ChordTrackLane', () => {
                 .filter((text) => text.startsWith('Add '));
             expect(addLabels).toEqual([
                 'Add C',
-                'Add Db',
+                'Add D♭',
                 'Add D',
-                'Add Eb',
+                'Add E♭',
                 'Add E',
                 'Add F',
-                'Add Gb',
+                'Add G♭',
                 'Add G',
-                'Add Ab',
+                'Add A♭',
                 'Add A',
-                'Add Bb',
+                'Add B♭',
                 'Add B',
             ]);
 
-            fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add Ab' }));
+            fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add A♭' }));
             expectAction({
                 type: 'addChordEvent',
                 payload: { beat: 31, root: 8, quality: 'major', duration: 4 },
@@ -2109,19 +2109,19 @@ describe('ChordTrackLane', () => {
             chooseOption('menuitem', 'Add chord');
 
             const picker = screen.getByRole('menu', { name: 'Choose a chord' });
-            expect(within(picker).getByRole('button', { name: 'Dbmaj7' })).toBeInTheDocument();
-            expect(within(picker).getByRole('button', { name: 'Ab' })).toBeInTheDocument();
-            expect(within(picker).getByRole('button', { name: 'Eb' })).toBeInTheDocument();
-            expect(within(picker).getByRole('button', { name: 'Gb' })).toBeInTheDocument();
-            expect(within(picker).getByRole('button', { name: 'Bb' })).toBeInTheDocument();
-            for (const heading of ['Db', 'Eb', 'Gb', 'Ab', 'Bb']) {
+            expect(within(picker).getByRole('button', { name: 'D♭maj7' })).toBeInTheDocument();
+            expect(within(picker).getByRole('button', { name: 'A♭' })).toBeInTheDocument();
+            expect(within(picker).getByRole('button', { name: 'E♭' })).toBeInTheDocument();
+            expect(within(picker).getByRole('button', { name: 'G♭' })).toBeInTheDocument();
+            expect(within(picker).getByRole('button', { name: 'B♭' })).toBeInTheDocument();
+            for (const heading of ['D♭', 'E♭', 'G♭', 'A♭', 'B♭']) {
                 expect(within(picker).getAllByText(heading).length).toBeGreaterThanOrEqual(2);
             }
         });
 
         it.each([
-            { key: 'ArrowRight', said: 'Moved Ab chord to beat 4.25.' },
-            { key: 'Delete', said: 'Removed Ab chord at beat 4.' },
+            { key: 'ArrowRight', said: 'Moved A♭ chord to beat 4.25.' },
+            { key: 'Delete', said: 'Removed A♭ chord at beat 4.' },
         ])('announces the flat-spelled chord name after $key', async ({ key, said }) => {
             mockCommittedAction();
             mockChordState = {
@@ -2129,7 +2129,7 @@ describe('ChordTrackLane', () => {
                 events: [{ id: 'c1', beat: 4, duration: 4, root: 8, quality: 'major' }],
             };
             render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-            const chip = screen.getByRole('button', { name: 'Ab chord at beat 4' });
+            const chip = screen.getByRole('button', { name: 'A♭ chord at beat 4' });
 
             await runAndSettle(() => fireEvent.keyDown(chip, { key }));
 

@@ -25,7 +25,7 @@ type TrackInspectorProps = {
     track: Track;
     allTracks: Track[];
     onSelectClip: (id: string) => void;
-    onSelectDevice: (id: string) => void;
+    onSelectDevice: (id: string, byKeyboard: boolean) => void;
     signalFlowExpanded: boolean;
     onSignalFlowExpandedChange: (expanded: boolean) => void;
 };

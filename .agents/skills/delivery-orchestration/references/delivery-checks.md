@@ -158,11 +158,13 @@ failure or timeout of that refresh is reported on one line and never fails a com
 ### Manual test report
 
 An open delivery requires `--manual-test-report <json>`. `head` must be the full lowercase reviewed
-commit SHA. `tested` lists `{ action, observed, outcome: "passed" }` for checks performed.
-`untested` lists `{ behavior, reason }` for each behavior that could not be tested, including
-unavailable resources or a change that cannot be exercised. The report is required even when
-`tested` is empty; an all-untested report must still name each behavior and its concrete reason.
-Recovery of an already merged pull request uses its historical receipt.
+commit SHA. `tested` lists `{ action, observed, outcome: "passed" }` for manual checks performed.
+`untested` lists `{ behavior, reason }` for each behavior you did not test; write the reason as
+"Did not test because ..." and give the concrete obstacle, such as unavailable resources or a change
+that cannot be exercised. Do not substitute automated test or CI results for that reason. The
+receipt prints your tested and untested entries without adding Tested or Untested labels. The
+report is required even when `tested` is empty; an all-untested report must still name each behavior
+and its concrete reason. Recovery of an already merged pull request uses its historical receipt.
 
 ## CI admission
 

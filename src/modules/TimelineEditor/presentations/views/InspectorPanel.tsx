@@ -18,6 +18,7 @@ import {
     selectDevice,
 } from '#/modules/Arrangement/useCases';
 
+import { useDeviceViewFocus } from '../hooks/useDeviceViewFocus';
 import { useTracks } from '../hooks/useTracks';
 
 import { ClipInspector } from './Inspector/ClipInspector';
@@ -61,6 +62,7 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
 
     const selectedClip = selectedTrack?.clips.find((context) => context.id === wsSelectedClipId) ?? null;
     const selectedDevice = selectedTrack?.devices.find((data) => data.id === selectedDeviceId) ?? null;
+    const openDevice = useDeviceViewFocus({ clipId: wsSelectedClipId, device: selectedDevice }, selectDevice);
 
     const isDeviceView = !!selectedDevice;
     const renderInspectorContent = (): ReactElement => {
@@ -93,7 +95,7 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
                     track={selectedTrack}
                     allTracks={tracks}
                     onSelectClip={selectClipWithFocus}
-                    onSelectDevice={selectDevice}
+                    onSelectDevice={openDevice}
                     signalFlowExpanded={signalFlowExpanded}
                     onSignalFlowExpandedChange={setSignalFlowExpanded}
                 />
@@ -106,7 +108,7 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
                     track={masterTrack}
                     allTracks={tracks}
                     onSelectClip={selectClipWithFocus}
-                    onSelectDevice={selectDevice}
+                    onSelectDevice={openDevice}
                     signalFlowExpanded={signalFlowExpanded}
                     onSignalFlowExpandedChange={setSignalFlowExpanded}
                 />
