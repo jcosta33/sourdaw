@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { configureProjectCommittedLoopSlots } from '#/app/configureProjectCommittedLoopSlots';
-
 const notifyUser = vi.fn();
 
 const trackStoreMock = vi.hoisted(() => ({
@@ -23,6 +21,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: (...args: unknown[]) => notifyUser(...args),
 }));
 
+import { configureProjectCommittedLoopSlots } from '#/app/configureProjectCommittedLoopSlots';
 import { type Clip, type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 
