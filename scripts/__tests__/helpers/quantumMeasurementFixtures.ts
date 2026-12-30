@@ -244,7 +244,7 @@ function runnerWiringFixtureSource(): string {
     );
     const gates = extractBetween(
         source,
-        '    // -- gates, all evaluated BEFORE anything is printed',
+        '    /** @type {string[]} */\n    const failures = [];',
         '    if (failures.length > 0) {'
     );
     return `

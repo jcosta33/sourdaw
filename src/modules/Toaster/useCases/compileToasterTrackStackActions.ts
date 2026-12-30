@@ -1,7 +1,7 @@
 import { compileLoadPresetActions } from '#/modules/Arrangement/useCases';
 import { type AppAction } from '#/utils/handlerContract';
+import { PAD_COLORS } from '#/utils/UI/padColors';
 
-import { PAD_COLORS } from '../models/ToasterKit';
 import { TOASTER_PAD_TRACK_ID_PREFIX } from '../models/ToasterPadTrackId';
 
 import { getAuthoredDefaultPadNames } from './getAuthoredDefaultPadNames';

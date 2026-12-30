@@ -1,6 +1,10 @@
-import { runWithAutomergeStorageTransaction } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    AutomergeStorageTransactionCommittedError,
+    runWithAutomergeStorageTransaction,
+} from '#/infra/store/storage/createAutomergeStorage';
 
 import { type CallbackUndoEntry } from '../models/UndoEntry';
+import { beginUndoNavigation, recordUndoNavigationWrite } from '../stores/undoNavigationStore';
 import { undoStore } from '../stores/undoStore';
 
 function requiresSynchronousTransaction(entry?: CallbackUndoEntry): boolean {
@@ -29,23 +33,40 @@ export function runCallbackTransition(
     rejectedSentinel: unknown,
     options?: { entry?: CallbackUndoEntry }
 ): boolean {
-    if (!requiresSynchronousTransaction(options?.entry)) {
-        return callback() !== rejectedSentinel;
-    }
-    const transaction = runWithAutomergeStorageTransaction(undefined, callback);
-    if (transaction.status === 'threw') {
-        transaction.abort();
-        throw transaction.error;
-    }
-    if (transaction.value === rejectedSentinel) {
-        transaction.abort();
-        return false;
-    }
+    const endNavigation = beginUndoNavigation();
     try {
-        transaction.commit();
-    } catch (error) {
-        transaction.abort();
-        throw error;
+        if (!requiresSynchronousTransaction(options?.entry)) {
+            // This legacy path defers its writes outside a transaction, so it cannot
+            // tell a runtime-state callback from one that writes project truth. Leave
+            // the revision unchanged instead of discarding a newer preview on a
+            // callback that wrote no project truth.
+            return callback() !== rejectedSentinel;
+        }
+        const transaction = runWithAutomergeStorageTransaction(undefined, callback);
+        if (transaction.status === 'threw') {
+            transaction.abort();
+            throw transaction.error;
+        }
+        if (transaction.value === rejectedSentinel) {
+            transaction.abort();
+            return false;
+        }
+        const wroteProject = transaction.hasProjectWrites();
+        try {
+            transaction.commit();
+        } catch (error) {
+            const reachedStorage = error instanceof AutomergeStorageTransactionCommittedError;
+            if (reachedStorage && wroteProject) {
+                recordUndoNavigationWrite();
+            }
+            transaction.abort();
+            throw error;
+        }
+        if (wroteProject) {
+            recordUndoNavigationWrite();
+        }
+        return true;
+    } finally {
+        endNavigation();
     }
-    return true;
 }

@@ -403,6 +403,7 @@ for (const { toasterIndex, kit, padIndex } of [
             await page.getByRole('button', { name: 'Close Toaster', exact: true }).click();
             await open_browser_instrument({ page, instrument: 'Toaster' });
         }
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         const kitPreset = page.getByRole('button', { name: `Load kit ${kit}`, exact: true });
         await kitPreset.click();
         await expect(kitPreset).toHaveAttribute('aria-pressed', 'true');

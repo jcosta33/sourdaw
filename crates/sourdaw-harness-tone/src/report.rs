@@ -1,10 +1,10 @@
-//! What the harness tells the packaged smoke, one line on stderr at a time.
+//! Lines the harness reports on stderr, one at a time.
 
 use std::ffi::OsString;
 use std::io::Write;
 
-/// The variables the packaged smoke asks about. The output reaches public CI
-/// logs, so nothing else of the environment is ever printed.
+/// The environment variables the harness reports. The output reaches public CI
+/// logs, so nothing else of the environment is printed.
 const REPORTED_VARIABLES: [&str; 6] = [
     "DISPLAY",
     "WAYLAND_DISPLAY",
@@ -41,7 +41,6 @@ fn message(line: std::fmt::Arguments<'_>) -> String {
     format!("\n[harness-tone] {line}\n")
 }
 
-/// `harnessEnvironment` in `scripts/packagedHarnessPlugin.ts` parses these.
 fn environment_messages(pid: u32, value_of: impl Fn(&str) -> Option<OsString>) -> Vec<String> {
     REPORTED_VARIABLES
         .iter()
@@ -57,9 +56,6 @@ fn environment_messages(pid: u32, value_of: impl Fn(&str) -> Option<OsString>) -
 mod tests {
     use super::*;
 
-    /// `harnessEnvironment` in `scripts/packagedHarnessPlugin.ts` parses these
-    /// exact bytes, and `scripts/__tests__/linuxAppImageSmoke.spec.ts` feeds
-    /// it the same shape.
     #[test]
     fn each_set_variable_is_one_line_naming_the_process() {
         let messages = environment_messages(4321, |name| match name {

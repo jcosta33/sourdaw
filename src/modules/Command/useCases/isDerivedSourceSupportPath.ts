@@ -379,6 +379,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     searchSamples: noSupportPath,
     createCompGroup: noSupportPath,
     togglePunchRecording: noSupportPath,
+    editLoopStationSlot: noSupportPath,
     toggleLoopRecord: noSupportPath,
     triggerScene: noSupportPath,
     nextSetlistItem: noSupportPath,

@@ -73,6 +73,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         scheduleDeviceKeyOff: vi.fn(),
     };
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         applyNoteExpression: () => {},
@@ -130,6 +131,13 @@ const { handleWebMidiPitchBend } = await import('../handleWebMidiPitchBend');
 const { handleWebMidiCC } = await import('../handleWebMidiCC');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { resetChannelControllerState } = await import('../../../repositories/webMidi/resetChannelControllerState');
+
+const { midiLearnRouting } = await import('../midiLearnRouting');
+midiLearnRouting.configure({
+    getMidiLearnState: () => null,
+    completeMidiLearn: () => undefined,
+    applyMidiMappings: () => undefined,
+});
 
 type HandleWebMidiNoteOffDependencies = Parameters<typeof handleWebMidiNoteOff._factory>[0];
 

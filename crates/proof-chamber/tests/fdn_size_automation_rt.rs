@@ -1,21 +1,18 @@
 //! `size` is an automatable parameter, so writing it is audio-thread work.
 //!
-//! `tests/reverb_process_rt.rs` guards `process` and deliberately leaves every
-//! `set_param` outside its guard, because `set_param("algorithm", …)` rebuilds
-//! the engine and allocates by design. That exemption is correct for
-//! `algorithm`, which arrives from a user click, and wrong for everything the
-//! automation lane writes per block: `handleSetDeviceParameter` reaches
-//! `set_param` on whatever thread the parameter change lands on, and on
+//! `set_param` is reached on whatever thread the parameter change lands on —
+//! `handleSetDeviceParameter` calls it from the automation lane — and on
 //! `wasm32` an allocation there can call `memory.grow()` mid-block.
 //!
-//! `size` is the one such name that rewrote the delay-line tuning, and the
-//! tuning generator returned a freshly built `Vec` on every write. A sweep is
-//! the realistic shape of the failure — a musician drawing a Size envelope —
-//! so a sweep is what runs inside the guard.
+//! `size` is the parameter that rewrites the delay-line tuning, and the tuning
+//! generator returned a freshly built `Vec` on every write. A sweep is the
+//! realistic shape of the failure — a musician drawing a Size envelope — so a
+//! sweep is what runs inside the guard.
 //!
 //! A violation calls `std::alloc::handle_alloc_error`, which aborts the whole
 //! binary rather than failing one case. One test per engine width, for the same
-//! reason `reverb_process_rt.rs` splits per algorithm.
+//! reason the render guard splits per algorithm: an abort would otherwise hide
+//! which width is at fault.
 
 #![cfg(debug_assertions)]
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
@@ -51,7 +48,6 @@ fn sweep_size_under_guard(channels: usize) -> f32 {
     let mut peak = 0.0_f32;
     for block in 0..SWEEP_BLOCKS {
         fill(&mut left, &mut right, (block + 8) * BLOCK);
-        // Full-range triangle sweep: every size value, both directions.
         let phase = (block as f32 / SWEEP_BLOCKS as f32) * 2.0;
         let size = if phase <= 1.0 { phase } else { 2.0 - phase };
 

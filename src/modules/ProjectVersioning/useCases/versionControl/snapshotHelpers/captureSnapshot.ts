@@ -1,6 +1,7 @@
 import { markerStore, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore } from '#/modules/MIDI/stores';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { type ProjectSnapshot } from '../../../models/ProjectVersion';
@@ -27,6 +28,7 @@ export function captureSnapshot(): ProjectSnapshot | null {
         automation: automationStore.value,
         tempoMap: tempoMapStore.value,
         takeLanes: takeLaneStore.value,
+        loopStation: committedLoopStationStore.value ?? { slots: [] },
         timestamp: Date.now(),
     });
     // `new Blob([data]).size` just to measure UTF-8 byte length allocates an

@@ -51,6 +51,8 @@ import {
 } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getAllSidechainRoutes, setSidechainRoutes } from '#/modules/Routing/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
+import { resetLoopStationForProject } from '#/modules/SessionLauncher/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
@@ -342,6 +344,8 @@ describe('track lifecycle and stem import session replay contracts (#8312 slice 
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
+        resetLoopStationForProject();
+        committedLoopStationStore.set({ slots: [] });
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         clearUndoHistory();
         registerProduction();
@@ -436,6 +440,44 @@ describe('track lifecycle and stem import session replay contracts (#8312 slice 
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
         expect(findTrack(TRACK_SENTINEL)?.color).toBe(sentinelColor);
+    });
+
+    it('replays removeTrack across reload with its committed loop slots preserved by the undo mirror', async () => {
+        const loop = {
+            id: 'sentinel-loop',
+            trackId: TRACK_SENTINEL,
+            row: 0,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: 'sentinel-loop-pcm',
+            layers: [
+                {
+                    id: 'sentinel-loop-pcm',
+                    layerIndex: 0,
+                    recordedAt: '2026-12-10T12:00:00.000Z',
+                    muted: false,
+                    volume: 1,
+                },
+            ],
+            volume: 1,
+            quantize: false,
+            fadeBeats: 0.25,
+        };
+        committedLoopStationStore.set({ slots: [loop] });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({
+            type: 'removeTrack',
+            payload: { trackId: TRACK_SENTINEL, expectedKind: 'audio' },
+        });
+        expect(findTrack(TRACK_SENTINEL)).toBeUndefined();
+        expect(committedLoopStationStore.value?.slots).toEqual([]);
+
+        reloadSavedProject();
+        expect(liveTypes('past')).toEqual(['removeTrack']);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(findTrack(TRACK_SENTINEL)).toBeDefined();
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
     });
 
     it('replays importStemSet across reload with folder and two stems', async () => {
