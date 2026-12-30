@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { FERMENTER_PARAMS } from '../FermenterParams';
 import {
     DEFAULT_MACRO_MAPPINGS,
     DEFAULT_PATCH,
     ENGINE_NAMES,
-    FERMENTER_PARAMS,
     FILTER_MODE_NAMES,
     FILTER_MODEL_NAMES,
     FM_ALGORITHM_NAMES,

@@ -89,30 +89,38 @@ describe('DawCompactSelect', () => {
             );
 
         expect(declared(false).get('appearance')).toBe('none');
-        expect(declared(false).get('background-image')).toContain('var(--color-text-tertiary)');
+        expect(declared(false).get('background-image')).toContain('var(--color-choice-idle)');
         expect(declared(false).get('background-image')).not.toMatch(/#|rgb|url\(/u);
         expect(chevronUtilityBody().match(/@[a-z-]+[^{;]*(?=\{)/gu)).toEqual(['@media (forced-colors: active) ']);
         expect(declared(true).get('appearance')).toBe('auto');
         expect(declared(true).get('background-image')).toBe('none');
     });
 
-    it('draws the chevron as two halves of one triangle pointing down', () => {
+    it('draws the chevron as a thin line in two halves of one V pointing down', () => {
         const declarations = chevronRules()
             .filter((rule) => rule.conditional.length === 0)
             .flatMap((rule) => rule.declarations);
         const declared = (name: string): string | undefined =>
-            declarations.find(({ property }) => property === name)?.value.replaceAll(/\s+/gu, ' ');
+            declarations
+                .find(({ property }) => property === name)
+                ?.value.replaceAll(/\s+/gu, ' ')
+                .replaceAll('( ', '(')
+                .replaceAll(' )', ')');
+        // Clear, the token, clear again: a band the icons' stroke wide, with nothing filled beside it.
+        const band =
+            'transparent calc(50% - 0.07px - var(--icon-stroke-width) / 2), ' +
+            'var(--color-choice-idle) calc(50% + 0.43px - var(--icon-stroke-width) / 2), ' +
+            'var(--color-choice-idle) calc(50% - 0.07px + var(--icon-stroke-width) / 2), ' +
+            'transparent calc(50% + 0.43px + var(--icon-stroke-width) / 2)';
 
-        // The left half fills its top right, the right half its top left.
-        expect(declared('background-image')).toBe(
-            'linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0), ' +
-                'linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0)'
-        );
-        // Two 4px halves side by side, once each.
+        // The first layer is the left arm, falling to the right; the second rises from the foot.
+        expect(declared('background-image')).toBe(`linear-gradient(45deg, ${band}), linear-gradient(-45deg, ${band})`);
+        // The first layer lies left of the second, and they meet edge to edge, 2px inside the 10px box.
         expect(declared('background-position')).toBe(
-            'right calc(var(--select-chevron-inset, 10px) + 4px) center, right var(--select-chevron-inset, 10px) center'
+            'right calc(var(--select-chevron-inset, 10px) + 5px) center, ' +
+                'right calc(var(--select-chevron-inset, 10px) + 2px) center'
         );
-        expect(declared('background-size')).toBe('4px 4px');
+        expect(declared('background-size')).toBe('3px 4px');
         expect(declared('background-repeat')).toBe('no-repeat');
     });
 

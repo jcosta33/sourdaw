@@ -398,7 +398,7 @@ describe('LibraryBrowser', () => {
         mocks.getCachedAudioBuffer.mockReturnValue(buffer);
         render(<LibraryBrowser preview={mocks.preview} />);
         fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
-        const known = screen.getByRole('option', { name: 'Sample A known' });
+        const known = screen.getByRole('option', { name: "Sample A known, 120 BPM, fits the song's tempo" });
         act(() => known.focus());
         fireEvent.keyDown(known, { key: 'Enter' });
         expect(mocks.preview.prepareSync).toHaveBeenLastCalledWith(120);
@@ -682,7 +682,7 @@ describe('LibraryBrowser', () => {
         const { unmount } = render(<LibraryBrowser preview={mocks.preview} />);
 
         expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
-        const back = screen.getByRole('button', { name: 'Back to Drums' });
+        const back = screen.getByRole('button', { name: 'Back to Drums from Kits' });
         expect(back).toHaveTextContent('Kits');
         expect(back).toHaveAttribute('title', 'Samples/Drums/Kits');
         fireEvent.click(back);
@@ -697,7 +697,7 @@ describe('LibraryBrowser', () => {
         const topFolder = render(<LibraryBrowser preview={mocks.preview} />);
 
         expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
-        const rootBack = screen.getByRole('button', { name: 'Back to Samples' });
+        const rootBack = screen.getByRole('button', { name: 'Back to Samples from Drums' });
         expect(rootBack).toHaveTextContent('Drums');
         fireEvent.click(rootBack);
         const afterRootBack = libraryStore.value;
@@ -714,7 +714,7 @@ describe('LibraryBrowser', () => {
         const samplesHeader = screen.getByRole('listbox', { name: 'Samples' }).previousElementSibling;
         expect(samplesHeader).toHaveTextContent('Samples');
         expect(samplesHeader).toHaveTextContent('0');
-        const folderListBack = screen.getByRole('button', { name: 'Back to Folders' });
+        const folderListBack = screen.getByRole('button', { name: 'Back to Folders from Samples' });
         expect(folderListBack).toHaveTextContent('Samples');
         fireEvent.click(folderListBack);
         const afterFolderListBack = libraryStore.value;
@@ -1033,7 +1033,7 @@ describe('LibraryBrowser', () => {
         render(<LibraryBrowser preview={mocks.preview} />);
 
         // Inside a root, the crumb names the open folder as a back control to the root, and the root list is hidden.
-        expect(screen.getByRole('button', { name: 'Back to Factory Samples' })).toHaveTextContent('Drums');
+        expect(screen.getByRole('button', { name: 'Back to Factory Samples from Drums' })).toHaveTextContent('Drums');
         expect(screen.queryByRole('button', { name: /^Library folder Factory Samples,/ })).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: 'Play Kick' }));

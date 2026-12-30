@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { OFFERED_MODULATOR_KINDS } from '#/modules/Automation/presentations/views';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
@@ -168,6 +169,29 @@ describe('OnboardingTour', () => {
         render(<OnboardingTour />);
         const liveRegion = screen.getByText(/This is the transport/);
         expect(liveRegion).toHaveAttribute('aria-live', 'polite');
+    });
+
+    it('does not claim a blank project is pre-wired or already has material to play', () => {
+        render(<OnboardingTour />);
+
+        const description = screen.getByText(/This is the transport/);
+        expect(description).toHaveTextContent('Press space to play/pause.');
+        expect(description).toHaveTextContent('Tracks with recorded or imported material play back from here.');
+        expect(description).not.toHaveTextContent(/pre-wired/i);
+        expect(description).not.toHaveTextContent(/hear what you've got/i);
+    });
+
+    it('names only the modulator kinds the New Modulator form offers', () => {
+        storeState.stepIndex = 7;
+        render(<OnboardingTour />);
+
+        const offeredKindNames = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(
+            OFFERED_MODULATOR_KINDS.map(({ label }) => label)
+        );
+        expect(screen.getByText(/device parameter/)).toHaveTextContent(
+            `Add ${offeredKindNames} modulators, then route them to any device parameter. Assign once, automate forever — modulation travels with the source.`
+        );
+        expect(screen.getByText(/device parameter/)).not.toHaveTextContent(/envelope/i);
     });
 
     it('should call dismissOnboardingTour when Skip tour is clicked', async () => {
