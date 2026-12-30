@@ -116,6 +116,8 @@ export type RotaryKnobProps = {
     paramId?: string;
     /** Color tone for the value arc */
     tone?: Tone;
+    /** Any CSS colour for the value arc; wins over `tone`. */
+    arcColor?: string;
     /** Stable semantic owner token; changing it cancels an active drag without committing it. */
     gestureOwner?: string | number;
     /** Optional synchronous authority for controls that serialize competing gestures. */
@@ -142,6 +144,8 @@ function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: b
     return cn('cursor-not-allowed', !dimmed && 'opacity-45');
 }
 
+const resolveArcColor = (arcColor: string | undefined, tone: Tone): string => arcColor ?? TONE_COLORS[tone];
+
 /**
  * RotaryKnob
  * A domed metal cap with a copper rim, inside a ring that lights as the value arc.
@@ -167,6 +171,7 @@ export const RotaryKnob = ({
     onContextMenu,
     paramId,
     tone = 'cyan',
+    arcColor,
     modulations,
     scale = 'linear',
     gestureOwner,
@@ -494,8 +499,8 @@ export const RotaryKnob = ({
 
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
-    const arcColor = TONE_COLORS[tone];
-    const arcBg = bipolar ? buildBipolarArc(normalized, arcColor) : buildUnipolarArc(normalized, arcColor);
+    const arcColorValue = resolveArcColor(arcColor, tone);
+    const arcBg = bipolar ? buildBipolarArc(normalized, arcColorValue) : buildUnipolarArc(normalized, arcColorValue);
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {

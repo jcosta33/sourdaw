@@ -10,6 +10,7 @@ use super::strips::{
     ModAssignmentPayload, ReleaseLiveHoldsPayload, StripStatePayload, Vst3DetectorTargetPayload,
 };
 use crate::commands::engine_transport::TransportMapsPayload;
+use crate::commands::hosted_parameter_touch::HostedTouchPayload;
 use daw_engine::timeline::{
     AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_TIMELINE_BUSES,
     MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
@@ -210,6 +211,12 @@ pub enum GraphCommandPayload {
     WriteDeviceParameter {
         target: DeviceParameterTargetPayload,
         write: DeviceParameterWritePayload,
+    },
+    #[serde(rename_all = "camelCase")]
+    HostedParameterTouch {
+        target: DeviceParameterTargetPayload,
+        #[serde(flatten)]
+        touch: HostedTouchPayload,
     },
     /// Swap the prepared Grinder model and write its parameters in the same
     /// callback command. The values share the immediate parameter budgets.

@@ -98,7 +98,9 @@ describe('a key that turns default', () => {
 
         expect(announced).toContain('modules/SessionLauncher/presentations/views/LoopStationPanel.tsx: aria-pressed');
         expect(announced).toContain('modules/TimelineEditor/presentations/views/ClipView.tsx: aria-pressed');
-        expect(announced).toContain('modules/MixerConsole/presentations/views/MixerPanel.tsx: aria-expanded');
+        expect(announced).toContain(
+            'modules/TimelineEditor/presentations/views/ClipView/PianoRollNoteNavigator.tsx: aria-expanded'
+        );
     });
 
     it('excuses only keys that are still there', () => {

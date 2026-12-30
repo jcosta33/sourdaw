@@ -1,9 +1,7 @@
-//! Native offline return-tail coverage and Nightly render invariance.
+//! Native offline return-tail coverage and render invariance.
 //!
-//! The short send-fed delay decay case runs in ordinary PR CI. The broader
-//! invariance cases are `#[ignore]`d and named `render_invariance_*`, so the
-//! nightly job selects them with
-//! `cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored`.
+//! The short send-fed delay decay case runs in ordinary CI. The broader
+//! invariance cases are `#[ignore]`d and run only when selected explicitly.
 //!
 //! The graph is built through the same JSON command surface the app sends and
 //! mapped by the same mapper, so stock devices are the bodies the app places.
@@ -11,7 +9,7 @@
 //! fixed-seed generator: nothing is random per run, and nothing is resampled
 //! (each sample is generated at the rate it renders at).
 //!
-//! What the surface cannot express, and so is absent from the fixture:
+//! What the surface cannot express, and so is absent here:
 //! - a built-in sidechain: `connect-clap-detector` / `connect-vst3-detector`
 //!   key a hosted plugin only, and the offline mapping refuses a VST3 route;
 //! - a tempo map: the surface addresses time in seconds, so "musical time" is
@@ -172,8 +170,7 @@ fn render_invariance_a_built_in_latent_device_nulls_against_its_declared_latency
     // `extra` is the delay the device adds beyond its declared figure by
     // design: the chain's IIR stages (multiband crossovers, imager, exciter)
     // smear an impulse by 4 samples at the shipped defaults, which
-    // `ProofChain::latency_samples` documents as deliberately undeclared
-    // (`crates/daw-dsp/src/proof/chain.rs`, its doc and `latency_contract_tests`).
+    // `ProofChain::latency_samples` documents as deliberately undeclared.
     // With those stages bypassed the chain is a pure delay, so `extra` is 0.
     let pure_delay = json!({ "lim_lookahead": 10.0, "dyn_bypass": 1.0, "img_bypass": 1.0,
                              "exc_bypass": 1.0, "dyneq_bypass": 1.0 });
