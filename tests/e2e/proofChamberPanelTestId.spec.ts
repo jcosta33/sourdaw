@@ -27,9 +27,8 @@ test.describe('ProofChamber (Dutch Oven) panel — add device and drive a knob',
         page,
     }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        await inspector.getByRole('button', { name: 'Add device' }).click();
-
         const devices_before = await inspector.getByRole('button', { name: /^Bypass /i }).count();
+        await inspector.getByRole('button', { name: 'Add device' }).click();
         await page.getByRole('menuitem', { name: /^Dutch Oven$/ }).click();
 
         await expect(inspector.getByRole('button', { name: /^Bypass Dutch Oven$/i })).toBeVisible();
