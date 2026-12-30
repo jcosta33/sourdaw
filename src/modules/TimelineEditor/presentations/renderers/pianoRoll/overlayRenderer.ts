@@ -1,6 +1,11 @@
 import { resolveToken } from '#/utils/UI/resolveToken';
 
+import { parseShare } from './notePalette';
 import { type PianoRollClipWindow, type ViewportRange } from './pianoRollGeometry';
+
+const WASH_ALPHA = 0.06;
+
+const resolveInk = (): string => resolveToken('--color-piano-roll-ink', '#f0ece7');
 
 export type DrawSilentRegionsInput = {
     ctx: CanvasRenderingContext2D;
@@ -22,8 +27,8 @@ export function drawSilentRegions(input: DrawSilentRegionsInput): void {
     const startPx = window.startBeat * beatWidth;
     const endPx = window.endBeat * beatWidth;
     ctx.save();
-    ctx.globalAlpha = 0.55;
-    ctx.fillStyle = resolveToken('--color-bg-tray', '#111111');
+    ctx.globalAlpha = parseShare(resolveToken('--piano-roll-silent-share', '59%'), 0.59);
+    ctx.fillStyle = resolveToken('--color-piano-roll-silent', '#000000');
     const beforeLeftPx = Math.max(0, view.leftPx);
     if (startPx > beforeLeftPx) {
         ctx.fillRect(beforeLeftPx, 0, startPx - beforeLeftPx, noteAreaHeight);
@@ -32,8 +37,8 @@ export function drawSilentRegions(input: DrawSilentRegionsInput): void {
     if (view.rightPx > afterLeftPx) {
         ctx.fillRect(afterLeftPx, 0, view.rightPx - afterLeftPx, noteAreaHeight);
     }
-    ctx.globalAlpha = 0.8;
-    ctx.fillStyle = resolveToken('--color-accent-amber', '#c4aa5f');
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = resolveInk();
     for (const edgePx of [startPx, endPx]) {
         if (edgePx > 0 && edgePx >= view.leftPx && edgePx <= view.rightPx) {
             ctx.fillRect(edgePx, 0, 1, noteAreaHeight);
@@ -59,57 +64,24 @@ export function drawStepCursor(input: DrawStepCursorInput): void {
     const sx = stepBeat * beatWidth;
     const row = pitchToRow.get(stepPitch) ?? -1;
 
+    ctx.save();
+    ctx.globalAlpha = WASH_ALPHA;
+    ctx.fillStyle = resolveInk();
     // Row highlight, across the drawn slice rather than the whole arrangement.
     if (row !== -1) {
-        const sy = row * rowHeight;
-        ctx.fillStyle = 'rgba(160, 90, 120, 0.15)';
-        ctx.fillRect(view.leftPx, sy, view.rightPx - view.leftPx, rowHeight);
+        ctx.fillRect(view.leftPx, row * rowHeight, view.rightPx - view.leftPx, rowHeight);
     }
+    ctx.fillRect(sx, 0, gridSnap * beatWidth, noteAreaHeight);
+    ctx.restore();
 
-    // Column highlight
-    ctx.strokeStyle = 'rgba(160, 90, 120, 0.6)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = resolveToken('--color-playhead', '#f6d3a0');
+    ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(sx, 0);
     ctx.lineTo(sx, noteAreaHeight);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.lineWidth = 1;
-
-    ctx.fillStyle = 'rgba(160, 90, 120, 0.08)';
-    const stepW = gridSnap * beatWidth;
-    ctx.fillRect(sx, 0, stepW, noteAreaHeight);
-}
-
-export type DrawPreviewInput = {
-    ctx: CanvasRenderingContext2D;
-    pitchToRow: Map<number, number>;
-    beatWidth: number;
-    preview: { beat: number; pitch: number; duration: number } | null;
-    rowHeight: number;
-};
-
-export function drawPreview(input: DrawPreviewInput): void {
-    const { ctx, pitchToRow, beatWidth, preview, rowHeight } = input;
-    if (!preview) {
-        return;
-    }
-    const dpRow = pitchToRow.get(preview.pitch) ?? -1;
-    if (dpRow === -1) {
-        return;
-    }
-    const dpX = preview.beat * beatWidth;
-    const dpY = dpRow * rowHeight;
-    const dpW = preview.duration * beatWidth;
-
-    ctx.fillStyle = 'rgba(200, 190, 170, 0.3)';
-    ctx.beginPath();
-    ctx.roundRect(dpX + 1, dpY + 1, Math.max(4, dpW - 2), rowHeight - 2, 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(200, 190, 170, 0.7)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
 }
 
 export function drawRubberBand(
@@ -119,9 +91,14 @@ export function drawRubberBand(
     if (!rb) {
         return;
     }
-    ctx.fillStyle = 'rgba(180, 170, 160, 0.12)';
+    const ink = resolveInk();
+    ctx.save();
+    ctx.globalAlpha = WASH_ALPHA;
+    ctx.fillStyle = ink;
     ctx.fillRect(rb.x, rb.y, rb.w, rb.h);
-    ctx.strokeStyle = 'rgba(180, 170, 160, 0.5)';
+    ctx.restore();
+
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.strokeRect(rb.x, rb.y, rb.w, rb.h);

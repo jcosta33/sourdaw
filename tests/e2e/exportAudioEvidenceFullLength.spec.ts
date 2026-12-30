@@ -43,20 +43,17 @@ test('exports the complete Nebula Drift mix as a stereo WAV', async ({ page }, t
         await page.keyboard.press(isMac ? 'Meta+Shift+E' : 'Control+Shift+E');
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-            'aria-checked',
-            'false'
-        );
-        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         // Auto-detect tail defaults on, so the manual Tail-seconds field is disabled
-        // and empty until it is toggled off. Toggling exposes the default (2s).
+        // and shows the detected figure. Toggling exposes the default (2s).
         const autoTail = dialog.getByLabel('Auto-detect');
         await expect(autoTail).toBeChecked();
         const tailInput = dialog.getByLabel('Tail seconds');
         await expect(tailInput).toBeDisabled();
-        await expect(tailInput).toHaveValue('');
+        await expect(tailInput).toHaveValue(/^\d+\.\d{2}$/);
         await autoTail.uncheck();
         await expect(tailInput).toBeEnabled();
         await expect(tailInput).toHaveValue('2');

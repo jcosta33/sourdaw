@@ -68,10 +68,10 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.getByRole('dialog', { name: 'Export audio' })).toHaveAccessibleDescription(/Save File picker/);
 
         expect(screen.getByRole('radio', { name: 'Whole project' })).toBeChecked();
-        expect(screen.getByRole('button', { name: /^As mixed$/ })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: /^As mixed$/ })).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: /^Repeatable$/ }));
-        fireEvent.click(screen.getByRole('button', { name: /^-14 LUFS$/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Repeatable$/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^−14 LUFS$/ }));
         expect(screen.getByLabelText('Target loudness')).toHaveValue(-14);
         expect(screen.getByLabelText('True peak ceiling')).toHaveValue(-1);
         expect(start).toBeDisabled();
@@ -80,7 +80,7 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.getByTestId('export-start')).toHaveTextContent('Export stems');
         expect(screen.getByTestId('export-start')).toBeDisabled();
 
-        fireEvent.click(screen.getByRole('button', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
         const renderToClip = screen.getByTestId('export-start');
         expect(renderToClip).toHaveTextContent('Render to clip');
         expect(renderToClip).toBeEnabled();
@@ -136,7 +136,7 @@ describe('ExportDialog browser export readiness', () => {
 
         render(<ExportDialog open onClose={() => {}} />);
 
-        fireEvent.click(screen.getByRole('button', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
         fireEvent.click(screen.getByTestId('export-start'));
 
         await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
@@ -146,6 +146,35 @@ describe('ExportDialog browser export readiness', () => {
 
         await waitFor(() => expect(screen.getByText('Complete')).toBeVisible());
         expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
+    });
+
+    it('takes the corner close key away while exporting and once the export is at 100 percent', async () => {
+        vi.stubGlobal('showSaveFilePicker', vi.fn());
+        let resolveRender: ((buffer: unknown) => void) | undefined;
+        renderOfflineMock.mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    resolveRender = resolve;
+                })
+        );
+        renderToClipMock.mockReturnValue({ ok: true });
+
+        render(<ExportDialog open onClose={() => {}} />);
+
+        // Before an export the corner key is the only one named Close.
+        expect(screen.getByRole('button', { name: 'Close' })).not.toHaveTextContent('Close');
+
+        fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByTestId('export-start'));
+
+        await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
+        expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+
+        resolveRender?.({});
+
+        await waitFor(() => expect(screen.getByText('Complete')).toBeVisible());
+        // At 100 percent the foot's own key is named Close, and it is the only one.
+        expect(screen.getByRole('button', { name: 'Close' })).toHaveTextContent('Close');
     });
 
     it('shows Cancelled status detail during the post-cancel window instead of In progress', async () => {
@@ -160,7 +189,7 @@ describe('ExportDialog browser export readiness', () => {
 
         render(<ExportDialog open onClose={() => {}} />);
 
-        fireEvent.click(screen.getByRole('button', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
         fireEvent.click(screen.getByTestId('export-start'));
 
         await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());

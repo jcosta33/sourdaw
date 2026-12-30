@@ -1,14 +1,13 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, type ReactNode, useId, useState } from 'react';
 
-import { DawChooserCard } from '#/components/daw/DawChooserCard';
+import { XIcon } from 'lucide-react';
+import { RadioGroup } from 'radix-ui';
+
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
-import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawDialogBody } from '#/components/daw/DawDialogBody';
-import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
-import { DawDialogSection } from '#/components/daw/DawDialogSection';
-import { Grid, Row, Stack } from '#/components/layout';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '#/components/ui/dialog';
 
 import { type BounceOptions } from '../../useCases/freezeBounce/bounceTrack';
 
@@ -23,16 +22,138 @@ type BounceOptionsDialogProps = {
     onConfirm: (options: BounceOptions) => void;
 };
 
-const normalizationOptions = ['off', 'protection', 'full'] as const satisfies readonly BounceOptions['normalization'][];
-const tailHandlingOptions = ['auto', 'manual', 'off'] as const satisfies readonly BounceOptions['tailHandling'][];
+type Choice<TValue extends string> = {
+    value: TValue;
+    label: string;
+};
 
-function isNormalization(value: string): value is BounceOptions['normalization'] {
-    return normalizationOptions.includes(value as BounceOptions['normalization']);
+const DESTINATION_CHOICES: Choice<BounceOptions['destination']>[] = [
+    { value: 'new-track', label: 'New Track' },
+    { value: 'replace', label: 'Replace' },
+];
+
+const DESTINATION_CAPTIONS: Record<BounceOptions['destination'], string> = {
+    'new-track': 'Create a fresh audio track',
+    replace: 'In-place replacement',
+};
+
+const NORMALIZATION_CHOICES: Choice<BounceOptions['normalization']>[] = [
+    { value: 'off', label: 'Off' },
+    { value: 'protection', label: 'Peak Protection' },
+    { value: 'full', label: 'Full Normalize' },
+];
+
+const TAIL_HANDLING_CHOICES: Choice<BounceOptions['tailHandling']>[] = [
+    { value: 'auto', label: 'Auto (Detect)' },
+    { value: 'manual', label: 'Fixed (5s)' },
+    { value: 'off', label: 'None (Strict)' },
+];
+
+const SIGNAL_CHAIN_CHOICES = [
+    { key: 'includeInserts', label: 'Include Inserts', caption: 'Bake all plugins into the audio' },
+    { key: 'includeSends', label: 'Include Sends', caption: 'Capture return effects' },
+    { key: 'includeAutomation', label: 'Include Automation', caption: 'Commit volume and pan movements' },
+] as const;
+
+const NamedRow = ({ name, children }: { name: string; children: ReactNode }): ReactElement => (
+    <div className="grid grid-cols-[112px_1fr]">
+        <span className="text-xs leading-7 text-text-secondary">{name}</span>
+        <div className="min-w-0">{children}</div>
+    </div>
+);
+
+type SegmentedChoiceProps<TValue extends string> = {
+    label: string;
+    choices: Choice<TValue>[];
+    value: TValue;
+    onChange: (value: TValue) => void;
+    /** Give every key the same width instead of one that follows its text. */
+    equalKeys?: boolean;
+    describedBy?: string;
+};
+
+function SegmentedChoice<TValue extends string>({
+    label,
+    choices,
+    value,
+    onChange,
+    equalKeys = false,
+    describedBy,
+}: SegmentedChoiceProps<TValue>): ReactElement {
+    const choose = (next: string) => {
+        const chosen = choices.find((choice) => choice.value === next);
+        if (chosen) {
+            onChange(chosen.value);
+        }
+    };
+
+    return (
+        <RadioGroup.Root aria-label={label} aria-describedby={describedBy} value={value} onValueChange={choose}>
+            <DawKeySlot size="panel" fullWidth={equalKeys}>
+                {choices.map((choice) => (
+                    <RadioGroup.Item key={choice.value} value={choice.value} asChild>
+                        <Button variant="segment" size="panel-segment">
+                            {choice.label}
+                        </Button>
+                    </RadioGroup.Item>
+                ))}
+            </DawKeySlot>
+        </RadioGroup.Root>
+    );
 }
 
-function isTailHandling(value: string): value is BounceOptions['tailHandling'] {
-    return tailHandlingOptions.includes(value as BounceOptions['tailHandling']);
-}
+const DestinationRow = ({
+    value,
+    onChange,
+}: {
+    value: BounceOptions['destination'];
+    onChange: (value: BounceOptions['destination']) => void;
+}): ReactElement => {
+    const captionId = useId();
+
+    return (
+        <NamedRow name="Destination">
+            <SegmentedChoice
+                label="Destination"
+                choices={DESTINATION_CHOICES}
+                value={value}
+                onChange={onChange}
+                describedBy={captionId}
+                equalKeys
+            />
+            <p id={captionId} className="mt-[5px] text-caption leading-[15px] text-text-tertiary">
+                {DESTINATION_CAPTIONS[value]}
+            </p>
+        </NamedRow>
+    );
+};
+
+const SignalChainRow = ({
+    options,
+    onChange,
+}: {
+    options: BounceOptions;
+    onChange: (options: BounceOptions) => void;
+}): ReactElement => (
+    <NamedRow name="Signal Chain">
+        <div role="group" aria-label="Signal Chain" className="mt-[2px] flex flex-col gap-2.5">
+            {SIGNAL_CHAIN_CHOICES.map((choice) => (
+                <Row
+                    key={choice.key}
+                    as="label"
+                    className="grid cursor-pointer grid-cols-[14px_1fr] gap-x-2 gap-y-0.5 text-choice-idle has-[:checked]:text-choice"
+                >
+                    <DawCompactCheckbox
+                        checked={options[choice.key]}
+                        onChange={(event) => onChange({ ...options, [choice.key]: event.target.checked })}
+                    />
+                    <span className="text-[13px] leading-[18px]">{choice.label}</span>
+                    <span className="col-start-2 text-caption leading-[15px] text-text-tertiary">{choice.caption}</span>
+                </Row>
+            ))}
+        </div>
+    </NamedRow>
+);
 
 export const BounceOptionsDialog = ({
     track,
@@ -56,134 +177,65 @@ export const BounceOptionsDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-md p-0 overflow-hidden">
-                <DialogHeader className="p-6 pb-0">
-                    <DialogTitle className="text-base font-semibold">Bounce {track.name}</DialogTitle>
-                    <DialogDescription className="mt-0.5 text-xs tracking-wide text-muted-foreground">
+            {/* The 1px border is part of the 480px, so the 23px side paddings put the content 24px in. */}
+            <DialogContent
+                frame="flush"
+                showCloseButton={false}
+                className="flex max-h-[calc(100dvh-2rem)] w-[480px] flex-col sm:max-w-[calc(100%-2rem)]"
+            >
+                <div className="pt-[18px] pr-[53px] pb-[13px] pl-[23px]">
+                    <DialogTitle className="text-xl leading-[26px] wrap-anywhere">Bounce {track.name}</DialogTitle>
+                </div>
+
+                <div className="flex min-h-0 scroll-py-2 flex-col gap-5 overflow-y-auto px-[23px] pb-5">
+                    <DialogDescription className="text-caption leading-[15px] text-text-tertiary">
                         Render this track to a high-quality audio clip.
                     </DialogDescription>
-                </DialogHeader>
 
-                <DawDialogBody className="p-6 pt-4 space-y-6">
-                    <DawDialogSection title="Destination">
-                        <Grid cols={2} gap={2}>
-                            <DawChooserCard
-                                compact
-                                selection="pick-one"
-                                title="New Track"
-                                description="Create a fresh audio track"
-                                active={options.destination === 'new-track'}
-                                onClick={() => setOptions({ ...options, destination: 'new-track' })}
-                            />
-                            <DawChooserCard
-                                compact
-                                selection="pick-one"
-                                title="Replace"
-                                description="In-place replacement"
-                                active={options.destination === 'replace'}
-                                onClick={() => setOptions({ ...options, destination: 'replace' })}
-                            />
-                        </Grid>
-                    </DawDialogSection>
+                    <DestinationRow
+                        value={options.destination}
+                        onChange={(destination) => setOptions({ ...options, destination })}
+                    />
 
-                    <DawDialogSection title="Signal Chain">
-                        <Stack gap={3}>
-                            <Row gap={3} as="label" className="cursor-pointer group">
-                                <DawCompactCheckbox
-                                    checked={options.includeInserts}
-                                    onChange={(event) =>
-                                        setOptions({ ...options, includeInserts: event.target.checked })
-                                    }
-                                />
-                                <Stack gap={0.5}>
-                                    <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
-                                        Include Inserts
-                                    </span>
-                                    <span className="text-[11px] text-text-tertiary leading-tight">
-                                        Bake all plugins into the audio
-                                    </span>
-                                </Stack>
-                            </Row>
+                    <SignalChainRow options={options} onChange={setOptions} />
 
-                            <Row gap={3} as="label" className="cursor-pointer group">
-                                <DawCompactCheckbox
-                                    checked={options.includeSends}
-                                    onChange={(event) => setOptions({ ...options, includeSends: event.target.checked })}
-                                />
-                                <Stack gap={0.5}>
-                                    <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
-                                        Include Sends
-                                    </span>
-                                    <span className="text-[11px] text-text-tertiary leading-tight">
-                                        Capture return effects
-                                    </span>
-                                </Stack>
-                            </Row>
-
-                            <Row gap={3} as="label" className="cursor-pointer group">
-                                <DawCompactCheckbox
-                                    checked={options.includeAutomation}
-                                    onChange={(event) =>
-                                        setOptions({ ...options, includeAutomation: event.target.checked })
-                                    }
-                                />
-                                <Stack gap={0.5}>
-                                    <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
-                                        Include Automation
-                                    </span>
-                                    <span className="text-[11px] text-text-tertiary leading-tight">
-                                        Commit volume and pan movements
-                                    </span>
-                                </Stack>
-                            </Row>
-                        </Stack>
-                    </DawDialogSection>
-
-                    <Grid cols={2} gap={4}>
-                        <DawDialogSection title="Normalization">
-                            <DawCompactSelect
-                                size="md"
-                                className="w-full"
+                    <div className="flex flex-col gap-2.5">
+                        <NamedRow name="Normalization">
+                            <SegmentedChoice
+                                label="Normalization"
+                                choices={NORMALIZATION_CHOICES}
                                 value={options.normalization}
-                                onChange={(event) => {
-                                    if (isNormalization(event.target.value)) {
-                                        setOptions({ ...options, normalization: event.target.value });
-                                    }
-                                }}
-                            >
-                                <option value="off">Off</option>
-                                <option value="protection">Peak Protection</option>
-                                <option value="full">Full Normalize</option>
-                            </DawCompactSelect>
-                        </DawDialogSection>
+                                onChange={(normalization) => setOptions({ ...options, normalization })}
+                            />
+                        </NamedRow>
 
-                        <DawDialogSection title="Tail Handling">
-                            <DawCompactSelect
-                                size="md"
-                                className="w-full"
+                        <NamedRow name="Tail Handling">
+                            <SegmentedChoice
+                                label="Tail Handling"
+                                choices={TAIL_HANDLING_CHOICES}
                                 value={options.tailHandling}
-                                onChange={(event) => {
-                                    if (isTailHandling(event.target.value)) {
-                                        setOptions({ ...options, tailHandling: event.target.value });
-                                    }
-                                }}
-                            >
-                                <option value="auto">Auto (Detect)</option>
-                                <option value="manual">Fixed (5s)</option>
-                                <option value="off">None (Strict)</option>
-                            </DawCompactSelect>
-                        </DawDialogSection>
-                    </Grid>
-                </DawDialogBody>
+                                onChange={(tailHandling) => setOptions({ ...options, tailHandling })}
+                            />
+                        </NamedRow>
+                    </div>
+                </div>
 
-                <DawDialogFooter align="end" className="px-6">
-                    <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+                <div aria-hidden="true" className="daw-groove-x h-0.5 shrink-0" />
+                <Row justify="end" gap={3} className="px-[23px] py-[15px]">
+                    <Button variant="ghost" onClick={() => onOpenChange(false)}>
                         Cancel
                     </Button>
-                    <Button variant="default" size="sm" onClick={handleConfirm}>
+                    <Button variant="primary" onClick={handleConfirm}>
                         Render
                     </Button>
-                </DawDialogFooter>
+                </Row>
+
+                {/* Last in the document, so opening the dialog still puts focus on the chosen destination. */}
+                <DialogClose asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label="Close" className="absolute top-4 right-[15px]">
+                        <XIcon className="size-4" />
+                    </Button>
+                </DialogClose>
             </DialogContent>
         </Dialog>
     );
