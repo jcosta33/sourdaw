@@ -22,7 +22,7 @@ type PickerTrack = {
     name: string;
     kind: string;
     sends: readonly { busId: string }[];
-    devices: readonly { id?: string; externalInstanceId?: string }[];
+    devices: readonly { id?: string; type: string; externalInstanceId?: string }[];
 };
 type PickerDevice = { id?: string; type: string; name: string; externalInstanceId?: string };
 
