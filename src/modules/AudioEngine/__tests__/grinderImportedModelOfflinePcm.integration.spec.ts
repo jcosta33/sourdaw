@@ -14,6 +14,7 @@ import {
 import { GRINDER_PRESETS, importGrinderNeuralModels, loadGrinderPatchWithAudio } from '#/modules/Grinder/useCases';
 
 import { importWorkletProcessor } from '../testing/importWorkletProcessor';
+import { shippedWasmModule } from '../testing/shippedWasmModules';
 import {
     createNullTestRenderHarness,
     type HarnessRenderContext,
@@ -35,6 +36,7 @@ vi.mock('../transformers/resolveProcessorWasmModule', () => ({ resolveProcessorW
 vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>()),
     fetchWasmModule: async () => ({ module: wasmModule, commit() {}, release() {} }),
+    fetchCompiledWasmModule: (url: string) => Promise.resolve(shippedWasmModule(url)),
 }));
 
 vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
