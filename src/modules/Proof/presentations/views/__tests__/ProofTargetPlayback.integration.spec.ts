@@ -41,6 +41,19 @@ import { createMockAudioContext } from '../../../../../helpers/__tests__/audioCo
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
 import { selectProofPatch } from '../../../useCases/selectProofPatch';
 
+vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>();
+    return {
+        ...actual,
+        ensureWorkletRegistered: vi.fn().mockResolvedValue(undefined),
+        fetchWasmModule: vi.fn().mockResolvedValue({
+            module: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
+            commit: vi.fn(),
+            release: vi.fn(),
+        }),
+    };
+});
+
 fillAudioEngineToken();
 
 describe('master Proof target playback', () => {
@@ -70,6 +83,7 @@ describe('master Proof target playback', () => {
                 constructor(...args: ConstructorParameters<typeof WorkletNode>) {
                     super(...args);
                     this.port.close = vi.fn();
+                    queueMicrotask(() => this.port.onmessage?.(new MessageEvent('message', { data: { type: 'ready' } })));
                 }
             }
         );
@@ -131,14 +145,16 @@ describe('master Proof target playback', () => {
         }
     });
 
-    function initializeMasterPlayback() {
+    async function initializeMasterPlayback() {
         configureRuntimeGraphProjectRevisionValidator((revision) => revision === captureProjectRevision());
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
         initEngineDeviceCollaborators();
-        const initialization = projectTrackToLiveStrip({ trackId: 'master-track' });
-        expect(initialization, JSON.stringify(initialization)).toMatchObject({
-            acceptance: 'accepted',
-            application: 'applied',
+        await vi.waitFor(() => {
+            const initialization = projectTrackToLiveStrip({ trackId: 'master-track' });
+            expect(initialization, JSON.stringify(initialization)).toMatchObject({
+                acceptance: 'accepted',
+                application: 'applied',
+            });
         });
 
         const engine = readAudioEngine();
@@ -151,7 +167,7 @@ describe('master Proof target playback', () => {
         return { engine, strip, nodes };
     }
 
-    async function expectMasterPlayback(fixture: ReturnType<typeof initializeMasterPlayback>): Promise<void> {
+    async function expectMasterPlayback(fixture: Awaited<ReturnType<typeof initializeMasterPlayback>>): Promise<void> {
         const { engine, strip, nodes } = fixture;
         const track = trackStore.value?.tracks.find((candidate) => candidate.id === 'master-track');
         if (!track) {
@@ -185,7 +201,7 @@ describe('master Proof target playback', () => {
     }
 
     it('admits playback after selecting the master Proof target alongside Crust', async () => {
-        const fixture = initializeMasterPlayback();
+        const fixture = await initializeMasterPlayback();
         try {
             await selectProofPatch('a', { kind: 'target', target: 'broadcast' });
             flushAutomergeStorageWrites();
@@ -202,7 +218,7 @@ describe('master Proof target playback', () => {
     });
 
     it('admits playback with an untouched master Proof and Crust', async () => {
-        const fixture = initializeMasterPlayback();
+        const fixture = await initializeMasterPlayback();
         try {
             expect(fixture.nodes.map((node) => node.deviceId)).toEqual(['a', 'c']);
             await expectMasterPlayback(fixture);
