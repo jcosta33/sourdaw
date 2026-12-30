@@ -19,7 +19,7 @@ use super::*;
 /// A hosted Gluten compresses a callback without allocating.
 ///
 /// The body is built outside the guard, where its sidechain buffers
-/// and its lookahead lines are legitimately allocated (ADR 0020), and
+/// and its lookahead lines are legitimately allocated, and
 /// it is registered and spliced the way the mapper registers an
 /// insert — detached with no note store, then placed on the chain — so
 /// what runs inside the guard is the whole callback path a strip

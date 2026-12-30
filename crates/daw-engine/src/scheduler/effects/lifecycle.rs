@@ -128,8 +128,8 @@ impl ActiveEffect {
     /// whenever the figure is non-zero, and the spare leaves over the
     /// retirement route. A body whose figure follows its own bypass is shipped
     /// none at any figure, having no pass on which one could be read
-    /// ([`Self::dry_delay`]). Nothing here allocates or frees (ADR 0020), and a
-    /// restart costs the newly declared latency rather than the ring.
+    /// ([`Self::dry_delay`]). Nothing here allocates or frees, and a restart
+    /// costs the newly declared latency rather than the ring.
     pub(in crate::scheduler) fn aim_dry_line(
         &mut self,
         latency_frames: usize,
@@ -173,15 +173,13 @@ impl ActiveEffect {
     /// ([`Self::dry_delay`]), because the one pass a dry line is read on is the
     /// bypassed pass and that is the pass this body declares 0 on. So this
     /// writes the declared figure and nothing else, and nothing here allocates
-    /// or frees (ADR 0020), which is what makes it callable from the callback
-    /// at all.
+    /// or frees, which is what makes it callable from the callback at all.
     ///
     /// A bypassed body declares nothing. The declared figure is what the
     /// strip's signal is really delayed by, and a bypassed body delays nothing
     /// on either carrier: this one runs the bypassed pass, where the chain
     /// hands the block on rather than through the engine, and its web twin
-    /// (`BacteriaEngine::process_block`, `crates/daw-dsp/src/bacteria/engine.rs`;
-    /// `ProofChain::process`, `crates/daw-dsp/src/proof/chain.rs`) passes a
+    /// (`BacteriaEngine::process_block`; `ProofChain::process`) passes a
     /// bypassed block through untouched too. So bypass is read here as well as
     /// the parameters, and [`Self::bypassed`] must already hold the state being
     /// declared for whenever this is called.

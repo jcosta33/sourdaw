@@ -18,9 +18,8 @@ use std::sync::Arc;
 
 /// The fader ceiling is +6 dB of headroom above unity, not unity itself:
 /// a stored gain between 1.0 and the ceiling is real make-up gain and
-/// must reach the engine unchanged, exactly like the live/web-offline
-/// clamp in `clampFaderGain` (`src/utils/audioLevelLaw.ts`). Only a
-/// value past the ceiling clamps.
+/// must reach the engine unchanged, exactly like the live/web-offline clamp
+/// in `clampFaderGain`. Only a value past the ceiling clamps.
 #[test]
 fn fader_gain_passes_make_up_gain_through_and_clamps_only_past_the_ceiling() {
     let ceiling = fader_max_gain();

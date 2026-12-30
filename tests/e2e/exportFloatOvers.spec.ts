@@ -37,7 +37,7 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
     await page.keyboard.press(`${modifier}+k`);
     const palette = page.getByTestId('command-palette-input');
     await palette.fill('Add Audio Track');
-    await expect(page.getByRole('option', { name: 'Add Audio Track', exact: true })).toBeVisible();
+    await expect(page.locator('#command-palette-option-add-audio-track')).toBeVisible();
     await palette.press('Enter');
 
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
@@ -80,7 +80,7 @@ async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', 
 }
 
 async function prepareMixer(page: Page): Promise<Locator> {
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }
@@ -107,7 +107,7 @@ async function prepareMixer(page: Page): Promise<Locator> {
 async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: boolean): Promise<void> {
     const capture = await installFilePickerCapture(page, path);
     try {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
@@ -247,6 +247,172 @@ test('app export preserves signed float overs and lowers the complete integer mi
         expectSamples(integer, float, attenuation, PCM24_STEP * 2);
         if (label === 'unity') {
             expectSamples(integer, source, 1, 0);
+        }
+    }
+});
+
+function endpointChannels(): Float32Array[] {
+    const channels = sourceChannels();
+    channels[0].fill(1, 2_048, 6_000);
+    channels[1].fill(0.25, 2_048, 6_000);
+    channels[0].fill(-1, 6_000, 11_000);
+    channels[1].fill(-0.375, 6_000, 11_000);
+    return channels;
+}
+
+async function importEndpoints(page: Page): Promise<void> {
+    const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+    await page.keyboard.press(`${modifier}+k`);
+    const palette = page.getByTestId('command-palette-input');
+    await palette.fill('Add Audio Track');
+    await expect(page.locator('#command-palette-option-add-audio-track')).toBeVisible();
+    await palette.press('Enter');
+    const tracks = page.getByRole('grid', { name: /Track list/i }).first();
+    await expect(tracks.getByRole('row')).toHaveCount(1);
+    await tracks.getByRole('row').first().click({ button: 'right' });
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('menuitem', { name: /Import Audio/i }).click();
+    const fileChooser = await chooser;
+    const fact = new Uint8Array(4);
+    new DataView(fact.buffer).setUint32(0, FRAME_COUNT, true);
+    const bytes = writeWav({
+        sampleRate: SAMPLE_RATE,
+        channels: endpointChannels(),
+        format: 'float32',
+        extraChunks: [{ id: 'fact', data: fact }],
+    });
+    await fileChooser.setFiles({ name: 'endpoints.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes) });
+    await open_timeline_clips(page);
+    const clips = page.getByRole('listbox', { name: 'Timeline clips' });
+    await expect(clips.getByRole('option')).toHaveCount(1);
+    await expect(
+        clips.getByRole('option', {
+            name: 'endpoints, Audio 1, audio clip, start beat 0, end beat 1',
+            exact: true,
+        })
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(clips).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Playback options' })).toHaveCount(0);
+}
+
+async function exportEndpoints16(page: Page, path: string): Promise<void> {
+    const capture = await installFilePickerCapture(page, path);
+    try {
+        await page.getByTestId('project-name').click();
+        await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
+        const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
+        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('button', { name: '16-bit', exact: true }).click();
+        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        const off = dialog.getByRole('button', { name: 'Off', exact: true });
+        await off.click();
+        await expect(off).toHaveAttribute('aria-pressed', 'true');
+        await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
+        await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
+        await expect(dialog.getByLabel('Tail seconds', { exact: true })).toHaveValue('0');
+        await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
+        const complete = dialog.getByText(/Export complete/);
+        const failed = dialog.getByText(/Export failed/);
+        await expect
+            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), { timeout: 300_000 })
+            .toBe(true);
+        await expect(failed).toBeHidden();
+        await expect(complete).toBeVisible();
+        await expect(dialog.getByTestId('export-lowered-summary')).toHaveText('');
+        await capture.waitForClose();
+        capture.assertHealthy();
+        expect(capture.closeCount()).toBe(1);
+        expect(capture.abortCount()).toBe(0);
+        expect(capture.bytesWritten()).toBeGreaterThan(0);
+        await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
+        await expect(dialog).toBeHidden();
+    } finally {
+        await capture.dispose();
+    }
+}
+
+function endpointData(bytes: Buffer, bitDepth: 16 | 24 | 32): number {
+    expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
+    expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
+    expect(bytes.readUInt32LE(4) + 8).toBe(bytes.length);
+    let offset = 12;
+    let dataOffset = -1;
+    let formatCount = 0;
+    let factCount = 0;
+    while (offset + 8 <= bytes.length) {
+        const tag = bytes.toString('ascii', offset, offset + 4);
+        const size = bytes.readUInt32LE(offset + 4);
+        const body = offset + 8;
+        expect(body + size).toBeLessThanOrEqual(bytes.length);
+        if (tag === 'fmt ') {
+            formatCount += 1;
+            expect(size).toBeGreaterThanOrEqual(16);
+            expect(bytes.readUInt16LE(body)).toBe(bitDepth === 32 ? 3 : 1);
+            expect(bytes.readUInt16LE(body + 2)).toBe(2);
+            expect(bytes.readUInt32LE(body + 4)).toBe(SAMPLE_RATE);
+            expect(bytes.readUInt16LE(body + 12)).toBe(2 * (bitDepth / 8));
+            expect(bytes.readUInt16LE(body + 14)).toBe(bitDepth);
+        }
+        if (tag === 'fact') {
+            factCount += 1;
+            if (bitDepth === 32) {
+                expect(size).toBe(4);
+                expect(bytes.readUInt32LE(body)).toBe(FRAME_COUNT);
+            }
+        }
+        if (tag === 'data') {
+            expect(dataOffset).toBe(-1);
+            expect(size).toBe(FRAME_COUNT * 2 * (bitDepth / 8));
+            dataOffset = body;
+        }
+        offset = body + size + (size % 2);
+    }
+    expect(offset).toBe(bytes.length);
+    expect(formatCount).toBe(1);
+    expect(dataOffset).toBeGreaterThan(0);
+    expect(factCount).toBe(bitDepth === 32 ? 1 : 0);
+    return dataOffset;
+}
+
+test('app export preserves signed WAV endpoints and counts float sample frames', async ({ page }, testInfo) => {
+    test.setTimeout(1_200_000);
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    await importEndpoints(page);
+    await prepareMixer(page);
+    for (const bitDepth of [16, 24, 32] as const) {
+        const path = testInfo.outputPath(`endpoints-${bitDepth}.wav`);
+        if (bitDepth === 16) {
+            await exportEndpoints16(page, path);
+        } else {
+            await exportWav(page, path, bitDepth, false);
+        }
+        const bytes = await readFile(path);
+        const dataOffset = endpointData(bytes, bitDepth);
+        const samples = [
+            [1_000, 0, 0],
+            [3_000, 1, 0.25],
+            [7_000, -1, -0.375],
+            [13_000, 0.5, 0.125],
+            [18_000, -0.625, -0.1875],
+            [23_000, 0, 0],
+        ] as const;
+        for (const [frame, left, right] of samples) {
+            for (const [channel, value] of [left, right].entries()) {
+                const offset = dataOffset + (frame * 2 + channel) * (bitDepth / 8);
+                if (bitDepth === 32) {
+                    expect(bytes.readFloatLE(offset)).toBe(value);
+                } else {
+                    const scale = bitDepth === 16 ? 32768 : 8388608;
+                    const expected = Math.min(scale - 1, value * scale);
+                    expect(bytes.readIntLE(offset, bitDepth / 8)).toBe(expected);
+                }
+            }
         }
     }
 });
