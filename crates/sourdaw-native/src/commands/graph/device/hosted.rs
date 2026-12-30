@@ -389,7 +389,7 @@ impl HostedInstances {
 
 /// The project's device type for the Crumbs sampler.
 ///
-/// Mirrors the Crumbs device descriptor's `id`, which is the value the renderer
+/// Mirrors `CRUMBS_DESCRIPTOR`'s `id`, which is the value the renderer
 /// writes into every Crumbs device it creates. Not a `BuiltinEffectType` arm:
 /// the engine builds no Crumbs body, because `commands::crumbs` already owns
 /// one instance per device and the mapper borrows it.

@@ -34,7 +34,6 @@ const excludedWorktreeRoots = agentRootsToCheck(requiredAgentRoots, vitestExclud
 
 const knownFileExcludeGlobs = [...configDefaults.exclude, e2eSpecExcludeGlob];
 
-/** Directories a walk must not descend into, matching the config's `exclude`. */
 const skippedDirectoryNames = new Set(['node_modules', 'dist', 'coverage', 'target']);
 
 const skippedRelativePaths = new Set(['electron/out']);
