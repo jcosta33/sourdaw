@@ -250,8 +250,13 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
         expect(rawCopiedLane(bounced.id)).toEqual(copy);
         expect(rawTracks()).toEqual(tracksAfter);
         expect(copiedLaneObjectId(bounced.id)).not.toBe(copyObjectId);
-        const futureEntryId = undoHistoryStore.value?.future[0]?.id;
-        const pastLength = undoHistoryStore.value?.past.length;
+        const history = undoHistoryStore.value;
+        const futureEntry = history?.future[0];
+        if (!history || !futureEntry) {
+            throw new Error('Expected the pending comp replay after Bounce restored its copied lane.');
+        }
+        const futureEntryId = futureEntry.id;
+        const pastLength = history.past.length;
         expect(futureEntryId).toBeDefined();
         const onStaleCommitted = vi.fn();
         vi.mocked(notifyUser).mockClear();
