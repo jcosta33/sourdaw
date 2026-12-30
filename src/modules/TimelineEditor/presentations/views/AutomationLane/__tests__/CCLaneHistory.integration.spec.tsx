@@ -31,7 +31,9 @@ function readControllerPoint(controller: number): MidiCC {
     if (!point) {
         throw new Error(`Expected a CC ${controller} point`);
     }
-    return { ...point };
+
+    const { id, value, beat, channel } = point;
+    return { id, controller, value, beat, channel };
 }
 
 function expectControllerRows(expected: MidiCC[]): void {
