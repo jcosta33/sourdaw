@@ -152,7 +152,7 @@ function alignBaseChainOrder(
     }
     const pedals_by_type = new Map(base_supported.map((pedal) => [pedal.type, pedal]));
     const ordered = desired_types.map((pedal_type) => pedals_by_type.get(pedal_type));
-    if (ordered.some((pedal) => pedal === undefined)) {
+    if (ordered.includes(undefined)) {
         return base_pedals;
     }
     if (base_supported.every((pedal, index) => pedal === ordered[index])) {

@@ -46,7 +46,9 @@ import {
 import { getGlutenState, glutenMeterStore, glutenStore } from '../../stores/glutenStore';
 import { getGlutenFactoryPreset } from '../../useCases/getGlutenFactoryPreset';
 import { encodeGlutenPresetParameters } from '../../useCases/glutenParamBridge/encodeGlutenPresetParameters';
+import { glutenPreviewLedger } from '../../useCases/glutenParamBridge/glutenParamPreviewLedger';
 import { hydrateGlutenPatchFromProject } from '../../useCases/glutenParamBridge/hydrateGlutenPatchFromProject';
+import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGlutenDisclosureFromProject';
 import { selectGlutenFactoryPreset } from '../../useCases/selectGlutenFactoryPreset';
 import { setGlutenPanelUiLevel } from '../../useCases/setGlutenPanelUiLevel';
@@ -75,6 +77,14 @@ function presetParameters(presetId: string): Record<string, number> {
         throw new Error(`Expected encodable parameters for ${presetId}`);
     }
     return encoded;
+}
+
+async function flushRafBatch(): Promise<void> {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+}
+
+function lastEngineWrite(paramId: string): number | undefined {
+    return updateDeviceParam.mock.calls.findLast(([, , key]) => key === paramId)?.[3];
 }
 
 function rawTrack(): Track {
@@ -146,6 +156,7 @@ function simulateReload(): void {
 describe('Gluten factory preset name persistence, undo and hydration', () => {
     beforeEach(async () => {
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        glutenPreviewLedger.reset();
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         updateDeviceParam.mockClear();
@@ -178,6 +189,7 @@ describe('Gluten factory preset name persistence, undo and hydration', () => {
     });
 
     afterEach(() => {
+        glutenPreviewLedger.reset();
         clearHandlerRegistry();
         trackStore.set({ ...defaultTrackState, tracks: [] });
         flushAutomergeStorageWrites();
@@ -270,6 +282,32 @@ describe('Gluten factory preset name persistence, undo and hydration', () => {
         expect(getDevice('a').parameterValues.threshold).toBe(-12);
         expect(getGlutenState('a').patch.name).toBe('Gentle Glue');
         expect(getGlutenState('a').patch.threshold).toBe(-12);
+    });
+
+    it('clears an open threshold preview on preset load so unrelated undo cannot reassert it', async () => {
+        const gentle = presetParameters('glue-gentle');
+
+        hydrateGlutenPatchFromProject('a');
+        setGlutenParamWithAudio('a', 'threshold', -55, true);
+        await flushRafBatch();
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive('a', 'threshold')).toBe(true);
+
+        await selectGlutenFactoryPreset('a', 'glue-gentle');
+
+        expect(getGlutenState('a').patch.threshold).toBe(gentle.threshold);
+        expect(lastEngineWrite('threshold')).toBe(gentle.threshold);
+
+        setGlutenParamWithAudio('a', 'ratio', 5);
+        await vi.waitFor(() => {
+            expect(getDevice('a').parameterValues.ratio).toBe(5);
+        });
+
+        await undo();
+
+        expect(getDevice('a').parameterValues.ratio).toBe(gentle.ratio);
+        expect(getGlutenState('a').patch.threshold).toBe(gentle.threshold);
+        expect(lastEngineWrite('threshold')).toBe(gentle.threshold);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive('a', 'threshold')).toBe(false);
     });
 
     it('restores absent deviceState and Init name on undo when loading Bus Glue onto a legacy device', async () => {

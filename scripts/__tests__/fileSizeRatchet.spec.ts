@@ -182,22 +182,15 @@ describe('production file limits', () => {
 describe('file growth advisory CLI', () => {
     it('reports committed growth on request while retaining the raw ceiling gate', { timeout: 430_000 }, () => {
         const dir = mkdtempSync(join(tmpdir(), 'file-size-ratchet-'));
-        const scriptNames = [
-            'checkSizeBaselineShrinks.ts',
-            'lintSizeCeilings.ts',
+        const copiedScripts = ['checkSizeBaselineShrinks.ts'];
+        const linkedScripts = [
             'lintQualityBudget.ts',
+            'lintSizeCeilings.ts',
+            'lintComplexityGrowth.ts',
+            'lintNativeExceptionGrowth.ts',
             'fileSizeRatchet.ts',
-            'dependencyLicenseInputProjection.ts',
-            'canonicalRecord.ts',
-            'prContract.ts',
-            'guardFailureReceipt.ts',
-            'rustSourceLineCount.ts',
-            'prSizeMeasurement.ts',
-            'strictJson.ts',
-            'wasm-artifacts.ts',
-            'wasmToolchainPins.ts',
-            'workspaceManifestFingerprint.ts',
         ];
+        const scriptNames = [...copiedScripts, ...linkedScripts];
         const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 10_000 });
         const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
         const write = (path: string, text: string) => {
@@ -297,8 +290,12 @@ describe('file growth advisory CLI', () => {
 
             const excludePaths = [...scriptNames.map((name) => `/scripts/${name}`), '/node_modules'];
             write('.git/info/exclude', `${excludePaths.join('\n')}\n`);
-            for (const name of scriptNames) {
+            mkdirSync(join(dir, 'scripts'), { recursive: true });
+            for (const name of copiedScripts) {
                 copyFileSync(resolve(import.meta.dirname, '..', name), join(dir, 'scripts', name));
+            }
+            for (const name of linkedScripts) {
+                symlinkSync(resolve(import.meta.dirname, '..', name), join(dir, 'scripts', name));
             }
             symlinkSync(resolve(import.meta.dirname, '../../node_modules'), join(dir, 'node_modules'), 'junction');
             const candidateHead = git('rev-parse', 'HEAD').trim();
@@ -310,6 +307,7 @@ describe('file growth advisory CLI', () => {
             expect(ordinary.stdout).toBe('Size and lint quality baselines only shrink against the merge base.\n');
             const warning = run('--report-file-size-growth');
             expect(warning.status).toBe(0);
+            expect(warning.stderr).toBe('');
             const addedWarning = 'warning "src/Added.ts": 301 source lines; warning limit 300; previous absent';
             expect(warning.stdout).toContain(addedWarning);
             expect(warning.stdout).not.toContain('growth advice "src/Added.ts"');

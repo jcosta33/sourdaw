@@ -7,6 +7,7 @@
 
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Grid } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
@@ -156,9 +157,10 @@ export const PadGrid = ({
 
                 let padBoxShadow: string | undefined = undefined;
                 if (isFlashing) {
-                    padBoxShadow = `0 0 20px ${pad.color}88, inset 0 0 12px ${pad.color}44`;
+                    padBoxShadow =
+                        '0 0 20px color-mix(in srgb, var(--pad-line) 53%, transparent), inset 0 0 12px color-mix(in srgb, var(--pad-line) 27%, transparent)';
                 } else if (isSelected) {
-                    padBoxShadow = `0 0 12px ${pad.color}33`;
+                    padBoxShadow = '0 0 12px color-mix(in srgb, var(--pad-line) 20%, transparent)';
                 }
 
                 return (
@@ -170,8 +172,9 @@ export const PadGrid = ({
                         draggable={onReorderPad !== undefined}
                         aria-pressed={isSelected}
                         aria-label={`${pad.name}${hasSample ? '' : ' (empty)'}`}
-                        className={`relative flex aspect-square flex-col items-center justify-center rounded-xl border transition-all ${padClassName}`}
+                        className={`pad-tint relative flex aspect-square flex-col items-center justify-center rounded-xl border transition-all ${padClassName}`}
                         style={{
+                            ...padColorStyle(pad.color),
                             boxShadow: padBoxShadow,
                         }}
                         onClick={() => onSelectPad(index)}
@@ -230,23 +233,23 @@ export const PadGrid = ({
                         {isFlashing ? (
                             <div
                                 className="pointer-events-none absolute inset-0 rounded-xl opacity-40 transition-opacity duration-150"
-                                style={{ backgroundColor: pad.color }}
+                                style={{ backgroundColor: 'var(--pad-line)' }}
                             />
                         ) : null}
 
                         {/* Mini waveform thumbnail */}
                         {peaks !== null && peaks.length > 0 ? (
-                            <MiniWaveform peaks={peaks} color={pad.color} />
+                            <MiniWaveform peaks={peaks} />
                         ) : (
                             <div
                                 className="mb-1 size-2 rounded-full"
                                 style={{
-                                    backgroundColor: hasSample ? pad.color : 'rgba(255,255,255,0.1)',
+                                    backgroundColor: hasSample ? 'var(--pad-line)' : 'rgba(255,255,255,0.1)',
                                 }}
                             />
                         )}
 
-                        <span className="relative text-[9px] font-medium text-foreground/70">{pad.name}</span>
+                        <span className="relative text-[9px] font-medium text-foreground">{pad.name}</span>
                     </Button>
                 );
             })}
@@ -255,7 +258,7 @@ export const PadGrid = ({
 };
 
 /** Tiny inline waveform rendered as CSS background for each pad. */
-const MiniWaveform = ({ peaks, color }: { peaks: number[]; color: string }): ReactElement => {
+const MiniWaveform = ({ peaks }: { peaks: number[] }): ReactElement => {
     const numBins = Math.floor(peaks.length / 2);
     if (numBins === 0) {
         return <div className="mb-1 size-2 rounded-full" />;
@@ -278,8 +281,8 @@ const MiniWaveform = ({ peaks, color }: { peaks: number[]; color: string }): Rea
     }
 
     return (
-        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="mb-0.5 opacity-60">
-            <path d={pathD} stroke={color} strokeWidth="1" fill="none" />
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="mb-0.5">
+            <path d={pathD} className="stroke-(--pad-line)" strokeWidth="1" fill="none" />
         </svg>
     );
 };

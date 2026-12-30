@@ -30,6 +30,7 @@ test.describe('Instrument panels via Browser', () => {
 
     test('Toaster card opens the panel with the kit search input', async ({ page }) => {
         await open_browser_instrument({ page, instrument: 'Toaster' });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
 
         await expect(page.getByRole('textbox', { name: 'Search Toaster kits' })).toBeVisible();
     });
