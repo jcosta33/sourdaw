@@ -36,7 +36,6 @@ import {
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { defaultTransportState, playheadClockRef, transportStore } from '#/modules/Transport/stores';
 import { setPlayback, stopPlayback } from '#/modules/Transport/useCases';
-
 import { createMockAudioContext } from '../../../../../helpers/__tests__/audioContext.mock';
 
 import { resetProofForProject } from '../../../useCases/resetProofForProject';
@@ -65,12 +64,15 @@ describe('master Proof target playback', () => {
             Object.defineProperty(context, name, { configurable: true, value: factory });
         }
         const WorkletNode = globalThis.AudioWorkletNode;
-        vi.stubGlobal('AudioWorkletNode', class extends WorkletNode {
-            constructor(...args: ConstructorParameters<typeof WorkletNode>) {
-                super(...args);
-                this.port.close = vi.fn();
+        vi.stubGlobal(
+            'AudioWorkletNode',
+            class extends WorkletNode {
+                constructor(...args: ConstructorParameters<typeof WorkletNode>) {
+                    super(...args);
+                    this.port.close = vi.fn();
+                }
             }
-        });
+        );
     }
 
     beforeEach(async () => {
