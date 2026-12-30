@@ -5,7 +5,7 @@ import { Slider } from '#/components/ui/slider';
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { setTrackGain, setTrackPan } from '#/modules/Arrangement/useCases';
-import { releaseTouchAutomation } from '#/modules/Automation/useCases';
+import { isRecordingAutomation, releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { MidiLearnButton } from '#/modules/ControlSurface/presentations/views';
 import { PlayingMixerValue } from '#/modules/Transport/presentations/views';
@@ -36,15 +36,29 @@ const writeEngine = (trackId: string, parameterId: LevelParameter, value: number
     setTrackPan(trackId, value, true);
 };
 
-const restoreEngineFromProjectTruth = (track: Track, parameterId: LevelParameter): void => {
-    const committed = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
-    writeEngine(track.id, parameterId, committed?.[parameterId] ?? track[parameterId]);
-};
-
 const releaseTouch = (track: Track, parameterId: LevelParameter): void => {
     if (track.automationMode === 'touch') {
         releaseTouchAutomation(track.id, parameterId);
     }
+};
+
+/** Ends a ride that will not be saved, without adding the saved value to the lane it was written into. */
+const restoreEngineFromProjectTruth = (track: Track, parameterId: LevelParameter): void => {
+    releaseTouch(track, parameterId);
+
+    // A latch or write pass still holds the ridden value, so the engine stays with what that pass writes.
+    if (isRecordingAutomation(track.id, parameterId)) {
+        return;
+    }
+
+    const committed = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
+    const saved = committed?.[parameterId] ?? track[parameterId];
+    const notAGesture = { automationRecordingPolicy: 'suppressed' } as const;
+    if (parameterId === 'gain') {
+        setTrackGain(track.id, saved, true, notAGesture);
+        return;
+    }
+    setTrackPan(track.id, saved, true, notAGesture);
 };
 
 const levelAction = (
@@ -88,7 +102,6 @@ function useLevelGesture(track: Track, parameterId: LevelParameter) {
     const abandon = (): void => {
         setLocalValue(null);
         restoreEngineFromProjectTruth(track, parameterId);
-        releaseTouch(track, parameterId);
     };
     const commit = (value: number): void => {
         // The saved value is never written back: the writer would clamp one above its range.

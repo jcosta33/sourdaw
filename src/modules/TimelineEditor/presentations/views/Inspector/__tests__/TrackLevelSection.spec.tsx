@@ -61,6 +61,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
         getClipAutomationMoveState: vi.fn(),
         isExactAutomationLaneSnapshots: actual.isExactAutomationLaneSnapshots,
         isExactClipAutomationMoveSnapshots: actual.isExactClipAutomationMoveSnapshots,
+        isRecordingAutomation: vi.fn(() => false),
         recordAutomationValue: vi.fn(),
         releaseTouchAutomation: (...args: unknown[]) => mockReleaseTouchAutomation(...args),
         releaseTouchAutomationForTrack: vi.fn(),
@@ -160,6 +161,9 @@ function readSliderRoot(): HTMLElement {
     });
     return root;
 }
+
+/** Restating the saved level is not a gesture, so no automation pass may hear it. */
+const unrecorded = { automationRecordingPolicy: 'suppressed' };
 
 function gainWrite(gain: unknown, expectedGain = 0.75) {
     return { type: 'setTrackGain', payload: { trackId: 'track-1', gain, expectedGain } };
@@ -283,7 +287,7 @@ describe('TrackLevelSection', () => {
             lift(control);
 
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
-            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, true);
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, true, unrecorded);
         });
 
         it('writes nothing when the saved level changes under a drag', () => {
@@ -295,7 +299,7 @@ describe('TrackLevelSection', () => {
             lift(control);
 
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
-            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.5, true);
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.5, true, unrecorded);
             expect(control).toHaveAttribute('aria-valuetext', '-6.0 dB');
         });
 
@@ -306,7 +310,7 @@ describe('TrackLevelSection', () => {
             view.unmount();
 
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
-            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, true);
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, true, unrecorded);
             expect(mockReleaseTouchAutomation).toHaveBeenCalledWith('track-1', 'gain');
         });
 
@@ -321,7 +325,7 @@ describe('TrackLevelSection', () => {
             fireEvent.keyDown(gainControl(), { key: 'Delete' });
 
             await waitFor(() => {
-                expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, true);
+                expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 0.75, true, unrecorded);
             });
             expect(logged).toHaveBeenCalledTimes(1);
         });
@@ -403,7 +407,7 @@ describe('TrackLevelSection', () => {
             lift(control);
 
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
-            expect(mockSetTrackPan).toHaveBeenLastCalledWith('track-1', -5, true);
+            expect(mockSetTrackPan).toHaveBeenLastCalledWith('track-1', -5, true, unrecorded);
         });
     });
 
@@ -475,7 +479,7 @@ describe('TrackLevelSection', () => {
             fireEvent.lostPointerCapture(root, { pointerId: 1 });
 
             expect(mockExecuteAppAction).not.toHaveBeenCalled();
-            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 2.5, true);
+            expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 2.5, true, unrecorded);
         });
 
         it('keeps the slider’s own typed entry, which would read raw travel, shut', () => {

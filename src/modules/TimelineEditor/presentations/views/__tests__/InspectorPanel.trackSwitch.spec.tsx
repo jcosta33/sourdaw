@@ -8,7 +8,7 @@ import { InspectorPanel } from '../InspectorPanel';
 import type { Track } from '../../../models/TrackViewTypes';
 
 const mockExecuteAppAction = vi.fn<(action: unknown) => Promise<void>>(() => Promise.resolve());
-const mockSetTrackGain = vi.fn<(trackId: string, gain: number, isTransient: boolean) => void>();
+const mockSetTrackGain = vi.fn<(...args: unknown[]) => void>();
 const mockUseTracks = vi.fn((): { tracks: Track[]; selectedTrackId: string | null } => ({
     tracks: [],
     selectedTrackId: null,
@@ -46,7 +46,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     clearClipSelection: vi.fn(),
     clearDeviceSelection: vi.fn(),
     selectDevice: vi.fn(),
-    setTrackGain: (trackId: string, gain: number, isTransient: boolean) => mockSetTrackGain(trackId, gain, isTransient),
+    setTrackGain: (...args: unknown[]) => mockSetTrackGain(...args),
     setTrackPan: vi.fn(),
 }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({ toggleInspector: vi.fn() }));
@@ -61,6 +61,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 vi.mock('#/modules/Automation/useCases', () => ({
     buildOfflineModulatorPlans: vi.fn(),
     getAutomationLaneCeiling: vi.fn(),
+    isRecordingAutomation: vi.fn(() => false),
     releaseTouchAutomation: vi.fn(),
 }));
 vi.mock('#/modules/ControlSurface/presentations/views', () => ({ MidiLearnButton: () => null }));
@@ -147,13 +148,14 @@ describe('InspectorPanel track switch', () => {
         view.rerender(<InspectorPanel />);
 
         const controlB = screen.getByRole('spinbutton', { name: 'Track B volume' });
+        const restore = ['track-a', 0.2, true, { automationRecordingPolicy: 'suppressed' }];
         expect(controlB).toHaveAttribute('aria-valuetext', '-1.9 dB');
-        expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-a', 0.2, true);
+        expect(mockSetTrackGain.mock.lastCall).toEqual(restore);
 
         fireEvent.pointerUp(controlB, { pointerId: 1 });
         fireEvent.lostPointerCapture(controlB, { pointerId: 1 });
         expect(mockExecuteAppAction).not.toHaveBeenCalled();
-        expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-a', 0.2, true);
+        expect(mockSetTrackGain.mock.lastCall).toEqual(restore);
         expect(controlB).toHaveAttribute('aria-valuetext', '-1.9 dB');
     });
 
