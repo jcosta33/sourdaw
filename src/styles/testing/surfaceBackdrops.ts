@@ -3,15 +3,10 @@
  * composited over one another, which the flat base token does not show.
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
+import { readStylesheet } from './readStylesheet';
 import { mix, readThemeToken, type Theme } from './themeTokens';
 
-const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8').replaceAll(
-    /\/\*[\s\S]*?\*\//gu,
-    ''
-);
+const mainStylesheet = readStylesheet('src/styles/main.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
 const gradientUtilities: ReadonlyMap<string, string> = new Map(
     Array.from(mainStylesheet.matchAll(/@utility (daw-[\w-]+)\s*\{([^}]*)\}/gu))

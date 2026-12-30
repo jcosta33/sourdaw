@@ -3,12 +3,10 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '../testing/readStylesheet';
 import { contrastRatio, mix, readThemeToken } from '../testing/themeTokens';
 
-const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replaceAll(
-    /\/\*[\s\S]*?\*\//gu,
-    ''
-);
+const tokensStylesheet = readStylesheet('src/styles/tokens.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
 const launchScreenSource = readFileSync(
     resolve(process.cwd(), 'src/modules/WorkspaceShell/presentations/views/LaunchScreen.tsx'),

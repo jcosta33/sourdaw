@@ -1,0 +1,18 @@
+/* ── Global scrollbar styling ───────────────────────────────────────────── */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-scrollbar-thumb) transparent;
+}
+
+@media (prefers-contrast: more) {
+    * {
+        scrollbar-color: var(--color-foreground) var(--color-background);
+    }
+}
+
+@media (forced-colors: active) {
+    * {
+        scrollbar-color: auto;
+        scrollbar-width: auto;
+    }
+}

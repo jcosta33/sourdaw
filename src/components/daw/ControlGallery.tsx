@@ -7,7 +7,7 @@ import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
-import tokenSource from '#/styles/tokens.css?raw';
+import { tokenSource } from '#/styles/tokenSource';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DevicePanelGallery } from './ControlGalleryDevicePanel';

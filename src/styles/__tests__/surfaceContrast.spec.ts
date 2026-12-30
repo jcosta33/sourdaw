@@ -1,12 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import { HOVER_ROW_CLASS_NAME } from '#/components/daw/rowState';
 
 import { CONTROL_FACES } from '../testing/controlSurfaces';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
+import { readStylesheet } from '../testing/readStylesheet';
 import { gradientSurfaceNames, readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
 import {
     contrastRatio,
@@ -194,7 +192,7 @@ describe('text weights', () => {
 
     it('removes the Tailwind font-weight utilities, so no class sets a weight', () => {
         // The wildcard is a namespace reset, not a token value, so the parsed declarations never hold it.
-        const tokensCss = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+        const tokensCss = readStylesheet('src/styles/tokens.css');
 
         expect(tokensCss).toContain('--font-weight-*: initial;');
     });

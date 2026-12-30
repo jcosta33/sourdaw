@@ -19,10 +19,11 @@ import { Input } from '#/components/ui/input';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
+import { readStylesheet } from '../testing/readStylesheet';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
 
-const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const tokens = readStylesheet('src/styles/tokens.css');
 const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
 const automationSource = readFileSync(
     resolve(process.cwd(), 'src/modules/TimelineEditor/presentations/views/AutomationView/AutomationControls.tsx'),
@@ -103,7 +104,7 @@ const tunerSource = [
 ]
     .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
     .join('\n');
-const mainStyles = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+const mainStyles = readStylesheet('src/styles/main.css');
 const meteringSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustMeteringStrip.tsx'),
     'utf8'

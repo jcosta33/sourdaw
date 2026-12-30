@@ -1,10 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
+import { readStylesheet } from '../testing/readStylesheet';
 import { readColour } from '../testing/surfaceBackdrops';
 import { contrastRatio, mix, readThemeToken, THEMES, withLightnessAndChroma } from '../testing/themeTokens';
 
@@ -12,7 +10,7 @@ const TEXT_MINIMUM = 4.5;
 const DECLARED_TINT =
     '--kit-tint: oklch( from var(--pad) calc(var(--pad-step-top-l) + var(--pad-step-top-l-rise)) calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise)) h );';
 
-const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8').replaceAll(/\s+/gu, ' ');
+const stylesheet = readStylesheet('src/styles/main.css').replaceAll(/\s+/gu, ' ');
 
 describe.each(THEMES)('Toaster kit tray in %s', (theme) => {
     const well = readThemeToken(theme, '--color-recess-floor');
