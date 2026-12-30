@@ -191,7 +191,11 @@ type NameTranslation =
     | { readonly kind: 'camelToSnake'; readonly source: string; readonly functionName: string };
 
 const PARAM_NAME_TRANSLATIONS: Record<NativeDspDeviceType, NameTranslation> = {
-    fermenter: { kind: 'camelToSnake', source: `${WORKLETS}/fermenterProcessor.ts`, functionName: 'camelToSnake' },
+    fermenter: {
+        kind: 'camelToSnake',
+        source: `${WORKLETS}/fermenterProcessorMessages.ts`,
+        functionName: 'camelToSnake',
+    },
     // Pad-scoped writes go through `set_pad_param` and PAD_PARAM_MAP; the
     // device-level `param` message automation reads `TOASTER_KIT_PARAM_NAMES`.
     toaster: {
@@ -201,8 +205,8 @@ const PARAM_NAME_TRANSLATIONS: Record<NativeDspDeviceType, NameTranslation> = {
     },
     levain: { kind: 'table', source: `${WORKLETS}/levainProcessorMessages.ts`, constName: 'PARAM_MAP' },
     'builtin-crumbs': { kind: 'identity' },
-    // Grand Boule's two processors share one core, and the map lives there.
-    'grand-boule': { kind: 'table', source: `${WORKLETS}/grandBouleEngineCore.ts`, constName: 'PARAM_MAP' },
+    // Grand Boule's two processors share one dispatch, and the map lives there.
+    'grand-boule': { kind: 'table', source: `${WORKLETS}/grandBouleMessageDispatch.ts`, constName: 'PARAM_MAP' },
     // Gluten's two hosts share one table.
     gluten: {
         kind: 'table',
