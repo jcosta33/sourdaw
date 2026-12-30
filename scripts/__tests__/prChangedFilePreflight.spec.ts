@@ -175,6 +175,7 @@ it(
         const result = f.run();
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain('All matched files use Prettier code style');
+        expect(result.stdout).not.toContain('src/ignored.js');
         expect(result.stdout).not.toContain('unsafe[glob].ts');
     },
     CASE_TIMEOUT_MS

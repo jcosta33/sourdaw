@@ -19,7 +19,6 @@ import {
 
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.
-const SUPPORTED_PATH = isFormattingTarget;
 const MAX_BATCH_BYTES = 16_000;
 
 function changedTargets(root: string, diff: string): string[] {
@@ -33,7 +32,7 @@ function changedTargets(root: string, diff: string): string[] {
         if (/^[RC]/u.test(record.status)) {
             record = records[++index]!;
         }
-        if (record.status === 'D' || !SUPPORTED_PATH.test(record.path) || unsafeFormattingTarget(record.path)) {
+        if (record.status === 'D' || !isFormattingTarget(record.path) || unsafeFormattingTarget(record.path)) {
             continue;
         }
         if (lstatSync(resolve(root, record.path), { throwIfNoEntry: false })?.isFile()) {
