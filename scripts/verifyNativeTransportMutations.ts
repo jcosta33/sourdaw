@@ -250,9 +250,7 @@ export async function verifyTransportMutations(options: {
     const allCases = MUTATIONS.flatMap((entry) => entry.cases);
     mkdirSync(options.evidencePath, { recursive: true });
     for (const [spec] of allCases) {
-        if (!testSource.includes(`fn ${spec}()`)) {
-            throw new Error(`Missing owning case: ${spec}`);
-        }
+        if (!testSource.includes(`fn ${spec}()`)) throw new Error(`Missing owning case: ${spec}`);
     }
     for (const mutation of MUTATIONS) {
         mutateTransportSource(original, mutation.name);
