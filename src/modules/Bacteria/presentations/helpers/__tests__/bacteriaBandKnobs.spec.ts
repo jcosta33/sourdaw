@@ -49,19 +49,20 @@ type ReasonCase = [string, BacteriaBandKnobKey, Partial<BacteriaBand>, string | 
 
 const BITCRUSH = { distortionMode: 'bitcrush' } as const;
 const BITCRUSH_ON = { distortionEnabled: true, distortionMode: 'bitcrush' } as const;
-const ENVELOPE = { filterEnvAmount: 0.5 };
+const NO_ENVELOPE = { filterMode: 'lowpass', filterEnvAmount: 0 } as const;
 
 describe('getBacteriaBandKnobReason', () => {
     it.each<ReasonCase>([
         ['filter', 'filterEnvAmount', { filterMode: 'comb' }, 'Not used by Comb'],
-        ['filter', 'filterEnvAttack', { filterMode: 'comb', ...ENVELOPE }, 'Not used by Comb'],
-        ['filter', 'filterEnvRelease', { filterMode: 'comb', ...ENVELOPE }, 'Not used by Comb'],
+        ['filter', 'filterEnvAttack', { filterMode: 'comb' }, 'Not used by Comb'],
+        ['filter', 'filterEnvRelease', { filterMode: 'comb' }, 'Not used by Comb'],
         ['filter', 'filterCutoff', { filterMode: 'comb' }, null],
         ['filter', 'filterResonance', { filterMode: 'comb' }, null],
-        ['filter', 'filterEnvAmount', { filterEnvAmount: 0 }, null],
-        ['filter', 'filterEnvAttack', { filterEnvAmount: 0 }, 'Needs some Envelope'],
-        ['filter', 'filterEnvRelease', { filterEnvAmount: 0 }, 'Needs some Envelope'],
-        ['filter', 'filterEnvAttack', { filterEnvAmount: -0.5 }, null],
+        ['filter', 'filterEnvAmount', NO_ENVELOPE, null],
+        ['filter', 'filterEnvAttack', NO_ENVELOPE, null],
+        ['filter', 'filterEnvRelease', NO_ENVELOPE, null],
+        ['spectral', 'spectralBlur', { spectralMix: 0 }, null],
+        ['freqShift', 'freqShiftMix', { freqShiftHz: 0 }, null],
         ['spectral', 'spectralBlur', { spectralFreeze: true }, 'Needs Freeze off'],
         ['spectral', 'spectralMix', { spectralFreeze: true }, null],
         ['spectral', 'spectralBlur', {}, null],

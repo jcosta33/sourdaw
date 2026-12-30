@@ -157,8 +157,8 @@ chips:
 2. One line of keys for the type, on **Drive**, **Filter**, and **Body**.
 3. The module's knobs, each with its name and value under it.
 
-A knob that has no effect with the current settings stays in place, dimmed. It can still be set, and
-it says what it needs.
+A knob that the chosen type, body or **Freeze** does not use stays in place, dimmed. It can still be
+set, and it says what it needs.
 
 One knob drag is one undo step. Pressing the module key, a type key, **Freeze**, or **Bypass** is one
 undo step each. Pressing the type that is already chosen changes nothing.
@@ -202,8 +202,7 @@ Types: **Lowpass**, **Highpass**, **Bandpass**, **Notch**, **Formant**, **Comb**
 | **Attack**     | 0.1 to 500 ms   | 5 ms    | Filter envelope attack       |
 | **Release**    | 1 ms to 5 s     | 200 ms  | Filter envelope release      |
 
-**Comb** does not use **Envelope**, **Attack**, or **Release**. On the other types, **Attack** and
-**Release** need some **Envelope**.
+**Comb** does not use **Envelope**, **Attack**, or **Release**.
 
 ### Chorus
 

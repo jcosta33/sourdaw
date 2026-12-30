@@ -279,10 +279,9 @@ export function getBacteriaBandKnobReason(
         case 'tubeBias':
             return band.distortionMode === 'tube' ? null : 'Used by Tube';
         case 'filterEnvAmount':
-            return band.filterMode === 'comb' ? 'Not used by Comb' : null;
         case 'filterEnvAttack':
         case 'filterEnvRelease':
-            return getEnvelopeTimeReason(band);
+            return band.filterMode === 'comb' ? 'Not used by Comb' : null;
         case 'spectralBlur':
             return band.spectralFreeze ? 'Needs Freeze off' : null;
         case 'convolutionMix':
@@ -291,13 +290,6 @@ export function getBacteriaBandKnobReason(
         default:
             return null;
     }
-}
-
-function getEnvelopeTimeReason(band: BacteriaBand): string | null {
-    if (band.filterMode === 'comb') {
-        return 'Not used by Comb';
-    }
-    return band.filterEnvAmount === 0 ? 'Needs some Envelope' : null;
 }
 
 type CrushKnobKey = 'bitDepth' | 'sampleRateReduce';
