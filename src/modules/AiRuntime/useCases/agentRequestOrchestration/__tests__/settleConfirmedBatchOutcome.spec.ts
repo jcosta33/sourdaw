@@ -413,6 +413,28 @@ describe('settleConfirmedBatchOutcome', () => {
         );
     });
 
+    it('records the report of a clean commit as a plain apply report', async () => {
+        await settleConfirmedBatchOutcome(createInput('committed'));
+
+        const report = 'Executed after confirmation:\n\nreceipt';
+        expect(mocks.updateMessage).toHaveBeenCalledWith(
+            'assistant-1',
+            expect.objectContaining({ content: report, plainApplyReport: report })
+        );
+    });
+
+    it('records no plain apply report when the commit carries a warning', async () => {
+        await settleConfirmedBatchOutcome(createInput('committed-with-warning'));
+
+        expect(mocks.updateMessage).toHaveBeenCalledWith(
+            'assistant-1',
+            expect.objectContaining({
+                content: expect.stringContaining('follow-up warning'),
+                plainApplyReport: undefined,
+            })
+        );
+    });
+
     it('reports the durable outcome if execution reporting throws', async () => {
         const input = createInput('executed');
         mocks.recordExecution.mockImplementation(() => {

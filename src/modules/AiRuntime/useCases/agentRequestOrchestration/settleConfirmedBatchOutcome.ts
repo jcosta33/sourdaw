@@ -260,7 +260,8 @@ export async function settleConfirmedBatchOutcome(
                 });
             }
         }
-        let content = `Executed after confirmation:\n\n${executionReceipt}`;
+        const appliedReport = `Executed after confirmation:\n\n${executionReceipt}`;
+        let content = appliedReport;
         if (receiptPersistenceWarning.effectsPending) {
             content = `${content}\n\nExternal render or analysis effects remain pending; this run is not complete.`;
         }
@@ -299,6 +300,7 @@ export async function settleConfirmedBatchOutcome(
                 ? [manualReviewReason, manualReviewPersistenceWarning, runPersistenceWarning].filter(Boolean).join(' ')
                 : warning,
             content,
+            plainApplyReport: content === appliedReport ? content : undefined,
         });
     } catch (error) {
         const warning = error instanceof Error ? error.message : String(error);

@@ -253,9 +253,10 @@ export async function executeImmediatePromptCommand(
             .map((entry) => `- **${entry.actionType.replaceAll('_', ' ')}**: ${entry.label}`)
             .join('\n');
         const warningSummary = receiptWarnings.join(' ');
+        const appliedReport = `Executed:\n\n${actionSummary}`;
         let content = warningSummary
             ? `Applied:\n\n${actionSummary}\n\n${warningSummary} The project change committed. Do not retry automatically; inspect the current project state.`
-            : `Executed:\n\n${actionSummary}`;
+            : appliedReport;
         content = appendChordNotice(content, input.unplannedChordNotice, execution.actions.length);
         // Only a batch that committed a project change names its batch on the message: a
         // runtime-only batch changed nothing the thread can report as its last commit.
@@ -263,6 +264,7 @@ export async function executeImmediatePromptCommand(
             isStreaming: false,
             error: warningSummary || undefined,
             content,
+            plainApplyReport: content === appliedReport ? content : undefined,
             agentRunId: runId,
             agentBatchId: parsedCommandBatch.envelope.batchId,
         });

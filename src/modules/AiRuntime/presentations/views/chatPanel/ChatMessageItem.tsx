@@ -1,16 +1,21 @@
-import { type ReactElement } from 'react';
+import { type ComponentProps, type ReactElement } from 'react';
 
 import { SafeMarkdown } from '#/components/SafeMarkdown';
 
 import { type ChatMessage } from '../../../models/Chat';
 
+import { ChatChangeLine } from './ChatChangeLine';
 import { ChatMessageActions } from './ChatMessageActions';
 import { type ChatMessageItemProps } from './chatMessageItemProps';
 import { ReasoningBlock } from './ReasoningBlock';
 
 export type { ChatMessageItemProps } from './chatMessageItemProps';
 
-const REQUEST_CLASS_NAME = 'text-sm leading-5 text-text-primary';
+type ChangeLine = ComponentProps<typeof ChatChangeLine>['line'];
+
+// A request whose reply was undone goes quiet with it: the reply is the sibling right after it.
+const REQUEST_CLASS_NAME =
+    'text-sm leading-5 text-text-primary [div:has(+[data-change-state=undone])>&]:text-text-tertiary';
 const ANSWER_CLASS_NAME = 'text-xs leading-normal text-text-secondary';
 
 const MARKDOWN_CLASS_NAME = [
@@ -51,8 +56,20 @@ function ChatMessageContent({ msg }: { msg: ChatMessage }): ReactElement {
     return <span className="whitespace-pre-wrap break-words">{msg.content}</span>;
 }
 
-function ChatMessageBody({ msg }: { msg: ChatMessage }): ReactElement {
-    if (!msg.error) {
+/** The line says all a plain apply report says, while the undo history still lists the change. */
+function isSaidByChangeLine(msg: ChatMessage, change: ChangeLine | undefined): boolean {
+    if (change === undefined || change.state === 'unlisted') {
+        return false;
+    }
+    return msg.content === msg.plainApplyReport;
+}
+
+function ChatMessageBody({ msg, change }: { msg: ChatMessage; change: ChangeLine | undefined }): ReactElement | null {
+    if (isSaidByChangeLine(msg, change)) {
+        return null;
+    }
+    // A reply that changed the project did not fail, whatever warning it carries.
+    if (!msg.error || change !== undefined) {
         return <ChatMessageContent msg={msg} />;
     }
     return (
@@ -71,20 +88,22 @@ function ChatMessageBody({ msg }: { msg: ChatMessage }): ReactElement {
 
 export function ChatMessageItem({
     followsAnswer,
+    change,
     ...props
-}: ChatMessageItemProps & { followsAnswer: boolean }): ReactElement {
+}: ChatMessageItemProps & { followsAnswer: boolean; change: ChangeLine | undefined }): ReactElement {
     const { msg } = props;
     const textClassName = msg.role === 'user' ? REQUEST_CLASS_NAME : ANSWER_CLASS_NAME;
     const separationClassName = followsAnswer ? 'mt-2' : '';
     return (
-        <div className={`relative flex w-full flex-col ${separationClassName}`}>
+        <div data-change-state={change?.state} className={`relative flex w-full flex-col ${separationClassName}`}>
             <span className="sr-only">{getRoleLabel(msg)}</span>
             {/* Reasoning (collapsible) */}
             {msg.reasoning ? (
                 <ReasoningBlock reasoning={msg.reasoning} isStreaming={msg.isStreaming && !msg.content} />
             ) : null}
+            {change === undefined ? null : <ChatChangeLine line={change} />}
             <div className={textClassName}>
-                <ChatMessageBody msg={msg} />
+                <ChatMessageBody msg={msg} change={change} />
             </div>
             <div className="text-xs leading-relaxed text-foreground">
                 <ChatMessageActions {...props} />
