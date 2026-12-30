@@ -294,10 +294,12 @@ describe('replaceProjectData replay authority integration', () => {
             };
             const sibling = clip('legacy-sibling', 8);
             const originals = [parent, instance, sibling];
-            const notesByClipId = Object.fromEntries(originals.map((item, index) => [
-                item.id,
-                [{ id: `legacy-note-${index}`, pitch: 60 + index, startBeat: 0, duration: 1, velocity: 90 }],
-            ]));
+            const notesByClipId = Object.fromEntries(
+                originals.map((item, index) => [
+                    item.id,
+                    [{ id: `legacy-note-${index}`, pitch: 60 + index, startBeat: 0, duration: 1, velocity: 90 }],
+                ])
+            );
             const legacy: ProjectData = {
                 ...built.data,
                 version: 1,
