@@ -4,6 +4,7 @@ import { Fader } from '#/components/daw/Fader';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row } from '#/components/layout';
+import { PlayingMixerValue } from '#/modules/Transport/presentations/views';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
 
@@ -153,6 +154,18 @@ export const ChannelStripValueControls = ({
 }: ChannelStripValueControlsProps): ReactElement => (
     <>
         <PanControl track={track} actions={actions} width={width} menu={panMenu} />
+        <PlayingMixerValue
+            trackId={track.id}
+            automationMode={track.automationMode}
+            parameter="pan"
+            baseValue={formatPanReadout(actions.displayPan)}
+        />
         <GainControl track={track} actions={actions} width={width} menu={gainMenu} />
+        <PlayingMixerValue
+            trackId={track.id}
+            automationMode={track.automationMode}
+            parameter="gain"
+            baseValue={`${formatGainDb(actions.displayGain)} dB`}
+        />
     </>
 );

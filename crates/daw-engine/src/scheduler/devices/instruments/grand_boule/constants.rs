@@ -49,7 +49,7 @@ const _: () = assert!(GRAND_BOULE_RUN_FRAMES <= GRAND_BOULE_BLOCK_FRAMES);
 /// Note-voices one hosted Grand Boule can sound at once.
 ///
 /// The figure the web runtime builds its own instance with
-/// (`GRAND_BOULE_VOICE_COUNT` in `grandBouleEngineCore.ts`), so a strip that
+/// (`GRAND_BOULE_VOICE_COUNT`), so a strip that
 /// moves between the two runtimes steals voices at the same point rather than
 /// sounding different under load.
 pub(in crate::scheduler::devices) const GRAND_BOULE_MAX_VOICES: u32 = 64;

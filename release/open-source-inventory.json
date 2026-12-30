@@ -1172,7 +1172,21 @@
                 "crates/daw-dsp/benches/quantum-cost-table.json",
                 "crates/daw-dsp/benches/quantum-cost-table.md",
                 "crates/daw-dsp/tests/quantum_bench_census.rs",
-                "scripts/checkReleaseInventory.ts"
+                "scripts/checkReleaseInventory.ts",
+                "scripts/release-inventory/contracts.ts",
+                "scripts/release-inventory/ddsp.ts",
+                "scripts/release-inventory/distribution-contracts.ts",
+                "scripts/release-inventory/grand-boule-measurement.ts",
+                "scripts/release-inventory/grand-boule-release.ts",
+                "scripts/release-inventory/grand-boule.ts",
+                "scripts/release-inventory/inventory.ts",
+                "scripts/release-inventory/owner-icon-decoding.ts",
+                "scripts/release-inventory/owner-visual-assets.ts",
+                "scripts/release-inventory/repository-read.ts",
+                "scripts/release-inventory/repository-snapshot.ts",
+                "scripts/release-inventory/source-analysis.ts",
+                "scripts/release-inventory/surfaces.ts",
+                "scripts/release-inventory/wasm.ts"
             ],
             "sources": [
                 "crates/daw-dsp/src/grand_boule/",
@@ -1349,7 +1363,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:44cce5f062da7f5bc432e02b50c943644b484edff488d6a2c272d21764a2d5be:public/wasm/manifest.json"
+                "sha256:bbc58a741413eb14a3a8f11ca81190172698fda0d62eb8128a46f132663e1677:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1903,7 +1917,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "44cce5f062da7f5bc432e02b50c943644b484edff488d6a2c272d21764a2d5be"
+            "sha256": "bbc58a741413eb14a3a8f11ca81190172698fda0d62eb8128a46f132663e1677"
         }
     ],
     "externalReferences": [

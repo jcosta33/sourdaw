@@ -42,14 +42,18 @@ function isUnprojectedStructureChange(
     otherIndex: number,
     context: HandlerValidationContext
 ): boolean {
-    if (action.type === 'setYeastProcessorParam' && other.payload.processorId === action.payload.processorId) {
+    if (action.type !== 'reorderYeastProcessor' && other.payload.processorId === action.payload.processorId) {
         if (!editsSameRack(action, other, context)) {
             return false;
         }
         if (other.type === 'addYeastProcessor') {
             return otherIndex > context.actionIndex;
         }
-        return !(otherIndex > context.actionIndex && context.replaysRecordedHistory === true);
+        return !(
+            action.type === 'setYeastProcessorParam' &&
+            otherIndex > context.actionIndex &&
+            context.replaysRecordedHistory === true
+        );
     }
     // The order holds every processor, so any addition or removal moves it.
     const touchesPlan =
@@ -83,7 +87,7 @@ function isUnprojectedNeighbour(
  * - edits of one field of one processor chain through the plan, which reads each field as the earlier actions leave it;
  * - edits of different fields (a parameter, the bypass flag, the order, the arp pattern) do not touch each other;
  * - an arp pattern key and the whole arp pattern of one processor write the same keys and are not planned together;
- * - a `setYeastProcessorParam` after an earlier `addYeastProcessor` of the same processor is projected by its plan;
+ * - edits after an earlier `addYeastProcessor` of the same processor are projected by their plans;
  *   during recorded history replay, a `setYeastProcessorParam` before a later `removeYeastProcessor` is also admitted;
  * - otherwise, a processor the batch adds or removes is not in the rack the plan reads, and the order holds every processor;
  * - an edit of another device's rack touches none of this rack's state, even where the racks share processor ids.

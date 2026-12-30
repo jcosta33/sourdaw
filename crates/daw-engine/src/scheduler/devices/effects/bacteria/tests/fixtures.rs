@@ -45,7 +45,7 @@ pub(in crate::scheduler) fn bacteria_body(patch: &[(BuiltinParamName, f32)]) -> 
 /// Separate from [`bacteria_body`] rather than a default parameter — Rust
 /// has none — so every existing call keeps reading as "no routing" while
 /// a spec that needs one row or several can still build through the same
-/// carrier `commands/graph.rs` builds through.
+/// carrier the graph command builds through.
 pub(in crate::scheduler) fn bacteria_body_with_assignments(
     patch: &[(BuiltinParamName, f32)],
     assignments: &[(u8, u16, f32)],
@@ -84,7 +84,7 @@ pub(in crate::scheduler) fn bacteria_render(body: &mut BacteriaBody, material: &
 }
 
 /// A track carrying a clip through a Bacteria insert, placed the way
-/// `commands/graph.rs` places a built-in effect: registered detached with
+/// the graph command places a built-in effect: registered detached with
 /// no note store, then spliced at the head of the chain.
 pub(in crate::scheduler) fn track_with_bacteria(
     harness: &mut Harness,
@@ -100,7 +100,7 @@ pub(in crate::scheduler) fn track_with_bacteria(
     harness.send(insert_track_device(1, effect(7), 0));
 }
 
-/// A Bacteria placed the way `commands/graph.rs` places one: registered
+/// A Bacteria placed the way the graph command places one: registered
 /// detached, its opening figure declared with no dry line, then spliced at
 /// the head of a track's chain.
 ///

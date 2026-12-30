@@ -1,8 +1,9 @@
-import { type Track } from '#/modules/Arrangement/stores';
+import { getTrackEligibility, type Track } from '#/modules/Arrangement/stores';
 import { scheduleSendAutomation, scheduleTrackPan } from '#/modules/AudioEngine/useCases';
 import { type AutomationLane } from '#/modules/Automation/stores';
 import { fromStereoPan } from '#/utils/audioLevelLaw';
 
+import { automationState } from './automationState';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
 import { scheduleVcaTrackGainAutomation } from './scheduleVcaTrackGainAutomation';
 
@@ -16,6 +17,13 @@ export type ApplyMixerAutomationLaneInput = {
     compensationFor: (trackId: string) => number;
     gainAutomationTrackIds: Set<string>;
 };
+
+function followsMixerValues(track: Track): boolean {
+    if (track.automationMode !== 'read') {
+        return false;
+    }
+    return track.kind !== 'master' && getTrackEligibility(track.kind).createsLiveStrip;
+}
 
 export function applyMixerAutomationLane(input: ApplyMixerAutomationLaneInput): boolean {
     const { lane, track, value, sendBusId, now, tracks, compensationFor, gainAutomationTrackIds } = input;
@@ -31,18 +39,25 @@ export function applyMixerAutomationLane(input: ApplyMixerAutomationLaneInput): 
                 gainAutomationTrackIds,
             });
         } else {
-            scheduleComposedTrackGainAutomation({
+            const gain = scheduleComposedTrackGainAutomation({
                 trackId: lane.trackId,
                 value,
                 minValue: lane.minValue,
                 time: now + compensationFor(lane.trackId),
             });
             gainAutomationTrackIds.add(lane.trackId);
+            if (followsMixerValues(track)) {
+                automationState.appliedMixerGains.set(lane.trackId, gain);
+            }
         }
         return true;
     }
     if (lane.parameterId === 'pan') {
-        scheduleTrackPan(lane.trackId, fromStereoPan(value), now + compensationFor(lane.trackId));
+        const pan = fromStereoPan(value);
+        scheduleTrackPan(lane.trackId, pan, now + compensationFor(lane.trackId));
+        if (followsMixerValues(track)) {
+            automationState.appliedMixerPans.set(lane.trackId, pan);
+        }
         return true;
     }
     if (sendBusId !== null) {

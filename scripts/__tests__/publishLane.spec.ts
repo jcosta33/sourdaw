@@ -97,9 +97,14 @@ import {
 import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite } from '../sharedGitConfig.ts';
-import { trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
+import { trustedDependencyPaths } from '../trusted-github/command-closures.ts';
 
-import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
+import {
+    launcherFixtureOrigin,
+    publishLauncherOrigin,
+    writeLocalLauncher,
+    writeTrustedLauncherRuntime,
+} from './fixtures/trustedLauncherOrigin.ts';
 
 const PRIMARY_ROOT = '/repo';
 const DEFAULT_SUBJECT = 'feat(vcs): add identities';
@@ -843,6 +848,7 @@ describe('lane publish', () => {
                 initializeRepository(primary);
                 mkdirSync(join(primary, 'scripts'), { recursive: true });
                 for (const path of trustedDependencyPaths('lane:publish')) {
+                    mkdirSync(dirname(join(primary, path)), { recursive: true });
                     const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
                     const fetchFixture =
                         path === 'scripts/githubAppIdentity.ts'
@@ -859,6 +865,7 @@ describe('lane publish', () => {
                     join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
                     launcherFixtureOrigin(primary)
                 );
+                writeTrustedLauncherRuntime(primary);
                 writeFileSync(
                     join(primary, 'package.json'),
                     JSON.stringify({
@@ -6812,6 +6819,7 @@ describe('draft-to-ready transition (--ready)', () => {
             initializeRepository(primary);
             mkdirSync(join(primary, 'scripts'), { recursive: true });
             for (const path of trustedDependencyPaths('lane:publish')) {
+                mkdirSync(dirname(join(primary, path)), { recursive: true });
                 const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
                 let fetchFixture = '';
                 if (path === 'scripts/githubAppIdentity.ts') {
@@ -6829,6 +6837,7 @@ describe('draft-to-ready transition (--ready)', () => {
                 join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
                 launcherFixtureOrigin(primary)
             );
+            writeTrustedLauncherRuntime(primary);
             writeFileSync(
                 join(primary, 'package.json'),
                 JSON.stringify({

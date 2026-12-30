@@ -253,9 +253,9 @@ fn a_levain_body_sums_into_what_already_stands_in_the_pair() {
 ///
 /// Two keys can hold the same pitch on two member channels, and lifting one
 /// of them must leave the other sounding. The engine narrows on the channel
-/// it is given (`LevainVoicePool::release_note_matching`,
-/// `crates/daw-dsp/src/levain/voice.rs`), so what this pins is that the
-/// body passes the event's own channel through rather than a constant: a
+/// it is given (`LevainVoicePool::release_note_matching`), so what this pins
+/// is that the body passes the event's own channel through rather than a
+/// constant: a
 /// body that sent every release on channel 0 would silence the note struck
 /// on channel 3, and one that sent every release on the strike's channel by
 /// accident of ordering would fail the mismatched case.
@@ -264,7 +264,7 @@ fn a_levain_body_sums_into_what_already_stands_in_the_pair() {
 /// parity rather than a hand-picked envelope. The tails then separate the
 /// two: the fixture's zone releases over 0.05 s scaled by the family model
 /// the unknown instrument id falls through to (`Percussion`, ×4.6 —
-/// `InstrumentFamily::release_scale`, `crates/daw-dsp/src/levain/types.rs`),
+/// `InstrumentFamily::release_scale`),
 /// so 11040 frames, and the last run of the render stands 1500 frames past
 /// the release at `exp(-1500 / 11040)`, about 0.87 of the held level. The
 /// bound below leaves that figure room while still refusing a body whose

@@ -1,3 +1,4 @@
+import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
 import { getPluginById } from '#/modules/Arrangement/useCases';
 
 import { type IntentResult } from '../../models/IntentResult';
@@ -166,6 +167,18 @@ function createPlanningContextBuilder(state: {
         }
     }
 
+    let crumbsBrowserAvailability: Parameters<typeof buildAgentContext>[0]['crumbsBrowserAvailability'];
+    if (readonly) {
+        const crumbs = getPluginById('builtin-crumbs');
+        if (
+            crumbs?.platform === 'native' &&
+            isDeviceReleaseAdmitted(crumbs.id) &&
+            input.context.availableDeviceTypes?.some(({ id }) => id === crumbs.id) === false
+        ) {
+            crumbsBrowserAvailability = { name: crumbs.name, browserAvailability: 'unavailable' };
+        }
+    }
+
     return (receiptContext: string | null) => {
         const agentRun = input.streamIdentity ? agentRunLifecycle.get(input.streamIdentity.runId) : null;
         const run = agentRun && !readonly ? { grants: agentRun.grants, budgets: agentRun.budgets } : undefined;
@@ -202,6 +215,7 @@ function createPlanningContextBuilder(state: {
             capabilitySchemas,
             capabilityData,
             crustUsage,
+            crumbsBrowserAvailability,
             validationFailures: agentRun?.errors.map((error) => ({ code: error.code })),
             rejectionEvidence: input.correction?.rejectionEvidence,
             priorEvidence: agentRun?.contextEvidence,

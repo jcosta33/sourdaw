@@ -94,6 +94,14 @@ const NEW_REVIEW_TOOLING_PATHS = [
     'scripts/reviewRiskPolicy.ts',
     'scripts/savedProjectStatePaths.ts',
     'scripts/trustedGithubWriteBootstrap.ts',
+    'scripts/trusted-github/command-closures.json',
+    'scripts/trusted-github/command-closures.ts',
+    'scripts/trusted-github/gate-workflow.ts',
+    'scripts/trusted-github/import-scan.ts',
+    'scripts/trusted-github/runtime.ts',
+    'scripts/trusted-github/snapshot-runner.ts',
+    'scripts/trusted-github/source-graph.ts',
+    'scripts/trusted-github/source-lexer.ts',
 ];
 const PR_5158_SCOPE_PATHS = [
     '.agents/skills/review-stances/security-and-platform.md',

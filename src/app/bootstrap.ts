@@ -42,6 +42,7 @@ import {
     captureDeviceParameterRuntimeWriteAuthority,
     buildLevainZoneTables,
     updateDeviceParam,
+    engineParameterAdmissionRegistry,
     updateDevicePatch,
     getAudioContext,
     getCompensationDelay,
@@ -405,6 +406,7 @@ function configureDeviceControlDependencies(): void {
     registerCompoundModulationRestore();
 
     setModulationDependencies({
+        resolveAutomationValues: engineParameterAdmissionRegistry.resolveAutomation,
         updateDeviceParam,
         getPluginParamRange: (deviceType, paramId) => {
             const descriptor = getPluginById(deviceType);

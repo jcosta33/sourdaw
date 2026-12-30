@@ -1,4 +1,4 @@
-import { localModuleDependencies } from './trustedGithubWriteBootstrap.ts';
+import { localModuleDependencies } from './trusted-github/import-scan.ts';
 
 /**
  * The static local-import closure of `entry`: every module reached by walking `./`-relative literal or
