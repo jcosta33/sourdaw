@@ -161,9 +161,7 @@ function drainYeastEvents(
         retireDrainOfRemovedYeast({
             noteData,
             yeastDeviceId: yeastDevice.id,
-            chainDevices: deps
-                .getTrackStoreState()
-                ?.tracks.find((track) => track.id === yeastOwnerTrackId)?.devices,
+            chainDevices: deps.getTrackStoreState()?.tracks.find((track) => track.id === yeastOwnerTrackId)?.devices,
             sampleFrame: Math.round(engine.context.currentTime * engine.context.sampleRate),
         })
     ) {
@@ -190,11 +188,7 @@ function voiceYeastEvents(
     }
 }
 
-function voiceGeneratedYeastNoteOn(
-    input: LiveYeastNoteOnInput,
-    voicing: YeastVoicing,
-    event: YeastNoteOnEvent
-): void {
+function voiceGeneratedYeastNoteOn(input: LiveYeastNoteOnInput, voicing: YeastVoicing, event: YeastNoteOnEvent): void {
     const { noteData, instrumentTrack, instrumentTrackId, toasterChildPad, engine, strip, deps } = input;
     const eventNote = event.kind.note;
     const eventChannel = event.kind.channel;

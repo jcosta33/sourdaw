@@ -126,11 +126,7 @@ function voiceOtherReceiver(input: LiveNoteOnInput, receiver: LiveNoteReceiver):
     return false;
 }
 
-function voiceFermenterKey(
-    input: LiveNoteOnInput,
-    device: Device,
-    scaleVelocity: (velocity: number) => number
-): void {
+function voiceFermenterKey(input: LiveNoteOnInput, device: Device, scaleVelocity: (velocity: number) => number): void {
     const { noteData, velocity, dispatchFrame, channel, strip } = input;
     const deviceNode = resolveDeviceNode(strip, {
         deviceId: device.id,
@@ -143,11 +139,7 @@ function voiceFermenterKey(
     }
 }
 
-function voiceGrandBouleKey(
-    input: LiveNoteOnInput,
-    device: Device,
-    scaleVelocity: (velocity: number) => number
-): void {
+function voiceGrandBouleKey(input: LiveNoteOnInput, device: Device, scaleVelocity: (velocity: number) => number): void {
     const { noteData, velocity, dispatchFrame, channel, strip, deps } = input;
     const deviceNode = resolveDeviceNode(strip, {
         deviceId: device.id,
@@ -169,11 +161,7 @@ function voiceGrandBouleKey(
     }
 }
 
-function voiceLevainKey(
-    input: LiveNoteOnInput,
-    device: Device,
-    scaleVelocity: (velocity: number) => number
-): void {
+function voiceLevainKey(input: LiveNoteOnInput, device: Device, scaleVelocity: (velocity: number) => number): void {
     const { noteData, velocity, dispatchFrame, channel, strip } = input;
     const deviceNode = resolveDeviceNode(strip, { deviceId: device.id, type: device.type });
     if (deviceNode?.levainControls?.ready) {
@@ -183,11 +171,7 @@ function voiceLevainKey(
     }
 }
 
-function voiceCrumbsKey(
-    input: LiveNoteOnInput,
-    device: Device,
-    scaleVelocity: (velocity: number) => number
-): void {
+function voiceCrumbsKey(input: LiveNoteOnInput, device: Device, scaleVelocity: (velocity: number) => number): void {
     const { noteData, velocity, dispatchFrame, channel, strip } = input;
     const deviceNode = resolveDeviceNode(strip, { deviceId: device.id, type: device.type });
     if (deviceNode?.crumbsControls?.ready) {
