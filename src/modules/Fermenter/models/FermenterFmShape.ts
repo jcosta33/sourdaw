@@ -126,9 +126,7 @@ export function fmShape(patch: FermenterFmPatch): Float32Array {
             }
 
             const self = Math.fround((previous[operator] ?? 0) * (feedback[operator] ?? 0));
-            const angle = Math.fround(
-                Math.fround(Math.fround((phases[operator] ?? 0) * TAU) + modulation) + self
-            );
+            const angle = Math.fround(Math.fround(Math.fround((phases[operator] ?? 0) * TAU) + modulation) + self);
             outputs[operator] = Math.fround(Math.sin(angle)) * (gains[operator] ?? 0);
             previous[operator] = outputs[operator] ?? 0;
 

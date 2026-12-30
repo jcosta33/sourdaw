@@ -1,11 +1,7 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 
-import {
-    DEFAULT_MACRO_MAPPINGS,
-    type FermenterMacroMapping,
-    type FermenterPatch,
-} from '../models/FermenterPatch';
+import { DEFAULT_MACRO_MAPPINGS, type FermenterMacroMapping, type FermenterPatch } from '../models/FermenterPatch';
 import { cloneFermenterPatch, fermenterPatchesEqual, revertFermenterPatch } from '../models/FermenterPatchState';
 import { getFermenterState } from '../stores/fermenterStore';
 
