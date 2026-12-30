@@ -45,7 +45,7 @@ function FixedLoopLengthField({ bars }: { bars: number }): ReactElement {
                 max={MAX_FIXED_LOOP_BARS}
                 step={1}
                 value={field.draft}
-                placeholder="Auto"
+                placeholder={bars === 0 ? 'Auto' : undefined}
                 onChange={(event) => setField({ bars, draft: event.target.value })}
                 onBlur={(event) => commit(event.currentTarget)}
                 onKeyDown={(event) => {

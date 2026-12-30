@@ -59,7 +59,17 @@ export const LoopSlotDisc = ({ ref, disc, lit, label, onPress }: LoopSlotDiscPro
             )}
             aria-label={label}
             disabled={disc.disabled}
-            onClick={onPress}
+            // The one key stops and plays, so a second press of a double click or a held key would undo the first.
+            onClick={(event) => {
+                if (event.detail <= 1) {
+                    onPress();
+                }
+            }}
+            onKeyDown={(event) => {
+                if (event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+                    event.preventDefault();
+                }
+            }}
         >
             <svg viewBox="0 0 54 54" className="size-full" aria-hidden="true" data-ring={disc.ring}>
                 <DiscRing disc={disc} />

@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactElement, type Ref, useRef, useState } from 'react';
+import { type MouseEvent, type ReactElement, type Ref, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -10,6 +10,8 @@ import { logger } from '#/infra/logger/appLogger';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { type LoopSlot } from '../../stores/loopStationStore';
+import { stopSlot } from '../../useCases/loopStation/stopSlot';
+import { type CellFocusTarget } from '../helpers/describeLoopSlotCell';
 
 type FeedbackProps = {
     label: string;
@@ -22,6 +24,9 @@ type LoopSlotMoreMenuProps = {
     slot: LoopSlot;
     slotNumber: number;
     trackName: string;
+    offersStop: boolean;
+    /** Set when the menu and its key leave the cell while either holds focus. */
+    focusTargetRef: RefObject<CellFocusTarget | null>;
     feedback: number;
     onFeedbackChange: (feedback: number) => void;
     onClear: () => void;
@@ -57,8 +62,58 @@ function OverdubFeedback({ label, feedback, onFeedbackChange }: FeedbackProps): 
     );
 }
 
+type MoreMenuRowsProps = {
+    slot: LoopSlot;
+    slotNumber: number;
+    trackName: string;
+    offersStop: boolean;
+    onClose: () => void;
+    onClear: () => void;
+};
+
+function MoreMenuRows({ slot, slotNumber, trackName, offersStop, onClose, onClear }: MoreMenuRowsProps): ReactElement {
+    return (
+        <>
+            {offersStop ? (
+                <Button
+                    variant="row"
+                    size="bar"
+                    aria-label={`Stop slot ${slotNumber} on ${trackName}`}
+                    onClick={() => {
+                        onClose();
+                        stopSlot(slot.id);
+                    }}
+                >
+                    Stop
+                </Button>
+            ) : null}
+            <Button
+                variant="row"
+                size="bar"
+                aria-label={`Redo last layer on slot ${slotNumber} for ${trackName}`}
+                disabled={slot.overdubHistory !== 'redo'}
+                onClick={() => {
+                    onClose();
+                    redoLastLayer(slot.id);
+                }}
+            >
+                Redo last layer
+            </Button>
+            <Button
+                variant="row"
+                size="bar"
+                aria-label={`Clear loop, slot ${slotNumber} on ${trackName}`}
+                onClick={onClear}
+            >
+                Clear loop
+            </Button>
+        </>
+    );
+}
+
 type MoreKeyProps = {
     ref: Ref<HTMLButtonElement>;
+    slotId: string;
     label: string;
     feedback: number;
     /** The next overdub keeps less than all of the loop, which the key marks and words in a tooltip. */
@@ -66,11 +121,21 @@ type MoreKeyProps = {
     onPress: (event: MouseEvent<HTMLButtonElement>) => void;
 };
 
-/** Where focus goes as the menu opens and closes. No row may take it by script after a pointer press. */
-function useMoreMenuFocus() {
+/** Where focus goes as the menu opens, closes and leaves. No row may take it by script after a pointer press. */
+function useMoreMenuFocus(slotId: string, focusTargetRef: RefObject<CellFocusTarget | null>) {
     const contentRef = useRef<HTMLDivElement>(null);
     const isPointerPressRef = useRef(false);
     const isClearingRef = useRef(false);
+
+    // A slot that empties on its own takes the menu and its key with it, and any focus in either.
+    useLayoutEffect(() => {
+        return () => {
+            const holder = document.activeElement?.closest('[data-loop-menu]');
+            if (holder?.getAttribute('data-loop-menu') === slotId) {
+                focusTargetRef.current = 'cell';
+            }
+        };
+    }, [slotId, focusTargetRef]);
 
     return {
         contentRef,
@@ -98,7 +163,7 @@ function useMoreMenuFocus() {
     };
 }
 
-function MoreKey({ ref, label, feedback, isFeedbackLowered, onPress }: MoreKeyProps): ReactElement {
+function MoreKey({ ref, slotId, label, feedback, isFeedbackLowered, onPress }: MoreKeyProps): ReactElement {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
@@ -109,6 +174,7 @@ function MoreKey({ ref, label, feedback, isFeedbackLowered, onPress }: MoreKeyPr
                         size="bar"
                         className="absolute top-9 left-[183px] w-[37px] gap-0.5 px-0 text-text-tertiary aria-expanded:daw-key-on aria-expanded:text-text-primary"
                         aria-label={label}
+                        data-loop-menu={slotId}
                         onClick={onPress}
                     >
                         {isFeedbackLowered ? (
@@ -133,12 +199,17 @@ export const LoopSlotMoreMenu = ({
     slot,
     slotNumber,
     trackName,
+    offersStop,
+    focusTargetRef,
     feedback,
     onFeedbackChange,
     onClear,
 }: LoopSlotMoreMenuProps): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
-    const { contentRef, notePress, noteClearing, onOpenAutoFocus, onCloseAutoFocus } = useMoreMenuFocus();
+    const { contentRef, notePress, noteClearing, onOpenAutoFocus, onCloseAutoFocus } = useMoreMenuFocus(
+        slot.id,
+        focusTargetRef
+    );
     const hasLayers = slot.layers.length > 0;
     const menuLabel = `More actions for slot ${slotNumber} on ${trackName}`;
 
@@ -146,6 +217,7 @@ export const LoopSlotMoreMenu = ({
         <Popover open={isOpen} onOpenChange={setIsOpen}>
             <MoreKey
                 ref={ref}
+                slotId={slot.id}
                 label={menuLabel}
                 feedback={feedback}
                 isFeedbackLowered={hasLayers && feedback < 100}
@@ -156,33 +228,24 @@ export const LoopSlotMoreMenu = ({
                 aria-label={menuLabel}
                 align="start"
                 className="w-[212px] p-[5px]"
+                data-loop-menu={slot.id}
+                data-menu-track={slot.trackId}
+                data-row={slot.row}
                 onOpenAutoFocus={onOpenAutoFocus}
                 onCloseAutoFocus={onCloseAutoFocus}
             >
-                <Button
-                    variant="row"
-                    size="bar"
-                    aria-label={`Redo last layer on slot ${slotNumber} for ${trackName}`}
-                    disabled={slot.overdubHistory !== 'redo'}
-                    onClick={() => {
-                        setIsOpen(false);
-                        redoLastLayer(slot.id);
-                    }}
-                >
-                    Redo last layer
-                </Button>
-                <Button
-                    variant="row"
-                    size="bar"
-                    aria-label={`Clear loop, slot ${slotNumber} on ${trackName}`}
-                    onClick={() => {
+                <MoreMenuRows
+                    slot={slot}
+                    slotNumber={slotNumber}
+                    trackName={trackName}
+                    offersStop={offersStop}
+                    onClose={() => setIsOpen(false)}
+                    onClear={() => {
                         noteClearing();
                         setIsOpen(false);
                         onClear();
                     }}
-                >
-                    Clear loop
-                </Button>
+                />
                 {hasLayers ? (
                     <OverdubFeedback
                         label={`Overdub feedback for ${trackName}, slot ${slotNumber}`}

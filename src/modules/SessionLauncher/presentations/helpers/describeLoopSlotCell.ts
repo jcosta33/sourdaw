@@ -108,6 +108,9 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
     },
 };
 
+/** Where a cell puts focus when something holding it leaves the cell. */
+export type CellFocusTarget = 'more' | 'cell';
+
 export type LoopSlotCellDescription = {
     word: string;
     tint: LoopSlotStateLook['tint'];
@@ -115,6 +118,8 @@ export type LoopSlotCellDescription = {
     recordKey: { word: 'Finish' | 'Record' | 'Overdub'; disabled: boolean; needsArm: boolean };
     canUndo: boolean;
     hasMore: boolean;
+    /** The disc plays this slot, yet it can still be stopped, so the More menu offers that. */
+    menuOffersStop: boolean;
     secondLine: LoopSlotSecondLine;
     thirdLine: string;
 };
@@ -162,6 +167,7 @@ export function describeLoopSlotCell(slot: LoopSlot, canStartCapture: boolean): 
         },
         canUndo: !isUndoDisabled(slot),
         hasMore: slot.state !== 'empty',
+        menuOffersStop: slot.state === 'ready',
         secondLine: isFirstPassPosition ? 'none' : look.secondLine,
         thirdLine: describeThirdLine(slot.state, layerCount),
     };

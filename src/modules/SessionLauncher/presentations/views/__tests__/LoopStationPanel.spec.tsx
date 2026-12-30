@@ -345,6 +345,41 @@ describe('LoopStationPanel', () => {
         expect(screen.getByRole('group', { name: 'No tracks to loop' })).toHaveFocus();
     });
 
+    it('hands focus to the neighbouring cell when a column goes while its menu has focus', () => {
+        vi.useFakeTimers();
+        mocks.trackState.tracks = [
+            { id: 't1', name: 'Drums', color: '#808080', kind: 'audio' },
+            { id: 'keys', name: 'Keys', color: '#808080', kind: 'midi' },
+        ];
+        mocks.loopState.slots = [loopSlot('keys-slot', 'keys', 'stopped', 1)];
+        const view = renderPanel();
+        fireEvent.click(screen.getByRole('button', { name: 'More actions for slot 1 on Keys' }));
+        expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+
+        mocks.loopState = { ...mocks.loopState, slots: [] };
+        view.rerender(
+            <TooltipProvider>
+                <LoopStationPanel />
+            </TooltipProvider>
+        );
+        act(() => {
+            vi.runAllTimers();
+        });
+        vi.useRealTimers();
+
+        expect(screen.getByRole('group', { name: 'Slot 1 on Drums' })).toHaveFocus();
+    });
+
+    it('shows no Auto over a stored length while its draft is emptied', () => {
+        mocks.loopState.fixedLoopLengthBars = 12;
+        renderPanel();
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
+
+        fireEvent.change(input, { target: { value: '' } });
+
+        expect(input).not.toHaveAttribute('placeholder');
+    });
+
     it('leaves focus alone when a column goes while something outside it has focus', () => {
         mocks.trackState.tracks = [
             { id: 't1', name: 'Drums', color: '#808080', kind: 'audio' },

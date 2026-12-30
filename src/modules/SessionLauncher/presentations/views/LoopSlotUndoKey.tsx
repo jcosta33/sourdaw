@@ -4,17 +4,16 @@ import { Button } from '#/components/ui/button';
 import { logger } from '#/infra/logger/appLogger';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-/** How a key that left the cell with focus had last been pressed. */
-export type UndoFocusLoss = 'keyboard' | 'pointer';
+import { type CellFocusTarget } from '../helpers/describeLoopSlotCell';
 
 type LoopSlotUndoKeyProps = {
     slotId: string;
     label: string;
     /** Set when this key leaves the cell while it holds focus, so the cell can place focus again. */
-    focusLossRef: RefObject<UndoFocusLoss | null>;
+    focusTargetRef: RefObject<CellFocusTarget | null>;
 };
 
-export const LoopSlotUndoKey = ({ slotId, label, focusLossRef }: LoopSlotUndoKeyProps): ReactElement => {
+export const LoopSlotUndoKey = ({ slotId, label, focusTargetRef }: LoopSlotUndoKeyProps): ReactElement => {
     const keyRef = useRef<HTMLButtonElement>(null);
     const isKeyboardPressRef = useRef(false);
 
@@ -22,10 +21,11 @@ export const LoopSlotUndoKey = ({ slotId, label, focusLossRef }: LoopSlotUndoKey
         const key = keyRef.current;
         return () => {
             if (key !== null && document.activeElement === key) {
-                focusLossRef.current = isKeyboardPressRef.current ? 'keyboard' : 'pointer';
+                // A key focused by script takes the next Space, so More is offered only after a keyboard press.
+                focusTargetRef.current = isKeyboardPressRef.current ? 'more' : 'cell';
             }
         };
-    }, [focusLossRef]);
+    }, [focusTargetRef]);
 
     return (
         <Button

@@ -12,14 +12,18 @@ import { clearSlot } from '../../useCases/loopStation/clearSlot';
 import { createSlot } from '../../useCases/loopStation/createSlot';
 import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
-import { describeLoopSlotCell, type LoopSlotCellDescription } from '../helpers/describeLoopSlotCell';
+import {
+    type CellFocusTarget,
+    describeLoopSlotCell,
+    type LoopSlotCellDescription,
+} from '../helpers/describeLoopSlotCell';
 import { formatLoopLength } from '../helpers/loopStationProgress';
 
 import { LoopSlotDisc } from './LoopSlotDisc';
 import { LoopSlotMoreMenu } from './LoopSlotMoreMenu';
 import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
 import { LoopSlotRecordKey } from './LoopSlotRecordKey';
-import { LoopSlotUndoKey, type UndoFocusLoss } from './LoopSlotUndoKey';
+import { LoopSlotUndoKey } from './LoopSlotUndoKey';
 
 type LoopSlotTiming = {
     numerator: number;
@@ -90,7 +94,7 @@ type LoopSlotContentProps = LoopSlotTextProps & {
     feedback: number;
     discRef: RefObject<HTMLButtonElement | null>;
     moreRef: RefObject<HTMLButtonElement | null>;
-    undoFocusLossRef: RefObject<UndoFocusLoss | null>;
+    focusTargetRef: RefObject<CellFocusTarget | null>;
     onFeedbackChange: (feedback: number) => void;
     onClear: () => void;
 };
@@ -101,7 +105,7 @@ function LoopSlotContent({
     feedback,
     discRef,
     moreRef,
-    undoFocusLossRef,
+    focusTargetRef,
     onFeedbackChange,
     onClear,
     ...textProps
@@ -144,7 +148,7 @@ function LoopSlotContent({
                 <LoopSlotUndoKey
                     slotId={slot.id}
                     label={`Undo last layer on slot ${slotNumber} for ${trackName}`}
-                    focusLossRef={undoFocusLossRef}
+                    focusTargetRef={focusTargetRef}
                 />
             ) : null}
             {description.hasMore ? (
@@ -153,6 +157,8 @@ function LoopSlotContent({
                     slot={slot}
                     slotNumber={slotNumber}
                     trackName={trackName}
+                    offersStop={description.menuOffersStop}
+                    focusTargetRef={focusTargetRef}
                     feedback={feedback}
                     onFeedbackChange={onFeedbackChange}
                     onClear={onClear}
@@ -192,18 +198,17 @@ export const LoopSlotCell = ({
     const cellRef = useRef<HTMLDivElement>(null);
     const discRef = useRef<HTMLButtonElement>(null);
     const moreRef = useRef<HTMLButtonElement>(null);
-    const undoFocusLossRef = useRef<UndoFocusLoss | null>(null);
+    const focusTargetRef = useRef<CellFocusTarget | null>(null);
     const slotNumber = row + 1;
     const description = slot ? describeLoopSlotCell(slot, canStartCapture) : null;
     const isDiscDisabled = description?.disc.disabled === true;
     const feedback = slot && draft?.slotId === slot.id ? draft.feedback : 100;
 
     useLayoutEffect(() => {
-        const undoFocusLoss = undoFocusLossRef.current;
-        if (undoFocusLoss !== null) {
-            undoFocusLossRef.current = null;
-            // A key focused by script takes the next Space, so only a keyboard press is handed on to More.
-            const more = undoFocusLoss === 'keyboard' ? moreRef.current : null;
+        const focusTarget = focusTargetRef.current;
+        if (focusTarget !== null) {
+            focusTargetRef.current = null;
+            const more = focusTarget === 'more' ? moreRef.current : null;
             (more ?? cellRef.current)?.focus();
         }
         // Stopping a slot with nothing recorded disables the key that was pressed.
@@ -249,7 +254,7 @@ export const LoopSlotCell = ({
                     feedback={feedback}
                     discRef={discRef}
                     moreRef={moreRef}
-                    undoFocusLossRef={undoFocusLossRef}
+                    focusTargetRef={focusTargetRef}
                     onFeedbackChange={(value) => setDraft({ slotId: slot.id, feedback: value })}
                     onClear={() => clearHere(slot.id)}
                 />

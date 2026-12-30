@@ -238,7 +238,7 @@ export const ShortcutCheatSheet = ({
                 <Grid cols={2} gap={6} className="overflow-y-auto px-4 py-4">
                     {groups.map((group) => (
                         <div key={group.title}>
-                            <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+                            <h3 className="text-xs text-muted-foreground uppercase tracking-wider mb-2">
                                 {group.title}
                             </h3>
                             <Stack gap={1.5}>

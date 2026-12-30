@@ -70,6 +70,20 @@ function useRemovedColumnFocus() {
     return { panelRef, emptyRef, removedRowRef };
 }
 
+/** The row of the cell in this column that holds focus, counting the menu its More key opens. */
+function findFocusedRow(column: HTMLElement, trackId: string): number | null {
+    const focused = document.activeElement;
+    if (focused === null) {
+        return null;
+    }
+    // The menu is drawn outside the column, so it names the track it belongs to.
+    const menuTrack = focused.closest('[data-menu-track]')?.getAttribute('data-menu-track');
+    if (menuTrack !== trackId && !column.contains(focused)) {
+        return null;
+    }
+    return Number(focused.closest('[data-row]')?.getAttribute('data-row'));
+}
+
 function LoopStationColumn({
     track,
     rowCount,
@@ -84,13 +98,15 @@ function LoopStationColumn({
     useLayoutEffect(() => {
         const column = columnRef.current;
         return () => {
-            const focused = document.activeElement;
-            if (column === null || focused === null || !column.contains(focused)) {
+            if (column === null) {
                 return;
             }
-            removedRowRef.current = Number(focused.closest('[data-row]')?.getAttribute('data-row'));
+            const row = findFocusedRow(column, track.id);
+            if (row !== null) {
+                removedRowRef.current = row;
+            }
         };
-    }, [removedRowRef]);
+    }, [track.id, removedRowRef]);
 
     return (
         <Stack

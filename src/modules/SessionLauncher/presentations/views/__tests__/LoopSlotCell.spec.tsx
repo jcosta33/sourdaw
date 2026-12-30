@@ -122,6 +122,87 @@ describe('LoopSlotCell', () => {
         expect(mocks.stopSlot).toHaveBeenCalledExactlyOnceWith('slot-1');
     });
 
+    it.each([
+        { from: 'playing', to: 'stopped', verb: 'Stop', first: mocks.stopSlot, second: mocks.triggerSlot },
+        { from: 'stopped', to: 'playing', verb: 'Play', first: mocks.triggerSlot, second: mocks.stopSlot },
+    ] as const)('presses $verb once on a double click', ({ from, to, verb, first, second }) => {
+        const view = render(cell(slotWith({ state: from })));
+        const disc = screen.getByRole('button', { name: `${verb} slot 1 on Drums` });
+
+        fireEvent.click(disc, { detail: 1 });
+        view.rerender(cell(slotWith({ state: to })));
+        fireEvent.click(disc, { detail: 2 });
+
+        expect(first).toHaveBeenCalledExactlyOnceWith('slot-1');
+        expect(second).not.toHaveBeenCalled();
+    });
+
+    it('takes two separate single clicks on the disc as two presses', () => {
+        const view = render(cell(slotWith({ state: 'playing' })));
+        const disc = screen.getByRole('button', { name: 'Stop slot 1 on Drums' });
+
+        fireEvent.click(disc, { detail: 1 });
+        view.rerender(cell(slotWith()));
+        fireEvent.click(disc, { detail: 1 });
+
+        expect(mocks.stopSlot).toHaveBeenCalledExactlyOnceWith('slot-1');
+        expect(mocks.triggerSlot).toHaveBeenCalledExactlyOnceWith('slot-1');
+    });
+
+    it.each(['Enter', ' '])('refuses the repeats of a held %j on the disc, and no other key’s', (key) => {
+        render(cell(slotWith()));
+        const disc = screen.getByRole('button', { name: 'Play slot 1 on Drums' });
+
+        expect(fireEvent.keyDown(disc, { key })).toBe(true);
+        expect(fireEvent.keyDown(disc, { key, repeat: true })).toBe(false);
+        expect(fireEvent.keyDown(disc, { key: 'Tab', repeat: true })).toBe(true);
+    });
+
+    it('offers Stop in the menu of a ready slot, whose disc plays', () => {
+        render(cell(slotWith({ state: 'ready' })));
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeEnabled();
+        fireEvent.click(moreKey());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Stop slot 1 on Drums' }));
+
+        expect(mocks.stopSlot).toHaveBeenCalledExactlyOnceWith('slot-1');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('offers no Stop row once the slot is stopped', () => {
+        render(cell(slotWith()));
+        fireEvent.click(moreKey());
+
+        expect(screen.queryByRole('button', { name: 'Stop slot 1 on Drums' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+        { holder: 'a row', detail: 0 },
+        { holder: 'the menu itself', detail: 1 },
+    ])('keeps focus on the cell when the slot empties while $holder has focus', ({ detail }) => {
+        vi.useFakeTimers();
+        const view = render(cell(slotWith({ state: 'recording', layers: [], lengthBeats: 0 })));
+        fireEvent.click(moreKey(), { detail });
+        expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+
+        view.rerender(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
+        act(() => {
+            vi.runAllTimers();
+        });
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(group()).toHaveFocus();
+    });
+
+    it('keeps focus on the cell when the slot empties while More has focus', () => {
+        const view = render(cell(slotWith({ state: 'recording', layers: [], lengthBeats: 0 })));
+        focus(moreKey());
+
+        view.rerender(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
+
+        expect(group()).toHaveFocus();
+    });
+
     it('takes focus when stopping a slot with nothing recorded disables the disc', () => {
         const view = render(cell(slotWith({ state: 'waiting', layers: [], lengthBeats: 0 })));
         focus(screen.getByRole('button', { name: 'Stop slot 1 on Drums' }));
