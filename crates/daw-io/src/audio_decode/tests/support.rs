@@ -48,8 +48,7 @@ impl BitWriter {
                 self.free_bits = 8;
             }
             let bit = ((value >> index) & 1) as u8;
-            *self.bytes.last_mut().expect("a byte is always open") |=
-                bit << (self.free_bits - 1);
+            *self.bytes.last_mut().expect("a byte is always open") |= bit << (self.free_bits - 1);
             self.free_bits -= 1;
         }
     }

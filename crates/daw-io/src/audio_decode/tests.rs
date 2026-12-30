@@ -1,9 +1,9 @@
 use super::*;
 
-mod support;
-mod errors;
-mod layout;
-mod containers;
-mod flac_support;
-mod flac;
 mod allocation;
+mod containers;
+mod errors;
+mod flac;
+mod flac_support;
+mod layout;
+mod support;

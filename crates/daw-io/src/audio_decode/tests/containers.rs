@@ -78,8 +78,8 @@ fn a_pcm_wav_stream_decodes_end_to_end_in_both_layouts() {
     let pcm: [i16; 5] = [0, 8_192, -8_192, 16_384, i16::MIN];
     let expected: Vec<f32> = pcm.iter().map(|s| f32::from(*s) / 32_768.0).collect();
 
-    let planar = decode_audio_file_bytes(pcm_wav(48_000, &pcm))
-        .expect("a well-formed PCM WAV must decode");
+    let planar =
+        decode_audio_file_bytes(pcm_wav(48_000, &pcm)).expect("a well-formed PCM WAV must decode");
 
     assert_eq!(planar.channels, 1);
     assert_eq!(planar.sample_rate, 48_000);
@@ -116,11 +116,10 @@ fn the_decoded_spec_lays_out_the_stream_when_the_container_disagrees() {
     let expected: Vec<Vec<f32>> = vec![pcm.iter().map(|s| f32::from(*s) / 32_768.0).collect()];
 
     for container_channels in [2, 3] {
-        let audio = decode_audio_file_bytes(alac_caf(container_channels, &pcm)).unwrap_or_else(
-            |error| {
+        let audio =
+            decode_audio_file_bytes(alac_caf(container_channels, &pcm)).unwrap_or_else(|error| {
                 panic!("a CAF declaring {container_channels} channels must decode: {error}")
-            },
-        );
+            });
 
         assert_eq!(
             audio.channels, 1,
