@@ -59,6 +59,9 @@ export function publishGainWritePass(before: AutomationLane, after: AutomationLa
         );
     }
     try {
+        if (!isAutomergeStorageMutationOwned()) {
+            flushAutomationRecordingWrite();
+        }
         stageAutomationRecordedLane(before, after);
         if (isAutomergeStorageMutationOwned()) {
             return { status: 'staged', pin };
