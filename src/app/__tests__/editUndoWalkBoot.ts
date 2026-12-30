@@ -204,7 +204,7 @@ function stubAudioGlobals(): void {
 }
 
 /** Boots the production write path over an empty project that holds only the master track. */
-export function bootWalkProject(): void {
+export function bootWalkProject(createEngine: typeof createAudioEngine = createWalkAudioEngine): void {
     Container.clear();
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('edit/undo property walk');
@@ -217,7 +217,7 @@ export function bootWalkProject(): void {
     stubAudioGlobals();
     // A fresh engine per boot: the shared default engine keeps the strips of earlier walks, and a
     // replay with the same track ids would then meet a stale live strip.
-    fillAudioEngineToken(createWalkAudioEngine());
+    fillAudioEngineToken(createEngine());
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     configureAudioEngineRuntime();
     initInputMonitoringProjectAccess();

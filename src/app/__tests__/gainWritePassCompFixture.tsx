@@ -2,21 +2,24 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { expect, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { logger } from '#/infra/logger/appLogger';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { TakeLanesView } from '#/modules/Arrangement/presentations/views';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
-import { readAudioEngine } from '#/modules/AudioEngine/useCases';
+import { createAudioEngine, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import { setAutomationRecordingDependencies } from '#/modules/Automation/useCases';
 import { clearUndoHistory, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
 import { captureDurableDocumentWitness, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
-import { notePanicParticipants, stopPlayback, togglePlayback } from '#/modules/Transport/useCases';
+import { stopPlayback, togglePlayback } from '#/modules/Transport/useCases';
 import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { configureOfflineRenderProjections } from '../configureOfflineRenderProjections';
+import { registerDeviceEnginePorts } from '../registerDeviceEnginePorts';
 
 import { bootWalkProject, readWalkProjectId, teardownWalkProject } from './editUndoWalkBoot';
 
@@ -60,8 +63,34 @@ export async function playAt(beat: number): Promise<void> {
     cursorBeat = beat;
     transportStore.set({ ...transportStore.value!, isPlaying: false, playheadPosition: beat });
     const before = startedWorkers;
-    togglePlayback();
-    await vi.waitFor(() => expect(startedWorkers).toBe(before + 1));
+    const beforeNotices = vi.mocked(notifyUser).mock.calls.length;
+    const playbackErrors = vi.spyOn(logger, 'error');
+
+    try {
+        await act(async () => {
+            togglePlayback();
+            await vi.waitUntil(
+                () =>
+                    startedWorkers === before + 1 ||
+                    playbackErrors.mock.calls.length > 0 ||
+                    vi.mocked(notifyUser).mock.calls.length > beforeNotices
+            );
+        });
+
+        const failure = playbackErrors.mock.calls[0]?.[0];
+        if (failure) {
+            throw new Error('Gain fixture playback failed before scheduler readiness.', { cause: failure });
+        }
+        const refusal = vi.mocked(notifyUser).mock.calls[beforeNotices];
+        if (refusal) {
+            throw new Error(`Gain fixture playback was refused: ${refusal[0]}`);
+        }
+
+        expect(startedWorkers).toBe(before + 1);
+        expect(transportStore.value?.isPlaying).toBe(true);
+    } finally {
+        playbackErrors.mockRestore();
+    }
 }
 
 export async function recordFader(
@@ -123,7 +152,10 @@ export function setCursorBeat(beat: number): void {
 
 export function setupGainWritePassFixture(): void {
     vi.clearAllMocks();
-    bootWalkProject();
+    bootWalkProject(() => {
+        registerDeviceEnginePorts();
+        return createAudioEngine();
+    });
     configureOfflineRenderProjections();
     vi.stubGlobal('Worker', SchedulerWorker);
     startedWorkers = 0;
@@ -136,7 +168,6 @@ export function setupGainWritePassFixture(): void {
     });
     setAutomationRecordingDependencies({ getAudioContext: () => engine.context, getCompensationDelay: () => 0 });
     setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => cursorBeat });
-    notePanicParticipants.configure({ settleGeneratedNotes: async () => {}, voiceReleases: [] });
     const track = createTrack({ id: 'track', name: 'Gain Comp', kind: 'audio', withoutDefaultDevice: true });
     trackStore.set({
         ...trackStore.value!,
