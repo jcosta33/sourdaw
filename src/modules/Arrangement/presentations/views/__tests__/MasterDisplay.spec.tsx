@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { logger } from '#/infra/logger/appLogger';
-import { getMasterPeakLevel, getMasterSpectrumAnalyser, isNativeCarryingTracks } from '#/modules/AudioEngine/useCases';
+import { getMasterPeakLevel, getMasterSpectrumAnalyser } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
@@ -39,7 +39,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getMasterSpectrumAnalyser: vi.fn(),
     getMasterPeakLevel: vi.fn(),
-    isNativeCarryingTracks: vi.fn(),
 }));
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
@@ -54,8 +53,25 @@ vi.mock('../../hooks/useTracks', () => ({ useTracks: vi.fn() }));
 vi.mock('../../../useCases/toggleTrackState/selectTrack', () => ({ selectTrack: vi.fn() }));
 vi.unmock('#/components/ui/tooltip');
 
+// The engine's own native state, so that its rule for a whole mix is the one under test.
+const { nativeLiveGraphSession } = await vi.importActual<{
+    nativeLiveGraphSession: { carriedStripIds: ReadonlySet<string>; audibleCarrier: boolean };
+}>('#/modules/AudioEngine/useCases/livePlayback/nativeLiveGraphSessionState');
+const { nativeEnginePlayheadFeed } = await vi.importActual<{ nativeEnginePlayheadFeed: { running: boolean } }>(
+    '#/modules/AudioEngine/useCases/livePlayback/nativeEnginePlayheadFeedState'
+);
+
+const carryNatively = (isCarrying: boolean): void => {
+    nativeLiveGraphSession.carriedStripIds = new Set(isCarrying ? ['audio-1'] : []);
+};
+/** While active, the master's analyser takes in the native tracks. */
+const runNativeMasterFeed = (isRunning: boolean): void => {
+    nativeLiveGraphSession.audibleCarrier = isRunning;
+    nativeEnginePlayheadFeed.running = isRunning;
+};
+
 /** What the engine measures and hears, set by each case. */
-const output = { level: 0 as number | null, bin: 0, sampleRate: 48_000, isNativeCarrying: false };
+const output = { level: 0 as number | null, bin: 0, sampleRate: 48_000 };
 const readBins = vi.fn((data: Uint8Array) => data.fill(output.bin));
 const analyser = {
     frequencyBinCount: 128,
@@ -179,8 +195,9 @@ beforeEach(() => {
     layoutReads = 0;
     clock = 0;
     isHidden = false;
-    Object.assign(output, { level: 0, bin: 0, sampleRate: 48_000, isNativeCarrying: false });
-    vi.mocked(isNativeCarryingTracks).mockImplementation(() => output.isNativeCarrying);
+    Object.assign(output, { level: 0, bin: 0, sampleRate: 48_000 });
+    carryNatively(false);
+    runNativeMasterFeed(false);
     showTracks([audio, master]);
     vi.mocked(getMasterSpectrumAnalyser).mockReturnValue(analyser);
     vi.mocked(getMasterPeakLevel).mockImplementation(() => output.level);
@@ -416,8 +433,8 @@ describe('the master spectrum while the native engine carries tracks', () => {
         expect(bars()[0]?.height).toBe(34);
     });
 
-    it('shows no bars and reads no analyser while the native engine carries tracks', () => {
-        output.isNativeCarrying = true;
+    it('shows no bars and reads no analyser while native tracks are left out of it', () => {
+        carryNatively(true);
         render(header(62));
         output.level = 0.5;
 
@@ -425,6 +442,46 @@ describe('the master spectrum while the native engine carries tracks', () => {
 
         expect(bars()).toHaveLength(0);
         expect(readBins).not.toHaveBeenCalled();
+    });
+
+    it('draws while the native engine carries tracks and its master feed is active', () => {
+        carryNatively(true);
+        runNativeMasterFeed(true);
+        render(header(62));
+        sound();
+
+        frames(2);
+
+        expect(bars()[0]?.height).toBe(34);
+    });
+
+    it('brings the bars back once the native master feed becomes active', () => {
+        carryNatively(true);
+        render(header(62));
+        sound();
+        frames(5);
+        expect(bars()).toHaveLength(0);
+
+        runNativeMasterFeed(true);
+        frames(20);
+
+        expect(bars()[0]?.height).toBe(34);
+    });
+
+    it('paints nothing of a read that turns out to leave the native tracks out', () => {
+        carryNatively(true);
+        runNativeMasterFeed(true);
+        vi.mocked(getMasterSpectrumAnalyser).mockImplementation(() => {
+            runNativeMasterFeed(false);
+            return analyser;
+        });
+        render(header(62));
+        sound();
+
+        frames(1);
+
+        expect(readBins).toHaveBeenCalledOnce();
+        expect(bars()).toHaveLength(0);
     });
 
     it('takes the bars away at once and brings them back once, however often a track changes engine', () => {
@@ -439,20 +496,20 @@ describe('the master spectrum while the native engine carries tracks', () => {
             }
         };
 
-        output.isNativeCarrying = true;
+        carryNatively(true);
         follow(1);
         expect(shown).toEqual([false]);
         // A native track silent between its clips is still carried, while Web Audio plays on.
         follow(30);
         for (let change = 0; change < 3; change += 1) {
-            output.isNativeCarrying = false;
+            carryNatively(false);
             follow(10);
-            output.isNativeCarrying = true;
+            carryNatively(true);
             follow(2);
         }
         expect(shown).not.toContain(true);
 
-        output.isNativeCarrying = false;
+        carryNatively(false);
         // 14 frames on from the last carried one is 233 ms.
         follow(14);
         expect(shown).not.toContain(true);
@@ -462,7 +519,7 @@ describe('the master spectrum while the native engine carries tracks', () => {
     });
 
     it('stays without bars while stopped and selected, and shows them again when nothing is carried', () => {
-        output.isNativeCarrying = true;
+        carryNatively(true);
         const { rerender } = render(header(62));
         frames(5);
 
@@ -472,7 +529,7 @@ describe('the master spectrum while the native engine carries tracks', () => {
         expect(bars()).toHaveLength(0);
         expect(key()).toHaveAttribute('aria-pressed', 'true');
 
-        output.isNativeCarrying = false;
+        carryNatively(false);
         frames(20);
 
         expect(bars()).toHaveLength(47);

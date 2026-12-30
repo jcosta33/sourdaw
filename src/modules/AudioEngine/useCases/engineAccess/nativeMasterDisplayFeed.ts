@@ -53,6 +53,19 @@ function isNativeMasterFeedActive(): boolean {
     return nativeLiveGraphSession.audibleCarrier && nativeEnginePlayheadFeed.running;
 }
 
+/**
+ * Whether `getNativeMasterDisplayAnalysers` has a composite to serve, asked
+ * without creating one or starting the pump. A composite nobody has asked for
+ * yet counts: a caller that waited for it to exist would never make that first
+ * request.
+ */
+export function canServeNativeMasterDisplayAnalysers(): boolean {
+    if (!isNativeMasterFeedActive()) {
+        return false;
+    }
+    return state.failedCompositeContext === null || state.failedCompositeContext !== readAudioEngine().context;
+}
+
 function isPumpIdle(): boolean {
     return performance.now() - state.lastConsumerAt > PUMP_IDLE_TIMEOUT_MS;
 }
