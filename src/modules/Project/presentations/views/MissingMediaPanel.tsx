@@ -86,13 +86,13 @@ const MissingMediaRowControls = ({
     let revealButton: ReactElement | null = null;
     if (clipId) {
         revealButton = (
-            <Button size="sm" variant="ghost" onClick={() => revealClip(clipId)}>
+            <Button size="sm" variant="default" onClick={() => revealClip(clipId)}>
                 Reveal clip
             </Button>
         );
     }
     return (
-        <div className="mt-1 flex gap-1">
+        <div className="mt-2 flex gap-2">
             {locateButton}
             {revealButton}
         </div>
@@ -102,10 +102,12 @@ const MissingMediaRowControls = ({
 const MissingMediaRow = (props: MissingMediaRowProps): ReactElement => {
     const { item, eligibility } = props;
     return (
-        <li className="px-2 py-1.5">
-            <p className="text-sm">{item.label}</p>
-            <p className="text-xs text-muted-foreground">{item.trackName}</p>
-            <p className="text-xs text-muted-foreground/80">{describeRepair(item, eligibility)}</p>
+        <li>
+            <p className="truncate text-[13px] leading-[18px]" title={item.label}>{item.label}</p>
+            <p className="truncate text-caption leading-[15px] text-text-secondary" title={item.trackName}>
+                {item.trackName}
+            </p>
+            <p className="text-caption leading-[15px] text-text-tertiary">{describeRepair(item, eligibility)}</p>
             <MissingMediaRowControls {...props} />
         </li>
     );
@@ -165,12 +167,18 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
                         {summary}
                     </Button>
                 </PopoverTrigger>
-                <PopoverContent align="start" sideOffset={6} aria-label="Missing media" className="w-80 p-2">
-                    <p className="px-2 py-1 text-xs text-muted-foreground">
+                <PopoverContent align="start" sideOffset={6} aria-label="Missing media" className="w-80 p-4">
+                    <h2 className="text-base leading-5">Missing media</h2>
+                    <p className="mt-2 text-dense leading-4 text-text-secondary">
                         The project opened without this audio. Playback is silent where it is referenced.
                     </p>
-                    {referenceNote ? <p className="px-2 py-1 text-xs text-muted-foreground">{referenceNote}</p> : null}
-                    <ul className="max-h-64 overflow-y-auto">
+                    {referenceNote ? (
+                        <p className="mt-2 text-caption leading-[15px] text-text-tertiary">{referenceNote}</p>
+                    ) : null}
+                    {/* The side padding holds a key's focus ring, which the scrolling list would cut off. */}
+                    <ul
+                        className="-mx-1 mt-3 flex max-h-64 flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-0.5"
+                    >
                         {items.map((item) => (
                             <MissingMediaRow
                                 key={rowKey(item)}
