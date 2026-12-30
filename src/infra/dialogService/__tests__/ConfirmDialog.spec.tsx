@@ -290,14 +290,39 @@ describe('ConfirmDialog', () => {
         expect(secondResolve).toHaveBeenCalledExactlyOnceWith(false);
     });
 
-    it('applies the danger outline for a danger variant', async () => {
+    // The act says the danger itself, so the window draws no coloured edge of its own.
+    it('draws a destructive act as a danger key beside a bright Cancel, with no outline on the window', async () => {
         const fire = await renderAndGetHandler();
         act(() => {
-            fire(makePayload({ variant: 'danger', message: 'Danger message' }));
+            fire(makePayload({ variant: 'danger', confirmLabel: 'Delete' }));
         });
 
-        const dialogPanel = screen.getByText('Danger message').closest('div');
-        expect(dialogPanel?.className).toContain('outline-[var(--color-state-danger)]/40');
+        expect(screen.getByRole('dialog').className).not.toContain('outline-[var(--color-state-danger)]');
+        expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('data-variant', 'destructive');
+        expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('text-text-primary');
+    });
+
+    it('draws the act of a harmless question as the main key, beside a quiet Cancel', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire(makePayload({}));
+        });
+
+        expect(screen.getByRole('button', { name: 'OK' })).toHaveAttribute('data-variant', 'primary');
+        expect(screen.getByRole('button', { name: 'Cancel' })).not.toHaveClass('text-text-primary');
+    });
+
+    // jsdom lays nothing out, so this pins the classes that stack the keys and the order they stack in.
+    it('lets the keys wrap, Cancel first, inside the marked foot', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire(makePayload({ confirmLabel: 'Delete' }));
+        });
+
+        const foot = screen.getByRole('button', { name: 'Cancel' }).parentElement;
+        expect(foot).toHaveAttribute('data-slot', 'dialog-footer');
+        expect(foot).toHaveClass('flex-wrap', 'justify-end');
+        expect(Array.from(foot?.children ?? [], (key) => key.textContent)).toEqual(['Cancel', 'Delete']);
     });
 
     it('pulls focus back to Cancel when something outside the open dialog takes it', async () => {

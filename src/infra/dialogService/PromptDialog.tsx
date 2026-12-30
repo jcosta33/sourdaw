@@ -1,12 +1,13 @@
 import { type ReactElement, type RefObject, useEffect, useRef } from 'react';
 
-import { Row } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '#/components/ui/dialog';
 import { Input } from '#/components/ui/input';
 import { cn } from '#/utils/Styles/cn';
 
 import { DIALOG_SERVICE_LAYER } from './dialogServiceLayer';
+import { QUESTION_TITLE, QUESTION_WINDOW } from './questionWindow';
 import { useFocusEachRequest } from './useFocusEachRequest';
 import { usePromptDialog } from './usePromptDialog';
 
@@ -65,6 +66,11 @@ export const PromptDialog = (): ReactElement => {
                     ref={contentRef}
                     onOpenAutoFocus={onOpenAutoFocus}
                     onKeyDown={(event) => {
+                        // Focus on a key of this dialog would let either reach the window shortcut layer,
+                        // which deletes the selected clips. The field still edits its text.
+                        if (event.key === 'Delete' || event.key === 'Backspace') {
+                            event.stopPropagation();
+                        }
                         if (event.nativeEvent.isComposing) {
                             return;
                         }
@@ -76,29 +82,31 @@ export const PromptDialog = (): ReactElement => {
                         }
                     }}
                     overlayClassName={DIALOG_SERVICE_LAYER}
-                    className={cn(
-                        'gap-0 min-w-[320px] max-w-[480px] sm:max-w-[480px] rounded-lg p-4',
-                        DIALOG_SERVICE_LAYER
-                    )}
+                    className={cn(QUESTION_WINDOW, DIALOG_SERVICE_LAYER)}
                 >
-                    {pending.title ? <DialogTitle className="mb-2">{pending.title}</DialogTitle> : null}
-                    <DialogDescription>{pending.message}</DialogDescription>
-                    <Input
-                        ref={inputRef}
-                        value={value}
-                        onChange={(event) => setValue(event.target.value)}
-                        placeholder={pending.placeholder}
-                        aria-label={pending.title ?? pending.message}
-                        className="mt-3"
-                    />
-                    <Row data-slot="dialog-footer" align="stretch" justify="end" gap={2} className="mt-4">
-                        <Button variant="ghost" size="sm" onClick={cancel}>
-                            {pending.cancelLabel ?? 'Cancel'}
-                        </Button>
-                        <Button variant="default" size="sm" onClick={submit}>
-                            {pending.confirmLabel ?? 'OK'}
-                        </Button>
-                    </Row>
+                    {pending.title ? <DialogTitle className={QUESTION_TITLE}>{pending.title}</DialogTitle> : null}
+                    <DialogDescription className="mt-3 mb-[5px] text-xs leading-[15px] text-text-tertiary first:mt-0">
+                        {pending.message}
+                    </DialogDescription>
+                    {/* The field belongs to the foot, so that a notice does not cover it. */}
+                    <Stack data-slot="dialog-footer">
+                        <Input
+                            ref={inputRef}
+                            variant="question"
+                            value={value}
+                            onChange={(event) => setValue(event.target.value)}
+                            placeholder={pending.placeholder}
+                            aria-label={pending.title ?? pending.message}
+                        />
+                        <Row wrap justify="end" gap={3} className="mt-[22px]">
+                            <Button size="question" onClick={cancel}>
+                                {pending.cancelLabel ?? 'Cancel'}
+                            </Button>
+                            <Button variant="primary" size="question" onClick={submit}>
+                                {pending.confirmLabel ?? 'OK'}
+                            </Button>
+                        </Row>
+                    </Stack>
                 </DialogContent>
             ) : null}
         </Dialog>

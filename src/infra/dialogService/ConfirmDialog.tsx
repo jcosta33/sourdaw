@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '#/compone
 import { cn } from '#/utils/Styles/cn';
 
 import { DIALOG_SERVICE_LAYER } from './dialogServiceLayer';
+import { QUESTION_TITLE, QUESTION_WINDOW } from './questionWindow';
 import { useConfirmationDialog } from './useConfirmationDialog';
 import { useFocusEachRequest } from './useFocusEachRequest';
 
@@ -68,21 +69,22 @@ export const ConfirmDialog = (): ReactElement => {
                         }
                     }}
                     overlayClassName={DIALOG_SERVICE_LAYER}
-                    className={cn(
-                        'gap-0 min-w-[320px] max-w-[480px] sm:max-w-[480px] rounded-lg p-4',
-                        DIALOG_SERVICE_LAYER,
-                        isDanger
-                            ? 'outline-solid outline-1 -outline-offset-1 outline-[var(--color-state-danger)]/40'
-                            : ''
-                    )}
+                    className={cn(QUESTION_WINDOW, DIALOG_SERVICE_LAYER)}
                 >
-                    {pending.title ? <DialogTitle className="mb-2">{pending.title}</DialogTitle> : null}
-                    <DialogDescription className="max-h-[50dvh] overflow-y-auto">{pending.message}</DialogDescription>
-                    <Row data-slot="dialog-footer" align="stretch" justify="end" gap={2} className="mt-4">
-                        <Button ref={cancelRef} variant="ghost" size="sm" onClick={cancel}>
+                    {pending.title ? <DialogTitle className={QUESTION_TITLE}>{pending.title}</DialogTitle> : null}
+                    <DialogDescription className="mt-[10px] max-h-[50dvh] overflow-y-auto text-[13px] leading-[19px] text-text-secondary first:mt-0">
+                        {pending.message}
+                    </DialogDescription>
+                    <Row data-slot="dialog-footer" wrap justify="end" gap={3} className="mt-[22px]">
+                        <Button
+                            ref={cancelRef}
+                            size="question"
+                            className={isDanger ? 'text-text-primary' : undefined}
+                            onClick={cancel}
+                        >
                             {pending.cancelLabel ?? 'Cancel'}
                         </Button>
-                        <Button variant={isDanger ? 'destructive' : 'default'} size="sm" onClick={confirm}>
+                        <Button variant={isDanger ? 'destructive' : 'primary'} size="question" onClick={confirm}>
                             {pending.confirmLabel ?? 'OK'}
                         </Button>
                     </Row>

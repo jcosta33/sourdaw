@@ -176,6 +176,39 @@ describe('PromptDialog', () => {
         expect(field.selectionEnd).toBe('Old Track'.length);
     });
 
+    // A notice lifts itself off the marked foot, so the field has to be part of it.
+    it('marks the field and the keys as the foot, the main key last', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire(makePayload({ confirmLabel: 'Rename' }));
+        });
+
+        const foot = screen.getByRole('textbox').parentElement;
+        expect(foot).toHaveAttribute('data-slot', 'dialog-footer');
+        expect(foot).toContainElement(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.getByRole('button', { name: 'Rename' })).toHaveAttribute('data-variant', 'primary');
+    });
+
+    it.each(['Delete', 'Backspace'])('keeps %s from the window shortcut layer', async (key) => {
+        const fire = await renderAndGetHandler();
+        const resolve = vi.fn();
+        act(() => {
+            fire(makePayload({ resolve }));
+        });
+        const windowKeyDown = vi.fn();
+        window.addEventListener('keydown', windowKeyDown);
+
+        const onCancelKey = fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key });
+        const inField = fireEvent.keyDown(screen.getByRole('textbox'), { key });
+        window.removeEventListener('keydown', windowKeyDown);
+
+        expect(windowKeyDown).not.toHaveBeenCalled();
+        // The default action stays, so the field still deletes its own text.
+        expect(onCancelKey).toBe(true);
+        expect(inField).toBe(true);
+        expect(resolve).not.toHaveBeenCalled();
+    });
+
     it('pulls focus back to the field when something outside the open dialog takes it', async () => {
         render(<button type="button">Outside</button>);
         const fire = await renderAndGetHandler();
