@@ -18,6 +18,14 @@ const WARPED: WarpStateLike = {
 };
 const AT_120: TempoSourceClock = { tempo: 120, changes: [] };
 const FIRST_PASS = { iteration: 0, segment: 0 };
+// The first change also governs every beat before it, so 120 needs a change of its own.
+const slowingAt = (beat: number): TempoSourceClock => ({
+    tempo: 120,
+    changes: [
+        { id: 'start', beat: 0, tempo: 120, curve: 'instant' },
+        { id: 'slow', beat, tempo: 60, curve: 'instant' },
+    ],
+});
 
 const audioClip = (overrides: Partial<Clip> = {}): Clip => ({
     id: 'clip-1',
@@ -64,16 +72,15 @@ describe('buildWaveformTimeline', () => {
     });
 
     it('follows a tempo change inside the clip', () => {
-        const clock: TempoSourceClock = { tempo: 120, changes: [{ id: 't', beat: 6, tempo: 60, curve: 'instant' }] };
-        const timeline = timelineOf(audioClip(), UNWARPED, clock);
+        const timeline = timelineOf(audioClip(), UNWARPED, slowingAt(6));
 
         expect(timeline.heardSourceSecondsAt(6)).toBeCloseTo(1);
         expect(timeline.heardSourceSecondsAt(7)).toBeCloseTo(2);
     });
 
     it('reads in the tempo at a clip start that is not beat 0', () => {
-        const clock: TempoSourceClock = { tempo: 120, changes: [{ id: 't', beat: 4, tempo: 60, curve: 'instant' }] };
-        const timeline = timelineOf(audioClip({ startBeat: 8, endBeat: 12, audioOffsetBeats: 1 }), UNWARPED, clock);
+        const clip = audioClip({ startBeat: 8, endBeat: 12, audioOffsetBeats: 1 });
+        const timeline = timelineOf(clip, UNWARPED, slowingAt(4));
 
         expect(timeline.originBeatOfPass(FIRST_PASS)).toBeCloseTo(7);
         expect(timeline.heardSourceSecondsAt(9)).toBeCloseTo(2);
@@ -217,8 +224,7 @@ describe('buildWaveformTimeline', () => {
 
     it('reads a file beat through a stretch or a tempo change', () => {
         const stretched = timelineOf(audioClip({ startBeat: 0, stretchMode: 'repitch', stretchRatio: 2 }));
-        const clock: TempoSourceClock = { tempo: 120, changes: [{ id: 't', beat: 6, tempo: 60, curve: 'instant' }] };
-        const slowed = timelineOf(audioClip(), UNWARPED, clock);
+        const slowed = timelineOf(audioClip(), UNWARPED, slowingAt(6));
 
         expect(stretched.fileBeatAt(2)).toBeCloseTo(4);
         expect(slowed.fileBeatAt(7)).toBeCloseTo(4);

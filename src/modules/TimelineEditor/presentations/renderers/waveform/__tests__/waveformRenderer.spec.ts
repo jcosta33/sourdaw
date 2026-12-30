@@ -403,6 +403,56 @@ describe('drawWaveform detail', () => {
         expect(curve?.at(-1)).toEqual([160, 202]);
     });
 
+    it('keeps the slope of a gain line that falls out of the strip', () => {
+        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) =>
+            new Float32Array(numBins).fill(1)
+        );
+        const envelope: ClipGainEnvelope = {
+            clipId: 'clip-1',
+            enabled: true,
+            points: [
+                { id: 'a', beatOffset: 0, gainDb: 0 },
+                { id: 'b', beatOffset: 4, gainDb: -40 },
+            ],
+        };
+
+        const { strokes, arcs, palette } = drawScene(sceneFor(audioClip(), envelope));
+
+        const curve = strokes.find((stroke) => stroke.color === palette.wave);
+        // The floor is at 219. The line reaches it just past beat 1, at x 41.25, and runs along it.
+        expect(curve?.points).toEqual([
+            [0, 186],
+            [0, 186],
+            [0, 186],
+            [41.25, 219],
+            [160, 219],
+            [160, 219],
+        ]);
+        // The point below the strip still shows at its floor.
+        expect(arcs).toEqual([
+            [0, 186],
+            [160, 219],
+        ]);
+    });
+
+    it('runs a gain line that lies wholly below the strip along its floor', () => {
+        const envelope: ClipGainEnvelope = {
+            clipId: 'clip-1',
+            enabled: true,
+            points: [{ id: 'a', beatOffset: 0, gainDb: -20 }],
+        };
+
+        const { strokes, arcs, palette } = drawScene(sceneFor(audioClip(), envelope));
+
+        expect(strokes.find((stroke) => stroke.color === palette.wave)?.points).toEqual([
+            [0, 219],
+            [0, 219],
+            [0, 219],
+            [160, 219],
+        ]);
+        expect(arcs).toEqual([[0, 219]]);
+    });
+
     // Quiet on purpose: the line only says that nothing is shaped.
     it('paints a flat line at 0 dB in the dim colour, with no points, while the envelope is off', () => {
         const envelope: ClipGainEnvelope = {
@@ -541,14 +591,14 @@ describe('waveform colours', () => {
         ['light', LIGHT],
     ] as const)('keeps the drop sentence readable on both rows in the %s theme', (theme, tokens) => {
         const text = readThemeToken(theme, '--color-text-primary');
-        const [, red, green, blue, alpha] =
-            /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/u.exec(readThemeToken(theme, '--color-choice-fill')) ?? [];
-        const fill = hex(`rgb(${red}, ${green}, ${blue})`);
+        const chosen = readThemeToken(theme, '--color-choice-fill');
+        const fill = hex(chosen);
+        const alpha = parseCssColor(chosen)?.[3] ?? Number.NaN;
 
         for (const row of [tokens.row, tokens.rowShaded]) {
             expect(contrastRatio(text, row)).toBeGreaterThanOrEqual(4.5);
             // A dragged file lays the chosen fill over the row.
-            expect(contrastRatio(text, mix(fill, row, Number(alpha)))).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(text, mix(fill, row, alpha))).toBeGreaterThanOrEqual(4.5);
         }
     });
 
