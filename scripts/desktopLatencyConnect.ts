@@ -1,7 +1,7 @@
 /**
  * Drives the already-connected packaged app, through its own UI, to a playing
  * project with the harness plugin live on a track — the two legs this harness
- * measures are samples taken while that holds.
+ * measures take their samples while that holds.
  *
  * These helpers drive a live `Page`, so they are not unit-testable without
  * Playwright.
