@@ -4442,6 +4442,19 @@ describe('ExportDialog', () => {
             expect(screen.queryByRole('checkbox', { name: 'WAV loudness reports' })).not.toBeInTheDocument();
         });
 
+        it('locks the box for MP3 only at 96 kHz, which the export plan refuses for its rate first', () => {
+            twoStems();
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
+            fireEvent.click(screen.getByTestId('export-format-mp3'));
+            fireEvent.click(screen.getByTestId('export-format-wav'));
+            fireEvent.click(screen.getByRole('radio', { name: '96.0k' }));
+
+            const reports = screen.getByRole('checkbox', { name: 'WAV loudness reports' });
+            expect(reports).toBeDisabled();
+            expect(reports).toHaveAccessibleDescription(/^WAV loudness reports need a Stems export/);
+        });
+
         it('locks the box with the reason while the formats cannot carry reports, and lets a tick be cleared', () => {
             twoStems();
             render(<ExportDialog open={true} onClose={vi.fn()} />);
