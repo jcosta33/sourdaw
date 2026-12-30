@@ -139,10 +139,9 @@ describe('buildPointValueLabels', () => {
     it('tries three points that find no place, then none until 12px after the first of them', () => {
         const formatValue = vi.fn(() => 'wider than the lane '.repeat(5));
 
-        build(
-            [point(0, 100, 50), point(1, 103, 50), point(2, 106, 50), point(3, 109, 50), point(4, 112, 50)],
-            { formatValue }
-        );
+        build([point(0, 100, 50), point(1, 103, 50), point(2, 106, 50), point(3, 109, 50), point(4, 112, 50)], {
+            formatValue,
+        });
 
         expect(formatValue.mock.calls).toEqual([[0], [1], [2], [4]]);
     });
