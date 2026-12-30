@@ -438,13 +438,46 @@ describe('stock sidechain target device removal', () => {
         });
     });
 
-    it('preserves peer source deletion between stock Restore staging and commit', async () => {
+    it.each([
+        { replay: 'stock Restore', grouped: false, removalStatus: 'applied', priorInverseCount: 0 },
+        { replay: 'recorded Clear then Remove', grouped: true, removalStatus: 'committed', priorInverseCount: 1 },
+    ])('preserves peer source deletion between $replay staging and commit', async (scenario) => {
         const originalDevices = await seedStockRoutes();
-        await expect(executeRemoveDeviceAction(removedDeviceId)).resolves.toEqual({ status: 'applied' });
+        const cleared = routes[0]!;
+        const { id, ...payload } = cleared;
+        let removalOutcome: { status: string };
+        if (scenario.grouped) {
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'removeSidechainRoute', payload: { ...payload, routeId: id } },
+                    { type: 'removeDevice', payload: { deviceId: removedDeviceId } },
+                ],
+                { groupId: 'clear-remove-stock-source-race' }
+            );
+            removalOutcome = { status: result.status };
+        } else {
+            removalOutcome = await executeRemoveDeviceAction(removedDeviceId);
+        }
+        expect(removalOutcome).toEqual({ status: scenario.removalStatus });
         const retainedDevices = originalDevices.filter((device) => device.id === retainedDeviceId);
         const retainedRoutes = routes.filter((route) => route.targetDeviceId === retainedDeviceId);
         expectState(retainedDevices, retainedRoutes);
         const history = structuredClone(undoHistoryStore.value);
+        const inverses = history?.past
+            .slice(-scenario.priorInverseCount - 1)
+            .map((entry) => entry.kind === 'action' && entry.inverseAction);
+        const precedingInverse = [{ type: 'addSidechainRoute', payload: { ...payload, routeId: id } }].slice(
+            0,
+            scenario.priorInverseCount
+        );
+        const capturedRoutes = [cleared].slice(scenario.priorInverseCount);
+        expect(inverses).toEqual([
+            ...precedingInverse,
+            expect.objectContaining({
+                type: 'restoreDevice',
+                payload: expect.objectContaining({ sidechainRouteSnapshots: capturedRoutes }),
+            }),
+        ]);
         const rootIdentity = captureProjectRootIdentity();
         const trace: string[] = [];
 
