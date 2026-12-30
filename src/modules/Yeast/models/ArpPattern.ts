@@ -211,7 +211,6 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
     const params: Record<string, number> = { [ARP_PATTERN_LENGTH_PARAM]: length };
     const base = defaultStep();
     const baseSelector = encodeNoteSelector(base.noteSelector);
-    let hasStepParams = false;
     for (let index = 0; index < length; index++) {
         // Sanitize BEFORE emitting: see `sanitizeArpStep`. An unsanitized NaN
         // here poisons the whole projection message, not just this step.
@@ -220,7 +219,6 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
         const put = (suffix: string, value: number, fallback: number): void => {
             if (value !== fallback) {
                 params[`${ARP_PATTERN_PARAM_PREFIX}${index}_${suffix}`] = value;
-                hasStepParams = true;
             }
         };
         put('active', step.active ? 1 : 0, base.active ? 1 : 0);
@@ -235,7 +233,7 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
         put('probability', step.probability, base.probability);
         put('ratchet', step.ratchet, base.ratchet);
     }
-    if (!hasStepParams && length === DEFAULT_ARP_PATTERN_LENGTH) {
+    if (length === DEFAULT_ARP_PATTERN_LENGTH && Object.keys(params).length === 1) {
         return {};
     }
     return params;
