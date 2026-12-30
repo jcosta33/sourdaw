@@ -128,8 +128,7 @@ export const TrackListOptionsMenu = ({
                         'data-[hidden-tracks=shown]:daw-key-on',
                         // Narrow, the key takes no width and lies over the title.
                         '@max-[188px]/track-band:absolute @max-[188px]/track-band:left-1',
-                        isOverBars && '@max-[188px]/track-band:top-0',
-                        showHiddenTracks && 'daw-lamp-line'
+                        isOverBars && '@max-[188px]/track-band:top-0'
                     )}
                     data-hidden-tracks={showHiddenTracks ? 'shown' : undefined}
                     aria-label={name}
