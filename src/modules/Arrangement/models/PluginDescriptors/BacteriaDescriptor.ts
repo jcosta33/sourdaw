@@ -115,6 +115,15 @@ const BACTERIA_PARAMS: readonly PluginParamDef[] = [
     { id: 'gain', label: 'Band Gain', min: -24, max: 24, default: 0, unit: 'dB', step: 0.5 },
 ];
 
+const UNDECLARED_BAND_DEFAULTS: Readonly<Record<string, number>> = {
+    convolutionIr: -1,
+    driveCurveDrawn: 0,
+    driveCurveX1: -0.33,
+    driveCurveY1: -0.33,
+    driveCurveX2: 0.33,
+    driveCurveY2: 0.33,
+};
+
 const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
     id: 'bacteria',
     name: 'Bacteria',
@@ -152,14 +161,12 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
     // has never had a curve drawn holds the undrawn flag and resting handles,
     // so undoing a first choice returns the record to having none.
     undeclaredParameterDefaults: Object.fromEntries(
-        Array.from({ length: BACTERIA_MAX_BANDS }, (_value, band) => [
-            [`band${band}_convolutionIr`, -1],
-            [`band${band}_driveCurveDrawn`, 0],
-            [`band${band}_driveCurveX1`, -0.33],
-            [`band${band}_driveCurveY1`, -0.33],
-            [`band${band}_driveCurveX2`, 0.33],
-            [`band${band}_driveCurveY2`, 0.33],
-        ]).flat()
+        Array.from({ length: BACTERIA_MAX_BANDS }, (_value, band) => band).flatMap((band) =>
+            Object.entries(UNDECLARED_BAND_DEFAULTS).map(([name, value]): [string, number] => [
+                `band${band}_${name}`,
+                value,
+            ])
+        )
     ),
 };
 
