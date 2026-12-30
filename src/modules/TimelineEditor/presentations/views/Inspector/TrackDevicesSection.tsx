@@ -30,7 +30,7 @@ import { DeviceCard } from './DeviceCard';
 
 type TrackDevicesSectionProps = {
     track: Track;
-    onSelectDevice: (id: string) => void;
+    onSelectDevice: (id: string, byKeyboard: boolean) => void;
 };
 
 function replaceExternalDeviceState(deviceId: string, file: File): void {

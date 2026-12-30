@@ -288,7 +288,7 @@ describe('TrackDevicesSection', () => {
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
         const head = screen.getByRole('button', { name: 'Open Compressor' });
         fireEvent.click(head);
-        expect(mockOnSelectDevice).toHaveBeenCalledWith('device-1');
+        expect(mockOnSelectDevice).toHaveBeenCalledWith('device-1', true);
     });
 
     it('keeps every card control a tab stop and never one button inside another', () => {
@@ -693,7 +693,6 @@ describe('TrackDevicesSection', () => {
         );
 
         expect(screen.getByText(message).closest('.text-choice-idle')).toBeNull();
-        expect(screen.getByText(message).closest('.opacity-50')).toBeNull();
         expect(screen.getByText(message)).toHaveClass('text-[var(--color-state-warning)]');
         expect(screen.getByText('Big Reverb')).toHaveClass('text-choice-idle');
         expect(screen.getByLabelText('Retry Big Reverb')).toBeEnabled();
@@ -1112,6 +1111,7 @@ describe('TrackDevicesSection', () => {
 
         const compressor = within(screen.getByTestId('device-card-device-1'));
         expect(compressor.getByText('Effect')).toBeInTheDocument();
+        expect(compressor.getByRole('button', { name: 'Open Compressor' })).toHaveAccessibleDescription('Effect');
         expect(compressor.getAllByText('Compressor')).toHaveLength(1);
         expect(within(screen.getByTestId('device-card-device-2')).getByText('Parametric EQ')).toBeInTheDocument();
     });

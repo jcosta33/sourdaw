@@ -69,13 +69,15 @@ function holdFocusOnCard(card: HTMLElement | null): void {
     card?.focus({ preventScroll: true });
 }
 
-function openDevice(event: MouseEvent<HTMLButtonElement>, device: Device, onSelectDevice: (id: string) => void): void {
+type SelectDevice = (deviceId: string, byKeyboard: boolean) => void;
+
+function openDevice(event: MouseEvent<HTMLButtonElement>, device: Device, onSelectDevice: SelectDevice): void {
     // Before the panel opens: it hands focus back to whatever holds it now.
     if (event.detail > 0) {
         holdFocusOnCard(event.currentTarget.closest<HTMLElement>('[data-device-card]'));
     }
     if (!getPluginById(device.type)?.hasCustomUI) {
-        onSelectDevice(device.id);
+        onSelectDevice(device.id, event.detail === 0);
         return;
     }
     if (event.isTrusted && event.button === 0 && event.detail > 0) {
@@ -144,13 +146,14 @@ const DevicePowerKey = ({ device, unavailable }: { device: Device; unavailable: 
 type DeviceOpenKeyProps = {
     device: Device;
     slot: DeviceSlot;
-    onSelectDevice: (id: string) => void;
+    onSelectDevice: SelectDevice;
 };
 
 const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): ReactElement => {
     const { Icon, label } = describeDeviceKind(device, slot.pluginFormat);
     const quiet = device.bypassed || slot.unavailable;
     const editorOpen = slot.editor?.isOpen === true;
+    const kindId = `device-kind-${device.id}`;
 
     return (
         <Button
@@ -158,7 +161,8 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
             size="bare"
             className="h-full min-w-0 flex-1 cursor-grab justify-start gap-2 rounded-sm text-left active:cursor-grabbing"
             aria-label={`Open ${device.name}`}
-            data-device-head=""
+            aria-describedby={kindId}
+            data-device-head={device.id}
             onClick={(event) => openDevice(event, device, onSelectDevice)}
         >
             <span
@@ -179,6 +183,7 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
                 {device.name}
             </span>
             <span
+                id={kindId}
                 className={cn(
                     // The kind gives way long before the name does.
                     'shrink-[999] truncate text-right text-[11px] leading-[14px]',
@@ -315,7 +320,7 @@ type DeviceCardProps = {
     trackId: string;
     device: Device;
     slot: DeviceSlot;
-    onSelectDevice: (id: string) => void;
+    onSelectDevice: SelectDevice;
     onReplaceState: (deviceId: string) => void;
     onRemove: (deviceId: string, handsFocusOn: boolean) => void;
 };

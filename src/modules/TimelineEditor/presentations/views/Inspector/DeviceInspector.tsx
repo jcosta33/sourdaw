@@ -150,6 +150,7 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
     return (
         <Stack gap={4} className="@container p-3">
             <div
+                data-device-view-header=""
                 data-testid="device-inspector-header"
                 className="sticky top-0 z-10 -mx-3 -mt-3 border-b border-border-soft bg-surface-tray px-3 pt-3 pb-2"
             >
