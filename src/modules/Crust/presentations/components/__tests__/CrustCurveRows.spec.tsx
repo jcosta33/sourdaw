@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { CrustCurveRows } from '../CrustCurveRows';
 
 const ROWS = [
-    { value: 'slow', label: 'Slow', description: 'Lets go gently', gainsDb: [0, -6, -3] },
-    { value: 'fast', label: 'Fast', description: 'Lets go at once', gainsDb: [0, -6, 0] },
+    { value: 'slow', label: 'Slow', gainsDb: [0, -6, -3] },
+    { value: 'fast', label: 'Fast', gainsDb: [0, -6, 0] },
 ] as const;
 
 function renderRows(chosen: 'slow' | 'fast' = 'slow') {
@@ -25,12 +25,23 @@ function drawing(row: HTMLElement, slot: 'curve-area' | 'curve-line'): Element {
 }
 
 describe('Crust curve rows', () => {
-    it('names each row by its name alone and describes it with its line', () => {
+    it('names each row by its name alone', () => {
         const { row } = renderRows();
 
         expect(row('Slow')).toHaveAccessibleName('Slow');
-        expect(row('Slow')).toHaveAccessibleDescription('Lets go gently');
-        expect(row('Fast')).toHaveAccessibleDescription('Lets go at once');
+        expect(row('Fast')).toHaveAccessibleName('Fast');
+    });
+
+    it('fits the curve into a list row and keeps its stroke true', () => {
+        const { row } = renderRows('slow');
+
+        const svg = row('Slow').querySelector('svg');
+
+        expect(row('Slow')).toHaveClass('h-7');
+        expect(svg).toHaveAttribute('height', '22');
+        expect(svg).toHaveAttribute('viewBox', '0 0 112 33');
+        expect(svg).toHaveAttribute('preserveAspectRatio', 'none');
+        expect(drawing(row('Slow'), 'curve-line')).toHaveAttribute('vector-effect', 'non-scaling-stroke');
     });
 
     it('marks only the chosen row as pressed and reports the row clicked', () => {

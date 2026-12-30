@@ -68,10 +68,10 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.getByRole('dialog', { name: 'Export audio' })).toHaveAccessibleDescription(/Save File picker/);
 
         expect(screen.getByRole('radio', { name: 'Whole project' })).toBeChecked();
-        expect(screen.getByRole('button', { name: /^As mixed$/ })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: /^As mixed$/ })).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: /^Repeatable$/ }));
-        fireEvent.click(screen.getByRole('button', { name: /^-14 LUFS$/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^Repeatable$/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^−14 LUFS$/ }));
         expect(screen.getByLabelText('Target loudness')).toHaveValue(-14);
         expect(screen.getByLabelText('True peak ceiling')).toHaveValue(-1);
         expect(start).toBeDisabled();

@@ -76,4 +76,19 @@ describe('Crust release curve', () => {
         // Point 13 is sample 1560. The ramp starts at sample 1536 and falls 1/240 per sample: 1 - 25/240 = 43/48, about -0.9554 dB.
         expect(curve[13]).toBeCloseTo(-0.9554, 3);
     });
+
+    it('shortens a manual attack longer than the look-ahead to the look-ahead', () => {
+        const curve = crustReleaseCurve({
+            ...DEFAULT_CRUST_PATCH,
+            algorithm: 'bus',
+            attackAuto: false,
+            attack: 5,
+            lookahead: 4,
+            truePeak: false,
+        });
+
+        // The 240 sample attack is cut to the 192 samples of look-ahead, so the ramp starts at sample 1728 and
+        // falls 1/192 per sample. Point 15 is sample 1800: 1 - 73/192 = 119/192, about -4.155 dB.
+        expect(curve[15]).toBeCloseTo(-4.155, 3);
+    });
 });

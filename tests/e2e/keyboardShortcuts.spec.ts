@@ -78,10 +78,14 @@ test.describe('Keyboard Shortcuts', () => {
 
     test('Can toggle the AI chat panel with Cmd+J', async ({ page }) => {
         await page.keyboard.press(`${MOD}+j`);
-        await expect(page.getByText(/The kitchen is quiet/i)).toBeVisible({ timeout: 5000 });
+        await expect(
+            page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
+        ).toBeVisible({ timeout: 5000 });
 
         await page.keyboard.press(`${MOD}+j`);
-        await expect(page.getByText(/The kitchen is quiet/i)).toBeHidden();
+        await expect(
+            page.getByText('Ask about music production, finding your way around, or your project.', { exact: true })
+        ).toBeHidden();
     });
 
     test('Metronome toggles with M key', async ({ page }) => {

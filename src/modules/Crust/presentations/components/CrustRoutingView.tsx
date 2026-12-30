@@ -9,13 +9,13 @@ import { keepFocusInDeviceWindow } from '#/utils/UI/keepFocusInDeviceWindow';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import {
-    type CrustAlgorithm,
     type CrustDither,
     type CrustPatch,
     effectiveCrustOutputBitDepth,
     impliedCrustDitherBitDepth,
 } from '../../models/CrustPatch';
-import { algorithmFromStyle } from '../../useCases/crustParamBridge/algorithmFromStyle';
+import { styleFromAlgorithm } from '../../useCases/crustParamBridge/algorithmFromStyle';
+import { STYLE_TO_ALGORITHM } from '../../useCases/crustParamBridge/helpers';
 import { crustReleaseCurve } from '../helpers/crustReleaseCurve';
 
 import { CrustBandsDisplay } from './CrustBandsDisplay';
@@ -26,20 +26,10 @@ type Setter = <TKey extends keyof CrustPatch>(key: TKey, value: CrustPatch[TKey]
 type ViewProps = { patch: CrustPatch; setParam: Setter };
 
 const STYLE_OPTIONS = [
-    { value: 'transparent', label: 'Transparent', description: 'Preserves dynamics' },
-    { value: 'punchy', label: 'Punchy', description: 'Snap for rhythmic mixes' },
-    { value: 'loud', label: 'Loud', description: 'Maximum loudness' },
+    { value: 'transparent', label: 'Transparent' },
+    { value: 'punchy', label: 'Punchy' },
+    { value: 'loud', label: 'Loud' },
 ] as const;
-
-/** The algorithm a style runs. Every style option is a known style, so a missing mapping is a broken table. */
-const algorithmOfStyle = (style: string): CrustAlgorithm => {
-    const algorithm = algorithmFromStyle(style);
-    if (algorithm === null) {
-        throw new Error(`No limiter algorithm for style ${style}`);
-    }
-
-    return algorithm;
-};
 
 const BAND_OPTIONS = [
     { value: 'wideband', label: 'Wideband' },
@@ -102,84 +92,79 @@ const BitDepthKeys = ({ patch, setParam }: ViewProps): ReactElement => {
     const ditherLabel = DITHER_OPTIONS.find((option) => option.id === patch.dither)?.label ?? patch.dither;
     const reason = isFixed ? `Fixed at ${impliedBitDepth}-bit by ${ditherLabel}.` : null;
 
+    // The label and its keys are one box, so a narrow row wraps them together.
     return (
-        <div ref={keepFocusInDeviceWindow} className="flex w-36 *:flex-1">
-            <DeviceControlReason reason={reason}>
-                {(reasonId) => (
-                    <DawKeySlot size="panel" role="group" aria-label="Output bit depth">
-                        {BIT_DEPTHS.map((depth) => (
-                            <Button
-                                key={depth}
-                                type="button"
-                                variant="segment"
-                                size="panel-segment"
-                                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
-                                aria-label={`${depth}-bit`}
-                                aria-pressed={effectiveBitDepth === depth}
-                                aria-disabled={isFixed || undefined}
-                                aria-describedby={reasonId}
-                                onClick={() => {
-                                    if (!isFixed) {
-                                        setParam(CRUST_PARAM_IDS.outputBitDepth, depth);
-                                    }
-                                }}
-                            >
-                                {depth}
-                            </Button>
-                        ))}
-                    </DawKeySlot>
-                )}
-            </DeviceControlReason>
-        </div>
-    );
-};
-
-// A section is a box of its own where the panel is narrow. Where it is wide the box goes, so that each part
-// takes its own place in the panel's grid.
-const SECTION_CLASS_NAME = 'flex flex-col gap-2 @[720px]:contents';
-
-const StyleSection = ({ patch, setParam }: ViewProps): ReactElement => {
-    const rows = STYLE_OPTIONS.map((option) => {
-        const algorithm = algorithmOfStyle(option.value);
-
-        return {
-            value: option.value,
-            label: option.label,
-            description: option.description,
-            algorithm,
-            gainsDb: crustReleaseCurve({
-                algorithm,
-                lookahead: patch.lookahead,
-                attack: patch.attack,
-                attackAuto: patch.attackAuto,
-                release: patch.release,
-                releaseAuto: patch.releaseAuto,
-                truePeak: patch.truePeak,
-            }),
-        };
-    });
-
-    // The engine runs the algorithm, so the row that is lit is the one whose algorithm the patch runs.
-    const chosen = rows.find((row) => row.algorithm === patch.algorithm)?.value ?? null;
-
-    return (
-        <div className={SECTION_CLASS_NAME}>
-            <h2 className={cn(HEADING_CLASS_NAME, '@[720px]:col-start-1 @[720px]:row-start-1')}>Style</h2>
-            <div className="@[720px]:col-start-1 @[720px]:row-start-3 @[720px]:self-start">
-                <CrustCurveRows
-                    name="Limiter style"
-                    rows={rows}
-                    chosen={chosen}
-                    onChoose={(value) => setParam(CRUST_PARAM_IDS.style, value)}
-                />
+        <div className="flex items-center gap-2.5">
+            <span className={HEADING_CLASS_NAME}>Bit depth</span>
+            <div ref={keepFocusInDeviceWindow} className="flex w-36 *:flex-1">
+                <DeviceControlReason reason={reason}>
+                    {(reasonId) => (
+                        <DawKeySlot size="panel" role="group" aria-label="Output bit depth">
+                            {BIT_DEPTHS.map((depth) => (
+                                <Button
+                                    key={depth}
+                                    type="button"
+                                    variant="segment"
+                                    size="panel-segment"
+                                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                                    aria-label={`${depth}-bit`}
+                                    aria-pressed={effectiveBitDepth === depth}
+                                    aria-disabled={isFixed || undefined}
+                                    aria-describedby={reasonId}
+                                    onClick={() => {
+                                        if (!isFixed) {
+                                            setParam(CRUST_PARAM_IDS.outputBitDepth, depth);
+                                        }
+                                    }}
+                                >
+                                    {depth}
+                                </Button>
+                            ))}
+                        </DawKeySlot>
+                    )}
+                </DeviceControlReason>
             </div>
         </div>
     );
 };
 
+/** A heading row over what it names, with the same space under the heading in both columns. */
+const SECTION_CLASS_NAME = 'flex flex-col gap-2 @[720px]:gap-3';
+
+const COLUMN_CLASS_NAME = 'flex min-w-0 flex-col gap-3.5';
+
+const StyleSection = ({ patch, setParam }: ViewProps): ReactElement => {
+    const rows = STYLE_OPTIONS.map((option) => ({
+        value: option.value,
+        label: option.label,
+        gainsDb: crustReleaseCurve({
+            algorithm: STYLE_TO_ALGORITHM[option.value],
+            lookahead: patch.lookahead,
+            attack: patch.attack,
+            attackAuto: patch.attackAuto,
+            release: patch.release,
+            releaseAuto: patch.releaseAuto,
+            truePeak: patch.truePeak,
+        }),
+    }));
+
+    return (
+        <div className={SECTION_CLASS_NAME}>
+            <h2 className={HEADING_CLASS_NAME}>Style</h2>
+            {/* The engine runs the algorithm, so the lit row follows it rather than the style field. */}
+            <CrustCurveRows
+                name="Limiter style"
+                rows={rows}
+                chosen={styleFromAlgorithm(patch.algorithm)}
+                onChoose={(value) => setParam(CRUST_PARAM_IDS.style, value)}
+            />
+        </div>
+    );
+};
+
 const BandsSection = ({ patch, setParam }: ViewProps): ReactElement => (
-    <div className={SECTION_CLASS_NAME}>
-        <div className="flex items-center justify-between gap-2 @[720px]:col-start-3 @[720px]:row-start-1">
+    <div className={cn(SECTION_CLASS_NAME, 'grow')}>
+        <div className="flex items-center justify-between gap-2">
             <h2 className={HEADING_CLASS_NAME}>Bands</h2>
             <RoutingPickOne
                 name="Bands"
@@ -188,18 +173,20 @@ const BandsSection = ({ patch, setParam }: ViewProps): ReactElement => (
                 onChoose={(value) => setParam(CRUST_PARAM_IDS.multiBand, value)}
             />
         </div>
-        <div className="h-44 @[720px]:col-start-3 @[720px]:row-start-3 @[720px]:h-auto">
-            <CrustBandsDisplay
-                multiBand={patch.multiBand}
-                crossover1={patch.crossover1}
-                crossover2={patch.crossover2}
-            />
+        <div className="relative min-h-28 flex-1 @[720px]:min-h-18">
+            <div className="absolute inset-0">
+                <CrustBandsDisplay
+                    multiBand={patch.multiBand}
+                    crossover1={patch.crossover1}
+                    crossover2={patch.crossover2}
+                />
+            </div>
         </div>
     </div>
 );
 
 const StereoSection = ({ patch, setParam }: ViewProps): ReactElement => (
-    <div className="flex items-center justify-between gap-2 @[720px]:col-start-1 @[720px]:row-start-5">
+    <div className="flex items-center justify-between gap-2">
         <h2 className={HEADING_CLASS_NAME}>Stereo</h2>
         <RoutingPickOne
             name="Stereo mode"
@@ -211,7 +198,7 @@ const StereoSection = ({ patch, setParam }: ViewProps): ReactElement => (
 );
 
 const DitherSection = ({ patch, setParam }: ViewProps): ReactElement => (
-    <div className="flex flex-wrap items-center gap-2.5 @[720px]:col-start-3 @[720px]:row-start-5">
+    <div className="flex flex-wrap items-center gap-2.5">
         <h2 className={HEADING_CLASS_NAME}>Dither</h2>
         <DawCompactSelect
             size="panel"
@@ -234,17 +221,21 @@ const DitherSection = ({ patch, setParam }: ViewProps): ReactElement => (
     </div>
 );
 
-/** What the limiter does to the signal's shape on its way through: style, bands, stereo and dither. */
+/** What the limiter does to the signal's shape on its way through: style, stereo, bands and dither. */
 export const CrustRoutingView = ({ patch, setParam }: ViewProps): ReactElement => (
     // On the right, the gutter the scroll region reserves counts toward the margin, whatever its width.
-    <div className="grid grid-cols-1 gap-y-3.5 pt-1.5 pr-[max(0px,calc(100%+1.5rem-100cqw))] pl-2 @[720px]:grid-cols-[280px_38px_minmax(0,1fr)] @[720px]:grid-rows-[28px_12px_380px_18px_28px_25px_91px] @[720px]:gap-y-0">
+    <div className="grid grow grid-cols-1 grid-rows-[auto_1fr] gap-y-3.5 pt-1.5 pr-[max(0px,calc(100%+1.5rem-100cqw))] pb-2 pl-2 @[720px]:grid-cols-[280px_38px_minmax(0,1fr)] @[720px]:grid-rows-[1fr]">
+        <div className={COLUMN_CLASS_NAME}>
+            <StyleSection patch={patch} setParam={setParam} />
+            <StereoSection patch={patch} setParam={setParam} />
+        </div>
         <div
             aria-hidden="true"
-            className="hidden border-l border-shadow-edge shadow-[1px_0_0_var(--color-edge-sheet)] @[720px]:col-start-2 @[720px]:row-span-full @[720px]:block @[720px]:justify-self-center"
+            className="hidden border-l border-shadow-edge shadow-[1px_0_0_var(--color-edge-sheet)] @[720px]:block @[720px]:justify-self-center"
         />
-        <StyleSection patch={patch} setParam={setParam} />
-        <BandsSection patch={patch} setParam={setParam} />
-        <StereoSection patch={patch} setParam={setParam} />
-        <DitherSection patch={patch} setParam={setParam} />
+        <div className={COLUMN_CLASS_NAME}>
+            <BandsSection patch={patch} setParam={setParam} />
+            <DitherSection patch={patch} setParam={setParam} />
+        </div>
     </div>
 );

@@ -408,9 +408,9 @@ describe('TrackListView', () => {
         expect(container.firstChild).toHaveClass('h-full');
     });
 
-    it('should have border styling', () => {
+    it('draws no right border, which would double the first grid line', () => {
         const { container } = renderWithTooltip(<TrackListView />);
-        expect(container.firstChild).toHaveClass('border-r');
+        expect(container.firstChild).not.toHaveClass('border-r');
     });
 
     it('coalesces a burst of scroll events to one store write per frame (finding #49)', () => {

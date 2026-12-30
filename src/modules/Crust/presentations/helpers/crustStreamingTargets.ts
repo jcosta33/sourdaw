@@ -32,10 +32,12 @@ type MissingStreamingPreset = Exclude<CrustStreamingPreset, StreamingPreset['id'
 const _assertAllPresetsPresent: MissingStreamingPreset extends never ? true : never = true;
 void _assertAllPresetsPresent;
 
-export const STREAMING_PRESET_GROUPS = [...new Set(STREAMING_PRESETS.map((preset) => preset.group))].map((group) => ({
-    group,
-    presets: STREAMING_PRESETS.filter((preset) => preset.group === group),
-}));
+export const STREAMING_PRESET_GROUPS = Array.from(new Set(STREAMING_PRESETS.map((preset) => preset.group))).map(
+    (group) => ({
+        group,
+        presets: STREAMING_PRESETS.filter((preset) => preset.group === group),
+    })
+);
 
 export function getLufsTarget(presetId: string): number | null {
     // 'custom' has no fixed loudness goal: the panel skips its ceiling write and

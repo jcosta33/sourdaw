@@ -1,7 +1,7 @@
 import { type Locator } from '@playwright/test';
 
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_browser_macros, open_browser_project_settings, setupWorkspace } from './e2eUtils';
 
 const GEOMETRY_TOLERANCE = 0.5;
 
@@ -107,17 +107,17 @@ test.describe('Browser Panel', () => {
         await expect(find).toBeVisible();
         expectContentBox(await contentBoxOf(find, panel.left), { left: 12, width: 199 }, 'Find content');
 
-        await browserPanel.getByRole('tab', { name: 'Macros', exact: true }).click();
-        const macrosTab = browserPanel.getByRole('tabpanel', { name: 'Macros' });
-        await expect(macrosTab).toBeVisible();
+        await open_browser_macros(page);
+        const macrosView = browserPanel.getByRole('tabpanel', { name: 'Macros' });
+        await expect(macrosView).toBeVisible();
         await expect(browserPanel.getByRole('button', { name: 'Start macro recording' })).toBeVisible();
-        expectContentBox(await contentBoxOf(macrosTab, panel.left), { left: 4, width: 215 }, 'Macros tab content');
+        expectContentBox(await contentBoxOf(macrosView, panel.left), { left: 4, width: 215 }, 'Macros view content');
 
-        await browserPanel.getByRole('tab', { name: 'Project', exact: true }).click();
-        const projectTab = browserPanel.getByRole('tabpanel', { name: 'Project' });
-        await expect(projectTab).toBeVisible();
+        await open_browser_project_settings(page);
+        const projectView = browserPanel.getByRole('tabpanel', { name: 'Project Settings' });
+        await expect(projectView).toBeVisible();
         await expect(browserPanel.getByText('Project Meta', { exact: true })).toBeVisible();
-        expectContentBox(await contentBoxOf(projectTab, panel.left), { left: 4, width: 215 }, 'Project tab content');
+        expectContentBox(await contentBoxOf(projectView, panel.left), { left: 4, width: 215 }, 'Project view content');
     });
 
     test('restores classic search cards and PluginBrowser footer geometry at the default sidebar width', async ({
@@ -214,7 +214,7 @@ test.describe('Browser Panel', () => {
         await expect(synthRow).toBeVisible();
         await synthRow.click();
 
-        const backButton = browserPanel.getByRole('button', { name: 'Back' });
+        const backButton = browserPanel.getByRole('button', { name: /, back$/ });
         await expect(backButton).toBeVisible();
 
         const query = 'zzzz-no-matching-instrument';

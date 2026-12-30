@@ -469,6 +469,14 @@ describe('TrackListHeader', () => {
         }
     });
 
+    it("pads the band's keys 9px in from the column, as the rows are", () => {
+        renderHeader();
+
+        const keys = screen.getByRole('button', { name: 'Add track' }).closest('.pl-3');
+
+        expect(keys).toHaveClass('pr-[9px]', '@max-[188px]/track-band:pr-[5px]');
+    });
+
     describe('the title under the options key in a narrow column', () => {
         const HIDDEN_TITLE = '@max-[188px]/track-band:opacity-0';
         const title = () => screen.getByText('Tracks');

@@ -45,12 +45,28 @@ describe('Crust bands display', () => {
     it('prints the scale from 20 Hz to 20 k with a line at each figure', () => {
         const { container } = renderDisplay('wideband');
 
-        const figures = ['20 Hz', '50', '100', '200', '500', '1 k', '2 k', '5 k', '10 k', '20 k'];
+        // log(f / 20) / log(1000), as a percentage of the width, so 200 Hz stands a third of the way along.
+        const marks = [
+            ['20 Hz', 0],
+            ['50', 13.265],
+            ['100', 23.299],
+            ['200', 33.333],
+            ['500', 46.598],
+            ['1 k', 56.632],
+            ['2 k', 66.667],
+            ['5 k', 79.931],
+            ['10 k', 89.966],
+            ['20 k', 100],
+        ] as const;
 
-        for (const figure of figures) {
-            expect(screen.getByText(figure), figure).toBeInTheDocument();
+        const lines = Array.from(container.querySelectorAll<HTMLElement>('[data-slot="scale-line"]'));
+
+        expect(lines).toHaveLength(marks.length);
+        for (const [index, [figure, percent]] of marks.entries()) {
+            const figureLeft = screen.getByText(figure).style.left;
+            expect(Number.parseFloat(figureLeft), figure).toBeCloseTo(percent, 2);
+            expect(lines[index]?.style.left, figure).toBe(figureLeft);
         }
-        expect(container.querySelectorAll('[data-slot="scale-line"]')).toHaveLength(figures.length);
     });
 
     it('draws one line where two splits fall on one frequency', () => {

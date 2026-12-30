@@ -67,15 +67,11 @@ describe('Crust Routing view', () => {
         expect(choice('Limiter style', 'Loud')).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it.each([
-        ['Transparent', 'Preserves dynamics'],
-        ['Punchy', 'Snap for rhythmic mixes'],
-        ['Loud', 'Maximum loudness'],
-    ] as const)('describes the %s style in its row', (name, description) => {
+    it.each(['Transparent', 'Punchy', 'Loud'] as const)('names the %s style in a list row', (name) => {
         renderRouting();
 
         expect(choice('Limiter style', name)).toHaveAccessibleName(name);
-        expect(choice('Limiter style', name)).toHaveAccessibleDescription(description);
+        expect(choice('Limiter style', name)).toHaveClass('h-7');
     });
 
     // A point at -x dB stands 4 + 4.2x down the drawing.
@@ -98,6 +94,16 @@ describe('Crust Routing view', () => {
         expect(curveHeight('Punchy', 199)).toBeCloseTo(14.206, 1);
     });
 
+    it('redraws the curves for a manual attack and a longer look-ahead', () => {
+        const { rerenderPatch } = renderRouting();
+        expect(curveHeight('Punchy', 13)).toBeCloseTo(4, 1);
+
+        rerenderPatch({ attackAuto: false, attack: 5, lookahead: 8 });
+
+        // Point 13 is sample 1560, 19 samples into a 240 sample ramp: 1 - 19/240, about -0.716 dB.
+        expect(curveHeight('Punchy', 13)).toBeCloseTo(7.009, 1);
+    });
+
     it('shows the splits the patch makes', () => {
         const { rerenderPatch } = renderRouting();
         expect(screen.getByRole('img', { name: 'One band from 20 Hz to 20 kHz' })).toBeInTheDocument();
@@ -107,12 +113,32 @@ describe('Crust Routing view', () => {
         expect(screen.getByRole('img', { name: '3 bands, split at 120 Hz and 4 kHz' })).toBeInTheDocument();
     });
 
-    it('reads Style, Bands, Stereo and Dither in that order', () => {
+    it('reads Style, Stereo, Bands and Dither in that order', () => {
         renderRouting();
 
         const headings = screen.getAllByRole('heading', { level: 2 });
 
-        expect(headings.map((heading) => heading.textContent)).toEqual(['Style', 'Bands', 'Stereo', 'Dither']);
+        expect(headings.map((heading) => heading.textContent)).toEqual(['Style', 'Stereo', 'Bands', 'Dither']);
+    });
+
+    it('takes the keyboard through the controls in the order they read', () => {
+        const { container } = renderRouting();
+
+        const controls = Array.from(container.querySelectorAll('button, select'), (control) =>
+            control instanceof HTMLSelectElement ? control.getAttribute('aria-label') : control.textContent
+        );
+
+        expect(controls).toEqual([
+            'Transparent',
+            'Punchy',
+            'Loud',
+            'Stereo',
+            'Mid/Side',
+            'Wideband',
+            '3 bands',
+            '5 bands',
+            'Dither mode',
+        ]);
     });
 
     it.each([

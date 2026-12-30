@@ -263,8 +263,8 @@ describe('one gain across a stem export', () => {
         start(stems);
         fireEvent.click(screen.getByRole('checkbox', { name: 'Export Game Audio PCM' }));
         fireEvent.click(screen.getByRole('checkbox', { name: 'Export Apple Music stereo master' }));
-        fireEvent.click(screen.getByRole('button', { name: /^As mixed$/ }));
-        fireEvent.click(screen.getByRole('button', { name: '44.1k' }));
+        fireEvent.click(screen.getByRole('radio', { name: /^As mixed$/ }));
+        fireEvent.click(screen.getByRole('radio', { name: '44.1k' }));
         exportNow();
         await finished(output);
         const entries = output.entries();

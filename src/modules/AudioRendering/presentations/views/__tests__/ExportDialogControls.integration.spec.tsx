@@ -132,7 +132,7 @@ describe('ExportDialog controls', () => {
         const wav = screen.getByTestId('export-format-wav');
         const start = screen.getByTestId('export-start');
 
-        expect(wav).toHaveAttribute('aria-checked', 'true');
+        expect(wav).toBeChecked();
         expect(start).toHaveTextContent('Export mixdown');
         expect(start).toBeEnabled();
     });
@@ -143,21 +143,32 @@ describe('ExportDialog controls', () => {
         expect(screen.getByTestId('export-format-wav')).toBeVisible();
         expect(screen.getByTestId('export-format-mp3')).toBeVisible();
         expect(screen.getByTestId('export-format-flac')).toBeVisible();
-        expect(screen.getByTestId('export-format-wav')).toHaveTextContent('WAV');
-        expect(screen.getByTestId('export-format-flac')).toHaveTextContent('FLAC');
+        expect(screen.getByTestId('export-format-wav')).toHaveAccessibleName('WAV Crisp, lossless');
+        expect(screen.getByTestId('export-format-flac')).toHaveAccessibleName('FLAC Gluten-free lossless');
+        expect(screen.getByText('WAV', { selector: 'label > span' })).toBeVisible();
+        expect(screen.getByText('FLAC', { selector: 'label > span' })).toBeVisible();
     });
 
     it('toggles the FLAC format checkbox on and off', () => {
         render(<ExportDialog open onClose={() => {}} />);
 
         const flac = screen.getByTestId('export-format-flac');
-        expect(flac).toHaveAttribute('aria-checked', 'false');
+        expect(flac).not.toBeChecked();
 
         fireEvent.click(flac);
-        expect(flac).toHaveAttribute('aria-checked', 'true');
+        expect(flac).toBeChecked();
 
         fireEvent.click(flac);
-        expect(flac).toHaveAttribute('aria-checked', 'false');
+        expect(flac).not.toBeChecked();
+    });
+
+    it('keeps the last chosen format ticked', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+
+        const wav = screen.getByTestId('export-format-wav');
+        fireEvent.click(wav);
+
+        expect(wav).toBeChecked();
     });
 
     it('allows WAV and MP3 formats to be selected simultaneously', () => {
@@ -165,13 +176,13 @@ describe('ExportDialog controls', () => {
 
         const wav = screen.getByTestId('export-format-wav');
         const mp3 = screen.getByTestId('export-format-mp3');
-        expect(wav).toHaveAttribute('aria-checked', 'true');
-        expect(mp3).toHaveAttribute('aria-checked', 'false');
+        expect(wav).toBeChecked();
+        expect(mp3).not.toBeChecked();
 
         fireEvent.click(mp3);
 
-        expect(wav).toHaveAttribute('aria-checked', 'true');
-        expect(mp3).toHaveAttribute('aria-checked', 'true');
+        expect(wav).toBeChecked();
+        expect(mp3).toBeChecked();
     });
 
     it('shows the detected tail locked, says when the minimum overrides it, and unlocks the manual value', () => {

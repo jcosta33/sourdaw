@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { DawTabStrip } from '#/components/daw/DawTabStrip';
+import { DawTabStrip, type DawTabStripItem } from '#/components/daw/DawTabStrip';
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { Button } from '#/components/ui/button';
@@ -10,15 +10,20 @@ import { type CrustPatch } from '../../models/CrustPatch';
 import { stepCrustFactoryPreset } from '../../useCases/stepCrustFactoryPreset';
 import { CrustTargetMenu } from '../components/CrustTargetMenu';
 import { crustPresetDisplayName } from '../helpers/crustPresetDisplayName';
+import { crustRoutingDiffersFromDefault } from '../helpers/crustRoutingDiffersFromDefault';
 import { type StreamingPreset } from '../helpers/crustStreamingTargets';
 
 import { CrustPresetMenu } from './CrustPresetMenu';
 
 export type CrustView = 'limiter' | 'routing';
 
-const VIEW_TABS: readonly { id: CrustView; label: string }[] = [
+const viewTabs = (patch: CrustPatch): readonly DawTabStripItem<CrustView>[] => [
     { id: 'limiter', label: 'Limiter' },
-    { id: 'routing', label: 'Routing' },
+    {
+        id: 'routing',
+        label: 'Routing',
+        lamp: { on: crustRoutingDiffersFromDefault(patch), label: 'changed from default' },
+    },
 ];
 
 type Setter = (key: 'deltaListen' | 'unityGain', value: boolean) => void;
@@ -100,13 +105,12 @@ export const CrustPanelHeader = ({
                 <DawTabStrip
                     label="Crust sections"
                     idPrefix={tabsId}
-                    items={VIEW_TABS}
+                    items={viewTabs(patch)}
                     activeId={view}
                     onChange={onSelectView}
                     panelId={panelId}
                     className="ml-2.5 shrink-0"
-                    // The row's keys are 28px tall, so the tabs match them and the row does not grow.
-                    tabClassName="my-0 h-7 px-3 text-[12.5px]"
+                    size="title"
                 />
             </>
         }
