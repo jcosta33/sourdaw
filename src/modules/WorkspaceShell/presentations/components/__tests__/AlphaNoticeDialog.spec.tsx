@@ -67,6 +67,12 @@ describe('AlphaNoticeDialog', () => {
         expect(dialog).toHaveAccessibleDescription(/This app is in early alpha/);
     });
 
+    it('offers one button, the dismiss key, and no corner close', () => {
+        render(<AlphaNoticeDialog open onOpenChange={vi.fn()} />);
+
+        expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Let me cook' })]);
+    });
+
     it('should call onOpenChange(false) on Escape', () => {
         const onOpenChange = vi.fn();
         render(<AlphaNoticeDialog open onOpenChange={onOpenChange} />);
