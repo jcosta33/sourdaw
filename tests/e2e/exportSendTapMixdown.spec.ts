@@ -58,7 +58,7 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
     await expect(page.getByRole('dialog', { name: 'Playback options' })).toHaveCount(0);
 }
 
-async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', value: string): Promise<void> {
+async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', value: '0 dB' | '-∞'): Promise<void> {
     await slider.locator('[data-role="fader-cap"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
     const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain`, exact: true });
@@ -68,7 +68,12 @@ async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', 
     await expect(slider).toHaveAttribute('aria-valuenow', value === '-∞' ? '0' : '1');
 }
 
-async function prepareMixer(page: Page): Promise<{ trackGain: Locator; send: Locator; latch: Locator; committedSend: Locator }> {
+async function prepareMixer(page: Page): Promise<{
+    trackGain: Locator;
+    send: Locator;
+    latch: Locator;
+    committedSend: Locator;
+}> {
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByRole('button', { name: 'Create Bus' }).click();
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
