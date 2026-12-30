@@ -1,37 +1,25 @@
-import {
-    type FocusEvent,
-    type ReactElement,
-    type ReactNode,
-    type SetStateAction,
-    useEffect,
-    useState,
-    useRef,
-} from 'react';
+import { type ReactElement, type SetStateAction, useEffect, useState, useRef } from 'react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
-import { DawControlStrip } from '#/components/daw/DawControlStrip';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Grid, Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
-import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { clipSelectionStore, defaultClipSelectionState } from '#/modules/Arrangement/stores';
 import { selectClip } from '#/modules/Arrangement/useCases';
-import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { clearPianoRollSelection, setPianoRollSelection } from '#/modules/MIDI/useCases';
-import { formatMusicalPosition } from '#/modules/Transport/useCases';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
-import { cn } from '#/utils/Styles/cn';
 
-import { useMeterInput } from '../hooks/useMeterInput';
 import { useTracks } from '../hooks/useTracks';
 
 import { ClipEditorTray } from './ClipEditorTray';
 import { AutomationLane } from './ClipView/AutomationLane';
+import { ClipToolRow } from './ClipView/ClipToolRow';
 import { KneadEditor } from './ClipView/KneadEditor';
 import { PianoRoll } from './ClipView/PianoRoll';
+import { TrackClipSlot } from './ClipView/TrackClipSlot';
 import { WaveformEditor } from './ClipView/WaveformEditor';
 
 function editorSelectionScope(
@@ -51,29 +39,6 @@ function editorSelectionScope(
     };
 }
 
-// A key that is only partly in view counts as visible to native focus scrolling. Keyboard focus only: moving
-// a key on mouse down would take it from under the pointer before the click lands.
-function revealFocusedClipKey(event: FocusEvent<HTMLDivElement>): void {
-    if (event.target.matches(':focus-visible')) {
-        event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
-}
-
-type HeaderNameProps = { name: string; className: string; wrapperClassName?: string; children: ReactNode };
-
-// The strip cuts long names short. The wrapper has no overflow of its own, so as a flex item with a width it never
-// shrinks below the smaller of that width and its name: a short name stays whole, a long one keeps that much. The
-// clip keys give way first, down to their own floor.
-function HeaderName({ name, className, wrapperClassName, children }: HeaderNameProps): ReactElement {
-    return (
-        <div className={cn('w-8 max-w-48 shrink basis-[max-content]', wrapperClassName)}>
-            <span className={cn('block truncate text-xs', className)} title={name}>
-                {children}
-            </span>
-        </div>
-    );
-}
-
 export const ClipView = (): ReactElement => {
     const { tracks, selectedTrackId } = useTracks();
     const selectedTrack = tracks.find((time) => time.id === selectedTrackId);
@@ -87,7 +52,6 @@ export const ClipView = (): ReactElement => {
     const [showAutomationTray, setShowAutomationTray] = useState(true);
 
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
-    const meter = useMeterInput();
 
     // Hooks must precede the no-track early return; the selected-clip
     // derivation is pure, so it moves up with them.
@@ -135,15 +99,6 @@ export const ClipView = (): ReactElement => {
         }
     };
 
-    const startPosition = selectedClip ? formatMusicalPosition({ ...meter, beat: selectedClip.startBeat }) : '';
-
-    // Live note count for the selected MIDI clip — the dock's only DOM
-    // readout of clip content, so recording and editing flows are observable
-    // outside the canvas.
-    const selectedClipNoteCount = useStoreSelector(midiStore, (state: MidiStoreState | null) =>
-        selectedClip?.type === 'midi' ? (state?.notesByClipId[selectedClip.id]?.length ?? 0) : 0
-    );
-
     if (!selectedTrack) {
         return (
             <Grid className="h-full p-4">
@@ -179,7 +134,7 @@ export const ClipView = (): ReactElement => {
             return null;
         }
         return (
-            <div className="ml-4 shrink-0">
+            <div className="flex shrink-0">
                 <DawKeySlot outlined={false}>
                     <Button
                         variant="segment"
@@ -235,84 +190,21 @@ export const ClipView = (): ReactElement => {
 
     return (
         <DawPanelSurface>
-            <DawControlStrip className="@container/clip-strip px-3 py-1.5 whitespace-nowrap">
-                <HeaderName name={selectedTrack.name} className="font-medium text-foreground">
-                    {selectedTrack.name}
-                </HeaderName>
-                {selectedClip ? (
-                    <HeaderName
-                        name={selectedClip.name}
-                        className="text-muted-foreground"
-                        wrapperClassName="@max-[230px]/clip-strip:hidden"
-                    >
-                        — {selectedClip.name}
-                    </HeaderName>
-                ) : null}
-                {selectedClip ? (
-                    <span
-                        className="text-[10px] text-muted-foreground/60 @max-[480px]/clip-strip:hidden"
-                        data-testid="selected-clip-start-beat"
-                        aria-label={`Selected clip starts at bar ${startPosition}`}
-                    >
-                        @ {startPosition}
-                    </span>
-                ) : null}
-                <span
-                    className="text-[10px] text-muted-foreground/60 @max-[480px]/clip-strip:hidden"
-                    data-testid="selected-track-clip-count"
-                    aria-label={`${selectedTrack.clips.length} clips on ${selectedTrack.name}`}
-                >
-                    {selectedTrack.clips.length} clip{selectedTrack.clips.length === 1 ? '' : 's'}
-                </span>
-                {selectedClip?.type === 'midi' ? (
-                    <span
-                        className="text-[10px] text-muted-foreground/60 @max-[480px]/clip-strip:hidden"
-                        data-testid="selected-clip-note-count"
-                        aria-label={`${selectedClipNoteCount} note${selectedClipNoteCount === 1 ? '' : 's'} in ${selectedClip.name}`}
-                    >
-                        {selectedClipNoteCount} note{selectedClipNoteCount === 1 ? '' : 's'}
-                    </span>
-                ) : null}
-                {selectedTrack.clips.length > 1 ? (
-                    // As a flex item with a width, this never shrinks below the smaller of that width and its
-                    // keys: room for one key stays, even the longest, and short key rows get no blank space. Its shrink
-                    // factor is so much larger than the names' that they lose less than a layout unit before it reaches
-                    // that floor.
-                    <div className="-my-1 -mr-0.75 ml-1 w-36 shrink-[9999] basis-[max-content] @max-[322px]/clip-strip:w-12">
-                        {/* In forced colours a key's focus outline reaches 4px out. The padding keeps it inside the
-                        clipping box; the margins take it back. Scroll offsets snap to whole pixels, so the sides that
-                        meet a scrolled key get one pixel more. */}
-                        <div
-                            className="min-w-0 scroll-px-1.25 overflow-x-auto p-1 pr-1.25"
-                            onFocus={revealFocusedClipKey}
-                        >
-                            <div className="flex w-max">
-                                <DawKeySlot outlined={false}>
-                                    {selectedTrack.clips.map((clip) => (
-                                        <Button
-                                            key={clip.id}
-                                            variant="segment"
-                                            size="xs"
-                                            aria-pressed={clip.id === selectedClip?.id}
-                                            onClick={() => handleSelectClip(clip.id)}
-                                        >
-                                            {/* A flex box draws no ellipsis on its own text. */}
-                                            <span className="max-w-30 truncate" title={clip.name}>
-                                                {clip.name}
-                                            </span>
-                                        </Button>
-                                    ))}
-                                </DawKeySlot>
-                            </div>
-                        </div>
-                    </div>
-                ) : null}
+            <ClipToolRow
+                slot={
+                    <TrackClipSlot
+                        track={selectedTrack}
+                        selectedClipId={selectedClip?.id ?? null}
+                        onSelectClip={handleSelectClip}
+                    />
+                }
+            >
                 {renderAudioEditModeToggle()}
                 {selectedClip?.type === 'midi' ? (
                     <Button
                         variant={showAutomationTray ? 'default' : 'ghost'}
-                        size="xs"
-                        className="ml-auto h-5 shrink-0 px-2"
+                        size="sm"
+                        className="ml-auto"
                         onClick={() => setShowAutomationTray((prev) => !prev)}
                         aria-label="Toggle automation lane"
                         aria-pressed={showAutomationTray}
@@ -321,7 +213,7 @@ export const ClipView = (): ReactElement => {
                         Automation
                     </Button>
                 ) : null}
-            </DawControlStrip>
+            </ClipToolRow>
             <Row align="stretch" grow className="min-h-[102px] overflow-hidden" data-testid="clip-editor-body-row">
                 {renderEditorBody()}
             </Row>
