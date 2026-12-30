@@ -162,7 +162,7 @@ describe('ExportDialog controls', () => {
     it.each([
         { format: 'ogg', label: 'Ogg Vorbis', fact: 'Variable quality 4' },
         { format: 'opus', label: 'Opus', fact: '128 kbps VBR, 48 kHz' },
-    ])('tells the fixed $label setting from an info key that leaves the format alone', async ({ format, label, fact }) => {
+    ])('gives the $label setting from an info key, leaving the format alone', async ({ format, label, fact }) => {
         render(<ExportDialog open onClose={() => {}} />);
 
         const about = screen.getByRole('button', { name: `About ${label}` });
