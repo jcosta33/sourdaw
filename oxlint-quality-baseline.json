@@ -13084,11 +13084,6 @@
             "count": 1
         }
     },
-    "src/modules/SampleLibrary/presentations/components/SampleRow.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/SampleLibrary/presentations/views/SpatialMapRenderer.tsx": {
         "eslint/complexity": {
             "count": 1
