@@ -11871,17 +11871,14 @@ describe('delivery author authentication', () => {
         ['success', undefined, true, undefined],
         ['already merged', undefined, true, undefined],
         ['delivery failure', undefined, false, undefined],
-        ['cleanup access denied before enrollment', 'EACCES', false, 'access denied'],
-        ['cleanup permission denied before enrollment', 'EPERM', false, 'access denied'],
-        ['cleanup disk full before enrollment', 'ENOSPC', false, 'storage capacity unavailable'],
-        ['cleanup quota reached before enrollment', 'EDQUOT', false, 'storage capacity unavailable'],
-        ['cleanup I/O failed before enrollment', 'EIO', false, 'I/O failure'],
-        ['cleanup generic failure before enrollment', undefined, false, 'unknown error'],
-        ['cleanup non-Error failure before enrollment', null, false, 'unknown error'],
-        ['cleanup reported queued before unknown failure', 'PRIVATE_CODE', true, 'unknown error'],
+        ['cleanup coded failure before enrollment', 'EACCES', false, true],
+        ['cleanup generic failure before enrollment', undefined, false, true],
+        ['cleanup non-Error failure before enrollment', null, false, true],
+        ['cleanup unreadable code before enrollment', 'THROWING_ACCESSOR', false, true],
+        ['cleanup reported queued before unknown failure', 'PRIVATE_CODE', true, true],
     ] as const)(
         'post-delivery cleanup: %s preserves the delivery boundary',
-        async (scenario, cleanupCode, reportedQueued, expectedCategory) => {
+        async (scenario, cleanupCode, reportedQueued, cleanupFails) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
             const events: string[] = [];
             try {
@@ -11946,12 +11943,21 @@ describe('delivery author authentication', () => {
                     if (reportedQueued) {
                         events.push('cleanup reported queued');
                     }
-                    if (expectedCategory !== undefined) {
+                    if (cleanupFails === true) {
                         if (cleanupCode === undefined) {
                             throw new Error('private diagnostic\nsecond line');
                         }
                         if (cleanupCode === null) {
                             return Promise.reject('private diagnostic\nsecond line');
+                        }
+                        if (cleanupCode === 'THROWING_ACCESSOR') {
+                            const error = new Error('private diagnostic\nsecond line');
+                            Object.defineProperty(error, 'code', {
+                                get: () => {
+                                    throw new Error('private accessor failure');
+                                },
+                            });
+                            throw error;
                         }
                         throw Object.assign(new Error('private diagnostic\nsecond line'), { code: cleanupCode });
                     }
@@ -11963,11 +11969,12 @@ describe('delivery author authentication', () => {
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
                     expect(events.includes('cleanup reported queued')).toBe(reportedQueued);
-                    if (expectedCategory !== undefined) {
+                    if (cleanupFails === true) {
                         expect(events.at(-1)).toBe(
-                            `Delivery completed; lane cleanup attempt failed (${expectedCategory}); cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.`
+                            'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.'
                         );
                         expect(events.at(-1)).not.toContain('private diagnostic');
+                        expect(events.at(-1)).not.toContain('private accessor failure');
                         expect(events.at(-1)).not.toContain('PRIVATE_CODE');
                     }
                 }
