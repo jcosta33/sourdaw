@@ -34,6 +34,7 @@ import { defaultTransportState, setGestureClockSource, transportStore } from '#/
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
 import { confirmUser } from '#/utils/Notification/confirmUser';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { useTracks } from '../../../hooks/useTracks';
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
@@ -914,7 +915,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             expect(screen.getByRole('row', { name: 'Lead Vocal channel' })).toBeTruthy();
         });
         act(() => workspaceStore.set({ ...defaultWorkspaceState, mixerInsertsShown: true }));
-        expect(screen.getByLabelText(`Remove ${DEVICE_NAME}`)).toBeTruthy();
+        expect(screen.getByRole('button', { name: DEVICE_NAME })).toBeTruthy();
     });
 
     it('tells the user what the strip delete costs instead of calling it permanent', async () => {
@@ -1307,6 +1308,103 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         expect(storedOutputId()).toBe(BUS_ID);
         await vi.waitFor(() => {
             expect(within(strip()).getByRole('button', { name: BUS_NAME })).toBeInTheDocument();
+        });
+    });
+
+    describe('insert rows', () => {
+        beforeEach(() => {
+            setNotificationEventBus({ emit: async () => undefined, on: () => () => undefined });
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) =>
+                    track.id === TRACK_ID
+                        ? {
+                              ...track,
+                              devices: ['Delay', 'Chorus'].map((name) => ({
+                                  id: `insert-${name}`,
+                                  name,
+                                  type: `builtin-${name.toLowerCase()}`,
+                                  bypassed: false,
+                                  parameterValues: {},
+                              })),
+                          }
+                        : track
+                ),
+            });
+            workspaceStore.set({ ...defaultWorkspaceState, mixerInsertsShown: true });
+        });
+
+        function storedInserts(): Array<{ name: string; bypassed: boolean }> {
+            const track = trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID);
+            return (track?.devices ?? []).map(({ name, bypassed }) => ({ name, bypassed }));
+        }
+
+        function storedInsertNames(): string[] {
+            return storedInserts().map((insert) => insert.name);
+        }
+
+        function insertRow(name: string): HTMLElement {
+            return within(strip()).getByRole('button', { name });
+        }
+
+        it('bypasses an insert in one undo step on a double click of its row', async () => {
+            render(<MixerStripRow />);
+
+            const row = insertRow('Delay');
+            fireEvent.click(row);
+            fireEvent.click(row);
+            fireEvent.doubleClick(row);
+
+            await vi.waitFor(() => {
+                expect(storedInserts()[0]).toEqual({ name: 'Delay', bypassed: true });
+            });
+            expect(undoLabels()).toHaveLength(1);
+            await vi.waitFor(() => {
+                expect(insertRow('Delay')).toHaveAccessibleDescription('Bypassed');
+            });
+
+            await undo();
+            expect(storedInserts()[0]).toEqual({ name: 'Delay', bypassed: false });
+        });
+
+        it('removes an insert from the keyboard and brings it back on undo', async () => {
+            render(<MixerStripRow />);
+
+            const row = insertRow('Delay');
+            row.focus();
+            fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
+            expect(screen.queryByText('Remove Channel')).toBeNull();
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+
+            await vi.waitFor(() => {
+                expect(storedInsertNames()).toEqual(['Chorus']);
+            });
+            expect(insertRow('Chorus')).toHaveFocus();
+
+            await undo();
+            expect(storedInsertNames()).toEqual(['Delay', 'Chorus']);
+            await vi.waitFor(() => {
+                expect(insertRow('Delay')).toBeInTheDocument();
+            });
+        });
+
+        it.each([
+            { moved: 'Chorus', entry: 'Move Up' },
+            { moved: 'Delay', entry: 'Move Down' },
+        ])('$entry from the menu of $moved reorders the chain in one undo step', async ({ moved, entry }) => {
+            render(<MixerStripRow />);
+
+            fireEvent.contextMenu(insertRow(moved));
+            expect(screen.queryByText('Remove Channel')).toBeNull();
+            fireEvent.click(screen.getByRole('menuitem', { name: entry }));
+
+            await vi.waitFor(() => {
+                expect(storedInsertNames()).toEqual(['Chorus', 'Delay']);
+            });
+            expect(undoLabels()).toHaveLength(1);
+
+            await undo();
+            expect(storedInsertNames()).toEqual(['Delay', 'Chorus']);
         });
     });
 });

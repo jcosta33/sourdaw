@@ -57,7 +57,7 @@ export const MixerStripFrame = ({
             {side ? (
                 <div
                     className={cn(
-                        'absolute top-2.5 bottom-[7px] flex cursor-default flex-col gap-1 overflow-x-hidden overflow-y-auto',
+                        'absolute top-2.5 bottom-[7px] flex cursor-default flex-col gap-3 overflow-x-hidden overflow-y-auto',
                         widths.side
                     )}
                 >

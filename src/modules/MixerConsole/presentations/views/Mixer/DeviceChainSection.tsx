@@ -1,167 +1,149 @@
-import { type ReactElement, useState } from 'react';
+import { type HTMLAttributes, type ReactElement } from 'react';
 
-import { Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 import {
     compileReorderDevicesAction,
-    executeAddDeviceAction,
     executeRemoveDeviceAction,
-    getPlatformPlugins,
     selectDevice,
     selectTrack,
 } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { MIDI_EFFECT_FACTORIES } from '#/modules/MIDI/useCases';
 import { openInspector } from '#/modules/WorkspaceShell/useCases';
-import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { MixerInsetButton } from '../../components/Mixer/MixerInsetButton';
-import { MixerSection } from '../../components/Mixer/MixerSection';
+
+import { InsertMenuRow } from './inserts/InsertMenuRow';
+import { type InsertRowAction } from './inserts/InsertRowMenu';
+import { InsertsAddMenu } from './inserts/InsertsAddMenu';
+import { MidiFxSection } from './MidiFxSection';
+
+type Device = Track['devices'][number];
+
+type DeviceRowProps = {
+    trackId: string;
+    device: Device;
+    index: number;
+    previousId: string | undefined;
+    nextId: string | undefined;
+};
+
+function reorderDevice(trackId: string, deviceId: string, targetDeviceId: string): void {
+    const action = compileReorderDevicesAction(trackId, deviceId, targetDeviceId);
+    if (action) {
+        void executeUserAppAction(action);
+    }
+}
+
+function deviceDragProps(
+    trackId: string,
+    deviceId: string
+): Pick<HTMLAttributes<HTMLButtonElement>, 'draggable' | 'onDragStart' | 'onDragOver' | 'onDrop'> {
+    return {
+        draggable: true,
+        onDragStart: (event) => {
+            event.stopPropagation();
+            event.dataTransfer.setData('text/plain', deviceId);
+            event.dataTransfer.effectAllowed = 'move';
+        },
+        onDragOver: (event) => {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+        },
+        onDrop: (event) => {
+            event.preventDefault();
+            reorderDevice(trackId, event.dataTransfer.getData('text/plain'), deviceId);
+        },
+    };
+}
+
+/** A step up or down, which the end of the chain has none of. */
+function moveAction(label: string, row: DeviceRowProps, targetId: string | undefined): InsertRowAction {
+    return {
+        label,
+        disabled: targetId === undefined,
+        movesRow: true,
+        onSelect: () => {
+            if (targetId !== undefined) {
+                reorderDevice(row.trackId, row.device.id, targetId);
+            }
+        },
+    };
+}
+
+const DeviceRow = (row: DeviceRowProps): ReactElement => {
+    const { trackId, device, index, previousId, nextId } = row;
+
+    const inspect = (): void => {
+        selectDevice(device.id);
+        selectTrack(trackId);
+        openInspector();
+    };
+
+    // Route through the action boundary so the bypass lands in one Automerge
+    // transaction and is undoable.
+    const toggleBypass = (): void => {
+        void executeUserAppAction({
+            type: 'bypassDevice',
+            payload: { deviceId: device.id, bypassed: !device.bypassed },
+        });
+    };
+
+    const remove = (): void => {
+        void executeRemoveDeviceAction(device.id);
+    };
+
+    const actions: InsertRowAction[] = [
+        { label: 'Open in Inspector', onSelect: inspect },
+        { label: device.bypassed ? 'Enable' : 'Bypass', onSelect: toggleBypass },
+        moveAction('Move Up', row, previousId),
+        moveAction('Move Down', row, nextId),
+        { label: 'Remove', removesRow: true, onSelect: remove },
+    ];
+
+    return (
+        <InsertMenuRow
+            name={device.name}
+            label={device.name}
+            bypassed={device.bypassed}
+            order={index}
+            actions={actions}
+            className="cursor-grab active:cursor-grabbing"
+            title={`${device.name} — click to inspect, double-click to ${device.bypassed ? 'enable' : 'bypass'}`}
+            onClick={(event) => {
+                event.stopPropagation();
+                inspect();
+            }}
+            onDoubleClick={(event) => {
+                event.stopPropagation();
+                toggleBypass();
+            }}
+            {...deviceDragProps(trackId, device.id)}
+        />
+    );
+};
 
 type DeviceChainSectionProps = {
     track: Track;
 };
 
-export const DeviceChainSection = ({ track }: DeviceChainSectionProps): ReactElement => {
-    const [showAdd, setShowAdd] = useState(false);
-
-    const handleOpenInspector = (): void => {
-        selectTrack(track.id);
-        openInspector();
-    };
-
-    const handleInspectDevice = (deviceId: string): void => {
-        selectDevice(deviceId);
-        handleOpenInspector();
-    };
-
-    return (
-        <MixerSection label="Devices">
-            <Stack
-                gap={0.5}
-                className="max-h-[100px] overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-white/10"
-            >
-                {track.devices.map((data) => (
-                    <div key={data.id} className="group relative">
-                        <MixerInsetButton
-                            className={cn(
-                                'cursor-grab active:cursor-grabbing shadow-[inset_0_1px_2px_rgba(0,0,0,0.4)]',
-                                data.bypassed && 'opacity-40 line-through'
-                            )}
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                handleInspectDevice(data.id);
-                            }}
-                            onDoubleClick={(event) => {
-                                event.stopPropagation();
-                                // Route through the action boundary so the
-                                // bypass lands in one Automerge transaction
-                                // and is undoable — the same mutation issued
-                                // by an AI prompt already goes through this
-                                // action (#1938 precedent).
-                                void executeUserAppAction({
-                                    type: 'bypassDevice',
-                                    payload: { deviceId: data.id, bypassed: !data.bypassed },
-                                });
-                            }}
-                            title={`${data.name} — click to inspect, double-click to ${data.bypassed ? 'enable' : 'bypass'}`}
-                            draggable
-                            onDragStart={(event) => {
-                                event.dataTransfer.setData('text/plain', data.id);
-                                event.dataTransfer.effectAllowed = 'move';
-                            }}
-                            onDragOver={(event) => {
-                                event.preventDefault();
-                                event.dataTransfer.dropEffect = 'move';
-                            }}
-                            onDrop={(event) => {
-                                event.preventDefault();
-                                const draggedDeviceId = event.dataTransfer.getData('text/plain');
-                                const action = compileReorderDevicesAction(track.id, draggedDeviceId, data.id);
-                                if (action) {
-                                    void executeUserAppAction(action);
-                                }
-                            }}
-                        >
-                            <span className="text-[10px] text-muted-foreground">
-                                <span className="text-[9px] text-muted-foreground/50 mr-0.5">≡</span>
-                                {data.name}
-                            </span>
-                        </MixerInsetButton>
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className="absolute -right-0.5 -top-0.5 hidden size-3.5 items-center justify-center rounded-full bg-destructive/80 text-[10px] text-destructive-foreground hover:bg-destructive group-hover:flex"
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                void executeRemoveDeviceAction(data.id);
-                            }}
-                            aria-label={`Remove ${data.name}`}
-                            title={`Remove ${data.name}`}
-                        >
-                            ×
-                        </Button>
-                    </div>
-                ))}
-            </Stack>
-            {showAdd ? (
-                <Stack gap={0.5}>
-                    {getPlatformPlugins().map((param) => (
-                        <MixerInsetButton
-                            key={param.id}
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                void executeAddDeviceAction(track.id, param.id);
-                                setShowAdd(false);
-                            }}
-                        >
-                            + {param.name}
-                        </MixerInsetButton>
-                    ))}
-                    <div
-                        className="px-3 py-0.5 text-[10px] text-muted-foreground/60 uppercase tracking-wider mt-0.5"
-                        style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}
-                    >
-                        MIDI FX
-                    </div>
-                    {MIDI_EFFECT_FACTORIES.map((fx) => (
-                        <MixerInsetButton
-                            key={fx.id}
-                            tone="accent"
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                void executeAddDeviceAction(track.id, fx.name);
-                                setShowAdd(false);
-                            }}
-                        >
-                            ♪ {fx.name}
-                        </MixerInsetButton>
-                    ))}
-                    <Button
-                        variant="link"
-                        size="inline"
-                        type="button"
-                        fullWidth
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            setShowAdd(false);
-                        }}
-                    >
-                        cancel
-                    </Button>
-                </Stack>
-            ) : (
-                <MixerInsetButton
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        setShowAdd(true);
-                    }}
-                >
-                    <span className="text-[10px] text-muted-foreground/50">+ add</span>
-                </MixerInsetButton>
-            )}
-        </MixerSection>
-    );
-};
+/** A strip's inserts: its MIDI effects first, then its devices. */
+export const DeviceChainSection = ({ track }: DeviceChainSectionProps): ReactElement => (
+    <section data-inserts="" className="flex min-h-[38px] w-full shrink basis-[98px] flex-col">
+        <div className="relative mb-0.5 flex h-4 shrink-0 items-center">
+            <h3 className="text-[11px] leading-[14px] font-normal text-text-tertiary">Inserts</h3>
+            <InsertsAddMenu track={track} />
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
+            <MidiFxSection track={track} />
+            {track.devices.map((device, index) => (
+                <DeviceRow
+                    key={device.id}
+                    trackId={track.id}
+                    device={device}
+                    index={index}
+                    previousId={track.devices[index - 1]?.id}
+                    nextId={track.devices[index + 1]?.id}
+                />
+            ))}
+        </div>
+    </section>
+);
