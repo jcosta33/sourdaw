@@ -9,6 +9,7 @@ import {
     type ActionHandler,
     type AppAction,
     type HandlerDescribeResult,
+    type HandlerMaterializationContext,
     type HandlerNoopContext,
     type HandlerValidationContext,
 } from '#/utils/handlerContract';
@@ -21,6 +22,7 @@ import { createUndoEntry } from '../createUndoEntry';
 import { executeAppAction } from '../executeAppAction';
 import { executeAppActionBatch } from '../executeAppActionBatch';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
+import { recordedHistoryExecutionContext } from '../recordedHistoryExecutionContext';
 
 type SetEditingToolAction = Extract<AppAction, { type: 'setEditingTool' }>;
 
@@ -52,12 +54,22 @@ type DescribeCall = { action: SetEditingToolAction; context: HandlerValidationCo
 function createObservingHandler(kind: 'project' | 'runtime' = 'project'): {
     handler: ActionHandler<SetEditingToolAction>;
     describeCalls: DescribeCall[];
+    executeContexts: (HandlerValidationContext | undefined)[];
+    materializeContexts: (HandlerMaterializationContext | undefined)[];
     isNoopContexts: (HandlerNoopContext | undefined)[];
 } {
     const describeCalls: DescribeCall[] = [];
+    const executeContexts: (HandlerValidationContext | undefined)[] = [];
+    const materializeContexts: (HandlerMaterializationContext | undefined)[] = [];
     const isNoopContexts: (HandlerNoopContext | undefined)[] = [];
     const handler: ActionHandler<SetEditingToolAction> = {
-        execute: () => undefined,
+        materializeCommandArguments: (_candidate, context) => {
+            materializeContexts.push(context);
+        },
+        execute: (_candidate, context) => {
+            executeContexts.push(context);
+            return undefined;
+        },
         describe: (candidate, context): HandlerDescribeResult => {
             describeCalls.push({ action: candidate, context });
             return { label: 'Set tool', inverseAction: candidate };
@@ -72,7 +84,7 @@ function createObservingHandler(kind: 'project' | 'runtime' = 'project'): {
     if (kind === 'runtime') {
         handler.executionKind = 'runtime';
     }
-    return { handler, describeCalls, isNoopContexts };
+    return { handler, describeCalls, executeContexts, materializeContexts, isNoopContexts };
 }
 
 describe('telling a handler a dispatch replays recorded history', () => {
@@ -90,13 +102,29 @@ describe('telling a handler a dispatch replays recorded history', () => {
         configureAutomergeStoragePort(null);
     });
 
+    it('derives replay and pending redo provenance independently', () => {
+        const entry = createUndoEntry('Set tool', action, action);
+        const recordedRedo = {
+            inverseAction: action,
+            isCurrent: () => true,
+        };
+
+        expect(recordedHistoryExecutionContext(undefined)).toEqual({});
+        expect(recordedHistoryExecutionContext(undefined, recordedRedo)).toEqual({ recordedRedo });
+        expect(recordedHistoryExecutionContext(entry.id, recordedRedo)).toEqual({
+            replaysRecordedHistory: true,
+            recordedRedo,
+        });
+    });
+
     it('describes a fresh single dispatch without a context, and judges its no-op without the replay flag', async () => {
-        const { handler, describeCalls, isNoopContexts } = createObservingHandler();
+        const { handler, describeCalls, materializeContexts, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppAction(action);
 
         expect(describeCalls.map((call) => call.context)).toEqual([undefined]);
+        expect(materializeContexts).toEqual([undefined]);
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBeUndefined();
@@ -117,44 +145,70 @@ describe('telling a handler a dispatch replays recorded history', () => {
         expect(isNoopContexts[0]).toEqual({ replaysRecordedHistory: true });
     });
 
-    it('tells isNoop a single replay replays recorded history but describes it without a context', async () => {
-        const { handler, describeCalls, isNoopContexts } = createObservingHandler();
+    it('tells isNoop and describe a single replay replays recorded history', async () => {
+        const { handler, describeCalls, materializeContexts, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true });
 
-        // Handlers read a present context as "inside a batch", so an unbound single replay must not carry one.
         expect(describeCalls).toHaveLength(1);
-        expect(describeCalls[0]?.context).toBeUndefined();
+        expect(describeCalls[0]?.context).toEqual({
+            actions: [action],
+            actionIndex: 0,
+            replaysRecordedHistory: true,
+        });
+        expect(materializeContexts[0]).toMatchObject({
+            actions: [action],
+            actionIndex: 0,
+            undoEntryId: ENTRY_ID,
+            replaysRecordedHistory: true,
+        });
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBe(true);
         }
     });
 
+    it('describes a macro-style recorded replay without entry provenance', async () => {
+        const { handler, describeCalls, materializeContexts } = createObservingHandler();
+        registerHandlerMap({ setEditingTool: handler });
+
+        await executeAppAction(action, { replaysRecordedAction: true });
+
+        expect(describeCalls).toHaveLength(1);
+        expect(describeCalls[0]?.context).toBeUndefined();
+        expect(materializeContexts[0]?.replaysRecordedHistory).toBeUndefined();
+    });
+
     it('describes a fresh batch without the replay flag', async () => {
-        const { handler, describeCalls, isNoopContexts } = createObservingHandler();
+        const { handler, describeCalls, materializeContexts, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppActionBatch([action]);
 
         expect(describeCalls).toHaveLength(1);
         expect(describeCalls[0]?.context?.replaysRecordedHistory).toBeUndefined();
+        expect(materializeContexts[0]?.replaysRecordedHistory).toBeUndefined();
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBeUndefined();
         }
     });
 
-    it('tells every isNoop read a batch replaying recorded entries replays recorded history, but not describe', async () => {
-        const { handler, describeCalls, isNoopContexts } = createObservingHandler();
+    it('tells describe and every isNoop read a batch replaying recorded entries replays recorded history', async () => {
+        const { handler, describeCalls, materializeContexts, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
 
         await executeAppActionBatch([action], { undoEntryIds: [ENTRY_ID], skipUndo: true });
 
-        // Describes outside Yeast read the flag to change what they describe, so Command never sets it for them.
         expect(describeCalls).toHaveLength(1);
-        expect(describeCalls[0]?.context?.replaysRecordedHistory).toBeUndefined();
+        expect(describeCalls[0]?.context?.replaysRecordedHistory).toBe(true);
+        expect(materializeContexts[0]).toMatchObject({
+            actions: [action],
+            actionIndex: 0,
+            undoEntryId: ENTRY_ID,
+            replaysRecordedHistory: true,
+        });
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBe(true);
@@ -210,7 +264,7 @@ describe('telling a handler a dispatch replays recorded history', () => {
         }
     });
 
-    it('tells isNoop, but not describe, that each member of a multi-action replay batch replays recorded history', async () => {
+    it('tells describe and isNoop that each member of a multi-action replay batch replays recorded history', async () => {
         const { handler, describeCalls, isNoopContexts } = createObservingHandler();
         registerHandlerMap({ setEditingTool: handler });
         const other: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'select' } };
@@ -219,7 +273,7 @@ describe('telling a handler a dispatch replays recorded history', () => {
 
         expect(describeCalls).toHaveLength(2);
         for (const call of describeCalls) {
-            expect(call.context?.replaysRecordedHistory).toBeUndefined();
+            expect(call.context?.replaysRecordedHistory).toBe(true);
         }
         expect(isNoopContexts.length).toBeGreaterThan(0);
         for (const context of isNoopContexts) {
@@ -274,5 +328,57 @@ describe('telling a handler a dispatch replays recorded history', () => {
         expect(validateContexts[2]?.replaysRecordedHistory).toBe(true);
         expect(validateContexts[2]?.recordedRedo?.inverseAction).toBe(undoAction);
         expect(redoCurrentFlags).toEqual([true]);
+    });
+
+    it('tells a single redo describe the pending entry forward origin', async () => {
+        const { handler, describeCalls, executeContexts } = createObservingHandler();
+        registerHandlerMap({ setEditingTool: handler });
+        const entry = createUndoEntry('Set tool', action, action);
+        entry.forwardOrigin = 'revert';
+        undoStore.set({ past: [], future: [entry] });
+        try {
+            await executeAppAction(action, {
+                undoEntryId: entry.id,
+                skipUndo: true,
+                skipMacroRecording: true,
+                replaysRecordedAction: true,
+            });
+        } finally {
+            undoStore.set({ past: [], future: [] });
+        }
+
+        expect(describeCalls).toHaveLength(1);
+        expect(describeCalls[0]?.context?.replaysRecordedHistory).toBe(true);
+        expect(describeCalls[0]?.context?.recordedRedo?.inverseAction).toEqual(action);
+        expect(describeCalls[0]?.context?.recordedRedo?.forwardOrigin).toBe('revert');
+        expect(executeContexts[0]?.replaysRecordedHistory).toBe(true);
+        expect(executeContexts[0]?.recordedRedo?.inverseAction).toEqual(action);
+        expect(executeContexts[0]?.recordedRedo?.forwardOrigin).toBe('revert');
+    });
+
+    it('tells batch describe and execute the pending redo entry', async () => {
+        const { handler, describeCalls, executeContexts } = createObservingHandler();
+        registerHandlerMap({ setEditingTool: handler });
+        const entry = createUndoEntry('Set tool', action, action);
+        entry.forwardOrigin = 'revert';
+        undoStore.set({ past: [], future: [entry] });
+        try {
+            await executeAppActionBatch([action], {
+                undoEntryIds: [entry.id],
+                skipUndo: true,
+                skipMacroRecording: true,
+            });
+        } finally {
+            undoStore.set({ past: [], future: [] });
+        }
+
+        expect(describeCalls).toHaveLength(1);
+        expect(describeCalls[0]?.context?.replaysRecordedHistory).toBe(true);
+        expect(describeCalls[0]?.context?.recordedRedo?.inverseAction).toEqual(action);
+        expect(describeCalls[0]?.context?.recordedRedo?.forwardOrigin).toBe('revert');
+        expect(executeContexts).toHaveLength(1);
+        expect(executeContexts[0]?.replaysRecordedHistory).toBe(true);
+        expect(executeContexts[0]?.recordedRedo?.inverseAction).toEqual(action);
+        expect(executeContexts[0]?.recordedRedo?.forwardOrigin).toBe('revert');
     });
 });

@@ -72,6 +72,7 @@ import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { measureAuditionLoudness } from '../measureAuditionLoudness';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { parsePromptToActions } from '../parsePromptToActions';
+import { readArrangementRange } from '../readArrangementRange';
 import { readConfirmationAdoptedRecipes } from '../readConfirmationAdoptedRecipes';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { resolveMeasuredPreviewAudition } from '../resolveMeasuredPreviewAudition';
@@ -982,6 +983,89 @@ describe('what a measured comparison can still play', () => {
         expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
             available: true,
             measuredRange: { ...RANGE, sectionId: null, sectionName: null },
+        });
+    });
+
+    it.each([
+        { name: 'whole arrangement', endBeat: 12, showsBounds: false, excerptSeconds: null },
+        { name: 'whole arrangement excerpt', endBeat: 12, showsBounds: false, excerptSeconds: 1 },
+        { name: 'same-start narrower window', endBeat: 8, showsBounds: true, excerptSeconds: null },
+        { name: 'same-start narrower window excerpt', endBeat: 8, showsBounds: true, excerptSeconds: 1 },
+    ])('keeps $name presentation', async ({ endBeat, showsBounds, excerptSeconds }) => {
+        const clip: Track['clips'][number] = {
+            id: 'drums-clip',
+            trackId: 'drums',
+            name: 'Take',
+            type: 'audio',
+            audioBufferId: 'drums-buffer',
+            startBeat: 2,
+            endBeat: 12,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#ffffff',
+            locked: false,
+            muted: false,
+        };
+        trackStore.update((state) => {
+            if (state === null) {
+                throw new Error('Expected the arrangement fixture.');
+            }
+            return {
+                ...state,
+                tracks: state.tracks.map((track) => (track.id === 'drums' ? { ...track, clips: [clip] } : track)),
+            };
+        });
+        flushAutomergeStorageWrites();
+        const arrangementRange = readArrangementRange(getProjectContext());
+        expect(arrangementRange).toEqual({ startBeat: 0, endBeat: 12, sectionId: null });
+        if (arrangementRange === null) {
+            throw new Error('Expected a nonempty arrangement range.');
+        }
+        const range = showsBounds ? { startBeat: 0, endBeat, sectionId: null } : arrangementRange;
+        const input = await proposeAuditionedDrums(-6, { startBeat: range.startBeat, endBeat: range.endBeat });
+        const measuredRange = showsBounds ? { ...range, sectionName: null } : null;
+        expect(keptPair(input).range).toEqual(range);
+        if (excerptSeconds !== null) {
+            keepAsExcerpt(input, excerptSeconds);
+        }
+
+        expect(keptPair(input).range).toEqual(range);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds,
+        });
+
+        const committedRevision = captureProjectRevision();
+        trackStore.update((state) => {
+            if (state === null) {
+                throw new Error('Expected the arrangement fixture.');
+            }
+            return {
+                ...state,
+                tracks: state.tracks.map((track) => {
+                    if (track.id !== 'drums') {
+                        return track;
+                    }
+                    return { ...track, clips: [{ ...clip, endBeat: 8 }] };
+                }),
+            };
+        });
+        expect(readArrangementRange(getProjectContext())).toEqual({ startBeat: 0, endBeat: 8, sectionId: null });
+        expect(captureProjectRevision()).toBe(committedRevision);
+        expect(getMeasuredPreviewAuditionView(input).targets[0]).toMatchObject({
+            available: true,
+            measuredRange,
+            excerptSeconds,
+        });
+
+        flushAutomergeStorageWrites();
+
+        expect(captureProjectRevision()).not.toBe(committedRevision);
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Measure the exact current proposal before auditioning it.',
         });
     });
 

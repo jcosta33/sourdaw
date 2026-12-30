@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
+import { defaultLibraryState, libraryStore } from '#/modules/SampleLibrary/stores';
+import { searchSamples } from '#/modules/SampleLibrary/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { Sidebar } from '../Sidebar';
@@ -89,7 +91,11 @@ vi.mock('../Sidebar/EffectsTab', () => ({
 }));
 
 vi.mock('../Sidebar/SamplesTab', () => ({
-    SamplesTab: () => <div data-testid="samples-tab">Samples</div>,
+    SamplesTab: ({ samples }: { samples: unknown[] }) => (
+        <div data-testid="samples-tab">
+            {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
+        </div>
+    ),
 }));
 
 vi.mock('../Sidebar/MacrosPanel', () => ({
@@ -136,6 +142,69 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     decodeAudioFile: audioEngineMocks.decodeAudioFileMock,
     openCachedAudioBufferHold: audioEngineMocks.openCachedAudioBufferHold,
 }));
+
+describe('Sidebar panel search on the Library Folders view', () => {
+    const panelField = (): HTMLElement => screen.getByPlaceholderText(/Search/);
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        act(() => {
+            searchSamples('');
+        });
+    });
+
+    it('sends what is typed in the one field to the library search', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        expect(libraryStore.value?.searchQuery).toBe('kick');
+        expect(panelField()).toHaveValue('kick');
+    });
+
+    it('shows a query the library search receives from elsewhere in the field', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+        act(() => {
+            searchSamples('loop');
+        });
+
+        expect(panelField()).toHaveValue('loop');
+    });
+
+    it('clears the library search when the field is cleared with Escape', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        fireEvent.keyDown(panelField(), { key: 'Escape' });
+
+        expect(libraryStore.value?.searchQuery).toBe('');
+        expect(panelField()).toHaveValue('');
+    });
+
+    it('keeps the other tabs search separate from the library search', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        expect(panelField()).toHaveValue('');
+        expect(screen.getByTestId('effects-tab')).toHaveAttribute(
+            'data-plugin-names',
+            'Reverb Hall|Delay Line|Grain Synth'
+        );
+
+        fireEvent.change(panelField(), { target: { value: 'DELAY' } });
+        expect(screen.getByTestId('effects-tab')).toHaveAttribute('data-plugin-names', 'Delay Line');
+        expect(libraryStore.value?.searchQuery).toBe('kick');
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        expect(panelField()).toHaveValue('kick');
+    });
+});
 
 describe('Sidebar', () => {
     const importedOpusFile = (name: string): File =>
@@ -229,6 +298,47 @@ describe('Sidebar', () => {
 
         fireEvent.click(screen.getByRole('tab', { name: 'Imported' }));
         expect(screen.getByRole('tab', { name: 'Imported' })).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('keeps the selected nested Library tab focused across fill and non-fill layouts', () => {
+        const previousState = libraryStore.value;
+        try {
+            libraryStore.set({
+                ...defaultLibraryState,
+                roots: [
+                    {
+                        id: 'sidebar-root',
+                        name: 'Samples',
+                        provider: 'desktop',
+                        rootRef: '/Users/jose/Samples',
+                        connectedAt: 0,
+                        status: 'ready',
+                        fileCount: 1,
+                        settings: { recursive: true },
+                    },
+                ],
+            });
+            render(<Sidebar />);
+            fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+            const importedTab = screen.getByRole('tab', { name: 'Imported' });
+            importedTab.focus();
+            fireEvent.click(importedTab);
+
+            expect(screen.getByRole('tab', { name: 'Imported' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByRole('tab', { name: 'Imported' })).toHaveFocus();
+
+            const foldersTab = screen.getByRole('tab', { name: 'Folders' });
+            foldersTab.focus();
+            fireEvent.click(foldersTab);
+
+            expect(screen.getByRole('tab', { name: 'Folders' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByRole('tab', { name: 'Folders' })).toHaveFocus();
+        } finally {
+            act(() => {
+                libraryStore.set(previousState);
+            });
+        }
     });
 
     it('should drop malformed stored favorite entries before tab props receive favorites', () => {
@@ -354,6 +464,31 @@ describe('Sidebar', () => {
             expect.anything()
         );
         await waitFor(() => expect(screen.getByText('2 samples')).toBeInTheDocument());
+    });
+
+    it('imports audio dropped on the Imported content and skips non-audio files', async () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByText('Library'));
+        fireEvent.click(screen.getByText('Imported'));
+        const content = screen.getByTestId('browser-imported-content');
+        const opus = importedOpusFile('dropped.opus');
+        const rejected = new File([new Uint8Array([0])], 'notes.txt', { type: 'text/plain' });
+
+        await act(async () => {
+            expect(fireEvent.dragOver(content)).toBe(false);
+            expect(fireEvent.drop(content, { dataTransfer: { files: [opus, rejected] } })).toBe(false);
+        });
+
+        expect(decodeAudioFile).toHaveBeenCalledTimes(1);
+        expect(decodeAudioFile).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'dropped.opus' }),
+            audioEngineMocks.hold
+        );
+        expect(decodeAudioFile).not.toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'notes.txt' }),
+            expect.anything()
+        );
+        await waitFor(() => expect(screen.getByText('1 sample')).toBeInTheDocument());
     });
 
     it('does not decode the files after the one in flight when the sidebar unmounts', async () => {

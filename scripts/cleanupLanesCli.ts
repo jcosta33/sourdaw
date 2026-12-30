@@ -13,7 +13,7 @@ import {
     spawnCapture,
 } from './githubAppIdentity.ts';
 import { laneIdentity, parseWorktrees, sameLaneIdentity, type Worktree } from './removeLane.ts';
-import { snapshotImportSpecifiers } from './trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from './trusted-github/import-scan.ts';
 
 function quoteStatus(value: string): string {
     const unsafeDisplay = /[\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
