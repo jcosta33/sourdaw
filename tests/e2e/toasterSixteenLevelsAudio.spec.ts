@@ -25,7 +25,8 @@ async function captureHit(page: Page, label: string): Promise<Hit> {
             const track = tracks?.[0];
             const device = track?.devices.find((candidate) => candidate.type === 'toaster');
             const node =
-                track && audio.getTrackStrip(track.id)?.deviceNodes.find((candidate) => candidate.deviceId === device?.id);
+                track &&
+                audio.getTrackStrip(track.id)?.deviceNodes.find((candidate) => candidate.deviceId === device?.id);
             const output = node?.nodes.find((candidate) => candidate instanceof AudioWorkletNode);
             if (tracks?.length !== 1 || !node?.toasterControls?.ready || !(output instanceof AudioWorkletNode)) {
                 throw new Error('Expected one ready Toaster worklet');
@@ -38,7 +39,8 @@ async function captureHit(page: Page, label: string): Promise<Hit> {
             const name = `toaster-level-${crypto.randomUUID()}`;
             const url = URL.createObjectURL(
                 new Blob(
-                    [`
+                    [
+                        `
                 class LevelTap extends AudioWorkletProcessor {
                     quietFrames = 0;
                     elapsedFrames = 0;
@@ -81,7 +83,8 @@ async function captureHit(page: Page, label: string): Promise<Hit> {
                     }
                 }
                 registerProcessor('${name}', LevelTap);
-            `],
+            `,
+                    ],
                     { type: 'application/javascript' }
                 )
             );
