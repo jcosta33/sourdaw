@@ -204,7 +204,7 @@ describe('durable hosted project reopen after one plugin load refusal', () => {
             expect(command).toBe('set_plugin_state_bytes');
             const [instanceId] = meta;
             if (typeof instanceId !== 'string') {
-                throw new Error('Expected binary restoration to identify its native instance');
+                throw new TypeError('Expected binary restoration to identify its native instance');
             }
             runtimeStates.set(instanceId, Uint8Array.from(bytes));
             return Promise.resolve();
