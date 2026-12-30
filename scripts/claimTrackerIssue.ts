@@ -364,7 +364,17 @@ export function claimTrackerIssue(
     token: string = randomUUID()
 ): void {
     assertValidToken(token);
-    const initial = readIssueNativeState(issue, gh);
+
+    let initial: IssueNativeState;
+    try {
+        initial = readIssueNativeState(issue, gh);
+    } catch (error) {
+        fail(
+            `issue #${issue} initial native read failed: ${errorMessage(error)}; ` +
+                'this invocation did not post a claim comment or update native status; ' +
+                `retry pnpm issue:claim ${issue} only after verifying access and custody`
+        );
+    }
     assertClaimableNativeState(issue, initial);
 
     const commentId = postClaimToken(issue, token, gh);

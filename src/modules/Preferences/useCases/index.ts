@@ -9,3 +9,4 @@ export { setTimelineMinimapHeight } from './setTimelineMinimapHeight';
 export { gridSnapBeats } from './gridSnapBeats';
 export { normalizeUiScale } from './normalizeUiScale';
 export { defaultPreferences, TRACK_HEIGHT_VALUES } from './preferencesDefaults';
+export { SHORTCUT_PREFERENCES_LABELS } from './shortcutPreferencesLabels';

@@ -4,6 +4,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { colourUtilities, primaryUse } from '../testing/primaryUse';
+import { readStylesheet } from '../testing/readStylesheet';
 
 // Brass is the fill of the primary action. Anything that is on or selected uses `lit`, and a hover
 // or a secondary action uses the text colours.
@@ -13,7 +14,7 @@ const filesAllowedToUsePrimary = [
     'modules/Grinder/presentations/views/GrinderPanel.tsx',
     'modules/WorkspaceShell/presentations/components/ErrorBoundary.tsx',
     'modules/WorkspaceShell/presentations/views/AppShell.tsx',
-    'styles/main.css',
+    'styles/main/controls-keys.css',
 ];
 
 const brassUtilities = ['daw-brass', 'daw-brass-hover', 'daw-brass-pressed'];
@@ -96,7 +97,7 @@ describe('primary colour use', () => {
 
     // The brass utilities paint with the brass colours, so only their own names read as primary.
     it('lets nothing in main.css use primary', () => {
-        let rules = readFileSync(join(sourceRoot, 'styles/main.css'), 'utf8');
+        let rules = readStylesheet('src/styles/main.css');
         for (const utility of brassUtilities) {
             const header = `@utility ${utility} {`;
             expect(rules).toContain(header);
@@ -107,13 +108,13 @@ describe('primary colour use', () => {
     });
 
     // The copper is the brass key's: a part that wants it uses the key, not its colours.
-    it('lets only main.css read the brass colours', () => {
+    it('lets only controls-keys.css read the brass colours', () => {
         const brassColour = new RegExp(`--color-brass-|(?<![\\w-])(?:${colourUtilities})-brass-`, 'u');
         const readers = listPresentationSources()
-            .filter((path) => path !== 'styles/tokens.css')
+            .filter((path) => path !== 'styles/tokens.css' && !path.startsWith('styles/tokens/'))
             .filter((path) => brassColour.test(readFileSync(join(sourceRoot, path), 'utf8')));
 
-        expect(readers).toEqual(['styles/main.css']);
+        expect(readers).toEqual(['styles/main/controls-keys.css']);
     }, 60_000);
 
     it('keeps primary to the button and the listed skip links and error screen', () => {

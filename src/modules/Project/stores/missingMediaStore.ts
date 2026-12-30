@@ -1,10 +1,5 @@
 import { createStore } from '#/infra/store/createStore';
 
-/** Which kind of project reference lost its audio. `clip` is relinkable today
- * (drop a file on the clip's waveform editor); `frozenTrack` is not — the only
- * repair is to unfreeze and re-render. */
-export type MissingMediaKind = 'clip' | 'frozenTrack';
-
 export type MissingMediaItem = {
     /** The buffer id that resolved to nothing in the audio buffer cache. */
     bufferId: string;
@@ -12,12 +7,13 @@ export type MissingMediaItem = {
     trackId: string;
     /** Track name captured at scan time. */
     trackName: string;
-    /** Row label: the clip name for `clip`, the track name for `frozenTrack`. */
+    /** Display label for the unresolved reference. */
     label: string;
-    kind: MissingMediaKind;
     /** Set only for `kind: 'clip'` — the id a relink would target. */
     clipId?: string;
-};
+} & ({ kind: 'clip' | 'frozenTrack'; slotId?: never } | { kind: 'loopStationSlot'; slotId: string });
+
+export type MissingMediaKind = MissingMediaItem['kind'];
 
 export type MissingMediaStoreState = {
     /** One entry per dangling *reference*. Two clips split from the same source

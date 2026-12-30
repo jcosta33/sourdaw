@@ -1,12 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { utilityBody } from '#/styles/testing/controlSurfaces';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 import { surfaceBackdrops } from '#/styles/testing/surfaceBackdrops';
 import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '#/styles/testing/themeTokens';
 
@@ -28,7 +26,7 @@ function quietDeclarations(element: Element): ReadonlyMap<string, string> {
 
 /** Every `box-shadow` a lamp is given, by the lamp utilities and by the plain rules of a key's dot. */
 function lampShadows(): string[] {
-    const css = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    const css = readStylesheet('src/styles/main.css');
     const utilities = Array.from(css.matchAll(/^@utility (daw-(?:lamp|led|bulb)[\w-]*)/gmu), ([, name = '']) =>
         utilityBody(name)
     );
@@ -108,10 +106,7 @@ describe('a disabled key', () => {
     });
 
     it('states the look outside every layer, so that no utility outranks it', () => {
-        const css = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8').replaceAll(
-            /\/\*[\s\S]*?\*\//gu,
-            ''
-        );
+        const css = readStylesheet('src/styles/main.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
         const before = css.slice(0, css.indexOf('button.daw-key-quiet:disabled'));
 
         expect(before.length).toBeGreaterThan(0);

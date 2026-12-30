@@ -3,6 +3,7 @@ import { isFrozenMidiTakeSource, isGrooveTemplateState, isValidMidiNoteExpressio
 import { isPersistedClapAuxReturn, isSavedClapDetectorRoute } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
 import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
+import { type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
 import {
@@ -11,7 +12,6 @@ import {
     PAIRED_CLAP_RETURNS_PROJECT_VERSION,
     isSupportedProjectVersion,
     type ProjectAdjustmentLayers,
-    type ProjectArrangementSnapshot,
     type ProjectAutomation,
     type ProjectClip,
     type ProjectClapDetectorRoute,
@@ -26,32 +26,16 @@ import {
     type ProjectTakeLaneStoreState,
     type ProjectTempoMap,
     type ProjectTimeSignatureMap,
-    type ProjectTrack,
-    type ProjectTrackAlternative,
     type ProjectTransport,
     type ProjectYeastFlatState,
     type ProjectYeastState,
 } from '../../../models/ProjectData';
 
+import { hasValidProjectAudio } from './hasValidProjectAudio';
+import { type HydratableArrangementSnapshot, type HydratableProjectTrack } from './hydratableProjectDataTypes';
 import { isCanonicalChordTrackState } from './isCanonicalChordTrackState';
 
-export type HydratableProjectTrack = Pick<ProjectTrack, 'id' | 'name' | 'kind' | 'clips'> &
-    Partial<Omit<ProjectTrack, 'id' | 'name' | 'kind' | 'clips' | 'alternatives'>> & {
-        alternatives?: ProjectTrackAlternative[];
-    };
-
-export type HydratableArrangementSnapshot = Pick<ProjectArrangementSnapshot, 'id' | 'name'> & {
-    tracks?: {
-        tracks: HydratableProjectTrack[];
-        selectedTrackId: string | null;
-    };
-    automation?: ProjectAutomation;
-    midi?: ProjectMidi;
-    tempoMap?: ProjectArrangementSnapshot['tempoMap'];
-    timeSignatureMap?: ProjectArrangementSnapshot['timeSignatureMap'];
-    markers?: ProjectArrangementSnapshot['markers'];
-    takeLanes?: ProjectArrangementSnapshot['takeLanes'];
-};
+export type { HydratableArrangementSnapshot, HydratableProjectTrack };
 
 export type HydratableProjectData = {
     version: number;
@@ -70,6 +54,7 @@ export type HydratableProjectData = {
     sidechainRoutes?: ProjectSidechainRoute[];
     clapDetectorRoute?: ProjectClapDetectorRoute;
     clapAuxReturn?: ProjectClapAuxReturn;
+    loopStation?: CommittedLoopStation;
     arrangements?: HydratableArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
@@ -858,82 +843,6 @@ function isAdjustmentLayers(value: unknown): value is ProjectAdjustmentLayers {
     );
 }
 
-type AudioBufferReferenceCensus = {
-    frozenIds: Set<string>;
-    ordinaryIds: Set<string>;
-};
-
-const PROJECT_SCOPED_FREEZE_ID = /^freeze-project-(\d+)-/;
-
-function hasForeignEncodedFreezeProjectId(bufferId: string, projectId: number): boolean {
-    const match = PROJECT_SCOPED_FREEZE_ID.exec(bufferId);
-    if (!match) {
-        return false;
-    }
-    const encodedProjectId = Number(match[1]);
-    return !Number.isSafeInteger(encodedProjectId) || encodedProjectId !== projectId;
-}
-
-function addTrackBufferReferences(census: AudioBufferReferenceCensus, tracks: readonly HydratableProjectTrack[]): void {
-    for (const track of tracks) {
-        const frozenBufferId = track.freezeState?.frozenBufferId ?? track.frozenBufferId;
-        if (frozenBufferId) {
-            census.frozenIds.add(frozenBufferId);
-        }
-        for (const clip of [...track.clips, ...(track.alternatives ?? []).flatMap((alt) => alt.clips)]) {
-            for (const id of [
-                clip.bufferId ?? clip.audioBufferId,
-                clip.originalAudioBufferId,
-                clip.denoisedAudioBufferId,
-            ]) {
-                if (id) {
-                    census.ordinaryIds.add(id);
-                }
-            }
-        }
-    }
-}
-
-function collectAudioBufferReferences(
-    tracks: HydratableProjectTrack[],
-    arrangements?: HydratableArrangementSnapshot[]
-): AudioBufferReferenceCensus {
-    const census: AudioBufferReferenceCensus = { frozenIds: new Set(), ordinaryIds: new Set() };
-    addTrackBufferReferences(census, tracks);
-    for (const arrangement of arrangements ?? []) {
-        addTrackBufferReferences(census, arrangement.tracks?.tracks ?? []);
-    }
-    return census;
-}
-
-function isAudioBuffers(
-    value: unknown,
-    projectId: number,
-    references: AudioBufferReferenceCensus
-): value is Record<string, ProjectExportedAudioBuffer> {
-    return (
-        isRecord(value) &&
-        Object.entries(value).every(
-            ([bufferId, buffer]) =>
-                isRecord(buffer) &&
-                typeof buffer.sampleRate === 'number' &&
-                Number.isFinite(buffer.sampleRate) &&
-                buffer.sampleRate > 0 &&
-                typeof buffer.numberOfChannels === 'number' &&
-                Number.isInteger(buffer.numberOfChannels) &&
-                buffer.numberOfChannels > 0 &&
-                Array.isArray(buffer.channelData) &&
-                buffer.channelData.length === buffer.numberOfChannels &&
-                buffer.channelData.every((channel) => typeof channel === 'string') &&
-                (buffer.freezeProjectId === undefined ||
-                    (buffer.freezeProjectId === projectId &&
-                        references.frozenIds.has(bufferId) &&
-                        !references.ordinaryIds.has(bufferId) &&
-                        !hasForeignEncodedFreezeProjectId(bufferId, projectId)))
-        )
-    );
-}
-
 function hasValidProjectRouting(
     sidechainRoutes: unknown,
     clapDetectorRoute: unknown,
@@ -1018,9 +927,11 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (!hasValidArrangementMetadata(value)) {
         return false;
     }
-    if (value.audioBuffers === undefined) {
-        return true;
-    }
-    const references = collectAudioBufferReferences(value.arrangement.tracks, value.arrangements);
-    return isAudioBuffers(value.audioBuffers, value.meta.createdAt, references);
+    return hasValidProjectAudio({
+        audioBuffers: value.audioBuffers,
+        createdAt: value.meta.createdAt,
+        arrangements: value.arrangements,
+        tracks: value.arrangement.tracks,
+        loopStation: value.loopStation,
+    });
 }

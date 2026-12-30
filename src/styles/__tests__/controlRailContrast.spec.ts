@@ -5,14 +5,15 @@ import { describe, expect, it } from 'vitest';
 
 import { cn } from '#/utils/Styles/cn';
 
+import { readStylesheet } from '../testing/readStylesheet';
 import { readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
 type Rgba = { r: number; g: number; b: number; a: number };
 
 const readSource = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
 
-const tokensCss = readSource('src/styles/tokens.css');
-const floatingSurfaceCss = readSource('src/styles/main.css');
+const tokensCss = readStylesheet('src/styles/tokens.css');
+const floatingSurfaceCss = readStylesheet('src/styles/main.css');
 const sliderSource = readSource('src/components/ui/slider.tsx');
 const hammondSource = readSource(
     'src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx'

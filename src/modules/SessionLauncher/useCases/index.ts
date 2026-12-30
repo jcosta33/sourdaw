@@ -20,3 +20,10 @@ export { resetLoopStationForProject } from './loopStation/resetLoopStationForPro
 // ── Handlers ────────────────────────────────────────────────────────────────────
 
 export { getSessionLauncherHandlers } from './getSessionLauncherHandlers';
+
+export { projectCommittedLoopSlots } from './loopStation/projectCommittedLoopSlots';
+export { restoreCommittedLoopStationSnapshot } from './loopStation/restoreCommittedLoopStationSnapshot';
+
+export { readCommittedTrackLoopSlots } from './loopStation/readCommittedTrackLoopSlots';
+export { stageTrackLoopRemoval } from './loopStation/stageTrackLoopRemoval';
+export { stageTrackLoopRestore } from './loopStation/stageTrackLoopRestore';

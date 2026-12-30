@@ -390,6 +390,10 @@ pub enum GraphCommandPayload {
         note: u8,
         velocity: u8,
         channel: i16,
+        /// Source-owned voice identity for destinations that allocate beyond
+        /// the MIDI channel/pitch pair. Absent for stored notes and hosts.
+        #[serde(default)]
+        voice_id: Option<u32>,
         is_note_on: bool,
     },
     /// One raw channel voice message the player sent, to a hosted instrument.

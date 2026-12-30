@@ -96,13 +96,21 @@ async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId
     if (row.device === 'Levain') {
         await exactButton(body, 'Browse instruments').click();
     } else if (row.device === 'Toaster') {
-        const sections = body.getByRole('group', { name: 'Toaster sections', exact: true });
-        await exactButton(sections, 'Pattern').click();
+        // The view tabs sit in the window's title row, outside the panel body.
+        // Pattern is chosen when the panel opens, so leave it first: only then does choosing it prove anything.
+        await dialog.getByRole('tab', { name: 'Mixer', exact: true }).click();
+        await dialog.getByRole('tab', { name: 'Mixer', exact: true, selected: true }).waitFor({ state: 'visible' });
+        await dialog.getByRole('tab', { name: 'Pattern', exact: true }).click();
+        await dialog.getByRole('tab', { name: 'Pattern', exact: true, selected: true }).waitFor({ state: 'visible' });
     } else if (row.device === 'Gluten') {
-        const sections = body.getByRole('group', { name: 'Gluten editor sections', exact: true });
-        await exactButton(sections, 'Presets').click();
+        // The preset list proves nothing about the editor, so wait for one of the editor's own controls first.
+        await body.getByRole('slider', { name: 'Threshold', exact: true }).waitFor({ state: 'visible' });
+        await exactButton(dialog, 'Presets').click();
     }
-    const control = renderedControl(body, row);
+    // Gluten's preset list opens over the page, outside the editor.
+    const surface =
+        row.device === 'Gluten' ? dialog.page().getByRole('dialog', { name: 'Gluten presets', exact: true }) : body;
+    const control = renderedControl(surface, row);
     if (row.device === 'Crumbs') {
         const unavailable = body.getByText('Engine unavailable', { exact: true });
         await control.or(unavailable).waitFor({ state: 'visible' });

@@ -4,6 +4,7 @@ import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
 import { type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type TempoSourceClock } from '#/utils/tempoSourceClock';
 
+import { type ClipEndTrimActionPayload } from './arrangementClipLoopFieldSnapshots';
 import {
     type ClipAutomationLaneActionSnapshot,
     type ClipGainEnvelopePointAdditionPayload,
@@ -11,6 +12,7 @@ import {
     type ClipGainEnvelopeSetPayload,
     type ClipPlacementExpectation,
     type ClipShiftSnapshot,
+    type ClipStretchStateSnapshot,
     type GeneratedMidiStateGuard,
     type MidiClipGlueActionSnapshot,
     type StripSilenceActionSnapshot,
@@ -28,7 +30,7 @@ import {
     type RetiredTakeLaneSnapshot,
     type TakeSnapshot,
 } from './arrangementClipStateSnapshots';
-import { type TrackClipStateSnapshot } from './arrangementTrackSnapshots';
+import { type TrackClipStateSnapshot, type TrackRoutingPatchSnapshot } from './arrangementTrackSnapshots';
 import { type DeleteTimePayload, type DuplicateTimeRangePayload } from './timeOperationActionPayloads';
 
 /** Identity-scoped row numbers captured by an executed slip or trim, without row snapshots. */
@@ -52,21 +54,10 @@ export type ClipMoveActionSnapshot = {
 };
 /** One clip's target placement in a multi-clip move — the `moveClips` payload unit
  *  and the moved-clip half of its `restoreClipMoves` inverse. */
-export type ClipMoveTarget = {
-    readonly clipId: string;
-    readonly trackId: string;
-    readonly startBeat: number;
-};
+export type ClipMoveTarget = { readonly clipId: string; readonly trackId: string; readonly startBeat: number };
 /** The neighbor shifts one ripple insert produced — the ripple half of `discardDrawnClip`'s payload. */
-export type ClipRippleInsertPlanSnapshot = {
-    readonly shiftedClips: readonly ClipShiftSnapshot[];
-};
-export type ClipStretchStateSnapshot = {
-    readonly startBeat: number;
-    readonly endBeat: number;
-    readonly mode: { readonly present: boolean; readonly value: 'off' | 'repitch' | 'timestretch' };
-    readonly ratio: { readonly present: boolean; readonly value: number };
-};
+export type ClipRippleInsertPlanSnapshot = { readonly shiftedClips: readonly ClipShiftSnapshot[] };
+export type { ClipStretchStateSnapshot };
 /**
  * A global time operation's restore plan, as produced by `executeGlobalTimeOperation`.
  * Opaque here on purpose: the owning module encodes plans through its own codec, and
@@ -276,7 +267,7 @@ export type ArrangementClipAppAction =
               midiRowCoordinates?: MidiRowCoordinateCapture;
           };
       }
-    | { type: 'trimClipEnd'; payload: { clipId: string; newEndBeat: number; expectedEndBeat?: number } }
+    | { type: 'trimClipEnd'; payload: ClipEndTrimActionPayload }
     | {
           /** Internal exact audio-head replay; never a public trim source override. */
           type: 'restoreAudioClipStartTrim';
@@ -710,6 +701,8 @@ export type ArrangementClipAppAction =
                    * whose captured clip carried none.
                    */
                   loopOriginBeat?: number | null;
+                  /** Rides beside the anchor; the guard does not read it either. */
+                  loopLength?: number | null;
               };
               replacement: {
                   present: boolean;
@@ -724,6 +717,12 @@ export type ArrangementClipAppAction =
                    * enable's restamp exactly as before.
                    */
                   loopOriginBeat?: number | null;
+                  /**
+                   * The loop length to put back: a value restores it and `null`
+                   * removes the key. Absent leaves the length as it is, as
+                   * entries recorded before toggles wrote one expect.
+                   */
+                  loopLength?: number | null;
               };
           };
       }
@@ -765,11 +764,13 @@ export type ArrangementClipAppAction =
           /** Inverse of clip-collection rewrites (cut, paste, strip silence, flatten,
            *  consolidate). Replaying the forward edit cannot restore what it discarded,
            *  so each affected track's clips and MIDI satellites are carried whole and
-           *  restored only while the live state still matches `expected`. */
+           *  restored only while the live state still matches `expected`. Routing a
+           *  rewrite cleared travels as guarded patches beside them. */
           type: 'restoreTrackClipStates';
           payload: {
               expected: readonly TrackClipStateSnapshot[];
               replacement: readonly TrackClipStateSnapshot[];
+              routingPatches?: readonly TrackRoutingPatchSnapshot[];
           };
       }
     | {

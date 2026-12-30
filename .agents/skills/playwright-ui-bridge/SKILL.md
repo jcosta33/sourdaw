@@ -30,8 +30,9 @@ Export a lane-unique `SOURDAW_E2E_PORT` (derive it from the lane slug), then fro
 node "/path/to/artifact-workspace/ui-scripts/probe.ts"
 ```
 
-Use the script's absolute path (rule 1). Stop the server when you are done. This probe is optional human
-verification, never a required check or delivery gate.
+Use the script's absolute path (rule 1). Stop the server when you are done. This probe is diagnostic
+evidence, not a substitute for the mandatory delivery manual test report; record any behavior it
+cannot verify under `untested` with its concrete reason.
 
 **Why:** the test runner adds assertion and reporter machinery a one-off probe does not want, and it dirties the stdout the JSON contract owns; a server without the marker lets a probe silently inspect another lane's build.
 

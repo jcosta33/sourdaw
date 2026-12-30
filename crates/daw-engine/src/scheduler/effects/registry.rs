@@ -77,7 +77,7 @@ impl AudioScheduler {
     /// counting a refusal instead when the id already names a live effect or
     /// the effect table is full.
     ///
-    /// Nothing on this path constructs or frees (ADR 0020): on success the
+    /// Nothing on this path constructs or frees: on success the
     /// carried instance moves into the effect table, and on either refusal it
     /// moves into the retirement channel exactly as `AddPlugin`'s carried
     /// plugin does — dropping it here would free its engine's buffers on the
@@ -137,7 +137,7 @@ impl AudioScheduler {
     /// track chain's generator pass is where a body belongs.
     ///
     /// Counted rather than silently dropped: nothing may be dropped on the
-    /// callback (ADR 0020), so the whole effect — the carried instance and
+    /// callback, so the whole effect — the carried instance and
     /// the note store the command shipped — retires over the same channel
     /// `add_builtin_effect`'s own refusals use.
     pub(in crate::scheduler) fn refuse_master_chain_sink(

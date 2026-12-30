@@ -34,18 +34,23 @@ const mocks = vi.hoisted(() => ({
     trackState: {
         tracks: [] as Array<{ id: string; name: string; color: string | null; kind?: string; armed?: boolean }>,
     },
+    committedSlots: [] as Array<{ id: string; trackId: string; row: number }>,
+    arrangementState: {
+        activeArrangementId: 'active',
+        arrangements: [] as Array<{ id: string; tracks: { tracks: Array<{ id: string }> } }>,
+    },
     transportState: { isPlaying: false, playheadPosition: 0, timeSignatureNumerator: 4 },
     executeUserAppAction: vi.fn().mockResolvedValue(undefined),
     stopAllSlots: vi.fn(),
     toggleArm: vi.fn(),
     toggleSync: vi.fn(),
     setFixedLoopLength: vi.fn((bars: number) => bars),
-    createSlot: vi.fn(),
+    createSlot: vi.fn().mockResolvedValue(undefined),
     triggerScene: vi.fn(),
     triggerSlot: vi.fn(),
     stopSlot: vi.fn(),
     undoLastLayer: vi.fn(),
-    clearSlot: vi.fn(),
+    clearSlot: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('#/infra/store/useStore', () => ({
@@ -56,11 +61,26 @@ vi.mock('#/infra/store/useStore', () => ({
         if (store.__id === 'track') {
             return mocks.trackState;
         }
+        if (store.__id === 'committed') {
+            return { slots: mocks.committedSlots };
+        }
+        if (store.__id === 'arrangements') {
+            return mocks.arrangementState;
+        }
         if (store.__id === 'transport') {
             return mocks.transportState;
         }
         return defaultValue;
     },
+}));
+
+vi.mock('../../../stores/committedLoopStationStore', () => ({
+    committedLoopStationStore: { __id: 'committed' },
+}));
+
+vi.mock('#/modules/Project/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Project/stores')>()),
+    arrangementStore: { __id: 'arrangements' },
 }));
 
 vi.mock('../../../stores/loopStationStore', () => ({
@@ -142,6 +162,8 @@ describe('LoopStationPanel', () => {
             fixedLoopLengthBars: 0,
         };
         mocks.trackState = { tracks: [] };
+        mocks.committedSlots = [];
+        mocks.arrangementState = { activeArrangementId: 'active', arrangements: [] };
         mocks.transportState = { isPlaying: false, playheadPosition: 0, timeSignatureNumerator: 4 };
     });
 
@@ -211,6 +233,72 @@ describe('LoopStationPanel', () => {
         expect(screen.getByText('Drums')).toBeInTheDocument();
         expect(screen.queryByText('Master')).not.toBeInTheDocument();
         expect(screen.queryByText('Drums Folder')).not.toBeInTheDocument();
+    });
+
+    it('shows committed orphan pads even without launchable tracks, without editing controls', () => {
+        mocks.committedSlots = [
+            { id: 'orphan-a', trackId: 'missing-a', row: 0 },
+            { id: 'orphan-b', trackId: 'missing-b', row: 0 },
+        ];
+        mocks.loopState.slots = [
+            {
+                id: 'runtime-empty',
+                trackId: 'runtime-only',
+                row: 1,
+                column: 0,
+                state: 'empty',
+                lengthBeats: 0,
+                layers: [],
+                loopCount: 0,
+                volume: 1,
+                quantize: true,
+                fadeBeats: 0,
+            },
+        ];
+        renderPanel();
+
+        const missing = screen.getByRole('region', { name: 'Loops with missing tracks' });
+        expect(missing).toHaveTextContent('cannot play because their tracks are missing');
+        expect(missing).toHaveTextContent('Slot 1 · Track missing-a');
+        expect(missing).toHaveTextContent('Slot 1 · Track missing-b');
+        expect(missing).not.toHaveTextContent('runtime-only');
+        expect(missing.querySelectorAll('button, input')).toHaveLength(0);
+        expect(screen.getByText('No tracks to loop')).toBeInTheDocument();
+    });
+
+    it('keeps active and inactive-arrangement pads out of the orphan list', () => {
+        mocks.trackState.tracks = [{ id: 'live', name: 'Drums', color: null, kind: 'audio' }];
+        mocks.arrangementState.arrangements = [
+            { id: 'active', tracks: { tracks: [{ id: 'stale' }] } },
+            { id: 'inactive', tracks: { tracks: [{ id: 'held' }] } },
+        ];
+        mocks.committedSlots = [
+            { id: 'live-pad', trackId: 'live', row: 0 },
+            { id: 'held-pad', trackId: 'held', row: 1 },
+            { id: 'stale-pad', trackId: 'stale', row: 2 },
+        ];
+        mocks.loopState.slots = [
+            {
+                id: 'live-pad',
+                trackId: 'live',
+                row: 0,
+                column: 0,
+                state: 'stopped',
+                lengthBeats: 4,
+                layers: [{ id: 'layer', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                loopCount: 0,
+                volume: 1,
+                quantize: true,
+                fadeBeats: 0,
+            },
+        ];
+        renderPanel();
+
+        const missing = screen.getByRole('region', { name: 'Loops with missing tracks' });
+        expect(missing).toHaveTextContent('Slot 3 · Track stale');
+        expect(missing).not.toHaveTextContent('Track held');
+        expect(missing).not.toHaveTextContent('Track live');
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeEnabled();
     });
 
     it('should show the empty state when only the master row exists', () => {
@@ -456,6 +544,8 @@ describe('LoopStationPanel', () => {
             ).toBeInTheDocument();
             expect(screen.getByRole('button', { name: `Clear slot 1 on ${trackName}` })).toBeInTheDocument();
         }
+        fireEvent.click(screen.getByRole('button', { name: 'Clear slot 1 on Bass' }));
+        expect(mocks.clearSlot).toHaveBeenCalledExactlyOnceWith('slot-bass');
     });
 
     it('should clear all slots via stop-all', () => {

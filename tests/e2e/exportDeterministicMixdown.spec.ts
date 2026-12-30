@@ -215,8 +215,7 @@ async function exportMixdown(
         await expect(refusal).toBeHidden();
         await expect(completion).toBeVisible();
         await capture.waitForClose();
-        await dialog.getByRole('button', { name: 'Close' }).first().click();
-        await expect(dialog).toBeHidden();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
     } finally {
         await capture.dispose();
     }
@@ -351,7 +350,11 @@ test.describe('repeatable offline mixdown PCM', () => {
         await inspectorGain.getByRole('textbox').press('Enter');
         await expect(inspectorGain).toHaveAttribute('aria-valuenow', '100');
         const outputPath = testInfo.outputPath('pcm16-roundtrip.wav');
-        await exportMixdown(page, outputPath, { bitDepth: 16, dither: 'Off', sampleRate: 48_000 });
+        await exportMixdown(page, outputPath, {
+            bitDepth: 16,
+            dither: 'Off',
+            sampleRate: 48_000,
+        });
         const output = await readFile(outputPath);
         const wav = parseWav(output);
         expect(wav).toMatchObject({ audioFormat: 1, bitDepth: 16, channels: 2, sampleRate: 48_000, dataLength });

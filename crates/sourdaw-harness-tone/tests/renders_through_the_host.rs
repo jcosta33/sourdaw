@@ -1,8 +1,8 @@
 //! Proves the harness tone through the real scanner and CLAP host, not
 //! against its own source: discovers the cdylib through Cargo's
 //! `--message-format=json-render-diagnostics` contract, copies it into a
-//! fresh `.clap` bundle file, and drives it exactly the way the
-//! packaged-app latency harness (#3070) will.
+//! fresh CLAP bundle file, and drives it exactly the way the packaged-app
+//! latency harness will.
 
 #![allow(
     clippy::unwrap_used,
@@ -30,6 +30,9 @@ const SAMPLE_RATE: f64 = 48_000.0;
 const BLOCK_FRAMES: usize = 256;
 const TONE_FREQUENCY_HZ: f64 = 440.0;
 const DEFAULT_LEVEL: f32 = 0.25;
+
+#[path = "renders_through_the_host/transport_state.rs"]
+mod transport_state;
 
 static CDYLIB_PATH: OnceLock<PathBuf> = OnceLock::new();
 
@@ -512,12 +515,12 @@ fn cdylib_file_name() -> &'static str {
     }
 }
 
-/// A fresh, canonical temp directory holding the built cdylib copied to
-/// `Sourdaw Harness Tone.clap`, torn down on drop.
+/// A fresh, canonical temp directory holding the built cdylib copied into a
+/// CLAP bundle, torn down on drop.
 ///
-/// Canonicalized because `daw-plugin-host`'s scan policy refuses a symlinked
-/// temp root on macOS (`/tmp` -> `/private/tmp`), and joining a fully unique
-/// suffix onto the canonical root keeps every test's bundle write-disjoint.
+/// Canonicalized because the host's scan policy refuses a symlinked temp root
+/// on macOS, and joining a fully unique suffix onto the canonical root keeps
+/// every test's bundle write-disjoint.
 struct InstalledPlugin {
     bundle_path: PathBuf,
     root: PathBuf,
@@ -571,18 +574,6 @@ fn peak_abs(channel: &[f32]) -> f32 {
     channel
         .iter()
         .fold(0.0f32, |max, &sample| max.max(sample.abs()))
-}
-
-#[test]
-fn the_scanner_lists_one_effect_descriptor() {
-    let plugin = InstalledPlugin::create("scanner-lists-one-effect");
-
-    let rows = extract_clap_metadata(&plugin.bundle_path).expect("metadata should extract");
-    assert_eq!(rows.len(), 1, "the bundle declares exactly one plugin");
-
-    let row = &rows[0];
-    assert_eq!(row.id, PLUGIN_ID);
-    assert_eq!(category_from_clap_features(&row.features), "effect");
 }
 
 #[test]

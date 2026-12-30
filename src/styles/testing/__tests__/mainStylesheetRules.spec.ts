@@ -1,13 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, it, expect } from 'vitest';
 
 import { parseStylesheet, selectorDeclaring, selectorDeclaringIn, stylesheetRules } from '../mainStylesheetRules';
+import { readStylesheet } from '../readStylesheet';
 
 const DRAG_RULE = '.desktop-titlebar-region { app-region: drag; }';
-const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
-const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const mainStylesheet = readStylesheet('src/styles/main.css');
+const tokensStylesheet = readStylesheet('src/styles/tokens.css');
 
 function utilityBody(name: string): string {
     const utility = new RegExp(`@utility ${name} \\{([^{}]*)\\}`, 'u').exec(mainStylesheet)?.[1];
@@ -43,6 +41,14 @@ describe('mainStylesheetRules', () => {
         expect(tokensStylesheet).toContain(
             '--shadow-sheet-menu: 0 0 0 1px rgb(70 55 40 / 0.34), 0 3px 0 rgb(70 55 40 / 0.3);'
         );
+    });
+
+    it('registers --pad as an inherited colour with a grey initial value', () => {
+        const registration = /@property --pad \{([^{}]*)\}/u.exec(mainStylesheet)?.[1];
+
+        expect(registration).toContain("syntax: '<color>';");
+        expect(registration).toContain('inherits: true;');
+        expect(registration).toContain('initial-value: #808080;');
     });
 
     it('draws the select chevron as a solid token-coloured triangle, and gives forced colours back the browser arrow', () => {

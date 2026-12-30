@@ -2,10 +2,6 @@
 
 use super::chamber::REF_RATE;
 
-// ---------------------------------------------------------------------------
-// Delay line
-// ---------------------------------------------------------------------------
-
 pub(super) struct DelayLine {
     buffer: Vec<f32>,
     write_pos: usize,
@@ -53,64 +49,64 @@ impl DelayLine {
     /// half the file, so this one promises what the expression does.
     #[inline]
     pub(super) fn read(&self, delay: usize) -> f32 {
-        // The `- 1` is the whole of #1547. `write` post-increments, so by the
-        // time a caller reads, `write_pos` addresses the slot the *next* sample
-        // will occupy and `write_pos - 1` holds the most recently written one.
-        // The count therefore starts at `write_pos - 1`.
+        // The `- 1` makes `read` count backward from the most recently written
+        // sample. `write` post-increments, so by the time a caller reads,
+        // `write_pos` addresses the slot the *next* sample will occupy and
+        // `write_pos - 1` holds the most recently written one.
         //
-        // Counting from `write_pos` instead — which is what this line did —
-        // shifted every read one sample earlier in the line, and cost two
-        // separate things:
+        // Counting from `write_pos` instead would shift every read one sample
+        // earlier, with two consequences:
         //
-        // * Taps arrived one sample early. Dattorro's Table 2 positions are
+        // * Taps would arrive one sample early. Dattorro's Table 2 positions are
         //   literal sample delays into the tank lines, so `delay_48_54[266]` is
-        //   266 samples and this line delivered 265. All fourteen output taps
-        //   now land where the paper puts them, as do the six Schroeder
-        //   allpasses, whose `read(len - 1)` ahead of the write is a delay of
-        //   exactly their buffer length.
+        //   266 samples and this line would deliver 265. All fourteen output taps
+        //   land where the paper puts them, as do the six Schroeder allpasses,
+        //   whose `read(len - 1)` ahead of the write is a delay of exactly their
+        //   buffer length. Every tap therefore reads the index it names, and a
+        //   one-sample error there would shift the whole early pattern.
         //
-        //   Six reads are still not the paper's number, and the fix is not what
-        //   makes them wrong. The four fixed tank delays pass `scaled_delays[i]`,
+        //   Six reads are still not the paper's number, and this correction is not
+        //   what makes them wrong. The four fixed tank delays pass `scaled_delays[i]`,
         //   which *is* their buffer length, so `.min(len - 1)` clamps and they
-        //   deliver `len - 1` — one short, as they were one shorter still
-        //   before. The two `read_allpass_interp` calls run before their write
-        //   and so deliver `mod_delay + 1`, where before they delivered
-        //   `mod_delay` and were the only correct reads in the file. Both are a
-        //   single sample on lines of 4453 and 672 at the reference rate, which
-        //   is why they are recorded here rather than chased: correcting them
-        //   means widening two buffers and subtracting one from two call sites,
-        //   and every render digest in the crate moves for 0.01% of a delay
-        //   length.
+        //   deliver `len - 1` — one short. The two `read_allpass_interp` calls run
+        //   before their write and so deliver `mod_delay + 1`. Both are a single
+        //   sample on long delays, which is why they are recorded here rather than
+        //   chased: correcting them means widening two buffers and subtracting one
+        //   from two call sites, and every render digest in the crate moves for
+        //   0.01% of a delay length. Correcting them is not a local cleanup: it
+        //   changes every padded buffer and every rendered sample, so it belongs
+        //   with a deliberate digest restamp.
+        //   This is a known deviation, not a target for a drive-by change.
         //
-        // * `read(0)` had no representation at all. `(write_pos + len - 0) % len`
+        // * `read(0)` would have no representation. `(write_pos + len - 0) % len`
         //   is `write_pos`, the *oldest* slot — so a caller asking for the
-        //   minimum delay silently got the maximum, `len - 1` samples. That is
-        //   not a rounding error on a tank tap, where the argument is a
-        //   compile-time constant that is never zero. It is a half-second on
-        //   the pre-delay, whose line is `sample_rate * 0.5` long and whose
-        //   argument is a user control declared from 0 ms. Pre-Delay at its own
-        //   minimum rendered an engine that emitted nothing at all for 500 ms
-        //   and then started.
+        //   minimum delay would silently get the maximum, `len - 1` samples. That
+        //   is not a rounding error on a tank tap, where the argument is a
+        //   compile-time constant that is never zero. It is a half-second on the
+        //   pre-delay, whose line is `sample_rate * 0.5` long and whose argument is
+        //   a user control declared from 0 ms. Pre-Delay at its own minimum would
+        //   render an engine that emitted nothing for 500 ms and then started,
+        //   which is the audible shape of the bug this avoids.
         //
-        // The defect is a class, not an instance: the same expression on the
-        // same pointer order is live in `bacteria/granular.rs` (#1570), where
-        // Position at its declared minimum of 0 plays audio from two seconds
-        // ago, and latent in `convolution.rs`'s true-stereo head. The copy in
-        // this crate's `early_reflections.rs` was fixed alongside this one.
+        // The defect is a class, not an instance: the granular engine had the
+        // same expression on the same pointer order, where Position at its
+        // minimum played audio from two seconds ago; it now counts from the
+        // newest sample. It is latent in the convolution engine's true-stereo
+        // head, while the early-reflection delay line counts from the same place.
         //
-        // The FDN's inline pre-delay (`fdn.rs`, `pd_read`) reads *before* it
-        // advances its write position and has always been correct; this is the
-        // same expression evaluated at the same point in the cycle.
+        // The FDN's inline pre-delay reads *before* it advances its write
+        // position and has always been correct; this is the same expression
+        // evaluated at the same point in the cycle.
         //
         // `delay.min(self.len - 1)` saturates rather than wrapping, so an
         // over-long request reads the oldest sample the line holds instead of
         // aliasing back to a short delay. The subtraction cannot underflow:
-        // the clamp bounds it by `len - 1`.
+        // the clamp bounds the delay by `len - 1`.
         let pos = (self.write_pos + self.len - 1 - delay.min(self.len - 1)) % self.len;
         self.buffer[pos]
     }
 
-    /// Read with allpass interpolation for fractional delay (unity gain at all frequencies).
+    /// Read a fractional delay with a two-tap linear blend; it is not all-pass and its high end dips between samples.
     #[inline]
     pub(super) fn read_allpass_interp(&self, delay_frac: f32) -> f32 {
         let delay_int = delay_frac as usize;
@@ -119,10 +115,10 @@ impl DelayLine {
         let d0 = self.read(delay_int);
         let d1 = self.read(delay_int + 1);
 
-        // First-order allpass interpolation: H(z) = (a + z^-1) / (1 + a*z^-1)
-        // Simplified: out = d1 + frac * (d0 - d1) ... but that's linear.
-        // True allpass: out = d0 + (1 - frac) * (d1 - prev_out)
-        // For simplicity in reverb context, use the Thiran first-order approximation:
+        // Two-tap fractional-delay blend: `d1 + a * (d0 - d1)` with
+        // `a = (1 - frac) / (1 + frac)`. It is not an allpass and has no feedback;
+        // the amplitude dips between samples, reaching a Nyquist gain of
+        // `|2a - 1|` (1/3 at `frac = 0.5`), the trade-off of this cheap blend.
         let a = (1.0 - frac) / (1.0 + frac);
         d1 + a * (d0 - d1)
     }
@@ -133,10 +129,6 @@ impl DelayLine {
         self.read(position.min(self.len.saturating_sub(1)))
     }
 }
-
-// ---------------------------------------------------------------------------
-// Allpass filter (two-multiplier lattice)
-// ---------------------------------------------------------------------------
 
 pub(super) struct Allpass {
     delay: DelayLine,
@@ -174,10 +166,6 @@ impl Allpass {
     }
 }
 
-// ---------------------------------------------------------------------------
-// One-pole lowpass filter
-// ---------------------------------------------------------------------------
-
 pub(super) struct OnePole {
     state: f32,
     pub(super) coeff: f32, // 0 = pass-all, approaching 1 = heavy lowpass
@@ -194,14 +182,6 @@ impl OnePole {
         self.state
     }
 }
-
-// ---------------------------------------------------------------------------
-// Simple one-pole filters for input/output EQ
-// ---------------------------------------------------------------------------
-
-// `HighCut` and `LowCut` moved to `output_stage.rs` along with the width
-// matrix, so the FDN, spring and reverse engines can run the same wet-path
-// tone stage this engine used to own privately.
 
 pub(super) fn scale_delay(ref_delay: usize, sample_rate: f32) -> usize {
     ((ref_delay as f32 * sample_rate / REF_RATE) + 0.5) as usize

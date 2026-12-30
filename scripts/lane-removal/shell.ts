@@ -110,7 +110,7 @@ function parseJson(value: string, label: string): unknown {
 
 type RestPullRequestPage = {
     number: number;
-    state: string;
+    state?: unknown;
     draft: boolean;
     head: { ref: string; sha: string; repo: { full_name: string } | null };
     base?: { ref?: string | null } | null;
@@ -147,7 +147,7 @@ function isRestPullRequestPage(value: unknown): value is RestPullRequestPage {
     }
     return (
         typeof value.number === 'number' &&
-        typeof value.state === 'string' &&
+        isOptionalString(value.state) &&
         typeof value.draft === 'boolean' &&
         isRestPullRequestHead(value.head) &&
         isRestPullRequestBase(value.base)

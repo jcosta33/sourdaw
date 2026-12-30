@@ -16,7 +16,6 @@ import { CrustPanel } from '../CrustPanel';
 const useCaseMocks = vi.hoisted(() => ({
     resetCrustPanelMeters: vi.fn(),
     resetCrustTruePeakIndicator: vi.fn(),
-    setCrustPanelUiLevel: vi.fn(),
     setCrustParamWithAudio: vi.fn(),
     hydrateCrustPatchFromProject: vi.fn(),
     useCrustMeters: vi.fn(),
@@ -36,10 +35,6 @@ vi.mock('../../../useCases/resetCrustPanelMeters', () => ({
 
 vi.mock('../../../useCases/resetCrustTruePeakIndicator', () => ({
     resetCrustTruePeakIndicator: useCaseMocks.resetCrustTruePeakIndicator,
-}));
-
-vi.mock('../../../useCases/setCrustPanelUiLevel', () => ({
-    setCrustPanelUiLevel: useCaseMocks.setCrustPanelUiLevel,
 }));
 
 // The meters hook is the panel's only meter source, so each case hands it an
@@ -264,7 +259,6 @@ describe('CrustPanel', () => {
         expect(screen.getByRole('slider', { name: 'Input gain' })).toBeVisible();
         expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toBeVisible();
         expect(screen.getByRole('button', { name: 'True peak' })).toBeVisible();
-        expect(useCaseMocks.setCrustPanelUiLevel).not.toHaveBeenCalled();
         expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
     });
 

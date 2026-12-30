@@ -1,8 +1,8 @@
 /**
  * AudioWorkletProcessor for the ProofChamber reverb (Dutch Oven).
  *
- * Uses the generated wasm-bindgen JS bindings (proof_chamber.js) via initSync so all
- * WASM memory management is handled by the generated glue — no manual malloc/free.
+ * Uses the generated wasm-bindgen JS bindings via initSync so all WASM memory
+ * management is handled by the generated glue — no manual malloc/free.
  *
  * Effect processor: reads from inputs[0], writes to outputs[0].
  *
@@ -92,7 +92,7 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
     _bypassed = false;
     _paramAutomation: ParamAutomationSchedule[] = [];
     // Cached WASM channel views — reused for input and output across render
-    // quanta, and revalidated on memory.grow() (audit RT-1 / RT-7).
+    // quanta, and revalidated on memory.grow().
     _leftView = new WasmView();
     _rightView = new WasmView();
 
@@ -150,8 +150,8 @@ class ProofChamberProcessor extends AudioWorkletProcessor {
         this._instance = new ProofChamberInstance(sampleRate);
         this._ready = true;
         // Include the aligned convolution latency (GLOBAL_LATENCY = 128) so
-        // the device registry can report it for host PDC — mirrors the
-        // gluten/bacteria/proof handshake pattern.
+        // the device registry can report it for host PDC — mirrors the ready
+        // handshake GlutenProcessor, BacteriaProcessor and ProofProcessor use.
         this.port.postMessage({ type: 'ready', latency: this._instance.get_latency() });
     }
 

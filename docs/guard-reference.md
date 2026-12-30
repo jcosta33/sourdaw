@@ -4,8 +4,9 @@ Maintainer reference for the resource guard's storage, ownership, process and fi
 reclamation and explicit recovery proof, and for CI and nightly test infrastructure. Contributor-facing
 testing instructions live in [docs/06-testing.md](06-testing.md).
 
-Agents do not run local checks. The guard remains available for optional maintainer diagnostics and
-for the CI infrastructure it supports.
+The guard is available to maintainers and agents for resource checks around app boot and manual
+testing, and for the CI infrastructure it supports. Follow the
+[delivery workflow](../.agents/skills/delivery-orchestration/SKILL.md) for local-check guidance.
 
 ## Resource guard
 

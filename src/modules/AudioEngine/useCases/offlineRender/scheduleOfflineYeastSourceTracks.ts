@@ -60,6 +60,8 @@ type ScheduleOfflineYeastSourceTracksInput = {
     midi: NonNullable<MidiStoreState>;
     processYeastMidi: OfflineYeastMidiProcessor | null;
     isToasterChild: boolean;
+    destinationTrackId: string;
+    destinationHasYeast: boolean;
     checkCallerAbort: () => void;
     regionStartBeat: number;
     regionStartSec: number;
@@ -71,7 +73,12 @@ type ScheduleOfflineYeastSourceTracksInput = {
     selectMidiEventProbability: OfflineMidiProbabilitySelector;
     projectMidiEvents: OfflineMidiEventProjector;
     projectPpqEndpoints: OfflinePpqEndpointProjector;
-    projectPitch: (input: { pitch: number; referenceBeat: number; targetBeat: number }) => number;
+    projectPitch: (input: {
+        pitch: number;
+        referenceBeat: number;
+        targetBeat: number;
+        followChordTrack?: boolean;
+    }) => number;
     projectNoteEndpoints: (
         startBeat: number,
         endBeat: number,
@@ -278,10 +285,16 @@ function buildYeastSourceTrackIterations(input: {
     return iterations;
 }
 
-function collectYeastSourceTracks(clipsToProcess: readonly OfflineTrackClipPass[]): Map<string, Track> {
+function collectYeastSourceTracks(
+    clipsToProcess: readonly OfflineTrackClipPass[],
+    destinationHasYeast: boolean
+): Map<string, Track> {
     const yeastSourceTracks = new Map<string, Track>();
     for (const { sourceTrack } of clipsToProcess) {
-        if (sourceTrack.kind === 'midi' && sourceTrack.devices.some((device) => isMidiTransformDevice(device.type))) {
+        if (
+            sourceTrack.kind === 'midi' &&
+            (destinationHasYeast || sourceTrack.devices.some((device) => isMidiTransformDevice(device.type)))
+        ) {
             yeastSourceTracks.set(sourceTrack.id, sourceTrack);
         }
     }
@@ -294,6 +307,8 @@ export async function scheduleOfflineYeastSourceTracks({
     midi,
     processYeastMidi,
     isToasterChild,
+    destinationTrackId,
+    destinationHasYeast,
     checkCallerAbort,
     regionStartBeat,
     regionStartSec,
@@ -312,7 +327,7 @@ export async function scheduleOfflineYeastSourceTracks({
     if (!processYeastMidi || isToasterChild) {
         return;
     }
-    const yeastSourceTracks = collectYeastSourceTracks(clipsToProcess);
+    const yeastSourceTracks = collectYeastSourceTracks(clipsToProcess, destinationHasYeast);
     for (const yeastSourceTrack of yeastSourceTracks.values()) {
         checkCallerAbort();
         const iterations = buildYeastSourceTrackIterations({
@@ -326,8 +341,12 @@ export async function scheduleOfflineYeastSourceTracks({
         if (iterations.length === 0) {
             continue;
         }
+        let yeastTrackId = destinationTrackId;
+        if (yeastSourceTrack.devices.some((device) => isMidiTransformDevice(device.type))) {
+            yeastTrackId = yeastSourceTrack.id;
+        }
         const scheduledNotes = projectOfflineYeastTrackNotes({
-            trackId: yeastSourceTrack.id,
+            trackId: yeastTrackId,
             iterations,
             sampleRate,
             blockStartSamples: Math.floor(regionStartSec * sampleRate),
@@ -337,7 +356,8 @@ export async function scheduleOfflineYeastSourceTracks({
             projectMidiEvents,
             projectPpqEndpoints,
             processYeastMidi,
-            projectPitch,
+            projectPitch: (pitchInput) =>
+                projectPitch({ ...pitchInput, followChordTrack: yeastSourceTrack.followChordTrack }),
         });
         await scheduleMidiNoteBatch(
             scheduledNotes.map((note) => {

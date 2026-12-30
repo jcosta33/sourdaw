@@ -1,0 +1,412 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { type GhSession } from '../githubAppIdentity.ts';
+import { PRODUCT_SCOPE_PREFIXES, isProductScopeChange, publishLane, shellPort } from '../publishLane.ts';
+import { changedReviewPaths } from '../reviewDiffSummary.ts';
+
+import {
+    DEFAULT_SUMMARY,
+    HERMETIC_GIT_CONFIG,
+    TEST_INSTRUCTIONS,
+    fakePort,
+    fixtureGit,
+    fixtureGitEnv,
+} from './helpers/publishLaneFixtures.ts';
+
+describe('lane publish', () => {
+    /**
+     * The regression this pins is a real merge commit, so it is measured against real git history:
+     * a fake port can only prove which port member `publishLane` calls, never what the git command
+     * behind it answers. The merge subject is the one that reached `main` through pull request
+     * #2281, and the `main` commit is dated after the lane commit so a walk that leaves the
+     * `origin/main..HEAD` range picks it up.
+     */
+    it('takes the subject from the newest lane commit, never a merge or an origin/main commit', () => {
+        const repository = mkdtempSync(join(tmpdir(), 'sourdaw-lane-subject-'));
+        const session: GhSession = { configDir: '/tmp/sourdaw-gh', env: {}, dispose: () => undefined };
+        const git = (args: string[], date = '2026-01-01T00:00:00') =>
+            execFileSync('git', args, {
+                cwd: repository,
+                encoding: 'utf8',
+                env: fixtureGitEnv({ GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }),
+            }).trim();
+        const commit = (file: string, message: string, date: string) => {
+            writeFileSync(join(repository, file), `${message}\n`);
+            git(['add', '-A'], date);
+            git(['commit', '--no-gpg-sign', '-m', message], date);
+        };
+        try {
+            git(['init', '-b', 'main']);
+            git(['config', 'user.name', 'Fixture']);
+            git(['config', 'user.email', 'fixture@example.com']);
+            commit('base.txt', 'chore(fixture): base', '2026-01-01T00:00:00');
+            const base = git(['rev-parse', 'HEAD']);
+            git(['checkout', '-b', 'agent/12/work']);
+            commit('lane.txt', 'feat(issue): add milestone and project support', '2026-01-01T00:01:00');
+            git(['checkout', 'main']);
+            commit('main.txt', 'docs(main): a commit the lane merely merged in', '2026-01-01T00:05:00');
+            git(['update-ref', 'refs/remotes/origin/main', git(['rev-parse', 'main'])]);
+            git(['checkout', 'agent/12/work']);
+            const mergeSubject = 'chore(build): merge main into the tracker metadata lane';
+            git(['merge', '--no-ff', '--no-gpg-sign', 'main', '-m', mergeSubject], '2026-01-01T00:10:00');
+
+            expect(git(['log', '-1', '--format=%s'])).toBe(mergeSubject);
+            expect(
+                shellPort(session, repository).laneSubject(repository, git(['rev-parse', 'origin/main']), 'HEAD', [])
+            ).toBe('feat(issue): add milestone and project support');
+
+            git(['checkout', '-b', 'agent/13/merge-only', base]);
+            git(['merge', '--no-ff', '--no-gpg-sign', 'main', '-m', mergeSubject], '2026-01-01T00:11:00');
+            expect(git(['rev-list', '--count', 'origin/main..HEAD'])).toBe('1');
+            expect(
+                shellPort(session, repository).laneSubject(repository, git(['rev-parse', 'origin/main']), 'HEAD', [])
+            ).toBeUndefined();
+        } finally {
+            rmSync(repository, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    it('creates a landed stack child title from its own commit despite a later-dated inherited parent repair', () => {
+        const repository = mkdtempSync(join(tmpdir(), 'sourdaw-stacked-lane-subject-'));
+        const session: GhSession = { configDir: '/tmp/sourdaw-gh', env: {}, dispose: () => undefined };
+        const git = (args: string[], date = '2026-01-01T00:00:00') =>
+            execFileSync('git', args, {
+                cwd: repository,
+                encoding: 'utf8',
+                env: fixtureGitEnv({ GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }),
+            }).trim();
+        const commit = (file: string, message: string, date: string) => {
+            writeFileSync(join(repository, file), `${message}\n`);
+            git(['add', file], date);
+            git(['commit', '--no-gpg-sign', '-m', message], date);
+        };
+        try {
+            git(['init', '-b', 'main']);
+            git(['config', 'user.name', 'Fixture']);
+            git(['config', 'user.email', 'fixture@example.com']);
+            commit('base.txt', 'chore(fixture): base', '2026-01-01T00:00:00');
+            git(['checkout', '-b', 'parent']);
+            commit('parent.txt', 'fix(parent): initial work', '2026-01-01T00:01:00');
+            git(['checkout', '-b', 'child']);
+            commit('child.txt', 'fix(child): serialize review publication', '2026-01-01T00:02:00');
+            git(['checkout', 'parent']);
+            commit('repair.txt', 'fix(parent): later review repair', '2026-01-01T00:05:00');
+            const parentHead = git(['rev-parse', 'HEAD']);
+            git(['checkout', 'main']);
+            git(['merge', '--squash', 'parent']);
+            git(['commit', '--no-gpg-sign', '-m', 'fix(parent): landed parent'], '2026-01-01T00:06:00');
+            const main = git(['rev-parse', 'HEAD']);
+            git(['checkout', 'child']);
+            git(['merge', '--no-ff', '--no-gpg-sign', 'parent', '-m', 'chore: sync parent'], '2026-01-01T00:07:00');
+            git(['merge', '--no-ff', '--no-gpg-sign', 'main', '-m', 'chore: sync landed main'], '2026-01-01T00:08:00');
+            const head = git(['rev-parse', 'HEAD']);
+            expect(git(['log', '-1', '--format=%s', '--no-merges', `${main}..${head}`])).toBe(
+                'fix(parent): later review repair'
+            );
+
+            const { port } = fakePort({ baseSha: main, headSha: head });
+            port.laneSubject = (_lane, base, currentHead, excluded) =>
+                shellPort(session, repository).laneSubject(repository, base, currentHead, excluded);
+            port.stackBase = () => ({
+                branch: 'main',
+                head: main,
+                parentNumber: 11,
+                parentState: 'MERGED',
+                parentHead,
+            });
+            let createdTitle: string | undefined;
+            port.createPullRequest = (input) => {
+                createdTitle = input.title;
+                return 88;
+            };
+            port.existingOpenPullRequest = () => {
+                const title = createdTitle;
+                if (title === undefined) {
+                    return undefined;
+                }
+                return {
+                    number: 88,
+                    title,
+                    body: '',
+                    baseRefName: 'main',
+                    headRefOid: head,
+                };
+            };
+
+            publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY);
+
+            expect(createdTitle).toBe('fix(child): serialize review publication');
+        } finally {
+            rmSync(repository, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    /**
+     * The conflict report must name paths a real merge actually conflicts on, so this measures the
+     * port's own `git merge-tree` against real history: a fake can prove only that the report prints
+     * what it is handed, never that the hand-off is a trial merge rather than a guess or a list.
+     */
+    it('derives conflicting paths from a real trial merge in the lane', () => {
+        const repository = mkdtempSync(join(tmpdir(), 'sourdaw-trial-merge-'));
+        const session: GhSession = {
+            configDir: '/tmp/sourdaw-gh',
+            env: { PATH: process.env.PATH, ...HERMETIC_GIT_CONFIG },
+            dispose: () => undefined,
+        };
+        const git = (args: string[]) => fixtureGit(repository, args);
+        const write = (file: string, content: string) => writeFileSync(join(repository, file), content);
+        try {
+            git(['init', '-b', 'main']);
+            git(['config', 'user.name', 'Fixture']);
+            git(['config', 'user.email', 'fixture@example.com']);
+            write('conflicted.txt', 'base\n');
+            write('untouched.txt', 'base\n');
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'chore(fixture): base']);
+
+            git(['checkout', '-b', 'agent/12/work']);
+            write('conflicted.txt', 'lane\n');
+            write('lane-only.txt', 'lane\n');
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'feat(fixture): lane change']);
+            const head = git(['rev-parse', 'HEAD']);
+
+            git(['checkout', 'main']);
+            write('conflicted.txt', 'main\n');
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'fix(fixture): main change']);
+            const base = git(['rev-parse', 'HEAD']);
+
+            const port = shellPort(session, repository);
+            expect(port.conflictingPaths(repository, base, head)).toEqual(['conflicted.txt']);
+            // A clean trial merge names nothing, so the report can never invent a path from it.
+            expect(port.conflictingPaths(repository, base, base)).toEqual([]);
+        } finally {
+            rmSync(repository, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    /**
+     * The classification the `--test` gate consumes must come from the repository, not a guess, so
+     * this measures the port's own numstat read against a real commit: a fake can prove only which
+     * port member is called, never that a `src/modules/` change classifies as product scope.
+     */
+    it('classifies a real lane commit touching src/modules as product scope', () => {
+        const repository = mkdtempSync(join(tmpdir(), 'sourdaw-publish-changed-paths-'));
+        const session: GhSession = {
+            configDir: '/tmp/sourdaw-gh',
+            env: { PATH: process.env.PATH, ...HERMETIC_GIT_CONFIG },
+            dispose: () => undefined,
+        };
+        const git = (args: string[]) => fixtureGit(repository, args);
+        try {
+            git(['init', '-b', 'main']);
+            git(['config', 'user.name', 'Fixture']);
+            git(['config', 'user.email', 'fixture@example.com']);
+            writeFileSync(join(repository, 'base.txt'), 'base\n');
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'chore(fixture): base']);
+            const base = git(['rev-parse', 'HEAD']);
+
+            const moduleFile = join(PRODUCT_SCOPE_PREFIXES[0], 'engine.ts');
+            mkdirSync(join(repository, dirname(moduleFile)), { recursive: true });
+            writeFileSync(join(repository, moduleFile), 'export const engine = 1;\n');
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'feat(audio): fixture product change']);
+
+            const paths = shellPort(session, repository).changedPaths(repository, base, 'HEAD');
+
+            expect(paths).toContainEqual({
+                path: moduleFile,
+                group: 'handwritten',
+                added: 1,
+                deleted: 0,
+                binary: false,
+            });
+            expect(isProductScopeChange(paths)).toBe(true);
+        } finally {
+            rmSync(repository, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    /**
+     * The defect #4743 closes, measured against a real rename commit: a numstat rename record
+     * carries the source beside the destination, and the port must hand both to the gate. Moving a
+     * product file out of src/components/ fires the gate exactly as deleting it would, even though
+     * the destination src/app/ is not a product tree — keeping only the destination hid the source
+     * and let a command-only --test through.
+     */
+    it('classifies a real rename out of a product tree as product scope through its source path', () => {
+        const repository = mkdtempSync(join(tmpdir(), 'sourdaw-publish-renamed-paths-'));
+        const session: GhSession = {
+            configDir: '/tmp/sourdaw-gh',
+            env: { PATH: process.env.PATH, ...HERMETIC_GIT_CONFIG },
+            dispose: () => undefined,
+        };
+        const git = (args: string[]) => fixtureGit(repository, args);
+        try {
+            git(['init', '-b', 'main']);
+            git(['config', 'user.name', 'Fixture']);
+            git(['config', 'user.email', 'fixture@example.com']);
+            writeFileSync(join(repository, 'base.txt'), 'base\n');
+            // The 40-line product file sits at the base commit, so the rename source exists in the
+            // gate's base tree and detection can pair it with the moved destination (#4743).
+            const meterLines = Array.from({ length: 40 }, (_, line) => `const line${line} = ${line};`);
+            const moduleFile = join('src/components', 'Meter.tsx');
+            mkdirSync(join(repository, dirname(moduleFile)), { recursive: true });
+            writeFileSync(join(repository, moduleFile), `${meterLines.join('\n')}\n`);
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'chore(fixture): base']);
+            const base = git(['rev-parse', 'HEAD']);
+
+            const movedFile = 'src/app/Meter.tsx';
+            mkdirSync(join(repository, dirname(movedFile)), { recursive: true });
+            git(['mv', moduleFile, movedFile]);
+            writeFileSync(join(repository, movedFile), `${meterLines.join('\n')}\nexport const meter = 1;\n`);
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'refactor(meter): move the meter out of components']);
+
+            const paths = shellPort(session, repository).changedPaths(repository, base, 'HEAD');
+
+            expect(paths).toEqual([
+                {
+                    path: movedFile,
+                    group: 'handwritten',
+                    added: 1,
+                    deleted: 0,
+                    binary: false,
+                    previous: { path: moduleFile, group: 'handwritten' },
+                },
+            ]);
+            expect(isProductScopeChange(paths)).toBe(true);
+        } finally {
+            rmSync(repository, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    /**
+     * The lane-root half of the classification, unpinnable while both real-git fixtures share one
+     * root: the gate must read the LANE's .gitattributes, like reportDiff, so a lane that marks its
+     * own product-tree file linguist-generated keeps the gate silent even when an alternative root
+     * (the primary checkout, say) without that marking would classify the same numstat handwritten.
+     */
+    it('classifies generated markings from the lane root, not an alternative root', () => {
+        const repository = mkdtempSync(join(tmpdir(), 'sourdaw-publish-lane-attributes-'));
+        const alternativeRoot = mkdtempSync(join(tmpdir(), 'sourdaw-publish-alt-attributes-'));
+        const session: GhSession = {
+            configDir: '/tmp/sourdaw-gh',
+            env: { PATH: process.env.PATH, ...HERMETIC_GIT_CONFIG },
+            dispose: () => undefined,
+        };
+        const git = (args: string[]) => fixtureGit(repository, args);
+        try {
+            git(['init', '-b', 'main']);
+            git(['config', 'user.name', 'Fixture']);
+            git(['config', 'user.email', 'fixture@example.com']);
+            writeFileSync(join(repository, 'base.txt'), 'base\n');
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'chore(fixture): base']);
+            const base = git(['rev-parse', 'HEAD']);
+
+            const moduleFile = join(PRODUCT_SCOPE_PREFIXES[0], 'generated.ts');
+            mkdirSync(join(repository, dirname(moduleFile)), { recursive: true });
+            writeFileSync(join(repository, moduleFile), 'export const generated = 1;\n');
+            writeFileSync(join(repository, '.gitattributes'), `${moduleFile} linguist-generated=true\n`);
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'feat(audio): fixture generated product change']);
+
+            const lanePaths = shellPort(session, repository).changedPaths(repository, base, 'HEAD');
+            expect(lanePaths).toContainEqual({
+                path: moduleFile,
+                group: 'generated',
+                added: 1,
+                deleted: 0,
+                binary: false,
+            });
+            expect(isProductScopeChange(lanePaths)).toBe(false);
+
+            const alternativePaths = changedReviewPaths(
+                alternativeRoot,
+                Buffer.from(git(['diff', '--numstat', '-z', `${base}...HEAD`]))
+            );
+            expect(alternativePaths).toContainEqual({
+                path: moduleFile,
+                group: 'handwritten',
+                added: 1,
+                deleted: 0,
+                binary: false,
+            });
+            expect(isProductScopeChange(alternativePaths)).toBe(true);
+        } finally {
+            rmSync(repository, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+            rmSync(alternativeRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    /**
+     * The two-dot mutation this pins: diffing against main's moving tip instead of the merge base
+     * answers the extra src/modules deletion entry main's advance produced — which the toEqual
+     * below catches, and which would fabricate product scope — instead of the lane's own scripts
+     * change. The merge-base range must see exactly that change and, because a scripts path is
+     * never product scope, must classify the lane as not firing the gate, whatever product paths
+     * unrelated main movement carries. The port carries a distinct primary root whose
+     * .gitattributes marks the lane's own file generated, so substituting the primary root for the
+     * lane in the classification reddens the handwritten expectation instead of passing vacuously.
+     */
+    it('classifies a scripts-only lane by its merge base, never by advanced main', () => {
+        const repository = mkdtempSync(join(tmpdir(), 'sourdaw-publish-changed-range-'));
+        const primary = mkdtempSync(join(tmpdir(), 'sourdaw-publish-changed-primary-'));
+        writeFileSync(join(primary, '.gitattributes'), 'scripts/fixture.ts linguist-generated=true\n');
+        const session: GhSession = {
+            configDir: '/tmp/sourdaw-gh',
+            env: { PATH: process.env.PATH, ...HERMETIC_GIT_CONFIG },
+            dispose: () => undefined,
+        };
+        const git = (args: string[]) => fixtureGit(repository, args);
+        try {
+            git(['init', '-b', 'main']);
+            git(['config', 'user.name', 'Fixture']);
+            git(['config', 'user.email', 'fixture@example.com']);
+            writeFileSync(join(repository, 'base.txt'), 'base\n');
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'chore(fixture): base']);
+            const base = git(['rev-parse', 'HEAD']);
+
+            git(['checkout', '-b', 'agent/12/scripts']);
+            mkdirSync(join(repository, 'scripts'), { recursive: true });
+            writeFileSync(join(repository, 'scripts', 'fixture.ts'), 'export const fixture = 1;\n');
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'chore(scripts): fixture lane change']);
+            const laneHead = git(['rev-parse', 'HEAD']);
+
+            git(['checkout', 'main']);
+            const moduleFile = join(PRODUCT_SCOPE_PREFIXES[0], 'foo.ts');
+            mkdirSync(join(repository, dirname(moduleFile)), { recursive: true });
+            writeFileSync(join(repository, moduleFile), 'export const foo = 1;\n');
+            git(['add', '-A']);
+            git(['commit', '--no-gpg-sign', '-m', 'feat(audio): unrelated main movement']);
+            const mainTip = git(['rev-parse', 'HEAD']);
+
+            const paths = shellPort(session, repository, primary).changedPaths(repository, mainTip, laneHead);
+
+            // The merge-base view is the lane's own change alone, so the product path main gained
+            // never reaches the classification — a two-dot revert answers two records here, the
+            // scripts/fixture.ts addition and that same src/modules deletion entry, and the toEqual
+            // catches both. The lane's own root has no .gitattributes, so the entry stays
+            // handwritten: a primary-root substitution would answer generated.
+            expect(paths).toEqual([
+                { path: 'scripts/fixture.ts', group: 'handwritten', added: 1, deleted: 0, binary: false },
+            ]);
+            expect(isProductScopeChange(paths)).toBe(false);
+            expect(git(['merge-base', mainTip, laneHead])).toBe(base);
+        } finally {
+            rmSync(repository, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+            rmSync(primary, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+});

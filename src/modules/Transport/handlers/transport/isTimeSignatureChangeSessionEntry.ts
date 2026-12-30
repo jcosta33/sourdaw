@@ -82,7 +82,7 @@ function isReplayableMeterEdit(action: AppAction): boolean {
         Number.isInteger(numerator) &&
         numerator >= MIN_TIME_SIGNATURE_NUMERATOR &&
         numerator <= MAX_TIME_SIGNATURE_NUMERATOR &&
-        TIME_SIGNATURE_DENOMINATORS.some((allowed) => allowed === denominator)
+        (TIME_SIGNATURE_DENOMINATORS as readonly number[]).includes(denominator)
     );
 }
 

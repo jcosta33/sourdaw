@@ -41,6 +41,7 @@ import { getFreezeRenderSpan } from './getFreezeRenderSpan';
 import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
 import { readDocumentFreezeStatus } from './readDocumentFreezeStatus';
 import { refuseFreezeCommit } from './refuseFreezeCommit';
+import { refuseRoutedMidiSourceBake } from './refuseRoutedMidiSourceBake';
 import { rememberSettledFreezeState } from './rememberSettledFreezeState';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
 import { restoreCancelledFreeze } from './restoreCancelledFreeze';
@@ -193,6 +194,9 @@ function resolveFreezeStartTarget(tracks: readonly Track[], trackId: string): Tr
     }
     if (isDrumPadTrack(tracks, trackId)) {
         notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+        return null;
+    }
+    if (refuseRoutedMidiSourceBake(track)) {
         return null;
     }
     return track;

@@ -81,7 +81,85 @@ function createValidSnapshot(id: string): ArrangementSnapshot {
     };
 }
 
+function createTrackRow(
+    overrides: Partial<ArrangementSnapshot['tracks']['tracks'][number]> & { id: string }
+): ArrangementSnapshot['tracks']['tracks'][number] {
+    return {
+        name: overrides.id,
+        kind: 'audio',
+        muted: false,
+        soloed: false,
+        armed: false,
+        gain: 1,
+        pan: 0,
+        color: '#ffffff',
+        clips: [],
+        devices: [],
+        sends: [],
+        midiFx: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 72,
+        outputId: 'master',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: `${overrides.id}-alt`,
+        alternatives: [{ id: `${overrides.id}-alt`, name: 'Alternative 1', clips: [] }],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        ...overrides,
+    };
+}
+
 describe('sanitize_arrangement_store_state', () => {
+    it('clears invalid MIDI routes in snapshots while preserving valid routes and clean references', () => {
+        const clean = {
+            ...createValidSnapshot('clean'),
+            tracks: {
+                tracks: [
+                    createTrackRow({ id: 'valid-source', kind: 'midi', midiOutputTrackId: 'valid-dest' }),
+                    createTrackRow({ id: 'valid-dest', kind: 'midi' }),
+                ],
+                selectedTrackId: null,
+            },
+        };
+        const dirty = {
+            ...createValidSnapshot('dirty'),
+            tracks: {
+                tracks: [
+                    createTrackRow({ id: 'dangling', kind: 'midi', midiOutputTrackId: 'missing' }),
+                    createTrackRow({ id: 'audio-source', kind: 'audio', midiOutputTrackId: 'valid-dest' }),
+                ],
+                selectedTrackId: null,
+            },
+        };
+
+        const sanitized = sanitize_arrangement_store_state({
+            arrangements: [clean, dirty],
+            activeArrangementId: 'clean',
+        });
+
+        expect(sanitized.arrangements[0]).toBe(clean);
+        expect(sanitized.arrangements[1]).not.toBe(dirty);
+        expect(sanitized.arrangements[0]?.tracks.tracks.map((track) => [track.id, track.midiOutputTrackId])).toEqual([
+            ['valid-source', 'valid-dest'],
+            ['valid-dest', null],
+        ]);
+        expect(sanitized.arrangements[1]?.tracks.tracks.map((track) => [track.id, track.midiOutputTrackId])).toEqual([
+            ['dangling', null],
+            ['audio-source', null],
+        ]);
+    });
+
     it('keeps valid saved MIDI identity but excludes malformed expression from inactive snapshots', () => {
         const valid = createValidSnapshot('valid');
         const goodNote = {

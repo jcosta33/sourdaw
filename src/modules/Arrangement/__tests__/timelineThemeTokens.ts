@@ -1,8 +1,6 @@
 /** A theme for renderer specs in which every token the timeline reads has its own colour. */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 export const TIMELINE_TEST_TOKENS = {
@@ -51,17 +49,24 @@ export function removeTimelineTestTokens(): void {
 const applied = new Set<string>();
 
 function declarationsOf(source: string, selector: string): [string, string][] {
-    const start = source.indexOf(`${selector} {`);
-    const block = source.slice(start, source.indexOf('\n}', start));
-    return Array.from(block.matchAll(/(--[\w-]+):\s*([^;]+);/g)).map((match) => [match[1]!, match[2]!.trim()]);
+    const declarations: [string, string][] = [];
+    let start = source.indexOf(`${selector} {`);
+    while (start !== -1) {
+        const block = source.slice(start, source.indexOf('\n}', start));
+        declarations.push(
+            ...Array.from(block.matchAll(/(--[\w-]+):\s*([^;]+);/g)).map((match): [string, string] => [
+                match[1]!,
+                match[2]!.trim(),
+            ])
+        );
+        start = source.indexOf(`${selector} {`, start + 1);
+    }
+    return declarations;
 }
 
 /** The app's own tokens of one theme, read from the stylesheet. */
 export function applyShippedTheme(theme: 'dark' | 'light'): void {
-    const source = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replaceAll(
-        /\/\*[\s\S]*?\*\//g,
-        ''
-    );
+    const source = readStylesheet('src/styles/tokens.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
     const light = theme === 'light' ? declarationsOf(source, ':root.light') : [];
     for (const [property, value] of [...declarationsOf(source, '@theme'), ...light]) {
         document.documentElement.style.setProperty(property, value);

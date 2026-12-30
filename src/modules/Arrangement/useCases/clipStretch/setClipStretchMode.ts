@@ -1,5 +1,7 @@
 import { updateClip } from '../../repositories/track/updateClip';
 
+import { planStretchLoopFields } from './planStretchLoopFields';
+
 import type { StretchMode } from '../../models/Track';
 
 export function setClipStretchMode(clipId: string, mode: StretchMode): boolean {
@@ -8,5 +10,9 @@ export function setClipStretchMode(clipId: string, mode: StretchMode): boolean {
         return false;
     }
 
-    return updateClip(clipId, (context) => ({ ...context, stretchMode: mode }));
+    return updateClip(clipId, (context) => ({
+        ...context,
+        stretchMode: mode,
+        ...planStretchLoopFields(context, { stretchMode: mode, stretchRatio: context.stretchRatio }),
+    }));
 }

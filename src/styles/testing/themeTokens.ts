@@ -3,33 +3,31 @@
  * Light inherits every declaration that `:root.light` does not override.
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readStylesheet } from './readStylesheet';
 
 export type Theme = 'dark' | 'light';
 
 export const THEMES: readonly Theme[] = ['dark', 'light'];
 
-const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replaceAll(
-    /\/\*[\s\S]*?\*\//gu,
-    ''
-);
+const tokensStylesheet = readStylesheet('src/styles/tokens.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
 function declarationsIn(blockStart: RegExp): ReadonlyMap<string, string> {
-    const block = blockStart.exec(tokensStylesheet)?.[1];
-    if (block === undefined) {
+    const blocks = Array.from(tokensStylesheet.matchAll(blockStart), (match) => match[1] ?? '');
+    if (blocks.length === 0) {
         throw new Error(`tokens.css has no block matching ${blockStart.source}`);
     }
     return new Map(
-        Array.from(block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/gu), (match): [string, string] => [
-            match[1] ?? '',
-            (match[2] ?? '').trim(),
-        ])
+        blocks.flatMap((block) =>
+            Array.from(block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/gu), (match): [string, string] => [
+                match[1] ?? '',
+                (match[2] ?? '').trim(),
+            ])
+        )
     );
 }
 
-export const darkDeclarations = declarationsIn(/^@theme\s*\{([^}]*)\}/mu);
-export const lightDeclarations = declarationsIn(/^:root\.light\s*\{([^}]*)\}/mu);
+export const darkDeclarations = declarationsIn(/^@theme\s*\{([^}]*)\}/gmu);
+export const lightDeclarations = declarationsIn(/^:root\.light\s*\{([^}]*)\}/gmu);
 
 /** The token's value in one theme, with `var()` references followed within that theme. */
 export function readThemeToken(theme: Theme, name: string): string {
@@ -134,6 +132,18 @@ function hexFromOklab(level: number, green: number, blue: number): string {
             .padStart(2, '0');
     });
     return `#${channels.join('')}`;
+}
+
+/** The OKLCH hue of a colour, in degrees. */
+export function hueOf(hex: string): number {
+    const [, a, b] = oklab(hex);
+    return (Math.atan2(b, a) * 180) / Math.PI;
+}
+
+/** The OKLCH chroma of a colour: how strong it looks. */
+export function chromaOf(hex: string): number {
+    const [, a, b] = oklab(hex);
+    return Math.hypot(a, b);
 }
 
 /** Euclidean OKLab distance, times 100. */

@@ -59,6 +59,7 @@ export { getLegacyTrimInverseReplayFailure } from './getLegacyTrimInverseReplayF
 export { setTrackGain } from './setTrackGainPan/setTrackGain';
 export { clampTrackGain } from './setTrackGainPan/clampTrackGain';
 export { setTrackPan } from './setTrackGainPan/setTrackPan';
+export { trackPanPayloadValidators } from './setTrackGainPan/trackPanPayloadValidators';
 export { setTrackColor } from './setTrackGainPan/setTrackColor';
 export { setTrackNotes } from './setTrackGainPan/setTrackNotes';
 
@@ -365,6 +366,9 @@ export { isImportedStemSetApplied } from './stemImport/isImportedStemSetApplied'
 
 export { hasAutomaticRecordingMidiCapture } from './recording/hasAutomaticRecordingMidiCapture';
 export { changesTrackOutsideDevicePlan } from './device/changesTrackOutsideDevicePlan';
+
+export { trackLoopOwnership } from './trackLoopOwnership';
+
 export { setDeviceStateCopiers } from './device/deviceStateCopiers';
 export { setDeviceStateFactories } from './device/deviceCreationState';
 

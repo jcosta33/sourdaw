@@ -3,17 +3,12 @@
  * below, each also under the side shade. Nothing here names a shade or a position.
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { cssList, ownValue, type Painted, type Surface } from './controlSurfaces';
+import { readStylesheet } from './readStylesheet';
 import { readColour } from './surfaceBackdrops';
 import { mix, type Theme } from './themeTokens';
 
-const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8').replaceAll(
-    /\/\*[\s\S]*?\*\//gu,
-    ''
-);
+const mainStylesheet = readStylesheet('src/styles/main.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
 type Stop = { readonly at: number; readonly colour: string };
 

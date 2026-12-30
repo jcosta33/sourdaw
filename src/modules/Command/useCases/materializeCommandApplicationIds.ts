@@ -537,6 +537,7 @@ const applicationIdMaterializerByActionType: {
     searchSamples: materializeByIdRule,
     createCompGroup: materializeByIdRule,
     togglePunchRecording: materializeByIdRule,
+    editLoopStationSlot: materializeByIdRule,
     toggleLoopRecord: materializeByIdRule,
     triggerScene: materializeByIdRule,
     nextSetlistItem: materializeByIdRule,

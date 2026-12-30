@@ -122,7 +122,9 @@ function SubscribedTrackHeader() {
     const track = requiredTrack(tracks);
     return (
         <TooltipProvider delayDuration={0}>
-            <TrackHeader track={track} isSelected={track.id === selectedTrackId} />
+            <div role="row" tabIndex={-1}>
+                <TrackHeader track={track} isSelected={track.id === selectedTrackId} />
+            </div>
         </TooltipProvider>
     );
 }
@@ -308,6 +310,9 @@ describe('registered failed Freeze projected into the subscribed track header', 
         await freeze();
         expectRetainedFailure(message);
         await expectVisibleReason(message, 'focus');
+        const badge = screen.getByRole('button', { name: `Freeze error: ${message}` });
+        badge.focus();
+        expect(badge).toHaveFocus();
         const failed = captureFreezeStateSnapshot(requiredTrack(rawRoot().tracks.tracks));
 
         await freeze();
@@ -318,6 +323,7 @@ describe('registered failed Freeze projected into the subscribed track header', 
         expect(succeeded.freezeState.frozenBufferId).not.toBe('prior-frozen-buffer');
         expect(captureFreezeStateSnapshot(projectedTrack())).toEqual(succeeded);
         expect(screen.queryByTestId('track-freeze-error-badge')).not.toBeInTheDocument();
+        expect(screen.getByRole('row')).toHaveFocus();
         expect(undoStore.value?.past).toHaveLength(1);
         expect(actionHistoryStore.value?.entries).toHaveLength(1);
 

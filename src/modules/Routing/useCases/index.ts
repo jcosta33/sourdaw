@@ -13,6 +13,7 @@ export { restoreClapAuxReturnFromProject } from './clapAuxReturn/restoreClapAuxR
 export { hydrateSidechainRoutes } from './hydrateSidechainRoutes';
 export { addSidechainRoute } from './sidechain/addSidechainRoute';
 export { addSidechainRouteSnapshot } from './sidechain/addSidechainRouteSnapshot';
+export { readSidechainRouteSnapshot } from './sidechain/readSidechainRouteSnapshot';
 export { removeSidechainRoute } from './sidechain/removeSidechainRoute';
 export { removeSidechainRouteSnapshot } from './sidechain/removeSidechainRouteSnapshot';
 export { restoreSidechainRoutes } from './sidechain/restoreSidechainRoutes';

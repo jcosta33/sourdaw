@@ -1,4 +1,10 @@
-import { loopOriginEntry, positiveLoopModulo, resolveLoopedOffsetBeats } from '#/utils/clipLoopOrigin';
+import { getNotesForClip } from '#/modules/MIDI/useCases';
+import {
+    isBeatInClipLoopWindow,
+    loopOriginEntry,
+    positiveLoopModulo,
+    resolveLoopedOffsetBeats,
+} from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type Clip } from '../../models/Track';
@@ -58,6 +64,85 @@ function mintStartTrimLoopOriginBeat(context: Clip, hasNotesBeforeOffset: boolea
     return Number.isFinite(anchored) ? anchored : context.startBeat;
 }
 
+/**
+ * The anchor a fresh leftward trim gives a looped MIDI clip with none that reveals
+ * space before its content: the old head less the content offset, so the lifted rows
+ * stay inside the anchored loop window (#8996). A negative offset reveals content by
+ * more than the move and lifts the rows by a whole loop; anchoring it the same way
+ * keeps those rows in the window. A clip without a usable stored loop length keeps
+ * the pre-anchor reading.
+ */
+function freshLeftRevealAnchorBeat(context: Clip, startBeat: number): number | undefined {
+    if (context.type !== 'midi' || context.loopEnabled !== true) {
+        return undefined;
+    }
+    const midiOffsetBeats = context.midiOffsetBeats ?? 0;
+    if (!Number.isFinite(midiOffsetBeats)) {
+        return undefined;
+    }
+    const revealsBeforeContent = midiOffsetBeats + (startBeat - context.startBeat) < 0;
+    if (!revealsBeforeContent) {
+        return undefined;
+    }
+    const configuredLoopLengthBeats = context.loopLength;
+    if (
+        configuredLoopLengthBeats === undefined ||
+        !Number.isFinite(configuredLoopLengthBeats) ||
+        configuredLoopLengthBeats <= 0
+    ) {
+        return undefined;
+    }
+    const { loopLengthBeats } = projectClipLoopExpansion({
+        clipDurationBeats: context.endBeat - startBeat,
+        configuredLoopLengthBeats,
+        loopEnabled: true,
+    });
+    if (!(loopLengthBeats > 0)) {
+        return undefined;
+    }
+    return anchorCoveringRevealedRows(context, startBeat, loopLengthBeats);
+}
+
+/**
+ * A fresh leftward reveal shifts every row by the same amount. Only the rows
+ * the unanchored post-trim window retains constrain the anchor; rows that
+ * window would drop must not widen the retained span. Keep the default anchor
+ * when it covers those rows, otherwise lower the floor to the earliest
+ * retained row, prioritizing the earliest rows when the retained span exceeds
+ * one effective loop.
+ */
+function anchorCoveringRevealedRows(context: Clip, startBeat: number, loopLengthBeats: number): number {
+    const midiOffsetBeats = context.midiOffsetBeats ?? 0;
+    const defaultAnchor = context.startBeat - midiOffsetBeats;
+    const defaultFloor = defaultAnchor - startBeat;
+    const delta = startBeat - context.startBeat;
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const note of getNotesForClip(context.id)) {
+        const relativeBefore = note.startBeat - midiOffsetBeats;
+        if (!Number.isFinite(relativeBefore)) {
+            continue;
+        }
+        const relativeAfter = relativeBefore - delta;
+        if (
+            !isBeatInClipLoopWindow({
+                relativeBeat: relativeAfter,
+                startBeat,
+                loopOriginBeat: undefined,
+                loopLengthBeats,
+                loopEnabled: true,
+            })
+        ) {
+            continue;
+        }
+        earliest = Math.min(earliest, relativeAfter);
+    }
+    if (!Number.isFinite(earliest) || earliest >= defaultFloor) {
+        return defaultAnchor;
+    }
+    const anchor = startBeat + earliest;
+    return Number.isFinite(anchor) ? anchor : defaultAnchor;
+}
+
 /** The clip with its head at `startBeat`, carrying the anchor the trim leaves it. */
 function withTrimmedHead(
     context: Clip,
@@ -76,15 +161,15 @@ function withTrimmedHead(
     // an already-anchored clip keeps theirs. When an unanchored looped
     // MIDI clip carries a positive content offset, the anchor sits at
     // `startBeat - phase` so the trim preserves the pre-trim phase
-    // instead of dropping notes stored before the offset (#9136). The mint
-    // only fires when the trim advances the head (the start moves right):
-    // the inverse leg of a pre-anchor undo entry replays `trimClipStart`
-    // at the pre-trim start — a leftward move — and anchoring there
-    // derives a negative advance whose window silences the restored head
-    // (#5198), so a replayed entry stays anchorless at the pre-anchor
-    // reading, advance zero. The key is written only when an anchor
-    // results — an explicit-undefined key is a shape no clip writer
-    // may leave behind (#4988).
+    // instead of dropping notes stored before the offset (#9136). A leftward
+    // move mints only where it reveals space before the content
+    // (`freshLeftRevealAnchorBeat`). A recorded inverse carries the pre-action
+    // anchor explicitly (`null` when the clip carried none), and the Command
+    // undo seam normalizes keyless legacy entries to that anchorless form, so
+    // a legacy replay stays anchorless at the pre-anchor reading, advance
+    // zero (#5198). The key is written only when an anchor results — an
+    // explicit-undefined key is a shape no clip writer may leave behind
+    // (#4988).
     let restoredAnchorBeat: number | null | undefined;
     if (restoreAnchorBeat !== undefined) {
         restoredAnchorBeat = restoreAnchorBeat;
@@ -92,6 +177,8 @@ function withTrimmedHead(
         restoredAnchorBeat = context.loopOriginBeat;
     } else if (context.loopEnabled === true && startBeat >= context.startBeat) {
         restoredAnchorBeat = mintStartTrimLoopOriginBeat(context, hasNotesBeforeOffset);
+    } else if (context.loopEnabled === true) {
+        restoredAnchorBeat = freshLeftRevealAnchorBeat(context, startBeat);
     } else {
         restoredAnchorBeat = undefined;
     }

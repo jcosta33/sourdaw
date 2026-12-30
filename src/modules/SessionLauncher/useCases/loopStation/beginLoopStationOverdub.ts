@@ -17,9 +17,12 @@ import { runAllEffects } from '#/utils/runEffects';
 import { getNextLayerId } from '../../repositories/loopStationIdCounter/getNextLayerId';
 import { loopStationStore, type LoopLayer, type LoopSlot } from '../../stores/loopStationStore';
 
+import { describeCommittedLoopSlot } from './describeCommittedLoopSlot';
 import { loopSlotAudio, type LoopSlotPlayback } from './loopSlotAudio';
 import { prepareLoopStationOverdub } from './prepareLoopStationOverdub';
+import { publishCommittedLoopTake } from './publishCommittedLoopTake';
 import { readOverdubFadeFrames } from './readOverdubFadeFrames';
+import { stopLoopSlotAudio } from './stopLoopSlotAudio';
 import { updateLoopSlot } from './updateLoopSlot';
 
 type Capture = ReturnType<typeof startLoopStationCapture>;
@@ -42,6 +45,18 @@ type Pass = {
     feedback: number;
     firstFrame: FirstFrame | null;
     finishing: boolean;
+};
+
+type OverdubOwnershipHolds = {
+    hold: ReturnType<typeof openCachedAudioBufferHold>;
+    snapshotHold: ReturnType<typeof openCachedAudioBufferHold>;
+    stagingHold: ReturnType<typeof openCachedAudioBufferHold>;
+};
+
+type PreparedOverdubTake = {
+    layerId: string;
+    committed: NonNullable<ReturnType<typeof describeCommittedLoopSlot>>;
+    mixed: AudioBuffer;
 };
 
 export const beginLoopStationOverdub = inject({ startCapture: startLoopStationCapture })(
@@ -203,11 +218,7 @@ function requireCompletedPcm(pass: Pass, result: Awaited<Capture['terminal']>) {
     return result;
 }
 
-function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): void {
-    const slot = currentSlot(pass);
-    if (!slot) {
-        return;
-    }
+function prepareOverdubTake(pass: Pass, slot: LoopSlot, terminal: Awaited<Capture['terminal']>): PreparedOverdubTake {
     const result = requireCompletedPcm(pass, terminal);
     const { playback, context, snapshot, playbackDelay } = pass;
     const mixed = prepareLoopStationOverdub({
@@ -232,26 +243,36 @@ function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): void {
         volume: 1,
         mixedOverdub: true,
     };
-    const hold = openCachedAudioBufferHold();
-    const snapshotHold = openCachedAudioBufferHold();
-    const snapshotId = `${layerId}-before`;
-    try {
-        snapshotHold.retain(snapshotId);
-        holdAudioBufferForSession({ buffer: snapshot, bufferId: snapshotId });
-        hold.retain(layerId);
-        cacheAudioBuffer({ buffer: mixed, bufferId: layerId });
-        playback.replaceBuffer(mixed);
-    } catch (error) {
-        hold.release();
-        snapshotHold.release();
-        throw error;
+    const committed = describeCommittedLoopSlot({ ...slot, audioBufferId: layerId, layers: [...slot.layers, layer] });
+    if (!committed) {
+        throw new Error('Loop Station did not prepare a committed overdub.');
     }
+    return { layerId, committed, mixed };
+}
+
+function adoptCommittedOwner({
+    pass,
+    slot,
+    state,
+    prepared,
+    holds,
+}: {
+    pass: Pass;
+    slot: LoopSlot;
+    state: 'playing' | 'stopped';
+    prepared: PreparedOverdubTake;
+    holds: OverdubOwnershipHolds;
+}): void {
+    const { hold, snapshotHold, stagingHold } = holds;
+    const { layerId, committed } = prepared;
+    snapshotHold.retain(pass.bufferId);
+    holdAudioBufferForSession({ buffer: pass.snapshot, bufferId: pass.bufferId });
     const previousHold = pass.owner.cacheHold;
+    const oldHistory = pass.owner.history;
     pass.owner.cacheHold = hold;
     pass.owner.bufferId = layerId;
-    const oldHistory = pass.owner.history;
     pass.owner.history = {
-        bufferId: snapshotId,
+        bufferId: pass.bufferId,
         cacheHold: snapshotHold,
         layers: slot.layers,
         direction: 'undo',
@@ -260,13 +281,90 @@ function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): void {
     delete pass.owner.overdub;
     updateLoopSlot(slot.id, (current) => ({
         ...current,
-        state: 'playing',
+        ...committed,
+        state,
         overdubHistory: 'undo',
-        audioBufferId: layerId,
-        layers: [...current.layers, layer],
     }));
     previousHold.release();
     oldHistory?.cacheHold.release();
+    stagingHold.release();
+}
+
+async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Promise<void> {
+    const slot = currentSlot(pass);
+    if (!slot) {
+        return;
+    }
+    const prepared = prepareOverdubTake(pass, slot, terminal);
+    const holds: OverdubOwnershipHolds = {
+        hold: openCachedAudioBufferHold(),
+        snapshotHold: openCachedAudioBufferHold(),
+        stagingHold: openCachedAudioBufferHold(),
+    };
+    const publication = { holdTransferred: false };
+    let replacement: ReturnType<typeof pass.playback.prepareBufferReplacement> | undefined;
+    const snapshotId = `${prepared.layerId}-before`;
+    let replacementCanceled = false;
+
+    function cancelReplacement(): void {
+        if (replacementCanceled) {
+            return;
+        }
+        replacementCanceled = true;
+        replacement?.cancel();
+    }
+
+    function adopt(adoptSlot: LoopSlot, state: 'playing' | 'stopped'): void {
+        adoptCommittedOwner({ pass, slot: adoptSlot, state, prepared, holds });
+    }
+
+    try {
+        holds.stagingHold.retain(snapshotId);
+        holdAudioBufferForSession({ buffer: pass.snapshot, bufferId: snapshotId });
+        holds.hold.retain(prepared.layerId);
+        cacheAudioBuffer({ buffer: prepared.mixed, bufferId: prepared.layerId });
+        const preparedReplacement = pass.playback.prepareBufferReplacement(prepared.mixed);
+        replacement = preparedReplacement;
+        await publishCommittedLoopTake({
+            slot: prepared.committed,
+            previousBufferId: pass.bufferId,
+            isCurrent: () =>
+                currentSlot(pass) !== undefined &&
+                getAllTracks().some((track) => track.id === pass.trackId && track.kind === 'audio'),
+            install: () => {
+                try {
+                    preparedReplacement.commit();
+                } catch (error) {
+                    stopLoopSlotAudio(slot.id, false);
+                    adopt(slot, 'stopped');
+                    publication.holdTransferred = true;
+                    try {
+                        cancelReplacement();
+                    } catch (cancelError) {
+                        logger.error(
+                            new Error('Loop Station overdub replacement cleanup failed', { cause: cancelError })
+                        );
+                    }
+                    reportHandoffFailure(error);
+                    return;
+                }
+                adopt(slot, 'playing');
+                publication.holdTransferred = true;
+            },
+        });
+        if (!publication.holdTransferred && currentSlot(pass)) {
+            throw new Error('The prepared overdub did not commit.');
+        }
+    } finally {
+        if (!publication.holdTransferred) {
+            runAllEffects([
+                cancelReplacement,
+                () => holds.hold.release(),
+                () => holds.snapshotHold.release(),
+                () => holds.stagingHold.release(),
+            ]);
+        }
+    }
 }
 
 function fail(pass: Pass, error: unknown): void {
@@ -290,6 +388,14 @@ function fail(pass: Pass, error: unknown): void {
 function reportFailure(error: unknown): void {
     logger.error(new Error('Loop Station overdub capture failed', { cause: error }));
     notifyUser('The overdub could not be recorded. The existing loop is still available.', 'error');
+}
+
+function reportHandoffFailure(error: unknown): void {
+    logger.error(new Error('Loop Station overdub playback handoff failed', { cause: error }));
+    notifyUser(
+        'The overdub was saved, but the new loop could not start playing. It is stopped and can be replayed or undone.',
+        'warning'
+    );
 }
 
 function reportPreviewFailure(reason: string): void {

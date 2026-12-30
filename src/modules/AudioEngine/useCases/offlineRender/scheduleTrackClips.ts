@@ -1,13 +1,12 @@
 // Not `#/modules/Arrangement/useCases`. This file is the single edge that decides whether the
 // 43-module knot (Arrangement, Transport, Collaboration, CrdtDocument, Yeast, MIDI, AudioEngine, …)
 // is a cycle: importing that barrel here reds `deps:validate` with ~200 no-circular rows.
-import { getGainEnvelopeSeries, type Track } from '#/modules/Arrangement/stores';
+import { type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { buildOfflineModulatorPlans, getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
-import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { scheduleTrackAutomation } from '../../repositories/offlineScheduler/automationScheduling';
@@ -31,8 +30,10 @@ import { type OfflineYeastMidiProcessor } from '../../repositories/offlineSchedu
 import { audioBufferCache } from '../../stores/audioBufferCache';
 import { type DeviceNodeEntry, buildDeviceChain } from '../buildDeviceChain';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+import { hasReplacedLocalInstrument } from '../livePlayback/hasReplacedLocalInstrument';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
+import { collectOfflineRoutedMidiClipsIntoTarget } from './collectOfflineRoutedTrackClips';
 import { createOfflineDeviceAutomationLaw } from './createOfflineDeviceAutomationLaw';
 import { createOfflineTrackClock, type OfflineTrackClock } from './createOfflineTrackClock';
 import { createOfflineTrackMidiScheduler, type OfflineTrackClipPass } from './createOfflineTrackMidiScheduler';
@@ -40,11 +41,11 @@ import { createTrackWorkletPublisher } from './createTrackWorkletPublisher';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { hydrateOfflineKneadState } from './hydrateOfflineKneadState';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
-import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { resolveOfflineTrackNoteTargets } from './resolveOfflineTrackNoteTargets';
+import { resolveToasterPadWithholding } from './resolveToasterPadWithholding';
 import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
-import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
+import { scheduleOfflineAudioClipPass } from './scheduleOfflineAudioClipPass';
 import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
 import { scheduleOfflineYeastSourceTracks } from './scheduleOfflineYeastSourceTracks';
 import { type OfflineScheduleTally, type PendingWorkletEvent } from './types';
@@ -135,6 +136,17 @@ export type ScheduleTrackClipsInput = {
     deviceEntriesByTrack?: ReadonlyMap<string, DeviceNodeEntry[]>;
     /** Full mix honors child-track mute; isolated stem/bounce renders include it. */
     honorMuted?: boolean;
+    /**
+     * The mix plan's Toaster pads that solo keeps out of the kit, whose shared
+     * effects would otherwise sound them. Stems, freeze and bounce omit it: they
+     * render a track whatever is soloed.
+     */
+    withheldPadTrackIds?: ReadonlySet<string>;
+    /**
+     * The mix plan's pad-host folders solo withholds: every pad of such a kit is
+     * out of the mix except those bound to a child not in `withheldPadTrackIds`.
+     */
+    withheldPadHostTrackIds?: ReadonlySet<string>;
     regionStartBeat?: number;
     /**
      * False bakes the take without the track's automation moves — a bounce
@@ -337,7 +349,7 @@ function prepareOfflineTrackAutomation(
     return modulatorPlans;
 }
 
-async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput) {
+async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput, ignoreFrozenBuffer: boolean) {
     const clock = createOfflineTrackClock({
         trackId: input.track.id,
         sampleRate: input.offlineCtx.sampleRate,
@@ -358,7 +370,7 @@ async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput) {
     // `offlineDeviceParameterLawState`). Device lanes and the built-in synth's lanes share it.
     const deviceParameterLaw = createOfflineDeviceAutomationLaw(input.track.devices, parameterLaw);
     const automationContext: OfflineAutomationContext = { lanes: automationLanes, deviceParameterLaw };
-    const playedFrozenBufferId = readPlayedFrozenBufferId(input.track);
+    const playedFrozenBufferId = ignoreFrozenBuffer ? null : readPlayedFrozenBufferId(input.track);
     const deviceEntries = await prepareOfflineTrackChain(input, clock, playedFrozenBufferId);
     hydrateOfflineKneadState({
         clips: input.track.clips,
@@ -379,87 +391,6 @@ async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput) {
         modulatorPlans,
         deviceParameterLaw,
     };
-}
-
-function lookupAudioClipPreparation(
-    input: ScheduleTrackClipsInput,
-    buffer: AudioBuffer,
-    playbackRate: number
-): Promise<AudioBuffer> | undefined {
-    if (!input.prepareUnityAudioClip) {
-        return undefined;
-    }
-    if (playbackRate !== 1) {
-        return undefined;
-    }
-    if (buffer.sampleRate === input.offlineCtx.sampleRate) {
-        return undefined;
-    }
-    return input.prepareUnityAudioClip(buffer);
-}
-
-async function scheduleOfflineAudioClipPass(
-    input: ScheduleTrackClipsInput,
-    clock: OfflineTrackClock,
-    clip: OfflineTrackClipPass['clip'],
-    abortSignal: AbortSignal | undefined
-): Promise<void> {
-    if (!clip.audioBufferId) {
-        return;
-    }
-    const buffers = input.captured?.buffers ?? audioBufferCache;
-    const buffer = buffers.get(clip.audioBufferId);
-    if (!buffer) {
-        input.onWarning?.(
-            `Audio clip "${clip.name}" is missing its audio buffer and will be silent in the export. ` +
-                `Try re-importing the file or reloading the project.`
-        );
-        return;
-    }
-
-    // The loop, trim, stretch and fade arithmetic — extracted so the native export path (#2225) maps the same
-    // projection into `schedule-clip` commands rather than a second copy of it. The envelope reader rides along here
-    // (#2865): this render applies the curve, the native one gates the clip out instead.
-    const playbacks = projectOfflineAudioClipPlaybacks({
-        clip,
-        bufferDurationSeconds: buffer.duration,
-        regionStartBeat: input.regionStartBeat ?? 0,
-        regionStartSec: clock.regionStartSeconds,
-        durationSeconds: input.durationSeconds,
-        regionEndSeconds: input.regionEndSeconds,
-        compensationDelay: clock.compensationDelaySeconds,
-        projectBeatToSeconds: clock.projectBeatToSeconds,
-        resolveTempoAtBeat: clock.resolveClipTempo,
-        readGainEnvelopeSeries: (clipId, start, end) =>
-            getGainEnvelopeSeries(clipId, start, end, input.captured?.gainEnvelopes),
-    });
-    for (const playback of playbacks) {
-        checkCallerAbort(abortSignal);
-        const preparation = lookupAudioClipPreparation(input, buffer, playback.playbackRate);
-        let scheduledBuffer = buffer;
-        if (preparation) {
-            scheduledBuffer = await preparation;
-            checkCallerAbort(abortSignal);
-        }
-        scheduleOfflineClipSource({
-            context: input.offlineCtx,
-            destinationNode: input.trackInputNode,
-            buffer: scheduledBuffer,
-            startSec: playback.startSec,
-            bufferOffsetSec: playback.bufferOffsetSec,
-            playDuration: playback.playDuration,
-            cutAfterSec: playback.cutAfterSec,
-            playbackRate: playback.playbackRate,
-            clipGainValue: playback.clipGainValue,
-            envelope: playback.envelope,
-            fadeIn: playback.fadeIn,
-            fadeOut: playback.fadeOut,
-            microFadeSeconds: MICRO_FADE_SECONDS,
-        });
-        if (playback.rawIterEndSec > (input.tallyStartSeconds ?? 0)) {
-            input.tally?.scheduledBuffers.push(buffer);
-        }
-    }
 }
 
 async function scheduleOfflineTrackClipLoop(
@@ -493,7 +424,8 @@ async function scheduleOfflineTrackClipLoop(
             continue;
         }
         if (clip.type === 'audio' && clip.audioBufferId) {
-            await scheduleOfflineAudioClipPass(input, clock, clip, input.abortSignal);
+            const abortSignal = input.abortSignal;
+            await scheduleOfflineAudioClipPass(input, clock, clip, () => checkCallerAbort(abortSignal));
         }
     }
 }
@@ -513,6 +445,11 @@ async function runTrackMidiPipeline(
     function checkAbort(): void {
         checkCallerAbort(input.abortSignal);
     }
+    const withheldPadIndexes = resolveToasterPadWithholding(input.track, target.isToaster, {
+        allTracks: input.allTracks,
+        withheldPadHostTrackIds: input.withheldPadHostTrackIds,
+        withheldPadTrackIds: input.withheldPadTrackIds,
+    }).withheldPadIndexes;
     const scheduler = createOfflineTrackMidiScheduler({
         clock,
         target,
@@ -531,12 +468,15 @@ async function runTrackMidiPipeline(
         selectMidiEventProbability: input.projections.selectMidiEventProbability,
         projectClipControllers: input.projections.projectClipControllers,
         checkCallerAbort: checkAbort,
+        withheldPadIndexes,
     });
     await scheduleOfflineYeastSourceTracks({
         clipsToProcess,
         midi: input.midi,
         processYeastMidi: input.projections.processYeastMidi,
         isToasterChild: target.isToasterChild,
+        destinationTrackId: input.track.id,
+        destinationHasYeast: target.hasYeastTransform,
         checkCallerAbort: checkAbort,
         regionStartBeat: input.regionStartBeat ?? 0,
         regionStartSec: clock.regionStartSeconds,
@@ -556,13 +496,11 @@ async function runTrackMidiPipeline(
     publisher.flush();
 }
 
-export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promise<void> {
-    checkCallerAbort(input.abortSignal);
-    const prepared = await prepareOfflineTrackRender(input);
-    if (prepared.playedFrozenBufferId !== null) {
-        return;
-    }
-    const { clock, deviceEntries, automationLanes, modulatorPlans, deviceParameterLaw } = prepared;
+function collectOwnTrackClips(
+    input: ScheduleTrackClipsInput,
+    clock: OfflineTrackClock,
+    midiRouteReplacesLocal: boolean
+): OfflineTrackClipPass[] {
     const clipsToProcess: OfflineTrackClipPass[] = [];
     for (const clip of resolveTrackClipsWithComping(
         input.track.id,
@@ -570,19 +508,113 @@ export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promis
         input.captured?.takeLanes,
         clock.tempoTimeline
     )) {
+        if (clip.type === 'midi' && midiRouteReplacesLocal) {
+            continue;
+        }
         clipsToProcess.push({ clip, padIndex: -1, sourceTrack: input.track });
     }
+    return clipsToProcess;
+}
+
+function recordWithheldDeviceTypes(
+    deviceEntries: Awaited<ReturnType<typeof prepareOfflineTrackRender>>['deviceEntries'],
+    tally: ScheduleTrackClipsInput['tally']
+): void {
+    if (!tally) {
+        return;
+    }
+    for (const entry of deviceEntries.filter((candidate) => candidate.releaseWithheld)) {
+        if (!tally.withheldDeviceTypes.includes(entry.deviceType)) {
+            tally.withheldDeviceTypes.push(entry.deviceType);
+        }
+    }
+}
+
+function collectToasterChildClips({
+    input,
+    clock,
+    clipsToProcess,
+    withholding,
+}: {
+    input: ScheduleTrackClipsInput;
+    clock: OfflineTrackClock;
+    clipsToProcess: OfflineTrackClipPass[];
+    withholding: ReturnType<typeof resolveToasterPadWithholding>;
+}): void {
+    if (!input.allTracks) {
+        return;
+    }
+    const children = input.allTracks.filter((candidate) => candidate.parentId === input.track.id);
+    const playableChildren = children
+        .map((childTrack, index) => ({ childTrack, index }))
+        .filter(({ childTrack }) => !withholding.isPadKeptOutOfKit(childTrack, input.honorMuted !== false));
+    for (const { childTrack, index } of playableChildren) {
+        if (readPlayedFrozenBufferId(childTrack) !== null) {
+            continue;
+        }
+        const childClips = resolveTrackClipsWithComping(
+            childTrack.id,
+            childTrack.clips,
+            input.captured?.takeLanes,
+            clock.tempoTimeline
+        );
+        for (const clip of childClips) {
+            if (clip.type === 'midi' && childTrack.midiOutputTrackId) {
+                continue;
+            }
+            clipsToProcess.push({ clip, padIndex: index, sourceTrack: childTrack });
+        }
+        if (!childTrack.midiOutputTrackId) {
+            collectOfflineRoutedMidiClipsIntoTarget({
+                targetTrackId: childTrack.id,
+                padIndex: index,
+                allTracks: input.allTracks,
+                honorMuted: input.honorMuted !== false,
+                takeLanes: input.captured?.takeLanes,
+                tempoTimeline: clock.tempoTimeline,
+                clipsToProcess,
+            });
+        }
+    }
+}
+
+function collectRoutedMidiClips({
+    input,
+    clock,
+    clipsToProcess,
+}: {
+    input: ScheduleTrackClipsInput;
+    clock: OfflineTrackClock;
+    clipsToProcess: OfflineTrackClipPass[];
+}): void {
+    if (!input.allTracks || input.track.midiOutputTrackId) {
+        return;
+    }
+    collectOfflineRoutedMidiClipsIntoTarget({
+        targetTrackId: input.track.id,
+        padIndex: -1,
+        allTracks: input.allTracks,
+        honorMuted: input.honorMuted !== false,
+        takeLanes: input.captured?.takeLanes,
+        tempoTimeline: clock.tempoTimeline,
+        clipsToProcess,
+    });
+}
+
+export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promise<void> {
+    checkCallerAbort(input.abortSignal);
+    const midiRouteReplacesLocal = hasReplacedLocalInstrument(input.track, input.allTracks ?? [input.track]);
+    const prepared = await prepareOfflineTrackRender(input, midiRouteReplacesLocal);
+    if (prepared.playedFrozenBufferId !== null) {
+        return;
+    }
+    const { clock, deviceEntries, automationLanes, modulatorPlans, deviceParameterLaw } = prepared;
+    const clipsToProcess = collectOwnTrackClips(input, clock, midiRouteReplacesLocal);
 
     // Reported off the chain this render actually built, not re-derived from `track.devices`: the tally must describe
     // the graph, and a second reading of release admission here could disagree with the one that placed the stand-in.
     // `detectSilentBake` reads this to refuse a bake that would otherwise be excused by an automation abstention.
-    if (input.tally) {
-        for (const entry of deviceEntries.filter((candidate) => candidate.releaseWithheld)) {
-            if (!input.tally.withheldDeviceTypes.includes(entry.deviceType)) {
-                input.tally.withheldDeviceTypes.push(entry.deviceType);
-            }
-        }
-    }
+    recordWithheldDeviceTypes(deviceEntries, input.tally);
 
     const target = resolveOfflineTrackNoteTargets({
         track: input.track,
@@ -604,20 +636,15 @@ export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promis
         sampleRate: input.offlineCtx.sampleRate,
     });
 
-    if (target.isToaster && input.allTracks) {
-        const children = input.allTracks.filter((candidate) => candidate.parentId === input.track.id);
-        const playableChildren = children
-            .map((childTrack, index) => ({ childTrack, index }))
-            .filter(({ childTrack }) => !(childTrack.disabled || (input.honorMuted !== false && childTrack.muted)));
-        for (const { childTrack, index } of playableChildren) {
-            const childClips = resolveTrackClipsWithComping(
-                childTrack.id,
-                childTrack.clips,
-                input.captured?.takeLanes,
-                clock.tempoTimeline
-            );
-            clipsToProcess.push(...childClips.map((clip) => ({ clip, padIndex: index, sourceTrack: childTrack })));
-        }
+    const withholding = resolveToasterPadWithholding(input.track, target.isToaster, {
+        allTracks: input.allTracks,
+        withheldPadHostTrackIds: input.withheldPadHostTrackIds,
+        withheldPadTrackIds: input.withheldPadTrackIds,
+    });
+
+    if (target.isToaster) {
+        collectToasterChildClips({ input, clock, clipsToProcess, withholding });
     }
+    collectRoutedMidiClips({ input, clock, clipsToProcess });
     await runTrackMidiPipeline(input, clock, target, clipsToProcess);
 }

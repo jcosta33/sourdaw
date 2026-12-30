@@ -66,6 +66,11 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/stores', () => ({
+    readSoloWithheldPadTrackIds: () => new Set<string>(),
+    readSoloPadWithholding: () => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    }),
     findActiveVcaTrack: vi.fn(),
     sanitizeTrackSnapshot: vi.fn(),
     getTrackEligibility: vi.fn(),

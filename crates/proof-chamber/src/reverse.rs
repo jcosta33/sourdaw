@@ -6,9 +6,9 @@
 /// flat elsewhere); the next grain's ramp-up overlaps the current grain's
 /// ramp-down and they sum to one, so every captured sample is reproduced by
 /// at least one grain at full or near-full amplitude. An impulse landing on
-/// any phase of the capture window survives the grain boundary — the
-/// pre-overlap design faded both grain ends to zero, erasing transients that
-/// arrived near a buffer swap.
+/// any phase of the capture window survives the grain boundary; fading both
+/// grain ends to zero would erase transients that arrived near a buffer
+/// swap.
 ///
 /// Buffer sizing: the circular buffer is twice the advertised maximum reverse
 /// time, so the oldest live grain read never reaches a position the write
@@ -42,8 +42,8 @@ fn trapezoid_envelope(elapsed: usize, grain_len: usize, ramp: usize) -> f32 {
     }
     // The ramp floors at 1/ramp rather than reaching zero: the grain-edge
     // sample still contributes, so an impulse on any phase of the capture
-    // window survives the boundary (#3792). The pair sums slightly above
-    // one at the ramp's tail — a negligible bump next to losing the sample.
+    // window survives the boundary. The pair sums slightly above one at the
+    // ramp's tail — a negligible bump next to losing the sample.
     let floor = 1.0 / ramp as f32;
     if elapsed < ramp {
         (elapsed as f32 / ramp as f32).max(floor)
@@ -106,7 +106,7 @@ impl ReverseReverb {
             grain_remaining: [0; 2],
             next_grain: 0,
             // Wait one full reverse time before the first grain so the wet
-            // path's onset matches the original design's first buffer swap.
+            // path's onset is not ahead of the first complete capture.
             samples_to_arm: reverse_len,
             mix: 0.3,
             decay: 0.7,
@@ -133,9 +133,6 @@ impl ReverseReverb {
         self.output.reset();
     }
 
-    // Param-name arms here restate the wire vocabulary daw-dsp owns in
-    // `crates/daw-dsp/src/params.rs` (this crate cannot depend on that one);
-    // keep the names in step with it.
     pub fn set_param(&mut self, name: &str, value: f32) {
         if self.output.set_param(name, value) {
             return;
@@ -174,8 +171,8 @@ impl ReverseReverb {
             // Arm a new reverse grain every (window − ramp) samples. The next
             // grain's ramp-up begins exactly when the current grain enters its
             // ramp-down, and the two complementary ramps sum to one — this is
-            // the overlap that carries a transient across the boundary the old
-            // design faded to silence.
+            // the overlap that carries a transient across a grain boundary
+            // without fading the pattern to silence.
             if self.samples_to_arm == 0 {
                 let arm_period = self.reverse_len.saturating_sub(self.crossfade_len).max(1);
                 self.samples_to_arm = arm_period;
@@ -267,8 +264,8 @@ mod tests {
     #[test]
     fn phase_sweep_over_a_small_window_loses_no_impulse() {
         // Every phase position of a small capture window must produce a
-        // significant wet output. The pre-overlap design erased phases near
-        // 0 and near the window end entirely (peak → 0 and 1.32e-6).
+        // significant wet output. Without overlap, phases near 0 and near the
+        // window end would be erased entirely (peak → 0 and 1.32e-6).
         let reverse_len = 512;
         let mut worst_peak = f32::INFINITY;
         let mut worst_phase = 0;
@@ -280,10 +277,10 @@ mod tests {
             }
         }
         // With the trapezoidal envelope, only phases inside the short ramp
-        // regions have attenuated output. The old design's exact-zero phases
-        // are gone; the worst case is a ramp-edge contribution of ~0.5,
-        // further shaped by the output stage's 12 kHz low-pass on a broadband
-        // impulse.
+        // regions have attenuated output. The worst case is a ramp-edge
+        // contribution of ~0.5, further shaped by the output stage's 12 kHz
+        // low-pass on a broadband impulse, so the peak threshold below stays
+        // far below full scale.
         assert!(
             worst_peak > 0.001,
             "phase {worst_phase}: peak {worst_peak} must stay above 0.05 — a transient is being lost at a grain boundary"
@@ -310,8 +307,8 @@ mod tests {
 
     #[test]
     fn production_rate_window_survives_boundary_phases() {
-        // The issue's exact reproduction shape: phases 0 and window−1 are the
-        // boundary cases the old design erased.
+        // The exact reproduction shape: phases 0 and window−1 are the boundary
+        // cases the overlap exists to preserve.
         let reverse_len = 9600;
         for phase in [0, 1, reverse_len / 2, reverse_len - 2, reverse_len - 1] {
             let (_, peak) = impulse_response(phase, reverse_len);

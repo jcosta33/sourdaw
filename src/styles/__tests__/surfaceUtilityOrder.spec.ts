@@ -12,6 +12,8 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '../testing/readStylesheet';
+
 // Every `daw-*` utility in main.css, with what a colour class on the same element may change.
 const surfaces = [
     // A caller may recolour the fill or the shadow of these, for a selected tab say.
@@ -25,6 +27,8 @@ const surfaces = [
     ['daw-readout-well', 'recoloured'],
     // The floor and the seam that other parts are built from.
     ['daw-recess', 'recolouredBorderless'],
+    // A device's screen is the recess over its own bed.
+    ['daw-screen', 'recolouredBorderless'],
     // A select's chevron draws no fill or border, so every colour class on the select still applies.
     ['daw-select-chevron', 'fullyRecoloured'],
     ['daw-flush', 'shadowOnly'],
@@ -106,7 +110,7 @@ const probes = {
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
-const mainStylesheet = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8');
+const mainStylesheet = readStylesheet('src/styles/main.css');
 
 const compiler = await compile(mainStylesheet, {
     base: stylesDirectory,

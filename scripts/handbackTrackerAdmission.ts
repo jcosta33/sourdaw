@@ -154,7 +154,12 @@ function assertNoSuccessorWorktree(
         }
         seenPaths.add(path);
         if (head === proof.head || branch === proof.branch) {
-            fail('handback delivered worktree requires native cleanup');
+            fail(
+                'handback delivered worktree requires native cleanup; ' +
+                    'run pnpm lane:cleanup --status from the protected primary checkout; ' +
+                    'preserve the lane and claim, ask the lane owner to reconcile the reported blocker, then ' +
+                    'replay the same handback only after native cleanup succeeds'
+            );
         }
         if (branch === undefined) {
             continue;

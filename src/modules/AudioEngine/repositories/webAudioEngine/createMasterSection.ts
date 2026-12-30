@@ -209,8 +209,7 @@ export function createMasterSection({ context, mode }: MasterSectionPorts): Mast
             // No worklet support or no SAB: there is no tap to read. Clear the
             // buffer so readPeak reports `null` ("unavailable") rather than a
             // fabricated 0 — which the status bar renders as "-∞ dB",
-            // indistinguishable from a silent mix while audio is playing
-            // (ADR 0012: a downgrade must never be silent).
+            // indistinguishable from a silent mix while audio is playing.
             meterBuffer = null;
             logger.warn(
                 '[audio-engine] master meter not wired ' +
@@ -260,9 +259,8 @@ export function createMasterSection({ context, mode }: MasterSectionPorts): Mast
         if (!meterBuffer) {
             return null;
         }
-        // Read-and-reset of a single f32, deliberately without Atomics (audit
-        // RT-9) — same scalar-meter exception as TrackNode.getPeakLevel.
-        // Rationale in the module header of worklets/meteringProcessor.ts.
+        // Read-and-reset of a single f32, deliberately without Atomics — same
+        // scalar-meter exception as TrackNode.getPeakLevel.
         const peak = meterBuffer[0]!;
         meterBuffer[0] = 0;
         return peak;

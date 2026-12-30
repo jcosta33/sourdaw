@@ -9,6 +9,7 @@ import { type UndoEntry } from '../models/UndoEntry';
 import { isActionEntry } from '../models/UndoEntry';
 import { nextUndoUnit, undoEntryLabel } from '../models/UndoUnit';
 import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
+import { beginUndoNavigation } from '../stores/undoNavigationStore';
 import { undoStore } from '../stores/undoStore';
 
 import { commitRedoTransition } from './commitRedoTransition';
@@ -572,6 +573,13 @@ export type RedoOptions = {
 
 export async function redo(options: RedoOptions = {}): Promise<void> {
     await runUndoRedoExclusive(() =>
-        runAfterPendingRecordingSettlement(() => redoImpl(options.stepOverConflicts ?? true, options.onCommitted))
+        runAfterPendingRecordingSettlement(async () => {
+            const endNavigation = beginUndoNavigation();
+            try {
+                return await redoImpl(options.stepOverConflicts ?? true, options.onCommitted);
+            } finally {
+                endNavigation();
+            }
+        })
     );
 }
