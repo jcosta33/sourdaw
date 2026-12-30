@@ -95,11 +95,45 @@ describe('placeHandleLabels', () => {
     });
 
     it.each([
-        { name: 'two on one point', points: [[140, 36], [140, 36]] },
-        { name: 'three on one point', points: [[140, 36], [140, 36], [140, 36]] },
-        { name: 'three on one point at the top edge', points: [[140, 0], [140, 0], [140, 0]] },
-        { name: 'three on one point at the foot', points: [[140, 72], [140, 72], [140, 72]] },
-        { name: 'three close together', points: [[130, 36], [142, 36], [154, 36]] },
+        {
+            name: 'two on one point',
+            points: [
+                [140, 36],
+                [140, 36],
+            ],
+        },
+        {
+            name: 'three on one point',
+            points: [
+                [140, 36],
+                [140, 36],
+                [140, 36],
+            ],
+        },
+        {
+            name: 'three on one point at the top edge',
+            points: [
+                [140, 0],
+                [140, 0],
+                [140, 0],
+            ],
+        },
+        {
+            name: 'three on one point at the foot',
+            points: [
+                [140, 72],
+                [140, 72],
+                [140, 72],
+            ],
+        },
+        {
+            name: 'three close together',
+            points: [
+                [130, 36],
+                [142, 36],
+                [154, 36],
+            ],
+        },
     ] as const)('keeps names by their dots, covering none, with $name on the lines', ({ points }) => {
         const dots = points.map(([x, y]) => ({ x, y }));
 
@@ -107,12 +141,54 @@ describe('placeHandleLabels', () => {
     });
 
     it.each([
-        { name: 'on one point', points: [[140, 36], [140, 36], [140, 36]] },
-        { name: 'on one point in the top left corner', points: [[4, 0], [4, 0], [4, 0]] },
-        { name: 'on one point in the bottom right corner', points: [[276, 72], [276, 72], [276, 72]] },
-        { name: 'close together across', points: [[100, 36], [112, 36], [124, 36]] },
-        { name: 'close together up and down', points: [[100, 20], [100, 34], [100, 48]] },
-        { name: 'two on the right edge', points: [[276, 36], [276, 36], [200, 36]] },
+        {
+            name: 'on one point',
+            points: [
+                [140, 36],
+                [140, 36],
+                [140, 36],
+            ],
+        },
+        {
+            name: 'on one point in the top left corner',
+            points: [
+                [4, 0],
+                [4, 0],
+                [4, 0],
+            ],
+        },
+        {
+            name: 'on one point in the bottom right corner',
+            points: [
+                [276, 72],
+                [276, 72],
+                [276, 72],
+            ],
+        },
+        {
+            name: 'close together across',
+            points: [
+                [100, 36],
+                [112, 36],
+                [124, 36],
+            ],
+        },
+        {
+            name: 'close together up and down',
+            points: [
+                [100, 20],
+                [100, 34],
+                [100, 48],
+            ],
+        },
+        {
+            name: 'two on the right edge',
+            points: [
+                [276, 36],
+                [276, 36],
+                [200, 36],
+            ],
+        },
     ] as const)('covers neither a name nor a dot with the dots $name', ({ points }) => {
         const dots = points.map(([x, y]) => ({ x, y }));
 
