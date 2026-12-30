@@ -2,31 +2,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { type FermenterNodeResult } from '../../../engine/FermenterNode';
 import { type ToasterNodeResult } from '../../../engine/ToasterNode';
+import { type LevainNoteOnOptions } from '../../../models/NoteInputRequests';
 import { offlineWorkletPlans } from '../../offlineScheduler/offlineWorkletPlans';
 import { prepareOfflineWorkletPlans } from '../../offlineScheduler/prepareOfflineWorkletPlans';
 import { NATIVE_DSP_DEVICE_FACTORIES } from '../nativeDspDeviceFactories';
 
-// Which positional slot each device's own `noteOn` reads, and therefore which
-// adapter the factory table must bind to it.
-//
-// The named request object (`DeviceNoteOnRequest`) removed the *dispatcher's*
-// ability to misroute a note, but it did not make a wrong binding a compile
-// error, and it is worth being precise about why. `bindMelodicNotes` constrains
-// its argument to `(note, velocity, sampleFrame?, channel?) => void` and
-// `bindPadNotes` to `(pad, velocity, midiNote?, sampleFrame?) => void`. Those
-// two types are mutually assignable: same arity, every parameter
-// `number | undefined`, and parameter names play no part in assignability. So
-// `bindMelodicNotes(toaster)` and `bindPadNotes(levain)` both type-check, and
-// either one reproduces exactly the frame/channel swap the named request was
-// introduced to end.
-//
-// This spec is what actually holds the binding. It drives each note-voicing
-// entry of the real factory table with a stub node that records positional
-// arguments, and asserts the slots. Adding an instrument with a third note API,
-// or binding an existing one to the wrong adapter, fails here — it caught
-// Crumbs bound to the pad adapter on the first device added after this landed.
+// Each note-voicing creator binds its concrete engine node type, so a mismatched
+// binder does not compile. These cases drive the real factory table with a stub
+// that records positional arguments and assert the slots each device's own note
+// API reads.
 
-type Recorded = { method: 'noteOn' | 'noteOff'; args: (number | undefined)[] };
+type Recorded = { method: 'noteOn' | 'noteOff'; args: (number | LevainNoteOnOptions | undefined)[] };
 
 const recorded: Recorded[] = [];
 let fermenterNodeOverrides: Partial<
@@ -44,9 +30,8 @@ function makeRecordingNode() {
     return {
         workletNode: {} as AudioWorkletNode,
         ready: Promise.resolve({}),
-        noteOn: (a: number, b: number, c?: number, d?: number, e?: number) => {
-            const args = e === undefined ? [a, b, c, d] : [a, b, c, d, e];
-            recorded.push({ method: 'noteOn', args });
+        noteOn: (a: number, b: number, c?: number, d?: number | LevainNoteOnOptions) => {
+            recorded.push({ method: 'noteOn', args: [a, b, c, d] });
         },
         noteOff: (a: number, b?: number, c?: number, d?: number) => {
             recorded.push({ method: 'noteOff', args: [a, b, c, d] });
@@ -105,21 +90,19 @@ describe('native DSP note bindings map the named request onto each device own no
 
     // Fermenter, Levain, Grand Boule and Crumbs all publish
     // `(note, velocity, sampleFrame?, channel?)`.
-    //
-    // Crumbs was written against Toaster's pad order first, and nothing but a
-    // slot assertion could have said so: the two adapters are mutually
-    // assignable, `tsc` was silent, and a coverage test that only checked the
-    // node came back stayed green. Its live path put `sampleFrame` in the slot
-    // Crumbs discards and the MPE channel in `sampleFrame`, so every scheduled
-    // note voiced at frame 0.
-    it.each(['fermenter', 'levain', 'grand-boule', 'builtin-crumbs'])(
-        '%s receives the frame in slot 3 and the channel in slot 4',
-        async (deviceType) => {
+    it.each([
+        { deviceType: 'fermenter', expected: [60, 100, 480, 3] },
+        { deviceType: 'levain', expected: [60, 100, 480, { channel: 3, articulationId: undefined }] },
+        { deviceType: 'grand-boule', expected: [60, 100, 480, 3] },
+        { deviceType: 'builtin-crumbs', expected: [60, 100, 480, 3] },
+    ])(
+        '$deviceType receives the frame in slot 3 and the channel in its fourth argument',
+        async ({ deviceType, expected }) => {
             const node = await buildNode(deviceType);
 
             node.noteOn?.({ noteOrPad: 60, velocity: 100, sampleFrame: 480, channel: 3 });
 
-            expect(recorded).toEqual([{ method: 'noteOn', args: [60, 100, 480, 3] }]);
+            expect(recorded).toEqual([{ method: 'noteOn', args: expected }]);
         }
     );
 
@@ -143,26 +126,28 @@ describe('native DSP note bindings map the named request onto each device own no
         expect(recorded).toEqual([{ method: 'noteOff', args: expected }]);
     });
 
-    it('levain receives per-note articulation in slot 5', async () => {
+    it('levain receives its per-note articulation in the channel options object', async () => {
         const node = await buildNode('levain');
 
         node.noteOn?.({ noteOrPad: 62, velocity: 96, sampleFrame: 6000, channel: 4, articulationId: 8 });
 
-        expect(recorded).toEqual([{ method: 'noteOn', args: [62, 96, 6000, 4, 8] }]);
+        expect(recorded).toEqual([{ method: 'noteOn', args: [62, 96, 6000, { channel: 4, articulationId: 8 }] }]);
     });
 
     // A melodic device must not be handed a pad request's `midiNote`: there is
     // no slot for it, and putting it in slot 3 is the original defect inverted.
-    it.each(['fermenter', 'levain', 'grand-boule', 'builtin-crumbs'])(
-        '%s ignores midiNote rather than voicing it',
-        async (deviceType) => {
-            const node = await buildNode(deviceType);
+    it.each([
+        { deviceType: 'fermenter', expected: [60, 100, 480, undefined] },
+        { deviceType: 'levain', expected: [60, 100, 480, { channel: undefined, articulationId: undefined }] },
+        { deviceType: 'grand-boule', expected: [60, 100, 480, undefined] },
+        { deviceType: 'builtin-crumbs', expected: [60, 100, 480, undefined] },
+    ])('$deviceType ignores midiNote rather than voicing it', async ({ deviceType, expected }) => {
+        const node = await buildNode(deviceType);
 
-            node.noteOn?.({ noteOrPad: 60, velocity: 100, midiNote: 38, sampleFrame: 480 });
+        node.noteOn?.({ noteOrPad: 60, velocity: 100, midiNote: 38, sampleFrame: 480 });
 
-            expect(recorded).toEqual([{ method: 'noteOn', args: [60, 100, 480, undefined] }]);
-        }
-    );
+        expect(recorded).toEqual([{ method: 'noteOn', args: expected }]);
+    });
 
     // Toaster is pad-addressed: `(pad, velocity, midiNote?, sampleFrame?)`.
     it('toaster receives midiNote in slot 3 and the frame in slot 4', async () => {

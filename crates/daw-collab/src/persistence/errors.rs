@@ -3,7 +3,7 @@ use super::contract::FORMAT_VERSION;
 /// Why `decode_sdaw` refused a byte buffer.
 ///
 /// `Display` is the message the renderer receives through the collaboration
-/// bundle commands, so rewording a variant changes what TypeScript sees.
+/// bundle commands; rewording a variant changes that message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SdawDecodeError {
     /// The container is larger than the container byte budget.
@@ -190,7 +190,7 @@ impl std::error::Error for SdawDecodeError {}
 /// Why saving or loading an .sdaw file failed.
 ///
 /// `Display` is the message the renderer receives through the collaboration
-/// bundle commands, so rewording a variant changes what TypeScript sees.
+/// bundle commands; rewording a variant changes that message.
 #[derive(Debug)]
 pub enum SdawFileError {
     /// The destination path has no UTF-8 file name to derive a temp name from.

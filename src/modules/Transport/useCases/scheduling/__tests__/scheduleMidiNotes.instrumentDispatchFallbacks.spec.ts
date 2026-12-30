@@ -275,7 +275,7 @@ describe('scheduleMidiNotes', () => {
             await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
 
             expect(noteOn).toHaveBeenCalledOnce();
-            expect(noteOn).toHaveBeenCalledWith(62, 96, 6_000, 4, 8);
+            expect(noteOn).toHaveBeenCalledWith(62, 96, 6_000, { channel: 4, articulationId: 8 });
             expect(noteOff).toHaveBeenCalledWith(62, 18_000, 4);
         });
 

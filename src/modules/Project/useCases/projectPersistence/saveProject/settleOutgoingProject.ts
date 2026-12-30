@@ -22,7 +22,7 @@ export async function settleOutgoingProject({
     shouldContinue,
 }: SettleOutgoingProjectInput): Promise<Awaited<ReturnType<typeof saveProjectBeforeReplacement>>> {
     if (owesSaveBeforeReplacement()) {
-        return saveProjectBeforeReplacement();
+        return saveProjectBeforeReplacement({ shouldContinue });
     }
     if ((await confirmBranchLoss({ shouldContinue })) === 'stay') {
         return 'stay';

@@ -34,7 +34,8 @@ type ImportScanState = {
  *
  * Specifiers are collected by walking syntax, not by regex over raw source. Comments and the contents
  * of string and template literals cannot contribute; only real import/require forms at code depth can.
- * Computed dynamic specifiers are enforced separately by `scripts/checkTrustedSnapshotClosure.ts`.
+ * Computed dynamic specifiers cannot be resolved by this static syntax scan and are outside its
+ * guarantee.
  */
 export function snapshotImportSpecifiers(source: string): string[] {
     const specifiers = new Set<string>();

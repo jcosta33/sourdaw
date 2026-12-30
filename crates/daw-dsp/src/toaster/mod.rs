@@ -61,6 +61,35 @@ impl ToasterInstance {
         self.engine.note_off(pad);
     }
 
+    /// Trigger a pad hit owned by one MIDI channel.
+    pub fn note_on_with_channel(&mut self, pad: u8, velocity: f32, midi_note: u8, channel: u8) {
+        self.engine
+            .note_on_channel(pad, velocity, midi_note, channel);
+    }
+
+    /// Release only the voices at `pad` belonging to `channel`.
+    pub fn note_off_with_channel(&mut self, pad: u8, channel: u8) {
+        self.engine.note_off_channel(pad, channel);
+    }
+
+    /// Trigger a pad hit owned by one MIDI channel and source voice identity.
+    pub fn note_on_with_voice(
+        &mut self,
+        pad: u8,
+        velocity: f32,
+        midi_note: u8,
+        channel: u8,
+        voice_id: u32,
+    ) {
+        self.engine
+            .note_on_voice(pad, velocity, midi_note, channel, voice_id);
+    }
+
+    /// Release only the voices at `pad` belonging to `voice_id`.
+    pub fn note_off_with_voice(&mut self, pad: u8, voice_id: u32) {
+        self.engine.note_off_voice(pad, voice_id);
+    }
+
     /// Set a global parameter (master_gain, reverb_*, delay_*).
     pub fn set_param(&mut self, name: &str, value: f32) {
         self.engine.set_param(name, value);

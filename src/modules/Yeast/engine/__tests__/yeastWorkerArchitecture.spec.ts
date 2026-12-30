@@ -39,7 +39,10 @@ describe('Yeast runtime architecture', () => {
 
     it('keeps delayed preview lineage in fixed-capacity storage', () => {
         const repeater = readFileSync(join(yeastRoot, 'workers', 'processors', 'NoteRepeater.ts'), 'utf8');
-        const sidecar = readFileSync(join(yeastRoot, 'workers', 'YeastPreviewSidecar.ts'), 'utf8');
+        const sidecar = [
+            readFileSync(join(yeastRoot, 'workers', 'YeastPreviewSidecar.ts'), 'utf8'),
+            ...collectTypeScriptSources(join(yeastRoot, 'workers', 'previewSidecar')),
+        ].join('\n');
 
         expect(repeater).not.toMatch(/new Map<MidiEvent, YeastPreviewDecisionLineage>/);
         expect(sidecar).not.toMatch(/return \{\s*durationSamples:/);
