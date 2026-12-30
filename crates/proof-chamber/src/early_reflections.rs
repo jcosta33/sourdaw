@@ -88,10 +88,10 @@ impl EarlyReflections {
             // The write above post-increments, so `write_pos - 1` holds the sample
             // that just arrived and a delay of `delay` counts back from there.
             // Counting from `write_pos` instead would make every reflection arrive
-            // one sample early: tap 0 requests 156 samples and would deliver its
-            // first non-zero at 155, which is where the plate and the FDNs' shared
-            // "+155 samples" onset figure came from. It shifts the early pattern by
-            // one sample.
+            // one sample early. At room size 0.5, tap 0 requests 156 samples and
+            // would deliver its first non-zero at 155; the plate's default room
+            // size 0.75 requests 222 and delivers at 221. It shifts the early
+            // pattern by one sample.
             //
             // The shortest reflection is 0.5 ms out at Size 0 because `tap_delay`
             // never returns 0, so this path cannot alias a zero delay to the

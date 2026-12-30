@@ -247,7 +247,7 @@ impl ProofChamber {
             //   user who resets a device would be handed a different damping than
             //   the descriptor advertises. The knob readout cannot be the
             //   tiebreaker: it rounds to whole percent, so 0.0005 and a true zero
-            //   are the same three characters on screen.
+            //   both render `0%` on screen.
             // * It is off the control's grid. The knob is `step={0.001}`, so
             //   0.0005 is not a value the user can return to; once Damp is touched,
             //   the value the device booted at is unreachable. A product default
