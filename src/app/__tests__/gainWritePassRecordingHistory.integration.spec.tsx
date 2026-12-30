@@ -11,7 +11,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import { getAutomationValueAtBeat } from '#/modules/Automation/useCases';
-import { undoStore } from '#/modules/Command/stores';
+import { undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
 import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { transportStore } from '#/modules/Transport/stores';
@@ -446,7 +446,7 @@ describe('Gain Write recording ownership through production composition', () => 
         flushAutomergeStorageWrites();
         await recordFader(0.6, [[2, 0.6]], resetHistory);
         expect(gainLane().writePassComp).toBeUndefined();
-        const entry = undoStore.value?.past.at(-1);
+        const entry = undoHistoryStore.value?.past.at(-1);
         if (entry?.kind !== 'action') {
             throw new Error('Expected the ordinary Touch recording inverse.');
         }
