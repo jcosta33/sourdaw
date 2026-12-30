@@ -2,17 +2,11 @@ import { type DragEvent, type ReactElement } from 'react';
 
 import { FocusScope } from 'radix-ui/internal';
 
-import { Row } from '#/components/layout';
 import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { cn } from '#/utils/Styles/cn';
 
-import { AmbientGlows } from './launchScreen/LaunchCards';
-import { LaunchHomeView } from './launchScreen/LaunchHomeView';
-import {
-    LaunchAllProjectsView,
-    LaunchLoadingView,
-    LaunchTemplateGalleryView,
-} from './launchScreen/LaunchSupportingViews';
+import { LaunchBoard } from './launchScreen/LaunchBoard';
+import { LaunchLoadingView } from './launchScreen/LaunchSupportingViews';
 import { type LaunchFlow, useLaunchFlow } from './launchScreen/useLaunchFlow';
 
 export type LaunchScreenProps = {
@@ -38,7 +32,7 @@ const leaveDropTarget = (event: DragEvent<HTMLDivElement>, flow: LaunchFlow): vo
 // which on a cold start is the body, so it is replaced by landing on the workspace landmark.
 export const LaunchScreen = ({ exiting }: LaunchScreenProps): ReactElement => {
     const flow = useLaunchFlow();
-    const isHome = flow.view === 'home';
+    const takesFiles = flow.view !== 'loading';
 
     return (
         <FocusScope.FocusScope
@@ -54,28 +48,22 @@ export const LaunchScreen = ({ exiting }: LaunchScreenProps): ReactElement => {
                 role="dialog"
                 aria-modal="true"
                 aria-label="Sourdaw — start a project"
-                data-surface-theme="dark"
                 className={cn(
-                    'fixed inset-0 z-[9999] overflow-hidden transition-[opacity,scale] duration-650 ease-in-out motion-reduce:transition-none',
-                    exiting && 'pointer-events-none scale-[1.03] opacity-0 motion-reduce:scale-100'
+                    'fixed inset-0 z-[9999] overflow-y-auto bg-surface-app text-[13px] leading-[1.3] text-foreground tabular-nums select-none transition-opacity duration-200 ease-in-out motion-reduce:transition-none',
+                    exiting && 'pointer-events-none opacity-0'
                 )}
-                style={{
-                    background:
-                        'radial-gradient(ellipse at 50% 35%, rgba(217,119,6,0.10) 0%, rgba(0,0,0,0) 65%), hsl(220,14%,5%)',
-                }}
-                onDragOver={isHome ? (event) => acceptDrop(event, flow) : undefined}
-                onDragLeave={isHome ? (event) => leaveDropTarget(event, flow) : undefined}
-                onDrop={isHome ? flow.handleDrop : undefined}
+                onDragOver={takesFiles ? (event) => acceptDrop(event, flow) : undefined}
+                onDragLeave={takesFiles ? (event) => leaveDropTarget(event, flow) : undefined}
+                onDrop={takesFiles ? flow.handleDrop : undefined}
             >
-                <AmbientGlows />
-                <Row justify="center" className="h-full p-6">
-                    {isHome ? <LaunchHomeView flow={flow} /> : null}
-                    {flow.view === 'grid' ? <LaunchTemplateGalleryView flow={flow} /> : null}
-                    {flow.view === 'all-projects' ? <LaunchAllProjectsView flow={flow} /> : null}
-                    {flow.view === 'loading' ? (
+                {flow.view === 'loading' ? (
+                    // The wait is drawn for a dark ground in either theme.
+                    <div data-surface-theme="dark" className="flex min-h-full items-center justify-center bg-surface-app p-6">
                         <LaunchLoadingView loadingName={flow.loadingName} quipIndex={flow.quipIndex} />
-                    ) : null}
-                </Row>
+                    </div>
+                ) : (
+                    <LaunchBoard flow={flow} />
+                )}
             </div>
         </FocusScope.FocusScope>
     );

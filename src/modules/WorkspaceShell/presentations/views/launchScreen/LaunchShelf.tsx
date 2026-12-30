@@ -1,0 +1,68 @@
+import { type ReactElement, useId } from 'react';
+
+import { Button } from '#/components/ui/button';
+import { StoredProjectsList, TemplateGallery } from '#/modules/Project/presentations/views';
+import { cn } from '#/utils/Styles/cn';
+
+import { type LaunchFlow } from './useLaunchFlow';
+
+type FlowProps = {
+    flow: LaunchFlow;
+};
+
+const SHELF_CLASS = 'daw-panel-surface flex min-h-0 min-w-0 flex-col rounded-[6px] px-[19px] pt-[21px]';
+
+const ShelfHeading = (): ReactElement => (
+    <div className="min-w-0">
+        <h2 className="text-xl">Create a project</h2>
+        <p className="mt-0.5 text-xs leading-[15px] text-text-tertiary">
+            Start empty, use a template, or explore a demo.
+        </p>
+    </div>
+);
+
+/** The right plate: start from something made. */
+export const LaunchShelf = ({ flow }: FlowProps): ReactElement => {
+    // The New Project key starts the empty project, so it has no card here.
+    const recipes = flow.templates.filter((template) => template.category !== 'empty');
+
+    return (
+        // The gallery's scroll area pads 8px below its last card, which makes up the plate's foot.
+        <div className={cn(SHELF_CLASS, 'pb-[11px]')}>
+            <TemplateGallery
+                layout="launch"
+                heading={<ShelfHeading />}
+                templates={recipes}
+                onSelect={flow.handleTemplateSelect}
+                className="flex-1"
+            />
+        </div>
+    );
+};
+
+/** Every stored project, in the right plate's place. */
+export const LaunchAllProjects = ({ flow }: FlowProps): ReactElement => {
+    const headingId = useId();
+
+    return (
+        <section aria-labelledby={headingId} className={cn(SHELF_CLASS, 'gap-4 overflow-y-auto pb-[19px]')}>
+            <div className="flex items-center justify-between gap-6">
+                <h2 id={headingId} className="text-xl">
+                    All projects
+                </h2>
+                <Button type="button" onClick={() => flow.setView('home')}>
+                    Back to home
+                </Button>
+            </div>
+            <StoredProjectsList
+                entries={flow.storedProjects}
+                loading={flow.storedProjectsLoading}
+                error={flow.storedProjectsError}
+                activeKey={null}
+                openingKey={flow.openingKey}
+                onSelect={flow.handleStoredProjectSelect}
+                onRetry={flow.handleRetryStoredProjects}
+            />
+        </section>
+    );
+};

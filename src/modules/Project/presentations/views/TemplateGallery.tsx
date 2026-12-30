@@ -8,19 +8,35 @@ import { type GalleryFilter, TEMPLATE_TABS } from '../components/templateCategor
 
 import { TemplatePreviewThumb } from './TemplatePreviewThumb';
 
-const COLUMN_CLASSES = {
-    2: 'grid-cols-2',
-    // Three cards of 180px and their two 16px gaps: any narrower and the summaries clip.
-    3: 'grid-cols-2 @min-[572px]:grid-cols-3',
-    4: 'grid-cols-2 @min-[572px]:grid-cols-3 @min-[880px]:grid-cols-4',
-} as const;
+// Three cards of 180px and their two 16px gaps: any narrower and the summaries clip.
+const DIALOG_COLUMNS = 'grid-cols-2 @min-[572px]:grid-cols-3 @min-[880px]:grid-cols-4';
 
-type Columns = keyof typeof COLUMN_CLASSES;
+// The launch shelf stands beside its start plate from 960px of window and takes the whole width below that,
+// so the window says which of the two it is and the shelf's own width says how many fit.
+const LAUNCH_COLUMNS = 'grid-cols-2 max-[960px]:@min-[568px]:grid-cols-3 min-[960px]:@min-[556px]:grid-cols-4';
+
+/** How the gallery is laid out in each place it stands. */
+const LAYOUTS = {
+    dialog: {
+        headRow: '@min-[620px]:flex-row @min-[620px]:items-center',
+        tabs: '@min-[620px]:shrink-0',
+        tabsBesideHeading: '@min-[620px]:ml-auto',
+        templates: DIALOG_COLUMNS,
+        demos: DIALOG_COLUMNS,
+    },
+    launch: {
+        headRow: '@min-[568px]:flex-row @min-[568px]:items-center @min-[568px]:gap-6',
+        tabs: '@min-[568px]:shrink-0',
+        tabsBesideHeading: '@min-[568px]:ml-auto',
+        templates: cn(LAUNCH_COLUMNS, 'min-[960px]:@min-[802px]:grid-cols-5'),
+        demos: LAUNCH_COLUMNS,
+    },
+} as const;
 
 type TemplateGroupProps = {
     title: string;
     caption: string;
-    columns: Columns;
+    columns: string;
     format: 'template' | 'demo';
     templates: readonly TemplateCardTemplate[];
     onSelect: (templateId: string) => void;
@@ -41,7 +57,7 @@ const TemplateGroup = ({
             <h3 className="text-[13px] leading-[18px] text-muted-foreground">{title}</h3>
             <p className="min-w-0 truncate text-[11px] leading-[15px] text-text-tertiary">{caption}</p>
         </div>
-        <div className={cn('grid gap-x-4 gap-y-[18px]', COLUMN_CLASSES[columns])}>
+        <div className={cn('grid gap-x-4 gap-y-[18px]', columns)}>
             {templates.map((template) => (
                 <TemplateCard
                     key={template.id}
@@ -62,10 +78,8 @@ type TemplateGalleryProps = {
     disabled?: boolean;
     /** Sits on the left of the tabs row. */
     heading?: ReactNode;
-    /** How many templates stand side by side when there is room. */
-    templatesAcross?: Columns;
-    /** How many demos stand side by side when there is room. */
-    demosAcross?: Columns;
+    /** `launch` is the start screen's shelf: up to five templates and four demos across. */
+    layout?: keyof typeof LAYOUTS;
     className?: string;
 };
 
@@ -75,10 +89,10 @@ export const TemplateGallery = ({
     initialCategory = 'all',
     disabled = false,
     heading,
-    templatesAcross = 4,
-    demosAcross = 4,
+    layout = 'dialog',
     className,
 }: TemplateGalleryProps): ReactElement => {
+    const classes = LAYOUTS[layout];
     const [category, setCategory] = useState<GalleryFilter>(initialCategory);
     const tabsId = useId();
     const panelId = `${tabsId}-panel`;
@@ -93,7 +107,7 @@ export const TemplateGallery = ({
             <div
                 className={cn(
                     '-m-2 flex shrink-0 flex-col items-start gap-3 overflow-hidden p-2 [scrollbar-gutter:stable]',
-                    '@min-[620px]:flex-row @min-[620px]:items-center'
+                    classes.headRow
                 )}
             >
                 {heading}
@@ -104,7 +118,7 @@ export const TemplateGallery = ({
                     activeId={category}
                     onChange={setCategory}
                     panelId={panelId}
-                    className={cn('max-w-full @min-[620px]:shrink-0', heading ? '@min-[620px]:ml-auto' : undefined)}
+                    className={cn('max-w-full', classes.tabs, heading ? classes.tabsBesideHeading : undefined)}
                 />
             </div>
             {/* The padding leaves room for a card's hover fill and focus outline. */}
@@ -118,7 +132,7 @@ export const TemplateGallery = ({
                     <TemplateGroup
                         title="Templates"
                         caption="Pre-baked recipes"
-                        columns={templatesAcross}
+                        columns={classes.templates}
                         format="template"
                         templates={starters}
                         onSelect={onSelect}
@@ -129,7 +143,7 @@ export const TemplateGallery = ({
                     <TemplateGroup
                         title="Demos"
                         caption="Hear what's cooking"
-                        columns={demosAcross}
+                        columns={classes.demos}
                         format="demo"
                         templates={demos}
                         onSelect={onSelect}

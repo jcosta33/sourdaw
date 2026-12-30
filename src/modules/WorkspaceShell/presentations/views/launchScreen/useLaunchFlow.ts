@@ -1,8 +1,10 @@
 import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
 
+import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import {
     confirmBranchLoss,
     createFromTemplate,
@@ -22,12 +24,11 @@ import {
     PROJECT_ACTIVATION_FAILURE_MESSAGE,
     RECENT_PROJECTS_LIMIT,
     UNSUPPORTED_DROP_MESSAGE,
-    type GalleryCategory,
     type LaunchView,
     type ReadableStoredProject,
     type RecentProject,
     type StoredProject,
-} from './LaunchCards';
+} from './launchShared';
 
 const QUIP_ROTATION_MS = 2200;
 const STORED_PROJECTS_LOAD_ERROR = 'Could not load stored projects. Please try again.';
@@ -317,9 +318,10 @@ const createLaunchDawActions = ({
 
 export type LaunchFlow = {
     view: LaunchView;
-    galleryCategory: GalleryCategory;
     loadingName: string;
     importingDawProject: boolean;
+    /** A project is open and settled, so there is something to export. */
+    canExportDawProject: boolean;
     isDragOver: boolean;
     quipIndex: number;
     recentProjects: RecentProject[];
@@ -333,7 +335,6 @@ export type LaunchFlow = {
     handleNewProject: () => void;
     handleImportDawProject: () => void;
     handleExportDawProject: () => void;
-    handleOpenGrid: (category: GalleryCategory) => void;
     handleOpenAllProjects: () => void;
     handleRetryStoredProjects: () => void;
     handleRecentProjectSelect: (entry: RecentProject) => void;
@@ -419,7 +420,6 @@ const useLaunchLifecycle = (
 
 export const useLaunchFlow = (): LaunchFlow => {
     const [view, setView] = useState<LaunchView>('home');
-    const [galleryCategory, setGalleryCategory] = useState<GalleryCategory>('all');
     const [loadingName, setLoadingName] = useState('');
     const [openingKey, setOpeningKey] = useState<string | null>(null);
     const [importingDawProject, setImportingDawProject] = useState(false);
@@ -430,6 +430,7 @@ export const useLaunchFlow = (): LaunchFlow => {
     const stored = useStoredProjectsState();
     useLaunchLifecycle(view, setView, stored.requestRefresh);
     const templates = getTemplates();
+    const project = useStore(projectStore, defaultProjectStoreState);
     const quipIndex = useQuipRotation(view);
     const projectActions = useLaunchProjectActions({
         templates,
@@ -447,11 +448,6 @@ export const useLaunchFlow = (): LaunchFlow => {
         setRecentProjects,
     });
 
-    const handleOpenGrid = (category: GalleryCategory): void => {
-        setGalleryCategory(category);
-        setView('grid');
-    };
-
     const handleOpenAllProjects = (): void => {
         setView('all-projects');
         stored.requestRefresh();
@@ -459,9 +455,9 @@ export const useLaunchFlow = (): LaunchFlow => {
 
     return {
         view,
-        galleryCategory,
         loadingName,
         importingDawProject,
+        canExportDawProject: project.initialized && !project.loading,
         isDragOver,
         quipIndex,
         recentProjects,
@@ -472,7 +468,6 @@ export const useLaunchFlow = (): LaunchFlow => {
         templates,
         setView,
         setIsDragOver,
-        handleOpenGrid,
         handleOpenAllProjects,
         handleRetryStoredProjects: stored.requestRefresh,
         handleDrop,
