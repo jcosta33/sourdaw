@@ -282,6 +282,7 @@ const ProofMacroStages = ({
                         bypassKey={bypassKey}
                         color={color}
                         label={label}
+                        onPatchChange={onPatchChange}
                         control={
                             <ProofMacroControl
                                 moduleIdx={moduleIdx}
