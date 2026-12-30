@@ -510,6 +510,61 @@ describe('Scoring reference gesture authority and shipped DSP', () => {
     );
 });
 
+describe('Scoring saved reference reconstruction', () => {
+    it('restores the committed A4 reference into a fresh strip and its shipped detector', async () => {
+        const { TunerPanel } = runtime.tuner;
+        render(<TunerPanel deviceId={DEVICE_ID} />);
+        const slider = screen.getByRole('slider', { name: 'Concert A reference' });
+        const reference = 446;
+        const endY = 200 - ((reference - INITIAL_REFERENCE) / 90) * 150;
+        fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 200 });
+        fireEvent.pointerMove(slider, { pointerId: 1, clientY: endY });
+        fireEvent.pointerUp(slider, { pointerId: 1, clientY: endY });
+        await waitFor(() => expect(rawReference()).toBe(reference));
+        expect(projectedReference()).toBe(reference);
+
+        const savedTracks = structuredClone(runtime.arrangementStores.trackStore.value?.tracks);
+        if (!savedTracks) {
+            throw new Error('The committed project tracks are unavailable');
+        }
+        const engine = runtime.audio.readAudioEngine();
+        const originalStrip = engine.ensureTrackStrip(TRACK_ID);
+        scoringNode?.destroy();
+        scoringNode = undefined;
+        engine.removeTrackStrip(TRACK_ID);
+        workletHosts.length = 0;
+        animationFrames.clear();
+        latestTelemetry = undefined;
+        runtime.audio.configureAudioDeviceRuntimeSink({
+            ...createNoopAudioDeviceRuntimeSink(),
+            updateTunerTelemetry: (deviceId, reading) => {
+                if (deviceId === DEVICE_ID) {
+                    latestTelemetry = reading;
+                    runtime.tunerStores.updateTunerTelemetry(deviceId, reading);
+                }
+            },
+        });
+        runtime.arrangementStores.trackStore.set({
+            ...runtime.arrangementStores.defaultTrackState,
+            tracks: savedTracks,
+        });
+        const result = runtime.arrangement.projectTrackToLiveStrip({ trackId: TRACK_ID });
+        expect(result?.acceptance).toBe('accepted');
+        const freshStrip = engine.ensureTrackStrip(TRACK_ID);
+        expect(freshStrip).not.toBe(originalStrip);
+        await waitFor(() => {
+            const host = workletHosts.at(-1);
+            expect(host).toBeDefined();
+            expect(Object.is(freshStrip.deviceNodes[0]?.inputNode, host)).toBe(true);
+        });
+        act(() => {
+            detect(reference);
+        });
+        expect(slider).toHaveAttribute('aria-valuenow', String(reference));
+        expect(projectedReference()).toBe(reference);
+    });
+});
+
 describe('Scoring Scala import through the production panel and shipped WASM', () => {
     it('shows the description returned by the processor after selecting a Scala file', async () => {
         const scala = [
