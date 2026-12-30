@@ -25,10 +25,8 @@ use proof_chamber::PROOF_CHAMBER_BLOCK_FRAMES;
 /// state (`FdnReverb::update_absorptive_filters`)
 /// rather than from the state at their own write time.
 ///
-/// So a record builds the same device whatever order it is drawn in, which is
-/// what a test renders both ways
-/// to prove, and [`precedence_first`] with this empty law is the identity over
-/// it.
+/// So a record builds the same device whatever order it is drawn in, and
+/// [`precedence_first`] with this empty law is the identity over it.
 ///
 /// Kept as a law rather than special-cased at the call site so the record build
 /// stays one code path with the other bodies': a reverb name that does come to
