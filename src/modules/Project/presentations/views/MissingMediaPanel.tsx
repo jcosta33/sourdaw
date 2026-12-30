@@ -20,6 +20,9 @@ function describeRepair(
     item: MissingMediaItem,
     eligibility: ReturnType<typeof readRelinkAudioSourceEligibility>
 ): string {
+    if (item.kind === 'loopStationSlot') {
+        return 'Loop Station audio is unavailable; this slot cannot be relinked here';
+    }
     if (item.kind === 'frozenTrack') {
         return 'Unfreeze the track to re-render its audio';
     }
@@ -37,6 +40,9 @@ function describeRepair(
  * track and buffer. The clip id is the only disambiguator, and a frozen track
  * has exactly one frozen buffer, so its track id serves. */
 function rowKey(item: MissingMediaItem): string {
+    if (item.kind === 'loopStationSlot') {
+        return `loopStationSlot:${item.slotId}`;
+    }
     if (item.kind === 'frozenTrack') {
         return `frozenTrack:${item.trackId}`;
     }
@@ -143,10 +149,14 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
     // detail view states both when they diverge.
     const fileCount = new Set(items.map((item) => item.bufferId)).size;
     const summary = `${String(fileCount)} ${fileCount === 1 ? 'file' : 'files'} missing`;
-    const referenceNote =
+    const hasLoopSlots = items.some((item) => item.kind === 'loopStationSlot');
+    let referenceNote =
         items.length === fileCount
             ? null
             : `Used by ${String(items.length)} clips and tracks — relinking a file repairs every place it is used.`;
+    if (hasLoopSlots && items.length !== fileCount) {
+        referenceNote = `Used by ${String(items.length)} references. Loop Station slots cannot be relinked here.`;
+    }
     return (
         <div className="relative">
             <Popover open={open} onOpenChange={setOpen}>

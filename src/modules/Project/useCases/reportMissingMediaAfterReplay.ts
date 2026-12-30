@@ -19,8 +19,14 @@ export function reportMissingMediaAfterReplay(newlyMissingBufferIds: readonly st
     if (restored.length === 0) {
         return;
     }
+
+    let repair = 'relink the audio files';
+    if (restored.some((item) => item.kind === 'loopStationSlot')) {
+        repair = 'open Missing Media for details; Loop Station audio cannot be relinked here';
+    }
+
     notifyUser(
-        `Audio missing from storage for: ${summarizeMissingMediaLabels(restored)} — relink the audio files`,
+        `Audio missing from storage for: ${summarizeMissingMediaLabels(restored)} — ${repair}`,
         'warning'
     );
 }

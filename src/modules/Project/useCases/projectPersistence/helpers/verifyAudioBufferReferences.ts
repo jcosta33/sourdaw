@@ -26,8 +26,13 @@ export function verifyAudioBufferReferences(): void {
         return;
     }
 
+    let repair = 're-import the audio files';
+    if (items.some((item) => item.kind === 'loopStationSlot')) {
+        repair = 'open Missing Media for details; Loop Station audio cannot be relinked here';
+    }
+
     notifyUser(
-        `Missing audio buffers for: ${summarizeMissingMediaLabels(items)} — re-import the audio files`,
+        `Missing audio buffers for: ${summarizeMissingMediaLabels(items)} — ${repair}`,
         'warning'
     );
 }
