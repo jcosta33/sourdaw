@@ -1,0 +1,78 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { AutomationLane } from '../AutomationLane';
+
+vi.mock('../../AutomationLane/VelocityLane', () => ({
+    VelocityLane: () => <div data-testid="velocity-lane">Velocity Lane</div>,
+}));
+
+/** jsdom lays nothing out, so the scroll offset is a plain property the test writes. */
+const renderLanes = () => {
+    const scrollRef = { current: null as HTMLDivElement | null };
+    const view = render(
+        <AutomationLane
+            clipId="clip-1"
+            trackId="track-1"
+            selectedNoteIds={new Set()}
+            beatWidth={40}
+            contentWidth={1600}
+            scrollRef={scrollRef}
+        />
+    );
+    const scroller = scrollRef.current!;
+    Object.defineProperty(scroller, 'scrollLeft', { value: 0, writable: true, configurable: true });
+    return { view, scroller };
+};
+
+const chooseLane = (lane: string): void => {
+    fireEvent.change(screen.getByLabelText('Automation lane type'), { target: { value: lane } });
+};
+
+const scrollTo = (scroller: HTMLElement, left: number): void => {
+    scroller.scrollLeft = left;
+    fireEvent.scroll(scroller);
+};
+
+const readClip = (scroller: HTMLElement): string => scroller.style.getPropertyValue('clip-path');
+
+describe('the lead-in of a point lane', () => {
+    it('gives up one pixel for each pixel scrolled, up to the whole lead', () => {
+        const { scroller } = renderLanes();
+        chooseLane('cc1');
+        const clips = [readClip(scroller)];
+
+        for (const left of [3, 5, 400, 0]) {
+            scrollTo(scroller, left);
+            clips.push(readClip(scroller));
+        }
+
+        expect(clips).toEqual([
+            'inset(0 0 0 0px)',
+            'inset(0 0 0 3px)',
+            'inset(0 0 0 5px)',
+            'inset(0 0 0 5px)',
+            'inset(0 0 0 0px)',
+        ]);
+    });
+
+    it('is already clipped when the lane opens on a scrolled scroller', () => {
+        const { scroller } = renderLanes();
+        scroller.scrollLeft = 400;
+
+        chooseLane('cc1');
+
+        expect(readClip(scroller)).toBe('inset(0 0 0 5px)');
+    });
+
+    it('leaves no clip behind for the velocity lane', () => {
+        const { scroller } = renderLanes();
+        scroller.scrollLeft = 400;
+        chooseLane('cc1');
+        expect(readClip(scroller)).toBe('inset(0 0 0 5px)');
+
+        chooseLane('velocity');
+
+        expect(readClip(scroller)).toBe('');
+    });
+});

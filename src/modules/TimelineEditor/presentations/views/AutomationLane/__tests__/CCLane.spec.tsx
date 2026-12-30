@@ -695,6 +695,7 @@ describe('CCLane', () => {
             // Half of the 10px press area lies left of beat 0, and the lane clips that much further out.
             expect(point.style.left).toBe('0px');
             expect(point).toHaveClass('size-2.5', '-translate-x-1/2');
+            expect(screen.getByRole('toolbar')).toHaveClass('overflow-clip');
             expect(screen.getByRole('toolbar').style.overflowClipMargin).toBe('5px');
 
             fireEvent.click(point, { clientX: -4, clientY: 40 });
