@@ -346,13 +346,14 @@ fn saturation_curve_does_nothing_while_saturation_is_off() {
 
 #[test]
 fn saturation_curve_defaults_to_tanh() {
-    let untouched = render(&SATURATING);
+    let implicit_curve = render(&SATURATING);
     let explicit = render_with_curve(DEFAULT_SATURATION_CURVE);
     assert!(
-        identical(&untouched, &explicit),
-        "untouched Plate must match explicit saturation_type={DEFAULT_SATURATION_CURVE}; \
-         peak difference {:e}",
-        max_delta(&untouched, &explicit)
+        identical(&implicit_curve, &explicit),
+        "Plate with saturation=1.0, decay=0.9 and no saturation_type write \
+         must match explicit saturation_type={DEFAULT_SATURATION_CURVE}; peak \
+         difference {:e}",
+        max_delta(&implicit_curve, &explicit)
     );
 }
 
