@@ -1383,4 +1383,42 @@ describe('TrackDevicesSection', () => {
         expect(screen.getByText('CLAP')).toHaveClass('min-w-0');
         expect(screen.getByText('CLAP')).not.toHaveClass('group-hover/device:opacity-0');
     });
+
+    it('names an unscanned plugin card with the format of the name the project stores it by', () => {
+        const track = externalPluginTrack('path-hash', 'unscanned-instance', 'Unscanned');
+        const devices = track.devices.map((device) => ({ ...device, externalPluginPortableId: 'vst3:com.vendor.x' }));
+
+        render(<TrackDevicesSection track={{ ...track, devices }} onSelectDevice={mockOnSelectDevice} />);
+
+        expect(within(screen.getByTestId('device-card-external-slot')).getByText('VST3')).toBeInTheDocument();
+    });
+
+    it('leaves the device closed on a click of the status row, the row padding or a disabled lamp', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockActivationState.mockReturnValue({
+            byInstanceId: { 'gone-instance': { status: 'error', message: 'the plugin is gone' } },
+        });
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'gone-instance', 'Gone CLAP')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+        const lamp = screen.getByRole('button', { name: 'Gone CLAP unavailable' });
+        const headRow = lamp.parentElement;
+        if (!headRow) {
+            throw new Error('expected the lamp to sit in the head row');
+        }
+
+        fireEvent.click(screen.getByText('Unavailable'));
+        fireEvent.click(screen.getByText('the plugin is gone'));
+        fireEvent.click(headRow);
+        fireEvent.click(screen.getByTestId('device-card-external-slot'));
+        fireEvent.click(lamp);
+
+        expect(lamp).toBeDisabled();
+        expect(mockOnSelectDevice).not.toHaveBeenCalled();
+        expect(mockShowDevicePanelForType).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).not.toHaveBeenCalled();
+    });
 });

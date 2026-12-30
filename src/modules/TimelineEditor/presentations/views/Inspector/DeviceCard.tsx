@@ -47,10 +47,10 @@ const REVEALED_CLASS_NAME =
 const CONCEALED_CLASS_NAME =
     'group-hover/device:opacity-0 group-has-[:focus-visible]/device:opacity-0 [@media(hover:none)]:min-w-0 [@media(hover:none)]:opacity-100! [@media(any-pointer:coarse)]:min-w-0 [@media(any-pointer:coarse)]:opacity-100!';
 
-function describeDeviceKind(device: Device, scannedFormat: string | undefined) {
+function describeDeviceKind(device: Device, pluginFormat: string | undefined) {
     const descriptor = getPluginById(device.type);
     if (!descriptor) {
-        return { Icon: Plug, label: scannedFormat?.toUpperCase() ?? '' };
+        return { Icon: Plug, label: pluginFormat?.toUpperCase() ?? '' };
     }
     const { category, name } = descriptor;
     const Icon = CATEGORY_ICONS[category];
@@ -148,7 +148,7 @@ type DeviceOpenKeyProps = {
 };
 
 const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): ReactElement => {
-    const { Icon, label } = describeDeviceKind(device, slot.scannedFormat);
+    const { Icon, label } = describeDeviceKind(device, slot.pluginFormat);
     const quiet = device.bypassed || slot.unavailable;
     const editorOpen = slot.editor?.isOpen === true;
 

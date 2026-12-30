@@ -1,6 +1,7 @@
 import { isExternalPluginDeviceType } from '#/modules/Arrangement/useCases';
 import { type ExternalPluginActivationStatus, type PluginGuiStatus } from '#/modules/PluginHost/stores';
 import { findScannedPluginForDevice, hasUnresolvedExternalPluginRestoreFailure } from '#/modules/PluginHost/useCases';
+import { parsePortablePluginId } from '#/utils/parsePortablePluginId';
 
 import { type Device } from '../../../models/TrackViewTypes';
 
@@ -29,7 +30,8 @@ export type DeviceSlot = {
     editor: DeviceEditor | null;
     /** A failed restore stands: the project keeps the saved state and the plugin runs on its defaults. */
     canReplaceState: boolean;
-    scannedFormat: string | undefined;
+    /** An external plugin's format, from the scan or else from the name the project stores it by. */
+    pluginFormat: string | undefined;
 };
 
 type HostedSlot = Pick<DeviceSlot, 'editor' | 'editorFailure' | 'canReplaceState'>;
@@ -51,11 +53,12 @@ function isUnavailable(device: Device, host: DeviceHostState): boolean {
     return readActivation(device, host)?.status === 'error';
 }
 
-function readScannedFormat(device: Device, host: DeviceHostState): string | undefined {
+function readPluginFormat(device: Device, host: DeviceHostState): string | undefined {
     if (!isExternalPluginDeviceType(device.type)) {
         return undefined;
     }
-    return findScannedPluginForDevice(device, host.supportedPlugins)?.format;
+    const scannedFormat = findScannedPluginForDevice(device, host.supportedPlugins)?.format;
+    return scannedFormat ?? parsePortablePluginId(device.externalPluginPortableId)?.format;
 }
 
 function readHostedSlot(device: Device, host: DeviceHostState): HostedSlot {
@@ -79,7 +82,7 @@ export function deriveDeviceSlot(device: Device, host: DeviceHostState): DeviceS
     return {
         unavailable: isUnavailable(device, host),
         activationMessage: readActivation(device, host)?.message,
-        scannedFormat: readScannedFormat(device, host),
+        pluginFormat: readPluginFormat(device, host),
         ...readHostedSlot(device, host),
     };
 }
