@@ -563,6 +563,53 @@ describe('Explain reaches the shared answer kernel', () => {
         }
     );
 
+    it.each(['explain', 'plan'] as const)('grounds Mixer output navigation through %s', async (mode) => {
+        await selectHostedFixture();
+        const state = trackStore.value!;
+        const busId = 'vocal-bus';
+        trackStore.set({
+            ...state,
+            tracks: [
+                ...state.tracks.map((track) => (track.id === vocalId ? { ...track, outputId: busId } : track)),
+                createTrack({ id: busId, name: 'Vocal Bus', kind: 'bus' }),
+            ],
+        });
+        flushAutomergeStorageWrites();
+        const reply = 'Vocal routes to Vocal Bus. Use the channel I/O section and Out menu to choose Master.';
+        script([
+            [{ id: 'routing', name: 'project.query', arguments: { type: 'routing-graph' } }],
+            [{ ...answer, arguments: { answer: reply, receiptIds: ['routing'] } }],
+        ]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where does Vocal route, and how do I route it to Master in the Mixer?', { mode });
+        } finally {
+            verifyProject();
+        }
+        const run = agentRunStore.value?.runs[0];
+        expect(run).toMatchObject({ mode, phase: 'completed' });
+        const receipt = run?.plan?.applicationToolReceipts?.find((entry) => entry.callId === 'routing');
+        expect(receipt).toMatchObject({ toolName: 'project.query', status: 'success', error: null });
+        const data = asRecord(receipt?.data);
+        expect(data.items).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ id: `${vocalId}:output`, sourceId: vocalId, targetId: busId }),
+            ])
+        );
+        expect(chatStore.value?.messages.at(-1)?.answerEvidence?.map((entry) => entry.callId)).toEqual(['routing']);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        const toolNames = tools.map((tool) => tool.function.name);
+        if (mode === 'explain') {
+            expect(toolNames).not.toContain('command.batch.propose');
+            expect(systemPrompt).toMatch(/Mixer I\/O → Out[^.!?]*Master[^.!?]*eligible existing buses/);
+        } else {
+            expect(toolNames).toContain('command.batch.propose');
+            expect(systemPrompt).not.toContain('Mixer I/O → Out');
+        }
+    });
+
     it('grounds browser audio processing profile navigation through Explain', async () => {
         await selectHostedFixture();
         const profileAnswer =
