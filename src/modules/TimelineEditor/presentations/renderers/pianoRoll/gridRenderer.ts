@@ -105,7 +105,10 @@ function drawTimeLines(input: DrawNoteGridInput): void {
     const beatLine = resolveToken('--color-piano-roll-line-beat', 'rgba(255, 240, 218, 0.09)');
     const snapLine = resolveToken('--color-piano-roll-line-snap', 'rgba(255, 240, 218, 0.03)');
     const height = visiblePitches.length * rowHeight;
-    const stepsPerBeat = gridSnap < 1 ? Math.round(1 / gridSnap) : 1;
+    let stepsPerBeat = 1;
+    if (gridSnap < 1) {
+        stepsPerBeat = Math.round(1 / gridSnap);
+    }
 
     const firstBeat = Math.max(0, Math.floor(startPx / beatWidth));
     const lastBeat = Math.ceil((startPx + widthPx) / beatWidth);

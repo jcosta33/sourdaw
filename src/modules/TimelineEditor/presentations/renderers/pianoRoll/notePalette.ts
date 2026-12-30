@@ -50,7 +50,10 @@ function parseOpaque(color: string, fallback: string): Rgba {
 
 function parseShare(value: string, fallback: number): number {
     const percent = parseFloat(value);
-    return Number.isFinite(percent) ? percent / 100 : fallback;
+    if (Number.isFinite(percent)) {
+        return percent / 100;
+    }
+    return fallback;
 }
 
 function toCss(color: Rgba): string {
@@ -60,8 +63,12 @@ function toCss(color: Rgba): string {
 
 function labelInkFor(fill: Rgba): string {
     const [red, green, blue] = clampRgba(fill);
-    const linear = (channel: number): number =>
-        channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    const linear = (channel: number): number => {
+        if (channel <= 0.04045) {
+            return channel / 12.92;
+        }
+        return ((channel + 0.055) / 1.055) ** 2.4;
+    };
     const luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
     return luminance > BLACK_INK_LUMINANCE ? '#000000' : '#ffffff';
 }

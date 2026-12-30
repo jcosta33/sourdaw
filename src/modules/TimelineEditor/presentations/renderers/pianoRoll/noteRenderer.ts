@@ -183,7 +183,7 @@ function paintPointedEnds(ctx: CanvasRenderingContext2D, rect: NoteRect): void {
     if (rect.width < POINTED_MIN_WIDTH) {
         return;
     }
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.fillStyle = resolveToken('--color-piano-roll-note-pointed', 'rgba(255, 255, 255, 0.3)');
     ctx.fillRect(rect.left, rect.top, POINTED_END_WIDTH, rect.height);
     ctx.fillRect(rect.left + rect.width - POINTED_END_WIDTH, rect.top, POINTED_END_WIDTH, rect.height);
 }
@@ -265,7 +265,7 @@ export function drawOpenedClipNotes(input: OpenedClipNotesInput): void {
     }
 }
 
-export type ActiveClip = {
+type ActiveClip = {
     tracks: readonly PianoRollRenderTrack[] | null;
     trackId: string;
     clipId: string;
@@ -288,7 +288,7 @@ export function drawActiveNotes(input: ActiveNotesInput): void {
     }
 }
 
-export type NotePreviewInput = ActiveClip & {
+type NotePreviewInput = ActiveClip & {
     ctx: CanvasRenderingContext2D;
     pitchToRow: Map<number, number>;
     beatWidth: number;

@@ -9,20 +9,34 @@ import { PITCH_RAIL_WIDTH, RULER_HEIGHT, getPianoRollRowTop } from '../../../hel
 import { isBlackKeyPitch } from '../../../helpers/pianoRollPitchKind';
 import { type PianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
 
+/** The height of a name's one line of 11px text. */
+const KEY_NAME_HEIGHT = 11;
+
 type KeyNameProps = { pitch: number; rowHeight: number };
 
 /** A key's name, centred 1px above the middle of its row and free to overflow a low one. */
 function KeyName({ pitch, rowHeight }: KeyNameProps): ReactElement {
+    const name = `${KEY_NAMES[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
+
+    if (isBlackKeyPitch(pitch)) {
+        // As high as the key above its bottom line, so it reads as the key's light part reaching left.
+        const plateHeight = Math.max(rowHeight - 1, KEY_NAME_HEIGHT);
+        return (
+            <span
+                className="piano-key-name-on-black absolute right-0 z-[1] flex items-center pb-px pl-[3px] pr-[5px] text-caption leading-none"
+                style={{ top: (rowHeight - 1 - plateHeight) / 2, height: plateHeight }}
+            >
+                {name}
+            </span>
+        );
+    }
+
     return (
         <span
-            className={cn(
-                'absolute right-[5px] z-[1] -translate-y-1/2 text-caption leading-none',
-                isBlackKeyPitch(pitch) ? 'piano-key-name-on-black' : 'piano-key-name'
-            )}
+            className="piano-key-name absolute right-[5px] z-[1] -translate-y-1/2 text-caption leading-none"
             style={{ top: rowHeight / 2 - 1 }}
         >
-            {KEY_NAMES[pitch % 12]}
-            {Math.floor(pitch / 12) - 1}
+            {name}
         </span>
     );
 }

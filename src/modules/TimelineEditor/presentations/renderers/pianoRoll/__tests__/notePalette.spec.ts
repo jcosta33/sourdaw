@@ -14,7 +14,7 @@ const STOCK_CLIP_COLORS = [...CLIP_COLOR_PRESETS, ...TRACK_COLOR_PRESETS, DEFAUL
 function toHex(color: string): string {
     const parsed = parseCssColor(color);
     if (!parsed) {
-        throw new Error(`Unreadable colour ${color}`);
+        throw new TypeError(`Unreadable colour ${color}`);
     }
     const channels = parsed.slice(0, 3).map((channel) =>
         Math.round(channel * 255)

@@ -25,8 +25,9 @@ export const LOWEST_PITCH = 0;
 export const HIGHEST_PITCH = 127;
 export const TOTAL_ROWS = HIGHEST_PITCH - LOWEST_PITCH + 1;
 export const ROW_HEIGHT = 16;
-/** Left, width and height of a note as painted, `width` being its length in pixels. */
+/** The left edge of a note as painted. */
 export const getPaintedNoteLeft = (startBeat: number, beatWidth: number): number => startBeat * beatWidth + 0.5;
+/** `width` is the note's length in pixels. */
 export const getPaintedNoteWidth = (width: number): number => Math.max(3, width - 1);
 export const getPaintedNoteHeight = (rowHeight: number): number => rowHeight - 2;
 
