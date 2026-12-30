@@ -20,12 +20,10 @@ export function startPlayheadScheduler(
 
 // Vite HMR: dispose all scheduler holders before this module is replaced so a
 // reload never leaves an orphaned worker ticking against stale closures or a
-// pool of GainNodes bound to a discarded AudioContext. Registered here — not in
-// disposePlayheadScheduler.ts — because this is the scheduler module in the
-// production import graph (via transportControls), so the hook actually runs;
-// editing any module this file imports (schedulerSession, the scheduling
-// helpers) invalidates this module and fires the hook, matching the coverage
-// the pre-split monolith had.
+// pool of GainNodes bound to a discarded AudioContext. Registered here rather
+// than in the disposal module because this is the scheduler module in the
+// production import graph, so the hook actually runs; editing any module this
+// file imports invalidates this module and fires the hook.
 import.meta.hot?.dispose(() => {
     disposePlayheadScheduler();
 });

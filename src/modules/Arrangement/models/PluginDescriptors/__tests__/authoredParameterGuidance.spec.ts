@@ -12,12 +12,12 @@ import { defaultCenteredRange } from '../GuidanceProfiles';
 import { NATIVE_DSP_DESCRIPTORS } from '../NativeDspDescriptors';
 
 /**
- * `assertGuidanceCoverage` (in `DescriptorGuidance.ts`) only proves a
- * descriptor has *some* guidance for every parameter and rejects the two
- * literal generic strings `'continuous-control'`/`'audible-parameter'`. It
- * does not catch guidance authored once per device and copied onto every
- * parameter — the shape `declaredControl`'s fallback produces — because
- * copied text still satisfies "non-empty and not the literal placeholder".
+ * `assertGuidanceCoverage` only proves a descriptor has *some* guidance for
+ * every parameter and rejects the two literal generic strings
+ * `'continuous-control'`/`'audible-parameter'`. It does not catch guidance
+ * authored once per device and copied onto every parameter — the shape
+ * `declaredControl`'s fallback produces — because copied text still satisfies
+ * "non-empty and not the literal placeholder".
  *
  * This file censuses every descriptor whose `parameterOverrides` have been
  * fully authored for defects that check cannot see: role text shared across a device's own
@@ -28,7 +28,7 @@ import { NATIVE_DSP_DESCRIPTORS } from '../NativeDspDescriptors';
  * same census.
  */
 
-// ── Population: every descriptor is named, and only once ───────────────────
+// Population: every descriptor is named, and only once.
 
 /**
  * Every effect-category descriptor id this file censuses.
@@ -38,7 +38,6 @@ import { NATIVE_DSP_DESCRIPTORS } from '../NativeDspDescriptors';
  * inheriting whatever the shared fallback produces.
  */
 const EFFECT_IDS_UNDER_CENSUS = [
-    // BuiltinEffectDescriptors.ts (19)
     'builtin-eq',
     'builtin-compressor',
     'builtin-reverb',
@@ -58,10 +57,8 @@ const EFFECT_IDS_UNDER_CENSUS = [
     'builtin-stereo-widener',
     'builtin-deesser',
     'builtin-lufs-meter',
-    // NativeDspDescriptors.ts (2)
     'dutch-oven',
     'native-scoring',
-    // FaustEffectDescriptors.ts (12)
     'faust-zita-rev1-reverb',
     'faust-1176-compressor',
     'faust-multiband-compressor',
@@ -85,12 +82,9 @@ const SYNTH_FAMILY_IDS_UNDER_CENSUS = [
 ] as const;
 
 /**
- * Standalone effect descriptor ids authored in their own descriptor files
- * (`BacteriaDescriptor.ts`, `CrustDescriptor.ts`, `GlutenDescriptor.ts`,
- * `GrinderDescriptor.ts`, `KneadDescriptor.ts`, `ProofDescriptor.ts`,
- * `YeastDescriptor.ts`, plus their `*Guidance*.ts` companions) rather than
- * through the shared `declaredControl` fallback. Pinned rather than derived,
- * matching `SYNTH_FAMILY_IDS_UNDER_CENSUS`.
+ * Standalone effect descriptor ids authored outside the shared
+ * `declaredControl` fallback. Pinned rather than derived, matching
+ * `SYNTH_FAMILY_IDS_UNDER_CENSUS`.
  */
 const STANDALONE_EFFECT_IDS_UNDER_CENSUS = [
     'bacteria',
@@ -105,12 +99,10 @@ const STANDALONE_EFFECT_IDS_UNDER_CENSUS = [
 
 /**
  * Instrument descriptor ids authored outside the synth family: the drum kit
- * (`BuiltinInstrumentDescriptorsGuidance.ts`) and the four drum-machine
- * variants `createDrumVariant` builds by spreading it, so they carry the kit's
- * guidance with only the `kit` default changed; the Faust instruments
- * (`FaustInstrumentDescriptorsGuidance*.ts`); and the standalone instruments
- * with their own `*DescriptorGuidance.ts` companions. Pinned rather than
- * derived, matching the lists above.
+ * and the four drum-machine variants `createDrumVariant` builds by spreading
+ * it, so they carry the kit's guidance with only the `kit` default changed;
+ * the Faust instruments; and the standalone instruments with their own
+ * authored guidance. Pinned rather than derived, matching the lists above.
  */
 const INSTRUMENT_IDS_UNDER_CENSUS = [
     'builtin-drum-kit',

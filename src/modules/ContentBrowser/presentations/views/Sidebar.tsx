@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
+import { type CSSProperties, type ReactElement, useState, useRef, useEffect } from 'react';
 
 import { Upload, X } from 'lucide-react';
 
@@ -22,7 +22,7 @@ import { usePreviewAudio } from '../hooks/usePreviewAudio';
 import { useTracks } from '../hooks/useTracks';
 
 import { EffectsTab } from './Sidebar/EffectsTab';
-import { InstrumentsTab } from './Sidebar/InstrumentsTab';
+import { InstrumentsTab, type InstrumentsTabProps } from './Sidebar/InstrumentsTab';
 import { MacrosPanel } from './Sidebar/MacrosPanel';
 import { OnlineSampleBrowser } from './Sidebar/OnlineSampleBrowser';
 import { ProjectTab } from './Sidebar/ProjectTab';
@@ -46,6 +46,32 @@ type SidebarProps = {
     onClose?: () => void;
     /** Device-panel emitters injected by the Workspace composition shell. */
     panelActions?: SidebarPanelActions;
+    /** A tab the shell was asked to show, reported back once it is. */
+    requestedTab?: 'project' | 'macros' | null;
+    onRequestedTabShown?: () => void;
+};
+
+type SidebarTabId = 'library' | 'instruments' | 'effects' | 'macros' | 'project';
+
+type SidebarNavEntry = {
+    route: SidebarRoute;
+    /** The opener row's data-route-id, which is also the pushed route id; null at a tab root. */
+    openedBy: string | null;
+};
+
+type SidebarRouteContentProps = {
+    activeTab: SidebarTabId;
+    currentRoute: SidebarRoute;
+    openedBy: string | null;
+    selectedTrackId: string | null;
+    searchQuery: string;
+    selectedTrack: InstrumentsTabProps['selectedTrack'];
+    favorites: Set<string>;
+    onToggleFavorite: (id: string) => void;
+    preview: InstrumentsTabProps['preview'];
+    filteredPlugins: ReturnType<typeof getPlatformPlugins>;
+    pushRoute: (route: SidebarRoute) => void;
+    panelActions?: SidebarPanelActions;
 };
 
 /** User-imported samples only — no placeholder data */
@@ -68,27 +94,98 @@ const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'find', label: 'Find' },
 ] as const;
 
-const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
-    const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
-        'instruments'
-    );
+const SidebarRouteContent = ({
+    activeTab,
+    currentRoute,
+    openedBy,
+    selectedTrackId,
+    searchQuery,
+    selectedTrack,
+    favorites,
+    onToggleFavorite,
+    preview,
+    filteredPlugins,
+    pushRoute,
+    panelActions,
+}: SidebarRouteContentProps): ReactElement => (
+    <>
+        {currentRoute.id.startsWith('instruments') ? (
+            <InstrumentsTab
+                selectedTrackId={selectedTrackId}
+                searchQuery={searchQuery}
+                selectedTrack={selectedTrack}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+                preview={preview}
+                currentRoute={currentRoute}
+                openedBy={openedBy}
+                pushRoute={pushRoute}
+                panelActions={panelActions}
+            />
+        ) : null}
+
+        {currentRoute.id.startsWith('effects') ? (
+            <EffectsTab
+                plugins={filteredPlugins}
+                selectedTrackId={selectedTrackId}
+                searchQuery={searchQuery}
+                currentRoute={currentRoute}
+                openedBy={openedBy}
+                pushRoute={pushRoute}
+                panelActions={panelActions}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+                preview={preview}
+            />
+        ) : null}
+
+        {activeTab === 'macros' ? <MacrosPanel /> : null}
+        {activeTab === 'project' ? <ProjectTab /> : null}
+    </>
+);
+
+/** Switches to a newly asked-for tab during render, so the tab asked from is never painted again. */
+const useRequestedTab = (
+    requestedTab: SidebarProps['requestedTab'],
+    showTab: (tab: 'project' | 'macros') => void
+): void => {
+    const [seenRequest, setSeenRequest] = useState<SidebarProps['requestedTab']>(null);
+    if (requestedTab === seenRequest) {
+        return;
+    }
+    setSeenRequest(requestedTab);
+    if (requestedTab) {
+        showTab(requestedTab);
+    }
+};
+
+const SidebarContent = ({
+    style,
+    onClose,
+    panelActions,
+    requestedTab,
+    onRequestedTabShown,
+}: SidebarProps): ReactElement => {
+    const [activeTab, setActiveTab] = useState<SidebarTabId>('instruments');
     const [libSubTab, setLibSubTab] = useState<'mine' | 'find' | 'folders'>('folders');
-    const [navStacks, setNavStacks] = useState<Record<string, SidebarRoute[]>>({
-        library: [{ id: 'library', title: 'Library' }],
-        instruments: [{ id: 'instruments', title: 'Instruments' }],
-        effects: [{ id: 'effects', title: 'Effects' }],
-        macros: [{ id: 'macros', title: 'Macros' }],
-        project: [{ id: 'project', title: 'Project' }],
+    const [navStacks, setNavStacks] = useState<Record<string, SidebarNavEntry[]>>({
+        library: [{ route: { id: 'library', title: 'Library' }, openedBy: null }],
+        instruments: [{ route: { id: 'instruments', title: 'Instruments' }, openedBy: null }],
+        effects: [{ route: { id: 'effects', title: 'Effects' }, openedBy: null }],
+        macros: [{ route: { id: 'macros', title: 'Macros' }, openedBy: null }],
+        project: [{ route: { id: 'project', title: 'Project' }, openedBy: null }],
     });
 
     const browserPanelId = `browser-panel-${activeTab}`;
     const currentStack = navStacks[activeTab] ?? [];
-    const currentRoute = currentStack[currentStack.length - 1] as SidebarRoute;
+    const currentEntry = currentStack[currentStack.length - 1] as SidebarNavEntry;
+    const currentRoute = currentEntry.route;
+    const currentOpenedBy = currentEntry.openedBy;
 
     const pushRoute = (route: SidebarRoute) => {
         setNavStacks((prev) => ({
             ...prev,
-            [activeTab]: [...(prev[activeTab] ?? []), route],
+            [activeTab]: [...(prev[activeTab] ?? []), { route, openedBy: route.id }],
         }));
     };
 
@@ -103,12 +200,25 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
     };
 
     const [searchQuery, setSearchQuery] = useState('');
+    // Instruments and Effects use the shared inset at rest; the other tabs and active
+    // searches cancel it to restore their prior content boxes.
+    const usesInsetLayout = (activeTab === 'instruments' || activeTab === 'effects') && searchQuery.trim() === '';
     const [userSamples, setUserSamples] = useState<UserSample[]>([]);
     const [favorites, setFavorites] = useState<Set<string>>(loadSidebarFavorites);
     const { tracks, selectedTrackId } = useTracks();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const preview = usePreviewAudio();
     const importedSampleHold = useImportedSampleResidency();
+
+    useRequestedTab(requestedTab, setActiveTab);
+
+    useEffect(() => {
+        if (!requestedTab) {
+            return;
+        }
+        preview.stop();
+        onRequestedTabShown?.();
+    }, [requestedTab, preview, onRequestedTabShown]);
 
     const handleFileImport = async (files: FileList | null) => {
         if (!files) {
@@ -176,14 +286,14 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
-                <div className="px-1 flex-1 min-h-0">
+                <div className="px-1 flex-1 min-h-0" data-testid="browser-folders-content">
                     <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
                 </div>
             );
         }
         if (libSubTab === 'mine') {
             return (
-                <div className="px-2">
+                <div className="px-2" data-testid="browser-imported-content">
                     <Row justify="between" className="pb-1">
                         <span className="text-[9px] text-muted-foreground">{filteredSamples.length} samples</span>
                         <Button
@@ -217,7 +327,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
             );
         }
         return (
-            <div className="px-2">
+            <div className="px-2" data-testid="browser-find-content">
                 <OnlineSampleBrowser preview={preview} />
             </div>
         );
@@ -251,24 +361,11 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
         <Stack
             as="aside"
             shrink={false}
-            className="contain-strict border-r border-border-hairline bg-surface-tray shadow-[inset_-1px_0_0_rgba(255,255,255,0.02)]"
+            gap={3}
+            className="contain-strict border-r border-border-hairline bg-surface-tray p-2.5 shadow-[inset_-1px_0_0_rgba(255,255,255,0.02)]"
             style={style}
             aria-label="Browser panel"
         >
-            <Row gap={1.5} className="border-b border-border/50 p-2 bg-surface-base px-3">
-                <DawSearchInput
-                    value={searchQuery}
-                    onChange={setSearchQuery}
-                    placeholder="Search library..."
-                    aria-label="Search browser"
-                    data-testid="browser-search"
-                    variant="ghost"
-                    className="flex-1 h-7 px-1 border-0 bg-transparent shadow-none"
-                />
-                <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close browser">
-                    <X className="size-3.5" />
-                </Button>
-            </Row>
             <DawTabStrip
                 label="Browser sections"
                 idPrefix={MAIN_TAB_ID_PREFIX}
@@ -279,11 +376,26 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     preview.stop();
                     setActiveTab(tab);
                 }}
-                className="shrink-0 border-b border-border/20 pl-2"
-                scrollerClassName="w-full"
+                className="shrink-0"
+                scrollerClassName="w-full py-[3px]"
                 size="browser"
-                tabClassName="px-[7px]"
+                tabClassName="my-0 px-[7px]"
+                equalWidth
             />
+            <Row gap={1.5} className="shrink-0">
+                <DawSearchInput
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    placeholder="Search"
+                    aria-label="Search browser"
+                    data-testid="browser-search"
+                    containerClassName="h-[30px] min-w-0 flex-1 gap-2 px-2.5 py-0 [&_svg]:[stroke-width:1.8px]"
+                    inputClassName="px-0.5 text-[13px]"
+                />
+                <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close browser">
+                    <X className="size-3.5" aria-hidden="true" />
+                </Button>
+            </Row>
             {currentStack.length > 1 ? (
                 <RailBackBar
                     title={currentRoute.title}
@@ -292,45 +404,29 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     iconColor={currentRoute.iconColor}
                 />
             ) : null}
-            <ScrollArea className="flex-1">
+            <ScrollArea className={usesInsetLayout ? '-mr-1.5 flex-1' : '-mx-2.5 flex-1'}>
                 <div
                     role="tabpanel"
                     id={browserPanelId}
                     aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
-                    className="p-1 h-full"
+                    className={usesInsetLayout ? 'h-full pr-1.5' : 'h-full pl-1 pr-0.5'}
                 >
                     {renderLibraryTab()}
 
-                    {currentRoute.id.startsWith('instruments') ? (
-                        <InstrumentsTab
-                            selectedTrackId={selectedTrackId}
-                            searchQuery={searchQuery}
-                            selectedTrack={selectedTrack}
-                            favorites={favorites}
-                            onToggleFavorite={toggleFavorite}
-                            preview={preview}
-                            currentRoute={currentRoute}
-                            pushRoute={pushRoute}
-                            panelActions={panelActions}
-                        />
-                    ) : null}
-
-                    {currentRoute.id.startsWith('effects') ? (
-                        <EffectsTab
-                            plugins={filteredPlugins}
-                            selectedTrackId={selectedTrackId}
-                            searchQuery={searchQuery}
-                            currentRoute={currentRoute}
-                            pushRoute={pushRoute}
-                            panelActions={panelActions}
-                            favorites={favorites}
-                            onToggleFavorite={toggleFavorite}
-                            preview={preview}
-                        />
-                    ) : null}
-
-                    {activeTab === 'macros' ? <MacrosPanel /> : null}
-                    {activeTab === 'project' ? <ProjectTab /> : null}
+                    <SidebarRouteContent
+                        activeTab={activeTab}
+                        currentRoute={currentRoute}
+                        openedBy={currentOpenedBy}
+                        selectedTrackId={selectedTrackId}
+                        searchQuery={searchQuery}
+                        selectedTrack={selectedTrack}
+                        favorites={favorites}
+                        onToggleFavorite={toggleFavorite}
+                        preview={preview}
+                        filteredPlugins={filteredPlugins}
+                        pushRoute={pushRoute}
+                        panelActions={panelActions}
+                    />
                 </div>
             </ScrollArea>
         </Stack>

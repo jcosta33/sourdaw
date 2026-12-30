@@ -1,3 +1,4 @@
+import { getHandlerByType } from '../stores/handlerRegistry';
 import { getMidiTransformDescriptors } from '../stores/midiTransformRegistry';
 
 import {
@@ -53,6 +54,7 @@ type IntentCatalogEntry = {
     name: string;
     purpose: string;
     semanticCategories: string[];
+    undoGuidance?: string;
 };
 
 function words(value: string): string[] {
@@ -284,15 +286,21 @@ export function getExecutableAppActionIntentCatalog(input: { intent: string; pag
         total: names.length,
     });
     const limit = pageLimit(input.page?.limit);
-    const items = entries.slice(offset, offset + limit);
+    const items = structuredClone(entries.slice(offset, offset + limit));
     const nextOffset = offset + items.length;
+
+    const gainEntry = items.find((entry) => entry.name === 'setTrackGain');
+    if (gainEntry !== undefined && getHandlerByType('setTrackGain')?.undoable === true) {
+        gainEntry.undoGuidance =
+            'A committed fader change in Undo history can be undone while its entry is available and the track gain still matches the recorded edit.';
+    }
 
     return {
         schema: 'sourdaw.intent-command-catalog',
         schemaVersion: 1 as const,
         category: 'command-index' as const,
         intent,
-        items: structuredClone(items),
+        items,
         nextCursor:
             nextOffset < entries.length
                 ? encodeCursor({

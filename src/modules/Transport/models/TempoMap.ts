@@ -25,11 +25,9 @@ export type TempoRange = {
  *
  * The minimum is additionally one of the two floors the
  * unknown-frozen-tail derivation has to clear — a project's slowest legal tempo
- * is the slowest either validator will accept, and that derivation used to be
- * checked against Transport's copy alone. `frozenTailAnchor.spec.ts` pins it
- * against both. That cross-check is the point: a value duplicated across a
- * boundary with no test spanning it is invisible precisely while the copies
- * agree.
+ * is the slowest either validator will accept. A value duplicated across a
+ * boundary with no test spanning it stays invisible precisely while the copies
+ * agree, so the derivation is tested against both validators.
  */
 export const MIN_TEMPO_MAP_TEMPO = 20;
 export const MAX_TEMPO_MAP_TEMPO = 999;
@@ -106,9 +104,8 @@ function indexPastChangesAtOrBefore(sortedChanges: readonly TempoChange[], beat:
  * Which change supplies the tempo at a beat, and how.
  *
  * `getTempoAtBeatFromSorted` and `getGoverningTempoChange` are both built on the
- * single scan below so they can never disagree — the review found them agreeing
- * on `change` but not on the reported quantity, and disagreeing outright for a
- * non-finite beat.
+ * single scan below so they can never disagree on the change or the quantity
+ * they report.
  */
 type SortedGoverningTempo = {
     /** The event whose `tempo` field an edit at this beat has to rewrite. */
@@ -141,9 +138,10 @@ function getGoverningTempoFromSorted(
     // `beat === previous.beat` is the ramp's own start point. The interpolation
     // factor there is 0, so `getTempoAtBeat` returns `previous.tempo` exactly —
     // the readout *is* that event's value and a write to it is well defined.
-    // Reporting a ramp target there made a map whose first change sits at beat 0
-    // with `curve: 'linear'` read-only at the default playhead position, and a
-    // map of all-`linear` changes read-only everywhere but after the last one.
+    // Reporting a ramp target there would make a map whose first change sits at
+    // beat 0 with `curve: 'linear'` read-only at the default playhead position,
+    // and a map of all-`linear` changes read-only everywhere but after the last
+    // one.
     if (!next || previous.curve === 'instant' || beat === previous.beat) {
         return { change: previous, rampTarget: undefined };
     }
@@ -350,16 +348,15 @@ function advanceClock({ seconds, compensation }: IntegrationClock, segmentSecond
  * The integration from beat 0, stopped at every change beat after it.
  *
  * Offline rendering converts beats to time dozens of times per automation sample,
- * and each conversion used to integrate from 0 through every segment before the
- * beat.
- * Integrating from 0 to any `toBeat` visits the same leading boundaries — the
- * distinct change beats above 0 and below `toBeat` — and a segment's arithmetic
- * reads only its own two boundaries, so the clock arriving at a boundary is the
- * same whatever `toBeat` is. Recording that clock and the shape of the segment
- * leaving each boundary, then running only the last segment per query, therefore
- * returns the very bits the full walk returns. `secondsBetweenBeats(a, b)` is
- * not `seconds(b) − seconds(a)`: that subtraction rounds differently, which is
- * why only the walk from 0 is tabled.
+ * and integrating from 0 through every segment before the beat each time is the
+ * cost the table removes. Integrating from 0 to any `toBeat` visits the same
+ * leading boundaries — the distinct change beats above 0 and below `toBeat` —
+ * and a segment's arithmetic reads only its own two boundaries, so the clock
+ * arriving at a boundary is the same whatever `toBeat` is. Recording that clock
+ * and the shape of the segment leaving each boundary, then running only the
+ * last segment per query, therefore returns the very bits the full walk returns.
+ * `secondsBetweenBeats(a, b)` is not `seconds(b) − seconds(a)`: that subtraction
+ * rounds differently, which is why only the walk from 0 is tabled.
  */
 type IntegrationFromZero = {
     /** `0`, then each distinct change beat above it, ascending. */
@@ -478,11 +475,11 @@ export function secondsBetweenBeats(
  * Inverts `secondsBetweenBeats` — the map's own exact integrator — around the
  * anchor by bracketed bisection, the same inversion `samplesToBeat` performs
  * from beat 0 for recording. The scheduler advances its position through this
- * instead of charging each tick at the tick-start tempo (#4658): a tick that
- * crosses a tempo change moves the position the map's exact integrated
- * distance, so no per-tick error accumulates and `accumulatedPosition` equals
- * the map's beat at the current audio time at every tick. A flat map
- * degenerates to `anchorBeat + elapsedSeconds * beatsPerSecond`.
+ * rather than charging each tick at the tick-start tempo: a tick that crosses a
+ * tempo change moves the position the map's exact integrated distance, so no
+ * per-tick error accumulates and `accumulatedPosition` equals the map's beat at
+ * the current audio time at every tick. A flat map degenerates to
+ * `anchorBeat + elapsedSeconds * beatsPerSecond`.
  */
 export function beatAtSecondsFromAnchor(
     changes: readonly TempoChange[],

@@ -8,10 +8,9 @@ import { MAX_TEMPO_MAP_TEMPO, MIN_TEMPO_MAP_TEMPO } from '../models/TempoMap';
 
 import { captureTempoWriteMetadata, tempoWriteIntentsMatch, type TempoClockWriteIntent } from './tempoWriteIntent';
 
-// The tempo-map bounds live in `models/TempoMap.ts` — a model file cannot import
-// from a store, so a bound both layers need sits a layer down. They are
-// deliberately not re-exported: models constants never cross module boundaries
-// (docs/architecture/03-typescript-module.md §4.1).
+// The tempo-map bounds live in the model layer — a model cannot import from a
+// store, so a bound both layers need sits a layer down. They are deliberately
+// not re-exported: model constants never cross module boundaries.
 
 const DOC_PREFIX_ROOT = 'root';
 
@@ -117,8 +116,8 @@ export function sanitize_tempo_map_state(value: unknown): TempoMapStoreState {
 
 export const tempoMapStore = createStore<TempoMapStoreState>({
     storage: createAutomergeStorage<TempoMapStoreState, readonly TempoClockWriteIntent[]>(DOC_PREFIX_ROOT, 'tempoMap', {
-        // Audit CC-2 — projection default for a document without this slot, so
-        // hydrate never writes the previous project's cache back into truth.
+        // Projection default for a document without this slot, so hydrate never
+        // writes the previous project's cache back into truth.
         hydrateMissing: () => create_empty_tempo_map_state(),
         writeMetadata: {
             captureMode: 'operation',

@@ -36,10 +36,9 @@ let provider: UndoReplayPreparationProvider | null = null;
  * before an entry's inverse or redo runs the provider makes that buffer
  * resident and holds it until the replay settles, or refuses the replay when
  * it cannot. Command must not import the modules that own those resources, so
- * the composition root injects the provider. A replay that runs before
- * `initAudioBufferCacheAccess()` in `src/app/initAudioBufferCacheAccess.ts`
- * fills it throws: a replay that skipped its preparation would restore a clip
- * whose buffer is missing.
+ * the composition root injects the provider. A replay that runs before the
+ * provider is filled throws: a replay that skipped its preparation would
+ * restore a clip whose buffer is missing.
  */
 export const undoReplayPreparationPort = {
     setProvider(next: UndoReplayPreparationProvider): void {

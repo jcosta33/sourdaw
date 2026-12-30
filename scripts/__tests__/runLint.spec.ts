@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
     assertPluginCoverage,
@@ -12,7 +12,6 @@ import {
     buildOxlintArgv,
     buildPublicPluginsArgv,
     buildQualityLintArgv,
-    ensureServerDependencies,
     ESLINT_SUPPRESSIONS_FILE,
     eslintEnvironment,
     expectedPluginFiles,
@@ -65,7 +64,7 @@ describe('runLint arguments', () => {
 
 describe('full-run lint targets', () => {
     it('names every linted tree, so dropping one fails', () => {
-        expect([...FULL_OXLINT_TARGETS]).toEqual(['src', 'scripts', 'electron', 'tests/e2e', 'server']);
+        expect([...FULL_OXLINT_TARGETS]).toEqual(['src', 'scripts', 'electron', 'tests/e2e']);
         expect(FULL_ESLINT_PASSES.map((pass) => [pass.label, pass.cacheGroup, [...pass.targets]])).toEqual([
             [
                 'eslint',
@@ -79,7 +78,7 @@ describe('full-run lint targets', () => {
                     'scripts/lint/sourdaw.mjs',
                 ],
             ],
-            ['eslint e2e-server', 'e2e-server', ['tests/e2e/**/*.ts', 'server/**/*.ts']],
+            ['eslint e2e', 'e2e', ['tests/e2e/**/*.ts']],
         ]);
         expect([...FULL_ESLINT_TARGETS]).toEqual(FULL_ESLINT_PASSES.flatMap((pass) => [...pass.targets]));
     });
@@ -90,7 +89,7 @@ describe('public plugin pass coverage', () => {
         const targets = publicPluginTargets({ files: [], full: true });
 
         expect(targets.filter((target) => /[*?{}[\]]/.test(target))).toEqual([]);
-        expect(targets).toEqual(['src', 'scripts', 'electron', 'tests/e2e', 'server']);
+        expect(targets).toEqual(['src', 'scripts', 'electron', 'tests/e2e']);
         expect(buildPublicPluginsArgv(targets).filter((argument) => argument.includes('*'))).toEqual([]);
     });
 
@@ -238,7 +237,7 @@ esac
         }
     }
 
-    const trackedFiles = ['src/a.ts', 'scripts/b.ts', 'electron/c.ts', 'tests/e2e/d.spec.ts', 'server/e.ts'];
+    const trackedFiles = ['src/a.ts', 'src/b.ts', 'scripts/b.ts', 'electron/c.ts', 'tests/e2e/d.spec.ts'];
 
     it('reports signal and status when oxlint-plugins is killed by SIGTERM', () => {
         const { result } = runFull({ lintedFiles: 5, trackedFiles, pluginsExit: 'kill -TERM $$' });
@@ -279,7 +278,7 @@ esac
         expect(result.stdout).not.toContain('lint: eslint started');
     });
 
-    it.each(['tests/e2e', 'server'])('fails a plugin pass in which %s contributes no tracked source file', (target) => {
+    it.each(['tests/e2e'])('fails a plugin pass in which %s contributes no tracked source file', (target) => {
         const { result } = runFull({
             lintedFiles: 9,
             trackedFiles: trackedFiles.filter((file) => !file.startsWith(`${target}/`)),
@@ -295,7 +294,7 @@ esac
 
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toMatch(
-            /lint: eslint started\n[^]*lint: eslint passed[^]*lint: eslint e2e-server started\n[^]*lint: eslint e2e-server passed/
+            /lint: eslint started\n[^]*lint: eslint passed[^]*lint: eslint e2e started\n[^]*lint: eslint e2e passed/
         );
         const args = result.stdout.split('\n').filter((line) => line.startsWith('eslint-args='));
         expect(args).toHaveLength(2);
@@ -304,8 +303,8 @@ esac
             'src/**/*.{ts,tsx} scripts/**/*.ts electron/**/*.ts scripts/lint/releasingTypeScriptParser.mjs scripts/lint/reportPeakHeap.mjs scripts/lint/sourdaw.mjs'
         );
         expect(args[0]).not.toContain('tests/e2e');
-        expect(args[1]).toContain('node_modules/.cache/eslint/check/e2e-server/ ');
-        expect(args[1]).toMatch(/tests\/e2e\/\*\*\/\*\.ts server\/\*\*\/\*\.ts$/);
+        expect(args[1]).toContain('node_modules/.cache/eslint/check/e2e/ ');
+        expect(args[1]).toMatch(/tests\/e2e\/\*\*\/\*\.ts$/);
         expect(args[1]).not.toContain('src/');
     });
 
@@ -313,18 +312,18 @@ esac
         const { result, gitArgs } = runFull({ lintedFiles: 5, trackedFiles });
 
         expect(result.status, result.stderr).toBe(0);
-        expect(gitArgs).toBe('ls-files -z -- src scripts electron tests/e2e server');
+        expect(gitArgs).toBe('ls-files -z -- src scripts electron tests/e2e');
         expect(result.stdout).toContain('plugins-args=exec oxlint --config=.oxlint-plugins.json --quiet');
-        expect(result.stdout).toMatch(/plugins-args=.* src scripts electron tests\/e2e server\n/);
+        expect(result.stdout).toMatch(/plugins-args=.* src scripts electron tests\/e2e\n/);
         expect(result.stdout).toContain('lint: eslint passed');
-        expect(result.stdout).toMatch(/lint: eslint e2e-server passed[^]*lint: oxlint-quality passed/);
+        expect(result.stdout).toMatch(/lint: eslint e2e passed[^]*lint: oxlint-quality passed/);
     });
 
     it('refuses an incomplete quality pass after the other engines pass', () => {
         const { result } = runFull({ lintedFiles: 5, trackedFiles, qualityFiles: 4 });
 
         expect(result.status).toBe(1);
-        expect(result.stdout).toContain('lint: eslint e2e-server passed');
+        expect(result.stdout).toContain('lint: eslint e2e passed');
         expect(result.stderr).toContain('oxlint-quality linted 4 files but 5 tracked source files');
     });
 });
@@ -596,88 +595,6 @@ describe('eslint heap ceiling', () => {
         expect(eslintEnvironment(source).SOURDAW_LINT_COFIX).toBe('0');
         expect(eslintEnvironment(source, true).SOURDAW_LINT_COFIX).toBe('1');
         expect(source).toEqual({ SOURDAW_LINT_COFIX: '1', NODE_OPTIONS: '--max-old-space-size=2048' });
-    });
-});
-
-describe('ensureServerDependencies', () => {
-    it('does nothing when targets contain no server files', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(false);
-        const spawnSyncMock = vi.fn();
-
-        const result = ensureServerDependencies(
-            ['src/app.ts', 'scripts/test.ts'],
-            '/repo',
-            existsSyncMock,
-            spawnSyncMock as any
-        );
-
-        expect(result).toBe(false);
-        expect(existsSyncMock).not.toHaveBeenCalled();
-        expect(spawnSyncMock).not.toHaveBeenCalled();
-    });
-
-    it('does nothing when server/node_modules already exists', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(true);
-        const spawnSyncMock = vi.fn();
-
-        const result = ensureServerDependencies(
-            ['server/collab-server.ts'],
-            '/repo',
-            existsSyncMock,
-            spawnSyncMock as any
-        );
-
-        expect(result).toBe(false);
-        expect(existsSyncMock).toHaveBeenCalled();
-        expect(spawnSyncMock).not.toHaveBeenCalled();
-    });
-
-    it('installs server dependencies when server targets are present and node_modules is missing', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(false);
-        const spawnSyncMock = vi.fn().mockReturnValue({ status: 0 });
-
-        const result = ensureServerDependencies(
-            ['server/collab-server.ts'],
-            '/repo',
-            existsSyncMock,
-            spawnSyncMock as any
-        );
-
-        expect(result).toBe(true);
-        expect(existsSyncMock).toHaveBeenCalled();
-        expect(spawnSyncMock).toHaveBeenCalledWith('npm', ['--prefix', 'server', 'ci', '--include=dev'], {
-            stdio: 'inherit',
-            cwd: '/repo',
-        });
-    });
-
-    it('throws an error if npm ci fails', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(false);
-        const spawnSyncMock = vi.fn().mockReturnValue({ status: 1 });
-
-        expect(() => ensureServerDependencies(['server'], '/repo', existsSyncMock, spawnSyncMock as any)).toThrow(
-            'failed to install server dependencies for linting (status: 1)'
-        );
-    });
-
-    it('reports signal and status if npm ci is killed by a signal', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(false);
-        const spawnSyncMock = vi.fn().mockReturnValue({ status: null, signal: 'SIGTERM' });
-
-        expect(() => ensureServerDependencies(['server'], '/repo', existsSyncMock, spawnSyncMock as any)).toThrow(
-            /signal: SIGTERM \(sender unknown\).*status: null/
-        );
-    });
-
-    it('reports spawn error and status if npm ci fails to start', () => {
-        const existsSyncMock = vi.fn().mockReturnValue(false);
-        const spawnSyncMock = vi
-            .fn()
-            .mockReturnValue({ status: null, signal: null, error: new Error('spawnSync npm ENOENT') });
-
-        expect(() => ensureServerDependencies(['server'], '/repo', existsSyncMock, spawnSyncMock as any)).toThrow(
-            /error: spawnSync npm ENOENT.*status: null/
-        );
     });
 });
 

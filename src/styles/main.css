@@ -150,6 +150,11 @@
     grid-template-rows: minmax(0, 1fr);
 }
 
+/* The title row is one flex line: the project on the left, the command field, the panel keys. */
+.transport-bar__title-row {
+    display: flex;
+}
+
 .transport-bar__project-plate {
     flex: none;
     height: 28px;
@@ -157,20 +162,55 @@
 
 .transport-bar__title-row {
     height: 100%;
-    column-gap: 0.5rem;
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 40vw) minmax(0, 1fr);
+    column-gap: 14px;
+}
+
+.transport-bar__title-project,
+.transport-bar__title-panels {
+    flex: 1 1 0;
+}
+
+.transport-bar__title-prompt {
+    flex: 0 1 380px;
+}
+
+/* A long name gives way at every width, so the project part never reaches the command field. */
+.transport-bar__project-title {
+    max-width: 14rem;
 }
 
 .transport-bar__title-project,
 .transport-bar__title-prompt,
-.transport-bar__title-panels,
 .transport-bar__action-left,
 .transport-bar__action-right {
     min-width: 0;
 }
 
+/* The panel keys never give way: the command field shrinks instead. */
+.transport-bar__title-panels {
+    min-width: max-content;
+}
+
 .transport-bar__title-prompt > :first-child {
     min-width: 0;
+}
+
+/* Where the field is too narrow to centre its opened window on, the window spans the project plate instead. */
+@container (max-width: 727px) {
+    .transport-bar__project-plate {
+        position: relative;
+    }
+
+    .transport-bar__prompt-field {
+        position: static;
+    }
+
+    .transport-bar__prompt-window {
+        left: 0.5rem;
+        right: 0.5rem;
+        width: auto;
+        translate: none;
+    }
 }
 
 .transport-bar__action-row {
@@ -198,7 +238,7 @@
 }
 
 /* Outside the flow, so the centre group stays centred on the plate without it. */
-.transport-bar__settings-key {
+.transport-bar__options-key {
     position: absolute;
     top: 0;
     left: calc(100% + 8px);
@@ -208,7 +248,7 @@
 }
 
 /* Drawn 20px wide, pressed 26px wide. */
-.transport-bar__settings-key::after {
+.transport-bar__options-key::after {
     content: '';
     position: absolute;
     inset: 0 -3px;
@@ -216,7 +256,7 @@
 
 /* Its forced-colours border narrows the box the area is measured from. */
 @media (forced-colors: active) {
-    .transport-bar__settings-key::after {
+    .transport-bar__options-key::after {
         inset: 0 -4px;
     }
 }
@@ -251,18 +291,18 @@
     }
 }
 
-/* The settings key's pressed area reaches this far past the column gap. */
+/* The options key's pressed area reaches this far past the column gap. */
 .transport-bar__action-right {
     padding-inline-start: 13px;
 }
 
 /* Back in the flow, and still the box its pressed area is measured from. */
-.transport-bar--compact .transport-bar__settings-key {
+.transport-bar--narrow .transport-bar__options-key {
     position: relative;
     left: 0;
 }
 
-.transport-bar--compact .transport-bar__action-right {
+.transport-bar--narrow .transport-bar__action-right {
     padding-inline-start: 0;
 }
 
@@ -270,67 +310,40 @@
     display: inline-flex;
 }
 
-/* A long name gives way at every width, so the project column never reaches the command field. */
-.transport-bar__project-menu-control,
-.transport-bar__project-name {
-    min-width: 0;
-    flex-shrink: 1;
-}
-
-/* In the wide row each name keeps about 2rem to read and point at, beside what surrounds it. */
-.transport-bar:not(.transport-bar--compact) .transport-bar__project-menu-control {
-    min-width: 88px;
-}
-
-.transport-bar__title-project > [data-arrangement-selector] {
-    min-width: 82px;
-}
-
-/* Where the names would give up too much, the missing-media key keeps its icon and count only. */
-@container (max-width: 1587px) {
-    .transport-bar__title-project [data-missing-media='words'] {
+/* Under an 1180px window "Saved" goes and "Unsaved" stays. The command field stops being centred: the side
+ * parts take what they hold and the field takes the room between them, 200 to 380px. */
+@container (max-width: 1167px) {
+    .transport-bar__saved {
         display: none;
     }
 
-    .transport-bar__title-project [data-missing-media='key'] {
-        gap: 4px;
-        padding-inline: 6px;
-    }
-}
-
-@container (max-width: 1267px) {
-    .transport-bar__title-project:has([data-missing-media='key']) > .daw-seam {
-        display: none;
-    }
-}
-
-@container (max-width: 1187px) {
-    .transport-bar__title-row {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+    .transport-bar__title-project {
+        flex: 0 1 auto;
     }
 
-    .transport-bar__project-menu-control {
-        max-width: 11rem;
+    .transport-bar__title-prompt {
+        flex: 1 1 0;
+        min-width: 200px;
+        max-width: 380px;
     }
 
-    .transport-bar__project-name {
-        max-width: calc(100% - 1.5rem);
-        overflow: hidden;
+    .transport-bar__title-panels {
+        flex: none;
+        margin-left: auto;
     }
 
-    .transport-bar__project-name-input {
-        width: 100%;
-    }
-
-    /* The clip is for the name: the field's focus ring lies outside its box. */
-    .transport-bar__project-name:has(.transport-bar__project-name-input) {
-        overflow: visible;
+    .transport-bar__project-title {
+        max-width: 9rem;
     }
 }
 
 @container (max-width: 727px) {
-    .transport-bar__project-menu-control {
-        max-width: 7.5rem;
+    .transport-bar__project-title {
+        max-width: 6rem;
+    }
+
+    .transport-bar__title-prompt {
+        min-width: 0;
     }
 
     /* The section column is the first of the readouts to go. */
@@ -350,30 +363,9 @@
 }
 
 @container (max-width: 307px) {
-    .transport-bar__title-row {
-        grid-template-columns: minmax(0, 1fr) auto;
-    }
-
     .transport-bar__title-prompt {
         display: none;
     }
-}
-
-/* While the wide row's rename field is open it keeps 8rem: the arrangement selector and the seam step aside,
- * and the missing-media key keeps its icon and count. */
-.transport-bar:not(.transport-bar--compact) .transport-bar__project-name-input {
-    min-width: 8rem;
-}
-
-.transport-bar:not(.transport-bar--compact)
-    .transport-bar__project-menu-control:has(.transport-bar__project-name-input) {
-    min-width: calc(8rem + 26px);
-}
-
-.transport-bar__title-project:has(.transport-bar__project-name-input) > [data-arrangement-selector],
-.transport-bar__title-project:has(.transport-bar__project-name-input) > .daw-seam,
-.transport-bar__title-project:has(.transport-bar__project-name-input) [data-missing-media='words'] {
-    display: none;
 }
 
 /* Where the drawn transport sizes do not fit: smaller gaps, then padding, then narrower keys. */
@@ -1207,6 +1199,65 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
         );
     }
 
+    /* A mixer strip: flush, a hairline between neighbours. The pan ring and the line along the top of the
+     * name take one mark of the track's colour, held at 3:1 by the row strip's lightness bounds. */
+    .mixer-strip-ground {
+        /* With no `--track-color` this is invalid too, so the wash and strip take their fallback. */
+        --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
+        /* The shared focus colour is too dim on a selected wash; utilities and the outline read these. */
+        --color-border-focus: var(--color-track-focus);
+        --color-ring: var(--color-track-focus);
+        --mixer-track-mark: oklch(
+            from
+                color-mix(
+                    in oklab,
+                    var(--track-color-shown, var(--color-text-tertiary)) 62%,
+                    var(--color-mixer-track-mark-mix)
+                )
+                clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h
+        );
+
+        background: var(--color-surface-base);
+    }
+
+    .mixer-strip-ground[data-selected] {
+        background: linear-gradient(
+            180deg,
+            color-mix(
+                in oklab,
+                var(--track-color-shown, var(--color-text-tertiary)) var(--mixer-strip-wash-weight),
+                var(--color-mixer-strip-wash-base)
+            ),
+            var(--color-mixer-strip-wash-end)
+        );
+    }
+
+    .mixer-strip {
+        isolation: isolate;
+        outline: none;
+        border-right: 1px solid var(--color-mixer-strip-line);
+        box-shadow: var(--mixer-strip-light);
+    }
+
+    .mixer-strip-master {
+        position: sticky;
+        right: 0;
+        z-index: 1;
+        /* Its left line lies over the last strip's, so the two read as one and strips scrolled under it end there. */
+        margin-left: -1px;
+        border-left: 1px solid var(--color-mixer-strip-line);
+        /* Strips scroll under it, so it is opaque: the dock plate's own gradient, started at the plate's
+         * top, which is one tab row above this strip. */
+        background:
+            linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)) 0
+                calc(-1 * var(--spacing-dock-tab-row)) / 100% calc(100% + var(--spacing-dock-tab-row)) no-repeat,
+            var(--surface-base);
+    }
+
+    .mixer-strip-name {
+        box-shadow: inset 0 1.5px var(--mixer-track-mark);
+    }
+
     /* A place for one control beside the track name, which gives up the width. At rest it takes none
      * unless what it holds is switched on; it stays in the tab order either way. */
     .track-row-slot {
@@ -1356,6 +1407,34 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     pointer-events: none;
     outline: 1px solid var(--color-ring);
     outline-offset: -1px;
+}
+
+/* A strip that holds the keyboard is outlined inside itself, above everything it holds, selected or not. */
+.mixer-strip:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+    outline: 1px solid var(--color-ring);
+    outline-offset: -1px;
+}
+
+/* Forced colours drop the wash of a selected strip. Both marks lie inside it; a strip that is both shows both. */
+@media (forced-colors: active) {
+    .mixer-strip-ground[data-selected] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    .mixer-strip:focus-visible::after {
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+
+    .mixer-strip[data-selected]:focus-visible::after {
+        inset: 2px;
+    }
 }
 
 /* A hidden track's row is dimmed. While it holds the keyboard its sheet, outline and colour strip are

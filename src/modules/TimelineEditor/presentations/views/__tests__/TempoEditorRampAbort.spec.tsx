@@ -8,25 +8,22 @@ import type { TransportState } from '#/modules/Transport/stores';
 /**
  * The tempo field's read-only lock, driven end to end.
  *
- * `ValueField.spec.tsx` covers the abort at the component's own layer, with
- * `readOnly` flipped by hand. It cannot observe what the abort is *for*: that
- * comes from the consumer, and only this composition shows it. Real
- * `TempoEditor`, real `useTempoEditorState`, real `resolveTempoFieldState`, real
- * `TempoMap` interpolation, real `ValueField`. Only the two store subscriptions,
- * the non-reactive playhead channel, the rAF clock and `executeUserAppAction` are
+ * The abort is reachable at the value field's own layer with `readOnly` flipped
+ * by hand, but that cannot observe what the abort is *for*: that comes from the
+ * consumer, and only this composition shows it. Real `TempoEditor`, real
+ * `useTempoEditorState`, real `resolveTempoFieldState`, real `TempoMap`
+ * interpolation, real `ValueField`. Only the two store subscriptions, the
+ * non-reactive playhead channel, the rAF clock and `executeUserAppAction` are
  * substituted — everything that decides what the field shows and whether it may
  * be written is the production code.
  *
- * `TempoEditor.spec.tsx` mocks both the hook and `ValueField`, so it asserts the
- * view's wiring and deliberately sees none of this.
- *
- * What these pin that the component tests cannot: the abort *restores* nothing.
- * It drops the pending value and lets the readout fall through to the live
- * `value` prop, which is only the right answer because `TempoEditor` keeps
+ * What these pin that a component-level test cannot: the abort *restores*
+ * nothing. It drops the pending value and lets the readout fall through to the
+ * live `value` prop, which is only the right answer because `TempoEditor` keeps
  * feeding that prop from the playhead while a drag is in flight. A consumer that
  * froze `value` for the duration of a gesture would make the identical abort
- * display a stale number, and no assertion inside `ValueField.spec.tsx` would
- * notice. The per-frame sequence below is that requirement written down.
+ * display a stale number, and no assertion on the field alone would notice. The
+ * per-frame sequence below is that requirement written down.
  */
 
 const { mockTransportStore, mockTempoMapStore, mockTimeSignatureMapStore, mockPlayheadPositionRef } = vi.hoisted(
@@ -225,10 +222,7 @@ describe('TempoEditor — a tempo drag aborted by the playhead entering a ramp',
         // gesture aborted inside the ramp passes straight through it and
         // overwrites the event governing the *new* playhead position. Measured
         // with the abort removed: `setTempo { bpm: 160, tempoChangeId: 'tc-end' }`
-        // — 160 written onto the 190 BPM event the drag never touched. The
-        // sibling test below lifts while the ramp still holds, where the guard
-        // does catch it; that one stays green without the abort, and this one
-        // does not.
+        // — 160 written onto the 190 BPM event the drag never touched.
         renderWithTempoOpen();
         const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
 

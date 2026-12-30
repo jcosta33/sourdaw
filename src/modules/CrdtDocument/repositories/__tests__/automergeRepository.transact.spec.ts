@@ -310,8 +310,8 @@ describe('transactSnapshot - explicit mutation ownership', () => {
 
         // The settlement of the unscoped predecessor is the scoped write's own
         // preparation, so it commits under the demanding transaction's mutation
-        // owner — the attribution the batch mutation authorization counts
-        // (PR #4962's settlement-attribution fix); rAF flushes stay unowned.
+        // owner — the attribution the batch mutation authorization counts;
+        // rAF flushes stay unowned.
         expect(mutations).toEqual([
             { owner: expect.any(Object), snapshotTransaction: undefined },
             { owner: expect.any(Object), snapshotTransaction: snapshotHandle },
@@ -656,14 +656,14 @@ describe('transactSnapshot - serialised transactions', () => {
 });
 
 describe('mergeBundle sync fallback — byte-equivalence with the worker path (fix 4: misdiagnosed)', () => {
-    // The original bug report claimed the sync fallback's bare merge(local,
-    // incoming) leaves a different change graph than the worker path's
-    // save()-compacted merge, making getChanges non-deterministic. Empirically
-    // (Automerge v3) merge() already returns a canonical doc: when both paths
-    // operate on the *same* local doc state, their outputs are byte-identical
-    // and getChanges agrees. These tests pin that property so the bare merge is
-    // not "fixed" with a redundant load(save()) round-trip — and would catch a
-    // future Automerge that stops compacting on merge.
+    // The sync fallback's bare merge(local, incoming) must leave the same
+    // change graph as the worker path's save()-compacted merge, or getChanges
+    // becomes non-deterministic. Empirically (Automerge v3) merge() already
+    // returns a canonical doc: when both paths operate on the *same* local doc
+    // state, their outputs are byte-identical and getChanges agrees. These
+    // tests pin that property so the bare merge is not "fixed" with a redundant
+    // load(save()) round-trip — and would catch a future Automerge that stops
+    // compacting on merge.
     it('save(merge(local, incoming)) is already canonical (re-serialisation is a no-op)', () => {
         // Fixed actor ids → fully deterministic, controlled comparison.
         let local = init<Record<string, unknown>>('aaaaaaaaaaaaaaaa');
@@ -692,16 +692,14 @@ describe('mergeBundle sync fallback — byte-equivalence with the worker path (f
      * worker-style reference merge and the repository's real sync-fallback
      * merge, then returns both outputs for comparison.
      *
-     * `change()` stamps its implicit `time` with `Date.now()`. This used to
-     * build the local seed via two *independent* `init(ACTOR_LOCAL)` calls -
-     * one per path - so the two paths' change hashes (and therefore their
-     * merged bytes) only agreed when both builds landed in the same
-     * wall-clock second. That is the same actor-id hazard fixed for
-     * `seedAmDoc()` in `automergeSync.spec.ts` (#1255): two independent
-     * documents sharing an explicit actor id, each accumulating its own
-     * changes, compared as if they had to be byte-identical. Building the
-     * seed once and reusing its bytes removes the timing dependency; see the
-     * regression guard below.
+     * `change()` stamps its implicit `time` with `Date.now()`. Building the
+     * local seed twice via two *independent* `init(ACTOR_LOCAL)` calls — one
+     * per path — would make the two paths' change hashes (and therefore their
+     * merged bytes) agree only when both builds landed in the same wall-clock
+     * second. Two independent documents sharing an explicit actor id, each
+     * accumulating its own changes, must not be compared as if they had to be
+     * byte-identical. Building the seed once and reusing its bytes removes the
+     * timing dependency.
      */
     async function runLocalRemoteMergeComparison(): Promise<{ mergedBytes: Uint8Array; referenceBytes: Uint8Array }> {
         const ACTOR_LOCAL = 'aaaaaaaaaaaaaaaa';
@@ -754,11 +752,10 @@ describe('mergeBundle sync fallback — byte-equivalence with the worker path (f
     it('stays deterministic when the wall clock advances between the reference merge and the repository merge', async () => {
         // Regression guard for the actor-id hazard documented on
         // `runLocalRemoteMergeComparison`: force every subsequent Automerge
-        // `change()` in this test onto a new wall-clock second. Before the
-        // fix, the local seed was built twice (once per path) and this
-        // reliably desynced their change hashes, failing the byte comparison
-        // below; with the fix (one canonical build, reused bytes) the clock
-        // moving elsewhere in the test cannot affect it.
+        // `change()` in this test onto a new wall-clock second. A local seed
+        // built twice (once per path) would reliably desync the change hashes
+        // and fail the byte comparison below; one canonical build with reused
+        // bytes is unaffected by the clock.
         const now_spy = vi.spyOn(Date, 'now');
         let tick = 1_700_000_000_000;
         now_spy.mockImplementation(() => {

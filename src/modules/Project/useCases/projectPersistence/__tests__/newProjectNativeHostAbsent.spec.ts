@@ -10,17 +10,15 @@ import { resetModuleStoresToDefault } from '../helpers/resetModuleStoresToDefaul
 import { newProject } from '../newProject';
 
 /**
- * The deployment context of issue #2207: an Electron shell whose native addon
- * never loaded. The preload still published `window.sourdaw`, so
- * `isDesktopRuntime()` is true, and the main process answers every command with
- * "<command> rejected: the native host is not available". The renderer must
- * treat that like the web platform — activation completes, the workspace
- * mounts — not like a hard failure that bounces the launch screen home.
+ * An Electron shell whose native addon never loaded. The preload still
+ * published `window.sourdaw`, so `isDesktopRuntime()` is true, and the main
+ * process answers every command with "<command> rejected: the native host is
+ * not available". The renderer must treat that like the web platform —
+ * activation completes, the workspace mounts — not like a hard failure that
+ * bounces the launch screen home.
  *
- * `#/modules/PluginHost/useCases` is deliberately NOT mocked here: project
- * activation awaits its whole-runtime `unloadPluginsBeforeProjectSwitch`, the call whose
- * rejection used to fail activation. Everything else newProject touches is
- * mocked exactly as `newProject.spec.ts` mocks it.
+ * The plugin-host teardown is stubbed to resolve: project activation awaits its
+ * whole-runtime `unloadPluginsBeforeProjectSwitch`.
  */
 const pluginHostMocks = vi.hoisted(() => ({
     unloadPluginsBeforeProjectSwitch: vi.fn(() => Promise.resolve()),
@@ -75,6 +73,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     endBranchSession: vi.fn(),
     runCrdtPersistenceBarrier: vi.fn(),
     sanitizeIncomingCrdtDocument: vi.fn(),
+    readDocumentOrigins: vi.fn(() => []),
     setupProjectionBridge: vi.fn(),
     startCrdtAutoSave: vi.fn().mockReturnValue(() => {}),
     subscribeToCrdtChanges: vi.fn(),
@@ -170,11 +169,10 @@ describe('newProject with the native host absent', () => {
 
         await expect(newProject('Hostless Project')).resolves.toBe(true);
 
-        // Activation really drove the native teardown into the rejecting bridge.
         expect(pluginHostMocks.unloadPluginsBeforeProjectSwitch).toHaveBeenCalled();
         expect(resetCrdtProject).toHaveBeenCalledWith('Hostless Project', expect.any(Function), expect.any(Function));
 
-        // `initialized: true` with `loading: false` is what AppShell's ready
+        // `initialized: true` with `loading: false` is what the shell's ready
         // latch reads to mount the workspace over the launch screen.
         expect(projectStore.value).toMatchObject({
             name: 'Hostless Project',

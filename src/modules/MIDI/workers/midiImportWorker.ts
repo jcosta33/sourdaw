@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 /**
  * MIDI import worker — offloads the synchronous .mid parse onto a background
- * thread so the UI stays responsive while parsing large files. §159.1.
+ * thread so the UI stays responsive while parsing large files.
  *
  * Port protocol (self.onmessage):
  *   ← { type: 'parse', buffer: ArrayBuffer }                        (transferable)
@@ -206,9 +206,8 @@ function parseMidiFile(buffer: ArrayBuffer): {
     const ticksPerBeat = division;
 
     let globalTempo = DEFAULT_TEMPO_BPM;
-    // Retain the legacy single-tempo field for existing consumers. It remains
-    // the first encountered value in track scan order; timing.events below
-    // holds the complete ordered metadata for future callers.
+    // The single tempo field keeps the first encountered value in track scan
+    // order; timing.events below holds the complete ordered metadata.
     let tempoResolved = false;
     const parsedTracks: ParsedTrack[] = [];
     const timingEvents: TimingEvent[] = [];
@@ -267,11 +266,8 @@ function parseMidiFile(buffer: ArrayBuffer): {
                     timingComplete = false;
                 }
 
-                // The status bytes and meta-event ids below (0xff, 0x03, 0x51,
-                // 0x58, 0x90, 0x80, 0xb0) are restated from their owner in
-                // `models/SmfConstants.ts` because this worker is a separately
-                // bundled realm; smfConstantsParity.spec pins the two spellings
-                // equal.
+                // The status bytes and meta-event ids below restate the shared MIDI
+                // wire constants because this worker is a separately bundled realm.
                 if (statusByte === 0xff) {
                     const metaType = reader.readUint8();
                     const metaLen = reader.readVarLen();
@@ -285,8 +281,9 @@ function parseMidiFile(buffer: ArrayBuffer): {
                         timingComplete = false;
                     }
                     if (isTimingMeta && metaStart + metaLen > chunkEnd) {
-                        // The legacy tempo reader would reach physical EOF and
-                        // recover this track through its RangeError path.
+                        // A 3-byte tempo event that runs past the physical end of the buffer is
+                        // unreadable, so the file counts as having lost track data rather than only
+                        // an incomplete timing set.
                         if (metaType === 0x51 && metaLen === 3 && metaStart + metaLen > reader.length) {
                             lostTrackData = true;
                         }

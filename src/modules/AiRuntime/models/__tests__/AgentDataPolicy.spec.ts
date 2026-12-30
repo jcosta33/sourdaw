@@ -11,7 +11,7 @@ import {
     type AgentDataRetention,
 } from '../AgentDataPolicy';
 
-// Mirrors the private REMOTE_BLOCKED_CATEGORIES set in AgentDataPolicy.ts, which is not exported.
+// Mirrors the private REMOTE_BLOCKED_CATEGORIES set, which is not exported.
 const REMOTE_BLOCKED_AGENT_DATA_CATEGORIES: readonly AgentDataCategory[] = [
     'microphone-audio',
     'raw-audio',
@@ -115,11 +115,9 @@ describe('agent data policy', () => {
             expect(decision.retention[key]).toBe('unknown');
         }
 
-        // @ts-expect-error AgentDataRetention admits only the literal 'unknown' per dimension, never a
-        // count or 'none' — this must fail to typecheck if the type is ever loosened.
+        // @ts-expect-error AgentDataRetention admits only the literal 'unknown' per dimension.
         const invalidRetention: AgentDataRetention = { ...decision.retention, promptCache: 0 };
-        // @ts-expect-error Widening AgentDataRetention's value type to admit 'none' must fail here too,
-        // not only for a numeric count.
+        // @ts-expect-error Widening AgentDataRetention to admit 'none' must also fail.
         const loosenedRetention: AgentDataRetention = { ...decision.retention, promptCache: 'none' };
         void invalidRetention;
         void loosenedRetention;

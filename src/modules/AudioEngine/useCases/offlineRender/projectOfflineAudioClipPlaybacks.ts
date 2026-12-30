@@ -1,7 +1,7 @@
 import { type GainEnvelopeSeriesPoint, type Track } from '#/modules/Arrangement/stores';
 import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
 import { fadeSuppressesEdgeMicroFadeIn, fadeSuppressesEdgeMicroFadeOut } from '#/utils/clipFadeEnvelope';
-// Not `#/modules/Arrangement/useCases` — same cycle law as `scheduleTrackClips`.
+// Imported directly rather than through a use-case barrel, which would cycle back into this module.
 import { envelopeGainDbToLinear } from '#/utils/clipGainEnvelopeSchedule';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
@@ -14,9 +14,8 @@ import {
 } from './scheduleOfflineClipSource';
 
 /**
- * The clip fields the audio projection reads. A comped clip (`ResolvedClip` in
- * `scheduleTrackClips`) satisfies this with its region-adjusted beats, which is
- * exactly what the inline code read before the extraction.
+ * The clip fields the audio projection reads. A comped clip (`ResolvedClip`)
+ * satisfies this with its region-adjusted beats.
  */
 export type OfflineProjectableAudioClip = Pick<
     Track['clips'][number],
@@ -74,7 +73,7 @@ export type ProjectOfflineAudioClipPlaybacksInput = Readonly<{
     resolveTempoAtBeat: (beat: number) => number;
     /**
      * Reads a clip's enabled gain-envelope series over an iteration's beat
-     * span (#2865). Supplied by the Web Audio scheduler, whose render applies
+     * span. Supplied by the Web Audio scheduler, whose render applies
      * the curve; deliberately absent from the native producers, whose wire
      * cannot carry it — they gate envelope-carrying clips out before they
      * project, so a playback this projection emits for them never holds one.
@@ -88,9 +87,9 @@ export type ProjectOfflineAudioClipPlaybacksInput = Readonly<{
 
 /**
  * One playback of the clip's material — one loop iteration that survived every
- * bound. Every field is in the vocabulary of `scheduleOfflineClipSource`, and
- * of the contract's `AudioGraphClipPlayback`, which is the point of the
- * extraction: the same numbers drive both renderers.
+ * bound. Every field is in the vocabulary of `scheduleOfflineClipSource` and of
+ * the contract's `AudioGraphClipPlayback`: the same numbers drive both
+ * renderers.
  */
 export type OfflineAudioClipPlaybackProjection = Readonly<{
     /** Destination-timeline second at which the first frame is heard. */
@@ -111,7 +110,7 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
     clipGainValue: number;
     /**
      * The clip's gain-envelope curve over this playback, folded to where the
-     * sound begins (#2865). Absent when the clip carries no envelope this
+     * sound begins. Absent when the clip carries no envelope this
      * render applies — including on the native producers, which pass no
      * reader and gate envelope-carrying clips out instead.
      */
@@ -120,10 +119,9 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
     fadeOut?: OfflineClipFadeOut;
     /**
      * This playback's uncropped end on the raw (region-unshifted) timeline —
-     * the boundary the schedule tally compares against, kept here so the tally
-     * question stays answerable after the arithmetic moved. One loop pass may
-     * project as two contiguous playbacks across its loop wrap (#4988); each
-     * carries its own end.
+     * the boundary the schedule tally compares against. One loop pass may
+     * project as two contiguous playbacks across its loop wrap; each carries
+     * its own end.
      */
     rawIterEndSec: number;
 }>;
@@ -516,11 +514,9 @@ function projectIterationPlaybacks(input: {
 /**
  * Project one audio clip into the playbacks an offline render schedules.
  *
- * Lifted verbatim out of `scheduleTrackClips`, which consumes it unchanged, so
- * that the native export path (#2225) maps the *same* loop, trim, stretch and
- * fade arithmetic into `schedule-clip` commands rather than a second copy of
- * it. Pure: the two seams that were interleaved with it — the Web Audio node
- * construction and the tally — stayed with the callers.
+ * Pure: the Web Audio node construction and the tally stayed with the callers,
+ * and the native export maps the same loop, trim, stretch and fade arithmetic
+ * into `schedule-clip` commands rather than a second copy.
  */
 export function projectOfflineAudioClipPlaybacks(
     input: ProjectOfflineAudioClipPlaybacksInput

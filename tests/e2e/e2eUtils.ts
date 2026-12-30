@@ -228,8 +228,43 @@ export async function show_variation_lanes(root: Page | Frame | FrameLocator, ro
 }
 
 /**
- * The status bar keeps the engine figures, the undo history toggle and the project links in the card
- * behind its audio key. Opens the card when it is closed and returns it.
+ * The undo history opens from the Undo key's right-click. Forced, because the key is unavailable while the
+ * history is empty and the press is taken by the group around it.
+ */
+export async function open_undo_history(page: Page): Promise<void> {
+    await page.getByTestId('transport-undo').click({ button: 'right', force: true });
+}
+
+/**
+ * The project bar's View menu holds Track List, Session, Virtual Keyboard, Generate, Macros and Preferences, and
+ * the four panel keys where the bar has no room for them. Opens it when it is closed and returns it.
+ */
+export async function open_view_menu(root: Page | Frame | FrameLocator): Promise<Locator> {
+    const menu = root.getByRole('menu', { name: 'View', exact: true });
+    // A menu that has been dismissed stays drawn while it fades, so ask for its state.
+    const openMenu = menu.and(root.locator('[data-state="open"]'));
+    if ((await openMenu.count()) === 0) {
+        await root.getByTestId('view-menu').click();
+    }
+    await expect(openMenu).toBeVisible();
+    return menu;
+}
+
+/** Dismisses the View menu and waits until it is gone, so the next key press reaches the app. */
+export async function close_view_menu(page: Page): Promise<void> {
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'View', exact: true })).toHaveCount(0);
+}
+
+/** Chooses a View menu entry by its test id, which closes the menu again. */
+export async function choose_view_entry(root: Page | Frame | FrameLocator, testId: string): Promise<void> {
+    await open_view_menu(root);
+    await root.getByTestId(testId).click();
+}
+
+/**
+ * The status bar keeps the engine figures and the project links in the card behind its audio key.
+ * Opens the card when it is closed and returns it.
  */
 export async function open_audio_status(page: Page): Promise<Locator> {
     const card = page.getByRole('dialog', { name: 'Audio status', exact: true });
@@ -315,22 +350,28 @@ export async function open_tempo_popover(page: Page): Promise<{ close: () => Pro
     };
 }
 
+/** Opens playback options and shows the clip browser inside them. */
+export async function open_timeline_clips(page: Page): Promise<void> {
+    await open_playback_options(page);
+    await page.getByRole('button', { name: 'Clips in the Timeline' }).click();
+}
+
 /**
- * Opens the transport settings popover unless it is open, and gives the way to close it again. It closes
- * by its own key: Escape would go to a popover opened inside it first.
+ * Opens the playback options popover unless it is open, and gives the way to close it again. It closes
+ * by its own key: Escape would go to a punch field or the clip browser inside it first.
  */
-export async function open_transport_settings(page: Page): Promise<{ close: () => Promise<void> }> {
-    const trigger = page.getByTestId('transport-settings');
-    const settings = page.getByRole('dialog', { name: 'Transport settings' });
+export async function open_playback_options(page: Page): Promise<{ close: () => Promise<void> }> {
+    const trigger = page.getByTestId('playback-options');
+    const options = page.getByRole('dialog', { name: 'Playback options' });
     if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
         await trigger.click();
     }
-    await expect(settings).toBeVisible();
+    await expect(options).toBeVisible();
 
     return {
         close: async () => {
             await trigger.click();
-            await expect(settings).toHaveCount(0);
+            await expect(options).toHaveCount(0);
         },
     };
 }

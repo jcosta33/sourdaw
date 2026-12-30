@@ -47,7 +47,7 @@ async function stampEligibleGrooveClip(page: Page): Promise<void> {
         await pianoRoll.click({ position: { x, y: 130 } });
     }
     await expect(noteCount).toHaveText('3 notes');
-    await page.getByRole('button', { name: 'Close bottom dock' }).click();
+    await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
     await expect(page.getByLabel('Piano roll editor')).toHaveCount(0);
 }
 
@@ -55,7 +55,7 @@ async function openYeastPanel(page: Page): Promise<void> {
     const browser = page.getByRole('complementary', { name: 'Browser panel' });
     await expect(browser).toBeVisible();
     await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
-    await browser.getByRole('button', { name: 'MIDI FX' }).click();
+    await browser.getByRole('button', { name: 'MIDI Effects' }).click();
     await browser.getByRole('button', { name: 'Yeast' }).click();
     await expect(page.getByRole('button', { name: 'Close Yeast' })).toBeVisible();
 }

@@ -133,9 +133,8 @@ function getFirstClipFileId(): string | undefined {
 
 const contour = { points: [], sample_rate: 44100, hop_size: 256, algorithm: 'pyin' };
 const segments = [{ start_time_ms: 0, end_time_ms: 100, shift_semitones: 1 }];
-// Distinct from the seeded `kneadState` values on purpose: the payload is what
-// the render receives, so a fix that drops the forwarding cannot pass by
-// coincidence with a store read (#2058).
+// Distinct from the seeded `kneadState` values so a fix that drops the
+// forwarding cannot pass by coincidence with a store read.
 const retuneSpeedMs = 40;
 const formantPreserve = true;
 
@@ -145,8 +144,6 @@ const storedContour: PitchContour = {
     hop_size: 256,
 };
 
-// The clip is seeded with `fileId: 'test.wav'`, so the render writes into the
-// app-owned pitch-edit root for this clip and caches it under this id.
 const RENDERED_BUFFER_ID = 'rendered-buffer';
 const MISSING_CLIP_MESSAGE = "Can't commit the pitch edit: the audio clip is no longer in the project.";
 const MISSING_AUDIO_MESSAGE =
@@ -261,17 +258,15 @@ describe('commitPitchEdit through action dispatch', () => {
             audioBufferId: 'buffer-c1',
             segments,
             contour,
-            // The bake must carry the payload's live settings (#2058): the
-            // commit clears the analysis afterwards, so an omitted setting is
-            // lost, not corrected later.
+            // The bake must carry the payload's live settings: the commit clears
+            // the analysis afterwards, so an omitted setting is lost, not
+            // corrected later.
             retuneSpeedMs,
             formantPreserve,
         });
         expect(getFirstClipFileId()).toEqual(OUTPUT_PATH);
 
         expect(undoStore.value?.past).toHaveLength(1);
-        // Redo re-dispatches the forward action below, proving this is an action-kind
-        // entry that flows through executeAppAction (a callback swap would not re-render).
         expect(undoStore.value?.past[0]?.label).toBe('Commit Pitch Edit');
         expect(undoStore.value?.future).toHaveLength(0);
 
@@ -290,11 +285,8 @@ describe('commitPitchEdit through action dispatch', () => {
         expect(commitPitchEditMock).toHaveBeenCalledTimes(2);
     });
 
-    // Playback, export, `collectProjectAudioBufferIds` and the next pitch analysis all
-    // resolve a clip's audio through `audioBufferId`; nothing reads `fileId` at all in
-    // the browser realm. A commit that moved only the file pointer was therefore
-    // inaudible, and the render it produced was referenced by nothing — not even saved
-    // with the project.
+    // Playback, export and pitch analysis resolve audio through `audioBufferId`;
+    // a commit that moved only `fileId` would leave the rendered audio inaudible.
     it('repoints the clip at the rendered buffer after a successful commit', async () => {
         expect(getFirstClipAudioBufferId()).toBe('buffer-c1');
 
@@ -313,10 +305,8 @@ describe('commitPitchEdit through action dispatch', () => {
         expect(kneadStore.value?.contours.c1).toBeUndefined();
     });
 
-    // The blobs are the live pitch shift the Knead worklet keeps applying. Left
-    // standing over freshly baked audio they apply the same shift a second time, and
-    // because the editor treats a clip with blobs as already analysed they also hold
-    // the analysis gate shut forever — one pitch edit per clip, silently, for good.
+    // Blobs are the live pitch shift the worklet keeps applying; left over baked
+    // audio they shift it again and hold the analysis gate shut.
     it('clears the clip pitch blobs after a successful commit', async () => {
         expect(kneadStore.value?.clips.c1?.blobs).toEqual([storedBlob]);
 
@@ -946,13 +936,9 @@ describe('commitPitchEdit on a clip with no source file', () => {
     });
 });
 
-// Audit CC-10 — `commitPitchEdit` writes the clip's new file pointer and drops
-// the stale contour AFTER `await renderPitchEdit`. Those writes used to run
-// outside the action's storage transaction: they got their own commit owner and
-// their own animation frame, so the action's commit did not carry them and the
-// action's abort did not discard them. A render that succeeded left the clip
-// pointing at the rendered file even when the action it belonged to was rolled
-// back.
+// The post-render clip pointer and contour drop must stay inside the action's
+// storage transaction so an abort discards them and a commit carries both in
+// one change.
 describe('commitPitchEdit storage transaction scope (audit CC-10)', () => {
     let doc: Record<string, unknown>;
     let mutations: number;
@@ -1023,8 +1009,6 @@ describe('commitPitchEdit storage transaction scope (audit CC-10)', () => {
         transaction.abort();
         flushAutomergeStorageWrites();
 
-        // The render happened, but the action was rolled back — so neither
-        // post-render write may survive it.
         expect(commitPitchEditMock).toHaveBeenCalledOnce();
         expect(getFirstClipFileId()).toBe('test.wav');
         expect(kneadStore.value?.contours.c1).toEqual(storedContour);
@@ -1042,22 +1026,16 @@ describe('commitPitchEdit storage transaction scope (audit CC-10)', () => {
 
         transaction.commit();
 
-        // One change for the whole action: the clip swap and the contour drop
-        // share it, rather than landing later on their own frame.
         expect(mutations).toBe(1);
         expect(getFirstClipFileId()).toEqual(OUTPUT_PATH);
         expect(kneadStore.value?.contours.c1).toBeUndefined();
     });
 });
 
-// #3406 — the native commit writes through `resolve_writable_file_path`, which
-// checks an absolute destination against the user's grants. A desktop
-// open-file pick grants the picked file for reading only (#3404), so an output
-// derived beside the source (`<source>_pitch.wav`) was refused with
-// `Path is outside allowed native file roots` and the WASM fallback became the
-// only renderer that could succeed. The output must live in a directory the
-// app owns: a relative path is the renderer's spelling for the app's own
-// scratch root, writable without any grant.
+// A desktop open-file pick grants the picked file for reading only, so the
+// native renderer refuses an absolute destination beside the source. Output
+// must therefore be app-relative under the app's own scratch root, which is
+// writable without a grant.
 describe('commitPitchEdit native output path (#3406)', () => {
     function seedClips(clips: Partial<PitchEditTestClip>[]): void {
         trackStore.set({
@@ -1101,9 +1079,6 @@ describe('commitPitchEdit native output path (#3406)', () => {
         configureAutomergeStoragePort(null);
     });
 
-    // The deciding oracle: a source picked through a desktop open-file dialog
-    // sits under a read-only single-file grant, and the old beside-source
-    // derivation produced exactly that refused absolute destination.
     it('writes the render under the app-owned root, not beside a picked source', async () => {
         seedClips([{ id: 'c1', type: 'audio', fileId: '/Users/x/Music/vocal.wav', audioBufferId: 'buffer-c1' }]);
 

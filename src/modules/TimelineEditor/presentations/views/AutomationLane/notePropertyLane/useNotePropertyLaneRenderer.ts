@@ -66,8 +66,8 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
         });
     }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef, fontRevision]);
 
-    // Invariant: `AutomationLane.tsx` mounts `<div ref={scrollRef}>` in the same
-    // commit as this lane and never swaps the DOM node behind the same ref.
+    // Invariant: the ancestor that owns `scrollRef` mounts its element in the
+    // same commit as this lane and never swaps the DOM node behind the same ref.
     useEffect(() => {
         const scrollEl = scrollRef.current;
         if (!scrollEl) {

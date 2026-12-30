@@ -5,11 +5,10 @@ let effect: Effect | null = null;
 
 /**
  * Plays a committed Grinder factory preset on the live engine. Grinder may not
- * import the engine, so the composition root (`#/app/registerDeviceEnginePorts`)
- * fills this at boot, before command handlers are registered and so before
- * any preset can commit. Publishing unfilled throws rather than skipping the
- * runtime write, which would leave the engine playing the old patch under a
- * committed preset.
+ * import the engine, so the composition root fills this at boot, before command
+ * handlers are registered and so before any preset can commit. Publishing
+ * unfilled throws rather than skipping the runtime write, which would leave the
+ * engine playing the old patch under a committed preset.
  */
 export const grinderFactoryPresetRuntimePort = {
     setEffect(next: Effect): void {

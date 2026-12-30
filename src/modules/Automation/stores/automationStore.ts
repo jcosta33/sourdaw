@@ -95,11 +95,8 @@ function is_finite_non_negative_number(value: unknown): value is number {
 /**
  * True when `points` is already ascending by beat. Used by the "already
  * well-formed" exact-shape checks below so that a lane whose fields all
- * validate but whose array order does not — e.g. a project file written by
- * another build, or a lane a remote CRDT sync patch whole-array-replaced —
- * still falls through to `normalize_automation_lane`'s repair path instead
- * of taking the identity fast path in `sanitize_automation_store_state` and
- * skipping `get_normalized_points`'s sort entirely.
+ * validate but whose array order does not still falls through to the repair
+ * path and gets sorted rather than accepted verbatim.
  */
 export function is_sorted_by_beat(points: readonly { beat: number }[]): boolean {
     for (let index = 1; index < points.length; index += 1) {
@@ -226,19 +223,18 @@ function normalize_automation_point(point: AutomationPoint): AutomationPoint {
 
 function get_normalized_points(points: unknown[]): AutomationPoint[] {
     // Every reader of `lane.points` (and `trimPoints`/`ghostPoints`) downstream
-    // — this module's own binary-search insert in `addAutomationPoint.ts` and
-    // the batched merge in `batchAddAutomationPoints.ts` — assumes the array is
-    // ascending by beat and never re-sorts on entry. This is the only place to
-    // enforce that: it is the inbound boundary every external source of truth
-    // (a project file, a legacy import, or a remote peer's CRDT sync patch
-    // during collaboration — `AutomationPoint` carries no id, so the CRDT
-    // reconciler whole-array-replaces `points` verbatim) passes through before
-    // any reader sees it.
+    // — this module's binary-search inserts and batched merge — assumes the
+    // array is ascending by beat and never re-sorts on entry. This is the only
+    // place to enforce that: it is the inbound boundary every external source
+    // of truth (a project file, a legacy import, or a remote peer's CRDT sync
+    // patch during collaboration — `AutomationPoint` carries no id, so the
+    // CRDT reconciler whole-array-replaces `points` verbatim) passes through
+    // before any reader sees it.
     //
     // `Array.prototype.sort` is stable (guaranteed since ES2019), so two points
     // with an identical beat keep their original relative array order rather
     // than being shuffled. That is safe for every current reader: both binary
-    // searches above only require non-decreasing beats and never depend on a
+    // searches only require non-decreasing beats and never depend on a
     // particular tie-break among equal beats.
     return points
         .filter(is_valid_automation_point)
@@ -471,13 +467,11 @@ export function sanitize_automation_store_state(value: unknown): AutomationStore
  * A gain lane made before the fader gained its `+6 dB` of headroom still stores
  * `maxValue: 1`, and that stored scalar is deliberately left alone. Raising it
  * here — the shape a "migration" naturally takes — is read as document
- * corruption rather than as an upgrade: `createStore` registers `sanitize` as
- * the slot's inbound sanitizer, `findAutomergeStorageRawProjectionLosses` runs
- * it over the raw document and demands `Object.is` equality on every scalar, so
- * `1` becoming `FADER_MAX_GAIN` is by definition a projection loss.
- * `inspectCurrentAgentProjectRepairState` then returns non-null and
- * `projectCrdtToStores` bails before hydrating a single slot, so every project
- * carrying a legacy gain lane stalls at repair-required instead of opening.
+ * corruption rather than as an upgrade: the storage layer compares the
+ * projection against the raw document and demands `Object.is` equality on every
+ * scalar, so `1` becoming `FADER_MAX_GAIN` is by definition a projection loss.
+ * Every project carrying a legacy gain lane then stalls at repair-required
+ * instead of opening.
  *
  * The drawable ceiling is therefore derived at **read** time instead, by
  * `getAutomationLaneCeiling`, which the two consumers that need it —
@@ -485,8 +479,8 @@ export function sanitize_automation_store_state(value: unknown): AutomationStore
  */
 export const automationStore = createStore<AutomationStoreState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'automation', {
-        // Audit CC-2 — projection default for a document without this slot, so
-        // hydrate never writes the previous project's cache back into truth.
+        // Projection default for a document without this slot, so hydrate
+        // never writes the previous project's cache back into truth.
         hydrateMissing: () => defaultAutomationStoreState,
     }),
     initialData: defaultAutomationStoreState,

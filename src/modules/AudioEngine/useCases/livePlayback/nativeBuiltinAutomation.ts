@@ -1,23 +1,20 @@
 /**
  * The built-in half of device-parameter automation on the native engine: the
- * law a built-in's lane is held to, and the name its stamp travels under
- * (#3893, #3776).
+ * law a built-in's lane is held to, and the name its stamp travels under.
  *
  * Two producers stamp built-in parameters onto the engine — the live writer
- * (`readLiveAutomationWrites.ts`) and the desktop export
- * (`renderOfflineWithNativeEngine.ts`) — and both must admit, clamp and name a
- * lane identically, or a bounce prints a parameter the monitor never moved, or
- * one the engine refuses by name and takes the whole batch with it. This is
- * the one copy they share.
+ * and the desktop export — and both must admit, clamp and name a lane
+ * identically, or a bounce prints a parameter the monitor never moved, or one
+ * the engine refuses by name and takes the whole batch with it. This is the one
+ * copy they share.
  *
  * ── Which lanes a built-in admits ───────────────────────────────────────
  *
- * The presence check mirrors `deviceAcceptsAutomationParameter`
- * (`Transport/useCases/scheduling/applyAutomation/applyAutomation.ts`): a key
- * must already sit on the device before either law is asked, because the
- * descriptor law fails open on a name its descriptor never declares — Knead's
- * own descriptor declares no parameters, so the law alone would admit any id a
- * lane can spell. The body's own vocabulary
+ * The presence check mirrors the device's own automation admission: a key must
+ * already sit on the device before either law is asked, because the descriptor
+ * law fails open on a name its descriptor never declares — Knead's own
+ * descriptor declares no parameters, so the law alone would admit any id a lane
+ * can spell. The body's own vocabulary
  * (`nativeBuiltinBody(...).addressesParameter`) is the second gate: it decides
  * whether the engine can resolve the name at all, and one unresolvable name
  * refuses the whole `write-device-parameter` batch. Only once both hold is the
@@ -46,6 +43,7 @@ import {
     type OfflineDeviceParameterClamp,
     type OfflineDeviceParameterQuantise,
 } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
+import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
 import { type StripAutomationWritesEntry } from '../offlineRender/projectStripAutomationWrites';
 
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
@@ -74,7 +72,7 @@ function builtinResolvesParameter(input: {
     if (!device) {
         return false;
     }
-    if (device.parameterValues[parameterId] === undefined) {
+    if (engineParameterAdmissionRegistry.resolveAutomation(device)?.[parameterId] === undefined) {
         return false;
     }
     if (!nativeBuiltinBody(deviceType)?.addressesParameter(parameterId)) {

@@ -34,9 +34,9 @@ const HB: f32 = 0.5625; //  9/16
 ///   are zero, so the filter must have DC gain `L = 2` to put the passband back
 ///   at unity — i.e. normalize the kernel by `SUM / L`. Here `SUM == L == 2`,
 ///   so the correct factor is exactly 1.0 and the kernel as written is already
-///   interpolation-normalized. It is spelled out rather than omitted because
-///   the bug this replaced was a stray `* 2.0` applied to one phase only
-///   (+6.31 dB round trip, and asymmetric between the phases on top of that).
+///   interpolation-normalized. It is spelled out rather than omitted because a
+///   stray `* 2.0` applied to one phase only would add about +3.5 dB round trip
+///   and make the phases asymmetric on top of that.
 /// * **Decimation** filters the *dense* 2x-rate stream — no zeros — so its FIR
 ///   must have DC gain 1, i.e. normalize by `SUM`, giving 0.5.
 ///
@@ -139,22 +139,11 @@ impl ConfigurableOversample {
     /// Resolve a requested rate onto the factors this oversampler builds,
     /// rounding **down**.
     ///
-    /// The arms used to read `0 | 1 => 1, 2 => 2, _ => 4`, which sent a
-    /// requested 3 *up* to 4x. Nothing else in the product agreed with that.
-    /// Gluten's own patch law (`GlutenPatch.clampOversampling`) has always
-    /// snapped 3 down to 2, its panel has always offered only {1,2,4}, and the
-    /// sibling cascade in `crust/oversample.rs` floors as well — so a 3 that
-    /// arrived through Gluten's panel became 2x while the same 3 arriving from
-    /// the generic Inspector, an automation lane or a model action became 4x.
-    /// The host declaration
-    /// (`src/modules/Arrangement/models/PluginDescriptors/GlutenDescriptor.ts`)
-    /// now says `{1,2,4}` floor for every route, and this is the arm it
-    /// mirrors. `DeviceLegalParameterValues.json` pins the two together from
-    /// both sides.
-    ///
-    /// A stored 3 is therefore 2x rather than 4x from here on. That is a real
-    /// change and it is the intended one: 3 was never a setting, and the two
-    /// answers the product gave for it could not both be right.
+    /// The panel offers only {1,2,4} and the patch law floors, so a requested
+    /// 3 has to resolve to 2x rather than 4x. This is the arm that mirrors that
+    /// floor for every route that reaches it; the host's declared legal values
+    /// pin both sides to this resolution. A stored 3 is therefore 2x; 3 was
+    /// never a selectable setting.
     pub fn set_rate(&mut self, rate: u8) {
         self.rate = if rate >= 4 {
             4
@@ -178,9 +167,7 @@ impl ConfigurableOversample {
                 self.stage1.downsample(p0, p1)
             }
             _ => {
-                // 4x: cascade two 2x stages
                 let (a0, a1) = self.stage1.upsample(input);
-                // Each 2x sample gets upsampled again
                 let (b0, b1) = self.stage2.upsample(a0);
                 let r0 = f(b0);
                 let r1 = f(b1);
@@ -245,8 +232,7 @@ mod tests {
     /// Round-trip DC gain. An interpolator normalized to L=2 followed by a
     /// decimator normalized to 1 is unity by construction, at every factor.
     ///
-    /// Measured 1.00000000 at 1x, 2x and 4x. Before the normalization fix this
-    /// read 2.0625 at 2x (+6.29 dB) and compounded through the 4x cascade.
+    /// Measured 1.00000000 at 1x, 2x and 4x.
     #[test]
     fn round_trip_dc_gain_is_unity_at_every_factor() {
         for rate in [1_u8, 2, 4] {
@@ -266,7 +252,7 @@ mod tests {
     /// Round-trip level on a real signal, not just DC. Measured 1.000000x at
     /// 1x, 0.999997x at 2x and 0.999992x (−0.0001 dB) at 4x; the band is 500x
     /// wider than the residual because it is a level-neutrality claim, not a
-    /// pin on the arithmetic. Before the fix this read 2.0683x (+6.312 dB).
+    /// pin on the arithmetic.
     #[test]
     fn round_trip_sine_level_is_unity_at_every_factor() {
         for rate in [1_u8, 2, 4] {
@@ -285,14 +271,13 @@ mod tests {
     /// at the 2x rate, i.e. 1.5 base samples per direction, so the round-trip
     /// impulse response must be symmetric about base sample 3.
     ///
-    /// This is the phase half of the defect and is independent of the gain
-    /// half: an asymmetric tap pairing mistimes the interpolated phase against
-    /// the aligned one whatever the overall scaling is.
+    /// Phase and gain are independent properties: an asymmetric tap pairing
+    /// mistimes the interpolated phase against the aligned one whatever the
+    /// overall scaling is.
     ///
     /// Measured response `[0.001953125, -0.03515625, 0.123046875, 0.8203125,
     /// 0.123046875, -0.03515625, 0.001953125, 0, …]`, summing to exactly 1 —
-    /// which is `h ⊛ h/2` decimated at even lags, tap for tap. Before the fix
-    /// it was `[-0.1328125, 0.5, 1.828125, 0, -0.1328125, 0, …]`.
+    /// which is `h ⊛ h/2` decimated at even lags, tap for tap.
     #[test]
     fn round_trip_impulse_response_is_symmetric_about_its_group_delay() {
         const CENTER: usize = 3;
@@ -328,8 +313,9 @@ mod tests {
     /// the strip is then exactly the oversampler, so its output level is the
     /// oversampler's round-trip gain measured where the mix bus hears it.
     ///
-    /// Measured 0.999997x. Before the fix, 2.0683x (+6.312 dB) — the number a
-    /// user hears on the shipped "Punch" style, which forces `Topology::Fet`.
+    /// Measured 0.999997x on that neutral path. The shipped "Punch" style
+    /// forces `Topology::Fet`; the pre-fix 2.0683x (+6.312 dB) was the level a
+    /// user heard on that style.
     #[test]
     fn fet_topology_is_level_neutral_when_its_nonlinearities_are_off() {
         let mut fet = FetCompressor::new(SAMPLE_RATE);
@@ -368,7 +354,7 @@ mod tests {
     /// limiting, and the bridge's k2/k3 terms are under 0.01 dB at this level,
     /// so the whole strip reduces to the oversampler round trip.
     ///
-    /// Measured 1.000005x. Before the fix, 2.0683x (+6.312 dB).
+    /// Measured 1.000005x.
     #[test]
     fn diode_topology_is_level_neutral_below_its_threshold() {
         let mut diode = DiodeCompressor::new(SAMPLE_RATE);

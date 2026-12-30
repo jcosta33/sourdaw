@@ -14,9 +14,11 @@ sources:
     - ../../../scripts/boundaries/dependency-cruiser.reachability.cjs
     - ../../../scripts/check-dependency-boundaries.mjs
     - ../../../.dependency-cruiser-known-violations-contract-reexports.json
+    - ../../../.dependency-cruiser-warning-census.json
     - ../../../scripts/boundaries/dependency-cruiser.module-tiers.cjs
     - ../../../scripts/boundaries/dependency-cruiser.types.cjs
     - ../../../scripts/boundaries/dependency-cruiser.tests.cjs
+    - ../../../scripts/boundaries/dependency-warning-census.mjs
     - ../../../package.json
     - ../../../tsconfig.json
 ---
@@ -32,17 +34,21 @@ without restating the project's architecture rules.
 
 ## Current state
 
-`no-orphans` is a warning-level signal for a module that has no incoming import
-and is not a recognized entrypoint. The current five warnings remain visible:
+`no-orphans` and `peer-deps-used` remain `warn`-severity signals, so warning rows
+stay visible. `scripts/boundaries/dependency-warning-census.mjs` classifies each
+main-cruise warning row from direct repository references with the precedence
+runtime > generated > type-only > test-only > truly absent, recording sorted,
+deduplicated, repo-relative evidence. The checked-in
+`.dependency-cruiser-warning-census.json` is the current warning inventory and
+exact baseline: `pnpm deps:validate` prints every current row with its
+classification and evidence, and fails on novel, stale, or changed rows. The row
+list and counts are not restated here; the census and its CI output are authoritative.
 
-- `src/modules/MIDI/workers/controllerScriptingWorker.ts`
-- `src/modules/AudioEngine/useCases/rave/timbreTransfer.ts`
-- `src/modules/AudioEngine/useCases/rave/interpolateLatent.ts`
-- `src/modules/AudioEngine/useCases/rave/encodeAudio.ts`
-- `src/modules/AudioEngine/useCases/rave/decodeLatent.ts`
+The five-path ownership and disposition map below records the pre-census inventory.
+It is historical and pending wave 2 disposition, not the current warning inventory;
+it assigns no owner or disposition to current census rows.
 
-The warning ownership and disposition map is intentionally a cross-reference; the
-linked owning requirement remains authoritative.
+### Historical five-path ownership map (pre-census; pending wave 2)
 
 | Warning path                                                 | Owning requirement and disposition                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,11 +58,12 @@ linked owning requirement remains authoritative.
 | `src/modules/AudioEngine/useCases/rave/timbreTransfer.ts`    | [RAVE AC-033](../rave-timbre-transfer/spec.md#ac-033--direct-timbre-helper-needs-behavioral-evidence): retain as a direct deterministic helper until the exact-path relocation and missing direct-behavior test gate is completed, or the same change satisfies AC-008 below. Product reachability and its current export-only test do not close this warning.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `src/modules/AudioEngine/useCases/rave/interpolateLatent.ts` | [RAVE AC-026](../rave-timbre-transfer/spec.md#ac-026--direct-pure-latent-interpolation-helper): retain as a direct deterministic helper until the exact-path relocation and missing endpoint/immutability test gate is completed, or the same change satisfies AC-008 below. Product reachability and its current partial test do not close this warning.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
-Each warning remains visible until its exact path-specific disposition is met. Direct helper
-availability, passing checks, product reachability, synthetic imports, and new registry entries do
-not clear the four RAVE warnings. An ADR retirement is valid only under AC-008; the
-controller-worker warning likewise requires exact compliant activation or that same canonical
-retirement condition, not Worker presence or wiring alone.
+For this historical map, each of the five warnings remained visible until its exact
+path-specific disposition was met. Direct helper availability, passing checks, product
+reachability, synthetic imports, and new registry entries did not clear the four RAVE
+warnings. An ADR retirement was valid only under AC-008; the controller-worker warning
+likewise required exact compliant activation or that same canonical retirement condition,
+not Worker presence or wiring alone.
 
 ## Requirements
 
@@ -73,9 +80,10 @@ Verify with: `pnpm deps:validate`
 
 The `no-orphans` rule MUST remain a warning until the real dormant-module cleanup
 and product-owner decisions are complete; a passing baseline is not presented as
-zero orphan debt while these five warnings remain.
+zero orphan debt while the warnings recorded in the checked-in census remain.
 
-Verify with: `pnpm deps:validate` and the `no-orphans` rule in `.dependency-cruiser.cjs`
+Verify with: `pnpm deps:validate`, `.dependency-cruiser-warning-census.json`, and the
+`no-orphans` rule in `.dependency-cruiser.cjs`
 
 ### AC-003 — Type-aware orphan classification
 
@@ -116,13 +124,15 @@ Verify with: focused reference search, owning-spec review, and `pnpm deps:valida
 
 ### AC-007 — Durable warning ownership
 
-The five current warning paths MUST remain covered by the path-specific ownership and
-disposition map above before source remediation; each row points to an exact owning
-requirement and, where applicable, AC-008's exact-path retirement condition.
+Each warning row in the checked-in census is the wave-2 ownership and disposition map
+and MUST receive an exact owning requirement before source remediation; each row must
+point to that requirement and, where applicable, AC-008's exact-path retirement condition.
+The historical five-path map above and its linked hardware-controller, Push, and RAVE
+requirements remain preserved as pending obligations, with any application to relocated
+live paths pending wave-2 reconciliation.
 
-Verify with: the table and cross-links in this spec, the linked hardware-controller, Push, and RAVE
-requirements, and
-`rg -n "controllerScriptingWorker|timbreTransfer|interpolateLatent|encodeAudio|decodeLatent" .agents/specs`
+Verify with: the checked-in census, the historical table and cross-links in this spec, the
+linked hardware-controller, Push, and RAVE requirements, and `pnpm deps:validate`
 
 ### AC-008 — Accepted exact-path retirement
 
@@ -151,11 +161,10 @@ Verify with: compare the project inputs in `tsconfig.app.json` and `tsconfig.jso
 
 ## Open questions
 
-- [ ] Q-001 — Which type-aware orphan implementation supplies the required runtime,
-      type-only, and test-only classification without weakening the current exact
-      baseline gates?
+- [x] Q-001 — Resolved for wave 1 by `scripts/boundaries/dependency-warning-census.mjs`
+      and its checked-in census; current-row dispositions remain wave 2.
 
 ## Affected areas
 
-- `.dependency-cruiser.cjs` and the four `pnpm deps:validate` cruise gates
-- The five current `no-orphans` paths and their linked product specs
+- `.dependency-cruiser.cjs`, the four `pnpm deps:validate` cruise gates, and the warning census
+- The checked-in warning census rows and their pending wave-2 dispositions

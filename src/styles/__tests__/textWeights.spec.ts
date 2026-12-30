@@ -2,7 +2,7 @@
  * Text weight follows the size as seen on screen: up to 13px is 500, 14 to 17px is 400, 18px and up is 300.
  * No class or state sets a weight of its own.
  *
- * This compiles `main.css` with the installed Tailwind and reads what it emits. jsdom does not resolve
+ * This compiles the stylesheet with the installed Tailwind and reads what it emits. jsdom does not resolve
  * `@layer` or `:where` in its cascade, so the cascade claims are asserted on the compiled selectors and their
  * layer, not on getComputedStyle.
  */

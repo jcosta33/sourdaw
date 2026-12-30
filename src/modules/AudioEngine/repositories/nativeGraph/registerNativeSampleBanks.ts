@@ -1,22 +1,20 @@
 /**
- * The native sample bank store, stocked for the batch about to be applied
- * (#3124).
+ * The native sample bank store, stocked for the batch about to be applied.
  *
  * A Levain device is not built from its record: `map_device` looks the device's
  * `sampleBankKey` up in the bank store and answers `Err` for the device by name
  * when no committed bank stands there. So a batch carrying such a device owes
  * its material to the store *first*, exactly as a `schedule-clip` owes its PCM
- * to the timeline pool (`nativeTimelineSamplePool.ts`), and for the same
- * reason: the alternative to ordering is a strip that silently maps without its
- * instrument.
+ * to the timeline pool, and for the same reason: the alternative to ordering
+ * is a strip that silently maps without its instrument.
  *
  * Registration never throws, but a key it fails to stage is not a small loss.
  * The batch goes out regardless and `refuse_or_degrade` decides what that `Err`
  * costs: on a strip that contributes audio it refuses the batch whole, so the
  * play gesture declines native carriage with the bank named in its reason and
- * the project plays on the Web Audio carrier instead
- * (`startNativeLiveGraphSession`). Only a device on a strip that contributes no
- * audio — muted, or routed nowhere the mix reads — is dropped on its own.
+ * the project plays on the Web Audio carrier instead. Only a device on a strip
+ * that contributes no audio — muted, or routed nowhere the mix reads — is
+ * dropped on its own.
  * Throwing here would buy nothing over that: the same gesture declines either
  * way, and the batch's other strips would lose their one chance to be heard
  * natively.

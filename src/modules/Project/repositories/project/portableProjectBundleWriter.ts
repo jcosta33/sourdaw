@@ -309,7 +309,7 @@ async function writePortableProjectBundleBytes(
         manifest.document = documentFile;
     }
 
-    // manifest.json is written last as the bundle commit point.
+    // The manifest is written last as the bundle commit point.
     const manifestBytes = TEXT_ENCODER.encode(JSON.stringify(manifest));
     if (manifestBytes.byteLength > MAX_MANIFEST_BYTES) {
         throw new ProjectFileTooLargeError(`Portable project manifest exceeds ${String(MAX_MANIFEST_BYTES)} bytes`);

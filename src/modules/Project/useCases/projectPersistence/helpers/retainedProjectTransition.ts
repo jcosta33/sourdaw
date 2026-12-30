@@ -115,6 +115,11 @@ export const retainedProjectTransition = {
         }
     },
 
+    /** True while an outgoing edit that `markDirty` could not mark waits to be accounted for. */
+    hasPendingOutgoingEdit(): boolean {
+        return pendingOutgoingEdit;
+    },
+
     /** Consume and return whether an outgoing edit is pending once `loading` is cleared. */
     consumePendingOutgoingEditIfReady(): boolean {
         if (!pendingOutgoingEdit || projectStore.value?.loading) {

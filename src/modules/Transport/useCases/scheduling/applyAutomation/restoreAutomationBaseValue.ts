@@ -1,6 +1,7 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { keptLinkedDeviceParameterValues, quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import {
+    engineParameterAdmissionRegistry,
     holdWebFallbackDeviceParam,
     isDeviceCarriedByNativeSession,
     scheduleSendAutomation,
@@ -16,6 +17,7 @@ import {
     UNRESOLVED_DEVICE_AUTOMATION_TARGET,
 } from '#/utils/automationDeviceTarget';
 
+import { automationState } from './automationState';
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 import { restoreCompoundAutomation } from './restoreCompoundAutomation';
@@ -27,6 +29,7 @@ type RestoreTargetDevice = {
     type: string;
     parameterValues: Record<string, number>;
     externalInstanceId?: string;
+    deviceState?: unknown;
 };
 
 type RestoreTargetTrack = {
@@ -121,6 +124,7 @@ function restoreTrackGainBaseValue({
         // Dedicated `vcaGainNode` applies VCA scaling post-fader, so the track
         // fader restores its own raw base gain directly.
         scheduleTrackGain(lane.trackId, track.gain, landTime);
+        automationState.appliedMixerGains.delete(lane.trackId);
         return;
     }
     const multiplier = track.disabled ? 1 : track.gain;
@@ -146,6 +150,7 @@ export function restoreAutomationBaseValue(input: RestoreAutomationBaseValueInpu
     if (lane.parameterId === 'pan') {
         // track.pan is already the canonical −50..50 the engine accepts.
         scheduleTrackPan(lane.trackId, track.pan, landTime);
+        automationState.appliedMixerPans.delete(lane.trackId);
         return;
     }
 
@@ -188,6 +193,69 @@ function restoreLeaf({
     updateDeviceParam(trackId, device.id, paramId, value);
 }
 
+function deliverDeviceAutomationBase({
+    input,
+    device,
+    paramId,
+    baseValue,
+    trackId,
+}: {
+    input: RestoreAutomationBaseValueInput;
+    device: RestoreTargetDevice;
+    paramId: string;
+    baseValue: number;
+    trackId: string;
+}): void {
+    // A restore is a delivery, so it carries the delivery law. The stored
+    // base is not guaranteed integral even for a parameter the descriptor
+    // declares stepped — `setDeviceParameter` clamps and never rounds, and a
+    // MIDI CC arrives already scaled across the declared span (CC 64 on
+    // `bacteria/bitDepth` persists 12.59). Without this, a lane that had been
+    // delivering integers handed the worklet a fractional index back on the
+    // one tick it stopped driving — an audible discontinuity precisely at the
+    // driving → not-driving edge.
+    //
+    // `device.parameterValues` is deliberately left alone: rounding project
+    // truth is the failure this whole change is drawn to avoid.
+    const delivered = quantiseDeviceParameterValue({ deviceType: device.type, paramId, value: baseValue });
+    const linked = keptLinkedDeviceParameterValues(device, paramId);
+    if (linked) {
+        const sourceParamId = paramId;
+        const linkedValues = linked;
+        const deviceId = device.id;
+
+        function restore(): void {
+            restoreCompoundAutomation({
+                linkedRelease: input.linkedRelease,
+                trackId,
+                deviceId,
+                sourceParamId,
+                delivered,
+                linkedValues,
+            });
+        }
+        if (input.linkedRelease) {
+            input.linkedRelease.defer(restore);
+            input.compoundOnly?.onDeferred();
+        } else {
+            restore();
+        }
+        return;
+    }
+    if (input.compoundOnly) {
+        return;
+    }
+    const sourceParamId = paramId;
+    function restore(): void {
+        restoreLeaf({ input, device, paramId: sourceParamId, trackId, delivered });
+    }
+    if (input.linkedRelease) {
+        input.linkedRelease.defer(restore);
+    } else {
+        restore();
+    }
+}
+
 function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput): void {
     const { lane, track } = input;
     const deviceIndex = resolveDeviceAutomationTargetIndex(
@@ -206,59 +274,11 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
         if (targetOwner.status !== 'eligible' || targetOwner.trackId !== lane.trackId) {
             return;
         }
-        const baseValue = device.parameterValues[paramId];
+        const baseValue = engineParameterAdmissionRegistry.resolveAutomation(device)?.[paramId];
         if (baseValue === undefined) {
             return;
         }
-        // A restore is a delivery, so it carries the delivery law. The stored
-        // base is not guaranteed integral even for a parameter the descriptor
-        // declares stepped — `setDeviceParameter` clamps and never rounds, and a
-        // MIDI CC arrives already scaled across the declared span (CC 64 on
-        // `bacteria/bitDepth` persists 12.59). Without this, a lane that had been
-        // delivering integers handed the worklet a fractional index back on the
-        // one tick it stopped driving — an audible discontinuity precisely at the
-        // driving → not-driving edge.
-        //
-        // `device.parameterValues` is deliberately left alone: rounding project
-        // truth is the failure this whole change is drawn to avoid.
-        const delivered = quantiseDeviceParameterValue({ deviceType: device.type, paramId, value: baseValue });
-        const linked = keptLinkedDeviceParameterValues(device, paramId);
-        if (linked) {
-            const sourceParamId = paramId;
-            const linkedValues = linked;
-            const { trackId, deviceId } = targetOwner;
-
-            function restore(): void {
-                restoreCompoundAutomation({
-                    linkedRelease: input.linkedRelease,
-                    trackId,
-                    deviceId,
-                    sourceParamId,
-                    delivered,
-                    linkedValues,
-                });
-            }
-            if (input.linkedRelease) {
-                input.linkedRelease.defer(restore);
-                input.compoundOnly?.onDeferred();
-            } else {
-                restore();
-            }
-            return;
-        }
-        if (input.compoundOnly) {
-            return;
-        }
-        const trackId = targetOwner.trackId;
-        const sourceParamId = paramId;
-        function restore(): void {
-            restoreLeaf({ input, device, paramId: sourceParamId, trackId, delivered });
-        }
-        if (input.linkedRelease) {
-            input.linkedRelease.defer(restore);
-        } else {
-            restore();
-        }
+        deliverDeviceAutomationBase({ input, device, paramId, baseValue, trackId: targetOwner.trackId });
         return;
     }
 

@@ -2,21 +2,22 @@ import { fail } from './prContract.ts';
 
 /**
  * Lint ledgers bind exact per-file figures to the tree they were measured on. The `main` ruleset is
- * non-strict, so a pull request's `Gate` measured it merged into an older `main`; when `main` has
+ * non-strict, so the pull request's CI check measured it merged into an older `main`; when `main` has
  * since changed a file the pull request also changed, and a ledger binds that file, the squash can
  * combine two green measurements into a red `main`. Every entry is read as text and never evaluated.
  */
 // Historical paths must remain readable across older Git trees, including retired empty baselines.
 export const DEPENDENCY_BOUNDARY_BASELINE_FILES = [
-    // Dependency-boundary baselines: rows whose `from` names a file, compared exactly by
-    // `scripts/check-dependency-boundaries.mjs`. A row deleted on one side while the other edits its file
-    // leaves a violation no row covers.
+    // Dependency-boundary baselines: rows whose `from` names a file, compared exactly by the
+    // dependency-boundary gate. A row deleted on one side while the other edits its file leaves a
+    // violation no row covers.
     '.dependency-cruiser-known-violations.json',
     '.dependency-cruiser-known-violations-contract-reexports.json',
     '.dependency-cruiser-known-violations-worker-spawns.json',
     '.dependency-cruiser-known-violations-reachability.json',
     '.dependency-cruiser-known-violations-types.json',
     '.dependency-cruiser-known-violations-tests.json',
+    '.dependency-cruiser-warning-census.json',
 ] as const;
 
 /**
@@ -29,21 +30,20 @@ export const TRANSITIVE_BOUNDARY_BASELINE_FILES: readonly string[] = [
 ];
 
 /**
- * What the reachability gate cruises, read by `runCruise` in `scripts/check-dependency-boundaries.mjs`
- * (root `src`) and `scripts/boundaries/dependency-cruiser.reachability.cjs` (`options.exclude`). This module never executes
- * tree files, so the pair is spelled here and a spec pins it to both sources.
+ * What the reachability gate cruises (root `src`) and excludes (`options.exclude`). This module
+ * never executes tree files, so the pair is spelled here rather than derived.
  */
 export const REACHABILITY_CRUISE_ROOT = 'src/';
 export const REACHABILITY_CRUISE_EXCLUDE = /\.(spec|test)\.(ts|tsx)$/u;
 
 /**
- * Files that change what the reachability gate resolves without being cruised: `tsConfig.fileName`
- * (`tsconfig.json`, no `extends`; its `paths` aliases are cruised edges), the gate's own config and
- * script, and `package.json` `imports`/`exports`. A spec pins `tsconfig.json` to the config.
+ * Inputs that change what the reachability gate resolves without being cruised: the TypeScript path
+ * config (no `extends`; its `paths` aliases are cruised edges), the gate's own config and script, and
+ * the package's `imports`/`exports`.
  */
 export const REACHABILITY_RESOLVER_INPUTS: readonly string[] = [
     'tsconfig.json',
-    '.dependency-cruiser.reachability.cjs', // Older trees used the root path.
+    '.dependency-cruiser.reachability.cjs', // Historical root location, still read from older trees.
     'scripts/boundaries/dependency-cruiser.reachability.cjs',
     'scripts/check-dependency-boundaries.mjs',
     'package.json',
@@ -71,7 +71,7 @@ const REFUSAL_PATH_LIMIT = 10;
 
 /**
  * The measurement that admits a crossing, identified by these fixed facts and never by a display
- * name alone. `ledgerMeasurementWorkflowContract.ts` pins the workflow to them.
+ * name alone.
  */
 export const LEDGER_MEASUREMENT_WORKFLOW_PATH = '.github/workflows/ledger-measurement.yml';
 export const LEDGER_MEASUREMENT_JOB_NAME = 'Measure the lint ledgers';
@@ -92,8 +92,8 @@ export const LEDGER_MEASUREMENT_LIVE_RUN_STATUSES = [
 /**
  * Each measured (head, main) pair runs on its own branch `ledger-measurement/<head>/<main>` that
  * points at the measured main, so a dispatch never runs on `refs/heads/main` and never writes the
- * default branch's caches. Deliver creates and deletes only names of exactly this shape, and
- * `branch:prune` deletes only those that went stale.
+ * default branch's caches. The delivery lane creates and deletes only names of exactly this shape,
+ * and stale-branch cleanup deletes only those that went stale.
  */
 export const LEDGER_MEASUREMENT_BRANCH_PREFIX = 'ledger-measurement/';
 const LEDGER_MEASUREMENT_REF = /^refs\/heads\/ledger-measurement\/([0-9a-f]{40})\/([0-9a-f]{40})$/u;
@@ -116,7 +116,7 @@ export function ledgerMeasurementBranch(pair: LedgerMeasurementPair): string {
 }
 
 /**
- * Why `branch:prune` deletes a measurement branch, or undefined when it keeps it. A branch whose
+ * Why stale-branch cleanup deletes a measurement branch, or undefined when it keeps it. A branch whose
  * run is queued or in progress is always kept; otherwise it is stale once its head heads no open
  * pull request, or once it measured a main that is no longer current.
  */
@@ -548,7 +548,7 @@ function isAncestor(git: GitCapture, ancestor: string, descendant: string): bool
     }
 }
 
-/** Reads object data only, like `readLintLedgerCrossing`; `mainRevision` is the exact `main` judged. */
+/** Reads object data only; `mainRevision` is the exact `main` judged. */
 export function readLintLedgerCrossingSinceMeasuredMain(
     git: GitCapture,
     measuredMain: string,
@@ -577,7 +577,7 @@ export function readLintLedgerCrossingSinceMeasuredMain(
     };
 }
 
-/** Where `deliver` stands with the measurement that admits a crossing. */
+/** Where delivery stands with the measurement that admits a crossing. */
 export type LedgerMeasurementStanding =
     | { kind: 'pending'; url: string; head: string; main: string; status: string }
     | { kind: 'dispatched'; url: string | undefined; head: string; main: string }
@@ -599,8 +599,8 @@ function measurementStandingText(standing: LedgerMeasurementStanding): string {
 }
 
 /**
- * A crossing is admitted only on a successful `ledger-measurement.yml` run of this exact head on
- * `main`; every refusal names where that measurement stands.
+ * A crossing is admitted only on a successful ledger measurement of this exact head on `main`;
+ * every refusal names where that measurement stands.
  */
 export function lintLedgerCrossingRefusal(
     number: number,

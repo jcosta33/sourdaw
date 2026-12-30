@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
 # Runs one command whose apt reads every configured source except the hosted
-# runner image's standalone Microsoft product feed (#5359).
+# runner image's standalone Microsoft product feed.
 #
 # The Ubuntu runner image enables https://packages.microsoft.com/ubuntu/<release>/prod,
 # which nothing in these workflows installs from. When that feed answers 403,
 # `apt-get update` exits 100 and fails every apt route on the runner. The
 # command instead sees a temporary copy of the source configuration passed via
-# `-c` through `$work/bin` shims for `apt`, `apt-get`, and `apt-cache`, while
+# `-c` through shims for `apt`, `apt-get`, and `apt-cache`, while
 # `APT_CONFIG` is unset so maintainer scripts never inherit an exported
-# `APT_CONFIG`. Playwright's own apt runs are covered too. Each kept source file
-# is copied byte for byte, keeping its entries and their Signed-By keys; only a
-# file whose every enabled entry is that feed is left out. The system
-# configuration is never edited.
-#
-# Usage: bash scripts/aptWithoutMicrosoftFeed.sh <command> [argument...]
-#        bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- <command> [argument...]
+# `APT_CONFIG`. Each kept source file is copied byte for byte, keeping its
+# entries and their Signed-By keys; only a file whose every enabled entry is
+# that feed is left out. The system configuration is never edited.
 #
 # Exits with the command's own status, so an apt failure stays fatal. Refuses
 # with status 2, before running the command, when a source file mixes the feed
@@ -22,7 +18,6 @@
 # the Ubuntu archive key remains, or apt does not read the copy.
 set -euo pipefail
 
-# The feed is this prefix followed by an Ubuntu release and /prod.
 readonly MICROSOFT_FEED_PREFIX='https://packages.microsoft.com/ubuntu/'
 readonly MICROSOFT_FEED_RELEASE='^[0-9]+[.][0-9]+/prod/?$'
 readonly UBUNTU_ARCHIVE_KEY='ubuntu-archive-keyring'
@@ -131,8 +126,6 @@ trap finish EXIT
 mkdir "$work/sources.list.d"
 signed_entries=0
 
-# Copies one source file into the command's configuration unless the feed is
-# its only enabled content; refuses a file that combines the feed with others.
 admit_source() {
   local source=$1 target=$2 format=$3 summary entries feed_entries mixed signed
   [ -r "$source" ] || refuse "cannot read apt source file $source"
@@ -167,7 +160,7 @@ fi
 printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "%s";\n' \
   "$work/sources.list" "$work/sources.list.d" > "$work/apt.conf"
 
-# A later apt.conf.d entry could override the copy, so confirm what apt reads.
+# A later config fragment could override the copy, so confirm what apt reads.
 real_apt_config=$(type -P apt-config) || refuse 'apt-config not found'
 EFFECTIVE_LIST=''
 EFFECTIVE_PARTS=''

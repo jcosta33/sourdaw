@@ -251,7 +251,7 @@ function expectCanonicalWarpAbsence(): void {
     expect(warpStateStore.value?.states[CLIP_ID]).toBeUndefined();
 }
 
-/** The editor's waveform paint frames are requested from `ElasticEditorPanel.tsx`; no other frame is. */
+/** The editor's waveform paint frames are the only frames requested from the editor component. */
 function requestedByEditorPaint(): boolean {
     const limit = Error.stackTraceLimit;
     Error.stackTraceLimit = Infinity;
@@ -1713,7 +1713,6 @@ describe('locked transient markers through the real Elastic editor', () => {
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(original);
         expect(getWarpState(CLIP_ID)).toEqual(originalProjection);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
-        // Simulate a concurrent edit while Detect holds its frame.
         addWarpMarker(CLIP_ID, 1.5, 1.5, { origin: 'user' });
         toggleHeldMarker(CLIP_ID, lockedMarker.id);
         // A direct write on purpose: an action would queue behind the Detect that is holding its frame.

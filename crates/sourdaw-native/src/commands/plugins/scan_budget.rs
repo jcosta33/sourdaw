@@ -8,14 +8,12 @@ use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
 
-// ── Scanning commands ───────────────────────────────────────────────────
-
 /// The most plugin files a single scan will index.
 ///
-/// `pub(crate)` because the persisted registry derives its own row cap from it
-/// (`host::plugin_registry_store`): a document carrying more rows than a scan
-/// can produce was not written by one. The two bounds have to move together, or
-/// the cap quietly stops meaning what it says.
+/// `pub(crate)` because the plugin registry store derives its own row cap from
+/// it: a document carrying more rows than a scan can produce was not written by
+/// one. The two bounds have to move together, or the cap quietly stops meaning
+/// what it says.
 pub(crate) const MAX_SCAN_CANDIDATES: usize = 256;
 /// How many distinct scan roots one scan opens. Each is held open from
 /// authorization until the walk reaches it, beside the two the walk holds per
@@ -44,10 +42,10 @@ pub(crate) const MAX_REPORTED_CANDIDATE_ERRORS: usize = 32;
 
 /// The whole enumeration's clock.
 ///
-/// Sized against the shell supervisor that owns the scan invocation
-/// (`electron/scan.ts`, 120 s): this has to fit inside that bound with room for
-/// the response to be built and returned, or the supervisor kills a walk that
-/// was about to answer and the user sees a failure instead of a partial list.
+/// Sized against the shell supervisor that owns the scan invocation (120 s):
+/// this has to fit inside that bound with room for the response to be built and
+/// returned, or the supervisor kills a walk that was about to answer and the
+/// user sees a failure instead of a partial list.
 ///
 /// It only has to cover the candidates a run actually inspects. An unchanged
 /// file's rows are reused without spawning a helper, so a settled plugin folder
@@ -137,9 +135,9 @@ pub(crate) fn retain_first_plugin_per_identity(plugins: &mut Vec<ScannedPlugin>)
 /// The most registry keys [`key_scanned_plugins`] writes for one scanned
 /// plugin: its path hash, and its own descriptor id.
 ///
-/// `pub(crate)` because the persisted registry multiplies its row cap by it
-/// (`host::plugin_registry_store`). The producer owns the number, so a key this
-/// function starts writing raises that cap in the same edit rather than
+/// `pub(crate)` because the plugin registry store multiplies its row cap by it.
+/// The producer owns the number, so a key this function starts writing raises
+/// that cap in the same edit rather than
 /// silently overflowing a bound restated elsewhere — which would refuse, at
 /// every launch, a document this build's own scan wrote.
 pub(crate) const SCANNED_PLUGIN_KEY_CAPACITY: usize = 2;
@@ -153,7 +151,7 @@ pub(crate) const SCANNED_PLUGIN_KEY_CAPACITY: usize = 2;
 pub(crate) type ScanFingerprints = HashMap<String, FileFingerprint>;
 
 /// A candidate path as [`ScanFingerprints`] keys it: the spelling
-/// `scanner::scanned_bundle_plugins` writes into `ScannedPlugin::path`.
+/// `scanned_bundle_plugins` writes into `ScannedPlugin::path`.
 pub(crate) fn scanned_path_key(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }

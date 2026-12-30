@@ -5,13 +5,9 @@ import { NO_SOURCE_SPECIFIC_MODULATION, effectGuidance } from './GuidanceProfile
  * Per-parameter guidance declarations for the built-in tone-family effect
  * descriptors: EQ, filtering, distortion, and bitcrushing.
  *
- * Split out of BuiltinEffectDescriptorsGuidance.ts, which the whole built-in
- * guidance table would otherwise exceed the repository's max-lines ceiling
- * to hold in one file; BuiltinEffectDescriptorsGuidance.ts spreads this
- * table together with its Dynamics and TimeAndSpace counterparts and
- * re-exports the combined table. This file owns only guidance data, never
- * descriptor parameter shape. A new tone-family device's guidance belongs
- * here.
+ * Guidance is split by device family to keep each table under the repository's
+ * max-lines ceiling. This module owns only guidance data, never descriptor
+ * parameter shape. A new tone-family device's guidance belongs here.
  */
 
 const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;

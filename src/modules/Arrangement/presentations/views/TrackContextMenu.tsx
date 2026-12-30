@@ -555,7 +555,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                     const authority = midiImportAuthorityRef.current;
                     midiImportAuthorityRef.current = null;
                     if (file && authority?.isCurrent()) {
-                        void importMidiFile(file, { shouldContinue: authority.isCurrent });
+                        void importMidiFile(file, { shouldContinue: authority.isCurrent, targetTrackId: track.id });
                     }
                     event.target.value = '';
                     close();

@@ -44,6 +44,7 @@ const DEVICE_A = 'yeast-a';
 const DEVICE_B = 'yeast-b';
 const PROCESSOR_ID = 'chord-1';
 const GROUP_ID = 'yeast-envelope-group';
+const FOLDER_ID = 'rack-folder';
 
 function midiTrack(id: string, deviceId: string): ReturnType<typeof createTrack> {
     return {
@@ -927,6 +928,88 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
         flushAutomergeStorageWrites();
 
         expect(result.status).toBe('conflicted');
+        expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([PROCESSOR_ID]);
+        expect(readYeastRack(DEVICE_B).processors.map((processor) => processor.id)).toEqual([PROCESSOR_ID]);
+    });
+
+    it('conflicts before a guarded group restore can retarget a device-less envelope', async () => {
+        const folder = createTrack({
+            id: FOLDER_ID,
+            initialAlternativeId: `alt-${FOLDER_ID}`,
+            name: FOLDER_ID,
+            kind: 'folder',
+            withoutDefaultDevice: true,
+        });
+        const trackB = { ...midiTrack(TRACK_B, DEVICE_B), parentId: FOLDER_ID };
+        trackStore.set({
+            tracks: [midiTrack(TRACK_A, DEVICE_A), folder, trackB],
+            selectedTrackId: FOLDER_ID,
+            ghostClips: [],
+        });
+        yeastStore.hydrate();
+        setActiveYeastDevice(null);
+
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_A }));
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_B }));
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+
+        const restoreMemberships: AppAction = {
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                expected: [],
+                replacement: [],
+                expectedParents: [{ trackId: TRACK_B, parentId: FOLDER_ID }],
+                replacementParents: [{ trackId: TRACK_B, parentId: null }],
+                removeFolderId: FOLDER_ID,
+            },
+        };
+        const addAction = addProcessorAction({ processorId: 'new-processor' });
+        const result = await executeAppActionBatch([restoreMemberships, addAction], {
+            commandEnvelopes: [compileAnyEnvelope(restoreMemberships, GROUP_ID), compileEnvelope(addAction, GROUP_ID)],
+            groupId: GROUP_ID,
+        });
+        flushAutomergeStorageWrites();
+
+        expect(result.status).toBe('conflicted');
+        expect(trackStore.value?.selectedTrackId).toBe(FOLDER_ID);
+        expect(trackStore.value?.tracks.some((track) => track.id === FOLDER_ID)).toBe(true);
+        expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([PROCESSOR_ID]);
+        expect(readYeastRack(DEVICE_B).processors.map((processor) => processor.id)).toEqual([PROCESSOR_ID]);
+    });
+
+    it('conflicts before discarding the selected rack can retarget a device-less envelope', async () => {
+        seedTwoYeastTracksSelectedA();
+        trackStore.set({
+            tracks: trackStore.value?.tracks ?? [],
+            selectedTrackId: TRACK_B,
+            ghostClips: [],
+        });
+        yeastStore.hydrate();
+        setActiveYeastDevice(null);
+
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_A }));
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_B }));
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+
+        const discardCreatedTracks: AppAction = {
+            type: 'discardCreatedTracks',
+            payload: { trackIds: [TRACK_B] },
+        };
+        const addAction = addProcessorAction({ processorId: 'new-processor' });
+        const result = await executeAppActionBatch([discardCreatedTracks, addAction], {
+            commandEnvelopes: [
+                compileAnyEnvelope(discardCreatedTracks, GROUP_ID),
+                compileEnvelope(addAction, GROUP_ID),
+            ],
+            groupId: GROUP_ID,
+        });
+        flushAutomergeStorageWrites();
+
+        expect(result.status).toBe('conflicted');
+        expect(trackStore.value?.selectedTrackId).toBe(TRACK_B);
+        expect(trackStore.value?.tracks.some((track) => track.id === TRACK_B)).toBe(true);
         expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([PROCESSOR_ID]);
         expect(readYeastRack(DEVICE_B).processors.map((processor) => processor.id)).toEqual([PROCESSOR_ID]);
     });

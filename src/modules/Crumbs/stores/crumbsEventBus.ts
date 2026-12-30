@@ -12,11 +12,10 @@ type CrumbsEventEmitter = {
  * The outbound signal seam for the mode a Crumbs instance now runs.
  *
  * The strip push this signal stands in for cannot stay behind this module's
- * barrel: AudioEngine imports that barrel (`markAttachedCrumbsInstances`), so
- * a barrel-reachable path to the strip traversal closes a `no-circular` cycle
- * through Arrangement, CrdtDocument, Yeast and MIDI. The emitter is therefore
- * injected — `setCrumbsEventBus` from `wireModuleEventBuses()` in
- * `src/app/bootstrap.ts` — and the traversal lives in the app seam that
+ * barrel: a foreign module imports that barrel (`markAttachedCrumbsInstances`),
+ * so a barrel-reachable path to the strip traversal closes a `no-circular`
+ * cycle. The emitter is therefore injected — `setCrumbsEventBus` from
+ * `wireModuleEventBuses()` — and the traversal lives in the app seam that
  * subscribes. Emitting before it is filled throws: a mode change that was not
  * pushed would leave the strip running the previous mode.
  */
