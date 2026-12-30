@@ -939,7 +939,7 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
         }
     });
 
-    it.each([true, false])('retains receipt authority only while the queued path stays absent (%s)', (replacement) => {
+    it('preserves the receipt when an unregistered replacement appears during backoff', () => {
         const f = fixture();
         const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
         try {
@@ -954,19 +954,37 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
                 expect.objectContaining({ hash: createHash('sha256').update(receiptBytes).digest('hex') })
             );
             expect(existsSync(f.lane)).toBe(false);
-            if (replacement) {
-                mkdirSync(f.lane);
-                expect(retryQueuedLanes(f.port)[0]?.status).toBe('protected');
-                expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
-                rmSync(f.lane, { recursive: true });
-            }
+            mkdirSync(f.lane);
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('protected');
+            expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+            rmSync(f.lane, { recursive: true });
             f.advance();
             expect(retryQueuedLanes(f.port)[0]?.status).toBe('removed');
-            if (replacement) {
-                expect(readFileSync(receiptPath)).toEqual(receiptBytes);
-            } else {
-                expect(existsSync(receiptPath)).toBe(false);
-            }
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+        } finally {
+            clear.mockRestore();
+            f.dispose();
+        }
+    });
+
+    it('clears the original receipt when the queued path stays absent', () => {
+        const f = fixture();
+        const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
+        try {
+            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+            const receiptPath = guardFailureReceiptPath(f.root, 'author');
+            const receiptBytes = readFileSync(receiptPath);
+            clear.mockImplementationOnce(() => {
+                throw new Error('interrupted housekeeping');
+            });
+            expect(cleanupLanes(f.port)[0]?.status).toBe('pending');
+            expect(readCleanupRecords(f.root)[0]?.removal?.guardFailure).toEqual(
+                expect.objectContaining({ hash: createHash('sha256').update(receiptBytes).digest('hex') })
+            );
+            expect(existsSync(f.lane)).toBe(false);
+            f.advance();
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('removed');
+            expect(existsSync(receiptPath)).toBe(false);
         } finally {
             clear.mockRestore();
             f.dispose();
