@@ -144,7 +144,7 @@ export const ChordTrackControls = ({
                 // dot moves to its corner, clear of the icon.
                 <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit forced-colors:bg-[CanvasText] group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:right-px [@media(hover:none)]:top-px"
+                    className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit forced-colors:bg-[CanvasText] group-hover/chords:hidden [@media(hover:hover)]:group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:right-px [@media(hover:none)]:top-px"
                 />
             ) : null}
             {showAddMenu ? (
