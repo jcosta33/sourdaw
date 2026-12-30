@@ -40,7 +40,7 @@ const ProjectNameField = ({ name, onClose }: ProjectNameFieldProps): ReactElemen
         <Row shrink={false} className="transport-bar__project-name">
             <DawCompactInput
                 aria-label="Project name"
-                className="daw-readout-well w-32 px-1.5 font-medium ring-1 ring-ring"
+                className="daw-readout-well h-[26px] w-32 px-1.5 font-medium ring-1 ring-ring"
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
                 onBlur={() => close({ save: true, byKey: false })}
