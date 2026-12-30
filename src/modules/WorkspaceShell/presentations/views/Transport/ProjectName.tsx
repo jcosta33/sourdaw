@@ -74,7 +74,7 @@ const SavedState = ({ dirty, id }: SavedStateProps): ReactElement => {
             </span>
         );
     }
-    // The narrow bar drops this word; see `main.css`.
+    // The narrow bar drops this word.
     return <span className="transport-bar__saved shrink-0 text-[11px] text-text-tertiary">Saved</span>;
 };
 
