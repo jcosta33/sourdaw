@@ -15358,7 +15358,7 @@
     },
     "tests/e2e/midiScaleRootTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 5
+            "count": 4
         }
     },
     "tests/e2e/midiVelocityKeyboardTestId.spec.ts": {
