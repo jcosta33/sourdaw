@@ -460,7 +460,9 @@ describe('Fermenter scene morph drag', () => {
     ])('stays applied when %s', async (_when, change) => {
         await morphToCorner();
 
-        act(() => loadFermenterPatchWithAudio(DEVICE, { ...getFermenterState(DEVICE).patch, ...change }));
+        act(() => {
+            loadFermenterPatchWithAudio(DEVICE, { ...getFermenterState(DEVICE).patch, ...change });
+        });
         await waitFor(() => expect(projectPatch()).toMatchObject(change));
 
         expect(claim()).toEqual(APPLIED);

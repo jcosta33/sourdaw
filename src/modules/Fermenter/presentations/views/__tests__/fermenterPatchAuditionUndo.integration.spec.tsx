@@ -1540,7 +1540,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         const edited = cloneFermenterPatch(whole);
         edited.macros[0] = 0.8;
         edited.macroMappings![0]!.targets[0]!.center = 0.42;
-        act(() => apply(DEVICE_ID, edited));
+        act(() => {
+            apply(DEVICE_ID, edited);
+        });
         expect(callbacks).toHaveLength(1);
         act(() => callbacks[0]!(0));
         await waitFor(() => expect(committedPatch().macros[0]).toBe(0.8));
@@ -1569,7 +1571,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         });
         const m = cloneFermenterPatch(initialPatch);
         m.macros[0] = 0.8;
-        act(() => loadFermenterPatchWithAudio(DEVICE_ID, m));
+        act(() => {
+            loadFermenterPatchWithAudio(DEVICE_ID, m);
+        });
         const n = patchNamed('Next', 1800);
         expect(await commit(n)).toBe(true);
         await act(() => undo());
@@ -1659,7 +1663,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         const loading = loadProject({ transaction: runProjectLoadTransaction(), explicit: true });
         await entered.promise;
         const denied = patchNamed('Denied while opening', 1400);
-        act(() => loadFermenterPatchWithAudio(DEVICE_ID, denied));
+        act(() => {
+            loadFermenterPatchWithAudio(DEVICE_ID, denied);
+        });
         expect(await commit(denied)).toBe(false);
         expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch);
         expect(committedPatch()).toEqual(initialPatch);
@@ -1691,7 +1697,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             return callbacks.length;
         });
         const continuous = patchNamed('Fresh continuous frame', 2200);
-        act(() => loadFermenterPatchWithAudio(DEVICE_ID, continuous));
+        act(() => {
+            loadFermenterPatchWithAudio(DEVICE_ID, continuous);
+        });
         expect(getFermenterState(DEVICE_ID).patch).toEqual(continuous);
         expect(committedPatch()).toEqual(next);
         expect(callbacks).toHaveLength(1);
@@ -1813,7 +1821,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
                 return callbacks.length;
             });
             const hold = await holdSnapshot();
-            act(() => loadFermenterPatchWithAudio(DEVICE_ID, patchNamed('Stale draft', 1200)));
+            act(() => {
+                loadFermenterPatchWithAudio(DEVICE_ID, patchNamed('Stale draft', 1200));
+            });
             act(() => callbacks[0]!(0));
             if (replacement === 'project') {
                 await activateProject();
