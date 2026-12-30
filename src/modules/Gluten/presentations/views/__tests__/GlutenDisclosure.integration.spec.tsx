@@ -934,7 +934,11 @@ describe('Gluten complete editor through the real project action', () => {
         await nextFrame();
 
         await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0 }));
-        expect(heardAmounts()).toEqual([0.5, 0]);
+        // The engine may hear the saved 0 again once the write settles, but never the held 0.5.
+        const [held, ...after] = updateDeviceParam.mock.calls.filter(([, , key]) => key === 'blendAmount');
+        expect(held).toEqual(['track', 'a', 'blendAmount', 0.5]);
+        expect(after.length).toBeGreaterThan(0);
+        expect(after).toEqual(after.map(() => ['track', 'a', 'blendAmount', 0]));
         expect(panelAmount()).toBe(0);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
     });

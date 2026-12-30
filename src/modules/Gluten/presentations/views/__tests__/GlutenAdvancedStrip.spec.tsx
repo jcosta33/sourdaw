@@ -64,13 +64,15 @@ function dragUp(element: HTMLElement, pixels: number): void {
 
 /**
  * Writes reach the project a moment after the gesture, so a refusal is read only once a later, live write has
- * landed: that one must be all there is.
+ * landed: that one must be all there is. The engine may hear its saved value again once the write settles.
  */
 async function expectOnlyALaterWrite(): Promise<void> {
     fireEvent.keyDown(knob('Look'), { key: 'ArrowUp' });
 
     await waitFor(() => expect(savedGlutenValue('lookahead')).toBe(0.5));
-    expect(updateDeviceParam.mock.calls.map((call) => call[2])).toEqual(['lookahead']);
+    const writes = updateDeviceParam.mock.calls;
+    expect(updateDeviceParam).toHaveBeenCalledWith('track', 'a', 'lookahead', 0.5);
+    expect(writes).toEqual(writes.map(() => ['track', 'a', 'lookahead', 0.5]));
     expect(undoStepCount()).toBe(1);
 }
 
@@ -93,7 +95,7 @@ const KNOBS = [
     { name: 'Xfmr', param: 'xfmrDrive', type: FET, min: 0, max: 3, step: 0.01, reset: 1.2, from: 1 },
     { name: 'Odd', param: 'jfetK3', type: FET, min: 0, max: 0.5, step: 0.01, reset: 0.15, from: 0.2 },
     { name: 'Even', param: 'xfmrK2', type: FET, min: 0, max: 0.3, step: 0.01, reset: 0, from: 0.1 },
-].map((row) => ({ drag: 30, ...row }));
+].map((row) => ({ drag: 30, linked: row.param === 'vcaType' ? ['vcaCharacter'] : [], ...row }));
 
 beforeEach(async () => {
     updateDeviceParam.mockClear();
@@ -177,7 +179,16 @@ describe('the Advanced knobs', () => {
         const dragged = reading(control);
 
         expect(dragged).toBeGreaterThan(row.from);
-        await waitFor(() => expect(updateDeviceParam).toHaveBeenLastCalledWith('track', 'a', row.param, dragged));
+        await waitFor(() =>
+            expect(updateDeviceParam.mock.calls.findLast(([, , param]) => param === row.param)).toEqual([
+                'track',
+                'a',
+                row.param,
+                dragged,
+            ])
+        );
+        const written = updateDeviceParam.mock.calls.map(([track, device, param]) => `${track}/${device}/${param}`);
+        expect(new Set(written)).toEqual(new Set([row.param, ...row.linked].map((param) => `track/a/${param}`)));
         expect(savedGlutenValue(row.param)).toBe(row.from);
         expect(undoStepCount()).toBe(0);
 

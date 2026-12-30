@@ -1,12 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { addGlutenDevice, closeGlutenProject } from '../../../__tests__/glutenPanelProject';
 import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
 import { glutenStore } from '../../../stores/glutenStore';
 import { bridgeDeps } from '../../../useCases/glutenParamBridge/helpers';
 import { GlutenCurveColumn } from '../GlutenCurveColumn';
 
-const DEVICE_ID = 'gluten-curve-unmount';
+/** The id `addGlutenDevice` gives its Gluten. */
+const DEVICE_ID = 'a';
 
 /** A frame, after which a transient value has reached the engine. */
 const FRAME_MS = 20;
@@ -16,7 +18,7 @@ function renderColumn() {
     const commit = vi.spyOn(bridgeDeps, 'executeUserAppAction');
     vi.spyOn(bridgeDeps, 'resolveEligibleDeviceWriteTarget').mockReturnValue({
         status: 'eligible',
-        trackId: 'track-1',
+        trackId: 'track',
         deviceId: DEVICE_ID,
     });
     const view = render(<GlutenCurveColumn deviceId={DEVICE_ID} patch={DEFAULT_PATCH} />);
@@ -31,6 +33,7 @@ describe('GlutenCurveColumn closed during a drag', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         glutenStore.set({});
+        addGlutenDevice({});
         // jsdom gives SVG elements no pointer capture.
         SVGElement.prototype.setPointerCapture = () => {};
     });
@@ -38,6 +41,7 @@ describe('GlutenCurveColumn closed during a drag', () => {
         Reflect.deleteProperty(SVGElement.prototype, 'setPointerCapture');
         vi.restoreAllMocks();
         vi.useRealTimers();
+        closeGlutenProject();
     });
 
     it('puts the engine and the session back to the threshold the song has', () => {
