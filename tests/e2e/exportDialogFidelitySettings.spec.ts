@@ -46,7 +46,7 @@ const MP3_AS_MIXED_ROW_ORDER = [
     'MP3 quality',
     'True peak ceiling',
 ];
-const LEFT_COLUMN_NAMES =['Sample rate', 'Bit depth', 'Dither', 'MP3 quality'];
+const LEFT_COLUMN_NAMES = ['Sample rate', 'Bit depth', 'Dither', 'MP3 quality'];
 const DITHER_BUTTONS = ['Random', 'Repeatable', 'Off'];
 const MP3_BITRATE_BUTTONS = ['96k', '128k', '192k', '320k'];
 

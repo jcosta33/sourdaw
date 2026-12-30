@@ -4406,7 +4406,9 @@ describe('ExportDialog', () => {
             fireEvent.click(screen.getByTestId('export-format-mp3'));
             fireEvent.click(screen.getByTestId('export-start'));
             // Once as the box's caption and once as the refusal.
-            await waitFor(() => expect(screen.getAllByText(/WAV loudness reports need a Stems export/)).toHaveLength(2));
+            await waitFor(() =>
+                expect(screen.getAllByText(/WAV loudness reports need a Stems export/)).toHaveLength(2)
+            );
             expect(mocks.selectNativeAudioExportDirectory).not.toHaveBeenCalled();
             expect(mocks.selectNativeAudioExportFile).not.toHaveBeenCalled();
             expect(mocks.exportStems).not.toHaveBeenCalled();
