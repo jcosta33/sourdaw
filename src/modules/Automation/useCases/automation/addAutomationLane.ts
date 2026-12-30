@@ -3,7 +3,7 @@ import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { createAutomationLane } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
 
-import { automationParameterRangePort } from './automationParameterRangeDependencies';
+import { getNewAutomationLaneParameterRange } from './getNewAutomationLaneParameterRange';
 
 export function addAutomationLane(trackId: string, parameterId: string, parameterName: string, laneId?: string): void {
     const state = automationStore.value;
@@ -18,11 +18,7 @@ export function addAutomationLane(trackId: string, parameterId: string, paramete
         return;
     }
 
-    let parameterRange = null;
-    if (parameterId !== 'gain' && parameterId !== 'pan') {
-        const resolveParameterRange = automationParameterRangePort.read();
-        parameterRange = resolveParameterRange({ trackId, parameterTargetId: parameterId }) ?? null;
-    }
+    const parameterRange = getNewAutomationLaneParameterRange({ trackId, parameterTargetId: parameterId });
     const minValue = parameterRange?.minValue ?? (parameterId === 'pan' ? -1 : 0);
     const maxValue = parameterRange?.maxValue ?? (parameterId === 'gain' ? FADER_MAX_GAIN : 1);
     const lane = createAutomationLane(trackId, parameterId, parameterName, minValue, maxValue);
