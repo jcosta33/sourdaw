@@ -4,9 +4,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { RailBackBar } from '../RailBackBar';
 
 describe('RailBackBar — title and back button', () => {
-    it('renders the title in uppercase', () => {
+    it('renders the title', () => {
         render(<RailBackBar title="My Title" onBack={vi.fn()} />);
         expect(screen.getByText('My Title')).toBeInTheDocument();
+    });
+
+    it('describes the back button with the title', () => {
+        render(<RailBackBar title="My Title" onBack={vi.fn()} />);
+        expect(screen.getByRole('button', { name: 'Back' })).toHaveAccessibleDescription('My Title');
     });
 
     it('calls onBack when back button clicked', () => {
