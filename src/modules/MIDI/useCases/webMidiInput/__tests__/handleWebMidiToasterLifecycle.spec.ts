@@ -42,6 +42,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip,
     };
     return {
+        ...actual,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,

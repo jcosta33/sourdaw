@@ -18,10 +18,26 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 vi.mock('../../hooks/useTracks', () => ({ useTracks: () => mockUseTracks() }));
 vi.mock('#/modules/Arrangement/stores', () => ({
+    adjustmentLayerStore: { value: { layers: [] }, subscribe: vi.fn() },
+    clampDeviceParamWrite: vi.fn(),
+    clipHasActiveGainEnvelope: vi.fn(),
     clipSelectionStore: {},
     defaultClipSelectionState: { selectedClipId: null, selectedClipIds: [], marqueeSelection: null },
+    deriveEffectiveAudibility: vi.fn(() => true),
+    deriveVcaMultiplier: vi.fn(() => 1),
     deviceSelectionStore: {},
     defaultDeviceSelectionState: { selectedDeviceId: null },
+    findActiveVcaTrack: vi.fn(),
+    gainEnvelopeStore: { value: { envelopes: {} }, subscribe: vi.fn() },
+    getGainEnvelopeSeries: vi.fn(),
+    getTrackEligibility: vi.fn(),
+    readSoloPadWithholding: () => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    }),
+    shouldCreateLiveTrackStrip: vi.fn(() => false),
+    soloModeStore: { value: null, subscribe: vi.fn(() => () => {}) },
+    takeLaneStore: { value: { lanes: [] }, subscribe: vi.fn() },
     trackStore: { value: null },
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
@@ -34,9 +50,18 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 }));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({ toggleInspector: vi.fn() }));
 vi.mock('#/modules/Command/useCases', () => ({
+    describeAppActionRefusal: vi.fn(),
     executeAppAction: (action: unknown) => mockExecuteAppAction(action),
+    executeUserAppAction: vi.fn(),
+    isAppActionAdmissionRefusal: vi.fn(),
+    isAppActionConflictError: vi.fn(() => false),
+    resetActionReplayAuthority: vi.fn(),
 }));
-vi.mock('#/modules/Automation/useCases', () => ({ releaseTouchAutomation: vi.fn() }));
+vi.mock('#/modules/Automation/useCases', () => ({
+    buildOfflineModulatorPlans: vi.fn(),
+    getAutomationLaneCeiling: vi.fn(),
+    releaseTouchAutomation: vi.fn(),
+}));
 vi.mock('#/modules/ControlSurface/presentations/views', () => ({ MidiLearnButton: () => null }));
 vi.mock('../Inspector/ClipInspector', () => ({ ClipInspector: () => null }));
 vi.mock('../Inspector/DeviceInspector', () => ({ DeviceInspector: () => null }));
