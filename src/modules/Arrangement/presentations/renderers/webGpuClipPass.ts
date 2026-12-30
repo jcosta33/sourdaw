@@ -18,7 +18,7 @@ import {
     outlineInset,
     showsClipName,
 } from './clipAppearance';
-import { CLIP_LABEL_INSET_CSS_PX, getClipLabelFont } from './clipLabel';
+import { CLIP_LABEL_INSET_CSS_PX, getClipLabelFont, getGeneratingLabelFont } from './clipLabel';
 import {
     type ClipStacking,
     clipNameRoom,
@@ -135,7 +135,7 @@ function drawGeneratingClip(pass: ClipPass, drawn: DrawnClip): void {
     }
     // Never faded, on a muted clip either: a faded name cannot be read across the pulse.
     const fill = palette.clipName.css;
-    addName(pass, drawn, { text: 'Generating...', font: getClipLabelFont(), fill });
+    addName(pass, drawn, { text: 'Generating...', font: getGeneratingLabelFont(), fill });
 }
 
 /** A ghost or a linked clip carries a dashed outline. */

@@ -38,6 +38,7 @@ import {
     computeClipLabelLayout,
     fitClipLabel,
     getClipLabelFont,
+    getGeneratingLabelFont,
     measureFittedLabel,
 } from './clipLabel';
 import { type ClipInk, readTimelinePalette } from './timelinePalette';
@@ -148,11 +149,16 @@ const nameLayout = ({ x, nameRoom, trackY }: DrawnCanvasClip): ClipLabelLayout =
     computeClipLabelLayout({ clipXCssPx: x, clipWidthCssPx: nameRoom, trackYCssPx: trackY });
 
 /** The name as it fits the layout, or null when there is no room. Leaves the context in its font. */
-const fitClipName = (ctx: CanvasRenderingContext2D, name: string, layout: ClipLabelLayout): string | null => {
+const fitClipName = (
+    ctx: CanvasRenderingContext2D,
+    name: string,
+    layout: ClipLabelLayout,
+    font: string
+): string | null => {
     if (!layout.visible) {
         return null;
     }
-    ctx.font = getClipLabelFont();
+    ctx.font = font;
     return fitClipLabel(ctx, name, layout.maxWidthCssPx) || null;
 };
 
@@ -259,7 +265,7 @@ function drawGeneratingClip(drawn: DrawnCanvasClip, now: number): void {
 
     // Never faded, on a muted clip either: a faded name cannot be read across the pulse.
     const layout = nameLayout(drawn);
-    const label = fitClipName(ctx, 'Generating...', layout);
+    const label = fitClipName(ctx, 'Generating...', layout, getGeneratingLabelFont());
     drawClipName(ctx, label, layout, palette.clipName.css);
     if (selected) {
         drawSelectionMark(drawn);
@@ -326,7 +332,7 @@ function drawPlayingClip(drawn: DrawnCanvasClip): void {
 
     // Fitted before the content, which thins behind the name in a short row.
     const layout = nameLayout(drawn);
-    const name = showsClipName(clip) ? fitClipName(ctx, clipDisplayName(clip), layout) : null;
+    const name = showsClipName(clip) ? fitClipName(ctx, clipDisplayName(clip), layout, getClipLabelFont()) : null;
     if (name && trackHeight < NAME_VEIL_ROW_HEIGHT_CSS_PX && content !== 'notes') {
         drawn.veilRight = layout.xCssPx + measureFittedLabel(ctx, name) + NAME_VEIL_PAD_CSS_PX;
     }

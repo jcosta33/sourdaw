@@ -104,6 +104,8 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
     }
 
     // A face that loads late keeps the font shorthand, so nothing stored under it is stale by key.
+    // One may also have loaded while no renderer was listening.
+    clearFittedLabels();
     const unsubscribeFontLoads = subscribeToFontLoads(() => {
         clearFittedLabels();
         if (lastModel) {

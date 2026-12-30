@@ -1615,6 +1615,31 @@ describe('createCanvasRenderer', () => {
 
             expect(fillTextLog).toEqual([]);
         });
+
+        it('measures names again in a renderer created after a face loaded unheard', () => {
+            let pxPerCharacter = 1;
+            Object.assign(ctx, { measureText: (text: string) => ({ width: text.length * pxPerCharacter }) });
+            const track = createTestTrack({
+                id: 't0',
+                index: 0,
+                clips: [createTestClip({ id: 'c0' })],
+                variationLanes: [{ id: 'a', name: 'Absent Face', clips: [] }],
+            });
+            const draw = (): string[] => {
+                const renderer = createCanvasRenderer(canvas);
+                renderer.resize(400, 200);
+                fillTextLog.length = 0;
+                renderer.render(createTestModel({ tracks: [track] }));
+                renderer.dispose();
+                return fillTextLog.map(({ text }) => text);
+            };
+            expect(draw()).toEqual(['Absent Face']);
+
+            // The wider face arrives with no renderer subscribed, so no event reaches one.
+            pxPerCharacter = 100;
+
+            expect(draw()).toEqual(['Ab\u2026']);
+        });
     });
 });
 

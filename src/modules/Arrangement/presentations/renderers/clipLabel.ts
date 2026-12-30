@@ -17,6 +17,11 @@ export function getClipLabelFont(): string {
     return canvasFont({ family: 'sans', sizePx: 11 });
 }
 
+/** Font of the label on a clip still being generated, italic to set it apart from a clip's name. */
+export function getGeneratingLabelFont(): string {
+    return canvasFont({ family: 'sans', sizePx: 11, italic: true });
+}
+
 const ELLIPSIS = '\u2026';
 const RIGHT_TO_LEFT_MARK = '\u200F';
 const RIGHT_TO_LEFT_LETTER =
