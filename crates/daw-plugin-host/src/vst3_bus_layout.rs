@@ -26,5 +26,7 @@ pub use geometry::{
 };
 
 pub(crate) use activation::activate_audio_buses;
-pub(crate) use geometry::{permitted_programme_row, validate_process_bus_widths};
-pub(crate) use negotiation::{negotiate_bus_layout, readback_matches, NegotiatedBusLayout};
+pub(crate) use geometry::validate_process_bus_widths;
+#[cfg(test)]
+pub(crate) use geometry::permitted_programme_row;
+pub(crate) use negotiation::{negotiate_bus_layout, readback_matches};
