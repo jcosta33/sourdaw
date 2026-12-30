@@ -138,12 +138,11 @@ async function executePreparedBatch(input: {
     try {
         for (const [actionIndex, prepared] of input.preparedActions.entries()) {
             assertExecutionAuthorized(input.options?.shouldExecute);
-            if (
-                prepared.handler.isNoop?.(
-                    prepared.action,
-                    recordedHistoryExecutionContext(input.undoEntryIds?.[actionIndex])
-                )
-            ) {
+            const replayContext = recordedHistoryExecutionContext(
+                input.undoEntryIds?.[actionIndex],
+                prepared.recordedRedo
+            );
+            if (prepared.handler.isNoop?.(prepared.action, replayContext)) {
                 continue;
             }
             approvalConsumed = assertBatchApproval({ approvalConsumed, options: input.options });

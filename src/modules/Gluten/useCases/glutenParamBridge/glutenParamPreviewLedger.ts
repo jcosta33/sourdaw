@@ -1,3 +1,4 @@
+import { trackStore } from '#/modules/Arrangement/stores';
 import { undoNavigationStore } from '#/modules/Command/stores';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
@@ -26,8 +27,8 @@ export type GlutenLinkedParamWrite = { paramId: GlutenLinkedParamId; engine: num
 
 export type { GlutenCommitMove, ParameterMove } from './glutenParamPreviewLedgerTypes';
 
-const { effectiveTruth, latestScheduledMove, movesSurviveReplay, parameterKey } = previewHelpers;
-const { samePreviewOwner, scheduledMoveMatches, scheduledTruthMatches } = previewHelpers;
+const { effectiveTruth, latestScheduledMove, movesSurviveReplay, overtakenGestureSources } = previewHelpers;
+const { parameterKey, samePreviewOwner, scheduledMoveMatches, scheduledTruthMatches } = previewHelpers;
 
 const entries = new Map<string, ParameterEntry>();
 const truthBeforeReplay = new Map<string, TrackedTruth>();
@@ -159,20 +160,9 @@ function openGesture(sourceKey: string, source: GestureSource): number {
     return gestureId;
 }
 
-function retireUnusedGestures(): void {
-    const moves = [...entries.values()].flatMap((entry) => entry.moves);
-    for (const gestureId of [...gestureSources.keys()]) {
-        if (gestureIsOpen(gestureId) || moves.some((move) => move.gestureId === gestureId)) {
-            continue;
-        }
-        gestureSources.delete(gestureId);
-        gestureLinkedTargets.delete(gestureId);
-    }
-}
-
 function closeGesture(sourceKey: string): void {
     openSourceGestures.delete(sourceKey);
-    retireUnusedGestures();
+    previewHelpers.retireUnusedGestures(entries, gestureSources, gestureLinkedTargets, openSourceGestures);
 }
 
 function removeGestureTargetMoves(gestureId: number): GestureTarget[] {
@@ -198,7 +188,7 @@ function removeGestureTargetMoves(gestureId: number): GestureTarget[] {
         entry.moves = entry.moves.filter((move) => move.gestureId !== gestureId);
         affected.push({ owner, paramId: entry.paramId });
     }
-    retireUnusedGestures();
+    previewHelpers.retireUnusedGestures(entries, gestureSources, gestureLinkedTargets, openSourceGestures);
     return affected;
 }
 
@@ -211,7 +201,7 @@ function abandonGesture(deviceId: string, paramId: GlutenPatchKey): void {
     paramBatcher.cancel(key);
     const affected = removeGestureTargetMoves(gestureId);
     openSourceGestures.delete(key);
-    retireUnusedGestures();
+    previewHelpers.retireUnusedGestures(entries, gestureSources, gestureLinkedTargets, openSourceGestures);
     reconcilePreviewDecision(deviceId, paramId);
     for (const target of affected) {
         reconcilePreviewDecision(target.owner.deviceId, target.paramId, target.owner);
@@ -219,6 +209,15 @@ function abandonGesture(deviceId: string, paramId: GlutenPatchKey): void {
     pruneUnheldMoves(deviceId, paramId);
     for (const target of affected) {
         pruneUnheldMoves(target.owner.deviceId, target.paramId);
+    }
+}
+
+function retireOvertakenPreviews(): void {
+    if (navigationIsActive()) {
+        return;
+    }
+    for (const source of overtakenGestureSources(entries, openSourceGestures, gestureSources, gestureLinkedTargets)) {
+        abandonGesture(source.deviceId, source.paramId);
     }
 }
 
@@ -304,7 +303,7 @@ function pruneIfUnheld(entry: ParameterEntry, key: string): void {
         return;
     }
     entry.moves = [];
-    retireUnusedGestures();
+    previewHelpers.retireUnusedGestures(entries, gestureSources, gestureLinkedTargets, openSourceGestures);
 }
 
 function releaseCommitMove(deviceId: string, key: GlutenPatchKey, move: GlutenCommitMove): void {
@@ -398,6 +397,7 @@ function settleCommit(
             for (const paramId of reapplyParams) {
                 reconcilePreviewDecision(deviceId, paramId, moves.find((move) => move.paramId === paramId)?.owner);
             }
+            previewHelpers.refreshPreviewTruthBaselines(entries, deviceId, moves, reapplyParams);
         } finally {
             for (const move of moves) {
                 releaseCommitMove(deviceId, key, move);
@@ -652,3 +652,5 @@ undoNavigationStore.subscribe(() => {
     trackReplayTruth();
     drainPendingSettlements();
 });
+
+trackStore.subscribe(retireOvertakenPreviews);

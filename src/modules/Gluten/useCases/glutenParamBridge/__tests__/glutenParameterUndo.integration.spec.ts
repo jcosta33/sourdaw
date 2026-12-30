@@ -4,9 +4,10 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import {
     captureAutomergeStorageTransactionScope,
     configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
     clearHandlerRegistry,
     macroStore,
@@ -32,11 +33,14 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { DEFAULT_PATCH, type GlutenPatch } from '../../../models/GlutenPatch';
 import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
 import { clearGlutenDevicePreviews } from '../../clearGlutenDevicePreviews';
+import { glutenParameterPersistencePort } from '../../glutenParameterPersistencePort';
 import { resetGlutenForProject } from '../../resetGlutenForProject';
 import { glutenPreviewLedger } from '../glutenParamPreviewLedger';
 import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
+import { loadGlutenPatchWithAudio } from '../loadGlutenPatchWithAudio';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 beforeEach(() => {
@@ -307,6 +311,7 @@ describe('Gluten parameter changes are undoable', () => {
     beforeEach(() => {
         resetGlutenForProject();
         engineWrites.length = 0;
+        glutenParameterPersistencePort.configure(persistBridgedDeviceParameter);
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('gluten parameter undo');
         removeCrdtDoc('root');
@@ -986,6 +991,134 @@ describe('Gluten parameter changes are undoable', () => {
         expect(storedThreshold()).toBe(-9);
         expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
         expect(lastEngineWrite('threshold')).toBe(-20);
+    });
+
+    it('keeps a newer Threshold preview through an unrelated truth change after its commit settles', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const commitStarted = Promise.withResolvers<void>();
+        const commitGate = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (action.payload.paramId === 'threshold' && action.payload.value === -9) {
+                        commitStarted.resolve();
+                        await commitGate.promise;
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await commitStarted.promise;
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20, true);
+        await flushRafBatch();
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+
+        commitGate.resolve();
+        await vi.waitFor(() => {
+            expect(storedThreshold()).toBe(-9);
+            expect(glutenPreviewLedger.hasCommitHolder(DEVICE_ID, 'threshold')).toBe(false);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+            expect(lastEngineWrite('threshold')).toBe(-20);
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'ratio', 8);
+        await vi.waitFor(() => {
+            expect(storedParam('ratio')).toBe(8);
+        });
+
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(storedThreshold()).toBe(-9);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+    });
+
+    it('retires an open preview when forward truth overtakes it across hydration and undo', async () => {
+        expect(storedThreshold()).toBe(-24);
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'threshold', value: -20 },
+        });
+        await vi.waitFor(() => {
+            expect(storedThreshold()).toBe(-20);
+        });
+
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+        expect(storedThreshold()).toBe(-20);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
+
+        const ratioBefore = storedParam('ratio');
+        setGlutenParamWithAudio(DEVICE_ID, 'ratio', 8);
+        await vi.waitFor(() => {
+            expect(storedParam('ratio')).toBe(8);
+        });
+
+        await undo();
+
+        expect(storedParam('ratio')).toBe(ratioBefore);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(storedThreshold()).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
+    });
+
+    it('keeps loaded style truth in panel, project and engine through an unrelated undo', async () => {
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+
+        const punch: GlutenPatch = {
+            ...DEFAULT_PATCH,
+            style: 'punch',
+            topology: 'fet',
+            threshold: -20,
+            ratio: 8,
+            attack: 0.2,
+            release: 250,
+            autoRelease: false,
+            mix: 1,
+        };
+        loadGlutenPatchWithAudio(DEVICE_ID, punch);
+        flushAutomergeStorageWrites();
+
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(storedThreshold()).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
+
+        setGlutenParamWithAudio(DEVICE_ID, 'ratio', 5);
+        await vi.waitFor(() => {
+            expect(storedParam('ratio')).toBe(5);
+        });
+
+        await undo();
+
+        expect(storedParam('ratio')).toBe(8);
+        expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(8);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(storedThreshold()).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
     });
 
     it('keeps a newer Threshold preview when undoing a pinned Amount replay leaves target truth unchanged', async () => {
