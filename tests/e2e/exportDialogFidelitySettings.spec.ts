@@ -46,7 +46,7 @@ const MP3_AS_MIXED_ROW_ORDER = [
     'MP3 quality',
     'True peak ceiling',
 ];
-const LEFT_COLUMN_NAMES= ['Sample rate', 'Bit depth', 'Dither', 'MP3 quality'];
+const LEFT_COLUMN_NAMES =['Sample rate', 'Bit depth', 'Dither', 'MP3 quality'];
 const DITHER_BUTTONS = ['Random', 'Repeatable', 'Off'];
 const MP3_BITRATE_BUTTONS = ['96k', '128k', '192k', '320k'];
 
@@ -820,12 +820,7 @@ for (const theme of THEMES) {
             await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
             await expect(targetLoudness).toHaveCount(0);
             await scrollFidelityIntoView(dialog);
-            assertGeometry(
-                await measureFidelity(dialog),
-                `${context} MP3 As mixed`,
-                viewport,
-                MP3_AS_MIXED_ROW_ORDER
-            );
+            assertGeometry(await measureFidelity(dialog), `${context} MP3 As mixed`, viewport, MP3_AS_MIXED_ROW_ORDER);
 
             await testInfo.attach('export-dialog-fidelity.json', {
                 body: JSON.stringify(

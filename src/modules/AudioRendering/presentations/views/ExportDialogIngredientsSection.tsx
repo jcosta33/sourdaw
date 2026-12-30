@@ -19,12 +19,12 @@ type IngredientsProps = {
 
 /** One row of formats; the draft keeps the last chosen one from being cleared. */
 const FormatChoices = ({ draft, exporting }: IngredientsProps): ReactElement => {
-    const idPrefix = useId();
+    const id = useId();
     return (
         <div role="group" aria-label="Formats" className="flex flex-wrap justify-between gap-y-2">
             {FORMAT_OPTIONS.map((format) => {
                 const active = draft.formats.has(format.value);
-                const boxId = `${idPrefix}-${format.value}`;
+                const boxId = `${id}-${format.value}`;
                 const nameId = `${boxId}-name`;
                 const detailId = `${boxId}-detail`;
                 return (
