@@ -86,7 +86,7 @@ const track: Track = {
 };
 
 function Inspector() {
-    const clip = useStore(trackStore)?.tracks[0]?.clips[0];
+    const clip = useStore(trackStore).tracks[0]?.clips[0];
     if (!clip) {
         throw new Error('Expected the seeded clip');
     }
