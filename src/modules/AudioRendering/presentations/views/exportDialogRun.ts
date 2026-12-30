@@ -34,7 +34,16 @@ import type {
     TargetPlan,
 } from './exportDialogSessionTypes';
 
+/** How much of the bar a mixdown's render fills. Encoding takes the rest. */
+const MIXDOWN_RENDER_SHARE = 60;
+
 const currentSession = (run: ExportRunContext): boolean => run.control.ownsDialog(run.session);
+
+/** The bar only climbs, and stops short of 100 until what it counts has been saved. */
+const reportProgress = (run: ExportRunContext, percent: number): void => {
+    run.reachedProgress = Math.max(run.reachedProgress, Math.min(99, percent));
+    run.input.setters.setProgress(run.reachedProgress);
+};
 
 const clearActiveExport = (run: ExportRunContext): void => {
     const { activeExportRef, commitStartedRef } = run.input.refs;
@@ -61,6 +70,7 @@ const finishCancelledPreparation = (run: ExportRunContext): void => {
     }
     const { setters } = run.input;
     setters.setProgress(0);
+    setters.setFileName('');
     setters.setStatusText('Export cancelled.');
     run.control.scheduleForSession(run.session, 1500, () => {
         setters.setExporting(false);
@@ -150,6 +160,7 @@ const openExportStorage = async (run: ExportRunContext, native: boolean): Promis
         includeWavLoudnessReports: run.input.draft.includeWavLoudnessReports,
         exportMode: run.exportMode,
     });
+    setters.setFileName(run.output.singleFileName);
 };
 
 export const prepareExportDestination = async (run: ExportRunContext): Promise<boolean> => {
@@ -287,15 +298,16 @@ const serializeExportAudio = async (
         source: input.buffer,
         name: input.name,
         stemId: input.stemId,
-        onProgress: whileNotCancelled(run, (format, fraction, targetId) => {
+        onProgress: whileNotCancelled(run, (format, fraction, targetId, fileName) => {
             const pass = passes.findIndex((candidate) => candidate.id === targetId && candidate.format === format);
             const target = run.targetPlan.find((candidate) => candidate.id === targetId);
             if (!target) {
                 throw new Error('Delivery target settings are unavailable.');
             }
-            run.input.setters.setStatusText(`Encoding ${input.name} — ${target.name} (${format.toUpperCase()})…`);
+            run.input.setters.setStatusText(`Encoding ${target.name} (${format.toUpperCase()})…`);
+            run.input.setters.setFileName(fileName);
             const encoded = (input.index + (pass + fraction) / passes.length) / input.total;
-            run.input.setters.setProgress(run.encodingStartsAt + encoded * (100 - run.encodingStartsAt));
+            reportProgress(run, run.encodingStartsAt + encoded * (100 - run.encodingStartsAt));
         }),
         onLimited: (target) => {
             const ceiling = `${withMinusSign(padDecimal(target.ceilingDbTp))} dBTP`;
@@ -323,7 +335,7 @@ const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
         sampleRate: renderSampleRate,
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * 100;
-            setters.setProgress(barPct);
+            reportProgress(run, barPct);
             if (Math.round(barPct) % 5 === 0) {
                 setters.setStatusText('Rendering clip…');
             }
@@ -391,7 +403,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
             const name = stemBaseNames.get(trackId) ?? trackId;
             await stemSet.add(buffer, { name, index, total, stemId: trackId });
         },
-        onProgress: whileNotCancelled(run, (fraction: number) => setters.setProgress(fraction * renderShare)),
+        onProgress: whileNotCancelled(run, (fraction: number) => reportProgress(run, fraction * renderShare)),
         onWarning: whileNotCancelled(run, (message: string) => {
             logger.warn(message);
             stemWarnings.add(message);
@@ -409,6 +421,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
 const runMixdownExport = async (run: ExportRunContext): Promise<void> => {
     const { setters } = run.input;
     setters.setStatusText('Rendering mixdown…');
+    run.encodingStartsAt = MIXDOWN_RENDER_SHARE;
     const mixWarnings = new Set<string>();
     await renderOffline({
         onRendered: async (source) =>
@@ -423,8 +436,8 @@ const runMixdownExport = async (run: ExportRunContext): Promise<void> => {
             run.targetPlan.some((target) => target.formats.includes('wav')) &&
             run.targetPlan.every((target) => target.sampleRate === run.canonicalSampleRate),
         onProgress: whileNotCancelled(run, (frac: number) => {
-            const barPct = frac * 60;
-            setters.setProgress(barPct);
+            const barPct = frac * MIXDOWN_RENDER_SHARE;
+            reportProgress(run, barPct);
             if (Math.round(barPct) % 5 === 0) {
                 setters.setStatusText('Rendering mixdown…');
             }
@@ -455,6 +468,7 @@ const commitExportOutput = async (run: ExportRunContext): Promise<void> => {
 const finishExportSuccess = (run: ExportRunContext): void => {
     const { setters } = run.input;
     setters.setProgress(100);
+    setters.setFileName(run.output?.singleFileName ?? '');
     const reports = describeLoudnessReports(run.output?.reportedFiles() ?? 0);
     if (reports) {
         setters.setStatusText(`Export complete. ${reports} written.`);
@@ -518,6 +532,7 @@ export const cleanupExportRun = async (run: ExportRunContext): Promise<void> => 
     }
     if (currentSession(run) && endedCancelled(run)) {
         setters.setProgress(0);
+        setters.setFileName('');
         setters.setStatusText('Export cancelled.');
         run.control.scheduleForSession(run.session, 1500, () => {
             setters.setExporting(false);
@@ -567,5 +582,6 @@ export const createExportRun = (input: {
         durationBeats: 0,
         tail: 0,
         encodingStartsAt: 0,
+        reachedProgress: 0,
     };
 };

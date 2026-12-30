@@ -74,8 +74,8 @@ describe('ExportDialog browser export readiness', () => {
 
         fireEvent.click(screen.getByRole('radio', { name: /^Repeatable$/ }));
         fireEvent.click(screen.getByRole('radio', { name: /^−14 LUFS$/ }));
-        expect(screen.getByLabelText('Target loudness')).toHaveValue(-14);
-        expect(screen.getByLabelText('True peak ceiling')).toHaveValue(-1);
+        expect(screen.getByLabelText('Target loudness')).toHaveValue('−14.0');
+        expect(screen.getByLabelText('True peak ceiling')).toHaveValue('−1.0');
         expect(start).toBeDisabled();
 
         fireEvent.click(screen.getByTestId('export-mode-stems'));

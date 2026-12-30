@@ -1166,7 +1166,7 @@ describe('ExportDialog', () => {
         fireEvent.change(screen.getByRole('textbox', { name: 'Episode title' }), { target: { value: 'Épisode 🌊' } });
         fireEvent.change(screen.getByRole('textbox', { name: 'Artist' }), { target: { value: 'José' } });
         fireEvent.change(screen.getByRole('textbox', { name: 'Description' }), { target: { value: '音楽 et voix' } });
-        expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveValue(-16);
+        expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveAttribute('aria-valuenow', '-16');
         expect(screen.getByRole('radio', { name: 'Stereo' })).toBeChecked();
         expect(screen.getByRole('radio', { name: 'Stereo' })).toHaveAccessibleDescription('Stereo (2 channels)');
         fireEvent.click(screen.getByRole('radio', { name: 'Repeatable' }));
@@ -1285,7 +1285,7 @@ describe('ExportDialog', () => {
             fireEvent.click(screen.getByRole('radio', { name: /^Off$/ }));
             fireEvent.change(screen.getByRole('spinbutton', { name: 'Target loudness' }), { target: { value: '-20' } });
             view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
-            expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveValue(-20);
+            expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveAttribute('aria-valuenow', '-20');
             fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
             expect(mocks.selectNativeAudioExportFile).toHaveBeenCalledTimes(1);
             fireEvent.change(screen.getByRole('textbox', { name: 'Episode title' }), {
@@ -2880,7 +2880,7 @@ describe('ExportDialog', () => {
             act(() => {
                 reportEncoding(0.5);
             });
-            expect(screen.getByText(/^Encoding Sourdaw_Mixdown_\d+ — .+ \(WAV\)…$/)).toBeInTheDocument();
+            expect(screen.getByText('Encoding Custom (WAV)…')).toBeInTheDocument();
 
             fireEvent.click(screen.getByRole('button', { name: /cancel export/i }));
             await act(async () => {
@@ -2959,6 +2959,72 @@ describe('ExportDialog', () => {
             clickDownload.mockRestore();
             vi.unstubAllGlobals();
         }
+    });
+
+    it('never lets the shown progress fall as a mixdown goes from rendering into encoding', async () => {
+        const rendering = createDeferred<AudioBuffer>();
+        mocks.renderOffline.mockReturnValue(rendering.promise);
+        const encoding = createDeferred<Uint8Array>();
+        mocks.encodeWav.mockReturnValue(encoding.promise);
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
+        });
+        const renderedWith: Partial<RenderCallbacks> | undefined = mocks.renderOffline.mock.calls[0]?.[0];
+        const shown = () => Number(screen.getByRole('progressbar').getAttribute('aria-valuenow'));
+        const seen: number[] = [];
+        const record = (report: () => void) => {
+            act(report);
+            seen.push(shown());
+        };
+
+        record(() => renderedWith?.onProgress?.(0.5));
+        record(() => renderedWith?.onProgress?.(1));
+        record(() => renderedWith?.onProgress?.(0.2));
+        await act(async () => {
+            rendering.resolve(MockAudioBuffer.create(2, 128, 44100));
+        });
+        await waitFor(() => {
+            expect(mocks.encodeWav).toHaveBeenCalledTimes(1);
+        });
+        const reportEncoding = mocks.encodeWav.mock.calls[0]?.[2];
+        record(() => reportEncoding?.(0));
+        record(() => reportEncoding?.(0.5));
+        record(() => reportEncoding?.(1));
+
+        expect(seen).toEqual([30, 60, 60, 60, 80, 99]);
+
+        await act(async () => {
+            encoding.resolve(new Uint8Array([1, 2, 3]));
+        });
+        await waitFor(() => {
+            expect(screen.getByText('Export complete.')).toBeInTheDocument();
+        });
+        expect(shown()).toBe(100);
+    });
+
+    it('names the file being written beside the step, whole in its tooltip', async () => {
+        const encoding = createDeferred<Uint8Array>();
+        mocks.encodeWav.mockReturnValue(encoding.promise);
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(mocks.encodeWav).toHaveBeenCalledTimes(1);
+        });
+        act(() => {
+            mocks.encodeWav.mock.calls[0]?.[2]?.(0.5);
+        });
+
+        const fileName = screen.getByText('sourdaw-export.wav');
+        expect(fileName).toHaveAttribute('title', 'sourdaw-export.wav');
+        expect(fileName).toHaveClass('truncate', 'text-screen-label');
+        expect(screen.getByText('Encoding Custom (WAV)…')).toHaveClass('text-screen-lit');
+        expect(screen.getByRole('status')).toHaveTextContent('Encoding Custom (WAV)…sourdaw-export.wav');
+
+        await act(async () => {
+            encoding.resolve(new Uint8Array([1, 2, 3]));
+        });
     });
 
     it('shows the progress and warnings a live mixdown render reports', async () => {
@@ -4275,7 +4341,7 @@ describe('ExportDialog', () => {
             fireEvent.click(screen.getByRole('radio', { name: 'Mono' }));
             editTarget('Podcast RSS MP3');
             expect(screen.getByRole('radio', { name: '48.0k' })).toBeChecked();
-            expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveValue(-20);
+            expect(screen.getByRole('spinbutton', { name: 'Target loudness' })).toHaveAttribute('aria-valuenow', '-20');
             view.rerender(<ExportDialog open onClose={() => {}} />);
             editTarget('Game Audio PCM');
             expect(screen.getByRole('radio', { name: 'Mono' })).toBeChecked();
@@ -4292,7 +4358,59 @@ describe('ExportDialog', () => {
             vi.mocked(saveExportSettings).mockClear();
             fireEvent.change(ceiling, { target: { value: '' } });
             expect(saveExportSettings).not.toHaveBeenCalled();
-            expect(screen.getByRole('spinbutton', { name: 'True peak ceiling' })).toHaveValue(-3);
+            const emptied = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(emptied).toHaveAttribute('aria-valuenow', '-3');
+            expect(emptied).toHaveValue('−3.0');
+        });
+
+        it('shows a true minus sign and takes a typed or pasted hyphen or minus sign', () => {
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            expect(ceiling).toHaveAttribute('inputmode', 'decimal');
+            expect(ceiling).toHaveAttribute('aria-valuetext', '−1.0');
+            fireEvent.focus(ceiling);
+
+            fireEvent.change(ceiling, { target: { value: '-' } });
+            expect(ceiling).toHaveValue('−');
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
+
+            fireEvent.change(ceiling, { target: { value: '-3' } });
+            expect(ceiling).toHaveValue('−3');
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
+
+            fireEvent.change(ceiling, { target: { value: '−4.5' } });
+            expect(ceiling).toHaveValue('−4.5');
+            expect(vi.mocked(saveExportSettings).mock.calls.at(-1)![0]).toMatchObject({ ceilingDbTp: -4.5 });
+
+            for (const refused of ['−4.5x', '-21', '5']) {
+                fireEvent.change(ceiling, { target: { value: refused } });
+                expect(ceiling).toHaveValue('−4.5');
+            }
+
+            fireEvent.blur(ceiling);
+            expect(ceiling).toHaveValue('−4.5');
+        });
+
+        it('steps a loudness field with the arrow keys and holds it at its limits', () => {
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
+            fireEvent.focus(ceiling);
+
+            fireEvent.keyDown(ceiling, { key: 'ArrowUp' });
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-0.9');
+            expect(ceiling).toHaveValue('−0.9');
+
+            fireEvent.keyDown(ceiling, { key: 'ArrowDown' });
+            fireEvent.keyDown(ceiling, { key: 'ArrowDown' });
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-1.1');
+
+            fireEvent.change(ceiling, { target: { value: '0' } });
+            fireEvent.keyDown(ceiling, { key: 'ArrowUp' });
+            expect(ceiling).toHaveAttribute('aria-valuenow', '0');
+
+            fireEvent.change(ceiling, { target: { value: '-20' } });
+            fireEvent.keyDown(ceiling, { key: 'ArrowDown' });
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-20');
         });
         it('captures all target overrides before the directory await and renders only once at their maximum rate', async () => {
             const destination = createDeferred<string>();
@@ -4573,12 +4691,10 @@ describe('ExportDialog', () => {
 
             const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
             expect(ceiling).toHaveAccessibleName('True peak ceiling');
-            expect(ceiling).toHaveAttribute('type', 'number');
-            expect(ceiling).toHaveAttribute('min', '-20');
-            expect(ceiling).toHaveAttribute('max', '0');
-            expect(ceiling).toHaveAttribute('step', '0.1');
-            expect(ceiling).toHaveValue(-1);
-            expect(ceiling).toHaveDisplayValue('-1.0');
+            expect(ceiling).toHaveAttribute('aria-valuemin', '-20');
+            expect(ceiling).toHaveAttribute('aria-valuemax', '0');
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-1');
+            expect(ceiling).toHaveDisplayValue('−1.0');
 
             const label = visibleLabel(ceiling);
             expect(label).toHaveTextContent('True peak ceiling');
@@ -4607,11 +4723,9 @@ describe('ExportDialog', () => {
             const target = screen.getByRole('spinbutton', { name: 'Target loudness' });
             const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
             expect(target).toHaveAccessibleName('Target loudness');
-            expect(target).toHaveAttribute('type', 'number');
-            expect(target).toHaveAttribute('min', '-70');
-            expect(target).toHaveAttribute('max', '-1');
-            expect(target).toHaveAttribute('step', '0.1');
-            expect(target).toHaveValue(-14);
+            expect(target).toHaveAttribute('aria-valuemin', '-70');
+            expect(target).toHaveAttribute('aria-valuemax', '-1');
+            expect(target).toHaveAttribute('aria-valuenow', '-14');
             expect(ceiling).toHaveAccessibleName('True peak ceiling');
 
             const targetLabel = visibleLabel(target);
@@ -4635,14 +4749,14 @@ describe('ExportDialog', () => {
             );
 
             fireEvent.change(target, { target: { value: '-20' } });
-            expect(target).toHaveValue(-20);
+            expect(target).toHaveAttribute('aria-valuenow', '-20');
             expect(copy).toHaveTextContent(
                 'Measures programme loudness and inter-sample peaks, then applies one gain to reach −20 LUFS without exceeding −1.0 dBTP.'
             );
             expect(target).toHaveAccessibleDescription(/reach −20 LUFS without exceeding −1\.0 dBTP/);
 
             fireEvent.change(ceiling, { target: { value: '-3' } });
-            expect(ceiling).toHaveValue(-3);
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
             expect(copy).toHaveTextContent(
                 'Measures programme loudness and inter-sample peaks, then applies one gain to reach −20 LUFS without exceeding −3.0 dBTP.'
             );
@@ -4664,7 +4778,7 @@ describe('ExportDialog', () => {
                 'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'
             );
             const ceiling = screen.getByRole('spinbutton', { name: 'True peak ceiling' });
-            expect(ceiling).toHaveValue(-3);
+            expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
             expect(ceiling).toHaveAccessibleDescription(/dBTP/);
             expect(ceiling).toHaveAccessibleDescription(/applies only when loudness normalization is selected/);
         });

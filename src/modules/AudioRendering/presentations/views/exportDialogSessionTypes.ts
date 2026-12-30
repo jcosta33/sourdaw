@@ -24,6 +24,7 @@ export type ExportDialogSetters = {
     setProgress: (value: number) => void;
     setStatusText: (value: string) => void;
     setErrorText: (value: string) => void;
+    setFileName: (value: string) => void;
 };
 
 export type ExportDialogDraftSnapshot = {
@@ -99,4 +100,5 @@ export type ExportRunContext = {
     durationBeats: number;
     tail: number;
     encodingStartsAt: number;
+    reachedProgress: number;
 };

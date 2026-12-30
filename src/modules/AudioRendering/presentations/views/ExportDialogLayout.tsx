@@ -12,7 +12,9 @@ import { BrowserExportUnavailableNotice } from './BrowserExportUnavailableNotice
 import { ExportDialogFooter, type ExportDialogFooterProps } from './ExportDialogChrome';
 
 const ExportDialogHeader = (): ReactElement => (
-    <DialogHeader className="min-h-[58px] flex-row items-baseline gap-3 px-6 pt-[17px] pb-[15px] text-left">
+    <DialogHeader
+        className="min-h-[58px] flex-row items-baseline gap-3 px-6 pt-[17px] pb-[15px] text-left max-[559px]:flex-col max-[559px]:items-start max-[559px]:gap-1"
+    >
         <DialogTitle className="text-xl leading-[26px] font-light whitespace-nowrap">Export audio</DialogTitle>
         {/* The right padding keeps the line clear of the close key. */}
         <p className="pr-8 text-caption leading-[15px] text-text-tertiary">

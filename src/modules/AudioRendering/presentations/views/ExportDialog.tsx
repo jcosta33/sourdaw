@@ -5,7 +5,7 @@ import { refreshExternalPluginTails } from '#/modules/PluginHost/useCases';
 
 import { loadExportSettings } from '../../useCases/loadExportSettings';
 
-import { ExportErrorMessage } from './ExportDialogChrome';
+import { ExportDialogMessages } from './ExportDialogChrome';
 import { ExportDialogLayout } from './ExportDialogLayout';
 import { ExportDialogReadout } from './ExportDialogReadout';
 import { ExportDialogSections } from './ExportDialogSections';
@@ -33,6 +33,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const [progress, setProgress] = useState(0);
     const [statusText, setStatusText] = useState('');
     const [errorText, setErrorText] = useState('');
+    const [fileName, setFileName] = useState('');
     const lowered = useLoweredFilesNotice(open);
     const openSessionRef = useRef(0);
     const openRef = useRef(open);
@@ -59,7 +60,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         }
         return undefined;
     }, [open]);
-    const setters = { setExporting, setProgress, setStatusText, setErrorText };
+    const setters = { setExporting, setProgress, setStatusText, setErrorText, setFileName };
     const createSessionInput = (): ExportDialogSessionInput => ({
         draft,
         rangeView: view,
@@ -86,8 +87,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             onCancel={handleCancel}
             onClose={handleClose}
             onExport={handleExport}
-            readout={<ExportDialogReadout draft={draft} session={session} />}
-            messages={<ExportErrorMessage session={session} />}
+            readout={<ExportDialogReadout draft={draft} session={session} fileName={fileName} />}
+            messages={<ExportDialogMessages detectedTail={draft.detectedTail} session={session} />}
         >
             <ExportDialogSections draft={draft} session={session} view={view} loweredNotice={lowered.notice} />
         </ExportDialogLayout>

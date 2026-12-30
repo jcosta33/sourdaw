@@ -97,6 +97,7 @@ const runExportDialogSession = async (
         return;
     }
     setters.setErrorText('');
+    setters.setFileName('');
     const audioContextSnapshot = readExportAudioContext();
     const exportMode: 'mixdown' | 'stems' = input.draft.mode === 'stems' ? 'stems' : 'mixdown';
     const plan = planExportTargets(input, exportMode, audioContextSnapshot?.sampleRate);

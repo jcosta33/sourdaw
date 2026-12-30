@@ -78,9 +78,8 @@ type FieldMeasurement = {
     partsInsideRow: boolean;
     min: string | null;
     max: string | null;
-    step: string | null;
     value: string | null;
-    type: string | null;
+    inputMode: string | null;
 };
 type ControlMeasurement = { label: string; rect: Rectangle };
 type ClippingMeasurement = { text: string; property: 'width' | 'height'; scroll: number; client: number };
@@ -300,7 +299,7 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 .map((element) => element.getBoundingClientRect().bottom)
         );
 
-        const fieldElements = Array.from(fidelity.querySelectorAll<HTMLInputElement>('input[type="number"]'));
+        const fieldElements = Array.from(fidelity.querySelectorAll<HTMLInputElement>('input[role="spinbutton"]'));
         const fields: FieldMeasurement[] = fieldElements.map((input) => {
             const describedIds = (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
             const describedElements = describedIds
@@ -361,11 +360,10 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 rect: inputRect,
                 rowTitle: ownRow ? titleOf(ownRow) : null,
                 partsInsideRow,
-                min: input.getAttribute('min'),
-                max: input.getAttribute('max'),
-                step: input.getAttribute('step'),
+                min: input.getAttribute('aria-valuemin'),
+                max: input.getAttribute('aria-valuemax'),
                 value: input.value,
-                type: input.getAttribute('type'),
+                inputMode: input.getAttribute('inputmode'),
             };
         });
 
@@ -612,7 +610,7 @@ function assertFieldParts(field: FieldMeasurement, context: string, unit: string
     expect.soft(field.unit?.visible, `${context}: the ${unit} unit is visible`).toBe(true);
     expect.soft(field.unitSharesFieldRow, `${context}: the ${unit} unit shares the field row`).toBe(true);
     expect.soft(field.unitInsideFieldAtRight, `${context}: the ${unit} unit stands inside the field`).toBe(true);
-    expect.soft(field.type, `${context}: is a number input`).toBe('number');
+    expect.soft(field.inputMode, `${context}: asks for a decimal keyboard`).toBe('decimal');
     expect.soft(field.rowTitle, `${context}: lives in its own named row`).toBe(context);
     expect.soft(field.partsInsideRow, `${context}: field, label and unit stay inside the row`).toBe(true);
 }
@@ -653,8 +651,7 @@ async function assertAsMixedState(dialog: Locator, measurement: FidelityMeasurem
         .toBe(false);
     expect.soft(ceiling.min, 'True peak ceiling min').toBe('-20');
     expect.soft(ceiling.max, 'True peak ceiling max').toBe('0');
-    expect.soft(ceiling.step, 'True peak ceiling step').toBe('0.1');
-    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1.0');
+    expect.soft(ceiling.value, 'True peak ceiling default').toBe('−1.0');
 }
 
 async function assertR128State(dialog: Locator, measurement: FidelityMeasurement): Promise<void> {
@@ -684,9 +681,8 @@ async function assertR128State(dialog: Locator, measurement: FidelityMeasurement
     expect.soft(measurement.paragraphs.includes(AS_MIXED_COPY), 'R128: no longer shows the As mixed copy').toBe(false);
     expect.soft(target.min, 'Target loudness min').toBe('-70');
     expect.soft(target.max, 'Target loudness max').toBe('-1');
-    expect.soft(target.step, 'Target loudness step').toBe('0.1');
-    expect.soft(target.value, 'Target loudness default').toBe('-14.0');
-    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1.0');
+    expect.soft(target.value, 'Target loudness default').toBe('−14.0');
+    expect.soft(ceiling.value, 'True peak ceiling default').toBe('−1.0');
 }
 
 for (const theme of THEMES) {

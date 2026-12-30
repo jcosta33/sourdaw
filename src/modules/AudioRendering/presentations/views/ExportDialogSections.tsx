@@ -1,4 +1,4 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement } from 'react';
 
 import { ToasterPatternsNotice } from './ExportDialogChrome';
 import { DeliveryTargetsSection } from './ExportDialogDeliverySections';
@@ -6,8 +6,7 @@ import { DEFAULT_EXPORT_TAIL_SECONDS } from './exportDialogDraft';
 import { IngredientsSection } from './ExportDialogIngredientsSection';
 import { ExportDialogRangeRow } from './ExportDialogRangeRow';
 import { type ExportDialogSessionView } from './exportDialogSessionTypes';
-import { ExportTailNotice } from './ExportDialogTailLabel';
-import { resolveTailNotice } from './exportDialogText';
+import { resolveTailNotice, TAIL_NOTICE_ID } from './exportDialogText';
 import { ExportTypeSection, TargetTrackSection } from './ExportDialogTypeSections';
 import { type ExportDialogViewData } from './exportDialogViewData';
 import { LoweredFilesNotice } from './LoweredFilesNotice';
@@ -34,7 +33,6 @@ export const ExportDialogSections = ({
     view,
     loweredNotice,
 }: ExportDialogSectionsProps): ReactElement => {
-    const tailNoticeId = useId();
     const detectedTail = draft.detectedTail;
     const tailNotice = resolveTailNotice(detectedTail, DEFAULT_EXPORT_TAIL_SECONDS);
 
@@ -46,9 +44,8 @@ export const ExportDialogSections = ({
                 view={view}
                 exporting={session.exporting}
                 detectedTail={detectedTail}
-                noticeId={tailNotice ? tailNoticeId : undefined}
+                noticeId={tailNotice ? TAIL_NOTICE_ID : undefined}
             />
-            {tailNotice ? <ExportTailNotice id={tailNoticeId} notice={tailNotice} /> : null}
             {draft.mode === 'render-to-clip' ? (
                 <TargetTrackSection draft={draft} view={view} exporting={session.exporting} />
             ) : (

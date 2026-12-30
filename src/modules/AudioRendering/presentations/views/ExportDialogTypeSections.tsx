@@ -68,7 +68,8 @@ export const ExportTypeSection = ({
                 <RadioGroup.Item key={kind.value} value={kind.value} asChild>
                     <Button variant="segment" size="sm" aria-label={kind.accessibleName} data-testid={kind.testId}>
                         {kind.name}
-                        <span className="text-caption">{kind.detail}</span>
+                        {/* Too narrow for both words, the keys would run into one another. */}
+                        <span className="hidden text-caption @min-[440px]:inline">{kind.detail}</span>
                     </Button>
                 </RadioGroup.Item>
             ))}

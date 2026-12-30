@@ -101,6 +101,9 @@ export const getLoopRangeLabel = (input: { loopAvailable: boolean; loopStart: nu
 export const getMarqueeRangeLabel = (selection: { startBeat: number; endBeat: number } | null): string =>
     `Marquee selection (${getMarqueeRangeDetail(selection)})`;
 
+/** Ties the tail field to the notice about it, which stands apart from the field. */
+export const TAIL_NOTICE_ID = 'export-tail-notice';
+
 export type TailNotice = { clamped: boolean; text: string };
 
 /**

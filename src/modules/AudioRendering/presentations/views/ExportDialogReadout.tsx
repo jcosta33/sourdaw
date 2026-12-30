@@ -117,15 +117,25 @@ const ProgressBar = ({ progress }: { progress: number }): ReactElement => (
     </div>
 );
 
-/** How far the export is, with the status line of the run. */
-const RunReadout = ({ progress, statusText }: { progress: number; statusText: string }): ReactElement => (
+type RunProps = { progress: number; statusText: string; fileName: string };
+
+/** How far the export is: the step it is on, and the file when its name is known. */
+const RunReadout = ({ progress, statusText, fileName }: RunProps): ReactElement => (
     <Screen label="Export progress">
         <div className="grid min-h-16 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-[18px] px-4 py-2 @min-[440px]:grid-cols-[112px_minmax(0,1fr)]">
             <Figure value={progress.toFixed(0)} unit="%" caption={progress === 100 ? 'Finished' : 'of the export'} />
             <div className="min-w-0">
-                <p role="status" className="text-sm leading-[19px] break-words text-screen-lit">
-                    {statusText}
-                </p>
+                <div role="status" className="flex items-baseline justify-between gap-3">
+                    <p className="min-w-0 text-sm leading-[19px] break-words text-screen-lit">{statusText}</p>
+                    {fileName ? (
+                        <p
+                            title={fileName}
+                            className="min-w-[8ch] flex-1 truncate text-right text-caption leading-[15px] text-screen-label"
+                        >
+                            {fileName}
+                        </p>
+                    ) : null}
+                </div>
                 <ProgressBar progress={progress} />
             </div>
         </div>
@@ -135,12 +145,14 @@ const RunReadout = ({ progress, statusText }: { progress: number; statusText: st
 export const ExportDialogReadout = ({
     draft,
     session,
+    fileName,
 }: {
     draft: ExportDialogDraftModel;
     session: ExportDialogSessionView;
+    fileName: string;
 }): ReactElement => {
     if (session.exporting || session.progress === 100) {
-        return <RunReadout progress={session.progress} statusText={session.statusText} />;
+        return <RunReadout progress={session.progress} statusText={session.statusText} fileName={fileName} />;
     }
     return <ReadyReadout draft={draft} />;
 };

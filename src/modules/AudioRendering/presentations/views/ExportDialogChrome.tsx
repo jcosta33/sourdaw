@@ -3,13 +3,37 @@ import { type ReactElement } from 'react';
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
-import { type ExportMode } from './exportDialogDraft';
+import { DEFAULT_EXPORT_TAIL_SECONDS, type ExportMode } from './exportDialogDraft';
 import { ExportMessage } from './ExportDialogMessage';
 import { type ExportDialogSessionView } from './exportDialogSessionTypes';
+import { ExportTailNotice } from './ExportDialogTailLabel';
+import { resolveTailNotice, TAIL_NOTICE_ID } from './exportDialogText';
 import { type ExportDialogViewData } from './exportDialogViewData';
+import { type DetectedTail } from './useDetectedTail';
+
+/** What the foot's figures need said about them: the tail's minimum or cap, and why the last export stopped. */
+export const ExportDialogMessages = ({
+    detectedTail,
+    session,
+}: {
+    detectedTail: DetectedTail | null;
+    session: ExportDialogSessionView;
+}): ReactElement => {
+    const tailNotice = resolveTailNotice(detectedTail, DEFAULT_EXPORT_TAIL_SECONDS);
+    return (
+        <>
+            {tailNotice ? (
+                <div className="shrink-0 px-6 pb-4">
+                    <ExportTailNotice id={TAIL_NOTICE_ID} notice={tailNotice} />
+                </div>
+            ) : null}
+            <ExportErrorMessage session={session} />
+        </>
+    );
+};
 
 /** Why the last export stopped. A failure leaves the dialog ready again, so this is where it stays visible. */
-export const ExportErrorMessage = ({ session }: { session: ExportDialogSessionView }): ReactElement | null => {
+const ExportErrorMessage = ({ session }: { session: ExportDialogSessionView }): ReactElement | null => {
     const shown = !session.exporting && session.progress !== 100 && session.errorText !== '';
     if (!shown) {
         return null;
