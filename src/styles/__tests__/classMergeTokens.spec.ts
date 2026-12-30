@@ -44,6 +44,8 @@ const prefixesWithoutMerging = [
 const tokensWithoutMerging = [
     '--screen-dim-alpha',
     '--loop-play-tint',
+    '--virtual-key-held-min-lightness',
+    '--virtual-key-held-max-lightness',
     '--inset-tint-top',
     '--inset-tint-bottom',
     '--timeline-section-line-mix',
