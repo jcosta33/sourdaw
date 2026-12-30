@@ -125,7 +125,10 @@ test('Length and Record capture two physical bars and play automatically', async
     await length.fill('2');
     await length.press('Enter');
     await expect(length).toHaveValue('2');
-    await region.getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true }).first().click();
+    await region
+        .getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
 
     await page.getByTestId('transport-play').click();
     const expected = await scheduleRollingMarkers(page);
@@ -186,7 +189,10 @@ test('a parked transport records immediately and zero still waits for Finish', a
     const length = region.getByRole('spinbutton');
     await length.fill('1');
     await length.press('Enter');
-    await region.getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true }).first().click();
+    await region
+        .getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
     await region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Playing', { exact: true })).toBeVisible({ timeout: 8_000 });
 
@@ -214,7 +220,10 @@ test('a parked transport records immediately and zero still waits for Finish', a
     await region.getByRole('button', { name: `Stop slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await length.fill('0');
     await length.press('Enter');
-    await region.getByRole('button', { name: `New slot, row 2 on ${LOOP_TRACK_NAME}`, exact: true }).first().click();
+    await region
+        .getByRole('button', { name: `New slot, row 2 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
     await region.getByRole('button', { name: `Record or overdub slot 2 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     const manualFinish = region.getByRole('button', {
         name: `Finish slot 2 on ${LOOP_TRACK_NAME}`,
