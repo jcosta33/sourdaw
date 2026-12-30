@@ -16,9 +16,9 @@ mod audio_ports;
 mod descriptor;
 mod factory;
 #[cfg(target_os = "linux")]
-mod gui;
-#[cfg(target_os = "linux")]
 mod gesture;
+#[cfg(target_os = "linux")]
+mod gui;
 mod instance;
 mod params;
 mod plugin;

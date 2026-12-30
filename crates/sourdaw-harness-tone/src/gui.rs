@@ -265,10 +265,10 @@ impl Editor {
         };
         editor.check("to create the window", created)?;
         editor.window = Some(window);
-        // SAFETY: the connection is open.
         if gesture {
             editor.gesture = Some(gesture_window::GestureWindow::new(&editor)?);
         }
+        // SAFETY: the connection is open.
         let mapped = unsafe { (editor.xcb.map_window_checked)(editor.connection.as_ptr(), window) };
         editor.check("to map the window", mapped)?;
         let (root, actual) = editor.ancestry_of(window)?;
