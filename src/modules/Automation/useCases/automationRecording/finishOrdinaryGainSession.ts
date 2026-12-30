@@ -5,17 +5,20 @@ import { retireRecordingSession } from './retireRecordingSession';
 
 export function finishOrdinaryGainSession(key: string): void {
     const session = activeRecording.get(key);
-    if (!session || session.gainWriteIdentity !== undefined || session.lanePin !== undefined) {
+    if (
+        !session ||
+        session.passMode === 'write' ||
+        session.gainWriteIdentity !== undefined ||
+        session.lanePin !== undefined
+    ) {
         return;
     }
     if (pendingPoints.get(key)?.length || session.lastValue !== null) {
-        let mode: 'touch' | 'latch' | 'write' = 'latch';
+        let mode: 'touch' | 'latch' = 'latch';
         let boundary = session.lastRawBeat ?? null;
         if (session.touchGesture === true || session.passMode === 'touch') {
             mode = 'touch';
             boundary = null;
-        } else if (session.passMode === 'write') {
-            mode = 'write';
         }
         commitRecordedPass(key, mode, boundary);
     }

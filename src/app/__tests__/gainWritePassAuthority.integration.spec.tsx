@@ -231,6 +231,37 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
         expect(rawGainLane()).toEqual(beforeStop);
     });
 
+    it('keeps the admitted Write start when the first real fader sample arrives later', async () => {
+        const before = structuredClone(gainLane());
+        await recordFader(0.4, [[4, 0.4]]);
+        const after = structuredClone(gainLane());
+        expect(
+            after.writePassComp?.passes.map(({ kind, startBeat, endBeat }) => ({ kind, startBeat, endBeat }))
+        ).toEqual([
+            { kind: 'original', startBeat: 2, endBeat: 8 },
+            { kind: 'recorded', startBeat: 2, endBeat: 8 },
+        ]);
+        expect(after.points.map(({ id: _id, ...point }) => point)).toEqual([
+            before.points[0],
+            { beat: 4, value: expect.closeTo(0.4, 8), curve: 'linear', tension: 0 },
+            { beat: 8, value: expect.closeTo(0.4, 8), curve: 'linear', tension: 0 },
+            before.points[1],
+        ]);
+        expect(rawGainLane()).toEqual(after);
+        expect(getAutomationValueAtBeat(after.id, 3)).toBeCloseTo(0.35, 8);
+        expect(getAutomationValueAtBeat(after.id, 6)).toBeCloseTo(0.4, 8);
+        await act(async () => {
+            expect((await undo()).headConsumed).toBe(true);
+        });
+        expect(gainLane()).toEqual(before);
+        expect(rawGainLane()).toEqual(before);
+        await act(async () => {
+            await redo();
+        });
+        expect(gainLane()).toEqual(after);
+        expect(rawGainLane()).toEqual(after);
+    });
+
     it('keeps ordinary Latch input independently undoable when the same run enters Gain Write', async () => {
         const before = structuredClone(gainLane());
         let ordinary: ReturnType<typeof gainLane> | undefined;
