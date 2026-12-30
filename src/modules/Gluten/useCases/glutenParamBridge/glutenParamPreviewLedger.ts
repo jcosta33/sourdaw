@@ -5,6 +5,7 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
+import { glutenParamPreviewLedgerHelpers as previewHelpers } from './glutenParamPreviewLedgerHelpers';
 import {
     type GestureSource,
     type GestureTarget,
@@ -28,6 +29,9 @@ export type GlutenLinkedParamWrite = { paramId: GlutenLinkedParamId; engine: num
 
 export type { GlutenCommitMove, ParameterMove } from './glutenParamPreviewLedgerTypes';
 
+const { effectiveTruth, latestScheduledMove, movesSurviveReplay, parameterKey } = previewHelpers;
+const { samePreviewOwner, scheduledMoveMatches, scheduledTruthMatches } = previewHelpers;
+
 const entries = new Map<string, ParameterEntry>();
 const truthBeforeReplay = new Map<string, TrackedTruth>();
 const gestureLinkedTargets = new Map<number, Set<string>>();
@@ -40,10 +44,6 @@ let truthRevisionCounter = 0;
 let nextGeneration = 0;
 let replayTruthTracking = false;
 let replayStartRevision = 0;
-
-function parameterKey(deviceId: string, paramId: GlutenPatchKey): string {
-    return `${deviceId}:${paramId}`;
-}
 
 function gestureIsOpen(gestureId: number): boolean {
     return [...openSourceGestures.values()].includes(gestureId);
@@ -66,18 +66,6 @@ function entryFor(deviceId: string, paramId: GlutenPatchKey): ParameterEntry {
     };
     entries.set(key, entry);
     return entry;
-}
-
-function effectiveTruth(owner: GlutenPreviewOwner, paramId: GlutenPatchKey): number | undefined {
-    return restingGlutenValue(owner.deviceId, paramId, owner)?.encoded;
-}
-
-function movesSurviveReplay(entry: ParameterEntry, move: ParameterMove): boolean {
-    return entry.lastReplayRevision === undefined || move.truthRevision >= entry.lastReplayRevision;
-}
-
-function samePreviewOwner(left: GlutenPreviewOwner, right: GlutenPreviewOwner): boolean {
-    return left.trackId === right.trackId && left.deviceId === right.deviceId;
 }
 
 function entryHasSurvivingLivePreview(deviceId: string, paramId: GlutenPatchKey, entry: ParameterEntry): boolean {
@@ -147,11 +135,7 @@ function noteParameterMove<Key extends GlutenPatchKey>(input: {
     return move;
 }
 
-function applyLinkedPanelValues(
-    deviceId: string,
-    writes: readonly GlutenLinkedParamWrite[],
-    gestureId: number
-): void {
+function applyLinkedPanelValues(deviceId: string, writes: readonly GlutenLinkedParamWrite[], gestureId: number): void {
     const owner = gestureSources.get(gestureId)?.owner;
     if (owner === undefined) {
         return;
@@ -523,26 +507,6 @@ function drainPendingSettlements(): void {
     }
 }
 
-function latestScheduledMove(deviceId: string, scheduled: ScheduledMove) {
-    const entry = entries.get(parameterKey(deviceId, scheduled.paramId));
-    const move = entry?.moves.at(-1);
-    if (entry === undefined || move === undefined) {
-        return undefined;
-    }
-    return { entry, move };
-}
-
-function scheduledMoveMatches(entry: ParameterEntry, move: ParameterMove, scheduled: ScheduledMove): boolean {
-    if (move.sequence !== scheduled.sequence || move.truthRevision !== scheduled.truthRevision) {
-        return false;
-    }
-    return movesSurviveReplay(entry, move);
-}
-
-function scheduledTruthMatches(scheduled: ScheduledMove): boolean {
-    return Object.is(effectiveTruth(scheduled.owner, scheduled.paramId), scheduled.truthEncoded);
-}
-
 function scheduledSourceIsCurrent(scheduled: ScheduledMove): boolean {
     if (scheduled.gestureId === null) {
         return true;
@@ -569,7 +533,7 @@ function scheduledSourceIsCurrent(scheduled: ScheduledMove): boolean {
 }
 
 function scheduledMoveIsCurrent(deviceId: string, scheduled: ScheduledMove): boolean {
-    const current = latestScheduledMove(deviceId, scheduled);
+    const current = latestScheduledMove(entries, deviceId, scheduled);
     if (current === undefined) {
         return false;
     }

@@ -1346,9 +1346,7 @@ describe('Gluten parameter changes are undoable', () => {
         expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-12);
         expect(storedThreshold()).toBe(-12);
         expect(
-            trackStore.value?.tracks
-                .find((track) => track.id === 'track-t0')
-                ?.devices[0]?.parameterValues.threshold
+            trackStore.value?.tracks.find((track) => track.id === 'track-t0')?.devices[0]?.parameterValues.threshold
         ).toBe(-40);
         expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
     });

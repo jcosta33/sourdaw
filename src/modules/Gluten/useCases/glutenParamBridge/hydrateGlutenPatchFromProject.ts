@@ -171,13 +171,16 @@ function hydrateNumericFields(
     return next;
 }
 
-function hydrateDerivedFields(
-    patch: GlutenPatch,
-    encoded: Readonly<Record<string, unknown>>,
-    deviceType: string,
-    deviceId: string,
-    committedName: string | undefined
-): GlutenPatch {
+type HydrateDerivedFieldsInput = {
+    patch: GlutenPatch;
+    encoded: Readonly<Record<string, unknown>>;
+    deviceType: string;
+    deviceId: string;
+    committedName: string | undefined;
+};
+
+function hydrateDerivedFields(input: HydrateDerivedFieldsInput): GlutenPatch {
+    const { patch, encoded, deviceType, deviceId, committedName } = input;
     let next = patch;
     // Linked values show what plays even when unsaved, so an undo moves them back:
     // Amount sets Threshold and Ratio, and VCA type sets Color.
@@ -266,7 +269,7 @@ export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: 
     let patch = initialPatchForHydration(currentPatch, device.deviceState, committedName);
 
     patch = hydrateNumericFields(patch, encoded, deviceId, committedName);
-    patch = hydrateDerivedFields(patch, encoded, device.type, deviceId, committedName);
+    patch = hydrateDerivedFields({ patch, encoded, deviceType: device.type, deviceId, committedName });
     patch = hydrateBooleanFields(patch, encoded, deviceId, committedName);
     patch = hydrateChoiceFields(patch, encoded, deviceId, committedName);
 
