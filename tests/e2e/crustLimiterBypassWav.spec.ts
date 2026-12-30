@@ -79,7 +79,8 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
     await track.getByText('Audio 1', { exact: true }).click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
-    await (await chooser).setFiles({
+    const fileChooser = await chooser;
+    await fileChooser.setFiles({
         name: 'crust-signed-stereo.wav',
         mimeType: 'audio/wav',
         buffer: Buffer.from(writeWav({ sampleRate: SAMPLE_RATE, channels, format: 'float32' })),
@@ -191,14 +192,16 @@ async function prepareCrust(page: Page): Promise<string> {
     await section.selectOption('Dither');
     await controls.getByRole('combobox', { name: 'Dither mode', exact: true }).selectOption('off');
     await expect(controls.getByRole('combobox', { name: 'Dither mode', exact: true })).toHaveValue('off');
-    await expect.poll(async () => (await readFixture(page)).devices?.[0]?.parameters).toMatchObject({
-        gain: 0,
-        ceiling: CEILING_DB,
-        truePeak: 0,
-        oversampling: 1,
-        satEnabled: 0,
-        dither: 0,
-    });
+    await expect
+        .poll(async () => (await readFixture(page)).devices?.[0]?.parameters)
+        .toMatchObject({
+            gain: 0,
+            ceiling: CEILING_DB,
+            truePeak: 0,
+            oversampling: 1,
+            satEnabled: 0,
+            dither: 0,
+        });
     await page.getByRole('button', { name: 'Close Crust', exact: true }).click();
     await expect(controls).toBeHidden();
     return deviceId;
