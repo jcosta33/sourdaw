@@ -95,7 +95,9 @@ describe('glutenParamBridge', () => {
     });
 
     it('previews a transient param on the engine and keeps it out of project truth and history', () => {
-        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: {} }] }] };
+        mockTrackStoreValue.value = {
+            tracks: [{ id: 't1', devices: [{ id: 'd1', type: 'gluten', parameterValues: {} }] }],
+        };
 
         setGlutenParamWithAudio('d1', 'threshold', -12, true);
 
@@ -106,7 +108,7 @@ describe('glutenParamBridge', () => {
 
     it('restores an explicitly saved scalar without dispatching an action', () => {
         mockTrackStoreValue.value = {
-            tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: { threshold: -24 } }] }],
+            tracks: [{ id: 't1', devices: [{ id: 'd1', type: 'gluten', parameterValues: { threshold: -24 } }] }],
         };
 
         setGlutenParamWithAudio('d1', 'threshold', -30, true);
@@ -132,7 +134,9 @@ describe('glutenParamBridge', () => {
     });
 
     it('emits the GlutenPanel knee control on the live engine preview path', () => {
-        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: {} }] }] };
+        mockTrackStoreValue.value = {
+            tracks: [{ id: 't1', devices: [{ id: 'd1', type: 'gluten', parameterValues: {} }] }],
+        };
 
         setGlutenParamWithAudio('d1', 'knee', 6, true);
 
