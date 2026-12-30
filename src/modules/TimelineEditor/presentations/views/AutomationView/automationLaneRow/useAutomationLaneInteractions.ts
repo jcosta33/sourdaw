@@ -16,7 +16,7 @@ import {
     insertAutomationLanePoints,
     removeAutomationPoint,
 } from '#/modules/Automation/useCases';
-import { pushUndoEntry } from '#/modules/Command/useCases';
+import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
 import { isDragGestureActive, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
@@ -222,23 +222,34 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
         if (!point) {
             return;
         }
-        removeAutomationPoint(lane.id, pointBeat);
-        pushUndoEntry(
-            'Delete automation point',
-            () => {
-                if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                    return;
-                }
-                addAutomationPoint(lane.id, point);
+        void executeUserAppAction(
+            {
+                type: 'removeAutomationPoint',
+                payload: { laneId: lane.id, pointIndex: lane.points.indexOf(point), expectedPoint: point },
             },
-            () => {
-                if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                    return;
-                }
-                removeAutomationPoint(lane.id, pointBeat);
+            {
+                skipUndo: true,
+                skipMacroRecording: true,
+                onCommitted: () => {
+                    pushUndoEntry(
+                        'Delete automation point',
+                        () => {
+                            if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                                return;
+                            }
+                            addAutomationPoint(lane.id, point);
+                        },
+                        () => {
+                            if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                                return;
+                            }
+                            removeAutomationPoint(lane.id, pointBeat);
+                        }
+                    );
+                    state.setSelectedPoints((prev) => prev.filter((b) => b !== pointBeat));
+                },
             }
         );
-        state.setSelectedPoints((prev) => prev.filter((b) => b !== pointBeat));
     };
 
     const onTensionMouseDown = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {

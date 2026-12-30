@@ -1,22 +1,16 @@
-import { getObjectId } from '@automerge/automerge';
-
-import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerCommitValidation, type HandlerValidationContext } from '#/utils/handlerContract';
-import { valuesEqual } from '#/utils/structuralEquality';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
 import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
-import { findRawAutomationLane } from '../../services/findRawAutomationLane';
 import { is_exact_automation_point } from '../../stores/automationStore';
-import { readAutomationWritePassComp } from '../../stores/readAutomationWritePassComp';
 import { removeAutomationPoint } from '../../useCases/automation/removeAutomationPoint';
 import { removeAutomationPointById } from '../../useCases/automation/removeAutomationPointById';
-import { captureGainRecordingHistoryBoundary } from '../../useCases/automationRecording/captureGainRecordingHistoryBoundary';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
 import { automationPointSnapshotsMatch } from './automationPointSnapshotsMatch';
 import { clonePoint, projectLaneForTransform } from './automationTransformUndo';
+import { captureRecordingLaneEditValidation } from './captureRecordingLaneEditValidation';
 import {
     isRemoveAutomationPointPayload,
     isRemoveAutomationPointSessionEntry,
@@ -111,65 +105,6 @@ function createAddAutomationPointInversePayload(
     return inversePayload;
 }
 
-function captureRemovalRecordingValidation(
-    laneId: string,
-    pointId: string,
-    context: HandlerValidationContext | undefined
-): HandlerCommitValidation | undefined {
-    if (context === undefined || context.actions.length !== 1 || context.executionMode === 'isolated-preview') {
-        return undefined;
-    }
-    if (context.recordedRedo !== undefined || context.replaysRecordedHistory === true) {
-        return undefined;
-    }
-    const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === laneId);
-    if (!lane) {
-        return undefined;
-    }
-    const completeRecording = captureGainRecordingHistoryBoundary(lane);
-    if (completeRecording === undefined) {
-        return undefined;
-    }
-    const before = structuredClone(lane.points);
-    const after = before.filter((point) => point.id !== pointId);
-    const comp = structuredClone(lane.writePassComp ?? null);
-    const rootIdentity = captureProjectRootIdentity();
-    const root = getCrdtDoc('root');
-    const raw = root && findRawAutomationLane(root, laneId);
-    const laneObjectId = raw && getObjectId(raw);
-    const conflict = 'The automation lane changed before its point removal could be applied.';
-    function check(document: Readonly<Record<string, unknown>>, points: readonly AutomationPointSnapshot[]) {
-        const current = findRawAutomationLane(document, laneId);
-        if (
-            !current ||
-            typeof laneObjectId !== 'string' ||
-            captureProjectRootIdentity() !== rootIdentity ||
-            getObjectId(current) !== laneObjectId ||
-            !valuesEqual(current.points, points) ||
-            !valuesEqual(readAutomationWritePassComp(current, is_exact_automation_point) ?? null, comp)
-        ) {
-            return conflict;
-        }
-        return null;
-    }
-    return {
-        documentId: 'root',
-        beforeCommit: () => {
-            const current = getCrdtDoc('root');
-            return current ? check(current, before) : conflict;
-        },
-        beforeMutation: (document) => check(document, before),
-        validateDocument: (document) => check(document, after),
-        afterPublication: () => {
-            const current = getCrdtDoc('root');
-            if (current && check(current, after) === null) {
-                completeRecording();
-            }
-        },
-        release: () => undefined,
-    };
-}
-
 export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'>({
     canReportConflict: true,
     // An identified point that is already gone, or that an earlier member of the batch adds, needs
@@ -216,17 +151,18 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
         ) {
             return { status: 'conflict' };
         }
+        const finishRecording = captureRecordingLaneEditValidation(
+            action.payload.laneId,
+            context,
+            'The automation lane changed before its point removal could be applied.'
+        );
         if (isNonEmptyPointId(action.payload.pointId)) {
-            const commitValidation = captureRemovalRecordingValidation(
-                action.payload.laneId,
-                action.payload.pointId,
-                context
-            );
             removeAutomationPointById(action.payload.laneId, action.payload.pointId);
-            return { status: 'written', commitValidation };
+        } else {
+            removeAutomationPoint(action.payload.laneId, point.beat);
         }
-        removeAutomationPoint(action.payload.laneId, point.beat);
-        return { status: 'written' };
+        const points = getAutomationStoreState()?.lanes.find((lane) => lane.id === action.payload.laneId)?.points ?? [];
+        return { status: 'written', commitValidation: finishRecording?.(points) };
     },
     // Runs PRE-execute (see executeAppAction). The inverse of removing a point is
     // re-adding it. `removeAutomationPoint` deletes every point at the target beat,
