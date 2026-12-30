@@ -49,13 +49,18 @@ export const paramByIdCalls: Array<[number, number]> = [];
 export const kitParamCalls: Array<[string, number]> = [];
 export const processCalls: number[] = [];
 export const advanceSilenceCalls: number[] = [];
-export const toasterMockState = {
+export const toasterMockState: {
+    padZeroDryRouted: boolean;
+    lifecycleState: number;
+    noteOnShouldThrow: boolean;
+    toasterInitShouldThrow: unknown;
+} = {
     padZeroDryRouted: false,
     lifecycleState: 0,
     noteOnShouldThrow: false,
     // When non-null, initSync throws this value (used to cover the String(error)
     // arm and the error-after-ready arm of the onmessage catch).
-    toasterInitShouldThrow: null as unknown,
+    toasterInitShouldThrow: null,
 };
 export const WASM_BLOCK_SAMPLES = 4096;
 const WASM_CHANNEL_BYTES = WASM_BLOCK_SAMPLES * Float32Array.BYTES_PER_ELEMENT;
