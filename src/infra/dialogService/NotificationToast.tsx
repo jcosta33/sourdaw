@@ -135,7 +135,7 @@ export const NotificationToast = (): ReactElement => {
     const [focusInside, setFocusInside] = useState(false);
     const [pointerOver, setPointerOver] = useState(false);
     const held = focusInside || pointerOver;
-    const { items, current, hasNext, dismissCurrent } = useNotificationQueue({ held });
+    const { items, current, waitingCount, hasNext, dismissCurrent } = useNotificationQueue({ held });
     // A toast removed while held raises no blur and no pointer leave, which would hold every later notice.
     if (held && !current) {
         setFocusInside(false);
@@ -148,7 +148,7 @@ export const NotificationToast = (): ReactElement => {
             {current ? (
                 <NoticeToast
                     notice={current}
-                    waitingCount={items.length - 1}
+                    waitingCount={waitingCount}
                     closesToast={!hasNext}
                     onDismiss={dismissCurrent}
                     onFocusInsideChange={setFocusInside}

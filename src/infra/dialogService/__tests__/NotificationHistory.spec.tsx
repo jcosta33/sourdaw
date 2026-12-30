@@ -168,9 +168,12 @@ describe('NotificationHistory', () => {
 
     it('stays open while the toast is used, and closes when focus goes elsewhere', () => {
         renderHistory();
-        notify('Export failed', 'error');
+        notify('First message', 'info');
         const dialog = openHistory();
         expect(dialog).toHaveAttribute('data-bottom-right-window');
+        // Only a notice the list leaves out still has a toast beside it.
+        chooseFilter('info');
+        notify('Export failed', 'error');
 
         act(() => {
             screen.getByRole('button', { name: 'Dismiss notification' }).focus();

@@ -1,4 +1,4 @@
-import { type ReactElement, type Ref, useRef, useState } from 'react';
+import { type ReactElement, type Ref, useLayoutEffect, useRef, useState } from 'react';
 
 import { X } from 'lucide-react';
 
@@ -17,9 +17,10 @@ import {
     EMPTY_NOTIFICATION_STATE,
     markAllNotificationsRead,
     notificationStore,
+    passesFilter,
+    type SeverityFilter,
+    showInHistory,
 } from './notificationStore';
-
-type SeverityFilter = AppNotification['level'] | 'all';
 
 type NotificationHistoryProps = {
     /** The control that opens the window. It takes the label as its words. */
@@ -156,10 +157,20 @@ export const NotificationHistory = ({ renderTrigger }: NotificationHistoryProps)
     const [filter, setFilter] = useState<SeverityFilter>('all');
     const filterRef = useRef<HTMLSelectElement>(null);
 
+    // Told before the next paint, so that the window never stands beside a card for a notice it lists. The
+    // cleanup covers every way of leaving a view, an unmount included.
+    useLayoutEffect(() => {
+        if (!open) {
+            return undefined;
+        }
+        showInHistory(filter);
+        return () => showInHistory(undefined);
+    }, [open, filter]);
+
     if (!hasHadNotice) {
         return null;
     }
-    const visibleEntries = filter === 'all' ? history : history.filter((entry) => entry.level === filter);
+    const visibleEntries = history.filter((entry) => passesFilter(entry, filter));
     const emptyText =
         filter === 'all' ? 'No notifications in this session.' : `No ${filter} notifications in this session.`;
 

@@ -21,6 +21,9 @@ export type AppNotification = {
     told: number;
 };
 
+/** What the history list can be narrowed to. */
+export type SeverityFilter = AppNotification['level'] | 'all';
+
 // Queue and history share one atomic state so a deduplicated toast cannot
 // accidentally append a duplicate history entry. Neither is persisted.
 type NotificationState = {
@@ -30,6 +33,8 @@ type NotificationState = {
     shownId?: string;
     /** Stays true once the history is emptied, so that its window can still be opened. */
     hasHadNotice: boolean;
+    /** The filter of the open history list. Absent while the list is closed. */
+    listedFilter?: SeverityFilter;
 };
 
 export const EMPTY_NOTIFICATION_STATE: NotificationState = { items: [], history: [], hasHadNotice: false };
@@ -53,6 +58,21 @@ export function isShownOverDialog({ level }: AppNotification): boolean {
 
 export function countUnread(history: AppNotification[]): number {
     return history.filter((notification) => !notification.read).length;
+}
+
+/** Whether a history list narrowed to this filter shows the notice. */
+export function passesFilter({ level }: AppNotification, filter: SeverityFilter): boolean {
+    return filter === 'all' || level === filter;
+}
+
+/** The queued notices that the open history does not list. */
+export function findUnlisted({ items, history, listedFilter }: NotificationState): AppNotification[] {
+    if (listedFilter === undefined) {
+        return items;
+    }
+    const passing = history.filter((entry) => passesFilter(entry, listedFilter));
+    const listed = new Set(passing.map((entry) => entry.id));
+    return items.filter((item) => !listed.has(item.id));
 }
 
 /**
@@ -114,6 +134,12 @@ function enqueueNotification(state: NotificationState, notification: AppNotifica
     return replaceQueued(state, queued, again, [again, ...others]);
 }
 
+/** What the open list is about to let go of was listed all the same, so it does not go back to a card. */
+function dropListedPastLimit(state: NotificationState): NotificationState {
+    const pastLimit = state.history.slice(HISTORY_LIMIT);
+    return { ...state, items: findUnlisted({ ...state, history: pastLimit }) };
+}
+
 /**
  * Trims the history. While a queued notice stays, what waits behind it cannot drain, so a queued notice
  * the history lets go of is dropped too, unless it stays itself or is on screen.
@@ -155,6 +181,18 @@ function removeNotification(state: NotificationState, id: string): NotificationS
     };
 }
 
+/** What the list showed has been seen, so it leaves the queue and counts as read. */
+function leaveListedView(state: NotificationState): NotificationState {
+    const { listedFilter } = state;
+    if (listedFilter === undefined) {
+        return state;
+    }
+    const history = state.history.map((entry) =>
+        passesFilter(entry, listedFilter) ? { ...entry, read: true } : entry
+    );
+    return { ...state, items: findUnlisted(state), history };
+}
+
 function commit(transition: (state: NotificationState) => NotificationState): void {
     notificationStore.update((state) => transition(state ?? EMPTY_NOTIFICATION_STATE));
 }
@@ -170,7 +208,15 @@ export function receiveNotification({ message, level, action }: NotifyPayload): 
         actionStatus: 'idle',
         told: 1,
     };
-    commit((state) => ({ ...applyHistoryLimit(enqueueNotification(state, notification)), hasHadNotice: true }));
+    commit((state) => {
+        const queued = dropListedPastLimit(enqueueNotification(state, notification));
+        return { ...applyHistoryLimit(queued), hasHadNotice: true };
+    });
+}
+
+/** Records the filter the open history list shows, or that the list has closed. */
+export function showInHistory(listedFilter: SeverityFilter | undefined): void {
+    commit((state) => ({ ...leaveListedView(state), listedFilter }));
 }
 
 /** Records which queued notice is on screen. */

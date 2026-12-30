@@ -9,6 +9,7 @@ import {
     dismissToast,
     EMPTY_NOTIFICATION_STATE,
     expireNotification,
+    findUnlisted,
     holdShownNotification,
     isShownOverDialog,
     isStayingNotification,
@@ -25,13 +26,17 @@ export function useNotificationQueue({ held = false }: { held?: boolean } = {}):
     items: AppNotification[];
     /** The notice the toast shows, among those that may show now. */
     current: AppNotification | undefined;
+    /** How many queued notices are behind the current one, leaving out those the open history lists. */
+    waitingCount: number;
     /** Whether another queued notice may show once the current one is gone. */
     hasNext: boolean;
     dismissCurrent: () => void;
 } {
-    const { items, shownId } = useStore(notificationStore, EMPTY_NOTIFICATION_STATE);
+    const state = useStore(notificationStore, EMPTY_NOTIFICATION_STATE);
+    const { items, shownId } = state;
     const dialogOpen = useModalDialogOpen();
-    const showable = dialogOpen ? items.filter(isShownOverDialog) : items;
+    const unlisted = findUnlisted(state);
+    const showable = dialogOpen ? unlisted.filter(isShownOverDialog) : unlisted;
     const current = chooseShownNotification(showable, shownId, held);
 
     useEffect(() => {
@@ -65,6 +70,7 @@ export function useNotificationQueue({ held = false }: { held?: boolean } = {}):
     return {
         items,
         current,
+        waitingCount: unlisted.length - 1,
         hasNext: showable.length > 1,
         dismissCurrent: () => {
             if (current) {
