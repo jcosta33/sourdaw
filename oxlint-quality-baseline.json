@@ -3833,11 +3833,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/handlers/clip/handleRestoreTrackClipStates.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoop.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 3

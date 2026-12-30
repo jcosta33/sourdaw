@@ -108,9 +108,7 @@ function isStructurallyValidMidiOutputRoute<TTrack extends MidiOutputRoutingTrac
     return true;
 }
 
-function collectInvalidMidiOutputRouteIds<TTrack extends MidiOutputRoutingTrack>(
-    tracks: readonly TTrack[]
-): Set<string> {
+function collectInvalidMidiOutputRouteIds(tracks: readonly MidiOutputRoutingTrack[]): Set<string> {
     const tracksById = new Map(tracks.map((track) => [track.id, track]));
     const invalidIds = new Set<string>();
     for (const track of tracks) {
