@@ -242,7 +242,7 @@ describe('SendsEditor focus and presses', () => {
         render(<InspectedSends />);
         const root = sendSlider().closest('[data-slot="slider"]');
         if (!(root instanceof HTMLElement)) {
-            throw new Error('The send slider has no root');
+            throw new TypeError('The send slider has no root');
         }
         Object.assign(root, { setPointerCapture: () => undefined, hasPointerCapture: () => false });
         vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
