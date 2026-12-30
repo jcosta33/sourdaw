@@ -14,6 +14,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { CHORD_TYPE_KEYS } from '#/modules/MIDI/useCases';
 
+import { TOOL_ROW_PART_WIDTH } from '../../../helpers/fitPianoRollToolbar';
 import { type PianoRollChordType } from '../../../hooks/pianoRollInteractions/interactionModel';
 
 import { ChordIcon, LassoIcon, PaintIcon, SelectIcon, StepInputIcon } from './PianoRollToolIcons';
@@ -64,6 +65,7 @@ function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): Rea
                     variant="ghost"
                     size={chordList ? 'sm' : 'icon-sm'}
                     lamp={false}
+                    style={chordList ? { width: TOOL_ROW_PART_WIDTH.chordKey } : undefined}
                     role="radio"
                     aria-checked={chosen}
                     aria-haspopup={chordList ? 'menu' : undefined}

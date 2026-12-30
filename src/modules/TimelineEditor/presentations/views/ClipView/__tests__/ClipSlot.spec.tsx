@@ -99,7 +99,8 @@ describe('ClipSlot', () => {
         const name = screen.getByTitle(LONG_NAME);
         expect(name).toHaveClass('truncate', 'leading-4');
         const slot = screen.getByRole('button');
-        expect(slot).toHaveClass('h-[26px]', 'basis-32', 'grow', 'shrink', 'min-w-24', 'max-w-45');
+        expect(slot).toHaveClass('h-[26px]', 'basis-32', 'grow', 'shrink', 'max-w-45');
+        expect(slot).toHaveStyle({ minWidth: '44px' });
     });
 
     it('opens by pointer with the track as heading and one row for each clip', async () => {

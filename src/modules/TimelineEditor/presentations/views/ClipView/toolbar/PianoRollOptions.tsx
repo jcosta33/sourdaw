@@ -7,8 +7,11 @@ import { DawMenuButton, DawMenuControlRow, DawMenuSeparator } from '#/components
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 
+import { TOOL_ROW_PART_WIDTH } from '../../../helpers/fitPianoRollToolbar';
 import { MPE_EXPRESSION_LANES, type MpeExpressionLane } from '../../../helpers/mpeAvailability';
 
+import { PianoRollScaleSlot, type PianoRollScaleSlotProps } from './PianoRollScaleSlot';
+import { PianoRollSnapSlot, type PianoRollSnapSlotProps } from './PianoRollSnapSlot';
 import { type PianoRollZoomProps, PianoRollZoomSlider } from './PianoRollZoomSlider';
 
 export type PianoRollSecondLane = 'velocity' | MpeExpressionLane;
@@ -45,11 +48,16 @@ function TickRow({ label, checked, onToggle, detail, testId, ref }: TickRowProps
     );
 }
 
-export type PianoRollOptionsProps = PianoRollZoomProps & {
+/** What the row's zoom sliders and slots take, which Options needs once it holds them. */
+type MovableControlProps = PianoRollZoomProps & PianoRollSnapSlotProps & PianoRollScaleSlotProps;
+
+export type PianoRollOptionsProps = MovableControlProps & {
     triggerRef: RefObject<HTMLButtonElement | null>;
     slidersInOptions: boolean;
     constrainInOptions: boolean;
     foldInOptions: boolean;
+    scaleInOptions: boolean;
+    snapInOptions: boolean;
     constrainToScale: boolean;
     onToggleConstrainToScale: () => void;
     isFolded: boolean;
@@ -109,12 +117,24 @@ function SecondLaneChoice({
 }
 
 function NarrowRows(props: PianoRollOptionsProps): ReactElement | null {
-    const { slidersInOptions, constrainInOptions, foldInOptions } = props;
-    if (!slidersInOptions && !constrainInOptions && !foldInOptions) {
+    const { slidersInOptions, constrainInOptions, foldInOptions, scaleInOptions, snapInOptions } = props;
+    if (![slidersInOptions, constrainInOptions, foldInOptions, scaleInOptions, snapInOptions].includes(true)) {
         return null;
     }
     return (
         <>
+            {snapInOptions ? (
+                <PianoRollSnapSlot gridSnap={props.gridSnap} onGridSnapChange={props.onGridSnapChange} inOptions />
+            ) : null}
+            {scaleInOptions ? (
+                <PianoRollScaleSlot
+                    scaleRoot={props.scaleRoot}
+                    onScaleRootChange={props.onScaleRootChange}
+                    scaleType={props.scaleType}
+                    onScaleTypeChange={props.onScaleTypeChange}
+                    inOptions
+                />
+            ) : null}
             {foldInOptions ? (
                 <TickRow
                     label="Fold"
@@ -198,7 +218,8 @@ export function PianoRollOptions(props: PianoRollOptionsProps): ReactElement {
                     type="button"
                     size="bar"
                     lamp={false}
-                    className="shrink-0"
+                    className="ml-auto shrink-0 gap-1.5"
+                    style={{ width: TOOL_ROW_PART_WIDTH.options }}
                     data-testid="toolbar-options"
                 >
                     Options

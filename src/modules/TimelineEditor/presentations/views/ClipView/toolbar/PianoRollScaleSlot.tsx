@@ -4,11 +4,13 @@ import { ChevronDown } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { DawMenuButton } from '#/components/daw/DawMenuParts';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { getScaleLabel } from '#/utils/Music/MusicalScale';
 import { cn } from '#/utils/Styles/cn';
 
+import { TOOL_ROW_PART_WIDTH } from '../../../helpers/fitPianoRollToolbar';
 import { SCALES, SCALE_ROOT_LABELS } from '../../../helpers/pianoRollConstants';
 import { TOOL_SLOT_CLASS_NAME } from '../toolSlotClassName';
 
@@ -37,19 +39,21 @@ function ChoiceKeys({ label, value, choices, columns, onChoose, testId }: Choice
     );
 }
 
-type PianoRollScaleSlotProps = {
+export type PianoRollScaleSlotProps = {
     scaleRoot: number;
     onScaleRootChange: (scaleRoot: number) => void;
     scaleType: string;
     onScaleTypeChange: (scaleType: string) => void;
 };
 
+/** A slot of the tool row, or a row of the Options list, over the same window of choices. */
 export function PianoRollScaleSlot({
     scaleRoot,
     onScaleRootChange,
     scaleType,
     onScaleTypeChange,
-}: PianoRollScaleSlotProps): ReactElement {
+    inOptions = false,
+}: PianoRollScaleSlotProps & { inOptions?: boolean }): ReactElement {
     let label = getScaleLabel(scaleType);
     if (scaleType !== 'chromatic') {
         label = `${SCALE_ROOT_LABELS[scaleRoot]} ${label}`;
@@ -58,17 +62,24 @@ export function PianoRollScaleSlot({
     return (
         <Popover>
             <PopoverTrigger asChild>
-                <Button
-                    type="button"
-                    variant="bare"
-                    size="bare"
-                    className={cn(TOOL_SLOT_CLASS_NAME, 'min-w-24 max-w-35 shrink grow basis-24')}
-                    aria-label={`Scale, ${label}`}
-                    data-testid="toolbar-scale"
-                >
-                    <span className="min-w-0 flex-1 truncate text-left text-[12.5px] leading-4">{label}</span>
-                    <ChevronDown aria-hidden="true" className="size-3 text-text-tertiary" />
-                </Button>
+                {inOptions ? (
+                    <DawMenuButton trailingContent={label} aria-label={`Scale, ${label}`} data-testid="toolbar-scale">
+                        Scale
+                    </DawMenuButton>
+                ) : (
+                    <Button
+                        type="button"
+                        variant="bare"
+                        size="bare"
+                        className={cn(TOOL_SLOT_CLASS_NAME, 'max-w-35 shrink grow basis-24')}
+                        style={{ minWidth: TOOL_ROW_PART_WIDTH.scaleMin }}
+                        aria-label={`Scale, ${label}`}
+                        data-testid="toolbar-scale"
+                    >
+                        <span className="min-w-0 flex-1 truncate text-left text-[12.5px] leading-4">{label}</span>
+                        <ChevronDown aria-hidden="true" className="size-3 text-text-tertiary" />
+                    </Button>
+                )}
             </PopoverTrigger>
             <PopoverContent align="start" aria-label="Scale" className="grid w-60 gap-2">
                 <ChoiceKeys

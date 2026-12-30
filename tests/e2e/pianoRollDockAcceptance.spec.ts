@@ -24,8 +24,8 @@ const MIN_DOCK_HEIGHT = 280;
 const CONTROL_VISIBILITY_TOLERANCE = 0.5;
 // The row's Tab stops after the tools. What a narrow row has no room for is listed in Options.
 const TOOLBAR_STOPS = [
-    { name: /^Snap /, optionsRole: null },
-    { name: /^Scale, /, optionsRole: null },
+    { name: /^Snap /, optionsRole: { role: 'button', name: /^Snap / } },
+    { name: /^Scale, /, optionsRole: { role: 'button', name: /^Scale, / } },
     { name: /^Toggle fold to scale$/, optionsRole: { role: 'checkbox', name: 'Fold' } },
     { name: /^Constrain notes to scale$/, optionsRole: { role: 'checkbox', name: 'Constrain' } },
     { name: /^Horizontal zoom$/, optionsRole: { role: 'slider', name: 'Horizontal zoom' } },
@@ -484,7 +484,7 @@ async function assertToolbarKeyboardTraversal(frame: Frame): Promise<void> {
     let state = await toolbarState(frame);
     const rowNames = state.controls.map((control) => control.name);
     const stops: string[] = [];
-    const listed: { role: 'checkbox' | 'slider'; name: string }[] = [];
+    const listed: { role: 'button' | 'checkbox' | 'slider'; name: string | RegExp }[] = [];
     for (const stop of TOOLBAR_STOPS) {
         const inRow = rowNames.find((name) => stop.name.test(name));
         if (inRow !== undefined) {

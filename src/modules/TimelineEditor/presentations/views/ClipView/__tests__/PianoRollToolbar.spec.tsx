@@ -285,11 +285,13 @@ describe('PianoRollToolbar in a narrow row', () => {
     const rowKey = (name: string) => screen.queryByRole('button', { name });
 
     it.each([
-        { width: 1280, sliders: 2, constrain: true, fold: true },
-        { width: 800, sliders: 0, constrain: true, fold: true },
-        { width: 700, sliders: 0, constrain: false, fold: true },
-        { width: 620, sliders: 0, constrain: false, fold: false },
-    ])('keeps what fits at $width px', ({ width, sliders, constrain, fold }) => {
+        { width: 1280, sliders: 2, constrain: true, fold: true, scale: true, snap: true },
+        { width: 800, sliders: 0, constrain: true, fold: true, scale: true, snap: true },
+        { width: 640, sliders: 0, constrain: false, fold: true, scale: true, snap: true },
+        { width: 540, sliders: 0, constrain: false, fold: false, scale: true, snap: true },
+        { width: 500, sliders: 0, constrain: false, fold: false, scale: false, snap: true },
+        { width: 390, sliders: 0, constrain: false, fold: false, scale: false, snap: false },
+    ])('keeps what fits at $width px', ({ width, sliders, constrain, fold, scale, snap }) => {
         measured.width = width;
 
         renderToolbar();
@@ -297,10 +299,12 @@ describe('PianoRollToolbar in a narrow row', () => {
         expect(rowSliders()).toHaveLength(sliders);
         expect(rowKey('Constrain notes to scale') !== null).toBe(constrain);
         expect(rowKey('Toggle fold to scale') !== null).toBe(fold);
+        expect(screen.queryByTestId('toolbar-scale') !== null).toBe(scale);
+        expect(screen.queryByTestId('toolbar-snap') !== null).toBe(snap);
     });
 
     it('keeps a key that is on in the row while Options also lists it', () => {
-        measured.width = 620;
+        measured.width = 540;
 
         renderToolbar({ isFolded: true, constrainToScale: true });
 
@@ -311,8 +315,61 @@ describe('PianoRollToolbar in a narrow row', () => {
         expect(within(options).getByRole('checkbox', { name: 'Constrain' })).toHaveAttribute('aria-checked', 'true');
     });
 
+    it('moves a key that is on into Options where it would push Options out, and shows it on there', () => {
+        measured.width = 350;
+
+        renderToolbar({ isFolded: true, constrainToScale: true });
+
+        expect(rowKey('Toggle fold to scale')).not.toBeInTheDocument();
+        expect(rowKey('Constrain notes to scale')).not.toBeInTheDocument();
+        const options = openOptions();
+        expect(within(options).getByRole('checkbox', { name: 'Fold' })).toHaveAttribute('aria-checked', 'true');
+        expect(within(options).getByRole('checkbox', { name: 'Constrain' })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('opens the Snap choices from their Options row and leaves Options open', () => {
+        measured.width = 390;
+        renderToolbar();
+        const snap = within(openOptions()).getByRole('button', { name: 'Snap 1/16' });
+
+        fireEvent.keyDown(snap, { key: 'Enter' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: '1/8' }));
+
+        expect(handlers.onGridSnapChange).toHaveBeenCalledExactlyOnceWith(0.5);
+        expect(screen.getByRole('dialog', { name: 'Options' })).toBeInTheDocument();
+    });
+
+    it('closes the Scale window and then Options with one Escape each', () => {
+        measured.width = 390;
+        renderToolbar();
+        fireEvent.click(within(openOptions()).getByRole('button', { name: 'Scale, Chromatic' }));
+        const root = within(screen.getByRole('dialog', { name: 'Scale' })).getByRole('radio', { name: 'D' });
+        fireEvent.click(root);
+
+        fireEvent.keyDown(root, { key: 'Escape' });
+        const afterOne = screen.queryByRole('dialog', { name: 'Options' });
+        const scaleAfterOne = screen.queryByRole('dialog', { name: 'Scale' });
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+        expect(handlers.onScaleRootChange).toHaveBeenCalledExactlyOnceWith(2);
+        expect(scaleAfterOne).not.toBeInTheDocument();
+        expect(afterOne).not.toBeNull();
+        expect(screen.queryByRole('dialog', { name: 'Options' })).not.toBeInTheDocument();
+    });
+
+    it('hands the focus to Options when the focused Snap slot leaves the row', () => {
+        measured.width = 1280;
+        const toolbar = renderToolbar();
+        act(() => screen.getByTestId('toolbar-snap').focus());
+
+        measured.width = 390;
+        toolbar.rerender(<Toolbar />);
+
+        expect(screen.getByRole('button', { name: 'Options' })).toHaveFocus();
+    });
+
     it('works the moved sliders and keys from Options', () => {
-        measured.width = 620;
+        measured.width = 540;
         renderToolbar();
         const options = openOptions();
 
@@ -332,7 +389,7 @@ describe('PianoRollToolbar in a narrow row', () => {
         const toolbar = renderToolbar();
         act(() => screen.getByRole('button', { name: 'Toggle fold to scale' }).focus());
 
-        measured.width = 620;
+        measured.width = 540;
         toolbar.rerender(<Toolbar />);
 
         expect(screen.getByRole('button', { name: 'Options' })).toHaveFocus();

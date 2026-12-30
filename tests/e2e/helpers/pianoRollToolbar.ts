@@ -68,11 +68,20 @@ export async function togglePianoRollScaleKey(surface: Surface, key: ScaleKey): 
 export async function expectPianoRollScaleKey(surface: Surface, key: ScaleKey, on: boolean): Promise<void> {
     const rowKey = surface.getByRole('button', { name: SCALE_KEY_NAMES[key], exact: true });
     if (on || (await isInRow(surface, rowKey))) {
-        // A key that is on is always in the row.
+        // At the widths the specs run, a key that is on stands in the row.
         await expect(rowKey).toHaveAttribute('aria-pressed', String(on));
         return;
     }
     await expectPianoRollOption(surface, new RegExp(`^${key}$`), false);
+}
+
+/** Runs `use` with the control in reach: in the row, or in Options opened around it. */
+async function withControl(surface: Surface, control: Locator, use: () => Promise<void>): Promise<void> {
+    if (await isInRow(surface, control)) {
+        await use();
+        return;
+    }
+    await withPianoRollOptions(surface, use);
 }
 
 export async function withPianoRollZoomSlider(
@@ -81,11 +90,7 @@ export async function withPianoRollZoomSlider(
     use: (slider: Locator) => Promise<void>
 ): Promise<void> {
     const slider = surface.getByRole('slider', { name, exact: true });
-    if (await isInRow(surface, slider)) {
-        await use(slider);
-        return;
-    }
-    await withPianoRollOptions(surface, () => use(slider));
+    await withControl(surface, slider, () => use(slider));
 }
 
 /** Opens the Scale window, runs `use` on it, and closes it again. */
@@ -94,11 +99,14 @@ export async function withPianoRollScaleWindow(
     use: (scale: Locator) => Promise<void>
 ): Promise<void> {
     const scale = surface.getByRole('dialog', { name: 'Scale', exact: true });
-    await surface.getByTestId('toolbar-scale').click();
-    await expect(scale).toBeVisible();
-    await use(scale);
-    await scale.press('Escape');
-    await expect(scale).toHaveCount(0);
+    const trigger = surface.getByTestId('toolbar-scale');
+    await withControl(surface, trigger, async () => {
+        await trigger.click();
+        await expect(scale).toBeVisible();
+        await use(scale);
+        await scale.press('Escape');
+        await expect(scale).toHaveCount(0);
+    });
 }
 
 /** `root` is the note's name as the window writes it, such as `D#`. */
@@ -120,9 +128,12 @@ export async function choosePianoRollScaleType(surface: Surface, type: string): 
 }
 
 export async function choosePianoRollSnap(surface: Surface, value: string): Promise<void> {
-    await surface.getByTestId('toolbar-snap').click();
-    await surface.getByRole('menuitemradio', { name: value, exact: true }).click();
-    await expect(surface.getByTestId('toolbar-snap')).toHaveAccessibleName(`Snap ${value}`);
+    const trigger = surface.getByTestId('toolbar-snap');
+    await withControl(surface, trigger, async () => {
+        await trigger.click();
+        await surface.getByRole('menuitemradio', { name: value, exact: true }).click();
+        await expect(trigger).toHaveAccessibleName(`Snap ${value}`);
+    });
 }
 
 /** Chord must already be the chosen tool: a second click on its key lists the types. */

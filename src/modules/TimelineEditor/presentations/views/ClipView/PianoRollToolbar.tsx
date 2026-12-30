@@ -4,7 +4,7 @@ import { type FocusEvent, type ReactElement, type ReactNode, type RefObject, use
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
 
-import { fitPianoRollToolbar } from '../../helpers/fitPianoRollToolbar';
+import { fitPianoRollToolbar, TOOL_ROW_PART_WIDTH } from '../../helpers/fitPianoRollToolbar';
 import { type PianoRollChordType } from '../../hooks/pianoRollInteractions/interactionModel';
 import { useElementWidth } from '../../hooks/useElementWidth';
 
@@ -21,7 +21,7 @@ const UNMEASURED_WIDTH = 1280;
 
 type PianoRollToolbarProps = Omit<
     PianoRollOptionsProps,
-    'triggerRef' | 'slidersInOptions' | 'constrainInOptions' | 'foldInOptions'
+    'triggerRef' | 'slidersInOptions' | 'constrainInOptions' | 'foldInOptions' | 'scaleInOptions' | 'snapInOptions'
 > & {
     clipSlot: ReactNode;
     optionsRef: PianoRollOptionsProps['triggerRef'];
@@ -29,12 +29,6 @@ type PianoRollToolbarProps = Omit<
     onChooseTool: (tool: PianoRollTool) => void;
     chordType: PianoRollChordType;
     onChordTypeChange: (chordType: PianoRollChordType) => void;
-    gridSnap: number;
-    onGridSnapChange: (gridSnap: number) => void;
-    scaleRoot: number;
-    onScaleRootChange: (scaleRoot: number) => void;
-    scaleType: string;
-    onScaleTypeChange: (scaleType: string) => void;
 };
 
 type ScaleLatchProps = {
@@ -43,13 +37,15 @@ type ScaleLatchProps = {
     testId: string;
     on: boolean;
     onToggle: () => void;
+    width: number;
 };
 
-function ScaleLatch({ label, name, testId, on, onToggle }: ScaleLatchProps): ReactElement {
+function ScaleLatch({ label, name, testId, on, onToggle, width }: ScaleLatchProps): ReactElement {
     return (
         <LatchButton
             size="sm"
             className="shrink-0"
+            style={{ width }}
             active={on}
             aria-pressed={on}
             aria-label={name}
@@ -105,11 +101,10 @@ export function PianoRollToolbar({ clipSlot, optionsRef, ...props }: PianoRollTo
         rowWidth,
         showsChordType: props.tool === 'chord',
         constrainOn: props.constrainToScale,
+        foldOn: props.isFolded,
     });
-    const foldInRow = !fit.foldInOptions || props.isFolded;
-    const constrainInRow = !fit.constrainInOptions || props.constrainToScale;
     const rememberFocus = useFocusHandOff({
-        layout: [fit.slidersInOptions, foldInRow, constrainInRow].join(),
+        layout: [fit.slidersInOptions, fit.snapInOptions, fit.scaleInOptions, fit.foldInRow, fit.constrainInRow].join(),
         targetRef: optionsRef,
     });
 
@@ -122,33 +117,42 @@ export function PianoRollToolbar({ clipSlot, optionsRef, ...props }: PianoRollTo
                     chordType={props.chordType}
                     onChordTypeChange={props.onChordTypeChange}
                 />
-                <PianoRollSnapSlot gridSnap={props.gridSnap} onGridSnapChange={props.onGridSnapChange} />
-                <Row gap={1} grow className="min-w-0">
-                    <PianoRollScaleSlot
-                        scaleRoot={props.scaleRoot}
-                        onScaleRootChange={props.onScaleRootChange}
-                        scaleType={props.scaleType}
-                        onScaleTypeChange={props.onScaleTypeChange}
-                    />
-                    {foldInRow ? (
-                        <ScaleLatch
-                            label="Fold"
-                            name="Toggle fold to scale"
-                            testId="toolbar-fold-to-scale"
-                            on={props.isFolded}
-                            onToggle={props.onToggleFolded}
-                        />
-                    ) : null}
-                    {constrainInRow ? (
-                        <ScaleLatch
-                            label="Constrain"
-                            name="Constrain notes to scale"
-                            testId="toolbar-constrain"
-                            on={props.constrainToScale}
-                            onToggle={props.onToggleConstrainToScale}
-                        />
-                    ) : null}
-                </Row>
+                {fit.snapInOptions ? null : (
+                    <PianoRollSnapSlot gridSnap={props.gridSnap} onGridSnapChange={props.onGridSnapChange} />
+                )}
+                {/* Never narrower than its parts, so the clip slot is what gives way. */}
+                {fit.scaleGroupWidth > 0 ? (
+                    <Row gap={1} style={{ flex: `1 0 ${fit.scaleGroupWidth}px` }}>
+                        {fit.scaleInOptions ? null : (
+                            <PianoRollScaleSlot
+                                scaleRoot={props.scaleRoot}
+                                onScaleRootChange={props.onScaleRootChange}
+                                scaleType={props.scaleType}
+                                onScaleTypeChange={props.onScaleTypeChange}
+                            />
+                        )}
+                        {fit.foldInRow ? (
+                            <ScaleLatch
+                                label="Fold"
+                                name="Toggle fold to scale"
+                                testId="toolbar-fold-to-scale"
+                                on={props.isFolded}
+                                onToggle={props.onToggleFolded}
+                                width={TOOL_ROW_PART_WIDTH.fold}
+                            />
+                        ) : null}
+                        {fit.constrainInRow ? (
+                            <ScaleLatch
+                                label="Constrain"
+                                name="Constrain notes to scale"
+                                testId="toolbar-constrain"
+                                on={props.constrainToScale}
+                                onToggle={props.onToggleConstrainToScale}
+                                width={TOOL_ROW_PART_WIDTH.constrain}
+                            />
+                        ) : null}
+                    </Row>
+                ) : null}
                 {fit.slidersInOptions ? null : <RowZoomSliders {...props} />}
                 <PianoRollOptions {...props} {...fit} triggerRef={optionsRef} />
             </ClipToolRow>
