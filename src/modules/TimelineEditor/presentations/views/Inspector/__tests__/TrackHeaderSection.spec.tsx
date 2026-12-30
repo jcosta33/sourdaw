@@ -163,6 +163,14 @@ describe('TrackHeaderSection', () => {
         expect(renameButton).toHaveAccessibleName('Rename track: Test Track');
     });
 
+    it('names the title heading by the track name, at rest and while renaming', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        expect(screen.getByRole('heading', { level: 2, name: 'Test Track' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Rename track: Test Track' }));
+        expect(screen.getByRole('heading', { level: 2, name: 'Test Track' })).toBeInTheDocument();
+    });
+
     it('labels the editing name field with the authoritative track name and keeps it stable while typing', () => {
         render(<TrackHeaderSection track={mockTrack} />);
         fireEvent.click(screen.getByRole('button', { name: 'Rename track: Test Track' }));

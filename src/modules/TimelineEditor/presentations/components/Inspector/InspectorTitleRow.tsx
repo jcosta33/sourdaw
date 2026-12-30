@@ -5,6 +5,8 @@ import { parseCssColor } from '#/utils/UI/signalInk';
 
 type InspectorTitleRowProps = {
     title: ReactNode;
+    /** Names the heading when the title is a control whose own name says more than the heading should. */
+    headingName?: string;
     kind?: string;
     color?: string;
     actions?: ReactNode;
@@ -21,10 +23,21 @@ function stripColorStyle(color: string | undefined): CSSProperties & { '--track-
     return { '--track-color-shown': `oklch(from ${color} l min(c, var(--track-color-max-chroma)) h)` };
 }
 
-export const InspectorTitleRow = ({ title, kind, color, actions }: InspectorTitleRowProps): ReactElement => (
+export const InspectorTitleRow = ({
+    title,
+    headingName,
+    kind,
+    color,
+    actions,
+}: InspectorTitleRowProps): ReactElement => (
     <Row gap={2.5}>
         <span aria-hidden="true" className="track-row-strip h-4.5 w-0.75 shrink-0" style={stripColorStyle(color)} />
-        <h2 className="min-w-0 flex-1 text-base leading-5 tracking-[-0.01em] text-text-primary">{title}</h2>
+        <h2
+            aria-label={headingName}
+            className="min-w-0 flex-1 text-base leading-5 tracking-[-0.01em] text-text-primary"
+        >
+            {title}
+        </h2>
         {kind === undefined ? null : (
             <span className="shrink-0 text-[11px] leading-3.5 text-text-tertiary">{kind}</span>
         )}

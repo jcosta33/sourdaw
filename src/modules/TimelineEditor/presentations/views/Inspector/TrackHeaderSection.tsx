@@ -193,7 +193,12 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
 
     return (
         <Stack className="gap-4.5">
-            <InspectorTitleRow title={renderName()} kind={TRACK_KIND_LABELS[track.kind]} color={track.color} />
+            <InspectorTitleRow
+                title={renderName()}
+                headingName={track.name}
+                kind={TRACK_KIND_LABELS[track.kind]}
+                color={track.color}
+            />
 
             <SurfaceCard className="space-y-3">
                 {freezeControls === null ? null : <Row justify="end">{freezeControls}</Row>}

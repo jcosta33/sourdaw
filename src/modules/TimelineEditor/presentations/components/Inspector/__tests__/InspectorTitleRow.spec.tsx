@@ -12,6 +12,17 @@ describe('InspectorTitleRow', () => {
         expect(screen.getByRole('heading').nextElementSibling).toHaveTextContent('Bus');
     });
 
+    it('names the heading by the given name alone and leaves the control inside it its own name', () => {
+        render(
+            <InspectorTitleRow
+                title={<button type="button" aria-label="Rename track: Bass">Bass</button>}
+                headingName="Bass"
+            />
+        );
+        expect(screen.getByRole('heading', { level: 2, name: 'Bass' })).toBeInTheDocument();
+        expect(screen.getByRole('button')).toHaveAccessibleName('Rename track: Bass');
+    });
+
     it('writes nothing beside a title with no kind', () => {
         render(<InspectorTitleRow title="Lead Vocal" />);
         expect(screen.getByRole('heading').nextElementSibling).toBeNull();
