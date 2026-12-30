@@ -8,9 +8,9 @@ const ROWS = [
     { value: 'fast', label: 'Fast', gainsDb: [0, -6, 0] },
 ] as const;
 
-function renderRows(chosen: 'slow' | 'fast' = 'slow', rowHeight: 'list' | 'tall' = 'tall') {
+function renderRows(chosen: 'slow' | 'fast' = 'slow') {
     const onChoose = vi.fn<(value: 'slow' | 'fast') => void>();
-    render(<CrustCurveRows name="Characters" rows={ROWS} chosen={chosen} rowHeight={rowHeight} onChoose={onChoose} />);
+    render(<CrustCurveRows name="Characters" rows={ROWS} chosen={chosen} onChoose={onChoose} />);
     const group = within(screen.getByRole('group', { name: 'Characters' }));
 
     return { onChoose, row: (name: string) => group.getByRole('button', { name }) };
@@ -32,16 +32,13 @@ describe('Crust curve rows', () => {
         expect(row('Fast')).toHaveAccessibleName('Fast');
     });
 
-    it.each([
-        ['list', 'h-7', '22'],
-        ['tall', 'h-[47px]', '33'],
-    ] as const)('fits the curve into a %s row and keeps its stroke true', (rowHeight, heightClass, curveHeight) => {
-        const { row } = renderRows('slow', rowHeight);
+    it('fits the curve into a list row and keeps its stroke true', () => {
+        const { row } = renderRows('slow');
 
         const svg = row('Slow').querySelector('svg');
 
-        expect(row('Slow')).toHaveClass(heightClass);
-        expect(svg).toHaveAttribute('height', curveHeight);
+        expect(row('Slow')).toHaveClass('h-7');
+        expect(svg).toHaveAttribute('height', '22');
         expect(svg).toHaveAttribute('viewBox', '0 0 112 33');
         expect(svg).toHaveAttribute('preserveAspectRatio', 'none');
         expect(drawing(row('Slow'), 'curve-line')).toHaveAttribute('vector-effect', 'non-scaling-stroke');

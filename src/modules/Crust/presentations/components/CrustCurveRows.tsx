@@ -16,13 +16,8 @@ const DRAWING_HEIGHT = 33;
 const UNITY_Y = 4;
 const UNITS_PER_DB = 4.2;
 
-/** `list` is as high as a list row and fits the curve into it; `tall` draws the curve at full height. */
-const ROW_HEIGHTS = {
-    list: { rowClassName: 'h-7', curveHeight: 22 },
-    tall: { rowClassName: 'h-[47px]', curveHeight: DRAWING_HEIGHT },
-} as const;
-
-type CrustCurveRowHeight = keyof typeof ROW_HEIGHTS;
+const ROW_CLASS_NAME = 'h-7';
+const CURVE_HEIGHT = 22;
 
 const toDrawingUnit = (value: number): number => Number(value.toFixed(2));
 
@@ -81,17 +76,13 @@ export const CrustCurveRows = <Value extends string>({
     name,
     rows,
     chosen,
-    rowHeight,
     onChoose,
 }: {
     name: string;
     rows: readonly CrustCurveRow<Value>[];
     chosen: Value | null;
-    rowHeight: CrustCurveRowHeight;
     onChoose: (value: Value) => void;
 }): ReactElement => {
-    const { rowClassName, curveHeight } = ROW_HEIGHTS[rowHeight];
-
     return (
         <div role="group" aria-label={name} className={cn('flex flex-col', KEY_GROUP_LINE_CLASS_NAME)}>
             {rows.map((row) => {
@@ -105,7 +96,7 @@ export const CrustCurveRows = <Value extends string>({
                         onClick={() => onChoose(row.value)}
                         className={cn(
                             'grid cursor-pointer grid-cols-[minmax(0,1fr)_112px] items-center px-[9px] text-left select-none',
-                            rowClassName,
+                            ROW_CLASS_NAME,
                             'focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                             isChosen
                                 ? PICK_ONE_ROW_CLASS_NAMES.selected
@@ -113,7 +104,7 @@ export const CrustCurveRows = <Value extends string>({
                         )}
                     >
                         <span className="min-w-0 text-xs leading-4 whitespace-nowrap">{row.label}</span>
-                        <CurveDrawing gainsDb={row.gainsDb} chosen={isChosen} height={curveHeight} />
+                        <CurveDrawing gainsDb={row.gainsDb} chosen={isChosen} height={CURVE_HEIGHT} />
                     </button>
                 );
             })}

@@ -156,7 +156,6 @@ const StyleSection = ({ patch, setParam }: ViewProps): ReactElement => {
                 name="Limiter style"
                 rows={rows}
                 chosen={styleFromAlgorithm(patch.algorithm)}
-                rowHeight="list"
                 onChoose={(value) => setParam(CRUST_PARAM_IDS.style, value)}
             />
         </div>
