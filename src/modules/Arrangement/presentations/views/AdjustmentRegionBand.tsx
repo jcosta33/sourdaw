@@ -132,8 +132,10 @@ export const AdjustmentRegionBand = ({
     );
 };
 
+/** Regions are see-through and can overlap, so each grip carries its own 1px edge to be read against. */
 const EDGE_CLASS = cn(
     'absolute top-0 bottom-0 w-1 cursor-ew-resize bg-timeline-edge-grip forced-colors:bg-[CanvasText]',
+    'shadow-[0_0_0_1px_var(--color-timeline-header-slot)]',
     'focus-visible:outline-hidden focus-visible:-outline-offset-2',
     'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
 );
@@ -206,6 +208,9 @@ const FADE_HANDLE_SIZE = 8;
 const FADE_KEY_SHORTCUTS = 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End';
 const FADE_GRIP_CLASS = cn(
     'absolute top-0 cursor-col-resize',
+    // The triangle's clip path would cut a box shadow away, so the handle's filter draws its edge.
+    '[filter:drop-shadow(1px_0_0_var(--color-timeline-header-slot))_drop-shadow(-1px_0_0_var(--color-timeline-header-slot))_drop-shadow(0_1px_0_var(--color-timeline-header-slot))_drop-shadow(0_-1px_0_var(--color-timeline-header-slot))]',
+    'forced-colors:filter-none',
     'focus-visible:outline-hidden focus-visible:-outline-offset-2',
     'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
 );
