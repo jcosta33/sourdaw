@@ -23,6 +23,13 @@ type ShapeEditorFrameProps = {
 export const ShapeEditorFrame = ({ title, detail, pointer, children }: ShapeEditorFrameProps): ReactElement => {
     const headingId = useId();
 
+    const pressWithPrimaryButton: ShapePointerHandlers['onPointerDown'] = (event) => {
+        if (event.button !== 0) {
+            return;
+        }
+        pointer.onPointerDown(event);
+    };
+
     return (
         <div role="group" aria-labelledby={headingId} className="flex h-full min-h-0 min-w-0 flex-col">
             <div className="flex h-7 shrink-0 items-center justify-between gap-2">
@@ -37,6 +44,7 @@ export const ShapeEditorFrame = ({ title, detail, pointer, children }: ShapeEdit
                     FORCED_EDGE_CLASS_NAME
                 )}
                 {...pointer}
+                onPointerDown={pressWithPrimaryButton}
             >
                 {children}
             </div>

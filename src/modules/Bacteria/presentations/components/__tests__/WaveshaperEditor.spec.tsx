@@ -107,6 +107,21 @@ describe('WaveshaperEditor — drag interaction', () => {
         expect(onSegmentsChange.mock.calls[1]?.[0][0].p2).toEqual({ x: 0.5, y: 0.5 });
     });
 
+    it('does not drag with a button other than the primary one', () => {
+        const onSegmentsChange = vi.fn();
+        render(<WaveshaperEditor segments={defaultSegments} onSegmentsChange={onSegmentsChange} />);
+        const surface = mockScreen(100, 100);
+        const curve = surface.querySelector('[data-slot="shape-curve"]');
+        const before = curve?.getAttribute('d');
+
+        fireEvent.pointerDown(surface, { button: 2, clientX: 25, clientY: 75, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 50, clientY: 50, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+
+        expect(curve?.getAttribute('d')).toBe(before);
+        expect(onSegmentsChange).not.toHaveBeenCalled();
+    });
+
     it('does not commit when pointer up without a preceding drag', () => {
         const onSegmentsChange = vi.fn();
         render(<WaveshaperEditor segments={defaultSegments} onSegmentsChange={onSegmentsChange} />);

@@ -110,6 +110,22 @@ describe('StepSequencerEditor', () => {
         expect(onStepsChange).not.toHaveBeenCalled();
     });
 
+    it('does not draw with a button other than the primary one', () => {
+        const onStepsChange = vi.fn();
+        render(<StepSequencerEditor steps={[]} numSteps={8} onStepsChange={onStepsChange} />);
+        const surface = mockScreen(200, 48);
+        const barHeights = (): (string | null)[] =>
+            Array.from(surface.querySelectorAll('[data-slot="step-bar"]'), (bar) => bar.getAttribute('height'));
+        const before = barHeights();
+
+        fireEvent.pointerDown(surface, { button: 2, clientX: 10, clientY: 0, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 100, clientY: 40, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+
+        expect(barHeights()).toEqual(before);
+        expect(onStepsChange).not.toHaveBeenCalled();
+    });
+
     it('commits the same value for the same place on a screen of another size', () => {
         const onStepsChange = vi.fn();
         render(<StepSequencerEditor steps={[]} numSteps={8} onStepsChange={onStepsChange} />);
