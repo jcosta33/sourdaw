@@ -157,7 +157,8 @@ export function gripPressReach(rect: GripRect, warp: GripWarp, beatWidth: number
 /** The drawn box of a grip, in pixels of beat space. */
 export function gripRect(kind: GripKind, { clip, beatWidth, layout }: GripPlace): GripRect {
     const fadeSquare = (beat: number): GripRect => ({
-        left: beat * beatWidth - FADE_GRIP_SIZE / 2,
+        // Held at song beat 0, left of which the layer cuts off.
+        left: Math.max(0, beat * beatWidth - FADE_GRIP_SIZE / 2),
         top: layout.middle - layout.halfLevel - FADE_GRIP_SIZE / 2,
         width: FADE_GRIP_SIZE,
         height: FADE_GRIP_SIZE,
@@ -224,7 +225,15 @@ function measureLabel(text: string): number {
     return ctx.measureText(text).width + LABEL_PADDING * 2;
 }
 
-type FadeLabel = { kind: 'fadeIn' | 'fadeOut'; text: string; left: number; width: number };
+type FadeLabel = {
+    kind: 'fadeIn' | 'fadeOut';
+    text: string;
+    /** Where the label is placed: the left edge of a fade in's, the right edge of a fade out's. */
+    anchor: number;
+    /** The measured box, only for telling whether both labels fit. */
+    left: number;
+    width: number;
+};
 
 function fadeLabel(kind: 'fadeIn' | 'fadeOut', place: GripPlace): FadeLabel | null {
     const beats = gripValue(kind, place.clip);
@@ -237,15 +246,17 @@ function fadeLabel(kind: 'fadeIn' | 'fadeOut', place: GripPlace): FadeLabel | nu
         text = `Fade out ${formatBeats(beats)}`;
     }
     const width = measureLabel(text);
-    let left = square.left + square.width + LABEL_GAP;
+    let anchor = square.left + square.width + LABEL_GAP;
+    let left = anchor;
     if (kind === 'fadeOut') {
-        left = square.left - LABEL_GAP - width;
+        anchor = square.left - LABEL_GAP;
+        left = anchor - width;
     }
-    return { kind, text, left, width };
+    return { kind, text, anchor, left, width };
 }
 
 /** The fade labels with room: one that would touch the other label or the other square is left out. */
-export function fadeLabels(place: GripPlace): FadeLabel[] {
+export function fadeLabels(place: GripPlace, _fontRevision: number): FadeLabel[] {
     const fadeIn = fadeLabel('fadeIn', place);
     const fadeOut = fadeLabel('fadeOut', place);
     // Where a side has no label, its square still takes room.

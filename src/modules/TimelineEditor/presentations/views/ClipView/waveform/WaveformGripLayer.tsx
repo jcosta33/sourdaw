@@ -1,5 +1,6 @@
-import { type MouseEvent, type ReactElement } from 'react';
+import { type MouseEvent, type ReactElement, useEffect, useRef } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { type Clip } from '#/modules/Arrangement/stores';
 import { cn } from '#/utils/Styles/cn';
 
@@ -73,8 +74,20 @@ const Grip = (props: GripProps): ReactElement => {
     const range = gripRange(kind, clip, endLimit);
     const value = gripValue(kind, shown);
 
+    const elementRef = useRef<HTMLDivElement>(null);
+    const editedByKeyRef = useRef(false);
+    // A passive effect, so that the view has already taken the edit's extent and the layer has moved.
+    useEffect(() => {
+        if (!editedByKeyRef.current) {
+            return;
+        }
+        editedByKeyRef.current = false;
+        elementRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, [rect.left]);
+
     return (
         <div
+            ref={elementRef}
             role="slider"
             tabIndex={0}
             data-grip={kind}
@@ -91,25 +104,41 @@ const Grip = (props: GripProps): ReactElement => {
                 width: rect.width + reach * 2,
                 height: rect.height + reach * 2,
             }}
-            onPointerDown={(event) => grips.handlePointerDown(event, layout)}
+            onPointerDown={(event) => {
+                editedByKeyRef.current = false;
+                grips.handlePointerDown(event, layout);
+            }}
             onPointerMove={grips.handlePointerMove}
             onPointerUp={grips.handlePointerUp}
             onPointerCancel={grips.cancelPointer}
             onLostPointerCapture={grips.cancelPointer}
-            onBlur={() => grips.handleBlur(kind)}
-            onKeyDown={(event) => grips.handleKeyDown(kind, event)}
+            onBlur={() => {
+                editedByKeyRef.current = false;
+                grips.handleBlur(kind);
+            }}
+            onKeyDown={(event) => {
+                if (grips.handleKeyDown(kind, event)) {
+                    editedByKeyRef.current = true;
+                }
+            }}
             onContextMenu={onContextMenu}
         >
             <div
                 aria-hidden="true"
                 className={cn(
                     'absolute bg-[var(--color-piano-roll-ink)] outline-1 outline-[var(--color-piano-roll-row)]',
-                    'group-focus-visible:outline-offset-1 group-focus-visible:outline-ring',
-                    'forced-colors:bg-[CanvasText] forced-colors:outline-none',
-                    'forced-colors:group-focus-visible:outline-solid'
+                    'forced-colors:forced-color-adjust-none forced-colors:bg-[CanvasText] forced-colors:outline-[Canvas]'
                 )}
                 style={{ left: reach, top: reach, width: rect.width, height: rect.height }}
-            />
+            >
+                {/* One pixel out, so the focus ring lies outside the halo and leaves it whole. */}
+                <div
+                    className={cn(
+                        'absolute -inset-px group-focus-visible:outline-1 group-focus-visible:outline-ring',
+                        'forced-colors:group-focus-visible:outline-[Highlight]'
+                    )}
+                />
+            </div>
         </div>
     );
 };
@@ -137,6 +166,11 @@ const DragReadout = (props: DragReadoutProps): ReactElement | null => {
     if (drag.kind === 'end') {
         lineLeft -= 1;
     }
+    // Beside the grip rather than centred on it, which would cut the tip off at either end of the view.
+    let tipLeft = rect.left + rect.width + TIP_GAP;
+    if (drag.tipSide === 'left') {
+        tipLeft = rect.left - TIP_GAP;
+    }
 
     return (
         <>
@@ -149,8 +183,11 @@ const DragReadout = (props: DragReadoutProps): ReactElement | null => {
             )}
             <div
                 data-testid="waveform-grip-tip"
-                className="daw-floating-surface absolute -translate-x-1/2 whitespace-nowrap rounded-[5px] px-[7px] text-[11px] leading-[15px] text-text-primary"
-                style={{ left: rect.left + rect.width / 2, top: tipTop }}
+                className={cn(
+                    'daw-floating-surface absolute whitespace-nowrap rounded-[5px] px-[7px] text-[11px] leading-[15px] text-text-primary',
+                    drag.tipSide === 'left' && '-translate-x-full'
+                )}
+                style={{ left: tipLeft, top: tipTop }}
             >
                 {text}
             </div>
@@ -167,6 +204,7 @@ type WaveformGripLayerInput = Pick<
 
 export const WaveformGripLayer = (input: WaveformGripLayerInput): ReactElement | null => {
     const { source, grips, beatWidth, height } = input;
+    const fontRevision = useFontRevision();
     const clip = grips.shownClip;
     // No grips for a missing clip or for one without audio.
     if (!clip || !source.buffer || !(height > 0)) {
@@ -175,7 +213,7 @@ export const WaveformGripLayer = (input: WaveformGripLayerInput): ReactElement |
     const { formatPosition, endLimit } = source;
     const props: WaveformGripLayerProps = { ...input, clip, formatPosition, endLimit };
     const layout = resolveWaveformLayout(height);
-    const labels = fadeLabels({ clip, beatWidth, layout });
+    const labels = fadeLabels({ clip, beatWidth, layout }, fontRevision);
     const squareTop = gripRect('fadeIn', { clip, beatWidth, layout }).top;
 
     return (
@@ -184,8 +222,11 @@ export const WaveformGripLayer = (input: WaveformGripLayerInput): ReactElement |
                 <span
                     key={label.kind}
                     aria-hidden="true"
-                    className="absolute whitespace-nowrap bg-[var(--color-piano-roll-row)] px-0.5 text-[11px] leading-[14px] text-[var(--color-piano-roll-ink)]"
-                    style={{ left: label.left, top: squareTop - 3.5 }}
+                    className={cn(
+                        'absolute whitespace-nowrap bg-[var(--color-piano-roll-row)] px-0.5 text-[11px] leading-[14px] text-[var(--color-piano-roll-ink)]',
+                        label.kind === 'fadeOut' && '-translate-x-full'
+                    )}
+                    style={{ left: label.anchor, top: squareTop - 3.5 }}
                 >
                     {label.text}
                 </span>

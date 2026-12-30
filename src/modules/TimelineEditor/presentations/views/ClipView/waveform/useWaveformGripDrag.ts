@@ -32,6 +32,8 @@ export type GripDrag = {
     startClientX: number;
     startPointerBeat: number;
     moved: boolean;
+    /** Which side of the grip the tip stands on: the one with the more room in view. */
+    tipSide: 'left' | 'right';
 };
 
 type UseWaveformGripDragOptions = {
@@ -49,6 +51,15 @@ type GripDragContext = UseWaveformGripDragOptions & {
 const readPoint = (context: GripDragContext, event: PointerEvent<HTMLElement>): { x: number; y: number } => {
     const rect = context.trackRef.current?.getBoundingClientRect();
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
+};
+
+const tipSideAt = (context: GripDragContext, clientX: number): GripDrag['tipSide'] => {
+    // The layer's parent is the box the view is clipped to.
+    const view = context.trackRef.current?.parentElement?.getBoundingClientRect();
+    if (view && clientX < view.left + view.width / 2) {
+        return 'right';
+    }
+    return 'left';
 };
 
 const readGripRange = (kind: GripKind, clip: Clip): GripRange => gripRange(kind, clip, getClipEndLimit(clip.id));
@@ -103,6 +114,7 @@ const handlePointerDown = (
         startClientX: event.clientX,
         startPointerBeat: point.x / beatWidth,
         moved: false,
+        tipSide: tipSideAt(context, event.clientX),
     });
 };
 
@@ -145,7 +157,7 @@ const handlePointerMove = (context: GripDragContext, event: PointerEvent<HTMLEle
     if (Math.abs(travelled) >= GRIP_STEP_BEATS / 2) {
         value = snapGripValue(drag.from + travelled, readGripRange(drag.kind, clip));
     }
-    showDrag(context, { ...drag, value, moved: true });
+    showDrag(context, { ...drag, value, moved: true, tipSide: tipSideAt(context, event.clientX) });
 };
 
 const handlePointerUp = (context: GripDragContext, event: PointerEvent<HTMLElement>): void => {

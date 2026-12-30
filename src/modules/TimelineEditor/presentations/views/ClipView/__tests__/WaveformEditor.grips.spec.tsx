@@ -56,6 +56,7 @@ const restore = (target: object, key: string, descriptor: PropertyDescriptor | u
 
 const fillRect = vi.fn();
 const lineTo = vi.fn();
+let glyphWidth = 6;
 
 const stubCanvas = (): void => {
     const context = new Proxy(
@@ -69,7 +70,7 @@ const stubCanvas = (): void => {
                     return lineTo;
                 }
                 if (property === 'measureText') {
-                    return (text: string) => ({ width: text.length * 6 });
+                    return (text: string) => ({ width: text.length * glyphWidth });
                 }
                 return vi.fn();
             },
@@ -146,6 +147,7 @@ const sentPayloads = (): unknown[] => vi.mocked(executeUserAppAction).mock.calls
 describe('WaveformEditor grips', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        glyphWidth = 6;
         __resetWarpStatesForTest();
         stubCanvas();
         Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 400 });
@@ -169,6 +171,8 @@ describe('WaveformEditor grips', () => {
         restore(HTMLElement.prototype, 'clientHeight', original_client_height);
         restore(window, 'devicePixelRatio', original_pixel_ratio);
         Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        Reflect.deleteProperty(document, 'fonts');
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         transportStore.set(defaultTransportState);
         __resetWarpStatesForTest();
@@ -618,6 +622,109 @@ describe('WaveformEditor grips', () => {
         // 1.31 beats of 40px is 52.4px, held to the half pixel.
         expect(shift).toBe(-52.5);
         expect(lines.some(([x]) => Math.abs((x as number) - gripX) <= 0.25)).toBe(true);
+    });
+
+    it('scrolls a grip into view once its key edit moves it, and not for a pointer drag', () => {
+        const scrollIntoView = vi.fn();
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+        const clip = renderClip();
+
+        fireEvent.keyDown(grip('Clip end'), { key: 'ArrowRight' });
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        storeClip({ ...clip, endBeat: 12.25 });
+
+        expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'nearest' });
+        expect(scrollIntoView.mock.contexts[0]).toBe(grip('Clip end'));
+        release(dragTo('Clip end', 12 * BEAT, 14 * BEAT, EDGE_Y));
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws the focus ring outside the halo, which stays as it is on focus', () => {
+        renderClip();
+
+        const shape = grip('Clip start').firstElementChild as HTMLElement;
+
+        expect(shape).toHaveClass('outline-1', 'outline-[var(--color-piano-roll-row)]');
+        expect(shape.className).not.toContain('group-focus-visible');
+        expect(shape.firstElementChild).toHaveClass('-inset-px', 'group-focus-visible:outline-ring');
+    });
+
+    it('names system colours for shape, halo and ring under forced colours', () => {
+        renderClip();
+
+        const shape = grip('Clip start').firstElementChild as HTMLElement;
+
+        expect(shape).toHaveClass(
+            'forced-colors:forced-color-adjust-none',
+            'forced-colors:bg-[CanvasText]',
+            'forced-colors:outline-[Canvas]'
+        );
+        expect(shape.firstElementChild).toHaveClass('forced-colors:group-focus-visible:outline-[Highlight]');
+    });
+
+    it.each([
+        { name: 'Clip start', fromX: 4 * BEAT, toX: 4.5 * BEAT, left: '188px', besideLeft: false },
+        { name: 'Clip end', fromX: 12 * BEAT, toX: 11 * BEAT, left: '432px', besideLeft: true },
+    ])('stands the $name tip beside the grip, towards the middle of the view', (drag) => {
+        renderClip();
+        const view = grip(drag.name).parentElement?.parentElement as HTMLElement;
+        vi.spyOn(view, 'getBoundingClientRect').mockReturnValue({
+            x: 0,
+            y: 0,
+            top: 0,
+            left: 0,
+            right: 400,
+            bottom: 219,
+            width: 400,
+            height: 219,
+            toJSON: () => ({}),
+        });
+
+        dragTo(drag.name, drag.fromX, drag.toX, EDGE_Y);
+
+        const tip = screen.getByTestId('waveform-grip-tip');
+        expect(tip.style.left).toBe(drag.left);
+        expect(tip.classList.contains('-translate-x-full')).toBe(drag.besideLeft);
+        expect(tip).not.toHaveClass('-translate-x-1/2');
+    });
+
+    it('holds a fade square at song beat 0 whole', () => {
+        renderClip({ startBeat: 0, endBeat: 8, fadeInBeats: 0 });
+
+        expect(grip('Fade in length').style.left).toBe('-8px');
+    });
+
+    it('places the fade out label by its right edge', () => {
+        renderClip({ endBeat: 20, fadeOutBeats: 3 });
+
+        const label = screen.getByText('Fade out 3 beats');
+
+        expect(label.style.left).toBe('672.5px');
+        expect(label).toHaveClass('-translate-x-full');
+    });
+
+    it('measures the labels again once a font has loaded', () => {
+        const loaded: (() => void)[] = [];
+        Object.defineProperty(document, 'fonts', {
+            configurable: true,
+            value: {
+                status: 'loaded',
+                ready: Promise.resolve(),
+                addEventListener: (_type: string, listener: () => void) => loaded.push(listener),
+                removeEventListener: vi.fn(),
+            },
+        });
+        renderClip({ fadeOutBeats: 1 });
+        expect(screen.getByText('Fade in 1 beat')).toBeInTheDocument();
+        glyphWidth = 12;
+
+        act(() => {
+            for (const listener of loaded) {
+                listener();
+            }
+        });
+
+        expect(screen.queryByText('Fade in 1 beat')).not.toBeInTheDocument();
     });
 
     it('offers no grips for a clip that is not there', () => {
