@@ -577,7 +577,7 @@ describe('saveProject audio durability integration', () => {
             runIsolatedCase(async (scope) => {
                 const [
                     { buildProjectData },
-                    ,
+                    { getWorkspaceHandlers },
                     { getCachedAudioBuffer, readAudioEngine, restoreCachedAudioBuffersFromIdb },
                     ,
                     { getArrangementHandlers, importAudioFile, setArrangementEventBus },
@@ -603,7 +603,26 @@ describe('saveProject audio durability integration', () => {
                 const { executeAppAction } = await import('#/modules/Command/useCases');
                 const { initMissingMediaTracking } = await import('../../helpers/initMissingMediaTracking');
                 const { missingMediaStore } = await import('../../../../stores/missingMediaStore');
-                const emitNotification = vi.fn(() => Promise.resolve());
+                const emitNotification = vi.fn((event: string, payload: unknown) => {
+                    if (event === 'ui.confirm') {
+                        expect(payload).toMatchObject({
+                            title: 'Leave "Reopened Loop Station" without saving?',
+                            confirmLabel: "Don't Save",
+                            cancelLabel: 'Cancel',
+                            variant: 'danger',
+                        });
+                        if (
+                            typeof payload !== 'object' ||
+                            payload === null ||
+                            !('resolve' in payload) ||
+                            typeof payload.resolve !== 'function'
+                        ) {
+                            throw new Error('expected the real confirmation to supply its UI resolver');
+                        }
+                        payload.resolve(true);
+                    }
+                    return Promise.resolve();
+                });
                 injectDependencies(notifyUser, { eventBus: { emit: emitNotification } });
                 scope.throwIfAborted();
 
@@ -615,6 +634,7 @@ describe('saveProject audio durability integration', () => {
                 scope.throwIfAborted();
                 setArrangementEventBus({ emit: vi.fn(() => Promise.resolve()) });
                 registerHandlerMap(getArrangementHandlers());
+                registerHandlerMap({ saveProject: getWorkspaceHandlers().saveProject });
                 registerCrdtStorageRuntime();
                 configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
                 project.setProjectIdentityTransitionDependencies({
@@ -755,6 +775,7 @@ describe('saveProject audio durability integration', () => {
                 emitNotification.mockClear();
                 await expect(pickAndImportProjectFile()).resolves.toBe(true);
                 scope.throwIfAborted();
+                expect(emitNotification.mock.calls.filter(([event]) => event === 'ui.confirm')).toHaveLength(1);
                 expect(projectStore.value?.name).toBe(imported.meta.name);
                 expect(loopStationStore.value?.slots).toMatchObject(incoming.loopStation.slots);
                 expect(missingMediaStore.value?.items).toEqual([
