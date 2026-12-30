@@ -1,6 +1,6 @@
 'use client';
 
-import { type ComponentProps, useState } from 'react';
+import { type ComponentProps, type PointerEvent, useRef, useState } from 'react';
 
 import { Slider as SliderPrimitive } from 'radix-ui';
 
@@ -47,15 +47,41 @@ const BAR_TRACK_CLASS_NAME =
 // A bar draws no cap: its thumb is the unseen target at the fill's end, 24px high.
 const LOOK_CLASS_NAMES: Record<SliderLook, { root: string; track: string; thumb: string }> = {
     cap: { root: CAP_ROOT_CLASS_NAME, track: CAP_TRACK_CLASS_NAME, thumb: 'size-4' },
-    bar: { root: BAR_ROOT_CLASS_NAME, track: BAR_TRACK_CLASS_NAME, thumb: 'h-6 w-4' },
+    bar: { root: BAR_ROOT_CLASS_NAME, track: BAR_TRACK_CLASS_NAME, thumb: 'h-6 w-4 data-[disabled]:cursor-default' },
 };
 
-function fillClassName({ look, off, disabled }: { look: SliderLook; off?: boolean; disabled?: boolean }): string {
-    const quiet = look === 'bar' && (off === true || disabled === true);
-    if (quiet) {
+const FILL_CLASS_NAME = 'bg-control-fill-patina forced-colors:bg-[Highlight]';
+
+// A bar quiets by the state the primitive marks on it, which a disabled fieldset sets as well as the prop.
+const BAR_DISABLED_FILL_CLASS_NAME = 'data-[disabled]:bg-choice-idle forced-colors:data-[disabled]:bg-[GrayText]';
+
+function fillClassName({ look, off }: { look: SliderLook; off?: boolean }): string {
+    if (look === 'cap') {
+        return FILL_CLASS_NAME;
+    }
+    if (off === true) {
         return 'bg-choice-idle forced-colors:bg-[GrayText]';
     }
-    return 'bg-control-fill-patina forced-colors:bg-[Highlight]';
+    return cn(FILL_CLASS_NAME, BAR_DISABLED_FILL_CLASS_NAME);
+}
+
+/** A disabled bar takes no typed value and no reset. The thumb and the root both carry the state. */
+function refusesEdits(look: SliderLook, element: Element | null): boolean {
+    return look === 'bar' && element?.hasAttribute('data-disabled') === true;
+}
+
+/**
+ * Whether a press resets a bar: a Cmd or Ctrl press anywhere across it, taken before it can set the level under
+ * the pointer. One inside the typed-value box belongs to the text there.
+ */
+function takesBarResetPress(event: PointerEvent<HTMLElement>): boolean {
+    const modified = event.metaKey || event.ctrlKey;
+    if (!modified || event.target instanceof HTMLInputElement) {
+        return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return !refusesEdits('bar', event.currentTarget);
 }
 
 type SliderValues = { value?: number[]; defaultValue?: number[]; min: number; max: number };
@@ -98,10 +124,7 @@ function Slider({
     rangeClassName?: string;
     thumbClassName?: string;
 } & SliderLookProps) {
-    // The primitive refuses presses and keys when disabled, but not a double click or a modified click.
-    const locked = look === 'bar' && props.disabled === true;
-    const canEdit = onValueChange !== undefined && !locked;
-
+    const canEdit = onValueChange !== undefined;
     const _values = computeValues({ value, defaultValue, min, max });
     const gesture = useSliderGesture({
         onValueChange,
@@ -112,6 +135,11 @@ function Slider({
         onBlur,
         onKeyDownCapture,
     });
+    const resetToDefault = (): void => {
+        if (defaultValue && canEdit) {
+            gesture.commitValue(Array.isArray(defaultValue) ? defaultValue : [defaultValue]);
+        }
+    };
 
     return (
         <SliderPrimitive.Root
@@ -129,11 +157,16 @@ function Slider({
             )}
             {...props}
             {...gesture.rootProps}
+            onPointerDownCapture={(event) => {
+                props.onPointerDownCapture?.(event);
+                if (look === 'bar' && takesBarResetPress(event)) {
+                    resetToDefault();
+                }
+            }}
         >
             <SliderRail
                 look={look}
                 off={off}
-                disabled={props.disabled}
                 trackClassName={trackClassName}
                 rangeClassName={rangeClassName}
             />
@@ -144,10 +177,9 @@ function Slider({
                     values={_values}
                     min={min}
                     max={max}
-                    defaultValue={defaultValue}
                     canEdit={canEdit}
                     look={look}
-                    locked={locked}
+                    onReset={resetToDefault}
                     controlledValue={value?.[thumbIndex]}
                     commitValue={gesture.commitValue}
                     thumbClassName={thumbClassName}
@@ -163,13 +195,11 @@ function Slider({
 function SliderRail({
     look,
     off,
-    disabled,
     trackClassName,
     rangeClassName,
 }: {
     look: SliderLook;
     off?: boolean;
-    disabled?: boolean;
     trackClassName?: string;
     rangeClassName?: string;
 }) {
@@ -182,7 +212,7 @@ function SliderRail({
                 data-slot="slider-range"
                 className={cn(
                     'absolute data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full',
-                    fillClassName({ look, off, disabled }),
+                    fillClassName({ look, off }),
                     rangeClassName
                 )}
             />
@@ -195,12 +225,10 @@ type SliderThumbNodeProps = {
     values: number[];
     min: number;
     max: number;
-    defaultValue?: number[];
-    /** Whether the slider reports changes at all; a typed value or a reset needs a listener. */
+    /** Whether the slider reports changes at all; a typed value needs a listener. */
     canEdit: boolean;
     look: SliderLook;
-    /** A disabled bar opens no typed value. */
-    locked: boolean;
+    onReset: () => void;
     /** This thumb's value where the caller holds it; absent on an uncontrolled slider. */
     controlledValue?: number;
     commitValue: (value: number[]) => void;
@@ -215,10 +243,9 @@ function SliderThumbNode({
     values,
     min,
     max,
-    defaultValue,
     canEdit,
     look,
-    locked,
+    onReset,
     controlledValue,
     commitValue,
     thumbClassName,
@@ -226,11 +253,13 @@ function SliderThumbNode({
     ariaLabel,
     ariaLabelledBy,
 }: SliderThumbNodeProps) {
+    const thumbRef = useRef<HTMLSpanElement>(null);
     // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
     const [opening, setOpening] = useState<{ value: number; text: string } | null>(null);
 
     const acceptTyped = (typed: number): void => {
-        if (!canEdit) {
+        // The box can outlive the state it was opened in, so the thumb is asked again.
+        if (!canEdit || refusesEdits(look, thumbRef.current)) {
             return;
         }
         const newVals = [...values];
@@ -240,26 +269,24 @@ function SliderThumbNode({
 
     return (
         <SliderPrimitive.Thumb
+            ref={thumbRef}
             data-slot="slider-thumb"
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
             className={cn(
                 'group/thumb relative flex shrink-0 items-center justify-center cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50',
                 LOOK_CLASS_NAMES[look].thumb,
-                locked && 'cursor-default',
                 thumbClassName
             )}
             onPointerDown={(event) => {
                 if (event.metaKey || event.ctrlKey) {
                     event.preventDefault();
                     event.stopPropagation();
-                    if (defaultValue && canEdit) {
-                        commitValue(Array.isArray(defaultValue) ? defaultValue : [defaultValue]);
-                    }
+                    onReset();
                 }
             }}
             onDoubleClick={(event) => {
-                if (locked) {
+                if (refusesEdits(look, event.currentTarget)) {
                     return;
                 }
                 const live = Number(event.currentTarget.getAttribute('aria-valuenow'));
