@@ -15,14 +15,15 @@ type LoopSlotUndoKeyProps = {
 
 export const LoopSlotUndoKey = ({ slotId, label, focusTargetRef }: LoopSlotUndoKeyProps): ReactElement => {
     const keyRef = useRef<HTMLButtonElement>(null);
-    const isKeyboardPressRef = useRef(false);
+    const isKeyboardPressRef = useRef<boolean | null>(null);
 
     useLayoutEffect(() => {
         const key = keyRef.current;
         return () => {
             if (key !== null && document.activeElement === key) {
-                // A key focused by script takes the next Space, so More is offered only after a keyboard press.
-                focusTargetRef.current = isKeyboardPressRef.current ? 'more' : 'cell';
+                // A key focused by script takes the next Space, so More is offered only to a keyboard user.
+                const isHeldByKeyboard = isKeyboardPressRef.current ?? key.matches(':focus-visible');
+                focusTargetRef.current = isHeldByKeyboard ? 'more' : 'cell';
             }
         };
     }, [focusTargetRef]);

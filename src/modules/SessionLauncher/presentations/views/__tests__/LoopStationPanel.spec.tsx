@@ -286,6 +286,18 @@ describe('LoopStationPanel', () => {
         expect(mocks.triggerSlot).toHaveBeenCalledExactlyOnceWith('keys-slot');
     });
 
+    it('offers New slot in the empty rows of an audio column and nothing in those of any other', () => {
+        mocks.trackState.tracks = [
+            { id: 'keys', name: 'Keys', color: '#808080', kind: 'midi' },
+            { id: 't1', name: 'Drums', color: '#808080', kind: 'audio' },
+        ];
+        mocks.loopState.slots = [loopSlot('keys-slot', 'keys', 'stopped', 1)];
+        renderPanel();
+
+        expect(screen.getByRole('button', { name: 'New slot, row 2 on Drums' })).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Slot 2 on Keys' })).toBeEmptyDOMElement();
+    });
+
     it('drops a non-audio column when its last loop goes, leaving the audio columns in place', () => {
         mocks.trackState.tracks = [
             { id: 'keys', name: 'Keys', color: '#808080', kind: 'midi' },

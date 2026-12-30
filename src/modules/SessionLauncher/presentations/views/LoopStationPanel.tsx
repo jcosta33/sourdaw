@@ -30,6 +30,7 @@ type ColumnTrack = {
     id: string;
     name: string;
     color: string;
+    takesNewSlot: boolean;
     canStartCapture: boolean;
 };
 
@@ -126,6 +127,7 @@ function LoopStationColumn({
                     key={row}
                     trackId={track.id}
                     trackName={track.name}
+                    takesNewSlot={track.takesNewSlot}
                     canStartCapture={track.canStartCapture}
                     row={row}
                     slot={slots.find((slot) => slot.trackId === track.id && slot.row === row)}
@@ -164,6 +166,7 @@ export const LoopStationPanel = (): ReactElement => {
         id: track.id,
         name: track.name,
         color: track.color,
+        takesNewSlot: track.kind === 'audio',
         canStartCapture: track.kind === 'audio' && track.armed,
     }));
     const rowCount = Math.max(8, loopState.sceneCount);

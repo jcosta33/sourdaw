@@ -54,6 +54,7 @@ function cell(slot: LoopSlot | undefined, canStartCapture = true) {
             <LoopSlotCell
                 trackId="t1"
                 trackName="Drums"
+                takesNewSlot
                 canStartCapture={canStartCapture}
                 row={0}
                 slot={slot}
@@ -248,14 +249,25 @@ describe('LoopSlotCell', () => {
         expect(group()).toHaveFocus();
     });
 
-    it('moves focus to the cell when a focused Undo goes before anything pressed it', () => {
-        const view = render(cell(slotWith()));
-        focus(undoKey());
+    it.each([
+        { holder: 'the keyboard', isFocusVisible: true, landing: 'More', find: moreKey },
+        { holder: 'no keyboard', isFocusVisible: false, landing: 'the cell', find: group },
+    ])(
+        'moves focus to $landing when an Undo that $holder holds goes before anything pressed it',
+        ({ isFocusVisible, find }) => {
+            const view = render(cell(slotWith()));
+            const undo = undoKey();
+            const matches = undo.matches.bind(undo);
+            vi.spyOn(undo, 'matches').mockImplementation((selectors: string) =>
+                selectors === ':focus-visible' ? isFocusVisible : matches(selectors)
+            );
+            focus(undo);
 
-        view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
+            view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
 
-        expect(group()).toHaveFocus();
-    });
+            expect(find()).toHaveFocus();
+        }
+    );
 
     it('moves focus to the cell when a focused Undo goes together with More', () => {
         const view = render(cell(slotWith()));

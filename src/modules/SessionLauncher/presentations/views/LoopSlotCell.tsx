@@ -34,6 +34,7 @@ type LoopSlotTiming = {
 type LoopSlotCellProps = LoopSlotTiming & {
     trackId: string;
     trackName: string;
+    takesNewSlot: boolean;
     canStartCapture: boolean;
     row: number;
     slot: LoopSlot | undefined;
@@ -168,7 +169,17 @@ function LoopSlotContent({
     );
 }
 
-function NewSlotKey({ label, onPress }: { label: string; onPress: () => void }): ReactElement {
+type NewSlotKeyProps = {
+    isOffered: boolean;
+    label: string;
+    onPress: () => void;
+};
+
+function NewSlotKey({ isOffered, label, onPress }: NewSlotKeyProps): ReactElement | null {
+    if (!isOffered) {
+        return null;
+    }
+
     return (
         <Button
             variant="bare"
@@ -187,6 +198,7 @@ function NewSlotKey({ label, onPress }: { label: string; onPress: () => void }):
 export const LoopSlotCell = ({
     trackId,
     trackName,
+    takesNewSlot,
     canStartCapture,
     row,
     slot,
@@ -259,7 +271,11 @@ export const LoopSlotCell = ({
                     onClear={() => clearHere(slot.id)}
                 />
             ) : (
-                <NewSlotKey label={`New slot, row ${slotNumber} on ${trackName}`} onPress={createHere} />
+                <NewSlotKey
+                    isOffered={takesNewSlot}
+                    label={`New slot, row ${slotNumber} on ${trackName}`}
+                    onPress={createHere}
+                />
             )}
         </div>
     );
