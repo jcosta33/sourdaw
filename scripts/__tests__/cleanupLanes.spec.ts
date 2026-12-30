@@ -939,7 +939,7 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
         }
     });
 
-    it.each([true, false])('preserves interrupted receipt authority only for an absent path (replacement: %s)', (replacement) => {
+    it.each([true, false])('retains receipt authority only while the queued path stays absent (%s)', (replacement) => {
         const f = fixture();
         const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
         try {

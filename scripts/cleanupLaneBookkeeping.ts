@@ -438,10 +438,7 @@ function selectQueuedRecords(
                 continue;
             }
             if (!absent) {
-                const outcome = retireReplacedRecord(save, record, 'unregistered path is present');
-                outcomes.push(outcome);
-                port.log(`${outcome.status} ${outcome.lane}: ${outcome.reason}`);
-                continue;
+                retireReplacedRecord(save, record, 'unregistered path is present');
             }
         }
         candidates.push(record);
