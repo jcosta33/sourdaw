@@ -692,6 +692,7 @@ describe('TrackDevicesSection', () => {
         );
 
         expect(screen.getByText(message).closest('.text-choice-idle')).toBeNull();
+        expect(screen.getByText(message).closest('.opacity-50')).toBeNull();
         expect(screen.getByText(message)).toHaveClass('text-[var(--color-state-warning)]');
         expect(screen.getByText('Big Reverb')).toHaveClass('text-choice-idle');
         expect(screen.getByLabelText('Retry Big Reverb')).toBeEnabled();
@@ -1094,8 +1095,10 @@ describe('TrackDevicesSection', () => {
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
 
         expect(screen.getByLabelText('Bypass Compressor').firstElementChild).toHaveClass('daw-led');
+        expect(screen.getByLabelText('Bypass Compressor').firstElementChild).not.toHaveClass('border-choice-edge');
         expect(screen.getByText('Compressor')).not.toHaveClass('text-choice-idle');
         expect(screen.getByLabelText('Enable EQ').firstElementChild).not.toHaveClass('daw-led');
+        expect(screen.getByLabelText('Enable EQ').firstElementChild).toHaveClass('border', 'border-choice-edge');
         expect(screen.getByText('EQ')).toHaveClass('text-choice-idle');
     });
 
@@ -1295,5 +1298,88 @@ describe('TrackDevicesSection', () => {
         rerender(<TrackDevicesSection track={track} onSelectDevice={mockOnSelectDevice} />);
 
         expect(screen.getByLabelText('Replace saved state for Late CLAP')).toBeInTheDocument();
+    });
+
+    it('puts out the lamp of an unavailable device that is not bypassed', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockActivationState.mockReturnValue({
+            byInstanceId: { 'gone-instance': { status: 'error', message: 'the plugin is gone' } },
+        });
+
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'gone-instance', 'Gone CLAP')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        const lamp = screen.getByRole('button', { name: 'Gone CLAP unavailable' }).firstElementChild;
+        expect(lamp).not.toHaveClass('daw-led');
+        expect(lamp).toHaveClass('border', 'border-choice-edge');
+    });
+
+    it('keeps the focus hand-off through another change to the rack while the removal is under way', () => {
+        const { rerender } = render(rackWith(mockDevices));
+        const remove = screen.getByRole('button', { name: 'Remove Compressor' });
+        remove.focus();
+
+        fireEvent.click(remove);
+        const changed = mockDevices.map((device) => ({ ...device, bypassed: false }));
+        rerender(rackWith(changed));
+        rerender(rackWith(changed.slice(1)));
+
+        expect(screen.getByRole('button', { name: 'Open EQ' })).toHaveFocus();
+    });
+
+    it('moves no focus on when another track is shown while the removal is under way', () => {
+        const { rerender } = render(rackWith(mockDevices));
+        const remove = screen.getByRole('button', { name: 'Remove Compressor' });
+        remove.focus();
+
+        fireEvent.click(remove);
+        const otherDevices = mockDevices.map((device) => ({ ...device, id: `other-${device.id}` }));
+        rerender(
+            <TrackDevicesSection
+                track={{ ...mockTrack, id: 'track-2', devices: otherDevices }}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(document.body).toHaveFocus();
+    });
+
+    // jsdom applies no stylesheet, so what shows the keys is read from their classes.
+    it('gives the head keys their reveal for keyboard focus and for touch', () => {
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+
+        const keys = screen.getByRole('button', { name: 'Remove Compressor' }).parentElement;
+
+        expect(screen.getByTestId('device-card-device-1')).toHaveClass('group/device');
+        expect(keys).toHaveClass('opacity-0', 'group-has-[:focus-visible]/device:opacity-100');
+        expect(keys).toHaveClass('[@media(hover:none)]:static', '[@media(hover:none)]:opacity-100');
+        expect(keys).toHaveClass('[@media(any-pointer:coarse)]:static', '[@media(any-pointer:coarse)]:opacity-100');
+    });
+
+    it('keeps an open editor key shown beside the head, with the kind left clear of it', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockScanState.mockReturnValue({ scannedPlugins: [{ id: 'path-hash', name: 'Shown CLAP', format: 'clap' }] });
+        mockActivationState.mockReturnValue({ byInstanceId: { 'shown-instance': { status: 'active' } } });
+        mockGuiState.mockReturnValue({ byInstanceId: { 'shown-instance': { isOpen: true } } });
+
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'shown-instance', 'Shown CLAP')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        const editorKey = screen.getByRole('button', { name: 'Close editor for Shown CLAP' });
+        const removeKey = screen.getByRole('button', { name: 'Remove Shown CLAP' });
+        expect(editorKey).not.toHaveClass('opacity-0');
+        expect(editorKey.parentElement).not.toHaveClass('opacity-0');
+        expect(editorKey.parentElement).not.toHaveClass('absolute');
+        expect(removeKey).toHaveClass('opacity-0', 'group-has-[:focus-visible]/device:opacity-100');
+        expect(screen.getByText('CLAP')).toHaveClass('min-w-0');
+        expect(screen.getByText('CLAP')).not.toHaveClass('group-hover/device:opacity-0');
     });
 });

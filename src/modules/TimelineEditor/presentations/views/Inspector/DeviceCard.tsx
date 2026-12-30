@@ -131,9 +131,10 @@ const DevicePowerKey = ({ device, unavailable }: { device: Device; unavailable: 
                 aria-hidden="true"
                 className={cn(
                     'size-[5px] rounded-full',
+                    // Unlit, the dot is too faint on the recess floor to be seen without its edge.
                     lit
                         ? 'daw-led [--lamp:var(--color-lamp-play)]'
-                        : 'bg-(--color-lamp-off) forced-colors:border forced-colors:border-[CanvasText]'
+                        : 'border border-choice-edge bg-(--color-lamp-off) forced-colors:border-[CanvasText]'
                 )}
             />
         </Button>
@@ -149,6 +150,7 @@ type DeviceOpenKeyProps = {
 const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): ReactElement => {
     const { Icon, label } = describeDeviceKind(device, slot.scannedFormat);
     const quiet = device.bypassed || slot.unavailable;
+    const editorOpen = slot.editor?.isOpen === true;
 
     return (
         <Button
@@ -182,7 +184,8 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
                     'shrink-[999] truncate text-right text-[11px] leading-[14px]',
                     slot.editor ? 'min-w-[52px]' : 'min-w-[26px]',
                     quiet ? 'text-choice-idle' : 'text-text-secondary',
-                    CONCEALED_CLASS_NAME
+                    // An open editor's key stands beside the head, so the kind has nothing to make room for.
+                    editorOpen ? 'min-w-0' : CONCEALED_CLASS_NAME
                 )}
             >
                 {label}
@@ -199,9 +202,11 @@ type DeviceHeadKeysProps = {
 
 const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactElement => {
     const { editor } = slot;
+    // An open editor's key stays in view, so the keys stand beside the head where nothing lies under them.
+    const beside = editor?.isOpen === true;
 
     return (
-        <div className={cn('absolute inset-y-0 right-0 flex items-center', REVEALED_CLASS_NAME)}>
+        <div className={cn('flex items-center', !beside && ['absolute inset-y-0 right-0', REVEALED_CLASS_NAME])}>
             {editor ? (
                 <Tooltip>
                     <TooltipTrigger asChild>
@@ -225,6 +230,7 @@ const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactE
                 size="icon-sm"
                 aria-label={`Remove ${device.name}`}
                 data-testid={`device-remove-${device.id}`}
+                className={cn(beside && REVEALED_CLASS_NAME)}
                 // Only a key press hands focus on: after a click, Space belongs to transport.
                 onClick={(event) => onRemove(event.detail === 0)}
             >
