@@ -9,7 +9,7 @@ import {
 } from '#/modules/Arrangement/stores';
 import { projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 
-import { readClipPlayheadBeat } from '../clipPlayheadBeat';
+import { readClipBeatAtSongBeat, readClipPlayheadBeat } from '../clipPlayheadBeat';
 
 type MidiNote = Parameters<typeof projectMidiClipPlayback>[0]['notes'][number];
 
@@ -118,6 +118,7 @@ function assertRoundTripPlayback(clip: Clip, playheadBeat: number, clipBeat: num
     expect(matching).toHaveLength(1);
     expect(matching[0]?.startBeat).toBeCloseTo(playheadBeat, 10);
     expect(matching[0]?.beatsIntoNote).toBeUndefined();
+    expect(readClipBeatAtSongBeat(clip.id, playheadBeat)).toBe(clipBeat);
 }
 
 describe('readClipPlayheadBeat', () => {

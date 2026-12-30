@@ -106,6 +106,18 @@ function arrangementPlayheadToClipBeat(playheadBeat: number, placement: ClipPlac
 }
 
 /**
+ * The clip-relative beat that sounds at a given song beat, or `undefined` when
+ * the clip is not in the arrangement or the song beat is outside it.
+ */
+export function readClipBeatAtSongBeat(clipId: string, songBeat: number): number | undefined {
+    const placement = resolveClipPlacement(clipId);
+    if (placement === undefined) {
+        return undefined;
+    }
+    return arrangementPlayheadToClipBeat(songBeat, placement);
+}
+
+/**
  * The clip-relative beat under the transport playhead, or `undefined` when the
  * clip is not in the arrangement or the playhead is outside it. Controller and
  * pitch-bend rows share the note coordinates, so keyboard insertion in their
@@ -116,10 +128,5 @@ function arrangementPlayheadToClipBeat(playheadBeat: number, placement: ClipPlac
  * synchronous path.
  */
 export function readClipPlayheadBeat(clipId: string): number | undefined {
-    const gestureBeat = captureGestureBeat();
-    const placement = resolveClipPlacement(clipId);
-    if (placement === undefined) {
-        return undefined;
-    }
-    return arrangementPlayheadToClipBeat(gestureBeat, placement);
+    return readClipBeatAtSongBeat(clipId, captureGestureBeat());
 }
