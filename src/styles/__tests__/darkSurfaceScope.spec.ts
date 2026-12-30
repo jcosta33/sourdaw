@@ -41,6 +41,7 @@ const resolveScopedToken = (name: string): string => {
 const SCOPE_GROUNDS = ['--surface-deep', '--surface-base', '--surface-default', '--surface-raised'] as const;
 
 const REQUIRED_TOKENS = [
+    '--color-background',
     '--color-foreground',
     '--color-muted-foreground',
     '--color-text-primary',

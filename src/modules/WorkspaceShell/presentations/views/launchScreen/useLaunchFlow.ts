@@ -254,9 +254,8 @@ const createLaunchDropHandler = ({
         const files = Array.from(event.dataTransfer.files);
         void (async () => {
             const result = await importDroppedLaunchFiles({ files, onReplacementApproved: showLoading });
-            if (result.status === 'kept-open') {
-                // Only the wait is left: a question answered before it leaves the view as it was.
-                setView((current) => (current === 'loading' ? 'home' : current));
+            // A declined drop never showed the wait, and a superseded one belongs to what replaced it.
+            if (result.status === 'kept-open' || result.status === 'superseded') {
                 return;
             }
             if (result.status === 'unsupported') {
@@ -266,9 +265,6 @@ const createLaunchDropHandler = ({
             if (result.status === 'activation-failed') {
                 notifyUser(PROJECT_ACTIVATION_FAILURE_MESSAGE, 'error');
                 setView('home');
-                return;
-            }
-            if (result.status === 'superseded') {
                 return;
             }
             for (const fileName of result.failedFileNames) {

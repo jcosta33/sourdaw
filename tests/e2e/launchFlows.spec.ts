@@ -101,22 +101,22 @@ test.describe('Launch Screen & Project Entry', () => {
         test('Template view keeps its place and card size under every category filter', async ({ page }) => {
             await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
 
-            const plate = page.getByRole('region', { name: 'Create a project' });
+            const panel = page.getByRole('tabpanel');
             const tab_list = page.getByRole('tablist', { name: 'Template category' });
             const card = page.getByRole('button', { name: 'Cinematic' });
-            await expect(plate).toBeVisible();
+            await expect(panel).toBeVisible();
             await expect(card).toBeVisible();
 
-            const plate_box = await boxOf(plate, 'Template plate');
+            const panel_box = await boxOf(panel, 'Card area');
             const tabs_box = await boxOf(tab_list, 'Template category tabs');
             const all_card_box = await boxOf(card, 'Cinematic card');
 
             for (const name of ['Music', 'Demos', 'Podcast', 'Film']) {
                 await page.getByRole('tab', { name, exact: true }).click();
                 await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
-                const plate_now = await boxOf(plate, 'Template plate');
+                const panel_now = await boxOf(panel, 'Card area');
                 const tabs_now = await boxOf(tab_list, 'Template category tabs');
-                expect(Math.abs(plate_now.y - plate_box.y)).toBeLessThanOrEqual(1);
+                expect(Math.abs(panel_now.y - panel_box.y)).toBeLessThanOrEqual(1);
                 expect(Math.abs(tabs_now.y - tabs_box.y)).toBeLessThanOrEqual(1);
             }
 
@@ -199,10 +199,16 @@ test.describe('Launch Screen & Project Entry', () => {
         });
 
         test('brings All projects into view when it opens below the start plate', async ({ page }) => {
-            await page.setViewportSize({ width: 900, height: 700 });
+            await page.setViewportSize({ width: 900, height: 360 });
             await wait_for_launch_first_paint(page);
+            const link = page.getByRole('button', { name: 'All projects…' });
+            // The link is on screen, so choosing it scrolls nothing, and the view opens under the start plate,
+            // which runs off the bottom: nothing but the view itself can bring its heading up.
+            await expect(link).toBeInViewport({ ratio: 1 });
+            const plate_box = await boxOf(page.getByTestId('launch-start-plate'), 'Start plate');
+            expect(plate_box.y + plate_box.height).toBeGreaterThan(360);
 
-            await page.getByRole('button', { name: 'All projects…' }).click();
+            await link.click();
 
             await expect(page.getByRole('heading', { name: 'All projects' })).toBeInViewport({ ratio: 1 });
             await expect(page.getByRole('button', { name: 'Back to home' })).toBeFocused();

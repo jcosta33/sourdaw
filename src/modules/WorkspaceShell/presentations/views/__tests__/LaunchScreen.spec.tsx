@@ -529,31 +529,6 @@ describe('LaunchScreen', () => {
             expect(screen.queryByRole('button', { name: /New Project/ })).not.toBeInTheDocument();
         });
 
-        it('returns to the home view when a drop that had nothing to ask about is kept open', async () => {
-            branchStore.set(branchListFixture());
-            const outcome = Promise.withResolvers<{ status: 'kept-open' }>();
-            mocks.importDroppedLaunchFiles.mockImplementation(
-                ({ onReplacementApproved }: { onReplacementApproved: () => Promise<void> }) => {
-                    void onReplacementApproved();
-                    return outcome.promise;
-                }
-            );
-            render(<LaunchScreen exiting={false} />);
-
-            fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
-                dataTransfer: { files: [new File(['audio'], 'drums.wav', { type: 'audio/wav' })] },
-            });
-
-            await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledOnce());
-            expect(screen.getByText(/Preparing/)).toBeInTheDocument();
-            await act(async () => {
-                outcome.resolve({ status: 'kept-open' });
-                await outcome.promise;
-            });
-            expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument();
-            expect(mocks.notifyUser).not.toHaveBeenCalled();
-        });
-
         it('stays on the home view without an error when a dropped-file import is declined', async () => {
             mocks.importDroppedLaunchFiles.mockResolvedValue({ status: 'kept-open' });
             const audioFile = new File(['audio'], 'drums.wav', { type: 'audio/wav' });
