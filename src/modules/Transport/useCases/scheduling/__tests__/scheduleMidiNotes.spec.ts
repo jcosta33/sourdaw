@@ -6657,7 +6657,12 @@ describe('scheduleMidiNotes', () => {
                         {
                             type: 'toaster',
                             deviceId: 'toaster-1',
-                            toasterControls: { ready: true, noteOn: toasterNoteOn, noteOff: vi.fn(), handleCc: vi.fn() },
+                            toasterControls: {
+                                ready: true,
+                                noteOn: toasterNoteOn,
+                                noteOff: vi.fn(),
+                                handleCc: vi.fn(),
+                            },
                         },
                     ];
                 }

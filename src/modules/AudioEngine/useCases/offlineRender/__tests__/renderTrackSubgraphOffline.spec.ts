@@ -3865,9 +3865,7 @@ describe('renderTrackSubgraphOffline', () => {
                 commands.some((command) => command.kind === 'add-send' && command.trackId === source.id)
             ).toBe(false);
             expect(
-                commands.some(
-                    (command) => command.kind === 'schedule-clip' && command.playback.trackId === source.id
-                )
+                commands.some((command) => command.kind === 'schedule-clip' && command.playback.trackId === source.id)
             ).toBe(false);
             const midiCommands = commands.filter(
                 (command): command is Extract<NativeGraphWireCommand, { kind: 'schedule-midi' }> =>
