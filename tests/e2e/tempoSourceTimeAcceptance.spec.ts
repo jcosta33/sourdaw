@@ -588,7 +588,7 @@ async function exportPcm(page: Page): Promise<ReturnType<typeof pcm24Wav>> {
         expect(capture.bytesWritten()).toBeGreaterThan(0);
         expect(capture.abortCount()).toBe(0);
         const pcm = pcm24Wav(await readFile(capture.path));
-        await bakery.getByRole('button', { name: 'Close' }).click();
+        await expect(bakery).toBeHidden({ timeout: 10_000 });
         return pcm;
     } finally {
         await capture.dispose();

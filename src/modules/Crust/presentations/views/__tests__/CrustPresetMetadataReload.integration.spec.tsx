@@ -16,6 +16,7 @@ import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases'
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeUserAppAction,
     reconcileSessionUndoForProject,
     redo,
     registerProductionCommandHandlers,
@@ -42,7 +43,6 @@ import { crustMeterStore, crustStore, getCrustState } from '../../../stores/crus
 import { encodeCrustPresetParameters } from '../../../useCases/crustParamBridge/encodeCrustPresetParameters';
 import { getCrustFactoryPreset } from '../../../useCases/crustPresets';
 import { selectCrustFactoryPreset } from '../../../useCases/selectCrustFactoryPreset';
-import { setCrustPanelUiLevel } from '../../../useCases/setCrustPanelUiLevel';
 import { CrustPanel } from '../CrustPanel';
 
 const updateDeviceParameters = vi.hoisted(() =>
@@ -313,7 +313,15 @@ describe('Crust preset name and loudness target persistence across reload', () =
             expect(getDevice('a').deviceState?.data.streamingPreset).toBe('ebu_r128');
         });
 
-        await act(() => setCrustPanelUiLevel('a', 3));
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: {
+                    deviceId: 'a',
+                    state: { version: 1, data: { ...getDevice('a').deviceState?.data, disclosureTier: 'build' } },
+                },
+            });
+        });
         await waitFor(() => {
             expect(getDevice('a').deviceState?.data.disclosureTier).toBe('build');
             expect(getCrustState('a').patch.uiLevel).toBe(3);

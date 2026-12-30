@@ -438,13 +438,13 @@ function unsafeRepoRelativePathReason(path: string): string | undefined {
         return 'path contains characters outside the repository spec path shape';
     }
     const segments = path.split('/');
-    if (segments.some((segment) => segment === '')) {
+    if (segments.includes('')) {
         return 'path has an empty segment';
     }
-    if (segments.some((segment) => segment === '.')) {
+    if (segments.includes('.')) {
         return 'path has a "." segment';
     }
-    if (segments.some((segment) => segment === '..')) {
+    if (segments.includes('..')) {
         return 'path has a ".." segment';
     }
     return undefined;

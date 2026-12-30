@@ -12,16 +12,14 @@ describe('removeProjectJson', () => {
         vi.resetModules();
     });
 
-    it('clears the synchronous cache and the committed IndexedDB document', async () => {
+    it('clears the committed IndexedDB document', async () => {
         const controls = installFakeIndexedDb();
         const { writeProjectJson } = await import('../writeProjectJson');
         const { removeProjectJson } = await import('../removeProjectJson');
-        const { readProjectJson } = await import('../readProjectJson');
         await writeProjectJson('{}');
 
         removeProjectJson();
 
-        expect(readProjectJson()).toBeNull();
         await vi.waitFor(() => {
             expect(controls.values.has('current')).toBe(false);
         });

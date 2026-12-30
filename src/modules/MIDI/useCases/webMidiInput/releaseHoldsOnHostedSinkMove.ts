@@ -15,12 +15,16 @@ function isSameSink(left: StructuralHostedSink | null, right: StructuralHostedSi
     return left?.trackId === right?.trackId && left?.deviceId === right?.deviceId;
 }
 
-function readTargetInstrumentTrack(): Track | undefined {
+function readTargetTracks(): { targetTrack: Track | undefined; instrumentTrack: Track | undefined } {
     const targetTrackId = getTargetTrackId();
     if (!targetTrackId) {
-        return undefined;
+        return { targetTrack: undefined, instrumentTrack: undefined };
     }
-    return resolveInstrumentTrack(trackStore.value, targetTrackId)?.instrumentTrack;
+    const state = trackStore.value;
+    return {
+        targetTrack: state?.tracks.find((track) => track.id === targetTrackId),
+        instrumentTrack: resolveInstrumentTrack(state, targetTrackId)?.instrumentTrack,
+    };
 }
 
 /**
@@ -36,8 +40,8 @@ function readTargetInstrumentTrack(): Track | undefined {
 export const releaseHoldsOnHostedSinkMove = inject({ releaseNativeLiveHolds, takesCarriedNativeNotes })(
     (deps) =>
         function releaseHoldsOnHostedSinkMove(): void {
-            const instrumentTrack = readTargetInstrumentTrack();
-            const device = resolveStructuralHostedSink(instrumentTrack, deps);
+            const { targetTrack, instrumentTrack } = readTargetTracks();
+            const device = resolveStructuralHostedSink(instrumentTrack, deps, targetTrack);
             const current = instrumentTrack && device ? { trackId: instrumentTrack.id, deviceId: device.id } : null;
             const previous = hostedSinkMoveState.sink;
             hostedSinkMoveState.sink = current;

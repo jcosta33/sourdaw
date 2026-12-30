@@ -44,8 +44,9 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
+import { setGlutenParamWithAudio } from '../../../useCases/glutenParamBridge/setGlutenParamWithAudio';
+import { resetGlutenForProject } from '../../../useCases/resetGlutenForProject';
 import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
-import { setGlutenPanelUiLevel } from '../../../useCases/setGlutenPanelUiLevel';
 import { GlutenPanel } from '../GlutenPanel';
 
 const updateDeviceParam = vi.hoisted(() =>
@@ -179,6 +180,7 @@ describe('Gluten complete editor through the real project action', () => {
     let unsubscribeNotifications: () => void;
 
     beforeEach(async () => {
+        resetGlutenForProject();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
@@ -241,6 +243,7 @@ describe('Gluten complete editor through the real project action', () => {
     });
 
     afterEach(() => {
+        resetGlutenForProject();
         unsubscribeNotifications();
         cleanup();
         clearHandlerRegistry();
@@ -260,7 +263,15 @@ describe('Gluten complete editor through the real project action', () => {
         await act(() =>
             executeUserAppAction({ type: 'setDeviceState', payload: { deviceId: 'a', state: deviceState } })
         );
-        await act(() => setGlutenPanelUiLevel('a', 2));
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: {
+                    deviceId: 'a',
+                    state: { version: 1, data: { ...deviceState.data, disclosureTier: 'shape' } },
+                },
+            });
+        });
         const deviceStateWithDisclosure = { version: 1, data: { ...deviceState.data, disclosureTier: 'shape' } };
         await act(() => executeUserAppAction({ type: 'renameTrack', payload: { trackId: 'track', name: 'Drums' } }));
         const before = structuredClone(rawTrack());
@@ -333,6 +344,51 @@ describe('Gluten complete editor through the real project action', () => {
         expect(preset).toHaveFocus();
         expect(preset).toHaveAttribute('aria-pressed', 'true');
         expectRuntimePreset(GENTLE_GLUE_PARAMETERS);
+    });
+
+    it('keeps a live Threshold preview through an unrelated writing undo on the same device', async () => {
+        render(<GlutenPanel deviceId="a" />);
+        const threshold = screen.getByRole('slider', { name: 'Threshold' });
+        expect(threshold).toHaveAttribute('aria-valuenow', '-27');
+
+        await act(() =>
+            executeUserAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'a', paramId: 'attack', value: 25 },
+            })
+        );
+        await act(async () => {
+            setGlutenParamWithAudio('a', 'threshold', -9, true);
+            await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+        });
+        expect(threshold).toHaveAttribute('aria-valuenow', '-9');
+        expect(updateDeviceParam).toHaveBeenLastCalledWith('track', 'a', 'threshold', -9);
+
+        await act(() => undo());
+
+        expect(rawTrack().devices[0]?.parameterValues.attack).toBeUndefined();
+        expect(rawTrack().devices[0]?.parameterValues.threshold).toBe(-27);
+        expect(threshold).toHaveAttribute('aria-valuenow', '-9');
+        expect(updateDeviceParam.mock.calls.findLast(([, , key]) => key === 'threshold')).toEqual([
+            'track',
+            'a',
+            'threshold',
+            -9,
+        ]);
+
+        act(() => {
+            setGlutenParamWithAudio('a', 'threshold', -9);
+        });
+        await waitFor(() => {
+            expect(rawTrack().devices[0]?.parameterValues.threshold).toBe(-9);
+        });
+        expect(threshold).toHaveAttribute('aria-valuenow', '-9');
+        expect(updateDeviceParam.mock.calls.findLast(([, , key]) => key === 'threshold')).toEqual([
+            'track',
+            'a',
+            'threshold',
+            -9,
+        ]);
     });
 
     it('commits an equal explicit Bus Glue pick as a preset name edit and undoes it to Init', async () => {
@@ -603,8 +659,16 @@ describe('Gluten complete editor through the real project action', () => {
 
     it('restores distinct saved tiers after session loss and admits the same controls', async () => {
         const before = structuredClone(rawTrack().devices.map((device) => device.parameterValues));
-        await setGlutenPanelUiLevel('a', 5);
-        await setGlutenPanelUiLevel('b', 2);
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'a', state: { version: 1, data: { disclosureTier: 'lab' } } },
+            });
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'b', state: { version: 1, data: { disclosureTier: 'shape' } } },
+            });
+        });
         expect(rawTrack().devices.map((device) => device.deviceState)).toEqual([
             { version: 1, data: { disclosureTier: 'lab' } },
             { version: 1, data: { disclosureTier: 'shape' } },

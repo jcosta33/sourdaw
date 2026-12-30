@@ -2,6 +2,12 @@ import type { AudioPreviewIntent } from './AudioPreviewIntent';
 import type { BuiltinLufsMeterReader, BuiltinLufsMeterReading } from './BuiltinLufsMeterReader';
 import type { EngineUseCaseCollaborators } from './EngineDeviceCollaborators';
 import type {
+    CrumbsNoteOnOptions,
+    LevainNoteOnOptions,
+    NoteExpressionRequest,
+    ToasterNoteOnOptions,
+} from './NoteInputRequests';
+import type {
     RuntimeGraphDeltaResult,
     RuntimeGraphProjectRevisionValidator,
     RuntimeGraphTopologyValidator,
@@ -272,14 +278,7 @@ export type BuiltinDeviceNode = {
          * `applyNoteExpression`, which owns the wire-unit conversion for both
          * the live and the scheduled path.
          */
-        noteExpression: (
-            note: number,
-            channel: number,
-            bendSemitones: number,
-            pressure: number,
-            slide: number,
-            sampleFrame?: number
-        ) => void;
+        noteExpression: (request: NoteExpressionRequest) => void;
         allNotesOff: () => void;
         setParam: (name: string, value: number | number[], sampleFrame?: number) => void;
         setPatch?: (patch: Record<string, unknown>) => void;
@@ -289,8 +288,13 @@ export type BuiltinDeviceNode = {
     /** Controls for the Toaster drum machine (MIDI + param updates via MessagePort) */
     toasterControls?: {
         ready: boolean;
-        noteOn: (pad: number, velocity: number, midiNote?: number, sampleFrame?: number) => void;
-        noteOff: (pad: number, sampleFrame?: number) => void;
+        noteOn: (
+            pad: number,
+            velocity: number,
+            midiNote?: number,
+            sampleFrameOrOptions?: number | ToasterNoteOnOptions
+        ) => void;
+        noteOff: (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
         scheduleHit: (hit: ToasterScheduledHit) => void;
         cancelScheduled: () => void;
         allNotesOff: () => void;
@@ -324,14 +328,7 @@ export type BuiltinDeviceNode = {
          * pressure and slide are dropped at the engine, and its registry entry
          * advertises pitch bend alone so the editor never offers those lanes.
          */
-        noteExpression: (
-            midiNote: number,
-            channel: number,
-            bendSemitones: number,
-            pressure: number,
-            slide: number,
-            sampleFrame?: number
-        ) => void;
+        noteExpression: (request: NoteExpressionRequest) => void;
         setParam: (name: string, value: number, sampleFrame?: number) => void;
         /** `stored` marks a move stored clip playback posts, so `discardStoredPedals` can drop it while it is queued. */
         setSustain: (position: number, sampleFrame?: number, stored?: boolean) => void;
@@ -352,15 +349,21 @@ export type BuiltinDeviceNode = {
      *
      * No `noteExpression`: `CrumbsEngine` has no per-note bend, pressure or
      * timbre path, so Crumbs sounds no expression in `LiveNoteControlsByDeviceType` and the
-     * editor never offers those lanes for it. `channel` is accepted on
-     * `noteOn`/`noteOff` only because the shared worklet-synth scheduling path
-     * passes it positionally; the engine releases by pitch.
+     * editor never offers those lanes for it. `channel` scopes scheduled
+     * notes by their MIDI channel, and `voiceId` scopes a live source-owned
+     * voice at the same pitch and channel; a release without either keeps the
+     * legacy pitch-wide behaviour.
      */
     crumbsControls?: {
         ready: boolean;
         startPadAudition: (note: number, velocity: number) => (() => void) | undefined;
-        noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
-        noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
+        noteOn: (
+            note: number,
+            velocity: number,
+            sampleFrame?: number,
+            channelOrOptions?: number | CrumbsNoteOnOptions
+        ) => void;
+        noteOff: (note: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
         allNotesOff: () => void;
         setParam: (name: string, value: number) => void;
         setMode: (mode: string) => void;
@@ -375,19 +378,11 @@ export type BuiltinDeviceNode = {
             note: number,
             velocity: number,
             sampleFrame?: number,
-            channel?: number,
-            articulationId?: number
+            channelOrOptions?: number | LevainNoteOnOptions
         ) => void;
         noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
         /** MPE per-note expression in engine units — see `fermenterControls.noteExpression`. */
-        noteExpression: (
-            note: number,
-            channel: number,
-            bendSemitones: number,
-            pressure: number,
-            slide: number,
-            sampleFrame?: number
-        ) => void;
+        noteExpression: (request: NoteExpressionRequest) => void;
         allNotesOff: () => void;
         /** `stored` marks a move stored clip playback posts, so `discardStoredCc` can drop it while it is queued. */
         handleCc: (cc: number, value: number, sampleFrame?: number, stored?: boolean) => void;

@@ -284,7 +284,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: removed handler 1 and continuous wrappers 6/4/6.
         // All now delegate to prepareFermenterPatchWrite -> Command -> the
         // guarded Arrangement atomic patch owner; none contains a direct sink.
-        'src/modules/Fermenter/useCases/fermenterParamBridge/helpers.ts': 1,
         // Count provenance: new file, measured 1 — the after-commit effect
         // restores only the audible engine from the committed whole patch.
         'src/modules/Fermenter/useCases/reconcileFermenterPatchFromProject.ts': 1,
@@ -535,7 +534,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // 'src/modules/Toaster/useCases/toasterParamBridge/findReadyToasterControlsOnStrip.ts': removed (0),
         // findToasterNodeOnStrip.ts is absent on purpose: measured 0. It is the
         // id-scoping half, shared by every caller, and names neither sink.
-        'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
         // The kit bridge owns one runtime scalar sink for queued kit edits,
         // acquired Master previews, and committed Master reconciliation. The
         // queued path still admits loading placeholders; captured previews keep
@@ -780,7 +778,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AudioEngine/repositories/offlineScheduler/scheduleCompiledEventsOnParam.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationSegments.ts': 4,
-        'src/modules/AudioEngine/repositories/offlineScheduler/scheduleAutomationOnParam.ts': 3,
         // Count provenance: new with the scheduling-owner split — the strip
         // families' compileAutomationEvents import and three calls are the
         // same pure transforms moved from the composition entry; it writes no
@@ -868,7 +865,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // never fires offline, so the live subscriber never runs. No load or
         // hydration sink in the file.
         // 'src/modules/Toaster/useCases/prepareOfflineToaster.ts': removed (0),
-        'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
         'src/modules/Toaster/useCases/toasterSubscriber.ts': 2,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment
         // cross-reference to the sibling offline compiler
@@ -1632,7 +1628,6 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Proof/useCases/proofParamBridge/syncFullPatch.ts',
     'src/modules/Toaster/useCases/loadToasterKit.ts',
     'src/modules/Toaster/useCases/toasterSubscriber.ts',
-    'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/writeToasterKitScalar.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/setToasterPadParam.ts',
     'src/modules/Transport/useCases/scheduling/applyAutomation/applyDeviceParameterLane.ts',

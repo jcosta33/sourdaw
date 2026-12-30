@@ -71,21 +71,20 @@ pub(in crate::scheduler::devices) const GRINDER_PATCH_PRECEDENCE: &[&str] = &["n
 /// ## Why this body declares no latency
 ///
 /// Grinder's DSP reports delay from its circuit stages. A native-carried
-/// strip's Web Audio chain is built and gated shut rather than torn down, so its
-/// `GrinderNode` goes on receiving `latency-changed` from the worklet and
-/// reporting the figure into `externalLatencyRegistry`
-/// (the device registry calls `reportLatency` on ready and on every
-/// change). `getTrackLatency` and `getCompensationDelay` turn that into the
-/// strip's `compensationDelaySeconds`, which the live graph programme and
-/// automation writes fold into what the native engine is
-/// told to play.
+/// strip's Web Audio chain is built and gated shut rather than torn down, so
+/// its `GrinderNode` goes on receiving `latency-changed` from the worklet and
+/// `grinderDescriptor` goes on reporting the figure through `reportLatency`
+/// into `externalLatencyRegistry` on ready and on every change.
+/// `getTrackLatency` and `getCompensationDelay` turn that into the strip's
+/// `compensationDelaySeconds`, which `projectLiveGraphProgramme` and
+/// `projectLiveAutomationWrites` fold into what the native engine is told to
+/// play.
 ///
 /// Declaring a figure through [`GraphCommand::SetEffectLatency`] as well would
 /// therefore compensate one delay twice and push every other device on the
 /// strip late by exactly that figure. That command is not reserved for hosted
-/// plugins — [`BacteriaBody`] declares through it too, paired with the
-/// TypeScript exclusion that keeps its figure out of the registry sum — but
-/// nothing here is on that footing, so this body declares nothing.
+/// plugins — [`BacteriaBody`] declares through it too — but Grinder's figure
+/// still travels the registry, so this body declares nothing.
 pub struct GrinderBody {
     engine: GrinderEngine,
 }

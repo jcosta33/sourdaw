@@ -208,6 +208,7 @@ fn pad_audition_release_preserves_equal_pitch_voices_in_the_native_mix() {
         absolute_occurrence_index: 0,
         articulation_id: None,
         message: daw_engine::plugin_slot::MidiChannelMessage::Note,
+        voice_id: None,
     };
     renderer
         .push(GraphCommand::SendMidiNote(plugin_id, ordinary_note))

@@ -17,31 +17,24 @@ impl ProofChamber {
         self.shimmer_left.enabled = shimmer_enabled;
         self.shimmer_right.enabled = shimmer_enabled;
 
-        //
         self.left_damp.coeff = damp;
         self.right_damp.coeff = damp;
 
-        //
-        //
         // A stored `gravity` that never reaches the tank would leave the knob moving
         // while the render stayed bit-identical across the whole declared range.
         // That is a dead control on the default algorithm, which needs no selection
         // for a user to meet it. The tilt therefore lives here, next to the allpass
         // coefficient it modifies, and nothing else in the loop reads it.
-        //
         // A larger allpass coefficient smears more of each pass into later ones —
         // energy arrives late, which is the reverse swell — and a smaller one lets
         // the signal through sooner, which is an ordinary decay. Gravity therefore
         // tilts that coefficient and nothing else, so the field's documented
         // "-1 to +1: negative = reverse swell, positive = normal" contract and the
         // audible direction agree at every point of the declared range.
-        //
         // The tilt is exactly 1.0 at the shipped default of 0.5, so a project that
         // never wrote `gravity` renders bit-identically to what it rendered before
         // the parameter did anything — the same neutral-at-default constraint
         // `density` was built to (`-0.70 * d`, neutral at its own default of 1.0).
-        // A render-surface guard asserts that identity rather than trusting this
-        // comment.
         //
         // Keeping the neutral point exact matters because the default is what an
         // untouched project stores; any drift changes existing songs.
@@ -93,10 +86,8 @@ impl ProofChamber {
             let dry_l = left[i];
             let dry_r = right[i];
 
-            //
             let mono = (dry_l + dry_r) * 0.5 * input_gain;
 
-            //
             self.predelay.write(mono);
             let predelay = &self.predelay;
             let predelayed = self.predelay_transition.read(|delay| predelay.read(delay));
@@ -104,18 +95,13 @@ impl ProofChamber {
             // Early reflections, tapped off the same point the FDN taps.
             let early = self.early_reflections.process(predelayed);
 
-            //
             let filtered = self.bandwidth_filter.process(predelayed);
 
-            //
             let mut diffused = filtered;
             for ap in self.input_diffusers.iter_mut() {
                 diffused = ap.process(diffused);
             }
 
-            //
-
-            //
             let lfo_l = (self.lfo_phase_l * TAU).sin();
             let lfo_r = (self.lfo_phase_r * TAU).sin();
             self.lfo_phase_l += self.mod_rate / self.sample_rate;
@@ -130,11 +116,8 @@ impl ProofChamber {
             let mod_l = self.excursion * 0.5 * mod_depth * lfo_l;
             let mod_r = self.excursion * 0.5 * mod_depth * lfo_r;
 
-            //
-            //
             let left_in = diffused + self.right_tank_output * decay;
 
-            //
             let base_delay_l = scale_delay(LEFT_MOD_AP_DELAY, self.sample_rate) as f32;
             let mod_delay_l = (base_delay_l + mod_l).max(1.0);
             let ap_read_l = self.left_mod_ap.read_allpass_interp(mod_delay_l);
@@ -142,11 +125,9 @@ impl ProofChamber {
             self.left_mod_ap.write(v_l);
             let mod_ap_out_l = ap_read_l + self.left_mod_ap_gain * v_l;
 
-            //
             self.left_delay_1.write(mod_ap_out_l);
             let d1_out_l = self.left_delay_1.read(self.scaled_delays[0]);
 
-            //
             let damped_l = self.left_damp.process(d1_out_l);
             let mut decayed_l = damped_l * decay;
 
@@ -165,14 +146,11 @@ impl ProofChamber {
             // the decay-linked `dd2` tilted by `gravity`.
             let ap_out_l = self.left_ap.process(decayed_l);
 
-            //
             let shimmer_l = self.shimmer_left.process(ap_out_l);
 
-            //
             self.left_delay_2.write(shimmer_l);
             self.left_tank_output = self.left_delay_2.read(self.scaled_delays[2]);
 
-            //
             let right_in = diffused + self.left_tank_output * decay;
 
             let base_delay_r = scale_delay(RIGHT_MOD_AP_DELAY, self.sample_rate) as f32;
@@ -200,8 +178,6 @@ impl ProofChamber {
 
             self.right_delay_2.write(shimmer_r);
             self.right_tank_output = self.right_delay_2.read(self.scaled_delays[5]);
-
-            //
 
             let mut wet_l = 0.0_f32;
             let mut wet_r = 0.0_f32;
@@ -233,7 +209,6 @@ impl ProofChamber {
             }
 
             //
-            //
             // Same formula as `FdnReverb::process`, so the knob reads the same
             // on both engines. Placed *before* the output EQ and width rather
             // than after: blending afterwards would leave the early half
@@ -245,10 +220,8 @@ impl ProofChamber {
             wet_l = early * (1.0 - el) + wet_l * el;
             wet_r = early * (1.0 - el) + wet_r * el;
 
-            //
             (wet_l, wet_r) = self.output.process(wet_l, wet_r);
 
-            //
             let m = self.smooth_mix;
             left[i] = dry_l * (1.0 - m) + wet_l * m;
             right[i] = dry_r * (1.0 - m) + wet_r * m;
@@ -272,9 +245,6 @@ fn soft_saturate(x: f32, saturation_type: u8) -> f32 {
             let clamped = x.clamp(-1.5, 1.5);
             clamped - clamped * clamped * clamped / 3.0
         }
-        _ => {
-            //
-            x.clamp(-1.0, 1.0)
-        }
+        _ => x.clamp(-1.0, 1.0),
     }
 }

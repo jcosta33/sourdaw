@@ -287,5 +287,6 @@ pub(in crate::scheduler) fn release_note(
         // A release addresses a key; nothing about it selects a sound.
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     }
 }

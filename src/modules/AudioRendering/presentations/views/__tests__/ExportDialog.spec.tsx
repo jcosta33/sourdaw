@@ -652,10 +652,6 @@ vi.mock('../../../useCases/audioExport/writeNativeAudioMixdownFile', () => ({
     writeNativeAudioMixdownFile: mocks.writeNativeAudioMixdownFile,
 }));
 
-vi.mock('../../../useCases/audioExport/writeNativeAudioStemFile', () => ({
-    writeNativeAudioStemFile: mocks.writeNativeAudioStemFile,
-}));
-
 vi.mock('../../../useCases/renderToClip', () => ({
     renderToClip: vi.fn(),
 }));
