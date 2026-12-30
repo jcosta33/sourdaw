@@ -3,7 +3,12 @@ import { setCrustParam } from '../../stores/crustStore';
 
 import { algorithmFromStyle } from './algorithmFromStyle';
 import { createFlushHandlers } from './createFlushHandlers';
-import { captureCrustChoicePreview, isCrustProjectedChoice, takeCrustChoicePreview } from './crustChoicePreviews';
+import {
+    captureCrustChoicePreview,
+    isCrustProjectedChoice,
+    readEffectiveCrustAlgorithm,
+    takeCrustChoicePreview,
+} from './crustChoicePreviews';
 import { crustBridgeDeps, encodeCrustValue, paramBatcher } from './helpers';
 
 const { flushParam: flushCrustParam } = createFlushHandlers(crustBridgeDeps);
@@ -61,11 +66,18 @@ export function setCrustParamWithAudio<Key extends keyof CrustPatch>(
             flushCrustParam(batchKey, entry);
             return;
         }
+        const effectiveAlgorithm = key === 'style' ? readEffectiveCrustAlgorithm(deviceId) : undefined;
         const fields = takeCrustChoicePreview(deviceId, key);
         if (!fields) {
             return;
         }
         const derived = key === 'style' ? fields.get('algorithm') : undefined;
         flushCrustParam(batchKey, { ...entry, derivedAlgorithm: derived });
+        if (key === 'style' && derived === undefined && effectiveAlgorithm !== undefined) {
+            const target = crustBridgeDeps.resolveEligibleDeviceWriteTarget(deviceId);
+            if (target.status === 'eligible') {
+                crustBridgeDeps.updateDeviceParam(target.trackId, deviceId, 'algorithm', effectiveAlgorithm);
+            }
+        }
     });
 }

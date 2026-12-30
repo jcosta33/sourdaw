@@ -5,7 +5,7 @@ import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 
 import { type CrustPatch } from '../../models/CrustPatch';
 
-import { paramBatcher } from './helpers';
+import { ALGORITHM_INDEX, paramBatcher } from './helpers';
 
 export const CRUST_SWITCH_FIELDS = [
     'attackAuto', 'releaseAuto', 'truePeak', 'satEnabled', 'deltaListen', 'unityGain', 'scHpfEnabled',
@@ -175,4 +175,19 @@ export function takeCrustChoicePreview(deviceId: string, key: string): Map<strin
     const fields = currentFields(preview);
     previews.delete(compositeKey);
     return fields;
+}
+
+export function readEffectiveCrustAlgorithm(deviceId: string): number | undefined {
+    const preview = readCrustChoicePreviews(deviceId).algorithm;
+    const target = resolveEligibleDeviceWriteTarget(deviceId);
+    if (target.status !== 'eligible') {
+        return undefined;
+    }
+    const device = trackStore.value?.tracks
+        .find((track) => track.id === target.trackId)
+        ?.devices.find((candidate) => candidate.id === deviceId);
+    const value = preview ?? device?.parameterValues.algorithm;
+    return typeof value === 'number' && Object.values(ALGORITHM_INDEX).some((index) => index === value)
+        ? value
+        : undefined;
 }
