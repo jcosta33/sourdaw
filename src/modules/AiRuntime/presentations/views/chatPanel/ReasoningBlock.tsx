@@ -27,7 +27,7 @@ export function ReasoningBlock({ reasoning, isStreaming }: { reasoning: string; 
                 aria-expanded={expanded}
                 aria-controls={regionId}
                 aria-label={expanded ? 'Collapse reasoning' : 'Expand reasoning'}
-                className="-ml-[3px] h-6 gap-[5px] text-[11px] leading-[14px] text-text-tertiary hover:text-text-secondary"
+                className="mt-0.5 -ml-[3px] h-6 gap-[5px] text-[11px] leading-[14px] text-text-tertiary hover:text-text-secondary"
             >
                 {expanded ? <ChevronDown className="size-2.5" /> : <ChevronRight className="size-2.5" />}
                 Reasoning
@@ -37,7 +37,7 @@ export function ReasoningBlock({ reasoning, isStreaming }: { reasoning: string; 
                     id={regionId}
                     role="region"
                     aria-label="Reasoning content"
-                    className="w-full max-h-[200px] overflow-y-auto whitespace-pre-wrap break-words pl-[15px] text-xs leading-[18px] text-text-tertiary"
+                    className="mb-2 w-full max-h-[200px] overflow-y-auto whitespace-pre-wrap break-words pl-[15px] text-[11px] leading-4 text-text-tertiary"
                 >
                     {reasoning}
                     {isStreaming ? (

@@ -1,6 +1,5 @@
 import { type ReactElement } from 'react';
 
-import { LED } from '#/components/daw/LED';
 import { SafeMarkdown } from '#/components/SafeMarkdown';
 
 import { type ChatMessage } from '../../../models/Chat';
@@ -58,7 +57,10 @@ function ChatMessageBody({ msg }: { msg: ChatMessage }): ReactElement {
     }
     return (
         <div className="flex items-start gap-[7px]">
-            <LED on variant="red" className="mt-[5.5px] size-[7px] shrink-0" />
+            <span
+                aria-hidden="true"
+                className="daw-led mt-[5.5px] size-[7px] shrink-0 rounded-full [--lamp:var(--color-lamp-record)]"
+            />
             <span className="sr-only">Failed</span>
             <div className="min-w-0 flex-1">
                 <ChatMessageContent msg={msg} />
