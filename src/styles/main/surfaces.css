@@ -238,3 +238,55 @@
     background-color: var(--color-screen);
     --tw-shadow: var(--shadow-screen);
 }
+
+/* The segments of a waiting bar, with a lit run that travels along them; still where motion is reduced. */
+@utility daw-segment-bar {
+    background-color: var(--color-screen);
+    box-shadow: var(--shadow-recess);
+
+    &::before,
+    &::after {
+        content: '';
+        position: absolute;
+        inset: 3px 4px;
+    }
+
+    &::before {
+        background: repeating-linear-gradient(90deg, var(--color-progress-off) 0 2px, transparent 2px 4px);
+    }
+
+    &::after {
+        background: repeating-linear-gradient(90deg, var(--color-progress-lit) 0 2px, transparent 2px 4px);
+        clip-path: inset(0 84px 0 72px);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        &::after {
+            animation: daw-segment-run 1.8s steps(69) infinite;
+        }
+    }
+
+    @media (forced-colors: active) {
+        forced-color-adjust: none;
+        background-color: Canvas;
+        outline: 1px solid CanvasText;
+
+        &::before {
+            background: repeating-linear-gradient(90deg, GrayText 0 2px, transparent 2px 4px);
+        }
+
+        &::after {
+            background: repeating-linear-gradient(90deg, CanvasText 0 2px, transparent 2px 4px);
+        }
+    }
+}
+
+@keyframes daw-segment-run {
+    from {
+        clip-path: inset(0 216px 0 -60px);
+    }
+
+    to {
+        clip-path: inset(0 -60px 0 216px);
+    }
+}

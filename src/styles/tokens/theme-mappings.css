@@ -90,6 +90,8 @@
     --text-label: 0.75rem;
     --text-value: 0.75rem;
     --text-body: 0.75rem;
+    /* The title of a screen that stands in for the app: the name being opened, or what went wrong. */
+    --text-heading: 1.4375rem;
 
     /* Each size carries the weight for its on-screen size (`--text-<name>--font-weight`), so a utility
        of that size sets it. The default Tailwind steps are listed too, since a size's weight is set here. */
@@ -102,6 +104,7 @@
     --text-label--font-weight: var(--weight-small);
     --text-value--font-weight: var(--weight-small);
     --text-body--font-weight: var(--weight-small);
+    --text-heading--font-weight: var(--weight-large);
     --text-xs--font-weight: var(--weight-small);
     --text-sm--font-weight: var(--weight-medium);
     --text-base--font-weight: var(--weight-medium);
@@ -175,4 +178,11 @@
     --color-screen-reduction: #f0ae62;
     /* Meter tints are composited over the bed at this alpha; Light uses a higher one so the tints keep 3:1 on the well */
     --screen-dim-alpha: 0.75;
+
+    /* The waiting bar: segments at rest, and the lit window that travels along them. */
+    --color-progress-off: #1a1715;
+    --color-progress-lit: #f4c47c;
+    /* The sound bars and dots round the loaf, where they are inked rather than drawn from their art. */
+    --color-logo-bar: #fdd1a1;
+    --color-logo-dot: #eea34b;
 }

@@ -1,3 +1,6 @@
+import { DawFailureScreen } from '#/components/daw/DawFailureScreen';
+import { Button } from '#/components/ui/button';
+
 type DesktopStartupErrorProps = {
     onReload: () => void;
     message?: string;
@@ -7,25 +10,28 @@ export function DesktopStartupError({
     onReload,
     message = 'The desktop connection did not load. Reload Sourdaw to try starting it again.',
 }: DesktopStartupErrorProps) {
+    // The desktop connection may be what failed, so the strip that moves the window is judged from the user agent.
+    const { userAgent } = navigator;
+    const needsTitleStrip = userAgent.includes('Electron/') && !userAgent.includes('Windows');
+
     return (
-        <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-            <section
-                aria-labelledby="desktop-startup-error-title"
-                className="daw-floating-surface w-full max-w-md rounded-lg p-6 text-center"
+        <main className="h-screen w-screen">
+            <DawFailureScreen
+                title="Sourdaw could not start"
+                titleId="desktop-startup-error-title"
+                note={message}
                 role="alert"
-            >
-                <h1 id="desktop-startup-error-title" className="text-lg font-semibold">
-                    Sourdaw could not start
-                </h1>
-                <p className="mt-2 text-sm text-muted-foreground">{message}</p>
-                <button
-                    className="mt-5 rounded border border-border bg-surface-raised px-4 py-2 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    onClick={onReload}
-                    type="button"
-                >
-                    Reload Sourdaw
-                </button>
-            </section>
+                titleStrip={
+                    needsTitleStrip ? (
+                        <div data-title-strip className="desktop-titlebar-region--frameless h-7 shrink-0" />
+                    ) : null
+                }
+                actions={
+                    <Button variant="primary" type="button" onClick={onReload}>
+                        Reload Sourdaw
+                    </Button>
+                }
+            />
         </main>
     );
 }

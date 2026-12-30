@@ -61,15 +61,35 @@ describe('ErrorBoundary', () => {
         expect(fallback?.style.height).toBe('100%');
         expect(screen.getByRole('button', { name: 'Try Again' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Reload App' })).toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: 'Sourdaw logo' })).not.toBeInTheDocument();
     });
 
     it('sizes the fallback to the viewport by default', () => {
-        render(
+        const { container } = render(
             <ErrorBoundary>
                 <MaybeThrow />
             </ErrorBoundary>
         );
 
-        expect(screen.getByText('Something went wrong').parentElement?.style.height).toBe('100vh');
+        expect(container.firstElementChild).toHaveStyle({ height: '100vh' });
+    });
+
+    it('says what to do above the message and offers both ways out on the page', () => {
+        render(
+            <ErrorBoundary titleStrip={<div data-testid="title-strip" />}>
+                <MaybeThrow />
+            </ErrorBoundary>
+        );
+
+        const advice = screen.getByText(
+            "Sourdaw hit a problem it couldn't recover from. Try again, or reload the app."
+        );
+        expect(advice.compareDocumentPosition(screen.getByText('unit-test failure'))).toBe(
+            Node.DOCUMENT_POSITION_FOLLOWING
+        );
+        expect(screen.getByRole('button', { name: 'Try Again' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Reload App' })).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Sourdaw logo' })).toBeInTheDocument();
+        expect(screen.getByTestId('title-strip')).toBeInTheDocument();
     });
 });

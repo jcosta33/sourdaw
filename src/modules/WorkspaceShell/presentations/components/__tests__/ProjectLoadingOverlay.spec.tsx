@@ -7,7 +7,7 @@ describe('ProjectLoadingOverlay', () => {
     it('should render branding and a loading quip', () => {
         const { container } = render(<ProjectLoadingOverlay />);
         expect(screen.getByText('Sourdaw')).toBeInTheDocument();
-        expect(container.textContent).toMatch(/\.\.\./);
+        expect(container.textContent).toMatch(/…/);
     });
 
     it('exposes a polite busy status region that can take focus and hides decorative quips from assistive tech', () => {

@@ -14,6 +14,7 @@ vi.mock('@tanstack/react-router', () => ({
 // Mock AppShell
 vi.mock('#/modules/WorkspaceShell/presentations/views', () => ({
     AppShell: ({ children }: { children: ReactNode }) => <div data-testid="app-shell">{children}</div>,
+    UnlitTitleStrip: () => null,
     WorkspaceMobileGate: ({ children }: { children: ReactNode }) => <div data-testid="mobile-gate">{children}</div>,
 }));
 
@@ -40,5 +41,6 @@ describe('RootError', () => {
         render(<RootError />);
         expect(screen.getByText('Something went wrong')).toBeInTheDocument();
         expect(screen.getByText(/An unexpected error occurred/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Reload App' })).toBeInTheDocument();
     });
 });
