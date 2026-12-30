@@ -47,8 +47,7 @@ export const LaunchAllProjects = ({ flow }: FlowProps): ReactElement => {
     const goHome = (): void => {
         // The Back key leaves with this view, so the focus goes first to the key that opens the view. A view
         // opened from the app menu may have none.
-        const opener =
-            document.getElementById('launch-all-projects') ?? document.getElementById('launch-new-project');
+        const opener = document.getElementById('launch-all-projects') ?? document.getElementById('launch-new-project');
         opener?.focus();
         flow.setView('home');
     };
