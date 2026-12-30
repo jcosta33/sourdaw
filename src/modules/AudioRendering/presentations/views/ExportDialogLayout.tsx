@@ -1,21 +1,20 @@
 import { type ReactElement, type ReactNode } from 'react';
 
-import { Flame } from 'lucide-react';
+import { X } from 'lucide-react';
 
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
+import { Button } from '#/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
 
 import { BrowserExportUnavailableNotice } from './BrowserExportUnavailableNotice';
 import { ExportDialogFooter, type ExportDialogFooterProps } from './ExportDialogChrome';
 
 const ExportDialogHeader = (): ReactElement => (
-    <DialogHeader className="px-6 pb-4 pt-6 border-b border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]">
-        <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-            <Flame className="size-4 text-orange-500" />
-            Export audio
-        </DialogTitle>
-        <p className="mt-0.5 text-xs tracking-wide text-muted-foreground">
+    <DialogHeader className="min-h-[58px] flex-row items-baseline gap-3 px-6 pt-[17px] pb-[15px] text-left">
+        <DialogTitle className="text-xl leading-[26px] font-light whitespace-nowrap">Export audio</DialogTitle>
+        {/* The right padding keeps the line clear of the close key. */}
+        <p className="pr-8 text-caption leading-[15px] text-text-tertiary">
             The Sourdaw bakery — fresh mixes, ready to share.
         </p>
     </DialogHeader>
@@ -37,19 +36,25 @@ export const ExportDialogLayout = (props: ExportDialogLayoutProps): ReactElement
     >
         <DialogContent
             aria-describedby={props.browserExportDescriptionId}
-            size="lg"
             frame="flush"
-            className="max-h-[calc(100vh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto]"
-            showCloseButton={!props.exporting && props.progress !== 100}
+            className="max-h-[calc(100dvh-2rem)] w-[860px] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-[calc(100vw-2rem)]"
+            showCloseButton={false}
         >
             <ExportDialogHeader />
-            <DawDialogBody scrollable className="gap-4 px-6 py-5 scroll-pb-5">
+            <DawDialogBody scrollable className="@container gap-4 px-6 pt-0 pb-5 scroll-pb-5">
                 <BrowserExportUnavailableNotice unavailable={props.browserExportUnavailable} />
                 {props.children}
             </DawDialogBody>
-            <DawDialogFooter align="end" className="px-6">
+            <DawDialogFooter align="end" className="gap-3 px-6 py-4">
                 <ExportDialogFooter {...props} />
             </DawDialogFooter>
+            {!props.exporting && props.progress !== 100 ? (
+                <DialogClose asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label="Close" className="absolute top-[17px] right-4">
+                        <X className="size-4" aria-hidden="true" />
+                    </Button>
+                </DialogClose>
+            ) : null}
         </DialogContent>
     </Dialog>
 );

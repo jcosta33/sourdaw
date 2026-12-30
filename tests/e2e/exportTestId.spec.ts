@@ -24,7 +24,8 @@ test.describe('Export dialog — test-id targeted', () => {
         await expect(stems).toBeVisible();
 
         // Mixdown is the default active mode.
-        await expect(mixdown).toHaveAttribute('aria-pressed', 'true');
+        await expect(mixdown).toBeChecked();
+        await expect(stems).not.toBeChecked();
     });
 
     test('cancel button closes the export dialog', async ({ page }) => {

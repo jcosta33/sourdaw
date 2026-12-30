@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { type ReactNode } from 'react';
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -238,6 +238,8 @@ function initializeNativeWriterMocks(): void {
 
 vi.mock('#/components/ui/dialog', () => ({
     Dialog: ({ open, children }: { open?: boolean; children?: ReactNode }) => (open ? <div>{children}</div> : null),
+    // The corner close belongs to the real dialog; here only the footer's keys are under test.
+    DialogClose: () => null,
     DialogContent: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     DialogHeader: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     DialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
@@ -719,7 +721,7 @@ function setProjectTracks(tracks: TestTrack[]): void {
 
 async function startRenderToClip(): Promise<number> {
     vi.mocked(renderToClip).mockResolvedValue({ trackId: 'track-1', clipId: 'clip-new', audioBufferId: 'rendered-1' });
-    fireEvent.click(screen.getByRole('button', { name: /render to clip/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
 
     await waitFor(() => {
@@ -893,29 +895,29 @@ describe('ExportDialog', () => {
         render(<ExportDialog open onClose={vi.fn()} />);
 
         expect(screen.getByRole('heading', { name: 'Export audio' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Mixdown (Whole loaf)' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Stems (Slices)' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Render to clip (Inline)' })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: 'Mixdown (Whole loaf)' })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: 'Stems (Slices)' })).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: 'Render to clip (Inline)' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Export mixdown' })).toBeInTheDocument();
         expect(screen.getByText(/The Sourdaw bakery/)).toBeInTheDocument();
     });
 
-    it('presses exactly the chosen export type', () => {
+    it('checks exactly the chosen export type', () => {
         render(<ExportDialog open onClose={vi.fn()} />);
-        const pressed = () =>
+        const checked = () =>
             ['Mixdown (Whole loaf)', 'Stems (Slices)', 'Render to clip (Inline)'].map((name) =>
-                screen.getByRole('button', { name }).getAttribute('aria-pressed')
+                screen.getByRole('radio', { name }).getAttribute('aria-checked')
             );
-        expect(pressed()).toEqual(['true', 'false', 'false']);
+        expect(checked()).toEqual(['true', 'false', 'false']);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Stems (Slices)' }));
-        expect(pressed()).toEqual(['false', 'true', 'false']);
+        fireEvent.click(screen.getByRole('radio', { name: 'Stems (Slices)' }));
+        expect(checked()).toEqual(['false', 'true', 'false']);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Render to clip (Inline)' }));
-        expect(pressed()).toEqual(['false', 'false', 'true']);
+        fireEvent.click(screen.getByRole('radio', { name: 'Render to clip (Inline)' }));
+        expect(checked()).toEqual(['false', 'false', 'true']);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Mixdown (Whole loaf)' }));
-        expect(pressed()).toEqual(['true', 'false', 'false']);
+        fireEvent.click(screen.getByRole('radio', { name: 'Mixdown (Whole loaf)' }));
+        expect(checked()).toEqual(['true', 'false', 'false']);
     });
 
     it.each([
@@ -1280,7 +1282,7 @@ describe('ExportDialog', () => {
         expect(audioBufferToMp3).not.toHaveBeenCalled();
         fireEvent.click(screen.getByTestId('export-mode-stems'));
         expect(screen.getByRole('combobox', { name: 'Delivery preset' })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: /render to clip/i }));
+        fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
         expect(screen.queryByRole('combobox', { name: 'Delivery preset' })).not.toBeInTheDocument();
         expect(screen.queryByRole('textbox', { name: 'Episode title' })).not.toBeInTheDocument();
     });
@@ -1381,7 +1383,7 @@ describe('ExportDialog', () => {
 
         await act(async () => restoring.resolve(0));
         await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(1));
-        await waitFor(() => expect(screen.getByRole('button', { name: /stems/i })).toBeEnabled());
+        await waitFor(() => expect(screen.getByRole('radio', { name: /stems/i })).toBeEnabled());
         expect(screen.getByText(/Export complete/)).toBeInTheDocument();
         expect(callsWhileRestoring).toEqual({ mixdown: 0, stems: 0, wav: 0, mp3: 0, flac: 0, commit: 0 });
         const expectedStemCount = mode === 'stem' ? 1 : 0;
@@ -1652,6 +1654,8 @@ describe('ExportDialog', () => {
     }
 
     function stopFollowingHostedSnapshots(): void {
+        // A mounted dialog would call fewer hooks once the subscribing mock is gone, so it goes first.
+        cleanup();
         externalPluginTailStore.set({ tailSamplesByInstanceId: {} });
         engineRtDiagnosticsStore.set(defaultEngineRtDiagnosticsState);
         mocks.useStore.mockImplementation(
@@ -1659,21 +1663,22 @@ describe('ExportDialog', () => {
         );
     }
 
-    it('repaints the detected tail label from the hosted tail store and sizes the render from the same figure', async () => {
+    it('repaints the locked tail field from the hosted tail store and sizes the render from the same figure', async () => {
         const hostedRate = 48_000;
         await followHostedSnapshots();
         engineRtDiagnosticsStore.set({ ...defaultEngineRtDiagnosticsState, nativeEngineObserved: true });
         externalPluginTailStore.set({ tailSamplesByInstanceId: { 'inst-1': 3 * hostedRate } });
         try {
             render(<ExportDialog open={true} onClose={vi.fn()} />);
-            expect(screen.getByText('3.00s detected')).toBeInTheDocument();
+            const tail = screen.getByRole('spinbutton', { name: /tail seconds/i });
+            expect(tail).toBeDisabled();
+            expect(tail).toHaveValue(3);
 
             act(() => {
                 externalPluginTailStore.set({ tailSamplesByInstanceId: { 'inst-1': 10 * hostedRate } });
             });
 
-            expect(await screen.findByText('10.00s detected')).toBeInTheDocument();
-            expect(screen.queryByText('3.00s detected')).not.toBeInTheDocument();
+            await waitFor(() => expect(tail).toHaveValue(10));
             fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
             await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
             expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: 10 }));
@@ -1682,19 +1687,21 @@ describe('ExportDialog', () => {
         }
     });
 
-    it('repaints the detected tail label when the engine rate its frames are read in changes', async () => {
+    it('repaints the locked tail field when the engine rate its frames are read in changes', async () => {
         await followHostedSnapshots();
         externalPluginTailStore.set({ tailSamplesByInstanceId: { 'inst-1': 5 * 48_000 } });
         try {
             render(<ExportDialog open={true} onClose={vi.fn()} />);
             // No engine yet: the figure has no rate to be read in.
             expect(screen.getByText('2.00s minimum (0.00s detected)')).toBeInTheDocument();
+            expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
 
             act(() => {
                 engineRtDiagnosticsStore.set({ ...defaultEngineRtDiagnosticsState, nativeEngineObserved: true });
             });
 
-            expect(await screen.findByText('5.00s detected')).toBeInTheDocument();
+            await waitFor(() => expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(5));
+            expect(screen.queryByText('2.00s minimum (0.00s detected)')).not.toBeInTheDocument();
         } finally {
             stopFollowingHostedSnapshots();
         }
@@ -1751,6 +1758,7 @@ describe('ExportDialog', () => {
         await startMixdownExport();
 
         expect(screen.getByText('2.00s minimum (0.00s detected)')).toBeInTheDocument();
+        expect(screen.getByRole('spinbutton', { name: /tail seconds/i })).toHaveValue(2);
         expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: 2 }));
     });
 
@@ -1810,7 +1818,25 @@ describe('ExportDialog', () => {
         }
     );
 
-    it('draws an available unchosen render range bright and an unavailable one quiet', () => {
+    it('chooses the next available render range with the Down arrow key', async () => {
+        const noLoop = mocks.transportStore.value;
+        mocks.transportStore.value = { loopStart: 0, loopEnd: 8 };
+
+        try {
+            render(<ExportDialog open onClose={vi.fn()} />);
+            const range = screen.getByRole('radiogroup', { name: 'Render range' });
+            const whole = within(range).getByRole('radio', { name: 'Whole project' });
+
+            whole.focus();
+            fireEvent.keyDown(whole, { key: 'ArrowDown' });
+
+            await waitFor(() => expect(within(range).getByRole('radio', { name: /^Loop region/ })).toBeChecked());
+        } finally {
+            mocks.transportStore.value = noLoop;
+        }
+    });
+
+    it('offers an available unchosen render range and quiets an unavailable one', () => {
         const noLoop = mocks.transportStore.value;
         mocks.transportStore.value = { loopStart: 0, loopEnd: 8 };
 
@@ -1821,10 +1847,10 @@ describe('ExportDialog', () => {
             const unavailable = within(range).getByRole('radio', { name: 'Marquee selection (none)' });
 
             expect(available).not.toBeChecked();
-            expect(available.closest('label')).toHaveClass('text-text-primary', 'hover:bg-choice-fill-hover');
-            expect(available.closest('label')).not.toHaveClass('text-label-unavailable');
-            expect(unavailable.closest('label')).toHaveClass('text-label-unavailable');
-            expect(unavailable.closest('label')).not.toHaveClass('text-text-primary');
+            expect(available).toBeEnabled();
+            expect(available).toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover');
+            expect(unavailable).toBeDisabled();
+            expect(unavailable).toHaveClass('daw-key-quiet', 'disabled:pointer-events-none');
         } finally {
             mocks.transportStore.value = noLoop;
         }
@@ -1889,7 +1915,7 @@ describe('ExportDialog', () => {
             render(<ExportDialog open={true} onClose={vi.fn()} />);
             fireEvent.click(screen.getByRole('checkbox', { name: /auto-detect/i }));
             fireEvent.change(screen.getByRole('spinbutton', { name: /tail seconds/i }), { target: { value: '0' } });
-            fireEvent.click(screen.getByRole('button', { name: mode }));
+            fireEvent.click(screen.getByRole('radio', { name: mode }));
             fireEvent.click(screen.getByRole('button', { name: action }));
             await waitFor(() => {
                 expect(mocks.renderOffline.mock.calls.length + mocks.exportStems.mock.calls.length).toBe(1);
@@ -1967,7 +1993,7 @@ describe('ExportDialog', () => {
             mocks.renderOffline.mockClear();
             const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
             try {
-                fireEvent.click(screen.getByRole('button', { name: /render to clip \(inline\)/i }));
+                fireEvent.click(screen.getByRole('radio', { name: /render to clip \(inline\)/i }));
                 fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
                 await waitFor(() => {
                     expect(renderToClip).toHaveBeenCalledTimes(1);
@@ -2154,7 +2180,7 @@ describe('ExportDialog', () => {
         );
 
         render(<ExportDialog open={true} onClose={vi.fn()} />);
-        fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+        fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
         fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
 
         await waitFor(() => {
@@ -2219,7 +2245,7 @@ describe('ExportDialog', () => {
         mocks.encodeWav.mockReturnValue(encoding.promise);
 
         render(<ExportDialog open={true} onClose={vi.fn()} />);
-        fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+        fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
         fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
         await waitFor(() => {
             expect(mocks.encodeWav).toHaveBeenCalledTimes(1);
@@ -2485,7 +2511,7 @@ describe('ExportDialog', () => {
                 ])
             );
             render(<ExportDialog open={true} onClose={vi.fn()} />);
-            fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+            fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
             fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
         };
 
@@ -2614,7 +2640,7 @@ describe('ExportDialog', () => {
 
         const startStemExport = (): void => {
             render(<ExportDialog open={true} onClose={vi.fn()} />);
-            fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+            fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
             fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
         };
 
@@ -2687,7 +2713,7 @@ describe('ExportDialog', () => {
                 mocks.renderOffline.mockReturnValue(promise);
             });
             render(<ExportDialog open={true} onClose={vi.fn()} />);
-            fireEvent.click(screen.getByRole('button', { name: /render to clip/i }));
+            fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
             fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
             return cancelRenderInFlight(
                 () => expect(mocks.renderOffline).toHaveBeenCalledTimes(1),
@@ -2863,7 +2889,7 @@ describe('ExportDialog', () => {
             } else {
                 setProjectTracks([{ id: 'delay', name: 'Delay Bus', kind: 'audio', clips: [] }]);
                 render(<ExportDialog open={true} onClose={vi.fn()} />);
-                fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+                fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
                 fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
             }
             await waitFor(() => {
@@ -2972,7 +2998,7 @@ describe('ExportDialog', () => {
                 { id: 'track-lead', name: 'Lead', kind: 'audio', clips: [] },
             ]);
             render(<ExportDialog open={true} onClose={vi.fn()} />);
-            fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+            fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
             fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
             await waitFor(() => {
                 expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1);
@@ -3843,7 +3869,7 @@ describe('ExportDialog', () => {
             abort: vi.fn().mockResolvedValue(undefined),
         };
         try {
-            fireEvent.click(screen.getByRole('button', { name: /render to clip/i }));
+            fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
             fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
             await act(async () => oldRenderStarted.promise);
             fireEvent.click(screen.getByRole('button', { name: /cancel export/i }));
@@ -3858,7 +3884,7 @@ describe('ExportDialog', () => {
             vi.mocked(isNativeProjectRuntimeAvailable).mockReturnValue(false);
             vi.stubGlobal('showSaveFilePicker', async () => ({ createWritable: async () => currentWritable }));
             view.rerender(<ExportDialog open onClose={vi.fn()} />);
-            fireEvent.click(screen.getByRole('button', { name: /mixdown/i }));
+            fireEvent.click(screen.getByRole('radio', { name: /mixdown/i }));
             fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
             await act(async () => currentWriteStarted.promise);
 
@@ -3937,7 +3963,7 @@ describe('ExportDialog', () => {
                     audioBufferId: 'rendered-1',
                 });
                 const view = render(<ExportDialog open onClose={onClose} />);
-                fireEvent.click(screen.getByRole('button', { name: /render to clip/i }));
+                fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
                 fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
                 await waitForUnderFakeTimers(() =>
                     expect(mocks.notifyUser).toHaveBeenCalledWith('Rendered audio placed as a new clip', 'success')
@@ -4014,7 +4040,7 @@ describe('ExportDialog', () => {
                 const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
                 try {
                     const view = render(<ExportDialog open onClose={vi.fn()} />);
-                    fireEvent.click(screen.getByRole('button', { name: modeButton }));
+                    fireEvent.click(screen.getByRole('radio', { name: modeButton }));
                     fireEvent.click(screen.getByRole('button', { name: startButton }));
                     await act(async () => renderStarted.promise);
                     fireEvent.click(screen.getByRole('button', { name: /cancel export/i }));
@@ -4049,7 +4075,7 @@ describe('ExportDialog', () => {
             });
             try {
                 const view = render(<ExportDialog open onClose={vi.fn()} />);
-                fireEvent.click(screen.getByRole('button', { name: /render to clip/i }));
+                fireEvent.click(screen.getByRole('radio', { name: /render to clip/i }));
                 fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
                 await act(async () => renderStarted.promise);
 
@@ -4283,7 +4309,7 @@ describe('ExportDialog', () => {
             twoStems();
             await encodeRealWav();
             render(<ExportDialog open={true} onClose={vi.fn()} />);
-            fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+            fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
             expect(screen.getByRole('checkbox', { name: 'WAV loudness reports' })).not.toBeChecked();
             fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
             await expectSucceededExportState();
@@ -4300,7 +4326,7 @@ describe('ExportDialog', () => {
             twoStems();
             await encodeRealWav();
             render(<ExportDialog open={true} onClose={vi.fn()} />);
-            fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+            fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
             fireEvent.click(screen.getByRole('checkbox', { name: 'WAV loudness reports' }));
             fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
             await expectSucceededExportState();
@@ -4334,7 +4360,7 @@ describe('ExportDialog', () => {
             [
                 'an MP3 beside the WAV stems',
                 () => {
-                    fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+                    fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
                     fireEvent.click(screen.getByTestId('export-format-mp3'));
                 },
             ],
@@ -4357,7 +4383,7 @@ describe('ExportDialog', () => {
             await encodeRealWav();
             mocks.writeNativeAudioStemFile.mockRejectedValueOnce(new Error('disk full'));
             render(<ExportDialog open={true} onClose={vi.fn()} />);
-            fireEvent.click(screen.getByRole('button', { name: /stems/i }));
+            fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
             fireEvent.click(screen.getByRole('checkbox', { name: 'WAV loudness reports' }));
             fireEvent.click(screen.getByRole('button', { name: /export stems/i }));
             expect(await screen.findByText('Export incomplete: disk full')).toBeInTheDocument();

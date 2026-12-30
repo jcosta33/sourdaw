@@ -4,6 +4,7 @@ import { Stack } from '#/components/layout';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type SampleRecord } from '../../../models/LibraryTypes';
+import { type SongFitReader } from '../../../models/SampleSongFit';
 import { setFavoritesOnly, setSearchQuery, type LibraryState } from '../../../stores/libraryStore';
 import { canConnectFolder } from '../../../useCases/connectFolder/canConnectFolder';
 import { connectFolder } from '../../../useCases/connectFolder/connectFolder';
@@ -28,6 +29,7 @@ import {
     LibraryStatusLine,
 } from './LibraryBrowserSections';
 import { useLibraryBrowserPreview, type LibraryBrowserPreviewController } from './useLibraryBrowserPreview';
+import { useSongFitReader } from './useSongFit';
 
 export type AddSamplePlacement = (sample: { id: string; name: string; path: string; libraryRootId: string }) => void;
 
@@ -118,6 +120,7 @@ type LibrarySampleRowProps = {
     setActiveIndex: (index: number) => void;
     onAddSample?: AddSamplePlacement;
     onKeyDown: (event: React.KeyboardEvent) => void;
+    readSongFit: SongFitReader;
 };
 
 function LibrarySampleRow({
@@ -130,6 +133,7 @@ function LibrarySampleRow({
     setActiveIndex,
     onAddSample,
     onKeyDown,
+    readSongFit,
 }: LibrarySampleRowProps): ReactElement {
     const handleClick = (): void => {
         setActiveIndex(index);
@@ -142,6 +146,7 @@ function LibrarySampleRow({
     return (
         <SampleRow
             sample={sample}
+            songFit={readSongFit(sample.analysis)}
             isPlaying={previewController.isAuditioning(sample.id)}
             sourceBpmStatus={previewController.sourceBpmStatus(sample)}
             onFocus={syncToProjectTempo ? () => setActiveIndex(index) : undefined}
@@ -176,6 +181,7 @@ function LibrarySampleList({
     showBrowserDecodeWarnings,
     onAddSample,
 }: LibrarySampleListProps): ReactElement {
+    const readSongFit = useSongFitReader();
     const moveListFocus = (next: number): void => {
         const clamped = Math.max(0, Math.min(shownFiles.length - 1, next));
         setActiveIndex(clamped);
@@ -207,7 +213,7 @@ function LibrarySampleList({
         };
 
     return (
-        <div ref={listRef} role="listbox" aria-label="Samples" aria-orientation="vertical" className="@container">
+        <div ref={listRef} role="listbox" aria-label="Samples" aria-orientation="vertical">
             {shownFiles.map((sample, index) => (
                 <LibrarySampleRow
                     key={sample.id}
@@ -220,6 +226,7 @@ function LibrarySampleList({
                     setActiveIndex={setActiveIndex}
                     onAddSample={onAddSample}
                     onKeyDown={handleOptionKeyDown(index)}
+                    readSongFit={readSongFit}
                 />
             ))}
         </div>
