@@ -1,11 +1,11 @@
 use std::fs;
 
-use crate::commands::filesystem::grant_registry::GrantMode;
 use super::super::state::{new_saga_id, read_sagas, saga_row_count, staged_path_for};
 use super::super::types::{
     AgentAssetCompensation, AgentAssetFailureKind, AgentAssetSagaState, AgentWorkOwner,
 };
 use super::support::*;
+use crate::commands::filesystem::grant_registry::GrantMode;
 
 #[test]
 fn agent_asset_saga_stage_export_refuses_bytes_that_miss_the_expected_digest() {

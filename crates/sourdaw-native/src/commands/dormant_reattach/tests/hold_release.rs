@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use super::super::{reattach_dormant_plugins, PLUGINS_ATTACHED_EVENT};
+use super::support::*;
 use crate::block_on_test;
 use crate::commands::crumbs::CrumbsState;
 use crate::commands::plugins::{
@@ -14,8 +16,6 @@ use crate::host::dormant_attach_wake::{
     note_hold_released, raise_reattach_wake, take_due_reattach_wake, AttachHold, RuntimeClone,
 };
 use crate::state::locked_or_poisoned;
-use super::super::{reattach_dormant_plugins, PLUGINS_ATTACHED_EVENT};
-use super::support::*;
 
 #[test]
 fn a_dormant_instance_the_unload_all_writer_refused_attaches_once_the_writer_lets_go() {

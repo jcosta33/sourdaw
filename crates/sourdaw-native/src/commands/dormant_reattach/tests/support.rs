@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use super::super::{reattach_dormant_plugins, serve_owed_reattaches, PLUGINS_ATTACHED_EVENT};
 use crate::block_on_test;
 use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph::apply_graph_commands;
@@ -15,7 +16,6 @@ use crate::events::EventSink;
 use crate::host::dormant_attach_wake::raise_reattach_wake;
 use crate::state::{locked_or_poisoned, AppState, PluginInstanceData};
 use daw_engine::scheduler::GraphCommand;
-use super::super::{reattach_dormant_plugins, serve_owed_reattaches, PLUGINS_ATTACHED_EVENT};
 
 /// Long enough for a loaded runner, and only ever spent on a failure: the
 /// wait ends the moment the event arrives.

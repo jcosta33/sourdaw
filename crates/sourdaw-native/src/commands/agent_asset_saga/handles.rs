@@ -2,8 +2,6 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::commands::filesystem::grant_registry;
-use crate::commands::filesystem::{resolve_existing_file_path, resolve_writable_file_path};
 use super::state::{
     new_handle_id, new_saga_id, parse_owner, read_handles, write_handles, AssetHandle,
     OPERATION_REGISTER_HANDLE,
@@ -12,6 +10,8 @@ use super::types::{
     AgentAssetCompensation, AgentAssetFailureKind, AgentAssetSagaError, AgentAssetSagaReceipt,
     AgentAssetSagaState, AssetHandleMode,
 };
+use crate::commands::filesystem::grant_registry;
+use crate::commands::filesystem::{resolve_existing_file_path, resolve_writable_file_path};
 
 /// Why a handle did not resolve: it was never minted, or the grant behind it
 /// no longer admits what it names.

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use crate::host::ui_thread::UiThread;
 use super::super::{let_go_off_this_thread, pass_on_upgraded_owner};
+use crate::host::ui_thread::UiThread;
 
 /// A value whose drop records the thread that ran it, standing in for the
 /// singletons whose last drop tears every hosted runtime down.

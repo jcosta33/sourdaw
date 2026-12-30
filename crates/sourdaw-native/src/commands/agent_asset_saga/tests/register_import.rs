@@ -1,6 +1,5 @@
 use serde_json::Value;
 
-use crate::commands::filesystem::{grant_registry::GrantMode, FileRefusal};
 use super::super::handles::HandleRefusal;
 use super::super::state::{new_handle_id, parse_owner, read_assets, read_handles, HANDLE_ID_PREFIX};
 use super::super::types::{
@@ -9,6 +8,7 @@ use super::super::types::{
 };
 use super::super::{agent_asset_import, registered_asset};
 use super::support::*;
+use crate::commands::filesystem::{grant_registry::GrantMode, FileRefusal};
 
 #[test]
 fn handle_refusals_keep_their_text_and_failure_kind() {

@@ -3,7 +3,6 @@ use std::fs;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::commands::filesystem::ensure_file_ipc_size;
 use super::handles::resolve_handle;
 use super::state::{
     hex_digest, new_saga_id, parse_owner, validate_handle_id, write_assets, OPERATION_IMPORT,
@@ -13,6 +12,7 @@ use super::types::{
     AgentAssetCompensation, AgentAssetDeclaredMetadata, AgentAssetFailureKind, AgentAssetMetadata,
     AgentAssetSagaError, AgentAssetSagaReceipt, AgentAssetSagaState, AssetHandleMode,
 };
+use crate::commands::filesystem::ensure_file_ipc_size;
 
 /// What the bytes say they are. WAV is recognised by parsing it, so a file
 /// named `.wav` that is not one reports no format rather than a format it

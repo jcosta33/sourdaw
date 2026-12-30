@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use super::super::{reattach_dormant_plugins, PLUGINS_ATTACHED_EVENT};
+use super::support::*;
 use crate::commands::plugins::{attach_command_headroom, serialize_against_exclusive_gate_holds};
 use crate::host::dormant_attach_wake::{raise_reattach_wake, take_due_reattach_wake};
 use crate::state::{locked_or_poisoned, AppState};
 use daw_engine::scheduler::GraphCommand;
-use super::super::{reattach_dormant_plugins, PLUGINS_ATTACHED_EVENT};
-use super::support::*;
 
 #[test]
 fn a_pass_over_a_nearly_full_ring_attaches_every_dormant_instance() {

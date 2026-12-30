@@ -6,8 +6,8 @@ use std::sync::{OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde_json::Value;
 
-use crate::commands::filesystem::ipc_temp_dir;
 use super::types::{AgentAssetMetadata, AgentAssetSagaError, AgentWorkOwner, AssetHandleMode};
+use crate::commands::filesystem::ipc_temp_dir;
 
 /// Prefix every handle id carries, so a caller cannot pass a path where a
 /// handle belongs and have it read as one.
