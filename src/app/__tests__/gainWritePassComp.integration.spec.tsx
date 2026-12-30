@@ -23,9 +23,11 @@ import {
     registerProductionCommandHandlers,
     undo,
 } from '#/modules/Command/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     captureDurableDocumentWitness,
     getCrdtDoc,
+    inspectCurrentAgentProjectRepairState,
     projectCrdtToStores,
     replaceCrdtDocInLineage,
 } from '#/modules/CrdtDocument/useCases';
@@ -510,6 +512,67 @@ describe('Gain Write pass comp through production composition', () => {
         });
         expect(getAutomationValueAtBeat(merged.id, 5)).toBeCloseTo(0.4);
         expect(gainLane().writePassComp!.passes.filter((pass) => pass.kind === 'recorded')).toHaveLength(2);
+    });
+
+    it('holds a serialized peer merge for repair when its winning comp is valid but a losing source is malformed', async () => {
+        const base = getCrdtDoc<{ automation: AutomationStoreState }>('root');
+        if (!base) {
+            throw new Error('Expected the original project for the peer fork.');
+        }
+        await recordFader(0.4);
+        const captured = structuredClone(gainLane());
+        const comp = captured.writePassComp;
+        if (!comp) {
+            throw new Error('Expected a real captured Gain source.');
+        }
+        expect(inspectCurrentAgentProjectRepairState()).toBeNull();
+        const malformed = structuredClone(comp);
+        malformed.passes[0]!.startBeat = 8;
+        malformed.passes[0]!.endBeat = 2;
+        const fork = (actor: string, state: NonNullable<typeof captured.writePassComp>) =>
+            Automerge.change(Automerge.clone(base, { actor }), (draft) => {
+                const lane = draft.automation.lanes.find((candidate) => candidate.id === captured.id);
+                if (!lane) {
+                    throw new Error('Expected the peer Gain owner.');
+                }
+                lane.points = captured.points;
+                lane.writePassComp = state;
+            });
+        const merged = Automerge.load<typeof base>(
+            Automerge.save(Automerge.merge(fork('ff'.repeat(16), comp), fork('11'.repeat(16), malformed)))
+        );
+        const raw = merged.automation.lanes.find((lane) => lane.id === captured.id);
+        if (!raw) {
+            throw new Error('Expected the serialized peer owner.');
+        }
+        const alternatives = Automerge.getConflicts(raw, 'writePassComp');
+        expect(raw.writePassComp).toEqual(comp);
+        expect(Object.values(alternatives ?? {})).toHaveLength(2);
+        expect(Object.values(alternatives ?? {})).toEqual(expect.arrayContaining([comp, malformed]));
+        const beforeAlternatives = JSON.stringify(alternatives);
+        const beforeHeads = Automerge.getHeads(merged);
+        const beforeAutomation = structuredClone(automationStore.value);
+        const beforeTracks = structuredClone(trackStore.value);
+        await act(async () => {
+            expect(() => {
+                replaceCrdtDocInLineage({ id: 'root', doc: merged });
+                projectCrdtToStores({ resetProjections: true });
+            }).not.toThrow();
+        });
+        expect(agentProjectRepairStateStore.value).toMatchObject({
+            status: 'repair-required',
+            rawProjectRetained: true,
+        });
+        expect(inspectCurrentAgentProjectRepairState()).toMatchObject({ status: 'repair-required' });
+        expect(automationStore.value).toEqual(beforeAutomation);
+        expect(trackStore.value).toEqual(beforeTracks);
+        const current = getCrdtDoc<{ automation: AutomationStoreState }>('root');
+        const retained = current?.automation.lanes.find((lane) => lane.id === captured.id);
+        if (!current || !retained) {
+            throw new Error('Expected the retained raw peer document.');
+        }
+        expect(Automerge.getHeads(current)).toEqual(beforeHeads);
+        expect(JSON.stringify(Automerge.getConflicts(retained, 'writePassComp'))).toBe(beforeAlternatives);
     });
 
     it.each(['live points', 'pass identity', 'source points', 'operation evidence'])(
