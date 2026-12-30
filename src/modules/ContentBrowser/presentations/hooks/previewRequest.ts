@@ -18,7 +18,6 @@ export type Owner = {
     stop: () => void;
     setGain?: (gain: number) => void;
     playheadSeconds?: () => number | null;
-    abandonOutline?: () => void;
 };
 
 export function createOwner(request: PreviewRequest, original: Owner['intent']): Owner {
@@ -51,7 +50,6 @@ export function releaseRequest(request: PreviewRequest, preserveTerminal = false
     if (request.preset && !preserveTerminal) {
         request.preset.phase = 'revoked';
     }
-    request.owner?.abandonOutline?.();
     try {
         request.owner?.stop();
     } finally {

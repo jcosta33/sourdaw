@@ -353,10 +353,33 @@ describe('usePreviewAudio', () => {
         await waitFor(() => expect(result.current.library.auditioned?.id).toBe('short'));
     });
 
+    it('finishes reading the shape of an audition that is stopped before the reading ends', async () => {
+        const { result } = renderHook(() => usePreviewAudio());
+
+        act(() => result.current.library.begin()?.play('stopped', previewBuffer()));
+        act(() => result.current.library.stop());
+
+        await waitFor(() => expect(result.current.library.auditioned?.id).toBe('stopped'));
+    });
+
     it.each<[string, (preview: ReturnType<typeof usePreviewAudio>) => void]>([
-        ['a stop', (preview) => preview.library.stop()],
-        ['the whole preview stopping, as on a tab switch', (preview) => preview.stop()],
-        ['the engine resetting, as on a project switch', () => engineApi.audioEngine.resetGraph()],
+        ['a tab switch', (preview) => preview.stop()],
+        [
+            'a tab switch after a stop',
+            (preview) => {
+                preview.library.stop();
+                preview.stop();
+            },
+        ],
+        ['an engine reset, as on a project switch', () => engineApi.audioEngine.resetGraph()],
+        [
+            'an engine reset after a stop',
+            (preview) => {
+                preview.library.stop();
+                engineApi.audioEngine.resetGraph();
+            },
+        ],
+        ['a newer audition that has not sounded yet', (preview) => preview.library.begin()],
     ])('lets go of audio it has not read yet on %s', async (_cause, takeAway) => {
         const { result } = renderHook(() => usePreviewAudio());
         act(() => result.current.library.begin()?.play('gone', previewBuffer()));
@@ -366,6 +389,19 @@ describe('usePreviewAudio', () => {
         await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
         expect(result.current.library.auditioned).toBeNull();
+    });
+
+    it('reads no more of audio it had not read when the sidebar unmounts', async () => {
+        const buffer = previewBuffer();
+        const columnReads = vi.spyOn(buffer.getChannelData(0), 'subarray');
+        const { result, unmount } = renderHook(() => usePreviewAudio());
+        act(() => result.current.library.begin()?.play('gone', buffer));
+        act(() => result.current.library.stop());
+
+        unmount();
+        await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+        expect(columnReads).not.toHaveBeenCalled();
     });
 
     it('keeps the shape of the newest audition only, even after the one before played out', async () => {
