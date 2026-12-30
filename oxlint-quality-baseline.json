@@ -6186,9 +6186,6 @@
         "eslint/max-lines-per-function": {
             "count": 1
         },
-        "eslint/max-params": {
-            "count": 2
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 2
         }
@@ -6207,9 +6204,6 @@
     "src/modules/AudioEngine/engine/GrandBouleNode.ts": {
         "eslint/max-lines-per-function": {
             "count": 3
-        },
-        "eslint/max-params": {
-            "count": 2
         },
         "sourdaw-craft/no-positional-boolean-flags": {
             "count": 2
@@ -6240,9 +6234,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "eslint/max-params": {
-            "count": 4
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -6357,19 +6348,9 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/engine/noteExpression.ts": {
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/engine/pluginHostingErrors.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
-        }
-    },
-    "src/modules/AudioEngine/models/AudioEngineState.ts": {
-        "eslint/max-params": {
-            "count": 4
         }
     },
     "src/modules/AudioEngine/models/BuiltinDeviceRuntime.ts": {
@@ -6661,12 +6642,6 @@
         }
     },
     "src/modules/AudioEngine/repositories/nativeGraph/serializeAudioGraphCommand.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 7
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 8
         }
@@ -7803,9 +7778,6 @@
     "src/modules/AudioEngine/worklets/toasterProcessor.ts": {
         "eslint/complexity": {
             "count": 3
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         },
         "typescript/no-non-null-assertion": {
             "count": 6
@@ -11452,14 +11424,6 @@
     },
     "src/modules/MIDI/repositories/webMidi/realtimeMidiProcessorState.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/MIDI/repositories/webMidi/releaseAllActiveNotes.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
     },

@@ -39,18 +39,40 @@ import {
     type CapturedInputEventTime,
 } from './resolveInputEventTime';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
+import { resolveLiveNoteOnTarget } from './resolveLiveNoteOnTarget';
 import { routePedalToBodies } from './routePedalToBodies';
+
+import type { TrackStoreState } from '#/modules/Arrangement/stores';
 
 const CC_CHANNEL_VOLUME = 7;
 const CC_PAN = 10;
 const PAN_RANGE = 50;
+
+function isTrackControlCc(cc: number): boolean {
+    return cc === CC_CHANNEL_VOLUME || cc === CC_PAN;
+}
+
+/**
+ * Track controls follow the resolved destination strip when routed, never the
+ * instrument. Unrouted input, or a route with no live destination (broken,
+ * disabled or cyclic), keeps the selected target track.
+ */
+function resolveTrackControlTrackId(trackState: TrackStoreState | null, targetTrackId: string): string {
+    const targetTrack = trackState?.tracks.find((track) => track.id === targetTrackId);
+    if (!trackState || !targetTrack?.midiOutputTrackId) {
+        return targetTrackId;
+    }
+    const liveTarget = resolveLiveNoteOnTarget(trackState, targetTrackId);
+    return liveTarget?.instrumentTrack?.id ?? targetTrackId;
+}
 
 /**
  * Whether the raw controller also goes through to the hosted instrument (MIDI
  * thru). The decoder's verdict comes first: an RPN select and a data entry are
  * consumed there, and the instrument reads them as the keyboard sent them. A
  * controller something here acts on instead stays here, by the resolved number
- * an LSB reports: Channel Volume and Pan drive the track's fader and pan, and a
+ * an LSB reports: Channel Volume and Pan are track controls that follow the
+ * resolved destination strip when routed, never the instrument, and a
  * controller a MIDI Learn mapping owns drives its mapped parameter. Sending
  * either on as well would apply the move twice. A pedal the instrument already
  * holds stays down when its controller stops going through, until a lift or
@@ -66,7 +88,7 @@ function passesThroughToHostedSink(
     if (controlChange.consumed || !isControllerCc(cc)) {
         return true;
     }
-    if (controlChange.cc === CC_CHANNEL_VOLUME || controlChange.cc === CC_PAN) {
+    if (isTrackControlCc(controlChange.cc)) {
         return false;
     }
     return !isOwnedByMidiMapping(learnState, channel, controlChange.cc);
@@ -276,10 +298,14 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 return;
             }
 
-            if (controlChange.cc === CC_CHANNEL_VOLUME) {
-                readAudioEngine().setTrackGain(targetTrackId, controlChange.normalized);
-            } else if (controlChange.cc === CC_PAN) {
-                readAudioEngine().setTrackPan(targetTrackId, (controlChange.normalized * 2 - 1) * PAN_RANGE);
+            if (isTrackControlCc(controlChange.cc)) {
+                const controlTrackId = resolveTrackControlTrackId(deps.getTrackStoreState(), targetTrackId);
+                if (controlChange.cc === CC_CHANNEL_VOLUME) {
+                    readAudioEngine().setTrackGain(controlTrackId, controlChange.normalized);
+                } else {
+                    readAudioEngine().setTrackPan(controlTrackId, (controlChange.normalized * 2 - 1) * PAN_RANGE);
+                }
+                return;
             }
 
             if (routedInputWithheld) {

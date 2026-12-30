@@ -1511,6 +1511,7 @@ describe('handleWebMidiNoteOff', () => {
                 instrumentTrackId,
                 startTime: 0,
                 startBeat: 0,
+                voiceId: 77,
                 yeastDeviceId: 'y',
             });
         }
@@ -1618,7 +1619,7 @@ describe('handleWebMidiNoteOff', () => {
             expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, {
                 sampleFrame: 96_480,
                 channel: 0,
-                voiceId: expect.any(Number),
+                voiceId: 77,
             });
             expect(nodes.levain.levainControls.noteOn).not.toHaveBeenCalled();
         });
@@ -1741,6 +1742,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         activeRecordingRef.current = ['clip-1', 'clip-punch'];
         activeNotes.clear();
         channelToNote.clear();
+        get_track_strip.mockReset();
         resetChannelControllerState();
         mpe_enabled.value = true;
         audio_clock.currentTime = 0;

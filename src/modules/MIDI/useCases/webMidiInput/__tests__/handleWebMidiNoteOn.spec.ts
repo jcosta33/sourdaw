@@ -2709,7 +2709,7 @@ describe('handleWebMidiNoteOn', () => {
             });
             expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(
                 0,
-                undefined,
+                96_240,
                 0,
                 expect.any(Number)
             );

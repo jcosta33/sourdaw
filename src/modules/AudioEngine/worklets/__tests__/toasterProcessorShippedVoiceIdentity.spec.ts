@@ -102,8 +102,13 @@ it('releases one source-owned voice and leaves the other source sounding on the 
         expect(rms(scopedOpening.left)).toBeGreaterThan(rms(controlOpening.left) * 1.5);
 
         scoped.postMessage({ type: 'noteOff', pad: PAD, channel: 2, voiceId: 101 });
+        // A released voice fades before it retires. Let both worklets pass that
+        // fade window, then compare the surviving voice they sustain.
+        control.render(12);
+        scoped.render(12);
         const controlSustaining = control.render(12);
         const afterOneRelease = scoped.render(12);
+        expect(rms(afterOneRelease.left)).toBeGreaterThan(0.001);
         expect(largestDelta(controlSustaining.left, afterOneRelease.left)).toBeLessThan(1e-6);
         expect(largestDelta(controlSustaining.right, afterOneRelease.right)).toBeLessThan(1e-6);
 

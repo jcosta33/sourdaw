@@ -1489,6 +1489,26 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
 });
 
 describe('handleWebMidiCC routed live input', () => {
+    const routed_control_tracks = () => ({
+        tracks: [
+            {
+                id: 'source-track',
+                kind: 'midi',
+                midiOutputTrackId: 'dest-track',
+                devices: [{ id: 'source-instrument', type: 'levain' }],
+                clips: [],
+            },
+            {
+                id: 'dest-track',
+                kind: 'midi',
+                midiOutputTrackId: null,
+                devices: [{ id: 'dest-instrument', type: 'levain' }],
+                clips: [],
+            },
+        ],
+        selectedTrackId: 'source-track',
+    });
+
     beforeEach(() => {
         resetLiveInputDispatchFrameFloor();
         activeNotes.clear();
@@ -1499,6 +1519,8 @@ describe('handleWebMidiCC routed live input', () => {
         target_track_id.value = null;
         send_native_live_midi_control.mockClear();
         get_track_strip.mockReset();
+        set_track_gain.mockReset();
+        set_track_pan.mockReset();
     });
 
     it('routes a pedal to the routed destination instrument track', () => {
@@ -1557,6 +1579,128 @@ describe('handleWebMidiCC routed live input', () => {
             value: 100,
             channel: 0,
         });
+    });
+
+    it('routes CC7 Channel Volume and its LSB 39 to the resolved destination strip', () => {
+        target_track_id.value = 'source-track';
+        const fn = handleWebMidiCC._factory(make_dependencies({ getTrackStoreState: routed_control_tracks }));
+
+        fn(0, 7, 100);
+        fn(0, 39, 43);
+
+        expect(set_track_gain).toHaveBeenNthCalledWith(1, 'dest-track', 100 / 127);
+        expect(set_track_gain).toHaveBeenNthCalledWith(2, 'dest-track', ((100 << 7) | 43) / 16383);
+        expect(set_track_gain).toHaveBeenCalledTimes(2);
+        expect(set_track_pan).not.toHaveBeenCalled();
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+    });
+
+    it('routes CC10 Pan and its LSB 42 to the resolved destination strip', () => {
+        target_track_id.value = 'source-track';
+        const fn = handleWebMidiCC._factory(make_dependencies({ getTrackStoreState: routed_control_tracks }));
+
+        fn(0, 10, 32);
+        fn(0, 42, 5);
+
+        expect(set_track_pan).toHaveBeenNthCalledWith(1, 'dest-track', ((32 / 127) * 2 - 1) * 50);
+        expect(set_track_pan).toHaveBeenNthCalledWith(2, 'dest-track', ((((32 << 7) | 5) / 16383) * 2 - 1) * 50);
+        expect(set_track_pan).toHaveBeenCalledTimes(2);
+        expect(set_track_gain).not.toHaveBeenCalled();
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+    });
+
+    it('keeps CC7 and CC10 on an unrouted Toaster child’s selected strip', () => {
+        target_track_id.value = 'child-track';
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'parent-track',
+                            kind: 'midi',
+                            midiOutputTrackId: null,
+                            devices: [{ id: 'toaster-1', type: 'toaster' }],
+                            clips: [],
+                        },
+                        {
+                            id: 'child-track',
+                            kind: 'midi',
+                            midiOutputTrackId: null,
+                            parentId: 'parent-track',
+                            devices: [],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'child-track',
+                }),
+            })
+        );
+
+        fn(0, 7, 100);
+        fn(0, 10, 32);
+
+        expect(set_track_gain).toHaveBeenCalledExactlyOnceWith('child-track', 100 / 127);
+        expect(set_track_pan).toHaveBeenCalledExactlyOnceWith('child-track', ((32 / 127) * 2 - 1) * 50);
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [
+            'a missing destination',
+            [{ id: 'source-track', kind: 'midi', midiOutputTrackId: 'missing-track', devices: [], clips: [] }],
+        ],
+        [
+            'a non-MIDI destination',
+            [
+                { id: 'source-track', kind: 'midi', midiOutputTrackId: 'audio-track', devices: [], clips: [] },
+                {
+                    id: 'audio-track',
+                    kind: 'audio',
+                    midiOutputTrackId: null,
+                    devices: [{ id: 'dest-instrument', type: 'levain' }],
+                    clips: [],
+                },
+            ],
+        ],
+        [
+            'a disabled destination',
+            [
+                { id: 'source-track', kind: 'midi', midiOutputTrackId: 'dest-track', devices: [], clips: [] },
+                {
+                    id: 'dest-track',
+                    kind: 'midi',
+                    midiOutputTrackId: null,
+                    disabled: true,
+                    devices: [{ id: 'dest-instrument', type: 'levain' }],
+                    clips: [],
+                },
+            ],
+        ],
+        [
+            'a routing cycle',
+            [
+                { id: 'source-track', kind: 'midi', midiOutputTrackId: 'hop-track', devices: [], clips: [] },
+                { id: 'hop-track', kind: 'midi', midiOutputTrackId: 'source-track', devices: [], clips: [] },
+            ],
+        ],
+    ])('keeps CC7 and CC10 on the selected strip for %s', (_case, tracks) => {
+        target_track_id.value = 'source-track';
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({ getTrackStoreState: () => ({ tracks, selectedTrackId: 'source-track' }) })
+        );
+
+        fn(0, 7, 100);
+        fn(0, 39, 43);
+        fn(0, 10, 32);
+        fn(0, 42, 5);
+
+        expect(set_track_gain.mock.calls.map(([trackId]) => trackId)).toEqual(['source-track', 'source-track']);
+        expect(set_track_pan.mock.calls.map(([trackId]) => trackId)).toEqual(['source-track', 'source-track']);
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
     });
 
     it('records slide but withholds MPE expression while a routed source is muted', () => {
