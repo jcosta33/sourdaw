@@ -187,7 +187,7 @@ describe('Toaster real controls', () => {
     });
     it('holds fill from the pattern panel and releases it on the same device', () => {
         render(<ToasterPanel deviceId={DEVICE} />);
-        fireEvent.click(screen.getByRole('button', { name: /^Pattern$/ }));
+        expect(screen.getByRole('region', { name: 'Pattern steps' })).toBeInTheDocument();
 
         const fill = screen.getByRole('button', { name: 'Hold Fill' });
         fireEvent.keyDown(fill, { key: ' ' });
