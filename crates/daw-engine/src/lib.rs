@@ -1393,7 +1393,7 @@ impl EngineHandle {
     ///
     /// The type name resolves to a fixed-size address here, on the control
     /// side: the command that crosses the ring may not carry a heap allocation
-    /// onto the audio thread (ADR 0020), so an unknown name is refused where
+    /// onto the audio thread, so an unknown name is refused where
     /// it can be reported rather than counted on the callback after the fact.
     ///
     /// The instance itself is also built here, on the same contract as the
@@ -1618,8 +1618,8 @@ impl EngineHandle {
     /// Write timeline-addressed notes into an instrument's note store.
     ///
     /// The batch is boxed here, on the control thread, because the audio
-    /// thread that copies it into the store may neither allocate nor free
-    /// (ADR 0020). It lands whole or not at all: a plugin registered without a
+    /// thread that copies it into the store may neither allocate nor free.
+    /// It lands whole or not at all: a plugin registered without a
     /// store, or a batch past that store's free capacity, is refused on the
     /// callback and counted in
     /// [`ActiveMidiRtDiagnosticsSnapshot::midi_note_batches_refused`], because
@@ -2069,8 +2069,8 @@ impl EngineHandle {
     /// already crossed the ring. The effect-table pre-check belongs to the
     /// caller that builds other state before it pushes — a plugin instance —
     /// not to the typed method: [`Self::ensure_effect_table_headroom`] has to
-    /// run before that id and that instance exist, so `commands/plugins.rs` is
-    /// the route that calls it today, ahead of [`Self::reserve_plugin_id`].
+    /// run before that id and that instance exist, so the plugin load route is
+    /// what calls it today, ahead of [`Self::reserve_plugin_id`].
     /// [`Self::add_plugin_with_id`] and
     /// [`Self::add_hosted_plugin`] push straight through with no check
     /// of their own, exactly as [`Self::register_capture_consumer`] does;
@@ -2705,7 +2705,7 @@ mod tests {
     /// The typed handle resolves effect type and parameter names to
     /// fixed-size addresses before anything crosses the ring: a command
     /// carrying a `String` would have its allocation freed on the audio
-    /// thread when consumed (ADR 0020). An unknown name refuses here, where
+    /// thread when consumed. An unknown name refuses here, where
     /// it can be reported, instead of being counted on the callback after
     /// the fact — the replacement for the unsupported-type and unmapped-name
     /// counters that path used to feed.
