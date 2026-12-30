@@ -16,8 +16,15 @@ type PlayingMixerReadingProps = {
     trackId: string;
     automationMode: Track['automationMode'];
     parameter: MixerAutomationParameter;
-    /** Draws what is playing, a gain in dB without its unit, or `null` while automation drives nothing. */
-    children: (reading: string | null) => ReactNode;
+    /** Draws what is playing, or `null` while automation drives nothing. */
+    children: (reading: PlayingReading | null) => ReactNode;
+};
+
+type PlayingReading = {
+    /** The number as a readout writes it, a gain in dB without its unit. */
+    text: string;
+    /** In the control's own units, as it stood when `text` last changed. */
+    value: number;
 };
 
 type LaneReadingProps = Omit<PlayingMixerReadingProps, 'automationMode'>;
@@ -37,7 +44,7 @@ function formatPlayingValue(parameter: MixerAutomationParameter, value: number):
 
 function ActivePlayingMixerReading({ trackId, parameter, children }: LaneReadingProps): ReactNode {
     const id = useId();
-    const [reading, setReading] = useState<string | null>(null);
+    const [reading, setReading] = useState<PlayingReading | null>(null);
 
     useEffect(() => {
         let lastRead: number | null = null;
@@ -49,10 +56,15 @@ function ActivePlayingMixerReading({ trackId, parameter, children }: LaneReading
             lastRead = time;
 
             const value = readAppliedMixerAutomationValue(trackId, parameter);
-            const formatted = value === undefined ? null : formatPlayingValue(parameter, value);
-            if (formatted !== previous) {
-                previous = formatted;
-                setReading(formatted);
+            let next: PlayingReading | null = null;
+            let text: string | null = null;
+            if (value !== undefined) {
+                text = formatPlayingValue(parameter, value);
+                next = { text, value };
+            }
+            if (text !== previous) {
+                previous = text;
+                setReading(next);
             }
         };
 

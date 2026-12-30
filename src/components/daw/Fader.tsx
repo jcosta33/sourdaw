@@ -2,9 +2,11 @@ import {
     type ReactElement,
     type PointerEvent,
     type KeyboardEvent,
+    type Ref,
     useState,
     useRef,
     useEffect,
+    useImperativeHandle,
     useLayoutEffect,
 } from 'react';
 
@@ -18,6 +20,8 @@ import {
     type FaderValueScale,
 } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
+
+import { type DrivenValueHandle } from './drivenValueHandle';
 
 type Tone =
     | 'neutral'
@@ -98,6 +102,8 @@ type FaderProps = ClosedProps<{
     valueScale?: FaderValueScale;
     /** Override the unity mark; audio scales default to 1 for gain and 0 for decibels. */
     unityValue?: number;
+    /** Draws a line across the slot at the level shown through it, while the cap stays on `value`. */
+    drivenValueRef?: Ref<DrivenValueHandle>;
 }>;
 
 /** dB marks for the fader scale */
@@ -156,11 +162,13 @@ export const Fader = ({
     unityValue,
     'aria-label': ariaLabel,
     'aria-describedby': ariaDescribedBy,
+    drivenValueRef,
 }: FaderProps): ReactElement => {
     const [isDragging, setIsDragging] = useState(false);
     const draggingRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const trackRef = useRef<HTMLDivElement>(null);
+    const drivenLineRef = useRef<HTMLDivElement>(null);
     const startYRef = useRef(0);
     const lastYRef = useRef(0);
     const startTravelRef = useRef<number | null>(null);
@@ -181,6 +189,23 @@ export const Fader = ({
     const finalizeDragRef = useRef<() => void>(() => {});
 
     const normalized = faderValueToPosition(value, min, max, valueScale);
+
+    useImperativeHandle(
+        drivenValueRef,
+        (): DrivenValueHandle => ({
+            show: (drivenValue) => {
+                const line = drivenLineRef.current;
+                if (!line) {
+                    return;
+                }
+                line.hidden = drivenValue === null;
+                if (drivenValue !== null) {
+                    line.style.bottom = `${faderValueToPosition(drivenValue, min, max, valueScale) * 100}%`;
+                }
+            },
+        }),
+        [min, max, valueScale]
+    );
 
     const clampAndSnap = (value1: number) => {
         let clamped = Number.isNaN(value1) ? min : Math.max(min, Math.min(max, value1));
@@ -546,6 +571,17 @@ export const Fader = ({
                 data-role="fader-track"
                 className="absolute top-0 bottom-0 left-1/2 w-[5px] -translate-x-1/2"
             />
+
+            {/* Under the cap and wider than its face, so its ends still show where the two meet. */}
+            {drivenValueRef ? (
+                <div
+                    ref={drivenLineRef}
+                    data-role="fader-driven"
+                    aria-hidden="true"
+                    hidden
+                    className="pointer-events-none absolute left-1/2 h-px w-8 -translate-x-1/2 translate-y-1/2 bg-fader-driven forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none"
+                />
+            ) : null}
 
             {/* Fader cap */}
             <div

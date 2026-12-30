@@ -1,5 +1,6 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, useId, useRef } from 'react';
 
+import { type DrivenValueHandle } from '#/components/daw/drivenValueHandle';
 import { Fader } from '#/components/daw/Fader';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
@@ -47,6 +48,7 @@ function GainControl({
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
     const descriptionId = useId();
     const stepping = useKeyStepping();
+    const drivenFaderRef = useRef<DrivenValueHandle>(null);
     // Beside the armed key a narrow line has no room for the automation sign unless it is closed up.
     const armedOnNarrow = track.armed && width === 'narrow';
     return (
@@ -105,6 +107,7 @@ function GainControl({
                         height="fill"
                         aria-label={`${track.name} gain`}
                         aria-describedby={descriptionId}
+                        drivenValueRef={drivenFaderRef}
                     />
                 </div>
             }
@@ -118,6 +121,7 @@ function GainControl({
                     baseValue={`${formatGainDb(actions.displayGain)} dB`}
                     followsPlaying={!clipped && !actions.isSettingGain && !stepping.isStepping}
                     descriptionId={descriptionId}
+                    drivenValueRef={drivenFaderRef}
                 />
             )}
             marks={
@@ -138,6 +142,7 @@ function PanControl({
     const descriptionId = useId();
     const panReadout = formatPanReadout(actions.displayPan);
     const stepping = useKeyStepping();
+    const drivenKnobRef = useRef<DrivenValueHandle>(null);
     return (
         <Row justify="center" className={cn('h-[25px] w-full shrink-0', width === 'narrow' ? 'gap-1' : 'gap-1.5')}>
             <div
@@ -170,6 +175,7 @@ function PanControl({
                     arcColor="var(--mixer-track-mark)"
                     aria-label={`${track.name} pan`}
                     aria-describedby={descriptionId}
+                    drivenValueRef={drivenKnobRef}
                     bipolar
                 />
             </div>
@@ -184,6 +190,7 @@ function PanControl({
                         baseValue={panReadout}
                         followsPlaying={!actions.isSettingPan && !stepping.isStepping}
                         descriptionId={descriptionId}
+                        drivenValueRef={drivenKnobRef}
                     />
                 </MixerStripValue>
             </span>

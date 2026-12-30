@@ -363,6 +363,8 @@
     --color-fader-slot: #040303;
     --color-fader-mark: #8f8373;
     --color-fader-tick: rgba(255, 238, 214, 0.2);
+    /* The line at the level automation holds: the automation sign's tone, darker in light to read on the slot. */
+    --color-fader-driven: var(--color-text-tertiary);
     --color-fader-cap-line: #6bb3b4;
     --color-fader-cap-side: rgba(0, 0, 0, 0.65);
     --color-fader-cap-crown: #5c3721;

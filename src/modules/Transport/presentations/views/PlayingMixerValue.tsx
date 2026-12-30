@@ -38,7 +38,7 @@ export function PlayingMixerValue({
                                 aria-label={`Playing ${parameter}`}
                                 className="font-mono text-foreground"
                             >
-                                {withUnit(parameter, reading)}
+                                {withUnit(parameter, reading.text)}
                             </span>
                         </span>
                     </span>

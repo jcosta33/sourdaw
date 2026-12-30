@@ -15,6 +15,7 @@ import { automationStore, type AutomationLane } from '#/modules/Automation/store
 import { executeAppAction } from '#/modules/Command/useCases';
 import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { InspectorPanel } from '#/modules/TimelineEditor/presentations/views';
+import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
 
 import { defaultTransportState, transportStore } from '../stores/transportStore';
 import { applyAutomation } from '../useCases/scheduling/applyAutomation/applyAutomation';
@@ -278,6 +279,86 @@ describe('playing audio track mixer automation display', () => {
         expect(panSlider).not.toHaveAccessibleDescription();
         expect(strip.queryByTitle(/^Base /)).toBeNull();
         expect(strip.queryAllByTestId('automation-sign')).toHaveLength(0);
+    });
+
+    it('draws the playing gain on the fader and the playing pan on the knob arc, only while driven', async () => {
+        const track = normalizeTrack({
+            id: TRACK_ID,
+            name: 'Playing audio',
+            kind: 'audio',
+            gain: 0.8,
+            pan: 0,
+            automationMode: 'read',
+        });
+
+        act(() => {
+            trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID });
+            automationStore.set({ lanes: [lane('gain', -6.0206, -3), lane('pan', -0.6, 0.6)] });
+            transportStore.set({ ...defaultTransportState, isPlaying: false });
+        });
+        const view = render(
+            <TooltipProvider>
+                <MixerPanel />
+            </TooltipProvider>
+        );
+        const strip = within(view.getByTestId(`channel-${TRACK_ID}`));
+        const gainSlider = strip.getByRole('slider', { name: 'Playing audio gain' });
+        const panSlider = strip.getByRole('slider', { name: 'Playing audio pan' });
+        const line = gainSlider.querySelector<HTMLElement>('[data-role="fader-driven"]');
+        const cap = gainSlider.querySelector<HTMLElement>('[data-role="fader-cap"]');
+        const well = panSlider.querySelector<HTMLElement>('[data-knob-well]');
+        const pointer = well?.querySelector<HTMLElement>('[style*="rotate"]');
+        if (!line || !cap || !well || !pointer) {
+            throw new Error('The strip is missing a part of its fader or pan knob');
+        }
+        const linePercent = (): number => Number.parseFloat(line.style.bottom);
+        const faderPercent = (gain: number): number => faderValueToPosition(gain, 0, FADER_MAX_GAIN, 'gain') * 100;
+        const appliedGain = (): number => vi.mocked(scheduleTrackGain).mock.lastCall?.[1] ?? Number.NaN;
+        const drivenArc = (): string => well.style.getPropertyValue('--knob-driven-arc');
+        const capAtSetValue = cap.style.bottom;
+
+        expect(line).not.toBeVisible();
+        expect(drivenArc()).toBe('');
+        expect(well.style.background).toContain('var(--knob-driven-arc,');
+
+        act(() => {
+            transportStore.set({ ...defaultTransportState, isPlaying: true });
+            applyAutomation(0);
+        });
+        await waitFor(() => expect(line).toBeVisible());
+        await waitFor(() =>
+            expect(drivenArc()).toContain('var(--mixer-track-mark) 54deg, var(--mixer-track-mark) 135deg')
+        );
+
+        expect(linePercent()).toBeCloseTo(faderPercent(appliedGain()), 3);
+        expect(linePercent()).not.toBeCloseTo(faderPercent(track.gain), 0);
+        expect(line).toHaveAttribute('aria-hidden', 'true');
+        expect(cap.style.bottom).toBe(capAtSetValue);
+        expect(pointer.style.transform).toBe('rotate(0deg)');
+        expect(gainSlider).toHaveAttribute('aria-valuenow', '0.8');
+        expect(panSlider).toHaveAttribute('aria-valuenow', '0');
+
+        act(() => applyAutomation(4));
+        await waitFor(() => expect(strip.getByLabelText('Playing gain').textContent).toBe('-3.0'));
+        await waitFor(() => expect(strip.getByLabelText('Playing pan').textContent).toBe('R30'));
+
+        expect(linePercent()).toBeCloseTo(faderPercent(appliedGain()), 3);
+        expect(drivenArc()).toContain('var(--mixer-track-mark) 135deg, var(--mixer-track-mark) 216deg');
+
+        // A drag renders the knob for its new set value, under an arc that stays on the playing one.
+        fireEvent.pointerDown(panSlider, { button: 0, pointerId: 2, clientY: 100 });
+        fireEvent.pointerMove(panSlider, { pointerId: 2, clientY: 130 });
+
+        expect(panSlider).toHaveAttribute('aria-valuenow', '-20');
+        expect(drivenArc()).toContain('var(--mixer-track-mark) 135deg, var(--mixer-track-mark) 216deg');
+
+        fireEvent.pointerUp(panSlider, { pointerId: 2 });
+        act(() => {
+            transportStore.set({ ...defaultTransportState, isPlaying: false });
+        });
+
+        expect(line).not.toBeVisible();
+        expect(drivenArc()).toBe('');
     });
 
     it('keeps the set value on the strip while a key steps it, across the commit of each repeat', async () => {

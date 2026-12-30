@@ -380,6 +380,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-fader-slot', darkValue: '#040303', lightValue: '#6d655c' },
     { name: '--color-fader-mark', darkValue: '#8f8373', lightValue: '#3a3029' },
     { name: '--color-fader-tick', darkValue: 'rgba(255, 238, 214, 0.2)', lightValue: 'rgba(48, 42, 36, 0.38)' },
+    { name: '--color-fader-driven', darkValue: 'var(--color-text-tertiary)', lightValue: '#1a1714' },
     { name: '--color-fader-cap-line', darkValue: '#6bb3b4', lightValue: '#a4dcdc' },
     { name: '--color-fader-cap-side', darkValue: 'rgba(0, 0, 0, 0.65)', lightValue: 'rgba(48, 24, 10, 0.5)' },
     { name: '--color-fader-cap-crown', darkValue: '#5c3721', lightValue: '#643c25' },
