@@ -97,6 +97,16 @@ let releasePending: (() => void) | undefined;
 const blobArrayBuffer = Object.getOwnPropertyDescriptor(Blob.prototype, 'arrayBuffer');
 
 function installSyntheticAudio(): void {
+    const ExistingAudioWorkletNode = globalThis.AudioWorkletNode;
+    vi.stubGlobal(
+        'AudioWorkletNode',
+        class extends ExistingAudioWorkletNode {
+            constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+                super(context, name, options);
+                this.port.close = () => undefined;
+            }
+        }
+    );
     vi.stubGlobal('AudioBuffer', MockAudioBuffer);
     vi.stubGlobal(
         'AudioContext',
