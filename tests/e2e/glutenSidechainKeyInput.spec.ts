@@ -9,16 +9,24 @@ class TargetMonitor extends AudioWorkletProcessor {
         super();
         this.frames = 0;
         this.power = 0;
+        this.keySine = 0;
+        this.keyCosine = 0;
     }
     process(inputs) {
         const input = inputs[0]?.[0];
         if (!input) return true;
         for (const sample of input) {
             if (this.frames === 0 && Math.abs(sample) < 0.0001) continue;
+            const phase = 2 * Math.PI * 220 * this.frames / sampleRate;
             this.power += sample * sample;
+            this.keySine += sample * Math.sin(phase);
+            this.keyCosine += sample * Math.cos(phase);
             this.frames++;
             if (this.frames === Math.ceil(sampleRate * 0.55)) {
-                this.port.postMessage(Math.sqrt(this.power / this.frames));
+                this.port.postMessage({
+                    rms: Math.sqrt(this.power / this.frames),
+                    keyAmplitude: 2 * Math.hypot(this.keySine, this.keyCosine) / this.frames,
+                });
                 return false;
             }
         }
@@ -28,7 +36,9 @@ class TargetMonitor extends AudioWorkletProcessor {
 registerProcessor('gluten-target-monitor', TargetMonitor);
 `;
 
-async function measureLiveTarget(page: Page, targetId: string, deviceId: string): Promise<number> {
+type LiveMeasurement = { rms: number; keyAmplitude: number };
+
+async function measureLiveTarget(page: Page, targetId: string, deviceId: string): Promise<LiveMeasurement> {
     const capture = await page.evaluateHandle(
         async ({ targetId, deviceId, source, audioUrl }) => {
             const audio: typeof import('../../src/modules/AudioEngine/useCases') = await import(audioUrl);
@@ -57,9 +67,9 @@ async function measureLiveTarget(page: Page, targetId: string, deviceId: string)
                 outputChannelCount: [1],
             });
             let timeout = 0;
-            const result = new Promise<number>((resolve, reject) => {
+            const result = new Promise<LiveMeasurement>((resolve, reject) => {
                 timeout = window.setTimeout(() => reject(new Error('Gluten live capture timed out')), 15000);
-                monitor.port.onmessage = (event: MessageEvent<number>) => resolve(event.data);
+                monitor.port.onmessage = (event: MessageEvent<LiveMeasurement>) => resolve(event.data);
                 monitor.onprocessorerror = () => reject(new Error('Gluten monitor failed'));
             });
             device.outputNode.connect(monitor);
@@ -206,7 +216,7 @@ test('Gluten follows and clears the selected external key in live and exported a
     expect(unkeyed.warnings).toEqual([]);
     expect(unkeyed.rms).toBeGreaterThan(0.01);
     const liveUnkeyed = await measureLiveTarget(page, setup.targetId, setup.deviceId);
-    expect(liveUnkeyed).toBeGreaterThan(0.01);
+    expect(liveUnkeyed.rms).toBeGreaterThan(0.01);
 
     const toggle = page.getByRole('button', { name: 'Toggle inspector' });
     if ((await toggle.getAttribute('aria-pressed')) !== 'true') {
@@ -225,7 +235,8 @@ test('Gluten follows and clears the selected external key in live and exported a
     expect(20 * Math.log10(keyed.rms / unkeyed.rms)).toBeLessThanOrEqual(-6);
     expect(keyed.keyAmplitude).toBeLessThan(0.001);
     const liveKeyed = await measureLiveTarget(page, setup.targetId, setup.deviceId);
-    expect(20 * Math.log10(liveKeyed / liveUnkeyed)).toBeLessThanOrEqual(-6);
+    expect(20 * Math.log10(liveKeyed.rms / liveUnkeyed.rms)).toBeLessThanOrEqual(-6);
+    expect(liveKeyed.keyAmplitude).toBeLessThan(0.001);
 
     async function setExternalKey(value: number) {
         await page.evaluate(
@@ -285,6 +296,13 @@ test('Gluten follows and clears the selected external key in live and exported a
     expect(reopenedRoutes).toEqual(routeBeforeSave);
     await inspector.getByTestId(`device-card-${setup.deviceId}`).click();
     await expect(key).toHaveValue(setup.keyId);
+    const reopened = await measure();
+    expect(reopened.warnings).toEqual([]);
+    expect(reopened.rms / keyed.rms).toBeCloseTo(1, 3);
+    expect(reopened.keyAmplitude).toBeLessThan(0.001);
+    const liveReopened = await measureLiveTarget(page, setup.targetId, setup.deviceId);
+    expect(liveReopened.rms / liveKeyed.rms).toBeCloseTo(1, 2);
+    expect(liveReopened.keyAmplitude).toBeLessThan(0.001);
 
     await key.selectOption({ value: '' });
     await expect(status).toContainText('No key connected.');
@@ -292,5 +310,5 @@ test('Gluten follows and clears the selected external key in live and exported a
     expect(cleared.warnings).toEqual([]);
     expect(cleared.rms / unkeyed.rms).toBeCloseTo(1, 3);
     const liveCleared = await measureLiveTarget(page, setup.targetId, setup.deviceId);
-    expect(liveCleared / liveUnkeyed).toBeCloseTo(1, 2);
+    expect(liveCleared.rms / liveUnkeyed.rms).toBeCloseTo(1, 2);
 });
