@@ -269,9 +269,8 @@ describe('Grinder imported capture offline PCM', () => {
                     neuralModelSource: 'imported',
                     neuralModelProfile: entry.profile,
                 });
-                const scalar = Object.fromEntries(
-                    Object.entries(parameters).filter(([key]) => !GRINDER_NEURAL_DIGEST_PARAM_KEYS.some((id) => id === key))
-                );
+                const digestKeys: readonly string[] = GRINDER_NEURAL_DIGEST_PARAM_KEYS;
+                const scalar = Object.fromEntries(Object.entries(parameters).filter(([key]) => !digestKeys.includes(key)));
                 scalars.push(scalar);
                 const model = entry.profile.model;
                 if (!model || model.version === null || model.sampleRate === null) {
