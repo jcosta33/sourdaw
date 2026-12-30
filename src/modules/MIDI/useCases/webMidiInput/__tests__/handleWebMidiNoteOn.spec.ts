@@ -3499,12 +3499,14 @@ describe('handleWebMidiNoteOn', () => {
     });
 
     describe('MIDI output track routing', () => {
-        const routedState = (options: {
-            sourceMuted?: boolean;
-            sourceDisabled?: boolean;
-            destinationType?: string;
-            externalInstanceId?: string;
-        } = {}) => {
+        const routedState = (
+            options: {
+                sourceMuted?: boolean;
+                sourceDisabled?: boolean;
+                destinationType?: string;
+                externalInstanceId?: string;
+            } = {}
+        ) => {
             const device: {
                 id: string;
                 type: string;
