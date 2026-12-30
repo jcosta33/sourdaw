@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { revealClip } from '#/modules/Arrangement/useCases';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { readRelinkAudioSourceEligibility, revealClip } from '#/modules/Arrangement/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
@@ -40,6 +41,8 @@ describe('MissingMediaPanel', () => {
     afterEach(() => {
         cleanup();
         missingMediaStore.set(defaultMissingMediaStoreState);
+        trackStore.set(defaultTrackState);
+        vi.mocked(readRelinkAudioSourceEligibility).mockImplementation(() => 'eligible');
     });
 
     it('lists missing Loop Station slots without offering clip repair controls', () => {
@@ -245,6 +248,46 @@ describe('MissingMediaPanel', () => {
         fireEvent.click(key!);
 
         await waitFor(() => expect(screen.getByRole('dialog', { name: 'Missing media' })).toHaveFocus());
+    });
+
+    it('keeps focus in the panel when the relinked key goes before its row does', async () => {
+        const tracksBeforeRelink = trackStore.value;
+        vi.mocked(readRelinkAudioSourceEligibility).mockImplementation((bufferId, state) =>
+            bufferId === 'buf-gone' && state !== tracksBeforeRelink ? 'missing' : 'eligible'
+        );
+        // The relink writes the tracks, then asks about other files while every row is still listed.
+        const asking = Promise.withResolvers<void>();
+        vi.mocked(locateMissingMedia).mockImplementationOnce(async () => {
+            trackStore.set({ ...defaultTrackState, tracks: [] });
+            await asking.promise;
+        });
+        missingMediaStore.set({
+            items: [clipItem(), clipItem({ bufferId: 'other-gone', clipId: 'clip-2', label: 'Other' })],
+        });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /2 files missing/ }));
+        const [key] = screen.getAllByRole('button', { name: 'Locate…' });
+        key!.focus();
+        fireEvent.click(key!);
+
+        await waitFor(() => expect(key).not.toBeInTheDocument());
+        expect(screen.getAllByRole('listitem')).toHaveLength(2);
+        expect(screen.getByRole('dialog', { name: 'Missing media' })).toHaveFocus();
+        await act(async () => asking.resolve());
+    });
+
+    it('leaves focus on a key in the panel when the tracks change for another reason', () => {
+        missingMediaStore.set({ items: [clipItem()] });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
+        const reveal = screen.getByRole('button', { name: 'Reveal clip' });
+        reveal.focus();
+
+        act(() => {
+            trackStore.set({ ...defaultTrackState, tracks: [] });
+        });
+
+        expect(reveal).toHaveFocus();
     });
 
     it('does not add failure feedback when Locate resolves with its own committed warning', async () => {

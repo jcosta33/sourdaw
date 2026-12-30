@@ -143,12 +143,12 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
     const [locatingBufferId, setLocatingBufferId] = useState<string | null>(null);
     const panelRef = useRef<HTMLDivElement>(null);
 
-    // A relinked file takes its row, and the focused key in it, out of the panel.
+    // A relink takes the focused key out with the track write, ahead of the scan that removes its row.
     useEffect(() => {
         if (document.activeElement === document.body) {
             panelRef.current?.focus();
         }
-    }, [items]);
+    }, [items, tracks]);
 
     const primaryRowByBuffer = new Map<string, string>();
     const eligibilityByBuffer = new Map<string, ReturnType<typeof readRelinkAudioSourceEligibility>>();
