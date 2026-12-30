@@ -75,7 +75,12 @@ import {
     OPENAI_RESPONSES_ADAPTER_ID,
 } from '../../repositories/providerAdapterRegistry';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
+import { agentRunStore } from '../../stores/agentRunStore';
 import { chatStore } from '../../stores/chatStore';
+import {
+    clearPendingActionConfirmations,
+    pendingActionConfirmationStore,
+} from '../../stores/pendingActionConfirmationStore';
 import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentWorkBudget } from '../agentWorkBudget';
@@ -1811,6 +1816,83 @@ function describeNoSampleData(title: string, builders: Readonly<Record<string, C
 }
 
 const EXPLAIN_QUESTION = 'how loud is the mix';
+
+describe('Clip Gain navigation on the hosted wire', () => {
+    it.each(['explain', 'plan'] as const)('keeps Clip Gain guidance scoped to Explain through %s', async (mode) => {
+        await selectHostedDialect('openAiCompatible');
+        const inference = await vi.importActual<typeof import('../llmOrchestration/inference')>(
+            '../llmOrchestration/inference'
+        );
+        vi.mocked(generateToolPlanningOutcome).mockImplementation(inference.generateToolPlanningOutcome);
+        clearPendingActionConfirmations();
+        const revision = captureProjectRevision();
+        const bodies: string[] = [];
+        const reply = 'Select the clip and inspect its Clip Gain control.';
+        requestOpenAiResponses.mockImplementation(
+            (wire: { body: string; onBodyChunk: (chunk: Uint8Array) => void }) => {
+                bodies.push(wire.body);
+                wire.onBodyChunk(
+                    new TextEncoder().encode(
+                        JSON.stringify({
+                            choices: [
+                                {
+                                    finish_reason: 'tool_calls',
+                                    message: {
+                                        content: null,
+                                        tool_calls: [
+                                            {
+                                                id: 'clip-gain-answer',
+                                                type: 'function',
+                                                function: {
+                                                    name: 'answer_respond',
+                                                    arguments: JSON.stringify({ answer: reply, receiptIds: [] }),
+                                                },
+                                            },
+                                        ],
+                                    },
+                                },
+                            ],
+                        })
+                    )
+                );
+                return Promise.resolve({ status: 200, contentType: 'application/json' });
+            }
+        );
+
+        await sendChatMessage('Where do I change clip gain without moving the track fader?', { mode });
+
+        expect(bodies).toHaveLength(1);
+        const body: {
+            messages: Array<{ role: string; content: string }>;
+            tools: Array<{ function: { name: string } }>;
+        } = JSON.parse(bodies[0]!);
+        expect(body.messages[0]?.role).toBe('system');
+        const guidance =
+            'Select a clip and open its Inspector. In Gain, use Clip Gain to adjust the selected clip independently of the track fader.';
+        expect(body.messages[0]?.content.includes(guidance)).toBe(mode === 'explain');
+        const toolNames = body.tools.map((tool) => tool.function.name);
+        expect(toolNames).toContain('answer_respond');
+        expect(toolNames.includes('command_batch_propose')).toBe(mode === 'plan');
+        if (mode === 'explain') {
+            expect(toolNames.toSorted()).toEqual([
+                'agent_command-index_search',
+                'analysis_measure',
+                'answer_respond',
+                'command_batch_decline',
+                'project_query',
+                'recipe_discover',
+            ]);
+        } else {
+            expect(body.messages[0]?.content).toContain('End with command.batch.propose only.');
+        }
+
+        expect(agentRunStore.value?.runs.at(-1)).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)).toMatchObject({ role: 'assistant', content: reply });
+        expect(chatStore.value?.messages.at(-1)?.error).toBeUndefined();
+        expect(pendingActionConfirmationStore.value.confirmations).toEqual([]);
+        expect(captureProjectRevision()).toBe(revision);
+    });
+});
 
 const EXPLAIN_CASE = 'no sample data reaches a hosted provider through an Explain request';
 const MIX_HEALTH_CASE = 'no sample data reaches a hosted provider through Mix Health';
