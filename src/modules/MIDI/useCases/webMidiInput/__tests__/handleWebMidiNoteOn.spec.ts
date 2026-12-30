@@ -2667,7 +2667,13 @@ describe('handleWebMidiNoteOn', () => {
             await strike_remove_yeast_and_lift({ id: 'f', type: 'faust-epiano' }, generated_from_key(67));
 
             expect(schedule_device_key_on).toHaveBeenCalledExactlyOnceWith('track-1', 'f', 67, 100, 96_240 / 48_000);
-            expect(schedule_device_key_off).toHaveBeenCalledExactlyOnceWith('track-1', 'f', 67, 0, expect.any(Number));
+            expect(schedule_device_key_off).toHaveBeenCalledExactlyOnceWith(
+                'track-1',
+                'f',
+                67,
+                0,
+                96_240 / 48_000
+            );
         });
 
         it('releases a Crumbs voice', async () => {
@@ -2675,15 +2681,17 @@ describe('handleWebMidiNoteOn', () => {
 
             await strike_remove_yeast_and_lift({ id: 'crumbs-1', type: 'builtin-crumbs' }, generated_from_key(67));
 
+            const voiceId = nodes.crumbs.crumbsControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
             expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, {
                 channel: 0,
-                voiceId: expect.any(Number),
+                voiceId,
             });
             expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(
                 67,
-                expect.any(Number),
+                96_240,
                 0,
-                expect.any(Number)
+                voiceId
             );
         });
 
@@ -2693,7 +2701,7 @@ describe('handleWebMidiNoteOn', () => {
             await strike_remove_yeast_and_lift({ id: 'lev-1', type: 'levain' }, generated_from_key(67));
 
             expect(nodes.levain.levainControls.noteOn).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, 0);
-            expect(nodes.levain.levainControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, expect.any(Number), 0);
+            expect(nodes.levain.levainControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, 96_240, 0);
         });
 
         it('releases a Toaster pad', async () => {
@@ -2702,16 +2710,18 @@ describe('handleWebMidiNoteOn', () => {
             // Note 36 is the low bank's first pad.
             await strike_remove_yeast_and_lift({ id: 'toaster-1', type: 'toaster' }, generated_from_key(36));
 
+            const voiceId = nodes.toaster.toasterControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
             expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, {
                 sampleFrame: 96_240,
                 channel: 0,
-                voiceId: expect.any(Number),
+                voiceId,
             });
             expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(
                 0,
                 96_240,
                 0,
-                expect.any(Number)
+                voiceId
             );
         });
 
@@ -2724,7 +2734,7 @@ describe('handleWebMidiNoteOn', () => {
             }));
 
             expect(nodes.levain.levainControls.noteOn).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, 0);
-            expect(nodes.levain.levainControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, expect.any(Number), 0);
+            expect(nodes.levain.levainControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, 96_240, 0);
         });
 
         /** Note-on and note-off handlers over one mutable chain on `track-1`. */
@@ -3243,15 +3253,17 @@ describe('handleWebMidiNoteOn', () => {
             await live.noteOn(0, 60, 100);
             releaseCapturedYeastVoices('track-1', 0, 72);
 
+            const voiceId = nodes.crumbs.crumbsControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
             expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(72, 100, 96_240, {
                 channel: 0,
-                voiceId: expect.any(Number),
+                voiceId,
             });
             expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(
                 72,
                 undefined,
                 0,
-                expect.any(Number)
+                voiceId
             );
         });
 
@@ -3263,16 +3275,18 @@ describe('handleWebMidiNoteOn', () => {
             releaseCapturedYeastVoices('track-1', 0, 36);
 
             // Note 36 is the low bank's first pad.
+            const voiceId = nodes.toaster.toasterControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
             expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, {
                 sampleFrame: 96_240,
                 channel: 0,
-                voiceId: expect.any(Number),
+                voiceId,
             });
             expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(
                 0,
                 undefined,
                 0,
-                expect.any(Number)
+                voiceId
             );
         });
 
@@ -3388,10 +3402,12 @@ describe('handleWebMidiNoteOn', () => {
 
             await fn(0, 60, 100);
 
+            const voiceId = toaster.toasterControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
             expect(toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, {
                 sampleFrame: 96_240,
                 channel: 0,
-                voiceId: expect.any(Number),
+                voiceId,
             });
             expect(levain.levainControls.noteOn).not.toHaveBeenCalled();
         });

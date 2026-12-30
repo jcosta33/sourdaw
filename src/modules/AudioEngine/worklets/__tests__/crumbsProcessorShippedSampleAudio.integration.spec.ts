@@ -278,48 +278,58 @@ describe('shipped Crumbs sample commit and audio', () => {
         }
         processor = new Processor({ processorOptions: { wasmModule } });
         const target = processor;
-        send(target, { type: 'init' });
-        send(target, { type: 'param', name: 'attack', value: 0 });
-        send(target, { type: 'param', name: 'release', value: 0 });
-        send(target, {
-            type: 'loadSample',
-            loadToken: 1,
-            data: new Float32Array(4096).fill(0.25),
-            channels: 1,
-            sampleRate: SAMPLE_RATE,
-        });
-        expect(target.port.postMessage).toHaveBeenCalledWith({
-            type: 'sampleLoaded',
-            loadToken: 1,
-            droppedWrites: 0,
-        });
+        const survivorControl = new Processor({ processorOptions: { wasmModule } });
 
-        function renderLastFrame() {
-            const output = makeChannels(2, FRAMES);
-            expect(target.process([], [output])).toBe(true);
-            return output[0]?.[FRAMES - 1] ?? 0;
+        function prepare(instance: CrumbsProcessorLike): void {
+            send(instance, { type: 'init' });
+            send(instance, { type: 'param', name: 'attack', value: 0 });
+            send(instance, { type: 'param', name: 'release', value: 0 });
+            send(instance, {
+                type: 'loadSample',
+                loadToken: 1,
+                data: new Float32Array(4096).fill(0.25),
+                channels: 1,
+                sampleRate: SAMPLE_RATE,
+            });
+            expect(instance.port.postMessage).toHaveBeenCalledWith({
+                type: 'sampleLoaded',
+                loadToken: 1,
+                droppedWrites: 0,
+            });
         }
 
-        send(target, { type: 'noteOn', note: 60, velocity: 100, channel: 3, voiceId: 101 });
-        const oneSource = renderLastFrame();
-        expect(oneSource).toBeGreaterThan(0.05);
-        send(target, { type: 'noteOff', note: 60, channel: 3, voiceId: 101 });
-        expect(renderLastFrame()).toBe(0);
+        function render(instance: CrumbsProcessorLike): Float32Array[] {
+            const output = makeChannels(2, FRAMES);
+            expect(instance.process([], [output])).toBe(true);
+            return output;
+        }
 
-        // Two sources play the same pitch on the same MIDI channel. The note
-        // data is identical, so only the source-owned voice identity can tell
-        // their releases apart.
-        send(target, { type: 'noteOn', note: 60, velocity: 100, channel: 3, voiceId: 101 });
-        send(target, { type: 'noteOn', note: 60, velocity: 100, channel: 3, voiceId: 202 });
-        const bothSources = renderLastFrame();
-        expect(bothSources).toBeGreaterThan(oneSource * 1.5);
+        try {
+            prepare(target);
+            prepare(survivorControl);
 
-        send(target, { type: 'noteOff', note: 60, channel: 3, voiceId: 101 });
-        const remainingSource = renderLastFrame();
-        expect(remainingSource).toBeGreaterThan(oneSource * 0.5);
-        expect(remainingSource).toBeLessThan(bothSources);
+            // Two sources play the same pitch on the same MIDI channel. The
+            // expected survivor sounds alone in the control at its own
+            // velocity, so only the source-owned voice identity can tell their
+            // releases apart.
+            send(target, { type: 'noteOn', note: 60, velocity: 100, channel: 3, voiceId: 101 });
+            send(target, { type: 'noteOn', note: 60, velocity: 60, channel: 3, voiceId: 202 });
+            send(survivorControl, { type: 'noteOn', note: 60, velocity: 60, channel: 3, voiceId: 202 });
 
-        send(target, { type: 'noteOff', note: 60, channel: 3, voiceId: 202 });
-        expect(renderLastFrame()).toBe(0);
+            const bothSources = render(target);
+            const survivorOpening = render(survivorControl);
+            expect(survivorOpening[0]![FRAMES - 1]).toBeGreaterThan(0.05);
+            expect(bothSources[0]![FRAMES - 1]).toBeGreaterThan(survivorOpening[0]![FRAMES - 1] * 1.5);
+
+            send(target, { type: 'noteOff', note: 60, channel: 3, voiceId: 101 });
+            const remainingSource = render(target);
+            const survivorSustaining = render(survivorControl);
+            expect(remainingSource).toEqual(survivorSustaining);
+
+            send(target, { type: 'noteOff', note: 60, channel: 3, voiceId: 202 });
+            expect(render(target)[0]?.[FRAMES - 1]).toBe(0);
+        } finally {
+            send(survivorControl, { type: 'dispose' });
+        }
     });
 });

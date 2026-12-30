@@ -92,9 +92,9 @@ it('releases one source-owned voice and leaves the other source sounding on the 
     const control = createWorklet();
     const scoped = createWorklet();
     try {
-        control.postMessage({ type: 'noteOn', pad: PAD, velocity: 100, note: 60, channel: 2, voiceId: 101 });
+        control.postMessage({ type: 'noteOn', pad: PAD, velocity: 60, note: 60, channel: 2, voiceId: 202 });
         scoped.postMessage({ type: 'noteOn', pad: PAD, velocity: 100, note: 60, channel: 2, voiceId: 101 });
-        scoped.postMessage({ type: 'noteOn', pad: PAD, velocity: 100, note: 60, channel: 2, voiceId: 202 });
+        scoped.postMessage({ type: 'noteOn', pad: PAD, velocity: 60, note: 60, channel: 2, voiceId: 202 });
 
         const controlOpening = control.render(4);
         const scopedOpening = scoped.render(4);
