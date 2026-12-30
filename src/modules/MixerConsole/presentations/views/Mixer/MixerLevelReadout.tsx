@@ -124,7 +124,7 @@ export const MixerLevelReadout = ({
                     title={UNMEASURED_TITLE}
                     onClick={reset}
                     className={cn(
-                        'absolute inset-y-0 w-6 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring forced-colors:focus-visible:outline-[CanvasText]',
+                        'absolute inset-y-0 w-6 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid forced-colors:focus-visible:outline-[CanvasText]',
                         trackId === null ? 'left-[calc(50%+7.5px)]' : 'left-[calc(50%+8px)]'
                     )}
                 />
