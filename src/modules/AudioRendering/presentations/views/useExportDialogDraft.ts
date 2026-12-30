@@ -217,6 +217,23 @@ const createDraftDeliveryActions = (model: DraftModel, updateDraft: UpdateDraft)
     return { selectDeliveryPreset, toggleDeliveryTarget, resetDeliveryTarget };
 };
 
+/**
+ * The dialog keeps its choice while closed, so a loop or selection chosen earlier can be gone by now. The whole
+ * project is chosen then, and the earlier choice returns with its range.
+ */
+const resolveOfferedRange = (
+    chosen: ExportRange,
+    offered: { loopAvailable: boolean; marqueeAvailable: boolean }
+): ExportRange => {
+    if (chosen === 'loop' && !offered.loopAvailable) {
+        return 'project';
+    }
+    if (chosen === 'marquee' && !offered.marqueeAvailable) {
+        return 'project';
+    }
+    return chosen;
+};
+
 export const useExportDialogDraft = (defaults: ExportSettings) => {
     const transport = useStore(transportStore, defaultTransportState);
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
@@ -239,7 +256,8 @@ export const useExportDialogDraft = (defaults: ExportSettings) => {
         midi,
         mode: state.mode,
     });
-    return { ...model, updateDraft, ...settingsActions, ...deliveryActions, view };
+    const range = resolveOfferedRange(state.range, view);
+    return { ...model, range, updateDraft, ...settingsActions, ...deliveryActions, view };
 };
 
 export type ExportDialogDraftModel = ReturnType<typeof useExportDialogDraft>;

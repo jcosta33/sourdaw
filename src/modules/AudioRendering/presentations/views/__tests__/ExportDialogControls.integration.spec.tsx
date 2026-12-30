@@ -1,9 +1,10 @@
 import { useState } from 'react';
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { ExportDialog } from '../ExportDialog';
 
@@ -98,6 +99,19 @@ describe('ExportDialog controls', () => {
         expect(loopRegion).toBeDisabled();
         expect(marquee).toBeVisible();
         expect(marquee).toBeDisabled();
+    });
+
+    it('goes back to the whole project once the chosen loop is gone', () => {
+        transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 8 });
+        render(<ExportDialog open onClose={() => {}} />);
+        const range = screen.getByRole('radiogroup', { name: 'Render range' });
+        fireEvent.click(within(range).getByRole('radio', { name: /^Loop region/ }));
+
+        act(() => {
+            transportStore.set(defaultTransportState);
+        });
+
+        expect(within(range).getByRole('radio', { name: 'Whole project' })).toBeChecked();
     });
 
     it('draws a disabled render range quiet at full strength and out of the pointer’s reach', () => {
