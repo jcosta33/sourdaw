@@ -74,7 +74,7 @@ pub(in crate::scheduler::devices) const GRINDER_PATCH_PRECEDENCE: &[&str] = &["n
 /// strip's Web Audio chain is built and gated shut rather than torn down, so its
 /// `GrinderNode` goes on receiving `latency-changed` from the worklet and
 /// reporting the figure into `externalLatencyRegistry`
-/// (which calls `reportLatency` on ready and on every
+/// (the device registry calls `reportLatency` on ready and on every
 /// change). `getTrackLatency` and `getCompensationDelay` turn that into the
 /// strip's `compensationDelaySeconds`, which the live graph programme and
 /// automation writes fold into what the native engine is
