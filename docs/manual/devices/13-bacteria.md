@@ -321,8 +321,8 @@ a minimum-phase crossover. **Linear** selects a linear-phase crossover. In Paral
 cutoff frequencies. Content can also appear in an unexpected band. For example, low-frequency
 content can land predominantly in the higher band.
 
-Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 000 Hz. Each is 20 Hz to
-20 000 Hz.
+Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 kHz. Each is 20 Hz to
+20 kHz.
 
 ## Signal: routing
 
