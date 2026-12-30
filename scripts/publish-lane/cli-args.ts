@@ -36,9 +36,10 @@ export const PRODUCT_SCOPE_PREFIXES = ['src/modules/', 'src/components/', 'elect
 export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifies the change; for product-scope changes (${PRODUCT_SCOPE_PREFIXES.join(', ')}) write user/reviewer-observable steps and their expected result, with no command, spec, or CI check narration beside them.`;
 
 /**
- * The same authoring-model rule `lane:open` enforces, mirrored here rather than imported: the
- * trusted publish snapshot's dependency graph is closed, so `publishLane.ts` cannot take a new
- * local dependency to reach `openLane.ts`'s copy. The specs hold the two spellings to one rule.
+ * The same authoring-model rule lane opening enforces, mirrored here rather than imported: the
+ * trusted publish snapshot's dependency graph is closed, so this entry point cannot take a new
+ * local dependency to reach the other copy. The two copies must spell the rule identically, and
+ * tests hold them to it.
  */
 export const AUTHOR_MODEL_PATTERN = /^(?=.*\d|.*-(?:flash|mini|pro|air|codex|thinking)$)[a-z0-9][a-z0-9.+-]{0,39}$/;
 
