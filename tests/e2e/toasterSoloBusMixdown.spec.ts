@@ -38,7 +38,8 @@ async function importUnrelatedSource(page: Page): Promise<void> {
     await tracks.getByRole('row').first().click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
-    await (await chooser).setFiles({
+    const fileChooser = await chooser;
+    await fileChooser.setFiles({
         name: 'unrelated-solo-witness.wav',
         mimeType: 'audio/wav',
         buffer: Buffer.from(writeWav({ sampleRate: SAMPLE_RATE, channels: [samples, samples], format: 'pcm16' })),
