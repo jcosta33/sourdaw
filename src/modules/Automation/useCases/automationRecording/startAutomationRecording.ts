@@ -4,6 +4,7 @@ import { transportStore } from '#/modules/Transport/stores';
 import { automationStore } from '../../stores/automationStore';
 
 import { makeKey } from './makeKey';
+import { ordinaryGainHistory, pendingOrdinaryGainHistory } from './ordinaryGainRecordingHistory';
 import {
     RECORDING_MODES,
     activeRecording,
@@ -29,6 +30,8 @@ export function startAutomationRecording(): void {
     laneBaselines.clear();
     writePassCompBaselines.clear();
     ordinaryGainRecordingWrites.clear();
+    ordinaryGainHistory.clear();
+    pendingOrdinaryGainHistory.clear();
 
     const tracks = trackStore.value?.tracks ?? [];
 

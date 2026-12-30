@@ -12,6 +12,11 @@ import { commitRecordingLaneHistory, type RecordingLaneEdit } from './commitReco
 import { finishGainWriteSession } from './finishGainWriteSession';
 import { gainWriteIdentityKey } from './gainWriteIdentityKey';
 import {
+    commitOrdinaryGainHistoryPrefixes,
+    ordinaryGainHistory,
+    pendingOrdinaryGainHistory,
+} from './ordinaryGainRecordingHistory';
+import {
     activeRecording,
     laneBaselines,
     pendingOwners,
@@ -171,6 +176,7 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
 
     // Replay only the lanes this session touched, and only while their points
     // still match the captured side. One group makes every lane restore atomic.
+    commitOrdinaryGainHistoryPrefixes(writePassCompBaselines);
     commitRecordingLaneHistory(collectLaneEdits(failedGainLaneIds));
 
     for (const session of activeRecording.values()) {
@@ -184,6 +190,8 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     laneBaselines.clear();
     writePassCompBaselines.clear();
     ordinaryGainRecordingWrites.clear();
+    ordinaryGainHistory.clear();
+    pendingOrdinaryGainHistory.clear();
     // A stop or locate ends the session outright, so any AutoMatch glide
     // still in flight is abandoned rather than resumed against a clock that has
     // since jumped. Without this a pending release would blend on the first tick

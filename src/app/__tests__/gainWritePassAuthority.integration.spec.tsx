@@ -231,6 +231,77 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
         expect(rawGainLane()).toEqual(beforeStop);
     });
 
+    it('keeps ordinary Latch input independently undoable when the same run enters Gain Write', async () => {
+        const before = structuredClone(gainLane());
+        let ordinary: ReturnType<typeof gainLane> | undefined;
+        let rawOrdinary: ReturnType<typeof gainLane> | undefined;
+        await act(async () => {
+            await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'latch' } });
+        });
+        await recordFader(
+            0.7,
+            [
+                [2, 0.3],
+                [4, 0.5],
+                [6, 0.4],
+                [7, 0.7],
+            ],
+            undefined,
+            async (index) => {
+                if (index === 2) {
+                    await executeAppAction({
+                        type: 'setAutomationMode',
+                        payload: { trackId: 'track', mode: 'write' },
+                    });
+                    resetHistory();
+                }
+                if (index === 3) {
+                    flushAutomergeStorageWrites();
+                    ordinary = structuredClone(gainLane());
+                    rawOrdinary = structuredClone(rawGainLane());
+                }
+            }
+        );
+        expect(ordinary?.points.map(({ beat, value }) => [beat, value])).toEqual([
+            [0, 0.2],
+            [2, expect.closeTo(0.3, 8)],
+            [4, expect.closeTo(0.5, 8)],
+            [12, 0.2],
+        ]);
+        expect(ordinary?.writePassComp).toBeUndefined();
+        expect(rawOrdinary).toEqual(ordinary);
+        const after = structuredClone(gainLane());
+        expect(after.writePassComp?.passes.filter((pass) => pass.kind === 'recorded')).toEqual([
+            expect.objectContaining({ startBeat: 6, endBeat: 8 }),
+        ]);
+        expect(rawGainLane()).toEqual(after);
+        const history = undoHistoryStore.value?.past;
+        expect(history?.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))).toEqual([
+            'setTrackGain',
+            'restoreAutomationLanePoints',
+            'restoreAutomationLanePoints',
+        ]);
+        const ordinaryEntry = history?.[1];
+        if (ordinaryEntry?.kind !== 'action' || ordinaryEntry.action.type !== 'restoreAutomationLanePoints') {
+            throw new Error('Expected the ordinary Latch recording history before Gain Write.');
+        }
+        expect(ordinaryEntry.action.payload).not.toHaveProperty('comp');
+        for (const expected of [ordinary, before]) {
+            await act(async () => {
+                expect((await undo()).headConsumed).toBe(true);
+            });
+            expect(gainLane()).toEqual(expected);
+            expect(rawGainLane()).toEqual(expected);
+        }
+        for (const expected of [ordinary, after]) {
+            await act(async () => {
+                await redo();
+            });
+            expect(gainLane()).toEqual(expected);
+            expect(rawGainLane()).toEqual(expected);
+        }
+    });
+
     it('replays each owned lap around a manual lane insertion in the order the producer made them', async () => {
         const before = structuredClone(gainLane());
         const observed: Array<ReturnType<typeof gainLane>> = [];

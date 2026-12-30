@@ -4,6 +4,7 @@ import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp
 
 import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { gainWriteIdentityKey } from './gainWriteIdentityKey';
+import { noteOrdinaryGainHistory } from './ordinaryGainRecordingHistory';
 
 type CapturedSegment = {
     beforePoints: AutomationPoint[];
@@ -16,13 +17,14 @@ export const writePassCompBaselines = new Map<string, CapturedSegment>();
 export const ordinaryGainRecordingWrites = new Set<string>();
 
 export function recordOrdinaryAutomationWrite(before: AutomationLane, afterPoints: AutomationPoint[]): void {
+    const segment = writePassCompBaselines.get(before.id);
+    noteOrdinaryGainHistory(before, afterPoints, segment);
     if (before.parameterId === 'gain') {
         const identity = captureGainWriteIdentity(before.trackId);
         if (identity?.laneId === before.id) {
             ordinaryGainRecordingWrites.add(gainWriteIdentityKey(identity));
         }
     }
-    const segment = writePassCompBaselines.get(before.id);
     if (segment === undefined) {
         return;
     }

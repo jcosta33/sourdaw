@@ -1,5 +1,6 @@
 import { type AutomationPoint } from '../../models/Automation';
 
+import { ordinaryGainHistory, pendingOrdinaryGainHistory } from './ordinaryGainRecordingHistory';
 import {
     activeRecording,
     laneBaselines,
@@ -39,6 +40,8 @@ export function captureAutomationRecordingRollback(): () => void {
     const compSnapshot = new Map(writePassCompBaselines);
     const retainedSnapshot = new Map(retainedGainWritePasses);
     const ordinarySnapshot = new Set(ordinaryGainRecordingWrites);
+    const ordinaryHistorySnapshot = new Map(ordinaryGainHistory);
+    const pendingHistorySnapshot = new Map(pendingOrdinaryGainHistory);
 
     return () => {
         restoreMap(activeRecording, cloneSessions(activeSnapshot));
@@ -47,6 +50,8 @@ export function captureAutomationRecordingRollback(): () => void {
         restoreMap(laneBaselines, clonePointMap(baselineSnapshot));
         restoreMap(writePassCompBaselines, compSnapshot);
         restoreMap(retainedGainWritePasses, retainedSnapshot);
+        restoreMap(ordinaryGainHistory, ordinaryHistorySnapshot);
+        restoreMap(pendingOrdinaryGainHistory, pendingHistorySnapshot);
         ordinaryGainRecordingWrites.clear();
         for (const identity of ordinarySnapshot) {
             ordinaryGainRecordingWrites.add(identity);

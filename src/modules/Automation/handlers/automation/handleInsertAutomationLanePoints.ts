@@ -271,12 +271,36 @@ function createInsertionCheck(
 function captureInsertionRecordingBoundary(
     lane: AutomationLane | undefined,
     action: InsertAutomationLanePoints,
-    authority: PreparedAuthority
-): (() => void) | undefined {
-    if (!lane || authority.recordedReplay || action.payload.direction !== undefined) {
-        return undefined;
+    authority: PreparedAuthority,
+    published: {
+        check: ReturnType<typeof createInsertionCheck>;
+        points: readonly AutomationPointSnapshot[];
+        side: 'before' | 'after';
+        comp: AutomationLane['writePassComp'] | null;
     }
-    return captureGainRecordingHistoryBoundary(lane);
+): () => void {
+    if (!lane || authority.recordedReplay || action.payload.direction !== undefined) {
+        return () => undefined;
+    }
+    const completeRecording = captureGainRecordingHistoryBoundary(lane);
+    if (completeRecording === undefined) {
+        return () => undefined;
+    }
+    const expectedComp = published.comp ?? lane.writePassComp ?? null;
+    return () => {
+        const current = getCrdtDoc(ROOT_DOCUMENT);
+        if (!current || published.check(current, published.points, published.side)) {
+            return;
+        }
+        const raw = findRawAutomationLane(current, lane.id);
+        if (
+            !raw ||
+            !valuesEqual(readAutomationWritePassComp(raw, is_exact_automation_point) ?? null, expectedComp)
+        ) {
+            return;
+        }
+        completeRecording();
+    };
 }
 
 function executePreparedInsertion(
@@ -310,8 +334,12 @@ function executePreparedInsertion(
     if (replacementComp !== undefined && !isAutomationWritePassComp(replacementComp, is_exact_automation_point)) {
         return { status: 'conflict', reason: INSERTION_CONFLICT };
     }
-    const completeRecording = captureInsertionRecordingBoundary(lane, action, authority);
-    const expectedComp = replacementComp ?? lane?.writePassComp ?? null;
+    const afterPublication = captureInsertionRecordingBoundary(lane, action, authority, {
+        check,
+        points: replacement,
+        side: replacementSide,
+        comp: replacementComp,
+    });
     restoreAutomationLanePoints(laneId, replacement, replacementComp);
     return {
         status: 'written',
@@ -323,23 +351,7 @@ function executePreparedInsertion(
             },
             beforeMutation: (document) => check(document, expected, expectedSide),
             validateDocument: (document) => check(document, replacement, replacementSide),
-            afterPublication: () => {
-                if (completeRecording === undefined) {
-                    return;
-                }
-                const current = getCrdtDoc(ROOT_DOCUMENT);
-                if (!current || check(current, replacement, replacementSide)) {
-                    return;
-                }
-                const raw = findRawAutomationLane(current, laneId);
-                if (
-                    !raw ||
-                    !valuesEqual(readAutomationWritePassComp(raw, is_exact_automation_point) ?? null, expectedComp)
-                ) {
-                    return;
-                }
-                completeRecording();
-            },
+            afterPublication,
             release: () => undefined,
         },
     };

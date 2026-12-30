@@ -3,6 +3,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type AutomationLane } from '../../models/Automation';
 
 import { commitRecordingLaneHistory } from './commitRecordingLaneHistory';
+import { captureOrdinaryGainHistoryPrefix } from './ordinaryGainRecordingHistory';
 import { laneBaselines } from './recordingSessionState';
 import { writePassCompBaselines } from './writePassCompBaselines';
 
@@ -20,10 +21,12 @@ export function captureGainRecordingHistoryBoundary(lane: AutomationLane): (() =
         return undefined;
     }
 
+    const completeOrdinaryPrefix = captureOrdinaryGainHistoryPrefix(lane.id, segment);
     return () => {
         if (writePassCompBaselines.get(lane.id) !== segment || laneBaselines.get(lane.id) !== baseline) {
             return;
         }
+        completeOrdinaryPrefix();
         commitRecordingLaneHistory([
             {
                 laneId: lane.id,

@@ -10,6 +10,7 @@ import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { commitRecordedPass } from './commitRecordedPass';
 import { findRecordingLaneId } from './findRecordingLaneId';
 import { finishGainWriteSession } from './finishGainWriteSession';
+import { finishOrdinaryGainSession } from './finishOrdinaryGainSession';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { makeKey } from './makeKey';
 import {
@@ -221,6 +222,9 @@ function prepareRecordingSession(
     const gainWrite = mode === 'write' && parameterId === 'gain' && producer === undefined;
     if (gainWrite) {
         identity = captureGainWriteIdentity(trackId);
+        if (identity !== undefined) {
+            finishOrdinaryGainSession(key);
+        }
     }
     if (mode !== 'write') {
         finishGainWriteSession(key);
