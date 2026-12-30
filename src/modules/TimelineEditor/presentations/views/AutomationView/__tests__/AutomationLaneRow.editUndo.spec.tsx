@@ -109,11 +109,26 @@ const chooseCurve = (container: HTMLElement, label: string): void => {
     fireEvent.click(screen.getByText(label));
 };
 
+const toggleSelection = (container: HTMLElement, index: number): void => {
+    fireEvent.mouseDown(pointTarget(container, index), { button: 0, shiftKey: true });
+};
+
+/** Drags the first point, at beat 2, to the pointer position without releasing. */
+const dragFirstPoint = (container: HTMLElement, clientX: number): void => {
+    fireEvent.mouseDown(pointTarget(container, 0), { button: 0, clientX: 40, clientY: 50 });
+    fireEvent.mouseMove(window, { clientX, clientY: 50 });
+};
+
 /** Selects the point, then drags it from beat 2 to beat 5 without releasing. */
 const selectAndDrag = (container: HTMLElement): void => {
-    fireEvent.mouseDown(pointTarget(container, 0), { button: 0, clientX: 40, clientY: 50, shiftKey: true });
-    fireEvent.mouseDown(pointTarget(container, 0), { button: 0, clientX: 40, clientY: 50 });
-    fireEvent.mouseMove(window, { clientX: 100, clientY: 50 });
+    toggleSelection(container, 0);
+    dragFirstPoint(container, 100);
+};
+
+/** Drags the first point onto beat 8, where the second one sits, and releases. */
+const dropOntoSecondPoint = (container: HTMLElement): void => {
+    dragFirstPoint(container, 160);
+    fireEvent.mouseUp(window, { clientX: 160, clientY: 50 });
 };
 
 const jumpPoints = (): AutomationPoint[] => [
@@ -266,6 +281,43 @@ describe('AutomationLaneRow edit history', () => {
             expect(storedPoints()).toEqual(points);
             expect(undoCount()).toBe(0);
         });
+
+        it('leaves a point without a bend alone when its own curve is chosen', () => {
+            const points: AutomationPoint[] = [{ id: 'a', beat: 2, value: 0.5, curve: 'linear', tension: 0 }];
+            const container = renderLane(points);
+
+            chooseCurve(container, 'Linear');
+
+            expect(storedPoints()).toEqual(points);
+            expect(undoCount()).toBe(0);
+        });
+
+        it.each([
+            { name: 'a point without an id beside one with an id', secondId: 'b' },
+            { name: 'two points without ids', secondId: undefined },
+        ])('keeps each shape apart for $name on one beat and value', async ({ secondId }) => {
+            const points: AutomationPoint[] = [
+                { beat: 2, value: 0.5, curve: 's-curve', tension: -0.3 },
+                { id: secondId, beat: 2, value: 0.5, curve: 'exponential', tension: 0.2 },
+            ];
+            const container = renderLane(points);
+            const shapes = () => storedPoints().map((point) => [point.curve, point.tension]);
+
+            chooseCurve(container, 'Stairs');
+            expect(shapes()).toEqual([
+                ['stairs', -0.3],
+                ['stairs', 0.2],
+            ]);
+
+            await undoLast();
+            expect(storedPoints()).toEqual(points);
+
+            await redoLast();
+            expect(shapes()).toEqual([
+                ['stairs', -0.3],
+                ['stairs', 0.2],
+            ]);
+        });
     });
 
     describe('selection of a dragged point', () => {
@@ -311,6 +363,40 @@ describe('AutomationLaneRow edit history', () => {
             pressDelete();
 
             expect(storedPoints().map((point) => point.id)).toEqual(['stays']);
+        });
+
+        it('leaves the point it was dropped onto unselected once the move is undone', async () => {
+            const container = renderLane(movePoints());
+            toggleSelection(container, 0);
+            dropOntoSecondPoint(container);
+
+            await undoLast();
+            pressDelete();
+
+            expect(storedPoints().map((point) => point.id)).toEqual(['stays']);
+        });
+
+        it('does not select an unselected point when its move onto a selected one is undone', async () => {
+            const container = renderLane(movePoints());
+            toggleSelection(container, 1);
+            dropOntoSecondPoint(container);
+
+            await undoLast();
+            pressDelete();
+
+            expect(storedPoints().map((point) => point.id)).toEqual(['moved']);
+        });
+
+        it('lists a destination that was already selected once, and keeps it through undo', async () => {
+            const container = renderLane(movePoints());
+            toggleSelection(container, 0);
+            toggleSelection(container, 1);
+
+            dropOntoSecondPoint(container);
+            expect(screen.getByText('1 sel')).toBeInTheDocument();
+
+            await undoLast();
+            expect(screen.getByText('2 sel')).toBeInTheDocument();
         });
 
         it('keeps the other half of a jump selected', () => {

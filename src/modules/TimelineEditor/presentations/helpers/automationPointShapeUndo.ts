@@ -15,10 +15,20 @@ const readLanePoints = (laneId: string): readonly AutomationPoint[] =>
 
 // Curve edits never move a point, so beat and value still find one that has no id.
 const isSamePoint = (first: AutomationPoint, second: AutomationPoint): boolean => {
-    if (first.id !== undefined) {
+    if (first.id !== undefined || second.id !== undefined) {
         return first.id === second.id;
     }
     return first.beat === second.beat && first.value === second.value;
+};
+
+/** The point of `others` that stands for `point` of `own`; points that look alike pair up in order. */
+const findPartner = (
+    point: AutomationPoint,
+    own: readonly AutomationPoint[],
+    others: readonly AutomationPoint[]
+): AutomationPoint | undefined => {
+    const rank = own.filter((candidate) => isSamePoint(candidate, point)).indexOf(point);
+    return others.filter((candidate) => isSamePoint(candidate, point))[rank];
 };
 
 const hasSameShape = (first: AutomationPoint, second: AutomationPoint): boolean =>
@@ -31,7 +41,7 @@ export function writePointShapes(laneId: string, shapes: readonly AutomationPoin
     }
     const current = readLanePoints(laneId);
     const next = current.map((point) => {
-        const shape = shapes.find((candidate) => isSamePoint(candidate, point));
+        const shape = findPartner(point, current, shapes);
         if (shape === undefined || hasSameShape(shape, point)) {
             return point;
         }
@@ -44,10 +54,13 @@ export function writePointShapes(laneId: string, shapes: readonly AutomationPoin
 
 /** One undo entry for the points of `before` whose curve or tension differ now; none when none do. */
 export function pushPointShapeUndo(label: string, laneId: string, before: readonly AutomationPoint[]): void {
-    const after = readLanePoints(laneId).filter((point) =>
-        before.some((prior) => isSamePoint(prior, point) && !hasSameShape(prior, point))
-    );
-    if (after.length === 0 || refuseLinkedAutomationLaneEdit(laneId)) {
+    const current = readLanePoints(laneId);
+    const after = current.filter((point) => findPartner(point, current, before) !== undefined);
+    const isUnchanged = after.every((point) => {
+        const prior = findPartner(point, current, before);
+        return prior !== undefined && hasSameShape(prior, point);
+    });
+    if (isUnchanged || refuseLinkedAutomationLaneEdit(laneId)) {
         return;
     }
 

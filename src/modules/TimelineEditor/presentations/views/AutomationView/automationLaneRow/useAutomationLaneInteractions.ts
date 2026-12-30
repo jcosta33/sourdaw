@@ -203,7 +203,16 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
 
     const onPointMouseDown = (point: AutomationPoint, event: MouseEvent<SVGCircleElement>): void => {
         refs.setActiveDragCancel(
-            startPointDrag(point.beat, event, lane, state.setDragPointBeat, state.setSelectedPoints, coords, point.id)
+            startPointDrag(
+                point.beat,
+                event,
+                lane,
+                state.setDragPointBeat,
+                state.setSelectedPoints,
+                coords,
+                point.id,
+                state.selectedPoints
+            )
         );
     };
 
