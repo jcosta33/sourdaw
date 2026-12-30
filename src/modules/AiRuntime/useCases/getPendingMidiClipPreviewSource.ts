@@ -9,6 +9,7 @@ import {
     subscribeToActiveRootInstallations,
     subscribeToCrdtChanges,
 } from '#/modules/CrdtDocument/useCases';
+import { readMaterializedAddNotesArguments } from '#/modules/MIDI/useCases';
 
 import { agentRunStore } from '../stores/agentRunStore';
 import { chatStore } from '../stores/chatStore';
@@ -56,9 +57,8 @@ function readMidiPayloads({ clip, phrase }: NonNullable<ReturnType<typeof readMi
     if (typeof id !== 'string' || validateClip === 'unchecked' || !validateClip(payload)) {
         return null;
     }
-    const validateNotes = PAYLOAD_VALIDATORS.addNotes;
-    const notesPayload = phrase.arguments;
-    if (validateNotes === 'unchecked' || !validateNotes(notesPayload) || notesPayload.clipId !== id) {
+    const notesPayload = readMaterializedAddNotesArguments(phrase.arguments);
+    if (notesPayload === null || notesPayload.clipId !== id) {
         return null;
     }
     return { id, clip: payload, notes: notesPayload.notes };
