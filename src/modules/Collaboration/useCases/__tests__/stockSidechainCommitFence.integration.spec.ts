@@ -70,14 +70,16 @@ function owners() {
 
 function observeAuthority() {
     return structuredClone({
-        deviceIds: root().tracks.tracks.find((track) => track.id === TARGET_ID)?.devices.map((device) => device.id),
+        deviceIds: root()
+            .tracks.tracks.find((track) => track.id === TARGET_ID)
+            ?.devices.map((device) => device.id),
         routes: root().sidechainRoutes.routes,
         history: root().actionHistory,
         repair: inspectCurrentAgentProjectRepairState(),
     });
 }
 
-function expectSettledRoutes(routes: typeof ROUTE[]) {
+function expectSettledRoutes(routes: (typeof ROUTE)[]) {
     flushAutomergeStorageWrites();
     expect(countPendingAutomergeStorageWrites()).toBe(0);
     expect(root().sidechainRoutes.routes).toEqual(routes);
@@ -205,7 +207,10 @@ describe('stock sidechain commit authority during peer device removal', () => {
                 throw new Error('Expected the staged stock route to be refused');
             }
             expect(isAppActionConflictError(result.error), diagnostics).toBe(true);
-            expect(events.map((event) => event.phase), diagnostics).toEqual(['staged', 'peer-applied']);
+            expect(
+                events.map((event) => event.phase),
+                diagnostics
+            ).toEqual(['staged', 'peer-applied']);
             expect(finalAuthority, diagnostics).toEqual({
                 deviceIds: [OTHER_DEVICE_ID],
                 routes: [],
