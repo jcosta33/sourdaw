@@ -591,6 +591,10 @@ async function assertOptionsKeyboard(frame: Frame, listed: readonly OptionsContr
         await USE_BY_KEYBOARD[kind](frame, control);
         await expect(control).toBeFocused();
     }
+    for (const { role, name } of [...listed, ...OPTIONS_ROWS].slice(0, -1).reverse()) {
+        await pressFromActiveControl(frame, 'Shift+Tab');
+        await expect(options.getByRole(role, { name, exact: true })).toBeFocused();
+    }
 
     await pressFromActiveControl(frame, 'Escape');
     await expect(options).toHaveCount(0);
