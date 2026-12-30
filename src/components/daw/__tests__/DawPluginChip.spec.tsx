@@ -46,7 +46,11 @@ describe('DawPluginChip', () => {
     });
 
     it('keeps a thick GrayText foot on an unusable chip that is on, under forced colours', () => {
-        render(<DawPluginChip active disabled>Held</DawPluginChip>);
+        render(
+            <DawPluginChip active disabled>
+                Held
+            </DawPluginChip>
+        );
 
         expect(screen.getByRole('button', { name: 'Held' })).toHaveClass(
             'daw-forced-on',
@@ -259,7 +263,11 @@ describe('DawPluginChip', () => {
     });
 
     it('keeps an aria-disabled chip focusable and titled, and draws it unavailable without fading', () => {
-        render(<DawPluginChip aria-disabled title="Inert here.">Gated</DawPluginChip>);
+        render(
+            <DawPluginChip aria-disabled title="Inert here.">
+                Gated
+            </DawPluginChip>
+        );
 
         const chip = screen.getByRole('button', { name: 'Gated' });
         chip.focus();
@@ -271,7 +279,11 @@ describe('DawPluginChip', () => {
     });
 
     it('keeps the chosen label of an unusable chip readable', () => {
-        render(<DawPluginChip choice active disabled>Chosen</DawPluginChip>);
+        render(
+            <DawPluginChip choice active disabled>
+                Chosen
+            </DawPluginChip>
+        );
 
         const chip = screen.getByRole('button', { name: 'Chosen' });
 

@@ -42,7 +42,9 @@ export const DawMenuInlineEditor = ({
 
     return (
         <Stack gap={1} className="rounded-[3px] py-[5px] pl-[26px] pr-2">
-            <label htmlFor={inputId} className="text-caption text-text-tertiary">{label}</label>
+            <label htmlFor={inputId} className="text-caption text-text-tertiary">
+                {label}
+            </label>
             <DawCompactInput
                 id={inputId}
                 type="text"

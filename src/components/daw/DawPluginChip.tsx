@@ -97,7 +97,10 @@ function keyClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Required
     if (oneOfSeveral) {
         return active ? 'bg-choice-fill daw-forced-on text-choice' : 'daw-ghost-edge text-choice-idle';
     }
-    return active ? cn('daw-key-on text-text-primary', ACTIVE_TONE_CLASS_NAMES[tone]) : 'daw-key text-text-secondary';
+    if (active) {
+        return cn('daw-key-on text-text-primary', ACTIVE_TONE_CLASS_NAMES[tone]);
+    }
+    return 'daw-key text-text-secondary';
 }
 
 /**
@@ -110,16 +113,15 @@ function unusableClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Req
             ? 'daw-quiet-chosen daw-forced-on bg-choice-fill text-(--quiet-label) forced-colors:text-[GrayText] forced-colors:after:bg-[GrayText]!'
             : 'daw-ghost-edge text-label-unavailable forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
     }
+    const litClassName = cn(
+        'daw-forced-on text-text-secondary hover:text-text-secondary forced-colors:after:bg-[GrayText]!',
+        ACTIVE_TONE_CLASS_NAMES[tone]
+    );
     return cn(
         'daw-flush border-transparent bg-transparent bg-none hover:border-transparent hover:bg-transparent',
         'forced-colors:border forced-colors:border-[GrayText] forced-colors:text-[GrayText]',
         'forced-colors:hover:border-[GrayText] forced-colors:hover:text-[GrayText]',
-        active
-            ? cn(
-                  'daw-forced-on text-text-secondary hover:text-text-secondary forced-colors:after:bg-[GrayText]!',
-                  ACTIVE_TONE_CLASS_NAMES[tone]
-              )
-            : 'text-label-unavailable hover:text-label-unavailable'
+        active ? litClassName : 'text-label-unavailable hover:text-label-unavailable'
     );
 }
 
