@@ -106,7 +106,8 @@ const handleMarkerPointerMove = (context: WaveformMarkerDragContext, event: Poin
         context.didDragRef.current = true;
     }
     if (context.didDragRef.current) {
-        const newBeat = Math.max(0, context.leftBeatRef.current + x / context.beatWidth - drag.held.originBeat);
+        const pointedBeat = context.leftBeatRef.current + x / context.beatWidth - drag.held.originBeat;
+        const newBeat = Math.max(0, Math.min(drag.held.lastFileBeat, pointedBeat));
         drag.warpedBeat = newBeat;
         context.markerDrag.move(drag.id, newBeat);
     }

@@ -94,6 +94,7 @@ describe('buildWaveformTimeline', () => {
         );
 
         expect(timeline.heardFadeGainAt(5)).toBeCloseTo(1);
+        expect(timeline.heardFadeGainAt(5.5)).toBeCloseTo(1);
         expect(timeline.heardFadeGainAt(6.5)).toBeCloseTo(1);
         expect(timeline.heardFadeGainAt(7.5)).toBeCloseTo(0.5);
     });
@@ -175,12 +176,43 @@ describe('buildWaveformTimeline', () => {
         expect([timeline.fileBeatAt(-1), timeline.fileBeatAt(9)]).toEqual([null, null]);
     });
 
-    it('counts a file beat on past the ends of the recording', () => {
+    it('counts a file beat on past the end of the recording and gives none before its start', () => {
         const trimmed = timelineOf(audioClip({ audioOffsetSeconds: 1 }));
         const fromZero = timelineOf(audioClip({ startBeat: 0 }));
 
-        expect(trimmed.fileBeatAt(1)).toBe(0);
+        expect(trimmed.fileBeatAt(1)).toBeNull();
+        expect(trimmed.fileBeatAt(2)).toBeCloseTo(0);
         expect(fromZero.fileBeatAt(20)).toBeCloseTo(20);
+    });
+
+    it('places a marker once per part of a cut-head loop that hears it, up to the shortened last pass', () => {
+        const markers = [
+            { originalBeat: 1.5, warpedBeat: 1.5 },
+            { originalBeat: 3, warpedBeat: 3 },
+        ];
+        const timeline = timelineOf(
+            audioClip({
+                startBeat: 6,
+                endBeat: 13,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 4,
+                audioOffsetSeconds: 1,
+                audioLoopStartSeconds: 0,
+                audioLoopPassEntrySeconds: 0,
+                audioLoopPassOriginBeat: 4,
+            }),
+            { enabled: true, originalTempo: 120, markers }
+        );
+
+        // Each pass reads beats 2 to 4 of the file and then 0 to 2; the last one stops one beat into the second part.
+        const placed = timeline.placeMarkers(markers, 0, 20).map(({ marker, beat }) => [marker.warpedBeat, beat]);
+
+        expect(placed).toEqual([
+            [3, 7],
+            [1.5, 9.5],
+            [3, 11],
+        ]);
     });
 
     it('reads a file beat through a stretch or a tempo change', () => {

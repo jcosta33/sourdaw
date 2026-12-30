@@ -1983,7 +1983,7 @@ describe('WaveformEditor', () => {
             expect(context.fillText).toHaveBeenCalledWith('3.1', expect.any(Number), expect.any(Number));
         });
 
-        const renderLoopWithMarker = () => {
+        const renderLoopWithMarker = (markers = [{ id: 'm1', originalBeat: 1, warpedBeat: 1 }]) => {
             const context = stubCanvasContext();
             const markerLineXs: number[] = [];
             context.fillRect.mockImplementation((x: number, _y: number, width: number, height: number) => {
@@ -1994,7 +1994,7 @@ describe('WaveformEditor', () => {
             sizeElements(400, 219);
             showClipsInStore([audioClip({ endBeat: 8, loopEnabled: true, loopLength: 4 })]);
             vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
-            warpedWith([{ id: 'm1', originalBeat: 1, warpedBeat: 1 }]);
+            warpedWith(markers);
             render(<WaveformEditor {...defaultProps} />);
             const canvas = screen.getByLabelText('Waveform editor');
             canvas.setPointerCapture = vi.fn();
@@ -2073,6 +2073,34 @@ describe('WaveformEditor', () => {
 
             // Released two beats left of the content at x = 240; forty pixels on, the clip is at 200.
             await waitFor(() => expect(clipGroundXs.at(-1)).toBe(200));
+        });
+
+        it('stops a drag at the end of its loop pass, where the marker can be picked up again', () => {
+            const { canvas, markerLineXs } = renderLoopWithMarker([
+                { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                { id: 'm1', originalBeat: 1, warpedBeat: 1 },
+            ]);
+            vi.mocked(commitWarpMarkerBeatDrag).mockReturnValueOnce(new Promise(() => {}));
+
+            fireEvent.pointerDown(canvas, { clientX: 200, clientY: 60, pointerId: 7 });
+            markerLineXs.length = 0;
+            fireEvent.pointerMove(canvas, { clientX: 360, clientY: 60, pointerId: 7 });
+            fireEvent.pointerUp(canvas, { pointerId: 7 });
+
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenLastCalledWith({
+                clipId: 'clip-1',
+                markerId: 'm1',
+                warpedBeat: 4,
+            });
+            expect(markerLineXs).toContain(320);
+            fireEvent.pointerDown(canvas, { clientX: 320, clientY: 60, pointerId: 8 });
+            fireEvent.pointerMove(canvas, { clientX: 280, clientY: 60, pointerId: 8 });
+            fireEvent.pointerUp(canvas, { pointerId: 8 });
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenLastCalledWith({
+                clipId: 'clip-1',
+                markerId: 'm1',
+                warpedBeat: 3,
+            });
         });
 
         it('reads a press in a scrolled view from the canvas left edge', () => {

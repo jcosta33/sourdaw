@@ -32,10 +32,12 @@ type ScrollStep = {
     beatWidth: number;
 };
 
-// The view can stand off the content, so a scroll moves it by what was scrolled; at either end it lands exactly.
+// The view can stand off the content, so a scroll moves it by what was scrolled; scrolling into an end lands on it.
 function scrolledLeftBeat(step: ScrollStep): number {
     const { leftBeat, scrollLeft, previousScrollLeft, maxScrollLeft, contentStartBeat, beatWidth } = step;
-    if (scrollLeft <= 0 || scrollLeft >= maxScrollLeft - 1) {
+    const reachedStart = scrollLeft <= 0 && scrollLeft < previousScrollLeft;
+    const reachedEnd = scrollLeft >= maxScrollLeft - 1 && scrollLeft > previousScrollLeft;
+    if (reachedStart || reachedEnd) {
         return contentStartBeat + scrollLeft / beatWidth;
     }
     return leftBeat + (scrollLeft - previousScrollLeft) / beatWidth;

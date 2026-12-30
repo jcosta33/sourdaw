@@ -21,6 +21,9 @@ import { createHeardFadeGain } from './waveformFades';
 
 const LEAD_BEATS = 4;
 const EMPTY_CONTENT_BEATS = 16;
+const SAME_BEAT = 1e-6;
+/** How far before the first sample a beat can round to and still read it. */
+const START_TOLERANCE_SECONDS = 1e-6;
 
 export type WaveformTimelineInput = {
     clip: Clip | null;
@@ -40,7 +43,8 @@ export type PlacedMarker<Marker> = {
     beat: number;
     /** Where its recorded position is heard without the warp. */
     originalBeat: number;
-    pass: { id: PassId; originBeat: number };
+    /** The furthest warped file beat this pass still shows. */
+    pass: { id: PassId; originBeat: number; lastFileBeat: number };
 };
 
 /** The waveform editor's axis: song beats, and the source second each one reads. */
@@ -109,7 +113,9 @@ function placeOnPasses<Marker extends BeatPair>(
     return passes.flatMap((pass) =>
         markers.flatMap((marker) => {
             const beat = pass.originBeat + marker.warpedBeat;
-            if (beat < pass.startBeat || beat >= pass.endBeat || beat < fromBeat || beat > toBeat) {
+            // A marker on the closing line of a pass stays in reach there.
+            const outsidePass = beat < pass.startBeat || beat > pass.endBeat + SAME_BEAT;
+            if (outsidePass || beat < fromBeat || beat > toBeat) {
                 return [];
             }
             return [
@@ -117,7 +123,7 @@ function placeOnPasses<Marker extends BeatPair>(
                     marker,
                     beat,
                     originalBeat: pass.originalOriginBeat + marker.originalBeat,
-                    pass: { id: pass.id, originBeat: pass.originBeat },
+                    pass: { id: pass.id, originBeat: pass.originBeat, lastFileBeat: pass.endBeat - pass.originBeat },
                 },
             ];
         })
@@ -248,7 +254,7 @@ function loopPasses(
     const last = Math.min(walk.iterationCount - 1, iterationAt(toBeat));
 
     const passes: MarkerPass[] = [];
-    for (let iteration = iterationAt(fromBeat); iteration <= last; iteration++) {
+    for (let iteration = Math.min(last, iterationAt(fromBeat)); iteration <= last; iteration++) {
         const iterationStart = walk.iterationStartBeat(iteration);
         for (const [segment, part] of walk.segmentsOf(iteration).entries()) {
             passes.push({
@@ -383,7 +389,7 @@ export function buildWaveformTimeline(input: WaveformTimelineInput): WaveformTim
             if (looped) {
                 seconds = passSecondsAt(songBeat);
             }
-            if (seconds === null) {
+            if (seconds === null || seconds < -START_TOLERANCE_SECONDS) {
                 return null;
             }
             return Math.max(0, fileBeatAtSource(read, fileTempo, seconds));
