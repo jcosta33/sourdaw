@@ -634,7 +634,7 @@ describe('ClipView', () => {
         }
 
         const switcher = screen.getByRole('button', { name: 'Clip B' }).closest('.w-36');
-        expect(switcher).toHaveClass('@max-[360px]/clip-strip:w-12');
+        expect(switcher).toHaveClass('@max-[322px]/clip-strip:w-12');
 
         expect(screen.getByText('— Clip B').parentElement).toHaveClass('@max-[230px]/clip-strip:hidden');
         expect(screen.getByTestId('toggle-automation-tray-button')).not.toHaveClass('sticky');

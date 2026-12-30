@@ -279,7 +279,7 @@ export const ClipView = (): ReactElement => {
                     // factor is so much larger than the names' that they lose less than a layout unit before it reaches
                     // that floor.
                     <div
-                        className="-my-1 -mr-0.75 ml-1 w-36 shrink-[9999] basis-[max-content] @max-[360px]/clip-strip:w-12"
+                        className="-my-1 -mr-0.75 ml-1 w-36 shrink-[9999] basis-[max-content] @max-[322px]/clip-strip:w-12"
                     >
                         {/* In forced colours a key's focus outline reaches 4px out. The padding keeps it inside the
                         clipping box; the margins take it back. Scroll offsets snap to whole pixels, so the sides that
