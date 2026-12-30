@@ -86,12 +86,13 @@ function actionRemovesRoute(route: SidechainRouteSnapshot, action: AppAction): b
 }
 
 function routeHasLaterRemoval(route: SidechainRouteSnapshot, context: HandlerValidationContext | undefined): boolean {
-    return (
-        context?.actions.slice(context.actionIndex + 1).some((action) => actionRemovesRoute(route, action)) ?? false
-    );
+    return context?.actions.slice(context.actionIndex + 1).some((action) => actionRemovesRoute(route, action)) ?? false;
 }
 
-function routeHasLaterReplacement(route: SidechainRouteSnapshot, context: HandlerValidationContext | undefined): boolean {
+function routeHasLaterReplacement(
+    route: SidechainRouteSnapshot,
+    context: HandlerValidationContext | undefined
+): boolean {
     if (!context) {
         return false;
     }
