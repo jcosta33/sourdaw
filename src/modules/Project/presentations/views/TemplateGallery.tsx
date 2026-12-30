@@ -11,7 +11,7 @@ import { TemplatePreviewThumb } from './TemplatePreviewThumb';
 const COLUMN_CLASSES = {
     2: 'grid-cols-2',
     3: 'grid-cols-2 @min-[420px]:grid-cols-3',
-    4: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[760px]:grid-cols-4',
+    4: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[880px]:grid-cols-4',
     5: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[580px]:grid-cols-4 @min-[800px]:grid-cols-5',
 } as const;
 
