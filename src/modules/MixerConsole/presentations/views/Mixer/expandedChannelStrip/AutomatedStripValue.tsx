@@ -9,6 +9,17 @@ type ReadingSource = Omit<ComponentProps<typeof PlayingMixerReading>, 'children'
 
 type Reading = Parameters<ComponentProps<typeof PlayingMixerReading>['children']>[0];
 
+/**
+ * Where the sign starts: 1.5px past the number. On a narrow strip a long number leaves less than that before the
+ * edge, so the sign stops short of it instead. The number's middle stands at one place in each line, and the stop
+ * is measured from there.
+ */
+const SIGN_PLACES = {
+    open: 'left-[calc(100%+1.5px)]',
+    besideArmedKey: 'left-[clamp(100%,50%+14px,100%+1.5px)]',
+    besidePanKnob: 'left-[clamp(100%,50%+10.5px,100%+1.5px)]',
+} as const;
+
 type StripValueProps = {
     /** What stands in the number's place unless the playing value takes it. */
     value: ReactNode;
@@ -19,6 +30,7 @@ type StripValueProps = {
     descriptionId: string;
     /** The control beside the number, told the value playing. */
     drivenValueRef: RefObject<DrivenValueHandle | null>;
+    signPlace: keyof typeof SIGN_PLACES;
 };
 
 type DrivenStripValueProps = StripValueProps & {
@@ -34,6 +46,7 @@ function DrivenStripValue({
     followsPlaying,
     descriptionId,
     drivenValueRef,
+    signPlace,
 }: DrivenStripValueProps): ReactElement {
     let number = value;
     let label: string | undefined;
@@ -60,14 +73,19 @@ function DrivenStripValue({
 
     return (
         <>
-            {/* The sign hangs off the number. The margin steps both aside, so the narrowest strip fits the gap. */}
-            <span className={cn('relative', reading !== null && 'mr-[3px]')}>
+            {/* The sign hangs off the number, so the number stands where it does on any other strip. */}
+            <span className="relative">
                 <span role={role} aria-label={label} title={title}>{number}</span>
                 {reading === null ? null : (
                     <AutomationMark
                         data-testid="automation-sign"
-                        className="pointer-events-none absolute top-1/2 left-full ml-[1.5px] size-2 -translate-y-1/2 text-text-tertiary forced-colors:text-[CanvasText]"
-                        strokeWidth={3.6}
+                        className={cn(
+                            'pointer-events-none absolute top-1/2 size-1.5 -translate-y-1/2',
+                            'text-automation-sign in-data-selected:text-automation-sign-selected',
+                            'forced-colors:text-[CanvasText]',
+                            SIGN_PLACES[signPlace]
+                        )}
+                        strokeWidth={4.8}
                     />
                 )}
             </span>

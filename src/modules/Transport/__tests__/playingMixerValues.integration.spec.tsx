@@ -252,6 +252,15 @@ describe('playing audio track mixer automation display', () => {
         expect(panSlider).not.toHaveAccessibleDescription();
         expect(strip.queryAllByTestId('automation-sign')).toHaveLength(0);
 
+        /** What could move a number: its own classes and those of the two boxes around it. */
+        const placeOf = (number: HTMLElement) => [
+            number.className,
+            number.parentElement?.className,
+            number.parentElement?.parentElement?.className,
+        ];
+        const gainAtRest = placeOf(strip.getByText('-1.9'));
+        const panAtRest = placeOf(strip.getByText('C'));
+
         act(() => {
             transportStore.set({ ...defaultTransportState, isPlaying: true });
             applyAutomation(0);
@@ -267,6 +276,17 @@ describe('playing audio track mixer automation display', () => {
         expect(gainSlider).toHaveAccessibleDescription('Automation drives this gain. Base gain -1.9 dB');
         expect(panSlider).toHaveAccessibleDescription('Automation drives this pan. Base pan C');
         expect(strip.getAllByTestId('automation-sign')).toHaveLength(2);
+        // The sign is out of the flow and nothing else changes, so a driven number stands where it did.
+        expect(placeOf(strip.getByLabelText('Playing gain'))).toEqual(gainAtRest);
+        expect(placeOf(strip.getByLabelText('Playing pan'))).toEqual(panAtRest);
+        for (const sign of strip.getAllByTestId('automation-sign')) {
+            expect(sign).toHaveClass(
+                'absolute',
+                'size-1.5',
+                'text-automation-sign',
+                'in-data-selected:text-automation-sign-selected'
+            );
+        }
 
         const faderTrack = gainSlider.querySelector<HTMLElement>('[data-role="fader-track"]');
         if (!faderTrack) {

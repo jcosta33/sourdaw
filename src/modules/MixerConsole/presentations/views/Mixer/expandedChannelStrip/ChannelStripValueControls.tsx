@@ -123,6 +123,7 @@ function GainControl({
                     followsPlaying={!clipped && !actions.isSettingGain && !stepping.isStepping}
                     descriptionId={descriptionId}
                     drivenValueRef={drivenFaderRef}
+                    signPlace={armedOnNarrow ? 'besideArmedKey' : 'open'}
                 />
             )}
             marks={
@@ -192,6 +193,7 @@ function PanControl({
                         followsPlaying={!actions.isSettingPan && !stepping.isStepping}
                         descriptionId={descriptionId}
                         drivenValueRef={drivenKnobRef}
+                        signPlace={width === 'narrow' ? 'besidePanKnob' : 'open'}
                     />
                 </MixerStripValue>
             </span>

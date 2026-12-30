@@ -10,7 +10,7 @@ describe('the line at the level automation holds on a fader', () => {
         expect(contrastRatio(line, slot)).toBeGreaterThanOrEqual(3);
     });
 
-    it('takes the tone of the automation sign in dark', () => {
+    it('takes the tertiary text tone in dark', () => {
         expect(readThemeToken('dark', '--color-fader-driven')).toBe(readThemeToken('dark', '--color-text-tertiary'));
     });
 });

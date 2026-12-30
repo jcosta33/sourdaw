@@ -363,8 +363,12 @@
     --color-fader-slot: #040303;
     --color-fader-mark: #8f8373;
     --color-fader-tick: rgba(255, 238, 214, 0.2);
-    /* The line at the level automation holds: the automation sign's tone, darker in light to read on the slot. */
+    /* The line at the level automation holds: the tertiary text tone, darker in light to read on the slot. */
     --color-fader-driven: var(--color-text-tertiary);
+    /* The automation sign beside a mixer strip's number: the faintest that keeps 3:1 on the strip at rest, and
+       the faintest that keeps it on the wash of a selected strip in any track colour. */
+    --color-automation-sign: var(--color-swatch-ring);
+    --color-automation-sign-selected: #807a74;
     --color-fader-cap-line: #6bb3b4;
     --color-fader-cap-side: rgba(0, 0, 0, 0.65);
     --color-fader-cap-crown: #5c3721;
