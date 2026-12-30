@@ -157,4 +157,54 @@ mod tests {
             "the reported peak must not depend on the caller's buffer contents"
         );
     }
+
+    #[test]
+    fn voice_scoped_note_off_leaves_another_sources_same_channel_same_pitch_voice_sounding() {
+        let mut engine = CrumbsEngine::new(44_100.0);
+        let pcm = vec![0.1_f32; 4_800];
+        let sample_id = engine.add_sample(std::sync::Arc::new(
+            crate::crumbs::sample::SampleData::from_mono(pcm, 44_100),
+        ));
+        engine.set_active_sample(sample_id);
+        engine.handle_command(CrumbsCommand::SetParam {
+            param: CrumbsParam::Release,
+            value: 0.0,
+        });
+        engine.handle_command(CrumbsCommand::NoteOnWithVoice {
+            note: 60,
+            velocity: 100,
+            channel: 2,
+            voice_id: 1,
+        });
+        engine.handle_command(CrumbsCommand::NoteOnWithVoice {
+            note: 60,
+            velocity: 90,
+            channel: 2,
+            voice_id: 2,
+        });
+        assert_eq!(engine.active_voices_with_note(60), 2);
+
+        engine.handle_command(CrumbsCommand::NoteOffWithVoice {
+            note: 60,
+            voice_id: 1,
+        });
+        let mut left = [0.0_f32; 64];
+        let mut right = [0.0_f32; 64];
+        engine.process_block(&mut left, &mut right);
+
+        assert_eq!(engine.active_voices_with_note(60), 1);
+        assert_eq!(
+            engine
+                .voices
+                .iter()
+                .filter(|voice| voice.active)
+                .map(|voice| (voice.voice_id, voice.channel))
+                .collect::<Vec<_>>(),
+            vec![(Some(2), 2)]
+        );
+
+        engine.handle_command(CrumbsCommand::NoteOff { note: 60 });
+        engine.process_block(&mut left, &mut right);
+        assert_eq!(engine.active_voices_with_note(60), 0);
+    }
 }

@@ -444,6 +444,7 @@ fn timed_note(at_frame: u64, note: u8) -> TimedMidiNote {
             frame_offset: 0,
             articulation_id: None,
             message: crate::plugin_slot::MidiChannelMessage::Note,
+            voice_id: None,
         },
     }
 }
