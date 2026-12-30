@@ -109,6 +109,22 @@ describe('arp pattern param codec', () => {
         expect(encodeArpPatternParams(createDefaultPattern(4))).toEqual({ [ARP_PATTERN_LENGTH_PARAM]: 4 });
     });
 
+    it('encodes the exact default pattern as no pattern keys', () => {
+        const pattern = createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH);
+        expect(encodeArpPatternParams(pattern)).toEqual({});
+        expect(withArpPatternParams({ mode: 7 }, pattern)).toEqual({ mode: 7 });
+        expect(decodeArpPatternParams(encodeArpPatternParams(pattern))).toEqual(pattern);
+    });
+
+    it('keeps pattern_len for a non-default step at the default length', () => {
+        const pattern = createDefaultPattern(DEFAULT_ARP_PATTERN_LENGTH);
+        pattern[0] = { ...pattern[0]!, velocity: 40 };
+        expect(encodeArpPatternParams(pattern)).toEqual({
+            [ARP_PATTERN_LENGTH_PARAM]: DEFAULT_ARP_PATTERN_LENGTH,
+            pattern_0_velocity: 40,
+        });
+    });
+
     it('decodes a projection with no stored pattern to the default pattern', () => {
         // The forward-compatibility contract: a project saved before the pattern
         // channel existed carries arpeggiator params but no `pattern_len`.

@@ -62,12 +62,14 @@ export function createDefaultPattern(length: number): ArpStep[] {
  * `groove_timing_<index>` / `groove_dynamics_<index>` numeric params.
  *
  * The encoding is SPARSE: a field equal to `defaultStep()`'s value is omitted
- * and restored on decode. That keeps a default pattern down to a single
- * `pattern_len` key instead of eleven keys per step in the CRDT document, and
- * it is what makes the format forward-compatible in both directions — a
- * projection written before this codec existed has no `pattern_len` and decodes
- * to the default pattern, and a field added to `ArpStep` later decodes to its
- * own default out of documents that predate it.
+ * and restored on decode. The exact default pattern — eight steps, every field
+ * default — encodes to no `pattern_` keys at all, the same representation a
+ * projection written before this codec existed carries. Every other pattern
+ * carries `pattern_len` so the decoder reads its step keys. That keeps the
+ * default down to zero keys instead of eleven per step in the CRDT document,
+ * and it is what makes the format forward-compatible in both directions — a
+ * field added to `ArpStep` later decodes to its own default out of documents
+ * that predate it.
  */
 export const ARP_PATTERN_PARAM_PREFIX = 'pattern_';
 export const ARP_PATTERN_LENGTH_PARAM = 'pattern_len';
@@ -168,6 +170,7 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
     const params: Record<string, number> = { [ARP_PATTERN_LENGTH_PARAM]: length };
     const base = defaultStep();
     const baseSelector = encodeNoteSelector(base.noteSelector);
+    let hasStepParams = false;
     for (let index = 0; index < length; index++) {
         // Sanitize BEFORE emitting: see `sanitizeArpStep`. An unsanitized NaN
         // here poisons the whole projection message, not just this step.
@@ -176,6 +179,7 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
         const put = (suffix: string, value: number, fallback: number): void => {
             if (value !== fallback) {
                 params[`${ARP_PATTERN_PARAM_PREFIX}${index}_${suffix}`] = value;
+                hasStepParams = true;
             }
         };
         put('active', step.active ? 1 : 0, base.active ? 1 : 0);
@@ -189,6 +193,9 @@ export function encodeArpPatternParams(steps: readonly ArpStep[]): Record<string
         put('semitone', step.semitoneOffset, base.semitoneOffset);
         put('probability', step.probability, base.probability);
         put('ratchet', step.ratchet, base.ratchet);
+    }
+    if (!hasStepParams && length === DEFAULT_ARP_PATTERN_LENGTH) {
+        return {};
     }
     return params;
 }
