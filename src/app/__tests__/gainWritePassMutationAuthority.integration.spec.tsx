@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { type AutomationStoreState } from '#/modules/Automation/stores';
 import { insertAutomationLanePoints } from '#/modules/Automation/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
@@ -176,6 +177,8 @@ describe('Gain Write recording across point removal and staged raw authority', (
         let beforeStop: ReturnType<typeof gainLane> | undefined;
         let rawBeforeStop: ReturnType<typeof gainLane> | undefined;
         let historyBeforeStop: NonNullable<typeof undoHistoryStore.value>['past'] = [];
+        let authorizedGain: number | undefined;
+        let engineGainsBeforeStop: number[] = [];
         const onCommitted = vi.fn();
         await recordFader(
             0.7,
@@ -191,6 +194,8 @@ describe('Gain Write recording across point removal and staged raw authority', (
                 if (!track) {
                     throw new Error('Expected the track owning the staged Gain write.');
                 }
+                authorizedGain = track.gain;
+                const engineGain = vi.spyOn(readAudioEngine(), 'setTrackGain');
                 try {
                     await executeAppAction(
                         { type: 'setTrackGain', payload: { trackId: 'track', gain: 0.8, expectedGain: track.gain } },
@@ -221,6 +226,10 @@ describe('Gain Write recording across point removal and staged raw authority', (
                 } catch (error) {
                     failure = error;
                 }
+                engineGainsBeforeStop = engineGain.mock.calls
+                    .filter(([trackId]) => trackId === 'track')
+                    .map(([, gain]) => gain);
+                engineGain.mockRestore();
                 beforeStop = structuredClone(gainLane());
                 rawBeforeStop = structuredClone(rawGainLane());
                 const history = undoHistoryStore.value;
@@ -241,6 +250,8 @@ describe('Gain Write recording across point removal and staged raw authority', (
                 historyBeforeStop: historyBeforeStop.map((entry) => entry.kind),
                 historyAfterStop: undoHistoryStore.value?.past.map((entry) => entry.kind),
                 notices: vi.mocked(notifyUser).mock.calls.slice(),
+                authorizedGain,
+                engineGainsBeforeStop,
             });
         }
         expect(staged?.writePassComp?.passes.filter((pass) => pass.kind === 'recorded')).toHaveLength(1);
@@ -269,6 +280,8 @@ describe('Gain Write recording across point removal and staged raw authority', (
         expect(rawGainLane()).toEqual(before);
         expect(getCrdtDoc('root')).toEqual(replacement);
         expect(undoHistoryStore.value?.past).toEqual([]);
+        expect(authorizedGain).toBeCloseTo(0.7, 8);
+        expect(engineGainsBeforeStop).toEqual([0.8, expect.closeTo(0.7, 8)]);
         expect(isAppActionConflictError(failure)).toBe(true);
     });
 });
