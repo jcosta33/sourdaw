@@ -125,6 +125,7 @@ export function setTrackOutput(
         } else {
             applyTrackOutputRuntimeGraphDelta(trackId, outputId);
         }
+        // The route a solo is heard through may have moved.
         applySoloLogic();
         runtimeEffectFinalized = true;
     }

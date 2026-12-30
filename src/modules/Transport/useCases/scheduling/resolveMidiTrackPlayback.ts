@@ -11,6 +11,7 @@ import {
     hostsPadOutputs,
     hostsStoredControllers,
     isBypassedNoteReceiver,
+    readSoloWithheldPadIndexes,
     resolveDrumKitVoice,
     resolveLiveNoteControls,
 } from '#/modules/AudioEngine/useCases';
@@ -19,6 +20,7 @@ import { getAutomationValueAtBeat, isRecordingAutomation } from '#/modules/Autom
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
 
 import { findWithheldNoteVoicingDevice } from './findWithheldNoteVoicingDevice';
+import { frozenBufferIdOf } from './frozenBufferIdOf';
 import { kitSwing } from './kitSwing';
 import { resolveDrumKit } from './resolveDrumKit';
 import { resolvePlaybackNoteReceiver } from './resolvePlaybackNoteReceiver';
@@ -46,6 +48,7 @@ export type ToasterRoute = {
     controls: ToasterControls;
     pad: number;
     getSwingOffsetBeats: (noteStartBeat: number) => number;
+    withheldPadIndexes: ReadonlySet<number>;
 };
 
 export type WorkletSynthRoute = {
@@ -155,11 +158,6 @@ function resolvePlaybackReceiverId(devices: SchedulerTrack['devices']): string |
     return receiver?.device.id;
 }
 
-/** The buffer a frozen track plays in place of its instrument, undefined when the instrument plays. */
-function frozenBufferIdOf(track: SchedulerTrack): string | undefined {
-    return track.freezeState.status === 'frozen' ? track.freezeState.frozenBufferId : undefined;
-}
-
 /**
  * The toaster a track's notes are dispatched to, when one has live controls: the
  * track's own when it is the track's receiving instrument, or its parent's when the
@@ -266,6 +264,7 @@ function buildToasterRoute(input: MidiTrackPlaybackInput, target: ToasterTarget 
     return {
         controls: target.controls,
         pad: target.pad,
+        withheldPadIndexes: readSoloWithheldPadIndexes(target.device.id),
         getSwingOffsetBeats: (noteStartBeat) =>
             getToasterSwingOffsetBeats({
                 parentTrackId: target.ownerTrack.id,

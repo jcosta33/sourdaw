@@ -312,8 +312,8 @@ importers:
         specifier: ^0.3.2
         version: 0.3.2(@babel/core@7.29.13(supports-color@7.2.0))(@babel/runtime@7.29.14)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
       '@stylistic/eslint-plugin':
-        specifier: ^6.1.1
-        version: 6.1.1(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))
+        specifier: ^6.1.2
+        version: 6.1.2(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
@@ -2444,8 +2444,8 @@ packages:
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
-  '@stylistic/eslint-plugin@6.1.1':
-    resolution: {integrity: sha512-PAMvigVKqKJyZs1swJiQzp4dQ9AmsUTdx79VnQ3MSymN6fuyVEeV1nCTy0pvCW5TZJ/5YZdmnrHxT5y/Wvba2A==}
+  '@stylistic/eslint-plugin@6.1.2':
+    resolution: {integrity: sha512-U3zYQc9E3MrVRhL9sl8xzR7qpde3qE6aD6kEPrIQy8nDtuLNUbZCyAqs3/I8RZkES4b91UCU+WPFUvJ5Zdr93A==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
     peerDependencies:
       eslint: ^9.0.0 || ^10.0.0
@@ -7636,10 +7636,10 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@stylistic/eslint-plugin@6.1.1(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))':
+  '@stylistic/eslint-plugin@6.1.2(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))':
     dependencies:
-      '@typescript-eslint/types': 8.77.0
-      '@typescript-eslint/visitor-keys': 8.77.0
+      '@typescript-eslint/types': 8.79.0
+      '@typescript-eslint/visitor-keys': 8.79.0
       espree: 11.2.0
       picomatch: 4.0.7
     optionalDependencies:

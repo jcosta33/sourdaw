@@ -61,6 +61,21 @@ function focusFlag(name: string): HTMLElement {
     return button;
 }
 
+function firstEnabledMenuEntry(menu: HTMLElement): HTMLElement {
+    const entries = Array.from(
+        menu.querySelectorAll<HTMLElement>(
+            'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
+        )
+    );
+    const entry = entries.find(
+        (candidate) => !candidate.hasAttribute('disabled') && candidate.getAttribute('aria-disabled') !== 'true'
+    );
+    if (!entry) {
+        throw new Error('Expected the menu to have an enabled entry');
+    }
+    return entry;
+}
+
 const openMenu = (target: Element, clientX: number) => fireEvent.contextMenu(target, { clientX, clientY: 10 });
 
 beforeEach(() => {
@@ -987,9 +1002,10 @@ describe('the flags by keyboard', () => {
             expect(await pressKey(button, init)).toBe(true);
 
             const menu = screen.getByRole('menu');
-            expect(menu).toHaveFocus();
+            const entry = firstEnabledMenuEntry(menu);
+            expect(entry).toHaveFocus();
             expect(menu).toHaveStyle({ left: '80px', top: '22px' });
-            fireEvent.keyDown(menu, { key: 'Escape' });
+            fireEvent.keyDown(entry, { key: 'Escape' });
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
             expect(flag('Verse')).toHaveFocus();
         }

@@ -38,6 +38,11 @@ const { mocks } = vi.hoisted(() => {
 });
 
 vi.mock('#/modules/Arrangement/stores', () => ({
+    readSoloWithheldPadTrackIds: () => new Set<string>(),
+    readSoloPadWithholding: () => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    }),
     findActiveVcaTrack: vi.fn(),
     getHeldClips: vi.fn(() => []),
     sanitizeTrackSnapshot: (value: unknown) => value,

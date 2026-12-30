@@ -43,6 +43,7 @@ import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { resolveOfflineTrackNoteTargets } from './resolveOfflineTrackNoteTargets';
+import { resolveToasterPadWithholding } from './resolveToasterPadWithholding';
 import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
@@ -135,6 +136,17 @@ export type ScheduleTrackClipsInput = {
     deviceEntriesByTrack?: ReadonlyMap<string, DeviceNodeEntry[]>;
     /** Full mix honors child-track mute; isolated stem/bounce renders include it. */
     honorMuted?: boolean;
+    /**
+     * The mix plan's Toaster pads that solo keeps out of the kit, whose shared
+     * effects would otherwise sound them. Stems, freeze and bounce omit it: they
+     * render a track whatever is soloed.
+     */
+    withheldPadTrackIds?: ReadonlySet<string>;
+    /**
+     * The mix plan's pad-host folders solo withholds: every pad of such a kit is
+     * out of the mix except those bound to a child not in `withheldPadTrackIds`.
+     */
+    withheldPadHostTrackIds?: ReadonlySet<string>;
     regionStartBeat?: number;
     /**
      * False bakes the take without the track's automation moves — a bounce
@@ -513,6 +525,11 @@ async function runTrackMidiPipeline(
     function checkAbort(): void {
         checkCallerAbort(input.abortSignal);
     }
+    const withheldPadIndexes = resolveToasterPadWithholding(input.track, target.isToaster, {
+        allTracks: input.allTracks,
+        withheldPadHostTrackIds: input.withheldPadHostTrackIds,
+        withheldPadTrackIds: input.withheldPadTrackIds,
+    }).withheldPadIndexes;
     const scheduler = createOfflineTrackMidiScheduler({
         clock,
         target,
@@ -531,6 +548,7 @@ async function runTrackMidiPipeline(
         selectMidiEventProbability: input.projections.selectMidiEventProbability,
         projectClipControllers: input.projections.projectClipControllers,
         checkCallerAbort: checkAbort,
+        withheldPadIndexes,
     });
     await scheduleOfflineYeastSourceTracks({
         clipsToProcess,
@@ -604,11 +622,17 @@ export async function scheduleTrackClips(input: ScheduleTrackClipsInput): Promis
         sampleRate: input.offlineCtx.sampleRate,
     });
 
+    const withholding = resolveToasterPadWithholding(input.track, target.isToaster, {
+        allTracks: input.allTracks,
+        withheldPadHostTrackIds: input.withheldPadHostTrackIds,
+        withheldPadTrackIds: input.withheldPadTrackIds,
+    });
+
     if (target.isToaster && input.allTracks) {
         const children = input.allTracks.filter((candidate) => candidate.parentId === input.track.id);
         const playableChildren = children
             .map((childTrack, index) => ({ childTrack, index }))
-            .filter(({ childTrack }) => !(childTrack.disabled || (input.honorMuted !== false && childTrack.muted)));
+            .filter(({ childTrack }) => !withholding.isPadKeptOutOfKit(childTrack, input.honorMuted !== false));
         for (const { childTrack, index } of playableChildren) {
             const childClips = resolveTrackClipsWithComping(
                 childTrack.id,

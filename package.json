@@ -153,7 +153,7 @@
         "@eslint-react/eslint-plugin": "^5.30.10",
         "@playwright/test": "^1.66.1",
         "@rolldown/plugin-babel": "^0.3.2",
-        "@stylistic/eslint-plugin": "^6.1.1",
+        "@stylistic/eslint-plugin": "^6.1.2",
         "@tailwindcss/vite": "^4.3.5",
         "@tanstack/eslint-plugin-query": "^5.109.0",
         "@tanstack/router-plugin": "^1.170.3",

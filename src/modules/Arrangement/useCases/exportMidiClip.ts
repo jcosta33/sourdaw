@@ -26,6 +26,7 @@ export function exportMidiClip(clipId: string): void {
                 midiOffsetBeats: clip.midiOffsetBeats,
                 loopEnabled: clip.loopEnabled,
                 loopLength: clip.loopLength,
+                loopOriginBeat: clip.loopOriginBeat,
             },
         });
         downloadMidiFile({

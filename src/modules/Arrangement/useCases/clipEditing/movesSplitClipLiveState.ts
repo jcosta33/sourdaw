@@ -18,8 +18,12 @@ function editsClip(action: AppAction, clipId: string): boolean {
 }
 
 /** A prefix the replay cannot project leaves the move unproven, so it counts as one. */
-function movesLiveStateAfter(action: AppAction, priorActions: readonly AppAction[]): boolean {
-    const state = projectClipReplayPrefix(priorActions);
+function movesLiveStateAfter(
+    action: AppAction,
+    priorActions: readonly AppAction[],
+    context: HandlerValidationContext
+): boolean {
+    const state = projectClipReplayPrefix(priorActions, undefined, context);
     return !state || movesLiveCapturedClipState(action, state);
 }
 
@@ -39,6 +43,6 @@ export function movesSplitClipLiveState(clipId: string, context?: HandlerValidat
         (action, index) =>
             editsClip(action, clipId) &&
             actions.slice(0, index).some((prior) => splitsClip(prior, clipId)) &&
-            movesLiveStateAfter(action, actions.slice(0, index))
+            movesLiveStateAfter(action, actions.slice(0, index), context)
     );
 }
