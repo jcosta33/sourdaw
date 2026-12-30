@@ -3,8 +3,8 @@ export const FORMAT_DIAGNOSTIC_BYTE_LIMIT = 64 * 1024;
 export type FormattingSizeRow = Readonly<{
     path: string;
     category: string;
-    old?: Readonly<{ oid: string }>;
-    next?: Readonly<{ oid: string }>;
+    old?: Readonly<{ oid: string; mode: string }>;
+    next?: Readonly<{ oid: string; mode: string }>;
 }>;
 
 export function isFormattingTarget(path: string): boolean {
@@ -67,5 +67,12 @@ export function formattingGrowthWarnings(
 }
 
 export function isFormattingAdvisoryRow(row: FormattingSizeRow): boolean {
-    return row.category === 'test' && isFormattingTarget(row.path) && !unsafeFormattingTarget(row.path);
+    const regular = /^100(?:644|755)$/u;
+    return (
+        row.category === 'test' &&
+        isFormattingTarget(row.path) &&
+        !unsafeFormattingTarget(row.path) &&
+        (row.old === undefined || regular.test(row.old.mode)) &&
+        (row.next === undefined || regular.test(row.next.mode))
+    );
 }

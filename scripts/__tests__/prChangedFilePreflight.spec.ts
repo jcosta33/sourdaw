@@ -86,14 +86,30 @@ it('uses byte counts for multibyte content and excludes production paths', () =>
     expect(
         formattingGrowthWarnings(
             [
-                { path: 'scripts/__tests__/large.ts', category: 'test', old: { oid: 'old' }, next: { oid: 'next' } },
+                {
+                    path: 'scripts/__tests__/large.ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '100644' },
+                },
                 {
                     path: 'scripts/__tests__/unsafe[glob].ts',
                     category: 'test',
-                    old: { oid: 'old' },
-                    next: { oid: 'next' },
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '100644' },
                 },
-                { path: 'src/production.ts', category: 'production', old: { oid: 'old' }, next: { oid: 'next' } },
+                {
+                    path: 'scripts/__tests__/link.ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '120000' },
+                    next: { oid: 'next', mode: '100644' },
+                },
+                {
+                    path: 'src/production.ts',
+                    category: 'production',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '100644' },
+                },
             ],
             new Map([['old', FORMAT_DIAGNOSTIC_BYTE_LIMIT], ['next', FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1]])
         )
