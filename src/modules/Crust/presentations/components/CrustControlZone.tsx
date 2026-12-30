@@ -11,13 +11,7 @@ import { Slider } from '#/components/ui/slider';
 import { cn } from '#/utils/Styles/cn';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
-import {
-    CRUST_OVERSAMPLE_FACTORS,
-    type CrustDither,
-    type CrustPatch,
-    effectiveCrustOutputBitDepth,
-    impliedCrustDitherBitDepth,
-} from '../../models/CrustPatch';
+import { CRUST_OVERSAMPLE_FACTORS, type CrustPatch } from '../../models/CrustPatch';
 
 import { CrustSatCurve } from './CrustSatCurve';
 
@@ -267,22 +261,6 @@ const SAT_ALGORITHM_LABELS: Record<(typeof SAT_ALGORITHMS)[number], string> = {
     tube: 'Tube',
     fold: 'Fold',
 };
-const MULTI_BAND_LABELS: Record<CrustPatch['multiBand'], string> = {
-    wideband: 'Wide',
-    '3band': '3-band',
-    '5band': '5-band',
-};
-
-const DITHER_OPTIONS: readonly { id: CrustDither; label: string }[] = [
-    { id: 'off', label: 'Off' },
-    { id: 'tpdf16', label: 'TPDF 16-bit' },
-    { id: 'tpdf24', label: 'TPDF 24-bit' },
-    { id: 'powr1', label: 'POW-R 1' },
-    { id: 'powr2', label: 'POW-R 2' },
-    { id: 'powr3', label: 'POW-R 3' },
-];
-
-const isCrustDither = (value: string): value is CrustDither => DITHER_OPTIONS.some((option) => option.id === value);
 
 const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
     <Stack gap={1}>
@@ -305,6 +283,38 @@ const ChannelLinkControls = ({ patch, setParam, gestureAuthority, onCancel }: Se
             }
         />
     </Stack>
+);
+
+const SidechainHighPass = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
+    <div>
+        <SectionLabel>SC HPF</SectionLabel>
+        <Row gap={1}>
+            <DawPluginToggle
+                id="crust-sc-hpf"
+                pressed={patch.scHpfEnabled}
+                tone="steel"
+                size="xs"
+                role="switch"
+                aria-checked={patch.scHpfEnabled}
+                aria-label="Sidechain HPF"
+                onClick={() => setParam(CRUST_PARAM_IDS.scHpfEnabled, !patch.scHpfEnabled)}
+            />
+            {patch.scHpfEnabled ? (
+                <Knob
+                    value={patch.scHpfFreq}
+                    gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.scHpfFreq)}
+                    onGestureCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.scHpfFreq) : undefined}
+                    onChange={(v, transient) => setParam(CRUST_PARAM_IDS.scHpfFreq, v, transient)}
+                    label="HPF"
+                    min={20}
+                    max={200}
+                    step={1}
+                    unit="Hz"
+                    def={60}
+                />
+            ) : null}
+        </Row>
+    </div>
 );
 
 const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
@@ -378,6 +388,13 @@ const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                     ))}
                 </Row>
             </div>
+
+            <SidechainHighPass
+                patch={patch}
+                setParam={setParam}
+                gestureAuthority={gestureAuthority}
+                onCancel={onCancel}
+            />
         </Stack>
     </Grid>
 );
@@ -463,170 +480,6 @@ const SaturationControls = ({ patch, setParam, gestureAuthority, onCancel }: Sec
     </DawPluginSectionCard>
 );
 
-const RoutingControls = ({ patch, setParam, gestureAuthority, onCancel }: SectionProps): ReactElement => (
-    <Stack gap={2} shrink={false}>
-        <Row align="stretch" wrap gap={3}>
-            {/* Multi-band mode */}
-            <div>
-                <SectionLabel>Multi-band</SectionLabel>
-                <Row align="stretch" gap={0.5}>
-                    {(['wideband', '3band', '5band'] as const).map((mb) => (
-                        <DawPluginChip
-                            key={mb}
-                            choice
-                            active={patch.multiBand === mb}
-                            tone="steel"
-                            size="xs"
-                            onClick={() => setParam(CRUST_PARAM_IDS.multiBand, mb)}
-                        >
-                            {MULTI_BAND_LABELS[mb]}
-                        </DawPluginChip>
-                    ))}
-                </Row>
-            </div>
-
-            {/* Stereo mode */}
-            <div>
-                <SectionLabel>Stereo</SectionLabel>
-                <Row align="stretch" gap={0.5}>
-                    {(['stereo', 'ms'] as const).map((sm) => (
-                        <DawPluginChip
-                            key={sm}
-                            choice
-                            active={patch.stereoMode === sm}
-                            tone="steel"
-                            size="xs"
-                            onClick={() => setParam(CRUST_PARAM_IDS.stereoMode, sm)}
-                        >
-                            {sm.toUpperCase()}
-                        </DawPluginChip>
-                    ))}
-                </Row>
-            </div>
-
-            {/* Sidechain HPF */}
-            <div>
-                <SectionLabel>SC HPF</SectionLabel>
-                <Row gap={1}>
-                    <DawPluginToggle
-                        id="crust-sc-hpf"
-                        pressed={patch.scHpfEnabled}
-                        tone="steel"
-                        size="xs"
-                        role="switch"
-                        aria-checked={patch.scHpfEnabled}
-                        aria-label="Sidechain HPF"
-                        onClick={() => setParam(CRUST_PARAM_IDS.scHpfEnabled, !patch.scHpfEnabled)}
-                    />
-                    {patch.scHpfEnabled ? (
-                        <Knob
-                            value={patch.scHpfFreq}
-                            gestureAuthority={gestureAuthority?.(CRUST_PARAM_IDS.scHpfFreq)}
-                            onGestureCancel={onCancel ? () => onCancel(CRUST_PARAM_IDS.scHpfFreq) : undefined}
-                            onChange={(v, transient) => setParam(CRUST_PARAM_IDS.scHpfFreq, v, transient)}
-                            label="HPF"
-                            min={20}
-                            max={200}
-                            step={1}
-                            unit="Hz"
-                            def={60}
-                        />
-                    ) : null}
-                </Row>
-            </div>
-        </Row>
-
-        <Row align="stretch" wrap gap={1.5}>
-            <DawPluginChip
-                active={patch.unityGain}
-                tone="copper"
-                size="sm"
-                onClick={() => setParam(CRUST_PARAM_IDS.unityGain, !patch.unityGain)}
-            >
-                A=B
-            </DawPluginChip>
-            <DawPluginChip
-                active={patch.deltaListen}
-                tone="copper"
-                size="sm"
-                onClick={() => setParam(CRUST_PARAM_IDS.deltaListen, !patch.deltaListen)}
-            >
-                Delta
-            </DawPluginChip>
-        </Row>
-    </Stack>
-);
-
-const DitherControls = ({ patch, setParam }: SectionProps): ReactElement => {
-    const depthNoteId = useId();
-    const impliedBitDepth = impliedCrustDitherBitDepth(patch.dither);
-    const effectiveBitDepth = effectiveCrustOutputBitDepth(patch.dither, patch.outputBitDepth);
-    const depthLocked = impliedBitDepth !== null;
-    const selectedDitherLabel = DITHER_OPTIONS.find((option) => option.id === patch.dither)?.label ?? patch.dither;
-    const fixedDepthNote =
-        impliedBitDepth !== null ? `Fixed at ${impliedBitDepth}-bit by ${selectedDitherLabel}.` : null;
-
-    return (
-        <div>
-            <SectionLabel>Dithering</SectionLabel>
-            <DawCompactSelect
-                value={patch.dither}
-                onChange={(e) => {
-                    if (isCrustDither(e.target.value)) {
-                        setParam(CRUST_PARAM_IDS.dither, e.target.value);
-                    }
-                }}
-                size="micro"
-                tone="inset"
-                className="min-w-[7rem]"
-                aria-label="Dither mode"
-            >
-                {DITHER_OPTIONS.map((d) => (
-                    <option key={d.id} value={d.id}>
-                        {d.label}
-                    </option>
-                ))}
-            </DawCompactSelect>
-            {patch.dither !== 'off' ? (
-                <>
-                    <Row
-                        align="stretch"
-                        gap={1}
-                        className="mt-1"
-                        role="group"
-                        aria-label="Output bit depth"
-                        aria-describedby={fixedDepthNote ? depthNoteId : undefined}
-                    >
-                        {([16, 24, 32] as const).map((bd) => (
-                            <DawPluginChip
-                                key={bd}
-                                choice
-                                active={effectiveBitDepth === bd}
-                                aria-disabled={depthLocked || undefined}
-                                title={fixedDepthNote ?? undefined}
-                                tone="steel"
-                                size="xs"
-                                onClick={() => {
-                                    if (!depthLocked) {
-                                        setParam(CRUST_PARAM_IDS.outputBitDepth, bd);
-                                    }
-                                }}
-                            >
-                                {bd}-bit
-                            </DawPluginChip>
-                        ))}
-                    </Row>
-                    {fixedDepthNote ? (
-                        <p id={depthNoteId} className="mt-1 text-micro text-muted-foreground">
-                            {fixedDepthNote}
-                        </p>
-                    ) : null}
-                </>
-            ) : null}
-        </div>
-    );
-};
-
 const LoudnessStatistics = ({
     lufsIntegrated,
     lufsShortTerm,
@@ -666,14 +519,12 @@ const LoudnessStatistics = ({
     );
 };
 
-const SECTIONS = ['Limiter', 'Saturation', 'Routing', 'Dither', 'Loudness'] as const;
+const SECTIONS = ['Limiter', 'Saturation', 'Loudness'] as const;
 type CrustSection = (typeof SECTIONS)[number];
 
 const SECTION_CONTROLS = {
     Limiter: LimiterControls,
     Saturation: SaturationControls,
-    Routing: RoutingControls,
-    Dither: DitherControls,
     Loudness: LoudnessStatistics,
 } satisfies Record<CrustSection, (props: Props) => ReactElement>;
 

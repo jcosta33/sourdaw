@@ -254,7 +254,7 @@ describe('chords pressed by pointer, against the real shortcut listener and acti
             byKey: true,
             open: openOptions,
             choose: async () => {
-                act(() => screen.getByRole('menuitem', { name: 'Clear all chords' }).focus());
+                act(() => screen.getByRole('menuitem', { name: 'Clear All Chords' }).focus());
                 await pressKey('Enter');
             },
         },
@@ -262,19 +262,19 @@ describe('chords pressed by pointer, against the real shortcut listener and acti
             way: 'from the options menu by pointer',
             byKey: false,
             open: openOptions,
-            choose: () => clickItem('Clear all chords', 1),
+            choose: () => clickItem('Clear All Chords', 1),
         },
         {
             way: 'from the lane menu by key',
             byKey: true,
             open: openLaneMenu,
-            choose: () => clickItem('Clear all chords', 0),
+            choose: () => clickItem('Clear All Chords', 0),
         },
         {
             way: 'from the lane menu by pointer',
             byKey: false,
             open: openLaneMenu,
-            choose: () => clickItem('Clear all chords', 1),
+            choose: () => clickItem('Clear All Chords', 1),
         },
     ])('announces clearing all chords $way after the lane has gone', async ({ byKey, open, choose }) => {
         const onRemovedByKey = vi.fn();

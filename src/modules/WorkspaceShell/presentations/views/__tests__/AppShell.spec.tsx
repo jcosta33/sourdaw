@@ -1064,6 +1064,58 @@ describe('AppShell', () => {
             expect(screen.getByTestId('clip-view')).toBeInTheDocument();
         });
 
+        it('opens the dock on the Agent tab when the Agent tab is requested while the dock is closed', () => {
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(workspaceStore.value?.mixerOpen).toBe(false);
+
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'bottomDock.showAgent'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to bottomDock.showAgent');
+            }
+            const [, handler] = subscription;
+            act(() => handler(undefined));
+
+            expect(workspaceStore.value?.mixerOpen).toBe(true);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: true }));
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('tab', { name: 'Agent' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByTestId('agent-workspace')).toBeInTheDocument();
+        });
+
+        it('lands on the Agent tab when it is requested with a clip selected and the dock closed', () => {
+            selectedClipIdState = 'clip-1';
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(screen.getByRole('tab', { name: 'Editor' })).toHaveAttribute('aria-selected', 'true');
+
+            act(() => {
+                closeMixer();
+            });
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: false }));
+            rerender(<AppShell>Content</AppShell>);
+            expect(screen.queryByRole('tablist', { name: 'Bottom dock' })).not.toBeInTheDocument();
+
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'bottomDock.showAgent'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to bottomDock.showAgent');
+            }
+            const [, handler] = subscription;
+            act(() => handler(undefined));
+
+            expect(workspaceStore.value?.mixerOpen).toBe(true);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: true }));
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('tab', { name: 'Agent' })).toHaveAttribute('aria-selected', 'true');
+            expect(screen.getByTestId('agent-workspace')).toBeInTheDocument();
+        });
+
         it('should fall back to the editor tab when the active Elastic tab loses audio clip eligibility', () => {
             selectedClipIdState = 'clip-1';
             trackStoreState = {
