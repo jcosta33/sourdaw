@@ -1,5 +1,5 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { getPluginById } from '#/modules/Arrangement/useCases';
+import { getPluginById, TRACK_OUTPUT_ROUTING_LABELS } from '#/modules/Arrangement/useCases';
 import { AUDIO_PROCESSING_PROFILE_GUIDANCE, SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
 
 import { type IntentResult } from '../../models/IntentResult';
@@ -336,8 +336,9 @@ export function preparePromptPlanning(
     const basePlanningSystemPrompt = createPlanningSystemPromptGetter(input, readonly);
     let getPlanningSystemPrompt = basePlanningSystemPrompt;
     if (readonly) {
+        const outputRoutingGuidance = `In the channel strip, use Mixer ${TRACK_OUTPUT_ROUTING_LABELS.section} → ${TRACK_OUTPUT_ROUTING_LABELS.output} to choose ${TRACK_OUTPUT_ROUTING_LABELS.master} or one of the eligible existing buses in the ${TRACK_OUTPUT_ROUTING_LABELS.menu} menu.`;
         getPlanningSystemPrompt = () =>
-            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}`;
+            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}\n${outputRoutingGuidance}`;
     }
 
     const buildPlanningContext = createPlanningContextBuilder({
