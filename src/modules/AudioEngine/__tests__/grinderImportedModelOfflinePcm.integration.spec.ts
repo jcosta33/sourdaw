@@ -13,7 +13,6 @@ import {
     grinderStore,
 } from '#/modules/Grinder/stores';
 import { GRINDER_PRESETS, importGrinderNeuralModels, loadGrinderPatchWithAudio } from '#/modules/Grinder/useCases';
-
 import { GRINDER_NEURAL_DIGEST_PARAM_KEYS } from '#/utils/grinderNeuralParameterLaw';
 
 import { GRINDER_AUDIO_PARAM_NAMES } from '../models/GrinderRuntimeControl';
@@ -242,8 +241,8 @@ describe('Grinder imported capture offline PCM', () => {
                 modelDigest: null,
             });
 
-            const outputs = new Map<string, Float32Array>();
-            let scalarParameters: Record<string, number> | undefined;
+            const outputs: Float32Array[] = [];
+            const scalars: Record<string, number>[] = [];
             for (const entry of [first, second, second, first]) {
                 const parameters: Record<string, number> = {};
                 injectDependencies(loadGrinderPatchWithAudio, {
@@ -270,15 +269,10 @@ describe('Grinder imported capture offline PCM', () => {
                     neuralModelSource: 'imported',
                     neuralModelProfile: entry.profile,
                 });
-                const scalar = { ...parameters };
-                for (const key of GRINDER_NEURAL_DIGEST_PARAM_KEYS) {
-                    delete scalar[key];
-                }
-                if (scalarParameters) {
-                    expect(scalar).toEqual(scalarParameters);
-                } else {
-                    scalarParameters = scalar;
-                }
+                const scalar = Object.fromEntries(
+                    Object.entries(parameters).filter(([key]) => !GRINDER_NEURAL_DIGEST_PARAM_KEYS.some((id) => id === key))
+                );
+                scalars.push(scalar);
                 const model = entry.profile.model;
                 if (!model || model.version === null || model.sampleRate === null) {
                     throw new Error('Synthetic capture lacks required model fields');
@@ -303,18 +297,16 @@ describe('Grinder imported capture offline PCM', () => {
                 expect(samples.length).toBeGreaterThan(0);
                 expect(samples.every(Number.isFinite)).toBe(true);
                 expect(samples.some((sample) => sample !== 0)).toBe(true);
-                const prior = outputs.get(entry.id);
-                if (prior) {
-                    expect(samples).toEqual(prior);
-                } else {
-                    outputs.set(entry.id, samples);
-                }
+                outputs.push(samples);
             }
-            const a = outputs.get(first.id);
-            const b = outputs.get(second.id);
-            if (!a || !b || !scalarParameters) {
+            const [a, b, repeatB, repeatA] = outputs;
+            const [scalarParameters, ...otherScalars] = scalars;
+            if (!a || !b || !repeatA || !repeatB || !scalarParameters) {
                 throw new Error('Missing rendered captures');
             }
+            expect(otherScalars).toEqual([scalarParameters, scalarParameters, scalarParameters]);
+            expect(repeatA).toEqual(a);
+            expect(repeatB).toEqual(b);
             expect(a).not.toEqual(b);
 
             grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
