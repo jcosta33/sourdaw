@@ -18,21 +18,27 @@ fn expected_serial_pcm(frames: usize, head: usize) -> Vec<f32> {
     // Convolving two independent echoes adds both middle taps.
     for source in WET_MARKERS {
         for (echo, level) in [(0, 1.0), (ECHO_FRAMES, 1.0), (2 * ECHO_FRAMES, 0.25)] {
-            if let Some(frame) = (source + SERIAL_LATENCY + echo).checked_sub(head) {
-                if frame < frames {
-                    for channel in 0..2 {
-                        expected[2 * frame + channel] += WET_PULSE[channel] * gain * level;
-                    }
-                }
+            let Some(frame) = (source + SERIAL_LATENCY + echo).checked_sub(head) else {
+                continue;
+            };
+            if frame >= frames {
+                continue;
+            }
+
+            for (channel, sample) in WET_PULSE.into_iter().enumerate() {
+                expected[2 * frame + channel] += sample * gain * level;
             }
         }
     }
     for source in DRY_MARKERS {
-        if let Some(frame) = (source + SERIAL_LATENCY).checked_sub(head) {
-            if frame < frames {
-                expected[2 * frame..2 * frame + 2].copy_from_slice(&DRY_PULSE);
-            }
+        let Some(frame) = (source + SERIAL_LATENCY).checked_sub(head) else {
+            continue;
+        };
+        if frame >= frames {
+            continue;
         }
+
+        expected[2 * frame..2 * frame + 2].copy_from_slice(&DRY_PULSE);
     }
     expected
 }
