@@ -9,7 +9,7 @@ import {
 } from '#/modules/Arrangement/stores';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { defaultTransportState, tempoMapStore, type TempoSourceClock, transportStore } from '#/modules/Transport/stores';
-import { formatMusicalPosition } from '#/modules/Transport/useCases';
+import { formatBarBeatTick } from '#/modules/Transport/useCases';
 
 import { useMeterInput } from '../../../hooks/useMeterInput';
 
@@ -54,6 +54,6 @@ export const useWaveformSource = ({ clipId, bufferId, bufferVersion }: UseWavefo
         envelope: envelopes[clipId],
         buffer: readWaveformBuffer(bufferId, bufferVersion),
         clock: { tempo, changes },
-        formatPosition: (beat) => formatMusicalPosition({ ...meter, beat }),
+        formatPosition: (beat) => formatBarBeatTick({ ...meter, beat }),
     };
 };

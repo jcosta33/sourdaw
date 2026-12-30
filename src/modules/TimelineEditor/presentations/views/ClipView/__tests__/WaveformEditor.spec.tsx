@@ -1929,6 +1929,53 @@ describe('WaveformEditor', () => {
             expect(clipGroundXs.at(-1)).toBe(240);
         });
 
+        const dragMarkerFromBeatOne = (canvas: HTMLElement): void => {
+            canvas.setPointerCapture = vi.fn();
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
+            fireEvent.pointerUp(canvas, { pointerId: 7 });
+        };
+
+        it('ignores the double click that closes a marker drag', () => {
+            warpedWith([{ id: 'm1', originalBeat: 1, warpedBeat: 1 }]);
+            render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            dragMarkerFromBeatOne(canvas);
+
+            fireEvent.doubleClick(canvas, { clientX: 84, clientY: 60 });
+
+            expect(vi.mocked(removeWarpMarker)).not.toHaveBeenCalled();
+            expect(vi.mocked(addManualWarpMarker)).not.toHaveBeenCalled();
+        });
+
+        it('adds a marker on a double click on empty wave after a marker drag', () => {
+            warpedWith([{ id: 'm1', originalBeat: 1, warpedBeat: 1 }]);
+            render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            dragMarkerFromBeatOne(canvas);
+
+            fireEvent.pointerDown(canvas, { clientX: 320, clientY: 60, pointerId: 8 });
+            fireEvent.pointerUp(canvas, { pointerId: 8 });
+            fireEvent.doubleClick(canvas, { clientX: 320, clientY: 60 });
+
+            expect(vi.mocked(addManualWarpMarker)).toHaveBeenCalledWith({ clipId: 'clip-1', beat: 8 });
+        });
+
+        it('labels a moved marker with its ticks and leaves them out on a beat', () => {
+            const context = stubCanvasContext();
+            sizeElements(400, 219);
+            warpedWith([
+                { id: 'm1', originalBeat: 1.5, warpedBeat: 3 },
+                // A hair short of the beat, as arithmetic on beats can leave it.
+                { id: 'm2', originalBeat: 7.9999999999, warpedBeat: 7.9999999999 },
+            ]);
+
+            render(<WaveformEditor {...defaultProps} />);
+
+            expect(context.fillText).toHaveBeenCalledWith('was 1.2.240', expect.any(Number), expect.any(Number));
+            expect(context.fillText).toHaveBeenCalledWith('3.1', expect.any(Number), expect.any(Number));
+        });
+
         it('reads a press in a scrolled view from the canvas left edge', () => {
             warpedWith([{ id: 'm1', originalBeat: 2, warpedBeat: 3 }]);
             render(<WaveformEditor {...defaultProps} />);

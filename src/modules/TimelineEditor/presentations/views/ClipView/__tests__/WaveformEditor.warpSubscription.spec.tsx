@@ -64,7 +64,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 vi.mock('#/modules/Transport/useCases', () => ({
-    formatMusicalPosition: () => '1.1.1',
+    formatBarBeatTick: () => '1.1',
     beatAtSecondsFromAnchor: () => 0,
 }));
 

@@ -77,6 +77,8 @@ const hitTestWaveformMarker = (
 };
 
 const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: PointerEvent<HTMLCanvasElement>): void => {
+    // Only the double-click that closes a drag is ignored, so every new press starts afresh.
+    context.didDragRef.current = false;
     const pointer = readPointer(context.canvasRef.current, event);
     if (!context.warpState.enabled || !pointer.inWave) {
         return;
@@ -89,7 +91,6 @@ const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: Poin
     context.leftBeatRef.current -= context.shiftBeats;
     context.markerDrag.begin(hit.id);
     context.draggingMarkerRef.current = { id: hit.id, startX: pointer.x, heldOrigin, warpedBeat: null };
-    context.didDragRef.current = false;
     context.setHeldOrigin(heldOrigin);
     (event.target as HTMLCanvasElement).setPointerCapture(event.pointerId);
     event.preventDefault();
