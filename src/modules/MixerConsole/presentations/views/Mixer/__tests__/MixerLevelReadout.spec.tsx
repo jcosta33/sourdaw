@@ -221,8 +221,10 @@ describe('MixerLevelReadout', () => {
         expect(mark).toHaveClass('size-[7px]', 'bg-(--color-meter-clip-mark)', 'border', 'border-(--color-bg-well)');
 
         for (const theme of THEMES) {
-            expect(contrastRatio(readThemeToken(theme, '--color-bg-well'), readThemeToken(theme, '--color-meter-clip')))
-                .toBeGreaterThanOrEqual(3);
+            const well = readThemeToken(theme, '--color-bg-well');
+            const clipFill = readThemeToken(theme, '--color-meter-clip');
+
+            expect(contrastRatio(well, clipFill), theme).toBeGreaterThanOrEqual(3);
         }
     });
 
