@@ -992,7 +992,11 @@ describe('LaunchScreen', () => {
         const row = screen.getByRole('button', { name: 'Open recent project Recent Mix' });
         const name = within(row).getByText('Recent Mix');
         expect(row).toHaveClass('group');
-        expect(name).toHaveClass('text-name-idle', 'group-hover:text-foreground', 'group-focus-visible:text-foreground');
+        expect(name).toHaveClass(
+            'text-name-idle',
+            'group-hover:text-foreground',
+            'group-focus-visible:text-foreground'
+        );
         expect(name).not.toHaveClass('text-foreground');
         expect(name).not.toHaveClass('text-text-primary');
     });
