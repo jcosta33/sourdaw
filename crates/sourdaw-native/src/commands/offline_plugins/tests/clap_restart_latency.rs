@@ -160,6 +160,7 @@ fn clap_latency_restart_realigns_settled_native_callback_pcm() {
                 &state,
             ))
             .expect("enqueue the user latency selection");
+            assert_eq!(latency_state(), (previous_latency, false));
         }
 
         for (block, expected_pcm) in expected.chunks_exact(2 * CALLBACK_FRAMES).enumerate() {
@@ -173,7 +174,9 @@ fn clap_latency_restart_realigns_settled_native_callback_pcm() {
                 assert_eq!(latency_state(), (previous_latency, true));
                 assert_eq!(*events.0.lock().unwrap(), expected_events);
 
+                let completed_ui_tasks = ui.tasks_run();
                 sweep_registered_for_test(&state.engine_plugins, &state.engine, &events);
+                assert_eq!(ui.tasks_run(), completed_ui_tasks + 1);
                 let latency_ms = latency as f64 / LIVE_RATE * 1_000.0;
                 expected_events.push((
                     PLUGIN_LATENCY_CHANGED_EVENT.to_owned(),
