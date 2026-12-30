@@ -102,7 +102,7 @@ describe('morph frame writes through Command', () => {
             oscDrift: 0.2,
             portamentoTime: 0.4,
         });
-        applyMorphedPatch('d1', value);
+        expect(applyMorphedPatch('d1', value)).toBe(true);
         expect(getFermenterState('d1').patch).toEqual(value);
         expect(harness.updateDevicePatch).not.toHaveBeenCalled();
         expect(harness.persistPatch).not.toHaveBeenCalled();
@@ -208,11 +208,23 @@ describe('morph frame writes through Command', () => {
                 resolveEligibleDeviceWriteTarget: () => ({ status: 'ineligible' }),
             });
         }
-        applyMorphedPatch('d1', patch('Refused'));
+        expect(applyMorphedPatch('d1', patch('Refused'))).toBe(false);
         await harness.frame();
         expect(harness.updateDevicePatch).not.toHaveBeenCalled();
         expect(harness.persistPatch).not.toHaveBeenCalled();
         expect(getFermenterState('d1').patch).toEqual(DEFAULT_PATCH);
+    });
+
+    it('reports a refusal before writing when the target is frozen', async () => {
+        const state = trackStore.value!;
+        trackStore.set({ ...state, tracks: state.tracks.map((track) => ({ ...track, frozen: true })) });
+
+        expect(applyMorphedPatch('d1', patch('Frozen', { filterCutoff: 700 }))).toBe(false);
+        await harness.frame();
+
+        expect(getFermenterState('d1').patch).toEqual(DEFAULT_PATCH);
+        expect(harness.updateDevicePatch).not.toHaveBeenCalled();
+        expect(harness.persistPatch).not.toHaveBeenCalled();
     });
 
     it('still commits project truth when the optional runtime executor is absent', async () => {
