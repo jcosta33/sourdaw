@@ -9,6 +9,11 @@ import { basename_from_path } from '#/utils/path-basename';
 import { getCrumbsDroppedSampleWrites } from '../repositories/crumbsBridge/getCrumbsDroppedSampleWrites';
 import { getWaveformPeaks } from '../repositories/crumbsBridge/getWaveformPeaks';
 import { loadSample } from '../repositories/crumbsBridge/loadSample';
+import {
+    isCrumbsProjectRetirementPending,
+    readCrumbsProjectRetirementGeneration,
+    waitForCrumbsProjectRetirementChange,
+} from '../stores/crumbsProjectRetirement';
 import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
 import { crumbsStore, setActiveSample, setLoading, setWaveformPeaks } from '../stores/crumbsStore';
 import { currentNativeOpening } from '../stores/nativeOpeningWitness';
@@ -145,9 +150,12 @@ export async function loadSampleFromPath(
         return undefined;
     }
     const sequence = beginCrumbsSampleLoad(instanceId);
+    const startRetirementGeneration = readCrumbsProjectRetirementGeneration();
     const isCurrentOwner = (): boolean =>
         crumbsSampleProjectAccess.current === captureOwner && captureOwner(instanceId) === owner;
     const isCurrentLoad = (): boolean => isCurrentOwner() && isLatestCrumbsSampleLoad(instanceId, sequence);
+    const hasRetirementAdvanced = (): boolean =>
+        readCrumbsProjectRetirementGeneration() !== startRetirementGeneration;
     let acceptedSample: SampleMeta | undefined;
     const ownsPublication = (): boolean =>
         isCurrentLoad() &&
@@ -155,6 +163,19 @@ export async function loadSampleFromPath(
     setLoading(instanceId, true);
 
     try {
+        while (isCrumbsProjectRetirementPending()) {
+            await waitForCrumbsProjectRetirementChange();
+            if (!isCurrentOwner() || hasRetirementAdvanced()) {
+                if (ownsPublication()) {
+                    setLoading(instanceId, false);
+                }
+                return undefined;
+            }
+        }
+        if (!isCurrentLoad() || hasRetirementAdvanced()) {
+            return undefined;
+        }
+
         const opening = currentNativeOpening(instanceId);
         if (opening && !(await opening)) {
             if (ownsPublication()) {
@@ -162,7 +183,7 @@ export async function loadSampleFromPath(
             }
             return undefined;
         }
-        if (!isCurrentLoad()) {
+        if (!isCurrentLoad() || hasRetirementAdvanced()) {
             return undefined;
         }
         const result = await loadSample(instanceId, filePath);

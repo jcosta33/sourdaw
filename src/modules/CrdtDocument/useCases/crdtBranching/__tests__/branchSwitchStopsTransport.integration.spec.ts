@@ -387,16 +387,10 @@ describe('branch switch stops the transport', () => {
 
     it('keeps the transport running when a fork rolls back, because a fork stays on one lineage', async () => {
         const persistence = holdNextPersistence();
-        const originalReplace = automergeRepository.replaceDoc.bind(automergeRepository);
-        let rootReplaced = false;
-        vi.spyOn(automergeRepository, 'replaceDoc').mockImplementation((id, doc, tx) => {
-            rootReplaced ||= id === DOC_PREFIX_ROOT;
-            originalReplace(id, doc, tx);
-        });
 
         const forking = forkProjectBranch('feature');
         const forkOutcome = expect(forking).rejects.toThrow('quota exceeded');
-        await vi.waitFor(() => expect(rootReplaced).toBe(true));
+        await vi.waitFor(() => expect(branchStore.value?.activeBranchId).not.toBe('main'));
         startRecordingSession();
         persistence.reject(new Error('quota exceeded'));
         await forkOutcome;

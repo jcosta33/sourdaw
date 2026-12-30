@@ -15,6 +15,7 @@ import { createControlledLockManager } from '#/infra/testing/createControlledLoc
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink, createAudioEngine } from '#/modules/AudioEngine/useCases';
+import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import {
     captureCrumbsEngine,
     ensureCrumbsInstanceFromProject,
@@ -124,6 +125,7 @@ function crumbsTrack(filePath: string | null): Track {
 
 it('keeps Crumbs live across fork and rollback and projects incoming branches before rehydration', async () => {
     fillActionDispatchRegisteredPorts();
+    setCrumbsEventBus({ emit: () => Promise.resolve() });
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('Crumbs retirement branch switch');
     registerCrdtStorageRuntime();
