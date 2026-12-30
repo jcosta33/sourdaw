@@ -7,15 +7,19 @@ import { Button } from '#/components/ui/button';
 import {
     DropdownMenu,
     DropdownMenuContent,
+    DropdownMenuLabel,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { CHORD_TYPE_KEYS } from '#/modules/MIDI/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { TOOL_ROW_PART_WIDTH } from '../../../helpers/fitPianoRollToolbar';
 import { type PianoRollChordType } from '../../../hooks/pianoRollInteractions/interactionModel';
+import { TOOL_SLOT_CLASS_NAME } from '../toolSlotClassName';
 
 import { ChordIcon, LassoIcon, PaintIcon, SelectIcon, StepInputIcon } from './PianoRollToolIcons';
 
@@ -73,6 +77,7 @@ function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): Rea
                     aria-label={chordList ? `${entry.name}, ${chordList.chordType}` : entry.name}
                     tabIndex={chosen ? 0 : -1}
                     data-testid={entry.testId}
+                    data-tool-control=""
                     onClick={press}
                     onKeyDown={(event) => {
                         if (chordList && event.key === 'ArrowDown') {
@@ -97,24 +102,45 @@ function ToolKey({ entry, chosen, onChoose, chordList, ref }: ToolKeyProps): Rea
     );
 }
 
-type ChordKeyProps = {
-    entry: ToolEntry;
-    chosen: boolean;
-    onChoose: () => void;
+type ChordTypeChoiceProps = {
     chordType: PianoRollChordType;
     onChordTypeChange: (chordType: PianoRollChordType) => void;
 };
 
-function ChordKey({ entry, chosen, onChoose, chordType, onChordTypeChange }: ChordKeyProps): ReactElement {
-    const [open, setOpen] = useState(false);
-    const keyRef = useRef<HTMLButtonElement>(null);
-
+/** The chord types as a radio group, in whichever menu the tools are chosen from. */
+function ChordTypeChoice({ chordType, onChordTypeChange }: ChordTypeChoiceProps): ReactElement {
     const chooseType = (value: string): void => {
         const next = CHORD_TYPE_KEYS.find((candidate) => candidate === value);
         if (next !== undefined) {
             onChordTypeChange(next);
         }
     };
+
+    return (
+        <DropdownMenuRadioGroup
+            value={chordType}
+            onValueChange={chooseType}
+            aria-label="Chord type"
+            data-testid="toolbar-chord-type"
+        >
+            {CHORD_TYPE_KEYS.map((type) => (
+                <DropdownMenuRadioItem key={type} value={type} data-tool-control="">
+                    {type}
+                </DropdownMenuRadioItem>
+            ))}
+        </DropdownMenuRadioGroup>
+    );
+}
+
+type ChordKeyProps = ChordTypeChoiceProps & {
+    entry: ToolEntry;
+    chosen: boolean;
+    onChoose: () => void;
+};
+
+function ChordKey({ entry, chosen, onChoose, chordType, onChordTypeChange }: ChordKeyProps): ReactElement {
+    const [open, setOpen] = useState(false);
+    const keyRef = useRef<HTMLButtonElement>(null);
 
     return (
         <span className="relative">
@@ -138,36 +164,82 @@ function ChordKey({ entry, chosen, onChoose, chordType, onChordTypeChange }: Cho
                         keyRef.current?.focus();
                     }}
                 >
-                    <DropdownMenuRadioGroup
-                        value={chordType}
-                        onValueChange={chooseType}
-                        data-testid="toolbar-chord-type"
-                    >
-                        {CHORD_TYPE_KEYS.map((type) => (
-                            <DropdownMenuRadioItem key={type} value={type}>
-                                {type}
-                            </DropdownMenuRadioItem>
-                        ))}
-                    </DropdownMenuRadioGroup>
+                    <ChordTypeChoice chordType={chordType} onChordTypeChange={onChordTypeChange} />
                 </DropdownMenuContent>
             </DropdownMenu>
         </span>
     );
 }
 
-type PianoRollToolKeysProps = {
+type PianoRollToolKeysProps = ChordTypeChoiceProps & {
     tool: PianoRollTool;
     onChooseTool: (tool: PianoRollTool) => void;
-    chordType: PianoRollChordType;
-    onChordTypeChange: (chordType: PianoRollChordType) => void;
 };
 
-export function PianoRollToolKeys({
-    tool,
-    onChooseTool,
-    chordType,
-    onChordTypeChange,
-}: PianoRollToolKeysProps): ReactElement {
+/** The five tools as one key over a menu, for a row too narrow for five. */
+function ToolMenuKey({ tool, onChooseTool, chordType, onChordTypeChange }: PianoRollToolKeysProps): ReactElement {
+    const chosen = TOOLS.find((entry) => entry.tool === tool);
+    const chooseTool = (value: string): void => {
+        const next = TOOLS.find((entry) => entry.tool === value);
+        if (next !== undefined) {
+            onChooseTool(next.tool);
+        }
+    };
+
+    return (
+        <DropdownMenu>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            type="button"
+                            variant="bare"
+                            size="bare"
+                            className={cn(TOOL_SLOT_CLASS_NAME, 'shrink-0')}
+                            style={{ width: TOOL_ROW_PART_WIDTH.toolKey }}
+                            aria-label={`Tool: ${chosen?.name}`}
+                            data-testid="toolbar-tool"
+                            data-tool-control=""
+                        >
+                            {chosen?.icon}
+                            <ChevronDown aria-hidden="true" className="size-3 text-text-tertiary" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>{chosen?.name}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="start" aria-label="Tool">
+                <DropdownMenuRadioGroup value={tool} onValueChange={chooseTool} aria-label="Editing tools">
+                    {TOOLS.map((entry) => (
+                        <DropdownMenuRadioItem
+                            key={entry.tool}
+                            value={entry.tool}
+                            className="gap-2"
+                            data-testid={entry.testId}
+                            data-tool-control=""
+                        >
+                            {entry.icon}
+                            {entry.name}
+                        </DropdownMenuRadioItem>
+                    ))}
+                </DropdownMenuRadioGroup>
+                {tool === 'chord' ? (
+                    <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel>Chord type</DropdownMenuLabel>
+                        <ChordTypeChoice chordType={chordType} onChordTypeChange={onChordTypeChange} />
+                    </>
+                ) : null}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+export function PianoRollToolKeys({ folded, ...props }: PianoRollToolKeysProps & { folded: boolean }): ReactElement {
+    const { tool, onChooseTool, chordType, onChordTypeChange } = props;
+    if (folded) {
+        return <ToolMenuKey {...props} />;
+    }
     return (
         <Row gap={0.5} shrink={false} role="radiogroup" aria-label="Editing tools">
             {TOOLS.map((entry) => {

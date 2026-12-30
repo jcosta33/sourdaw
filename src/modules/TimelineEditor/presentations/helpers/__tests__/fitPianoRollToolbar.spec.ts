@@ -55,6 +55,13 @@ describe('fitPianoRollToolbar', () => {
         expect(row(362, both)).toMatchObject({ constrainInRow: false, foldInRow: false });
     });
 
+    it('folds the tools into one key only below the row that holds all five', () => {
+        expect(row(298).toolsFolded).toBe(false);
+        expect(row(297).toolsFolded).toBe(true);
+        expect(row(360, { showsChordType: true }).toolsFolded).toBe(false);
+        expect(row(359, { showsChordType: true }).toolsFolded).toBe(true);
+    });
+
     it('asks for the width of the Scale group that stands in the row', () => {
         expect(row(809).scaleGroupWidth).toBe(241);
         expect(row(510).scaleGroupWidth).toBe(96);

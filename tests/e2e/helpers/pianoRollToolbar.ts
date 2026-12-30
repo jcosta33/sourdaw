@@ -24,6 +24,26 @@ export function pianoRollTool(surface: Surface, name: PianoRollToolName): Locato
         .getByRole('radio', { name: new RegExp(`^${name}(,|$)`) });
 }
 
+/** The one key the tools fold into in the narrowest row, named by the chosen tool. */
+export function foldedPianoRollTool(surface: Surface, name: PianoRollToolName): Locator {
+    return surface.getByRole('button', { name: `Tool: ${name}`, exact: true });
+}
+
+/** Chooses a tool by its key, or from the menu of the one key the tools fold into. */
+export async function choosePianoRollTool(surface: Surface, name: PianoRollToolName): Promise<void> {
+    await expect(surface.getByTestId('toolbar-options')).toBeVisible();
+    const folded = surface.getByTestId('toolbar-tool');
+    if (await folded.isVisible()) {
+        await folded.click();
+        await surface.getByRole('menuitemradio', { name, exact: true }).click();
+        await expect(foldedPianoRollTool(surface, name)).toBeFocused();
+        return;
+    }
+    const key = pianoRollTool(surface, name);
+    await key.click();
+    await expect(key).toHaveAttribute('aria-checked', 'true');
+}
+
 /** Opens Options, runs `use` on the list, and closes it again. */
 export async function withPianoRollOptions(surface: Surface, use: (options: Locator) => Promise<void>): Promise<void> {
     const options = surface.getByRole('dialog', { name: 'Options', exact: true });
@@ -136,9 +156,21 @@ export async function choosePianoRollSnap(surface: Surface, value: string): Prom
     });
 }
 
-/** Chord must already be the chosen tool: a second click on its key lists the types. */
+/** Chord must already be the chosen tool: a second click on its key, or on the folded key, lists the types. */
 export async function choosePianoRollChordType(surface: Surface, type: string): Promise<void> {
+    await expect(surface.getByTestId('toolbar-options')).toBeVisible();
+    const folded = surface.getByTestId('toolbar-tool');
+    const choice = surface.getByRole('menuitemradio', { name: type, exact: true });
+    if (await folded.isVisible()) {
+        await folded.click();
+        await choice.click();
+        await folded.click();
+        await expect(choice).toHaveAttribute('aria-checked', 'true');
+        await choice.press('Escape');
+        await expect(choice).toHaveCount(0);
+        return;
+    }
     await pianoRollTool(surface, 'Chord').click();
-    await surface.getByRole('menuitemradio', { name: type, exact: true }).click();
+    await choice.click();
     await expect(pianoRollTool(surface, 'Chord')).toHaveAccessibleName(`Chord, ${type}`);
 }

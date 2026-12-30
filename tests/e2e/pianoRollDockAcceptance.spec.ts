@@ -7,8 +7,8 @@ import { expect, test } from './e2eTest';
 import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 import {
     choosePianoRollSnap,
+    choosePianoRollTool,
     expectPianoRollOption,
-    pianoRollTool,
     togglePianoRollOption,
     withPianoRollOptions,
 } from './helpers/pianoRollToolbar';
@@ -480,6 +480,28 @@ async function pressFromActiveControl(frame: Frame, key: string): Promise<void> 
     await active.press(key);
 }
 
+async function assertToolArrows(frame: Frame): Promise<void> {
+    for (const name of TOOLS_FROM_PAINT) {
+        await pressFromActiveControl(frame, 'ArrowRight');
+        assertToolbarFocus(await toolbarState(frame), name);
+    }
+}
+
+/** The folded key's menu lists every tool, and leaving it gives the focus back to the key. */
+async function assertFoldedToolMenu(frame: Frame): Promise<void> {
+    await pressFromActiveControl(frame, 'Enter');
+    for (const name of TOOLS_FROM_PAINT) {
+        await expect(frame.getByRole('menuitemradio', { name, exact: true })).toBeVisible();
+    }
+    await expect(frame.getByRole('menuitemradio', { name: 'Paint', exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true'
+    );
+    await pressFromActiveControl(frame, 'Escape');
+    await expect(frame.getByRole('menu')).toHaveCount(0);
+    assertToolbarFocus(await toolbarState(frame), 'Tool: Paint');
+}
+
 async function assertToolbarKeyboardTraversal(frame: Frame): Promise<void> {
     let state = await toolbarState(frame);
     const rowNames = state.controls.map((control) => control.name);
@@ -514,16 +536,19 @@ async function assertToolbarKeyboardTraversal(frame: Frame): Promise<void> {
     await anchor.focus();
     await expect(anchor).toBeFocused();
     await pressFromActiveControl(frame, 'Tab');
-    assertToolbarFocus(await toolbarState(frame), 'Paint');
-    for (const name of TOOLS_FROM_PAINT) {
-        await pressFromActiveControl(frame, 'ArrowRight');
-        assertToolbarFocus(await toolbarState(frame), name);
+    const toolsFolded = rowNames.includes('Tool: Paint');
+    const toolStop = toolsFolded ? 'Tool: Paint' : 'Paint';
+    assertToolbarFocus(await toolbarState(frame), toolStop);
+    if (toolsFolded) {
+        await assertFoldedToolMenu(frame);
+    } else {
+        await assertToolArrows(frame);
     }
     for (const name of stops) {
         await pressFromActiveControl(frame, 'Tab');
         assertToolbarFocus(await toolbarState(frame), name);
     }
-    for (const name of [...stops.slice(0, -1).reverse(), 'Paint']) {
+    for (const name of [...stops.slice(0, -1).reverse(), toolStop]) {
         await pressFromActiveControl(frame, 'Shift+Tab');
         assertToolbarFocus(await toolbarState(frame), name);
     }
@@ -832,13 +857,13 @@ async function openPianoRoll(page: Page, frame: Frame, scale: number): Promise<v
     await mouseClickInFrame(page, scale, timeline, { clickCount: 2 });
     await expect(frame.getByLabel('Piano roll editor')).toBeVisible();
     const beforePaint = await toolbarState(frame);
-    await pianoRollTool(frame, 'Paint').click();
+    // Asserts the tool is chosen: by the key's own state, or by the folded key's name.
+    await choosePianoRollTool(frame, 'Paint');
     const afterPaint = await toolbarState(frame);
     expect(beforePaint.rootScrollLeft).toBe(0);
     expect(afterPaint.rootScrollLeft).toBe(0);
     expect(afterPaint.toolbarScrollLeft).toBe(0);
     expect((await pianoRollGeometry(frame)).scrollLeft).toBe(0);
-    await expect(pianoRollTool(frame, 'Paint')).toHaveAttribute('aria-checked', 'true');
 }
 
 async function dragDockToMinimum(page: Page, frame: Frame, scale: number): Promise<void> {

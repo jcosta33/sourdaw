@@ -368,6 +368,49 @@ describe('PianoRollToolbar in a narrow row', () => {
         expect(screen.getByRole('button', { name: 'Options' })).toHaveFocus();
     });
 
+    const toolMenuKey = (name: string) => screen.getByRole('button', { name: `Tool: ${name}` });
+
+    it('folds the five tools into one key whose menu chooses a tool and gives the focus back', async () => {
+        measured.width = 218;
+        renderToolbar();
+        const key = toolMenuKey('Select');
+
+        fireEvent.keyDown(key, { key: 'Enter' });
+        const names = screen.getAllByRole('menuitemradio').map((item) => item.textContent);
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Paint' }));
+
+        expect(screen.queryByRole('radiogroup', { name: 'Editing tools' })).not.toBeInTheDocument();
+        expect(names).toEqual(['Select', 'Paint', 'Chord', 'Lasso', 'Step input']);
+        expect(handlers.onChooseTool).toHaveBeenCalledExactlyOnceWith('paint');
+        await waitFor(() => expect(key).toHaveFocus());
+    });
+
+    it('lists the chord types under the tools while Chord is chosen', () => {
+        measured.width = 218;
+        renderToolbar({ tool: 'chord' });
+
+        fireEvent.keyDown(toolMenuKey('Chord'), { key: 'Enter' });
+        const types = screen.getByRole('group', { name: 'Chord type' });
+        fireEvent.click(within(types).getByRole('menuitemradio', { name: 'minor' }));
+
+        expect(handlers.onChordTypeChange).toHaveBeenCalledExactlyOnceWith('minor');
+    });
+
+    it('hands the focus from a tool key to the folded key and back to the chosen tool', () => {
+        measured.width = 1280;
+        const toolbar = renderToolbar({ tool: 'paint' });
+        act(() => tool('Paint').focus());
+
+        measured.width = 218;
+        toolbar.rerender(<Toolbar tool="paint" />);
+        const foldedHadFocus = document.activeElement === toolMenuKey('Paint');
+        measured.width = 1280;
+        toolbar.rerender(<Toolbar tool="paint" />);
+
+        expect(foldedHadFocus).toBe(true);
+        expect(tool('Paint')).toHaveFocus();
+    });
+
     it('works the moved sliders and keys from Options', () => {
         measured.width = 540;
         renderToolbar();

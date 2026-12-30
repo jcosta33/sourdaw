@@ -3,7 +3,12 @@ import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
 import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
-import { expectPianoRollOption, pianoRollTool, togglePianoRollOption } from './helpers/pianoRollToolbar';
+import {
+    expectPianoRollOption,
+    foldedPianoRollTool,
+    pianoRollTool,
+    togglePianoRollOption,
+} from './helpers/pianoRollToolbar';
 
 async function controlGeometry(control: Locator) {
     return control.evaluate((element) => {
@@ -171,7 +176,9 @@ for (const width of [720, 800, 900]) {
         // The slot leads to the chosen tool, the next Tab stop in the row; Options is reached from itself.
         await slot.focus();
         await page.keyboard.press('Tab');
-        await expect(pianoRollTool(frame, 'Select')).toBeFocused();
+        // Below 900px the dock is too narrow for five tool keys, so one key stands for the chosen tool.
+        const chosenTool = width < 900 ? foldedPianoRollTool(frame, 'Select') : pianoRollTool(frame, 'Select');
+        await expect(chosenTool).toBeFocused();
         await automation.focus();
         await page.keyboard.press('Enter');
         const laneSwitch = frame.getByRole('checkbox', { name: firstLane });

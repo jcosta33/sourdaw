@@ -75,19 +75,29 @@ function RowZoomSliders(props: PianoRollZoomProps): ReactElement {
 type FocusHandOff = {
     /** Changes whenever a control joins or leaves the row. */
     layout: string;
-    targetRef: RefObject<HTMLButtonElement | null>;
+    optionsRef: RefObject<HTMLButtonElement | null>;
+    rowRef: RefObject<HTMLDivElement | null>;
 };
 
-/** A focused control that narrowing takes out of the row hands the focus to Options, where it has gone. */
-function useFocusHandOff({ layout, targetRef }: FocusHandOff): (event: FocusEvent<HTMLDivElement>) => void {
+/**
+ * A focused control that a change of width takes away hands the focus on: a tool to the key that now stands
+ * for the chosen tool, anything else to Options, where it has gone.
+ */
+function useFocusHandOff({ layout, optionsRef, rowRef }: FocusHandOff): (event: FocusEvent<HTMLDivElement>) => void {
     const lastFocusedRef = useRef<HTMLElement | null>(null);
 
     useLayoutEffect(() => {
         const lastFocused = lastFocusedRef.current;
-        if (lastFocused && !lastFocused.isConnected && document.activeElement === document.body) {
-            targetRef.current?.focus();
+        if (!lastFocused || lastFocused.isConnected || document.activeElement !== document.body) {
+            return;
         }
-    }, [layout, targetRef]);
+        if (lastFocused.dataset.toolControl === undefined) {
+            optionsRef.current?.focus();
+            return;
+        }
+        // The folded key, or the chosen one of the five: the others are not Tab stops.
+        rowRef.current?.querySelector<HTMLElement>('[data-tool-control]:not([tabindex="-1"])')?.focus();
+    }, [layout, optionsRef, rowRef]);
 
     return (event) => {
         lastFocusedRef.current = event.target;
@@ -104,14 +114,23 @@ export function PianoRollToolbar({ clipSlot, optionsRef, ...props }: PianoRollTo
         foldOn: props.isFolded,
     });
     const rememberFocus = useFocusHandOff({
-        layout: [fit.slidersInOptions, fit.snapInOptions, fit.scaleInOptions, fit.foldInRow, fit.constrainInRow].join(),
-        targetRef: optionsRef,
+        layout: [
+            fit.toolsFolded,
+            fit.slidersInOptions,
+            fit.snapInOptions,
+            fit.scaleInOptions,
+            fit.foldInRow,
+            fit.constrainInRow,
+        ].join(),
+        optionsRef,
+        rowRef,
     });
 
     return (
         <div ref={rowRef} className="w-full min-w-0 shrink-0" onFocus={rememberFocus}>
             <ClipToolRow slot={clipSlot}>
                 <PianoRollToolKeys
+                    folded={fit.toolsFolded}
                     tool={props.tool}
                     onChooseTool={props.onChooseTool}
                     chordType={props.chordType}
