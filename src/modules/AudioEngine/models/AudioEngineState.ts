@@ -6,15 +6,15 @@
  * consumers keep importing from this path.
  */
 
-import type { AudioPreviewIntent } from '../AudioPreviewIntent';
-import type { BuiltinLufsMeterReading } from '../BuiltinLufsMeterReader';
-import type { EngineUseCaseCollaborators } from '../EngineDeviceCollaborators';
+import type { AudioPreviewIntent } from './AudioPreviewIntent';
+import type { BuiltinLufsMeterReading } from './BuiltinLufsMeterReader';
+import type { EngineUseCaseCollaborators } from './EngineDeviceCollaborators';
 import type {
     RuntimeGraphDeltaResult,
     RuntimeGraphProjectRevisionValidator,
     RuntimeGraphTopologyValidator,
-} from '../RuntimeGraphDelta';
-import type { RuntimeGrinderPresetInput } from '../RuntimeGrinderPreset';
+} from './RuntimeGraphDelta';
+import type { RuntimeGrinderPresetInput } from './RuntimeGrinderPreset';
 import type { ToasterDeviceControls } from './AudioEngineStateOwners/AudioDeviceNode';
 import type {
     AudioDeviceWaitResult,
