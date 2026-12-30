@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
     resetAutomergeStorageProjections,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack, setVcaRuntimeProjectionDependencies } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { createCrdtDoc, registerCrdtStorageRuntime, removeCrdtDoc } from '#/modules/CrdtDocument/useCases';
 
@@ -149,6 +151,7 @@ describe('callback-owned hosted Touch arbitration', () => {
 describe('hosted Touch release after real writer source retirement', () => {
     beforeEach(() => {
         fillCommandRegisteredPorts();
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         createCrdtDoc('root');

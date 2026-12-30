@@ -33,6 +33,8 @@ export type NativeLiveMidiNote = Readonly<{
     velocity: number;
     /** MIDI channel, as the engine addresses it: `0` through `15`. */
     channel: number;
+    /** Source-owned voice identity for a destination whose voices are not addressed by channel alone. */
+    voiceId?: number;
     isNoteOn: boolean;
 }>;
 
@@ -42,7 +44,7 @@ export function sendNativeLiveMidiNote(input: NativeLiveMidiNote): Promise<boole
         if (!backend) {
             return false;
         }
-        const command: AudioGraphSendMidiNoteCommand = {
+        let command: AudioGraphSendMidiNoteCommand = {
             kind: 'send-midi-note',
             target: { trackId: input.trackId, deviceId: input.deviceId },
             note: input.note,
@@ -50,6 +52,9 @@ export function sendNativeLiveMidiNote(input: NativeLiveMidiNote): Promise<boole
             channel: input.channel,
             isNoteOn: input.isNoteOn,
         };
+        if (input.voiceId !== undefined) {
+            command = { ...command, voiceId: input.voiceId };
+        }
         await backend.apply({ schemaVersion: 1, commands: [command] });
         return true;
     });

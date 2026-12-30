@@ -40,10 +40,11 @@ const REQUIRED_RESTORE_KEYS = [
     'incomingModulationMappingSnapshots',
 ] as const;
 
-const OPTIONAL_RESTORE_KEYS = ['batchRestoreTracks', 'listOrder', 'vcaMemberPatches'] as const;
+const OPTIONAL_RESTORE_KEYS = ['batchRestoreTracks', 'listOrder', 'vcaMemberPatches', 'committedLoopSlots'] as const;
 const ROUTING_PATCH_KEYS = ['trackId', 'expected', 'replacement'] as const;
 const VCA_MEMBER_PATCH_KEYS = ['trackId', 'expectedVcaGroupId', 'replacementVcaGroupId'] as const;
 const ROUTING_STATE_KEYS = ['outputId', 'sends'] as const;
+const OPTIONAL_ROUTING_STATE_KEYS = ['midiOutputTrackId'] as const;
 const SEND_KEYS = ['busId', 'level', 'preFader'] as const;
 const BATCH_RESTORE_TRACK_KEYS = ['trackId', 'trackIndex'] as const;
 const LIST_ORDER_KEYS = ['trackIds', 'automationLaneIds', 'takeLaneIds', 'sidechainRouteIds', 'modulatorIds'] as const;
@@ -112,7 +113,14 @@ function readValidSendBusId(send: unknown): string | null {
 }
 
 function isValidRoutingState(value: unknown): boolean {
-    if (!isPlainRecord(value) || !hasAllowedKeys(value, ROUTING_STATE_KEYS)) {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, ROUTING_STATE_KEYS, OPTIONAL_ROUTING_STATE_KEYS)) {
+        return false;
+    }
+    if (
+        Object.hasOwn(value, 'midiOutputTrackId') &&
+        value.midiOutputTrackId !== null &&
+        !isNonEmptyString(value.midiOutputTrackId)
+    ) {
         return false;
     }
     if (!isNonEmptyString(value.outputId) || !isDenseArray(value.sends)) {

@@ -81,6 +81,11 @@ apply only to real issues. [Session boards](references/session-boards.md)
 Follow [lane setup and checkpoints](references/lane-operations.md#author-lane-setup) in your owned lane.
 Satisfy the native PR requirements in [step d](#d-publish).
 
+Required PR CI owns checking. Do not run local automated validation checks: typechecking,
+linting, dependency-boundary checks (dep cruiser), unit tests, end-to-end tests, builds,
+formatting, or preflight. Booting the app, manual testing, and using the resource guard are not
+local checks and are allowed.
+
 ### c. Before publishing
 
 - Read the complete lane diff against the brief. In an ordinary lane use
@@ -192,12 +197,26 @@ Only after publishing a validated blocker:
 
 ### l. Gate and deliver
 
+Before submitting the mandatory manual test report, compare it with the approved PR diff. For each
+changed behavior, record under `tested` what you tried and observed, or put the behavior under
+`untested` with the concrete reason testing was impossible: for example unavailable hardware or
+resources, or a change that cannot be exercised through an available entry point. Testing is not
+required where it is impossible, but the report is always required, including an all-untested
+report with each behavior and reason. A revised head requires its own report.
+
+Manual testing and checking available memory, disk, and CPU are optional context when the machine
+can support them. Record any actual observations and limits in the mandatory report, including when
+resource pressure prevented a manual test from running. Do not wait for an eligible delivery because
+optional human verification or resource awareness is unavailable or incomplete. This guidance is
+advisory and not a delivery gate; the required CI, review, mergeability, thread, receipt, and
+custody safeguards remain in force.
+
 #### Deliver the approved head
 
 Confirm the whole `Health gates` workflow succeeded on the exact approved head. From the primary,
-run `pnpm deliver <pr>`. The author App verifies the exact-head approval, receipt and mergeability
-before the squash merge. Checking is CI-owned and required CI is the verification gate. Optional
-human verification may be recorded in the PR as context, never as a delivery gate.
+run `pnpm deliver <pr> --manual-test-report '<json>'`. Supply the approved head SHA and the report.
+The author App posts the report in the delivery receipt and verifies the receipt before the squash
+merge. [Report fields](references/delivery-checks.md#manual-test-report)
 
 #### Validation order
 

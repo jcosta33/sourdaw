@@ -44,7 +44,7 @@ function unusedUid(ports: UnitIsolationPorts, uid: number): void {
     const rows = output.split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s*$/.exec(line));
     if (
         rows.length === 0 ||
-        rows.some((row) => row === null) ||
+        rows.includes(null) ||
         !rows.some((row) => Number(row?.[1]) === ports.pid && Number(row?.[2]) === ports.uid) ||
         rows.some(
             (row) =>

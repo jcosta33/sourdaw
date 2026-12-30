@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-import { addScratchPadSection } from '../scratchPadCrud/addScratchPadSection';
 import { clearScratchPad } from '../scratchPadCrud/clearScratchPad';
 
 import type { ScratchPadStoreState } from '../../../stores/scratchPadStore';
@@ -20,15 +19,6 @@ vi.mock('../../../stores/scratchPadStore', () => ({
 describe('scratchPadCrud', () => {
     beforeEach(() => {
         mockSet.mockReset();
-    });
-
-    it('addScratchPadSection appends a section', () => {
-        mockValue = { sections: [] };
-        addScratchPadSection(0, 4, 'A', '#fff');
-        expect(mockSet).toHaveBeenCalledTimes(1);
-        const next = mockSet.mock.calls[0]![0] as ScratchPadStoreState;
-        expect(next.sections).toHaveLength(1);
-        expect(next.sections[0]!.name).toBe('A');
     });
 
     it('clearScratchPad empties sections', () => {

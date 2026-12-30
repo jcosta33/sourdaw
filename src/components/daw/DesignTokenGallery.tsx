@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import tokenSource from '#/styles/tokens.css?raw';
+import { tokenSource } from '#/styles/tokenSource';
 
 type DesignToken = { name: string; darkValue: string | undefined; lightValue: string | undefined };
 
@@ -17,11 +17,13 @@ function readDesignTokenBlock(block: string): [string, string][] {
 
 function readDesignTokens(source: string): DesignToken[] {
     const uncommented = source.replaceAll(/\/\*[\s\S]*?\*\//gu, '');
-    const darkBlock = /^@theme\s*\{([^}]*)\}/mu.exec(uncommented)?.[1] ?? '';
+    const darkBlocks = Array.from(uncommented.matchAll(/^@theme\s*\{([^}]*)\}/gmu), (match) => match[1] ?? '');
     const lightBlock = /^:root\.light\s*\{([^}]*)\}/mu.exec(uncommented)?.[1] ?? '';
     const tokens = new Map<string, DesignToken>();
-    for (const [name, darkValue] of readDesignTokenBlock(darkBlock)) {
-        tokens.set(name, { name, darkValue, lightValue: undefined });
+    for (const darkBlock of darkBlocks) {
+        for (const [name, darkValue] of readDesignTokenBlock(darkBlock)) {
+            tokens.set(name, { name, darkValue, lightValue: undefined });
+        }
     }
     for (const [name, lightValue] of readDesignTokenBlock(lightBlock)) {
         tokens.set(name, { name, darkValue: tokens.get(name)?.darkValue, lightValue });

@@ -36,6 +36,7 @@ import { transportStore } from '#/modules/Transport/stores';
 import { AiRuntimeConfigurationChangedError } from '../../../errors/AiRuntimeConfigurationChangedError';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../../models/AgentResourceLimits';
 import { type ToolCallResult } from '../../../models/ToolCallResult';
+import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { WORKFLOW_ACTION_TOOL_NAMES } from '../../../models/WorkflowCapability';
 import { cloudSession } from '../../../repositories/cloudLlm/cloudSession';
 import { engineState } from '../../../repositories/webLlm/engineLifecycleState';
@@ -330,6 +331,48 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
+    const stereoExportGuidance =
+        'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown (Whole loaf), set Output channels to Stereo, and choose WAV.';
+
+    async function requestStereoExportGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Use the export dialog to configure the project mix.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where do I export a stereo project mix as WAV on desktop?', { mode });
+        } finally {
+            verifyProject();
+        }
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    it('supplies desktop stereo WAV export guidance to Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestStereoExportGuidance('explain');
+        expect(systemPrompt).toContain(stereoExportGuidance);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits stereo WAV export guidance from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestStereoExportGuidance('plan');
+        expect(systemPrompt).not.toContain(stereoExportGuidance);
+        expect(toolNames).toContain('command.batch.propose');
+    });
+
     it('carries conditional fader undo guidance through read-only command search receipts', async () => {
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
@@ -538,6 +581,36 @@ describe('Explain reaches the shared answer kernel', () => {
         const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
         expect(systemPrompt).toEqual(expect.any(String));
         expect(fragments.filter((fragment) => !systemPrompt?.includes(fragment))).toEqual([]);
+    });
+
+    it.each([
+        {
+            mode: 'explain',
+            expected: [
+                'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+                'A current binding may differ from its default.',
+            ],
+        },
+        { mode: 'plan', expected: ['command.batch.propose'] },
+    ] as const)('grounds shortcut preferences navigation in $mode', async ({ mode, expected }) => {
+        await selectHostedFixture();
+        script([[{ ...answer, arguments: { answer: 'Open Preferences → Shortcuts.', receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where do I change a keyboard shortcut?', { mode });
+        } finally {
+            verifyProject();
+        }
+        expect(agentRunStore.value?.runs[0]?.phase).toBe('completed');
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const candidates = [
+            'Users can inspect and change keyboard shortcuts in Preferences → Shortcuts.',
+            'A current binding may differ from its default.',
+            'command.batch.propose',
+        ];
+        expect(candidates.filter((fragment) => systemPrompt?.includes(fragment))).toEqual(expected);
     });
 
     it('shows a current Prompt Bar answer with its real query evidence', async () => {

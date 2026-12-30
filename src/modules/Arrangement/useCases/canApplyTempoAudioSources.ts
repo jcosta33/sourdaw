@@ -5,10 +5,11 @@ import { prepareTempoAudioSourceWrite } from './comping/prepareTempoAudioSourceW
 
 export function canApplyTempoAudioSources(
     input: Parameters<typeof prepareTempoAudioSourceWrite>[0],
-    priorActions: readonly AppAction[] = []
+    priorActions: readonly AppAction[] = [],
+    replaysRecordedHistory = false
 ): boolean {
     if (priorActions.length > 0) {
-        const prefix = projectClipReplayPrefix(priorActions);
+        const prefix = projectClipReplayPrefix(priorActions, undefined, { replaysRecordedHistory });
         if (!prefix?.tracks) {
             return false;
         }

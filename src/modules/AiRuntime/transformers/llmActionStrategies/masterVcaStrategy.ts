@@ -134,7 +134,7 @@ export const masterVcaStrategyRegistry = createLlmActionStrategyRegistry<
 >(masterVcaStrategyDefinitions, masterVcaActionNames);
 
 function isMasterVcaCallName(value: string): value is MasterVcaCallName {
-    return masterVcaActionNames.some((actionName) => actionName === value);
+    return (masterVcaActionNames as readonly string[]).includes(value);
 }
 
 export function bridgeMasterVcaToolCall(input: MasterVcaStrategyInput): RuntimeAction | LlmActionRejection | null {

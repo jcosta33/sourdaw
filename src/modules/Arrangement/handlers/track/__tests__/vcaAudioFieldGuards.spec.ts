@@ -100,7 +100,10 @@ describe('Canonical VCA guards on audio/MIDI-only track writers', () => {
                 type: 'setMidiOutput',
                 payload: { trackId: 'missing-track', destinationTrackId: 't1' },
             })
-        ).toEqual({ status: 'no-write' });
+        ).toEqual({
+            status: 'conflict',
+            reason: 'Track "missing-track" was not found',
+        });
         expect(
             await handleRestoreMidiOutput.execute({
                 type: 'restoreMidiOutput',

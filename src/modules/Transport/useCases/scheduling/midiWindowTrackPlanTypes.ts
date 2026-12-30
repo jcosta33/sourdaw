@@ -35,6 +35,7 @@ export type ProjectedNote = LiveYeastNote & { beatsIntoNote?: number };
 
 export type MidiWindowTrackPlannerInput = {
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     midiState: MidiStoreState;
     changes: readonly TempoChange[];
     transport: TransportState;

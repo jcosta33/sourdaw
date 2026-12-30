@@ -168,7 +168,7 @@ export async function prepareExternalProjectDocument(
     projectId: string
 ): Promise<{
     commit: (input?: CommitExternalProjectDocumentInput) => Promise<CrdtProjectResetResult>;
-    rootMediaSlots: { tracks: unknown; arrangements: unknown };
+    rootMediaSlots: { tracks: unknown; arrangements: unknown; loopStation?: unknown };
 }> {
     const bundle = decodeSdawFile(bytes);
     if (!(await automergeRepository.validateAll({ bundle }))) {
@@ -181,7 +181,11 @@ export async function prepareExternalProjectDocument(
     const root = readProjectRoot(rootBytes, projectId);
 
     return {
-        rootMediaSlots: { tracks: root.tracks ?? null, arrangements: root.arrangements ?? null },
+        rootMediaSlots: {
+            tracks: root.tracks ?? null,
+            arrangements: root.arrangements ?? null,
+            loopStation: root.loopStation,
+        },
         commit: (input) => commitExternalProjectBundle(bundle, input),
     };
 }

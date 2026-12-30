@@ -9,7 +9,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
+    buildOfflineModulatorPlans: vi.fn(() => []),
     captureAutomationRecordingRollback: mocks.captureAutomationRecordingRollback,
+    getAutomationLaneCeiling: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases/setTrackGainPan/setTrackPan', () => ({

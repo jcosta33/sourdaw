@@ -427,6 +427,109 @@ describe('Crumbs waveform authority from the actual application producer', () =>
         ).toBe(false);
     });
 
+    it('loads a panel drop on the successor carrier after projection and outgoing destruction settle', async () => {
+        const emptyProject = clone(root());
+        await finishCurrentDrop('/a.wav', 1);
+        const outgoingIncarnation = incarnations.get(deviceId);
+        expect(outgoingIncarnation).toBeDefined();
+        const destroyEntered = Promise.withResolvers<void>();
+        const destroyResponse = Promise.withResolvers<void>();
+        const loadEntered = Promise.withResolvers<void>();
+        const loadResponse = Promise.withResolvers<void>();
+        const invoke = native.invoke.getMockImplementation();
+        if (!invoke) {
+            throw new Error('Expected the desktop command fixture');
+        }
+        let holdDestroy = true;
+        native.invoke.mockImplementation(async (command, input) => {
+            if (command === 'destroy_crumbs' && input?.[0] === deviceId && holdDestroy) {
+                holdDestroy = false;
+                destroyEntered.resolve();
+                await destroyResponse.promise;
+            }
+            if (command === 'load_sample' && input?.[1] === '/successor.wav') {
+                loadEntered.resolve();
+                await loadResponse.promise;
+            }
+            return invoke(command, input);
+        });
+        const beforeReplacement = native.invoke.mock.calls.length;
+        const successorLoads = () =>
+            native.invoke.mock.calls.filter(
+                ([command, input]) => command === 'load_sample' && input?.[1] === '/successor.wav'
+            );
+
+        disposeProjection();
+        let projectionDeferred = true;
+        try {
+            await act(async () => {
+                replaceCrdtDoc({ id: 'root', doc: emptyProject });
+                await destroyEntered.promise;
+            });
+            expect(rawDevice().deviceState?.data.activeSample ?? null).toBeNull();
+            await act(async () => {
+                drop('/successor.wav');
+            });
+            expect(within(panel).getByText('Loading...', { exact: true })).toBeInTheDocument();
+            expect(successorLoads()).toHaveLength(0);
+            expect(incarnations.get(deviceId)).toBe(outgoingIncarnation);
+
+            await act(async () => {
+                projectCrdtToStores({ resetProjections: false });
+                disposeProjection = setupProjectionBridge();
+                projectionDeferred = false;
+            });
+            expect(successorLoads()).toHaveLength(0);
+            expect(incarnations.get(deviceId)).toBe(outgoingIncarnation);
+            expect(within(panel).queryByText('a.wav', { exact: true })).not.toBeInTheDocument();
+
+            await act(async () => {
+                destroyResponse.resolve();
+                await loadEntered.promise;
+            });
+            const successorIncarnation = incarnations.get(deviceId);
+            expect(successorIncarnation).toBeDefined();
+            expect(successorIncarnation).not.toBe(outgoingIncarnation);
+            expect(successorLoads()).toEqual([['load_sample', [deviceId, '/successor.wav', successorIncarnation]]]);
+            expect(within(panel).getByText('Loading...', { exact: true })).toBeInTheDocument();
+
+            await act(async () => {
+                loadResponse.resolve();
+            });
+            await waitFor(() => {
+                expect(within(panel).getByText('successor.wav', { exact: true })).toBeInTheDocument();
+                expect(within(panel).getByText('Ready', { exact: true })).toBeInTheDocument();
+            });
+            flushAutomergeStorageWrites();
+            expect(rawDevice().deviceState).toMatchObject({
+                data: { activeSample: { filePath: '/successor.wav', fileName: 'successor.wav' } },
+            });
+            const projected = trackStore.value?.tracks.find((track) => track.id === TRACK)?.devices[0];
+            if (!projected) {
+                throw new Error('Expected the successor Crumbs device');
+            }
+            expect(captureOfflineDeviceSetup(projected, { projectOnly: true, calibration: null })).toMatchObject({
+                kind: 'builtin-crumbs',
+                value: { filePath: '/successor.wav' },
+            });
+            expect(successorLoads()).toHaveLength(1);
+            expect(
+                native.invoke.mock.calls
+                    .slice(beforeReplacement)
+                    .some(([command, input]) => command === 'load_sample' && input?.[1] === '/a.wav')
+            ).toBe(false);
+        } finally {
+            await act(async () => {
+                destroyResponse.resolve();
+                loadResponse.resolve();
+                if (projectionDeferred) {
+                    projectCrdtToStores({ resetProjections: false });
+                    disposeProjection = setupProjectionBridge();
+                }
+            });
+        }
+    });
+
     it('restores the saved successor sample on a fresh same-ID carrier without resetting projections', async () => {
         const savedB = change(clone(root()), (document) => {
             const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];

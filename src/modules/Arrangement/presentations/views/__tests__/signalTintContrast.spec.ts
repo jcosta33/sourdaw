@@ -1,9 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TEXT_CLASS, SIGNAL_TINT_CLASS } from '#/components/daw/signalTintStyle';
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 import { MARKER_COLOR_PRESET_VALUES } from '#/utils/markerColorPalette';
 import { liftSignalColor, mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
 
@@ -26,7 +24,7 @@ const TINT_WEIGHT = signalWeight(SIGNAL_TINT_CLASS, 'var(--color-bg-recess)');
 const TEXT_WEIGHT = signalWeight(SIGNAL_TEXT_CLASS, 'var(--color-text-primary)');
 const AA_TEXT = 4.5;
 
-const tokensCss = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const tokensCss = readStylesheet('src/styles/tokens.css');
 const lightStart = tokensCss.indexOf(':root.light');
 
 /** The last declaration wins, so the light block is read over the dark one. */

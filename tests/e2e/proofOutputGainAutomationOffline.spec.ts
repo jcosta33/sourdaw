@@ -316,8 +316,7 @@ async function exportContinuousGainWav(page: Page, path: string) {
         expect(capture.closeCount()).toBe(1);
         expect(capture.abortCount()).toBe(0);
         expect(capture.bytesWritten()).toBeGreaterThan(0);
-        await dialog.getByRole('button', { name: 'Close' }).first().click();
-        await expect(dialog).toBeHidden();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
     } finally {
         await capture.dispose();
     }
@@ -360,6 +359,18 @@ test('whole-project WAV follows continuous track gain automation on both stereo 
             type: 'setTrackGain',
             payload: { trackId, gain: 1, expectedGain: track.gain },
         });
+        const master = trackStore.value?.tracks.find((candidate) => candidate.kind === 'master');
+        if (!master) {
+            throw new Error('The new project has no Master track');
+        }
+        await command.executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: master.id, gain: 1, expectedGain: master.gain },
+        });
+        const committedMaster = trackStore.value?.tracks.find((candidate) => candidate.id === master.id);
+        if (committedMaster?.gain !== 1) {
+            throw new Error('Master track unity gain was not committed');
+        }
         await command.executeAppAction({ type: 'setMasterGain', payload: { gain: 1 } });
         return trackId;
     });

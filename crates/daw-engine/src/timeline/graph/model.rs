@@ -398,6 +398,7 @@ impl TimelineGraph {
         Some(strip_is_solo_gated(
             track.solo_safe,
             track.solo_gated,
+            track.solo_gate_authoritative,
             track.soloed,
             track.vca_id,
             track.output,
@@ -425,6 +426,7 @@ impl TimelineGraph {
         Some(strip_is_solo_gated(
             bus.solo_safe,
             bus.solo_gated,
+            bus.solo_gate_authoritative,
             bus.soloed,
             bus.vca_id,
             bus.output,
@@ -527,12 +529,15 @@ fn routed_to_effectively_soloed(
 ///
 /// `explicit_solo_gated` (`SetTrackSoloGate` / `SetBusSoloGate`) is the explicit
 /// external gate override (used for disabled strips even when `solo_safe` is true,
-/// per `applySoloLogic.ts`, and for legacy external SIP gating), while `solo_safe`
-/// protects against native/VCA solo cascades.
+/// per the shared solo planner's disabled-strip rule, and for legacy external SIP gating). When
+/// `solo_gate_authoritative` is set, that override is the shared planner's
+/// complete answer and is used as-is, including when it opens a strip under an
+/// active solo. Otherwise `solo_safe` protects against native/VCA solo cascades.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::timeline) fn strip_is_solo_gated(
     solo_safe: bool,
     explicit_solo_gated: bool,
+    solo_gate_authoritative: bool,
     strip_soloed: bool,
     vca_id: Option<usize>,
     output: RouteTarget,
@@ -541,6 +546,9 @@ pub(in crate::timeline) fn strip_is_solo_gated(
     buses: &[Box<TimelineBus>],
     vcas: &[TimelineVca],
 ) -> bool {
+    if solo_gate_authoritative {
+        return explicit_solo_gated;
+    }
     if explicit_solo_gated {
         return true;
     }

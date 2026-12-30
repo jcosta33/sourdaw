@@ -8,10 +8,12 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { readStylesheet } from '../testing/readStylesheet';
+
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 
-const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+const compiler = await compile(readStylesheet('src/styles/main.css'), {
     base: stylesDirectory,
     loadStylesheet: (id, base) => {
         const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);

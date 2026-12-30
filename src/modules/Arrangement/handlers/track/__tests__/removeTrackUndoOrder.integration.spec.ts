@@ -76,7 +76,7 @@ const noActionHistoryMetadataPort = {
 
 type RootDocument = {
     actionHistory?: unknown;
-    tracks: { tracks: { id: string; name: string }[] };
+    tracks: { tracks: Pick<Track, 'id' | 'name' | 'outputId' | 'sends'>[] };
     automation: { lanes: ReturnType<typeof lane>[] };
     takeLanes?: { lanes: { id: string }[] };
     sidechainRoutes?: { routes: { id: string }[] };
@@ -467,6 +467,95 @@ describe('removeTrack undo returns removed rows to their places', () => {
 
         expect(sentBusIds()).toEqual(['x', 'y']);
         expect(projectDocument()).toEqual(before);
+    });
+
+    it('restores shared return sends on surviving MIDI feeders through undo, redo and a second undo', async () => {
+        const firstSends = [
+            { busId: 'shared-return', level: 0.35, preFader: true },
+            { busId: 'other-return', level: 0.15, preFader: false },
+        ];
+        const secondSends = [
+            { busId: 'other-return', level: 0.65, preFader: true },
+            { busId: 'shared-return', level: 0.8, preFader: false },
+        ];
+        trackStore.set({
+            tracks: [
+                dummyTrack({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
+                dummyTrack({
+                    id: 'first',
+                    name: 'First feeder',
+                    kind: 'midi',
+                    outputId: 'master',
+                    sends: firstSends,
+                }),
+                dummyTrack({ id: 'shared-return', name: 'Shared return', kind: 'bus', outputId: 'master' }),
+                dummyTrack({
+                    id: 'second',
+                    name: 'Second feeder',
+                    kind: 'midi',
+                    outputId: 'master',
+                    sends: secondSends,
+                }),
+                dummyTrack({ id: 'other-return', name: 'Other return', kind: 'bus', outputId: 'master' }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+
+        const baseline = [
+            { id: 'master', outputId: 'hw_out', sends: [] },
+            {
+                id: 'first',
+                outputId: 'master',
+                sends: [
+                    { busId: 'shared-return', level: 0.35, preFader: true },
+                    { busId: 'other-return', level: 0.15, preFader: false },
+                ],
+            },
+            { id: 'shared-return', outputId: 'master', sends: [] },
+            {
+                id: 'second',
+                outputId: 'master',
+                sends: [
+                    { busId: 'other-return', level: 0.65, preFader: true },
+                    { busId: 'shared-return', level: 0.8, preFader: false },
+                ],
+            },
+            { id: 'other-return', outputId: 'master', sends: [] },
+        ];
+        const removed = [
+            { id: 'master', outputId: 'hw_out', sends: [] },
+            { id: 'first', outputId: 'master', sends: [{ busId: 'other-return', level: 0.15, preFader: false }] },
+            { id: 'second', outputId: 'master', sends: [{ busId: 'other-return', level: 0.65, preFader: true }] },
+            { id: 'other-return', outputId: 'master', sends: [] },
+        ];
+
+        function expectRouting(expected: Pick<Track, 'id' | 'outputId' | 'sends'>[]): void {
+            const documentRouting = rootDocument().tracks.tracks.map(({ id, outputId, sends }) => ({
+                id,
+                outputId,
+                sends,
+            }));
+            const storeRouting = trackStore.value?.tracks.map(({ id, outputId, sends }) => ({
+                id,
+                outputId,
+                sends,
+            }));
+            expect(documentRouting).toEqual(expected);
+            expect(storeRouting).toEqual(expected);
+        }
+
+        expectRouting(baseline);
+        await remove('shared-return');
+        expectRouting(removed);
+
+        await undo();
+        expectRouting(baseline);
+        await redo();
+        expectRouting(removed);
+        await undo();
+        expectRouting(baseline);
     });
 
     it.each([

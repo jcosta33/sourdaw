@@ -1,3 +1,4 @@
+export { getElasticAudioHandlers } from './getElasticAudioHandlers';
 export { detectTransients } from './elasticAudio/detectTransients';
 export { readClipTransientOnsets } from './elasticAudio/readClipTransientOnsets';
 export { detectTransientsForClip } from './elasticAudio/detectTransientsForClip';

@@ -59,25 +59,21 @@ pub(in crate::scheduler::devices) const CRUST_PATCH_PRECEDENCE: &[&str] = &["sty
 ///
 /// ## Why this body declares no latency
 ///
-/// Crust's look-ahead is real delay, and it is already compensated — on the
-/// Web Audio side, for the strip the native engine carries. A native-carried
-/// strip's Web Audio chain is built and gated shut rather than torn down
-/// (every carried track is "gated shut at
-/// its Web Audio exits"), so its `CrustNode` goes on receiving
-/// `latency-changed` from the worklet and reporting the figure into
-/// `externalLatencyRegistry` (the device registry calls `reportLatency`
-/// on ready and on every change). `getTrackLatency` and `getCompensationDelay`
+/// Crust's look-ahead is real delay, and it is already compensated for the
+/// strip the native engine carries. A native-carried strip's Web Audio chain
+/// is built and gated shut rather than torn down, so its `CrustNode` goes on
+/// receiving `latency-changed` from the worklet and `crustDescriptor` goes on
+/// reporting the figure through `reportLatency` into `externalLatencyRegistry`
+/// on ready and on every change. `getTrackLatency` and `getCompensationDelay`
 /// turn that into the strip's `compensationDelaySeconds`, which
-/// the live graph programme and automation-write projection fold
-/// into what the native engine is told to play.
+/// `projectLiveGraphProgramme` and `projectLiveAutomationWrites` fold into what
+/// the native engine is told to play.
 ///
 /// Declaring Crust's figure through [`GraphCommand::SetEffectLatency`] as well
 /// would therefore compensate one delay twice and push every other device on
 /// the strip late by exactly that figure. That command is not reserved for
-/// hosted plugins — [`BacteriaBody`] declares through it too, and the
-/// TypeScript side excludes an engine-hosted body from its own sum for that
-/// body alone — but Crust is not on that footing while its figure still
-/// travels the registry, so this body declares nothing.
+/// hosted plugins — [`BacteriaBody`] declares through it too — but Crust's
+/// figure still travels the registry, so this body declares nothing.
 pub struct CrustBody {
     engine: CrustEngine,
 }

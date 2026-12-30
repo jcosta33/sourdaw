@@ -610,8 +610,8 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
         noPatchReason:
             'Toaster has no device-level default declaration. Its four descriptor parameters (masterGain, ' +
             'reverbMix, delayMix, swing) are kit-level and live in the store the kit loader seeds; ' +
-            '`models/ToasterKit.ts` exports pad identity (`DEFAULT_PAD_NAMES`, `DEFAULT_ENGINE_TYPES`, ' +
-            '`PAD_COLORS`) and no parameter values at all.',
+            '`models/ToasterKit.ts` exports pad identity (`DEFAULT_PAD_NAMES`, `DEFAULT_ENGINE_TYPES`) and no ' +
+            'parameter values at all; the shared `PAD_COLORS` palette lives in `utils/UI/padColors.ts`.',
         noPanelReason: '',
     },
     levain: {
@@ -1217,10 +1217,14 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Fermenter/presentations/components/OscillatorSection.tsx', declared: 4, readable: 4 },
     { file: 'src/modules/Fermenter/presentations/components/UnisonSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/WarpSection.tsx', declared: 3, readable: 3 },
-    { file: 'src/modules/Gluten/presentations/views/GlutenCharacterControls.tsx', declared: 7, readable: 7 },
-    { file: 'src/modules/Gluten/presentations/views/GlutenPanelOverview.tsx', declared: 7, readable: 5 },
-    { file: 'src/modules/Gluten/presentations/views/GlutenPanelParts.tsx', readable: 0 },
-    { file: 'src/modules/Gluten/presentations/views/GlutenPanelSections.tsx', declared: 10, readable: 10 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenAdvancedStrip.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenCurveColumn.tsx', declared: 3, readable: 2 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenFetControls.tsx', declared: 5, readable: 5 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenKnob.tsx', readable: 0 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenKnobRow.tsx', declared: 6, readable: 5 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenRoutingStrip.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenSidechainStrip.tsx', declared: 5, readable: 5 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenVcaControls.tsx', declared: 2, readable: 2 },
     { file: 'src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/components/MorphPanel.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/components/PerNoteEditor.tsx', readable: 0 },
@@ -1248,8 +1252,8 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 17, readable: 17 },
     { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Toaster/presentations/views/toaster/panelControls.tsx', readable: 0 },
-    { file: 'src/modules/Toaster/presentations/views/toaster/performanceSection.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/kitKnobs.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/padKnobs.tsx', readable: 0 },
     { file: 'src/modules/Tuner/presentations/views/TunerPanelSections.tsx', readable: 0 },
 ];
 

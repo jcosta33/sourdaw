@@ -77,9 +77,6 @@ describe('setupDeviceStrategies', () => {
         expect(setParamValue).toHaveBeenCalledWith('gain', 0.5);
     });
 
-    // MD-4 review — the matcher registered here is the strategy module's own,
-    // so a device the factory can build can never be one the registry refuses.
-    // They used to be two hand-kept lists and `grand-boule` fell through the gap.
     it('routes every device its native strategy claims to that strategy', async () => {
         const registry = createDeviceRegistry({
             faustModuleMatcher: () => false,

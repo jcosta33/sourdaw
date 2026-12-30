@@ -1,5 +1,4 @@
-//! The tuner's native per-quantum cost, for the table in
-//! `crates/daw-dsp/benches/quantum-cost-table.md`.
+//! The tuner's native per-quantum cost.
 //!
 //! # The budget, and why it is that number
 //!
@@ -9,35 +8,31 @@
 //! and the spec, not a policy, and the whole of it belongs to the *sum* of
 //! everything on the audio thread.
 //!
-//! Scoring is the one device in the table that is not part of a mix: it renders
-//! only while the tuner surface is open. It is measured because "only while the
-//! tuner is open" is exactly when a user is least able to tolerate a dropout,
-//! and because a pitch tracker is an FFT, which is the shape of thing that
-//! surprises people.
+//! Scoring is not part of a mix: it renders only while the tuner surface is
+//! open. It is measured because "only while the tuner is open" is exactly when
+//! a user is least able to tolerate a dropout, and because a pitch tracker is
+//! an FFT, which is the shape of thing that surprises people.
 //!
-//! # Why this is a `tests/` file and not a criterion bench
+//! # Why this is an integration test and not a criterion bench
 //!
-//! Criterion would be a dev-dependency, which is a `Cargo.toml` edit, and
-//! `Cargo.toml` is part of this crate's WASM input closure — so adding one
-//! would put the committed `scoring_bg.wasm` artifacts in scope for the
-//! required PR rebuild-and-compare gate for a measurement change. `tests/` is
-//! outside that closure and `std::time::Instant` needs no dependency.
+//! Criterion would be a dev-dependency, which changes this crate's build
+//! inputs, and those are part of its WASM input closure — so adding one would
+//! put the committed WASM artifacts in scope for the required rebuild-and-
+//! compare gate for a measurement change. Integration tests are outside that
+//! closure and `std::time::Instant` needs no dependency.
 //!
-//! # Running it
+//! Run with:
 //!
 //! ```text
 //! CARGO_PROFILE_RELEASE_LTO=false \
 //!   cargo test -p scoring --release --test quantum_cost -- --ignored --nocapture
 //! ```
 //!
-//! `--test quantum_cost` is load-bearing, and the reason is pre-existing: this
-//! crate's *unit* tests do not build in release at all. `assert_no_alloc`'s
-//! `disable_release` feature is on by default, so `AllocDisabler` is configured
-//! out of a release build and `src/lib.rs`'s `use assert_no_alloc::{...,
-//! AllocDisabler}` fails to resolve. Naming the integration-test target skips
-//! that target. (`cargo test -p daw-dsp --release` fails for a different
-//! pre-existing reason — `-C embed-bitcode=no` against the workspace
-//! `lto = true` — reproducible on a pristine `origin/main`.)
+//! `--test quantum_cost` is load-bearing: this crate's *unit* tests do not build
+//! in release at all. `assert_no_alloc`'s `disable_release` feature is on by
+//! default, so `AllocDisabler` is configured out of a release build and its
+//! `use` import fails to resolve. Naming the integration-test target skips that
+//! target.
 //!
 //! `#[ignore]`d because it takes tens of seconds and prints rather than asserts
 //! a cost — but it does assert that the tracker actually locked onto the
@@ -65,7 +60,8 @@ const SAMPLE_QUANTA: usize = 20_000;
 /// The fundamental the stimulus is built on; the tracker must find it.
 const STIMULUS_FUNDAMENTAL_HZ: f32 = 110.0;
 
-/// The excitation every other column in the table uses.
+/// The excitation the cost measurements use; keeping it fixed makes device
+/// figures comparable.
 fn excitation(frame: usize) -> (f32, f32) {
     let t = frame as f32 / SAMPLE_RATE;
     let fundamental = (t * STIMULUS_FUNDAMENTAL_HZ * std::f32::consts::TAU).sin();
@@ -88,10 +84,9 @@ fn mean_of(samples: &[u64]) -> f64 {
 
 /// The one-minute load average, or `None` where it cannot be read.
 ///
-/// Here because the first full run of this table was taken while another agent
-/// worktree ran the whole vitest suite: load average 25 on a 12-core machine.
-/// The numbers looked like a measurement of a device and were partly a
-/// measurement of the scheduler, and nothing in the output said so.
+/// Recorded so a loaded machine is visible in the output: contention makes a
+/// device figure partly a measurement of the scheduler, and nothing else in the
+/// output would say so.
 fn load_average() -> Option<f64> {
     let output = std::process::Command::new("/usr/bin/uptime")
         .output()
@@ -203,7 +198,7 @@ fn scoring_per_quantum_cost() {
     // The escape is that contention is one-directional: it only ever adds time
     // to a sample. So the FLOOR printed above is a genuine lower bound taken
     // under load, and the median is an upper bound on what a quiet machine
-    // would show. Neither bounds the deadline — that is AC-3's question.
+    // would show. Neither bounds the deadline.
     let ceiling = load_ceiling();
     let busiest = [load_before, load_average()]
         .into_iter()

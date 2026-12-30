@@ -59,7 +59,6 @@ import { defaultProjectStoreState, projectStore } from '../../stores/projectStor
 import { bindMusicalContentQuery } from '../bindMusicalContentQuery';
 import { captureMusicalContentBinding } from '../captureMusicalContentBinding';
 import { getProjectHandlers } from '../getProjectHandlers';
-import { getSemanticProjectIndexDiagnostics } from '../getSemanticProjectIndexDiagnostics';
 import { parseSemanticProjectQueryInput } from '../parseSemanticProjectQueryInput';
 import { readYeastCommandGrounding } from '../readYeastCommandGrounding';
 import { readYeastDeviceControls } from '../readYeastDeviceControls';
@@ -1665,7 +1664,7 @@ describe('semantic project queries', () => {
 
     it('rebuilds only changed index partitions and returns stable-ID diffs', () => {
         const before = querySemanticProject({ type: 'project-summary' });
-        const initialDiagnostics = getSemanticProjectIndexDiagnostics();
+        const initialDiagnostics = semanticProjectIndex.getDiagnostics();
         const tracks = trackStore.value!.tracks.map((track) =>
             track.id === 'track-bass' ? { ...track, gain: 0.65 } : track
         );
@@ -1681,7 +1680,7 @@ describe('semantic project queries', () => {
             sinceRevision: before.revisionToken,
             filters: { stableId: 'track-drums' },
         });
-        const afterDiagnostics = getSemanticProjectIndexDiagnostics();
+        const afterDiagnostics = semanticProjectIndex.getDiagnostics();
 
         expect(diff.items).toEqual([expect.objectContaining({ id: 'track-bass', change: 'updated', kind: 'track' })]);
         expect(unrelatedDiff.items).toEqual([]);
@@ -1693,7 +1692,7 @@ describe('semantic project queries', () => {
 
     it('indexes project and selection changes without rebuilding unrelated partitions', () => {
         const before = querySemanticProject({ type: 'project-summary' });
-        const initialDiagnostics = getSemanticProjectIndexDiagnostics();
+        const initialDiagnostics = semanticProjectIndex.getDiagnostics();
 
         clipSelectionStore.set({
             selectedClipId: 'stale-clip-id',
@@ -1703,7 +1702,7 @@ describe('semantic project queries', () => {
         transportStore.set({ ...transportStore.value!, playheadPosition: 4 });
         const selectionReceipt = querySemanticProject({ type: 'project-summary' });
         const selectionDiff = querySemanticProject({ type: 'diff', sinceRevision: before.revisionToken });
-        const selectionDiagnostics = getSemanticProjectIndexDiagnostics();
+        const selectionDiagnostics = semanticProjectIndex.getDiagnostics();
 
         expect(selectionReceipt.revisionToken).not.toBe(before.revisionToken);
         expect(selectionDiff.items).toEqual(

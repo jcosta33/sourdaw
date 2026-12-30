@@ -1,6 +1,9 @@
+import { type ReactElement, useState } from 'react';
+
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { scratchPadStore } from '#/modules/Arrangement/stores';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { liftSignalColor } from '#/utils/UI/signalInk';
 
@@ -30,9 +33,66 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 const sectionA = { id: 's1', name: 'Verse', startBeat: 0, endBeat: 8, color: 'oklch(0.5 0.1 260)', order: 0 };
 const sectionB = { id: 's2', name: 'Chorus', startBeat: 8, endBeat: 16, color: 'oklch(0.55 0.12 10)', order: 1 };
 
+function ScratchPadCloseHarness(): ReactElement {
+    const [open, setOpen] = useState(true);
+    return (
+        <>
+            {open ? (
+                <ScratchPadView
+                    height={160}
+                    collapsed={false}
+                    onCollapsedChange={vi.fn()}
+                    onToggle={() => setOpen(false)}
+                />
+            ) : null}
+            <main data-focus-landmark="" tabIndex={-1}>
+                Workspace
+            </main>
+        </>
+    );
+}
+
+function ScratchPadUnmountHarness({ open }: { open: boolean }): ReactElement {
+    return (
+        <>
+            {open ? (
+                <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+            ) : null}
+            <button type="button">Elsewhere</button>
+            <main data-focus-landmark="" tabIndex={-1}>
+                Workspace
+            </main>
+        </>
+    );
+}
+
+const sectionBlock = (id: string): HTMLElement => {
+    const block = document.querySelector<HTMLElement>(`[data-scratch-pad-section="${id}"]`);
+    if (!block) {
+        throw new Error(`Expected the scratch pad section ${id}`);
+    }
+    return block;
+};
+
+const firstEnabledMenuEntry = (menu: HTMLElement): HTMLElement => {
+    const entries = Array.from(
+        menu.querySelectorAll<HTMLElement>(
+            'button, a[href], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
+        )
+    );
+    const entry = entries.find(
+        (candidate) => !candidate.hasAttribute('disabled') && candidate.getAttribute('aria-disabled') !== 'true'
+    );
+    if (!entry) {
+        throw new Error('Expected the menu to have an enabled entry');
+    }
+    return entry;
+};
+
 describe('ScratchPadView', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        scratchPadStore.set({ sections: [] });
         mockScratchPadState = { sections: [] };
     });
 
@@ -276,25 +336,26 @@ describe('ScratchPadView', () => {
         expect(screen.getByText('Delete').closest('[role="menu"]')).not.toBeNull();
     });
 
-    const openSectionMenu = (): { opener: HTMLElement; menu: HTMLElement } => {
+    const openSectionMenu = (): { opener: HTMLElement; menu: HTMLElement; entry: HTMLElement } => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
         const opener = screen.getByRole('button', { name: 'Close scratch pad' });
         opener.focus();
         fireEvent.contextMenu(screen.getByText('Verse'));
-        return { opener, menu: screen.getByRole('menu') };
+        const menu = screen.getByRole('menu');
+        return { opener, menu, entry: firstEnabledMenuEntry(menu) };
     };
 
     it('moves focus into the context menu when it opens', () => {
-        const { menu } = openSectionMenu();
+        const { entry } = openSectionMenu();
 
-        expect(menu).toHaveFocus();
+        expect(entry).toHaveFocus();
     });
 
     it('closes the context menu on Escape', () => {
-        const { menu } = openSectionMenu();
+        const { entry } = openSectionMenu();
 
-        fireEvent.keyDown(menu, { key: 'Escape' });
+        fireEvent.keyDown(entry, { key: 'Escape' });
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
@@ -326,5 +387,169 @@ describe('ScratchPadView', () => {
 
         expect(screen.getByRole('textbox')).toHaveFocus();
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('hands focus to Capture when Clear removes the focused control and the sections', async () => {
+        mockScratchPadState = { sections: [sectionA] };
+        scratchPadStore.set({ sections: [sectionA] });
+        executeUserAppAction.mockImplementationOnce(() => {
+            scratchPadStore.set({ sections: [] });
+            return Promise.resolve();
+        });
+        const { rerender } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        const clear = screen.getByLabelText('Clear scratch pad');
+        clear.focus();
+        fireEvent.click(clear);
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'clearScratchPad' });
+        await executeUserAppAction.mock.results.at(-1)?.value;
+
+        mockScratchPadState = { sections: [] };
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(screen.getByRole('button', { name: 'Capture' })).toHaveFocus();
+    });
+
+    it('leaves focus on Clear when a clear leaves the sections in place', async () => {
+        mockScratchPadState = { sections: [sectionA] };
+        scratchPadStore.set({ sections: [sectionA] });
+        executeUserAppAction.mockResolvedValueOnce(undefined);
+        const { rerender } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        const clear = screen.getByLabelText('Clear scratch pad');
+        clear.focus();
+        fireEvent.click(clear);
+        await executeUserAppAction.mock.results.at(-1)?.value;
+
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(clear).toHaveFocus();
+        expect(screen.getByRole('button', { name: 'Capture' })).not.toHaveFocus();
+    });
+
+    it('does not focus Capture after a refused Clear when a later non-Clear action empties the sections', async () => {
+        mockScratchPadState = { sections: [sectionA] };
+        scratchPadStore.set({ sections: [sectionA] });
+        executeUserAppAction.mockResolvedValueOnce(undefined);
+        const { rerender } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        const clear = screen.getByLabelText('Clear scratch pad');
+        clear.focus();
+        fireEvent.click(clear);
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'clearScratchPad' });
+        await executeUserAppAction.mock.results.at(-1)?.value;
+        expect(scratchPadStore.value?.sections).toHaveLength(1);
+        expect(clear).toHaveFocus();
+
+        mockScratchPadState = { sections: [] };
+        scratchPadStore.set({ sections: [] });
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(screen.queryByLabelText('Clear scratch pad')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Capture' })).not.toHaveFocus();
+        expect(document.activeElement).toBe(document.body);
+    });
+
+    it('does not focus Capture when sections empty while Clear was only focused', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        const { rerender } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        const clear = screen.getByLabelText('Clear scratch pad');
+        clear.focus();
+        expect(clear).toHaveFocus();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+
+        mockScratchPadState = { sections: [] };
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(screen.queryByLabelText('Clear scratch pad')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(document.body);
+        expect(screen.getByRole('button', { name: 'Capture' })).not.toHaveFocus();
+    });
+
+    it('focuses the workspace landmark when Close unmounts the panel', () => {
+        render(<ScratchPadCloseHarness />);
+        const close = screen.getByLabelText('Close scratch pad');
+        close.focus();
+
+        fireEvent.click(close);
+
+        expect(screen.queryByLabelText('Close scratch pad')).not.toBeInTheDocument();
+        expect(screen.getByText('Workspace')).toHaveFocus();
+    });
+
+    it('leaves focus on another control when Close is activated but focus moved before the panel left', () => {
+        const { rerender } = render(<ScratchPadUnmountHarness open />);
+        const close = screen.getByLabelText('Close scratch pad');
+        close.focus();
+        fireEvent.click(close);
+        const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+        elsewhere.focus();
+
+        rerender(<ScratchPadUnmountHarness open={false} />);
+
+        expect(elsewhere).toHaveFocus();
+    });
+
+    it('returns focus to the programmatically focusable section block when Enter renames', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.doubleClick(screen.getByText('Verse'));
+        const input = screen.getByRole('textbox');
+        input.focus();
+        fireEvent.change(input, { target: { value: 'Intro' } });
+
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'renameScratchPadSection',
+            payload: { sectionId: 's1', name: 'Intro' },
+        });
+        const block = sectionBlock('s1');
+        expect(block).toHaveFocus();
+        expect(block).toHaveAttribute('tabindex', '-1');
+    });
+
+    it('returns focus to the section block when Escape cancels the rename', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.doubleClick(screen.getByText('Verse'));
+        const input = screen.getByRole('textbox');
+        input.focus();
+        fireEvent.change(input, { target: { value: 'Intro' } });
+
+        fireEvent.keyDown(input, { key: 'Escape' });
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(sectionBlock('s1')).toHaveFocus();
+        expect(screen.getByText('Verse')).toBeInTheDocument();
+    });
+
+    it('commits a rename on blur to another control without taking its focus', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(
+            <>
+                <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+                <button type="button">Elsewhere</button>
+            </>
+        );
+        fireEvent.doubleClick(screen.getByText('Verse'));
+        const input = screen.getByRole('textbox');
+        input.focus();
+        fireEvent.change(input, { target: { value: 'Intro' } });
+
+        const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+        elsewhere.focus();
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'renameScratchPadSection',
+            payload: { sectionId: 's1', name: 'Intro' },
+        });
+        expect(elsewhere).toHaveFocus();
+        expect(sectionBlock('s1')).not.toHaveFocus();
     });
 });

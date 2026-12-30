@@ -9,7 +9,7 @@ import { resolveDeviceRoles } from '../../models/DeviceRolesByDeviceType';
  * A bounce with `includeInserts: false` drops the track's effect chain, but it
  * must keep whatever actually makes the sound — otherwise bouncing a Fermenter
  * or Toaster track without inserts renders silence instead of a dry instrument
- * take (MD-4). The built-in answers live in the device-role table.
+ * take. The built-in answers live in the device-role table.
  */
 export function isOfflineInstrumentDevice(deviceType: string): boolean {
     const roles = resolveDeviceRoles(deviceType);

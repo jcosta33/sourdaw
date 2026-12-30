@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { contrastRatio, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
+
 import { MixerLevelReadout } from '../MixerLevelReadout';
 
 type SchedulerTick = (currentTime: DOMHighResTimeStamp, deltaMs: number) => void;
@@ -135,7 +137,7 @@ describe('MixerLevelReadout', () => {
 
     // getMasterPeakLevel() returns null when the engine has no metering tap in the
     // master chain. "-∞" is the readout for a bus that was measured and found
-    // silent, so printing it here claims a measurement nobody took (ADR 0012).
+    // silent, so printing it here claims a measurement nobody took.
     it('reads "n/a" for the master bus when the level is unavailable', () => {
         mocks.getMasterPeakLevel.mockReturnValue(null);
         render(<MixerLevelReadout channelName="Kick" trackId={null} control={null} value={null} />);
@@ -207,6 +209,23 @@ describe('MixerLevelReadout', () => {
         expect(screen.getByText('+0.0 over')).toHaveClass('text-state-danger');
         expect(screen.queryByText('0.0 dB')).not.toBeInTheDocument();
         expect(screen.getByRole('status')).toHaveTextContent('Kick clipped');
+    });
+
+    it('separates the clip mark from the filled meter in both themes', () => {
+        mocks.getTrackPeakLevel.mockReturnValue(1.5);
+        render(<MixerLevelReadout channelName="Kick" trackId="track-1" control={null} value="0.0 dB" />);
+
+        tick();
+
+        const mark = screen.getByRole('button', { name: 'Clear clipping on Kick' }).firstElementChild;
+        expect(mark).toHaveClass('size-[7px]', 'bg-(--color-meter-clip-mark)', 'border', 'border-(--color-bg-well)');
+
+        for (const theme of THEMES) {
+            const well = readThemeToken(theme, '--color-bg-well');
+            const clipFill = readThemeToken(theme, '--color-meter-clip');
+
+            expect(contrastRatio(well, clipFill), theme).toBeGreaterThanOrEqual(3);
+        }
     });
 
     it('replaces the value with the over, in the error colour, and clears both on a meter click', () => {

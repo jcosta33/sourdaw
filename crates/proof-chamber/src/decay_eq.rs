@@ -6,7 +6,7 @@
 //! `ProofChamberPanel`'s Decay EQ overlay drags six nodes and writes
 //! `decay_eq_0` … `decay_eq_5`, each a **decay-time multiplier** in
 //! 0.25x…4.0x. 1.0x is "this band decays at the base rate", which is the
-//! default and is bit-exactly transparent — see `recompute_filter`.
+//! default and is bit-exactly transparent.
 //!
 //! # How a multiplier becomes a filter
 //!
@@ -24,7 +24,7 @@
 //!
 //! **The whole design lives in that identity, and the reason it is written in
 //! terms of the loop gain rather than in terms of an RT60 is that only one of
-//! the four engines that run this stage has an RT60.** The FDN does
+//! the three engines that run this stage has an RT60.** The FDN does
 //! (`loop_gain_from_rt60` converts); the plate's tank has a per-pass
 //! coefficient, and the spring has a feedback gain. Expressing the stage in
 //! seconds would have forced two of the three to invent one.
@@ -41,10 +41,6 @@
 //! allocation-free, lock-free and bounded. `process` is six multiply-add pairs.
 
 use std::f32::consts::TAU;
-
-// ---------------------------------------------------------------------------
-// Biquad filter (second-order IIR)
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 pub struct Biquad {
@@ -79,13 +75,13 @@ impl Biquad {
     /// Design a peaking EQ filter.
     ///
     /// At `gain_db == 0.0` this is **bit-exactly** a pass-through, and that is
-    /// load-bearing rather than incidental: it is what lets the default 1.0x
-    /// curve leave `plate_parameter_surface.rs`'s and
-    /// `algorithm_switch_parameter_retention.rs`'s pinned digests where they
-    /// are. `a` is `10^0 == 1.0`, so `b0/a0` divides `1 + alpha` by the
-    /// identical expression `1 + alpha`, and `b1`/`a1` and `b2`/`a2` are
+    /// load-bearing rather than incidental: it is what keeps the default 1.0x
+    /// curve bit-identical to the dry signal, so render-surface digests stay
+    /// where they are. `a` is `10^0 == 1.0`, so `b0/a0` divides `1 + alpha` by
+    /// the identical expression `1 + alpha`, and `b1`/`a1` and `b2`/`a2` are
     /// likewise the same float. `process` then computes `1.0 * x + 0.0` and
-    /// leaves its state at exactly zero. The same holds for both shelves below.
+    /// leaves its state at exactly zero. The same holds for both shelves below,
+    /// which use the same normalisation and are pass-through at gain 0.0 as well.
     pub fn design_peak(&mut self, freq: f32, gain_db: f32, q: f32, sample_rate: f32) {
         let a = 10.0_f32.powf(gain_db / 40.0);
         let w0 = TAU * freq / sample_rate;
@@ -191,11 +187,11 @@ impl Biquad {
     /// normalised frequency a second-order section has `a1 -> -2` and
     /// `a2 -> 1`, so `1 + a1*cos w + a2*cos 2w` is three terms of size ~2
     /// cancelling to something of size ~1e-5. In `f32` that leaves a percent of
-    /// relative error in a denominator the bound then divides by, and the first
-    /// version of this reported a *cut*-only curve raising a loop's gain by
-    /// 0.0027 dB at 196 Hz on a 176.4 kHz grid — an artefact of the probe, not
-    /// of the filter. This runs on a parameter write rather than per sample, so
-    /// the wider type costs nothing that matters.
+    /// relative error in a denominator the bound then divides by. A probe in
+    /// `f32` reported a *cut*-only curve raising a loop's gain by 0.0027 dB at
+    /// 196 Hz on a 176.4 kHz grid — an artefact of the probe, not of the filter.
+    /// This runs on a parameter write rather than per sample, so the wider type
+    /// costs nothing that matters.
     #[inline]
     pub fn magnitude_squared(&self, cos_w: f64, sin_w: f64, cos_2w: f64, sin_2w: f64) -> f64 {
         let b0 = f64::from(self.b0);
@@ -247,27 +243,23 @@ pub fn one_pole_magnitude(coeff: f32, freq: f32, sample_rate: f32) -> f32 {
     (1.0 - c) / (real * real + imag * imag).sqrt()
 }
 
-// ---------------------------------------------------------------------------
-// Decay Rate EQ (6-band)
-// ---------------------------------------------------------------------------
-
 pub const NUM_BANDS: usize = 6;
 
-/// The travel of one band, matching `DecayEqOverlay.tsx`'s `MIN_MULT`/`MAX_MULT`
-/// and the `decay_eq_*` rows in `NativeDspDescriptors.ts`. All three are welded
-/// by `declaredRangeVsKnobTravel.spec.ts`.
+/// Smallest decay-time multiplier a band can be set to.
 pub const MIN_MULTIPLIER: f32 = 0.25;
+/// Largest decay-time multiplier a band can be set to.
 pub const MAX_MULTIPLIER: f32 = 4.0;
+/// Neutral multiplier: the band decays at the base rate.
 pub const DEFAULT_MULTIPLIER: f32 = 1.0;
 
 /// The six wire names, in band order.
 ///
 /// Declared here so `param_names()` on three engines cannot drift from each
 /// other. The `set_param` **arms** are still spelled out literally in each
-/// engine, and deliberately so: `descriptorEngineParamWeld.spec.ts` reads match
-/// arms out of the Rust, treats everything outside an engine's own file as
-/// shared by *every* engine, and would therefore read an arm placed here as
-/// proof that the reverse engine answers to these ids — which it does not.
+/// engine, and deliberately so: a source scan that treats arms outside an
+/// engine as shared would read an arm placed here as proof that the reverse
+/// engine answers to these ids, which it does not. The arms belong with the
+/// engines that implement them.
 pub const PARAM_NAMES: [&str; NUM_BANDS] = [
     "decay_eq_0",
     "decay_eq_1",
@@ -279,9 +271,9 @@ pub const PARAM_NAMES: [&str; NUM_BANDS] = [
 
 /// The band a `decay_eq_N` write addresses, or `None` for anything else.
 ///
-/// Deliberately not named `*param*`: the weld spec scans the body of every
-/// function whose name contains "param" for match arms, and a helper holding
-/// all six literals in one shared file would vouch for engines that drop them.
+/// Deliberately not named `*param*`: a source scan looks for match arms inside
+/// functions whose name contains "param", and a helper holding all six literals
+/// in one shared file would vouch for engines that drop them.
 pub fn band_index_for_name(name: &str) -> Option<usize> {
     PARAM_NAMES.iter().position(|candidate| *candidate == name)
 }
@@ -294,8 +286,7 @@ pub fn band_index_for_name(name: &str) -> Option<usize> {
 /// magnitude_at` is, because the low-frequency figure alone is exactly the
 /// error that made the control weakest where the damper bites hardest — and it
 /// is kept because it is the readable statement of the Jot relation the whole
-/// stage is derived from, and `rt60_conversion_matches_the_jot_gain_the_fdn_
-/// lines_run_at` pins the two against each other.
+/// stage is derived from.
 pub fn loop_gain_from_rt60(delay_samples: usize, sample_rate: f32, rt60_seconds: f32) -> f32 {
     if rt60_seconds <= 0.01 || sample_rate <= 0.0 {
         return MIN_LOOP_GAIN;
@@ -315,23 +306,23 @@ const MIN_LOOP_GAIN: f32 = 0.001;
 /// an **absolute** number of dB.
 ///
 /// Absolute rather than a fraction of the headroom, and that is the whole of
-/// the correction. A proportional-only margin — which is what
-/// `MAX_TOTAL_BOOST = 0.95` was — guarantees `loop <= 10^(-0.05 * head_room/20)`,
-/// so the guaranteed margin goes to zero exactly as the headroom does, while
-/// the `f32` coefficient error of six RBJ designs does not shrink with it. Past
-/// roughly 0.02 dB of headroom the error dominates and the bound stops
-/// bounding: measured `loop = 1.000994` at `decay = 0.9999` and `1.000076` at
-/// the descriptor's own maximum of 0.999.
+/// the correction. A proportional-only margin guarantees
+/// `loop <= 10^(-0.05 * head_room/20)`, so the guaranteed margin goes to zero
+/// exactly as the headroom does, while the `f32` coefficient error of six RBJ
+/// designs does not shrink with it. Past roughly 0.02 dB of headroom the error
+/// dominates and the bound stops bounding: measured `loop = 1.000994` at
+/// `decay = 0.9999` and `1.000076` at the descriptor's own maximum of 0.999.
 ///
-/// 0.02 dB, not the 0.1 this first carried. The bound now measures the
-/// *realised* cascade — `|H|` computed in `f64` from the coefficients the
-/// designer actually produced — so the margin no longer has to absorb
-/// per-section rounding that the measurement can see directly. It covers only
-/// the gap between the loop the engine reports and the loop it runs. The
-/// difference is not cosmetic: an absolute margin is a growing *fraction* of
-/// the headroom as a loop gets longer, and at 0.1 dB it took 37% of the budget
-/// on an FDN at `decay = 0.85`, which showed up as a requested 4.0x delivering
-/// 1.42x.
+/// The bound measures the *realised* cascade — `|H|` computed in `f64` from
+/// the coefficients the designer actually produced — so the margin no longer
+/// has to absorb per-section rounding that the measurement can see directly.
+/// It covers only the gap between the loop the engine reports and the loop it
+/// runs. The difference is not cosmetic: an absolute margin is a growing
+/// *fraction* of the headroom as a loop gets longer, and at 0.1 dB it took 37%
+/// of the budget on an FDN at `decay = 0.85`, which showed up as a requested
+/// 4.0x delivering 1.42x. 0.02 dB is therefore the chosen absolute floor,
+/// and the proportional margin below only adds safety on top of it. The
+/// absolute floor is what keeps the guarantee at every headroom.
 const LIMIT_MARGIN_DB: f32 = 0.02;
 
 /// Additional margin as a fraction of the band's own headroom, so a deep loop
@@ -406,7 +397,7 @@ pub enum BandType {
     HighShelf,
 }
 
-/// The six band centres, matching `BAND_FREQS` in `DecayEqOverlay.tsx`.
+/// The six band centres in hertz, in ascending order.
 pub fn default_bands() -> [DecayEqBand; NUM_BANDS] {
     [
         DecayEqBand {
@@ -547,16 +538,16 @@ pub struct DecayRateEq {
     /// Per-pass magnitude of the loop this stage sits in, **excluding** this
     /// stage, at each probe frequency.
     ///
-    /// A vector rather than the single number this used to be, because the
-    /// number was wrong in a way that made the control weakest exactly where a
-    /// user would reach for it. Every engine that runs this stage also has a
-    /// damping filter in the same loop — the plate's `OnePole`, the spring's
-    /// damper, the FDN's absorption crossover — so the loop's per-pass loss is
-    /// a *function of frequency*, and the correction that turns a multiplier
-    /// into a filter gain is proportional to that loss. Told a single
-    /// low-frequency figure, the stage supplied roughly half the dB it needed
-    /// above the FDN's 2 kHz crossover: at the shipped `damping = 0.3` a
-    /// requested 4.0x delivered 0.98x on fdn8 — *less than neutral*.
+    /// A vector rather than a single number, because a scalar makes the control
+    /// weakest exactly where a user would reach for it. Every engine that runs
+    /// this stage also has a damping filter in the same loop — the plate's
+    /// `OnePole`, the spring's damper, the FDN's absorption crossover — so the
+    /// loop's per-pass loss is a *function of frequency*, and the correction that
+    /// turns a multiplier into a filter gain is proportional to that loss. Told
+    /// a single low-frequency figure, the stage supplies roughly half the dB it
+    /// needs above the FDN's 2 kHz crossover: at the shipped `damping = 0.3` a
+    /// requested 4.0x delivers 0.98x on fdn8 — *less than neutral*. The
+    /// stage must see the same frequency-dependent loss the loop actually has.
     loop_gains: [f32; NUM_PROBES],
     design_gains: DesignGains,
 }
@@ -588,9 +579,9 @@ impl DecayRateEq {
 
     /// Set a band's decay multiplier.
     ///
-    /// Recomputes **all six** filters rather than only this one, because
-    /// `MAX_TOTAL_BOOST` couples them: raising one band can require the others'
-    /// boosts to be scaled back.
+    /// Recomputes **all six** filters rather than only this one, because the
+    /// shared budget couples them: raising one band can require the other
+    /// bands' boosts to be scaled back.
     pub fn set_band_multiplier(&mut self, band_index: usize, multiplier: f32) {
         if band_index >= NUM_BANDS {
             return;
@@ -673,14 +664,14 @@ impl DecayRateEq {
         self.design_all(1.0);
 
         // The budget is checked against the *realised* cascade every time, not
-        // against an analytic bound on the intended one. An earlier version
-        // skipped the check whenever the requested shares summed below 1.0, on
-        // the sound argument that a cascade's dB magnitude is at most the sum of
-        // its sections' peaks — but that bound is only ever conservative, and
-        // being conservative is what cost the control most of its range. It also
-        // forced the margin to absorb per-section rounding that the measurement
-        // can simply see. The check is one pass over the probe grid; the
-        // bisection below runs only when it says the curve does not fit.
+        // against an analytic bound on the intended one. A cascade's dB magnitude
+        // is at most the sum of its sections' peaks, but that bound is only ever
+        // conservative, and being conservative costs the control most of its range.
+        // It would also force the margin to absorb per-section rounding that the
+        // measurement can simply see. The check is one pass over the probe grid;
+        // the bisection below runs only when it says the curve does not fit.
+        // Measuring the realised response also keeps the bound honest where the
+        // sections' peaks overlap.
         if self.worst_excess_db().0 > 0.0 {
             let mut low = 0.0_f32;
             let mut high = 1.0_f32;
@@ -895,8 +886,6 @@ mod tests {
 
     #[test]
     fn the_neutral_curve_is_bit_exactly_transparent() {
-        // The claim `plate_parameter_surface.rs`'s and
-        // `algorithm_switch_parameter_retention.rs`'s pinned digests rest on.
         for gain in [0.999_f32, 0.9, 0.5, 0.1, 0.01] {
             let mut eq = DecayRateEq::new(48_000.0, gain);
             assert!(eq.is_neutral());
@@ -943,12 +932,12 @@ mod tests {
     /// a higher boost scale than one without.
     ///
     /// **The pair rows are spelled `boosted, rest neutral` and `boosted, rest
-    /// cut` because those are two different shapes and #1580's review found
-    /// them travelling under one name.** A reviewer's `lo pair` meant
-    /// `[4, 4, 0.25, 0.25, 0.25, 0.25]` while this file's meant
-    /// `[4, 4, 1, 1, 1, 1]`, and since cuts do not spend budget the two reach
-    /// different boost scales. Neither was wrong; comparing measurements across
-    /// them was.
+    /// cut` because those are two different shapes that reach different boost
+    /// scales.** A pair with the rest neutral means `[4, 4, 1, 1, 1, 1]`; the
+    /// same pair with the rest cut means `[4, 4, 0.25, 0.25, 0.25, 0.25]`.
+    /// Cuts do not spend budget, so the two settings reach different boost
+    /// scales. Neither is wrong; comparing measurements across them without
+    /// naming the difference is.
     const SHAPES: [(&str, [f32; NUM_BANDS]); 15] = [
         ("band 0 alone", [4.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
         ("band 1 alone", [1.0, 4.0, 1.0, 1.0, 1.0, 1.0]),
@@ -972,12 +961,12 @@ mod tests {
 
     /// Every base loop gain an engine can hand the stage.
     ///
-    /// 0.999 and 0.99 are the top of the grid deliberately. The old
-    /// proportional-only bound guaranteed `loop <= 10^(-0.05 * head_room/20)`,
-    /// so its guaranteed margin vanished exactly where the loop had least room
-    /// — and it was measured *over* unity there, at 1.000076 for the plate at
-    /// the descriptor's own maximum `decay` of 0.999. A grid that stopped at 0.9
-    /// could not see it.
+    /// 0.999 and 0.99 are the top of the grid deliberately. A proportional-only
+    /// margin guaranteed `loop <= 10^(-0.05 * head_room/20)`, so its guaranteed
+    /// margin vanished exactly where the loop had least room, and its failure
+    /// showed over unity there — 1.000076 for the plate at the descriptor's own
+    /// maximum `decay` of 0.999. A grid that stopped at 0.9 could not see the
+    /// difference, which is why the two near-unity gains are part of the contract.
     const BASE_GAINS: [f32; 7] = [0.999, 0.99, 0.9, 0.5, 0.1, 0.01, 0.001];
 
     /// The rates to design at. 176.4 and 192 kHz are not rates this application
@@ -999,23 +988,23 @@ mod tests {
         // The whole invariant, on the whole grid: 5 rates x 7 base gains x 12
         // shapes. The measurement is the *realised* cascade — `|H|` evaluated
         // from the coefficients the designer actually produced, against the
-        // loop's own magnitude at the same frequency — which is the reason the
-        // bound moved from an analytic sum of intended gains to a measured
-        // peak. The analytic sum was simultaneously too tight in the middle of
-        // the range and too loose at the top of it.
+        // loop's own magnitude at the same frequency — which is why the bound
+        // measures the produced peak rather than summing intended gains. The
+        // analytic sum is simultaneously too tight in the middle of the range
+        // and too loose at the top of it.
         //
         // The limit is a **literal**, not `LIMIT_MARGIN_DB` read back out of
         // the source. Deriving the expectation from the constant under test is
         // the tautology this repo has been bitten by before: the assertion
         // moves with the thing it is supposed to police, and setting the margin
-        // to zero — which is exactly the proportional-only shape #1580's review
-        // found measuring over unity — leaves it green.
+        // to zero — the proportional-only shape — leaves it green.
         //
         // 0.998 is the guarantee the shipped 0.02 dB margin makes
         // (`10^(-0.02/20) = 0.99770`), rounded away from it so the two are not
-        // the same number. The one thing the stage is allowed to do is leave a
-        // loop where it already was: a frozen tank sits at unity on its own and
-        // this stage is not what put it there.
+        // the same number.
+        // The one thing the stage is allowed to do is leave a loop where it
+        // already was: a frozen tank sits at unity on its own and this stage is
+        // not what put it there.
         let limit = 0.998_f32;
 
         for sample_rate in RATES {
@@ -1052,13 +1041,13 @@ mod tests {
         // Measured on the design gains rather than through a render, because
         // that is the layer the clamp lives at: a render puts a T30 fit and a
         // measuring filter's skirt between the assertion and the thing it is
-        // about, and the earlier version of this guard did exactly that and
-        // reported a band gaining when its design gain had fallen.
+        // about, and reports a band gaining when its design gain had fallen.
         //
-        // It is also the guard the *first* version of the locality test could
-        // not be: displacing one band from neutral keeps the requested share at
-        // 0.75, which fits every loop, so the clamp never engaged in anything it
-        // measured.
+        // Displacing one band from neutral keeps the requested share well
+        // below the loop's budget, so the clamp would not engage and a locality
+        // test would pass without exercising it. This guard raises a band while
+        // the others are already at their maximum, which is the state that
+        // makes the clamp active.
         for sample_rate in RATES {
             for base_gain in [0.9_f32, 0.5, 0.1] {
                 for raised in 0..NUM_BANDS {
@@ -1099,12 +1088,12 @@ mod tests {
 
     #[test]
     fn a_loop_with_no_headroom_zeroes_every_band_and_not_only_the_starved_one() {
-        // **The behaviour #1580's review found, pinned as a fact rather than
-        // left to be rediscovered.** The scale is global, so it is set by the
-        // single worst probe — and when one probe sits at the loop's own
-        // ceiling, the bisection drives that scale to zero and takes every band
-        // with it, including bands two decades away that had ample headroom of
-        // their own.
+        // **The behaviour, pinned as a fact rather than left to be
+        // rediscovered.** The scale is global, so it is set by the single worst
+        // probe — and when one probe sits at the loop's own ceiling, the bisection
+        // drives that scale to zero and takes every band with it, including bands
+        // two decades away that had ample headroom of their own. The result is
+        // total rather than proportional to how starved each band is.
         //
         // On the plate at `decay = 0.999` the loop is `0.999^2 = 0.998001`,
         // which is 0.0174 dB of loss — below `LIMIT_MARGIN_DB`. Band 4 at 8 kHz
@@ -1147,11 +1136,11 @@ mod tests {
         // stated in terms of the states a user can see — `freeze`, and Decay at
         // the top of its travel — rather than as one Decay number.
 
-        // The refusal is right — boosting a loop already at the ceiling is what
-        // #1580 asked not to loosen — so what this pins is that it is *total*.
-        // A user cannot tell a stage that has decided it has nothing to give
-        // from one that is broken, which is why `ProofChamberPanel` gates the
-        // overlay on the states that produce it.
+        // The refusal is right — boosting a loop already at the ceiling is not
+        // a rescue — so what this pins is that it is *total*. A user cannot
+        // tell a stage that has decided it has nothing to give from one that
+        // is broken, which is why `ProofChamberPanel` gates the overlay on
+        // the states that produce it.
     }
 
     #[test]
@@ -1188,8 +1177,8 @@ mod tests {
         // The absolute margin's visible consequence, asserted rather than left
         // as a side effect. A plate at the descriptor's maximum `decay` of
         // 0.999 loses 0.017 dB per half-traversal; there is nothing there to
-        // redistribute, and the old bound's answer — spend 95% of 0.017 dB and
-        // hope — measured *over* unity. The honest answer is that the stage
+        // redistribute, and a proportional margin would spend 95% of 0.017 dB
+        // and hope, measuring *over* unity. The honest answer is that the stage
         // goes transparent, and it does so continuously rather than at a cliff.
         let mut eq = DecayRateEq::new(48_000.0, 0.998_001);
         for index in 0..NUM_BANDS {
@@ -1216,9 +1205,9 @@ mod tests {
     ///
     /// The finiteness assertion is not decoration. `f32::max` *ignores* NaN, so
     /// a running `peak.max(output.abs())` over a diverged filter comes back as
-    /// the initial `0.0` and reports a perfectly quiet stage — which is exactly
-    /// how the first version of the Nyquist guard below passed with the clamp
-    /// deleted, against a cascade whose poles had a radius of 2.95.
+    /// the initial `0.0` and reports a perfectly quiet stage, even for a
+    /// cascade whose poles have a radius of 2.95. A guard that reads a peak
+    /// must therefore reject non-finite output rather than trusting the peak.
     fn gain_at(eq: &mut DecayRateEq, freq: f32, sample_rate: f32) -> f32 {
         let step = TAU * freq / sample_rate;
         let mut peak = 0.0_f32;
@@ -1240,10 +1229,10 @@ mod tests {
         // `design_*` converts hertz through `TAU * freq / sample_rate`, and
         // beyond Nyquist that angle wraps: the 12 kHz shelf at a 16 kHz rate
         // would be designed at 4 kHz and put its whole boost in the middle of
-        // the spectrum. The clamp in `recompute_filter` is what stops it, and
-        // this is the rate that shows the difference — the two the application
-        // runs at (44.1 and 48 kHz) are both far above the fold, so a guard at
-        // either would pass with the clamp deleted.
+        // the spectrum. The band-frequency clamp is what stops it, and this is
+        // the rate that shows the difference — the two the application runs at
+        // (44.1 and 48 kHz) are both far above the fold, so a guard at either
+        // would pass with the clamp deleted.
         let sample_rate = 16_000.0_f32;
         let mut eq = DecayRateEq::new(sample_rate, 0.05);
         eq.set_band_multiplier(5, MAX_MULTIPLIER);

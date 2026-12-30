@@ -103,6 +103,12 @@ export type ActiveNoteData = {
     recordingPassIndex?: number;
     /** Instrument owner resolved at note-on; source-track changes must not retarget release. */
     instrumentTrackId: string;
+    /** Toaster child pad resolved at note-on, preserved for release tails. */
+    toasterChildPad?: number | null;
+    /** Source-owned voice identity for destinations whose voices are not addressed by MIDI channel alone. */
+    voiceId?: number;
+    /** Voice identity sent to a native built-in sink; absent for hosts that take the MIDI channel. */
+    nativeVoiceId?: number;
     /** Stable runtime identity carried through the Yeast note-on/note-off pair. */
     noteInstanceId?: string;
     /**
@@ -112,9 +118,10 @@ export type ActiveNoteData = {
      */
     yeastDeviceId?: string;
     /**
-     * Set once the chain no longer holds `yeastDeviceId`: the note's idle
-     * pump voices nothing from then on, even if that Yeast comes back (an
-     * undone removal), because no rack drives this note's session any more.
+     * Set once the chain no longer holds `yeastDeviceId`, or the routed source
+     * became muted or disabled: the note's idle pump voices nothing from then
+     * on, even if the Yeast or source comes back, because no audible session
+     * drives this note any more.
      */
     yeastSessionEnded?: boolean;
     /** Release closures bound to the exact controls that voiced transformed pitches. */

@@ -111,7 +111,7 @@ fn source_without_non_code(source: &str) -> String {
         } else if ch == '"' {
             output.push(' ');
             mode = 3;
-        } else if ch == '\'' {
+        } else if ch == '\'' && char_literal_follows(&chars) {
             output.push(' ');
             mode = 4;
         } else {
@@ -119,6 +119,15 @@ fn source_without_non_code(source: &str) -> String {
         }
     }
     output
+}
+
+fn char_literal_follows(chars: &std::iter::Peekable<std::str::Chars<'_>>) -> bool {
+    let mut lookahead = chars.clone();
+    match lookahead.next() {
+        Some('\\') => true,
+        Some(_) => lookahead.next() == Some('\''),
+        None => false,
+    }
 }
 
 fn executable_function_bodies(source: &str) -> Vec<String> {
@@ -249,6 +258,132 @@ fn device_type_in_module_source(source: &str) -> Option<String> {
     None
 }
 
+/// Rust files under one module directory, in stable path order.
+///
+/// A device's binding, instance type and render export can live in owner
+/// submodules, so the census reads the whole tree. The caller removes the
+/// `#[cfg(test)]` module targets it derives from the tree's declarations.
+fn production_rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
+    let entries = std::fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("{} must be readable: {error}", directory.display()));
+    for entry in entries {
+        let entry = entry.expect("directory entry must be readable");
+        let path = entry.path();
+        let file_type = entry.file_type().unwrap_or_else(|error| {
+            panic!("{} file type must be readable: {error}", path.display())
+        });
+        if file_type.is_dir() {
+            if entry.file_name() != "tests" {
+                production_rust_files(&path, files);
+            }
+            continue;
+        }
+        if path.extension().is_some_and(|extension| extension == "rs")
+            && entry.file_name() != "tests.rs"
+        {
+            files.push(path);
+        }
+    }
+    files.sort();
+}
+
+/// Names declared by `#[cfg(test)] mod NAME;` in one source file.
+///
+/// Only external declarations end in `;`, so an inline test module never names
+/// another file.
+fn cfg_test_module_names(source: &str) -> Vec<String> {
+    let source = source_without_non_code(source);
+    let mut names = Vec::new();
+    let mut cursor = 0;
+    while let Some(offset) = source[cursor..].find("#[cfg(test)]") {
+        let start = cursor + offset + "#[cfg(test)]".len();
+        if let Some(name) = declared_module_name(&source[start..]) {
+            names.push(name);
+        }
+        cursor = start;
+    }
+    names
+}
+
+fn declared_module_name(source: &str) -> Option<String> {
+    let mut remainder = source.trim_start();
+    while let Some(attribute) = remainder.strip_prefix("#[") {
+        let close = attribute.find(']')?;
+        remainder = attribute[close + 1..].trim_start();
+    }
+    if let Some(visibility) = remainder.strip_prefix("pub") {
+        remainder = visibility.trim_start();
+        if let Some(group) = remainder.strip_prefix('(') {
+            let close = group.find(')')?;
+            remainder = group[close + 1..].trim_start();
+        }
+    }
+    let declaration = remainder.strip_prefix("mod")?;
+    if declaration
+        .chars()
+        .next()
+        .is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
+    {
+        return None;
+    }
+    let declaration = declaration.trim_start();
+    let name: String = declaration
+        .chars()
+        .take_while(|character| character.is_ascii_alphanumeric() || *character == '_')
+        .collect();
+    if name.is_empty() {
+        return None;
+    }
+    declaration[name.len()..]
+        .trim_start()
+        .starts_with(';')
+        .then_some(name)
+}
+
+/// The directory in which one source file's child modules resolve.
+fn module_directory(source_path: &Path) -> PathBuf {
+    let parent = source_path
+        .parent()
+        .unwrap_or_else(|| panic!("{} must have a parent directory", source_path.display()));
+    if source_path.ends_with("mod.rs") {
+        return parent.to_path_buf();
+    }
+    let stem = source_path
+        .file_stem()
+        .unwrap_or_else(|| panic!("{} must have a file stem", source_path.display()));
+    parent.join(stem)
+}
+
+/// The first complete device type found in a module's production source files.
+fn device_type_in_module_directory(directory: &Path) -> Option<String> {
+    let mut files = Vec::new();
+    production_rust_files(directory, &mut files);
+
+    let mut sources = Vec::with_capacity(files.len());
+    let mut test_only_files = BTreeSet::new();
+    let mut test_only_directories = BTreeSet::new();
+    for path in files {
+        let source = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{} must be readable: {error}", path.display()));
+        let module_dir = module_directory(&path);
+        for name in cfg_test_module_names(&source) {
+            test_only_files.insert(module_dir.join(format!("{name}.rs")));
+            test_only_directories.insert(module_dir.join(name));
+        }
+        sources.push((path, source));
+    }
+
+    sources
+        .into_iter()
+        .filter(|(path, _)| {
+            !test_only_files.contains(path)
+                && !test_only_directories
+                    .iter()
+                    .any(|directory| path.starts_with(directory))
+        })
+        .find_map(|(_, source)| device_type_in_module_source(&source))
+}
+
 fn devices_in_crate(src: &Path) -> Vec<Device> {
     let mut found = Vec::new();
     let entries = std::fs::read_dir(src).expect("crates/daw-dsp/src must be readable");
@@ -261,22 +396,24 @@ fn devices_in_crate(src: &Path) -> Vec<Device> {
         {
             continue;
         }
-        let module_path = entry.path().join("mod.rs");
-        if !module_path.exists() {
+        let module_dir = entry.path();
+        let module_root = module_dir.join("mod.rs");
+        if !module_root.try_exists().unwrap_or_else(|error| {
+            panic!("{} must be inspectable: {error}", module_root.display())
+        }) {
             continue;
         }
-        let source = std::fs::read_to_string(&module_path)
-            .unwrap_or_else(|error| panic!("{} must be readable: {error}", module_path.display()));
-        if let Some(type_name) = device_type_in_module_source(&source) {
-            found.push(Device {
-                module: entry
-                    .file_name()
-                    .to_str()
-                    .expect("module directory name must be UTF-8")
-                    .to_string(),
-                type_name,
-            });
-        }
+        let Some(type_name) = device_type_in_module_directory(&module_dir) else {
+            continue;
+        };
+        found.push(Device {
+            module: entry
+                .file_name()
+                .to_str()
+                .expect("module directory name must be UTF-8")
+                .to_string(),
+            type_name,
+        });
     }
     found.sort();
     found
@@ -426,108 +563,5 @@ fn grand_boule_remains_in_the_native_cost_bench() {
 /// returns `None` for everything, and the census would report a clean crate
 /// forever.
 #[cfg(test)]
-mod the_extractor_can_go_red {
-    use super::{device_is_covered, device_type_in_module_source};
-
-    const WASM_DEVICE: &str = r#"
-        use wasm_bindgen::prelude::*;
-        #[wasm_bindgen]
-        pub struct SourdoughInstance {
-            engine: u8,
-        }
-        #[wasm_bindgen]
-        impl SourdoughInstance {
-            pub fn process(&mut self, block_size: u32) -> *const f32 {
-                std::ptr::null()
-            }
-        }
-    "#;
-
-    #[test]
-    fn a_wasm_device_is_recognised() {
-        assert_eq!(
-            device_type_in_module_source(WASM_DEVICE).as_deref(),
-            Some("SourdoughInstance"),
-            "the extractor must find a device that has both a wasm binding and a render export"
-        );
-    }
-
-    #[test]
-    fn a_module_without_a_wasm_binding_is_not_a_device() {
-        let source = WASM_DEVICE.replace("#[wasm_bindgen]", "");
-        assert_eq!(
-            device_type_in_module_source(&source),
-            None,
-            "a module with no wasm binding never reaches a worklet and is not on the audio thread"
-        );
-    }
-
-    #[test]
-    fn a_module_without_a_render_export_is_not_a_device() {
-        let source = WASM_DEVICE.replace("pub fn process(", "pub fn describe(");
-        assert_eq!(
-            device_type_in_module_source(&source),
-            None,
-            "a module with no render export costs nothing per quantum"
-        );
-    }
-
-    /// The case that actually happened: a real device whose row is missing.
-    ///
-    /// Drives `device_is_covered`, the same predicate the live census uses, in
-    /// both directions against one fixture pair. Both halves are needed — the
-    /// negative alone is satisfied by a predicate hardwired to `false`, and the
-    /// positive alone by one hardwired to `true`.
-    #[test]
-    fn coverage_is_decided_by_constructing_the_device() {
-        let device = device_type_in_module_source(WASM_DEVICE).expect("fixture is a device");
-
-        // Crust's exact shape: the bench names other devices and not this one.
-        let bench_without_it =
-            "fn row() { let mut i = daw_dsp::gluten::GlutenInstance::new(SAMPLE_RATE); }";
-        assert!(
-            !device_is_covered(bench_without_it, &device),
-            "a bench that never constructs the device must not count as covering it"
-        );
-
-        let bench_with_it =
-            format!("fn row() {{ let mut i = daw_dsp::sourdough::{device}::new(SAMPLE_RATE); }}");
-        assert!(
-            device_is_covered(&bench_with_it, &device),
-            "a bench that does construct the device must count as covering it, or the census \
-             reports every device missing and is useless in the other direction"
-        );
-    }
-
-    /// A row that merely *mentions* the device is not a measurement of it.
-    ///
-    /// The obvious cheaper predicate — does the bench source contain the device
-    /// name — passes on a label, a comment, or a stale doc reference. Crust was
-    /// named in the bench the whole time it had no row.
-    #[test]
-    fn naming_the_device_without_constructing_it_is_not_coverage() {
-        let device = device_type_in_module_source(WASM_DEVICE).expect("fixture is a device");
-        let only_mentioned = format!("//! {device} is absent because it has no Rust engine.");
-        assert!(
-            !device_is_covered(&only_mentioned, &device),
-            "prose naming the device must not satisfy the census — that is the exact way the \
-             Crust gap survived"
-        );
-    }
-
-    #[test]
-    fn comment_only_constructor_markers_are_not_coverage() {
-        assert!(!device_is_covered(
-            "// SourdoughInstance::new(SAMPLE_RATE)\n/* SourdoughInstance::new(SAMPLE_RATE) */",
-            "SourdoughInstance"
-        ));
-    }
-
-    #[test]
-    fn string_and_unreachable_constructor_markers_are_not_coverage() {
-        assert!(!device_is_covered(
-            r#"fn decoy() { let marker = "SourdoughInstance::new(SAMPLE_RATE)"; return; SourdoughInstance::new(SAMPLE_RATE); }"#,
-            "SourdoughInstance"
-        ));
-    }
-}
+#[path = "quantum_bench_census/the_extractor_can_go_red.rs"]
+mod the_extractor_can_go_red;

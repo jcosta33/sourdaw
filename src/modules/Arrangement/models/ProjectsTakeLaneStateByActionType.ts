@@ -353,6 +353,7 @@ export const projectsTakeLaneStateByActionType: { readonly [Type in AppActionTyp
     searchSamples: false,
     createCompGroup: false,
     togglePunchRecording: false,
+    editLoopStationSlot: false,
     toggleLoopRecord: false,
     triggerScene: false,
     nextSetlistItem: false,

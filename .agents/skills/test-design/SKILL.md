@@ -60,8 +60,12 @@ Replace hardware, OS I/O, hosted services, the desktop bridge and an injectable'
 ### 7. Reproduce a defect with a red test before the fix
 
 For a behavior change or bug fix, write or update the focused test before changing production code.
-Push it so PR CI observes it fail on the intended assertion. Make the production change and push so
-PR CI observes the same test pass. Cite both CI runs with the verification evidence.
+State the intended failing assertion and the hosted job that is expected to execute it. PR CI's
+affected-unit job observes only specs selected by `scripts/prAffectedUnitContract.ts`; script specs
+outside that affected-unit population are generally covered by scheduled Nightly or another
+explicitly selected hosted job. Do not claim that PR CI observed a fail or pass unless the relevant
+hosted run actually selected and executed the spec. Cite the observed run, assertion result and any
+selection or coverage limits; if no qualifying hosted run exists yet, say so.
 
 Correct invalid tests and surface any defects they expose. Never change production solely to satisfy a bad test. Rule 1 probes the case's failure sensitivity during review.
 

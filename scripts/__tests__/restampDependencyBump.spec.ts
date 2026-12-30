@@ -313,7 +313,7 @@ describe('restamp dependency bump', () => {
             surfaces: [...inventory.surfaces.filter((surface) => !sharedIds.includes(surface.id)), ...sharedSurfaces],
         });
         const generatedSnapshots = inventory.snapshots.filter((snapshot) =>
-            GENERATED_ARTIFACT_SNAPSHOT_PATHS.some((path) => path === snapshot.path)
+            (GENERATED_ARTIFACT_SNAPSHOT_PATHS as readonly string[]).includes(snapshot.path)
         );
         write(root, noticePath, 'updated Electron dependency notice\n');
         for (const path of protectedPaths) {
@@ -331,7 +331,7 @@ describe('restamp dependency bump', () => {
         }
         expect(
             updated.snapshots.filter((snapshot) =>
-                GENERATED_ARTIFACT_SNAPSHOT_PATHS.some((path) => path === snapshot.path)
+                (GENERATED_ARTIFACT_SNAPSHOT_PATHS as readonly string[]).includes(snapshot.path)
             )
         ).toEqual(generatedSnapshots);
     });

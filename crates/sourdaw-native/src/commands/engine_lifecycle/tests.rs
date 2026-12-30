@@ -1,0 +1,9 @@
+//! Engine lifecycle tests, grouped by subject with shared slot and retirement
+//! fixtures in `support`.
+
+mod locks;
+mod recovery;
+mod replacement;
+mod retirement;
+mod slot;
+mod support;

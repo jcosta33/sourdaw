@@ -294,12 +294,47 @@ export class CrumbsInstance {
         wasm.crumbsinstance_note_off(this.__wbg_ptr, note);
     }
     /**
+     * Release only the held voices at `note` belonging to `channel`.
+     * @param {number} note
+     * @param {number} channel
+     */
+    note_off_with_channel(note, channel) {
+        wasm.crumbsinstance_note_off_with_channel(this.__wbg_ptr, note, channel);
+    }
+    /**
+     * Release only the held voices at `note` belonging to `voice_id`.
+     * @param {number} note
+     * @param {number} voice_id
+     */
+    note_off_with_voice(note, voice_id) {
+        wasm.crumbsinstance_note_off_with_voice(this.__wbg_ptr, note, voice_id);
+    }
+    /**
      * Trigger a note. Pitch is derived from the active sample's root note.
      * @param {number} note
      * @param {number} velocity
      */
     note_on(note, velocity) {
         wasm.crumbsinstance_note_on(this.__wbg_ptr, note, velocity);
+    }
+    /**
+     * Trigger a note owned by one MIDI channel.
+     * @param {number} note
+     * @param {number} velocity
+     * @param {number} channel
+     */
+    note_on_with_channel(note, velocity, channel) {
+        wasm.crumbsinstance_note_on_with_channel(this.__wbg_ptr, note, velocity, channel);
+    }
+    /**
+     * Trigger a note owned by one source voice identity.
+     * @param {number} note
+     * @param {number} velocity
+     * @param {number} channel
+     * @param {number} voice_id
+     */
+    note_on_with_voice(note, velocity, channel, voice_id) {
+        wasm.crumbsinstance_note_on_with_voice(this.__wbg_ptr, note, velocity, channel, voice_id);
     }
     /**
      * Release voices created by this pad audition.
@@ -2429,6 +2464,22 @@ export class ToasterInstance {
         wasm.toasterinstance_note_off(this.__wbg_ptr, pad);
     }
     /**
+     * Release only the voices at `pad` belonging to `channel`.
+     * @param {number} pad
+     * @param {number} channel
+     */
+    note_off_with_channel(pad, channel) {
+        wasm.toasterinstance_note_off_with_channel(this.__wbg_ptr, pad, channel);
+    }
+    /**
+     * Release only the voices at `pad` belonging to `voice_id`.
+     * @param {number} pad
+     * @param {number} voice_id
+     */
+    note_off_with_voice(pad, voice_id) {
+        wasm.toasterinstance_note_off_with_voice(this.__wbg_ptr, pad, voice_id);
+    }
+    /**
      * Trigger a drum pad. `midi_note` controls pitch (60 = default/center pitch).
      * @param {number} pad
      * @param {number} velocity
@@ -2436,6 +2487,27 @@ export class ToasterInstance {
      */
     note_on(pad, velocity, midi_note) {
         wasm.toasterinstance_note_on(this.__wbg_ptr, pad, velocity, midi_note);
+    }
+    /**
+     * Trigger a pad hit owned by one MIDI channel.
+     * @param {number} pad
+     * @param {number} velocity
+     * @param {number} midi_note
+     * @param {number} channel
+     */
+    note_on_with_channel(pad, velocity, midi_note, channel) {
+        wasm.toasterinstance_note_on_with_channel(this.__wbg_ptr, pad, velocity, midi_note, channel);
+    }
+    /**
+     * Trigger a pad hit owned by one MIDI channel and source voice identity.
+     * @param {number} pad
+     * @param {number} velocity
+     * @param {number} midi_note
+     * @param {number} channel
+     * @param {number} voice_id
+     */
+    note_on_with_voice(pad, velocity, midi_note, channel, voice_id) {
+        wasm.toasterinstance_note_on_with_voice(this.__wbg_ptr, pad, velocity, midi_note, channel, voice_id);
     }
     /**
      * Process a block of audio. Returns pointer to left channel buffer.

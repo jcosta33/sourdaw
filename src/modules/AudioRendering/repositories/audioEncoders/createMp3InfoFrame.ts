@@ -1,7 +1,6 @@
 /**
  * The Info frame that leads a constant-bitrate MP3, so a player can trim the encoder's delay and
- * padding. Layout: "Mp3 Info Tag rev 1 specifications, draft 0",
- * http://gabriel.mp3-tech.org/mp3infotag.html
+ * padding. Layout: "Mp3 Info Tag rev 1 specifications, draft 0".
  *
  * The figures describe the stream `@breezystack/lamejs` writes: MPEG-1 Layer III, constant bitrate,
  * no bit reservoir, no CRC protection, plain stereo or mono.

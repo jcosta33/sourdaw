@@ -5,7 +5,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
-import { scheduleTrackGain, scheduleTrackPan } from '#/modules/AudioEngine/useCases';
+import { getCompensationDelay, scheduleTrackGain, scheduleTrackPan } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { InspectorPanel } from '#/modules/TimelineEditor/presentations/views';
@@ -16,7 +16,7 @@ import { applyAutomation } from '../useCases/scheduling/applyAutomation/applyAut
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getCurrentTime: () => 10,
-    getCompensationDelay: () => 0,
+    getCompensationDelay: vi.fn(() => 0),
     scheduleTrackGain: vi.fn(),
     scheduleTrackPan: vi.fn(),
 }));
@@ -45,6 +45,7 @@ function lane(parameterId: 'gain' | 'pan', first: number, second: number): Autom
 beforeEach(() => {
     fillAudioEngineToken();
     vi.clearAllMocks();
+    vi.mocked(getCompensationDelay).mockReturnValue(0);
 });
 
 afterEach(() => {
@@ -166,13 +167,73 @@ describe('playing audio track mixer automation display', () => {
             automationStore.set({ lanes: [firstGain, { ...lastGain, enabled: false }] });
             applyAutomation(1);
         });
-        expect(scheduleTrackGain).toHaveBeenLastCalledWith(TRACK_ID, 0.8, 10);
+        expect(vi.mocked(scheduleTrackGain).mock.lastCall?.[1]).toBeCloseTo(0.5, 5);
         await waitFor(() =>
             expect(readPlaying()).toEqual([
-                { gain: null, pan: null },
-                { gain: null, pan: null },
+                { gain: '-6.0 dB', pan: null },
+                { gain: '-6.0 dB', pan: null },
             ])
         );
         expectBaseControls();
     });
+
+    it.each([
+        { parameterId: 'gain', first: -6, last: -12, base: 0.65, retirement: 'disable' },
+        { parameterId: 'pan', first: -0.6, last: 0.4, base: 17, retirement: 'remove' },
+    ] as const)(
+        'keeps the surviving $parameterId lane when the later winner is disabled, then restores once on $retirement',
+        ({ parameterId, first, last, base, retirement }) => {
+            const track = normalizeTrack({
+                id: TRACK_ID,
+                name: 'Playing audio',
+                kind: 'audio',
+                gain: 0.8,
+                pan: 0,
+                automationMode: 'read',
+            });
+            const survivor = lane(parameterId, first, first + 0.2);
+            const winner = { ...lane(parameterId, last, last + 0.2), id: `lane-${parameterId}-last` };
+            const schedule = vi.mocked(parameterId === 'gain' ? scheduleTrackGain : scheduleTrackPan);
+            const engineValue = (value: number): number => {
+                if (parameterId === 'gain') {
+                    return 10 ** (value / 20);
+                }
+                return value * 50;
+            };
+            const sampleRate = 48000;
+            const compensationFrames = 2400;
+            const landingFrame = 10 * sampleRate + compensationFrames;
+            vi.mocked(getCompensationDelay).mockReturnValue(compensationFrames / sampleRate);
+            trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID });
+            automationStore.set({ lanes: [survivor, winner] });
+
+            applyAutomation(0);
+
+            expect(schedule.mock.calls).toEqual([
+                [TRACK_ID, engineValue(first), landingFrame / sampleRate],
+                [TRACK_ID, engineValue(last), landingFrame / sampleRate],
+            ]);
+            expect(trackStore.value?.tracks[0]).toEqual(track);
+            schedule.mockClear();
+            const disabledWinner = { ...winner, enabled: false };
+            automationStore.set({ lanes: [survivor, disabledWinner] });
+
+            applyAutomation(1);
+
+            expect(schedule.mock.calls).toEqual([[TRACK_ID, engineValue(first), landingFrame / sampleRate]]);
+            expect(trackStore.value?.tracks[0]).toEqual(track);
+            schedule.mockClear();
+            const editedTrack = { ...track, [parameterId]: base };
+            trackStore.set({ tracks: [editedTrack], selectedTrackId: TRACK_ID });
+            const remainingLanes =
+                retirement === 'disable' ? [{ ...survivor, enabled: false }, disabledWinner] : [disabledWinner];
+            automationStore.set({ lanes: remainingLanes });
+
+            applyAutomation(2);
+            applyAutomation(3);
+
+            expect(schedule.mock.calls).toEqual([[TRACK_ID, base, landingFrame / sampleRate]]);
+            expect(trackStore.value?.tracks[0]).toEqual(editedTrack);
+        }
+    );
 });

@@ -1,4 +1,4 @@
-import { type AppAction, type ExecuteOptions } from '#/utils/handlerContract';
+import { type AppAction, type ExecuteOptions, type ForwardOrigin } from '#/utils/handlerContract';
 
 import { isActionEntry } from '../models/UndoEntry';
 import { undoEntryStoresCommandIdByActionType } from '../models/UndoEntryCommandIdPolicy';
@@ -132,6 +132,7 @@ export type PublishCommittedUndoInput = {
     } | null;
     readonly historyGroupId: string | undefined;
     readonly historyGroupLabel: string | undefined;
+    readonly forwardOrigin?: ForwardOrigin;
     readonly options: ExecuteOptions | undefined;
 };
 
@@ -144,6 +145,7 @@ export function publishCommittedUndo({
     undoResult,
     historyGroupId,
     historyGroupLabel,
+    forwardOrigin,
     options,
 }: PublishCommittedUndoInput): void {
     if (options?.skipUndo) {
@@ -174,6 +176,9 @@ export function publishCommittedUndo({
         undoResult.redoAction,
         entryCommandId
     );
+    if (forwardOrigin !== undefined) {
+        entry.forwardOrigin = forwardOrigin;
+    }
     resolveUndoGroup({
         action,
         entry,

@@ -104,10 +104,9 @@ pub struct GraphApplyResultPayload {
     /// `create_crumbs` already answered `attached: false`, no later batch
     /// attaches an instance that is no longer dormant, and there is no event.
     /// And a caller that empties its mirror without releasing the engine — the
-    /// graph repair does exactly that
-    /// (`src/modules/Transport/useCases/repairRuntimeGraphFromProject.ts`) —
-    /// has no attach left to hear about: every slot is already `Attached`, so
-    /// only what the rebuild *found* can refill the mirror.
+    /// graph repair does exactly that — has no attach left to hear about:
+    /// every slot is already `Attached`, so only what the rebuild *found* can
+    /// refill the mirror.
     ///
     /// Reported separately from `attachedPlugins` because the two name
     /// different populations — a hosted plugin's instance id and a Crumbs

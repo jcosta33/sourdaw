@@ -12,8 +12,9 @@ description: >-
 
 ## Purpose
 
-Listening evidence is optional human verification by the owner, never a required check or delivery
-gate. Agents must not build the app locally, run listening commands or start live captures.
+Listening evidence is owner-supplied diagnostic evidence for judging sound. It does not replace the
+mandatory delivery manual test report: record each untested behavior there with its concrete
+reason. Agents must not build the app locally, run listening commands or start live captures.
 Agents may author scenarios and define expectations, and judge the captures, reports and
 spectrograms the owner provides.
 

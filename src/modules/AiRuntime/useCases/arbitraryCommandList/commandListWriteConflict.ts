@@ -227,7 +227,7 @@ function isParentTrackTargetCapability(
     capability: ExecutableAppActionTargetRule['capability'],
     allowedCapabilities: readonly AppDerivedParentTrackTargetCapability[]
 ): capability is AppDerivedParentTrackTargetCapability {
-    return allowedCapabilities.some((allowedCapability) => allowedCapability === capability);
+    return (allowedCapabilities as readonly unknown[]).includes(capability);
 }
 
 type AppDerivedMutationIdentityMaterializer = (input: {

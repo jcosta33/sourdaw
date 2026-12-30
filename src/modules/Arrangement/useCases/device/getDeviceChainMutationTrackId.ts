@@ -386,6 +386,7 @@ export const deviceChainMutationTrackIdByActionType: {
     searchSamples: noMutatedTrack,
     createCompGroup: noMutatedTrack,
     togglePunchRecording: noMutatedTrack,
+    editLoopStationSlot: noMutatedTrack,
     toggleLoopRecord: noMutatedTrack,
     triggerScene: noMutatedTrack,
     nextSetlistItem: noMutatedTrack,

@@ -139,7 +139,7 @@ function buildClipPlanData(input: MidiWindowTrackPlannerInput, clip: MidiWindowC
         clipMidiOffset = clip.midiOffsetBeats ?? 0;
     }
     const loopPlan = buildClipLoopPlan(input, { clip, frozenSource, clipMidiOffset });
-    const compensation = getCompensationDelay(input.track.id);
+    const compensation = getCompensationDelay(input.instrumentTrack.id);
     const sr = input.clock.sampleRate();
     const accumulatedSamples = input.clock.accumulatedSamples(sr);
     const clockFloorFrame = input.clock.clockFloorFrame(input.clockFloorBeat);
@@ -259,7 +259,7 @@ function admitProjectedUnit(
     if (unswungStartBeat < input.rawSegmentFloorBeat) {
         return null;
     }
-    const audibleOnsetFrame = input.clock.sampleFrameAtBeatOnTrack(input.track.id)(noteStartBeat);
+    const audibleOnsetFrame = input.clock.sampleFrameAtBeatOnTrack(input.instrumentTrack.id)(noteStartBeat);
     if (audibleOnsetFrame < data.clockFloorFrame) {
         return null;
     }
@@ -397,7 +397,7 @@ function planWorkletEmission({
             beatsIntoNote: admission.projectedNote.beatsIntoNote,
             recordedOwnBendBeat: admission.note.recordedOwnBendBeat,
             releaseFrame: timing.endSampleFrame,
-            frameAtBeat: input.clock.sampleFrameAtBeatOnTrack(input.track.id, noteClockTime),
+            frameAtBeat: input.clock.sampleFrameAtBeatOnTrack(input.instrumentTrack.id, noteClockTime),
         });
     }
     return {

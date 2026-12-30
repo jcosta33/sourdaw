@@ -18,9 +18,6 @@ import {
  * fired every event through the immediate setters *before* calling `process()`,
  * so every scheduled note landed on the 128-frame block boundary. These tests
  * measure the delivered onset frame against the requested one.
- *
- * `fermenterProcessor.spec.ts` covers the queue's *window* decisions (which
- * block a note belongs to); this file covers its *offset within* that block.
  */
 
 type AppliedEvent = {
@@ -58,9 +55,9 @@ const applied: AppliedEvent[] = [];
 let pendingEventCount = 0;
 /**
  * The mock engine's per-block event list size. It stands in for
- * MAX_BLOCK_EVENTS in crates/daw-dsp/src/fermenter/mod.rs, but the processor
- * never reads a capacity — it only reacts to a `false` return — so this is the
- * mock's own limit, chosen to exercise the refusal branch.
+ * MAX_BLOCK_EVENTS, but the processor never reads a capacity — it only reacts
+ * to a `false` return — so this is the mock's own limit, chosen to exercise the
+ * refusal branch.
  */
 const ENGINE_EVENT_CAPACITY = 256;
 

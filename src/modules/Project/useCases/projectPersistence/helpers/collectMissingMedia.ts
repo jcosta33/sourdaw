@@ -1,11 +1,13 @@
 import { type Track } from '#/modules/Arrangement/stores';
 import { getHeldClips } from '#/modules/Arrangement/useCases';
+import { type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { type MissingMediaItem } from '../../../stores/missingMediaStore';
 
 export function collectMissingMedia(
     tracks: readonly Track[],
-    hasBuffer: (bufferId: string) => boolean
+    hasBuffer: (bufferId: string) => boolean,
+    loopSlots: CommittedLoopStation['slots'] = []
 ): MissingMediaItem[] {
     const items: MissingMediaItem[] = [];
     for (const track of tracks) {
@@ -40,5 +42,30 @@ export function collectMissingMedia(
             trackName: track.name,
         });
     }
+
+    return [...items, ...collectMissingLoopSlots(tracks, hasBuffer, loopSlots)];
+}
+
+function collectMissingLoopSlots(
+    tracks: readonly Track[],
+    hasBuffer: (bufferId: string) => boolean,
+    loopSlots: CommittedLoopStation['slots']
+): MissingMediaItem[] {
+    const items: MissingMediaItem[] = [];
+    for (const slot of loopSlots) {
+        if (hasBuffer(slot.audioBufferId)) {
+            continue;
+        }
+        const track = tracks.find((candidate) => candidate.id === slot.trackId);
+        items.push({
+            kind: 'loopStationSlot',
+            slotId: slot.id,
+            bufferId: slot.audioBufferId,
+            label: `Loop Station slot ${String(slot.row + 1)}`,
+            trackId: slot.trackId,
+            trackName: track?.name ?? slot.trackId,
+        });
+    }
+
     return items;
 }

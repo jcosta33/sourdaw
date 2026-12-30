@@ -8,7 +8,7 @@ import { loadCrdtProject } from '../../useCases/loadCrdtProject';
 import { persistCrdtProject } from '../../useCases/persistCrdtProject';
 import { runCrdtPersistenceLoad } from '../../useCases/runCrdtPersistenceLoad';
 import { automergeRepository } from '../automergeRepository';
-import { loadAllFromIdb } from '../crdtPersistence/loadAllFromIdb';
+import { loadPersistenceSnapshotFromIdb } from '../crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { EMPTY_PERSISTENCE_AUTHORITY } from '../crdtPersistence/persistenceAuthorityModel';
 
 import {
@@ -138,7 +138,7 @@ describe('AutomergeRepository replacement load authority', () => {
 
         expect(delayedWorkerRequest.worker.posted.filter(({ type }) => type === 'encodeIncrementals')).toHaveLength(2);
 
-        const durableBundle = await loadAllFromIdb();
+        const durableBundle = (await loadPersistenceSnapshotFromIdb())?.bundle ?? null;
         if (!durableBundle) {
             throw new Error('Expected durable project bundle');
         }

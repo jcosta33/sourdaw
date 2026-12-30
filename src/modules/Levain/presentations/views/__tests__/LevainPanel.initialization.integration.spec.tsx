@@ -44,6 +44,7 @@ import { projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
+import { LEVAIN_MISSING_DEVICE_STATE } from '../../../models/LevainDeviceState';
 import { type MicPositionType } from '../../../models/LevainPatch';
 import { levainStore, setLoadedMicPositions } from '../../../stores/levainStore';
 import { type autoLoadLevainSamples as loadSamples } from '../../../useCases/autoLoadSamples';
@@ -51,7 +52,6 @@ import { getLevainHandlers } from '../../../useCases/getLevainHandlers';
 import { levainBridge } from '../../../useCases/levainParamBridge/levainBridge';
 import { registerLevainDevice } from '../../../useCases/levainParamBridge/registerLevainDevice';
 import { reconcileLevainDeviceStateFromProject } from '../../../useCases/reconcileLevainDeviceStateFromProject';
-import { setLevainPanelUiLevel } from '../../../useCases/setLevainPanelUiLevel';
 import { LevainPanel } from '../LevainPanel';
 
 import type { TrackStoreState } from '#/modules/Arrangement/stores';
@@ -286,7 +286,14 @@ function openSection(section: string): void {
 }
 
 async function writeLegacyTier(level: 1 | 6): Promise<void> {
-    await act(async () => setLevainPanelUiLevel(deviceId, level));
+    if (!projectDevice() || !levainStore.value?.[deviceId]) {
+        return;
+    }
+    const chunk = projectState() ?? LEVAIN_MISSING_DEVICE_STATE;
+    const state = { ...chunk, data: { ...chunk.data, disclosureTier: level === 6 ? 'expert' : 'basic' } };
+    await act(async () => {
+        await executeAppAction({ type: 'setDeviceState', payload: { deviceId, state } });
+    });
 }
 
 it('replays the mounted articulation without reloading its bank or rewinding an earlier rename', async () => {

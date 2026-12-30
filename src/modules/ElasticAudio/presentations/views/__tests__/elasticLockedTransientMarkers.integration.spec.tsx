@@ -40,7 +40,6 @@ import {
     toggleWarpMarkerLock,
 } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
-import { getFinalFeatureHandlers } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -89,6 +88,7 @@ import { initElasticEditorSelectionFollow } from '../../../useCases/elasticAudio
 import { openElasticEditor } from '../../../useCases/elasticAudio/openElasticEditor';
 import { setElasticRootIdentityProvider } from '../../../useCases/elasticAudio/setElasticRootIdentityProvider';
 import { setElasticSensitivity } from '../../../useCases/elasticAudio/setElasticSensitivity';
+import { getElasticAudioHandlers } from '../../../useCases/getElasticAudioHandlers';
 import { ElasticEditorPanel } from '../ElasticEditorPanel';
 
 beforeEach(() => {
@@ -413,7 +413,7 @@ describe('locked transient markers through the real Elastic editor', () => {
         clipSelectionStore.set(defaultClipSelectionState);
         clearHandlerRegistry();
         clearUndoHistory();
-        registerHandlerMap({ ...getArrangementHandlers(), ...getFinalFeatureHandlers() });
+        registerHandlerMap({ ...getArrangementHandlers(), ...getElasticAudioHandlers() });
         projectStore.set({ ...defaultProjectStoreState, initialized: true, loading: false });
         worker.mockImplementation(async ({ channels, sampleRate, sensitivity }) => {
             const copied = structuredClone(channels, {
@@ -1244,7 +1244,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             clearHandlerRegistry();
             registerHandlerMap({
                 ...getArrangementHandlers(),
-                ...getFinalFeatureHandlers(),
+                ...getElasticAudioHandlers(),
                 detectTransients: { ...actualHandler, execute: refuse },
             });
             await expect(setElasticSensitivity(0.9)).resolves.toBeUndefined();
@@ -1263,7 +1263,7 @@ describe('locked transient markers through the real Elastic editor', () => {
             });
             injectDependencies(notifyUser, { eventBus });
             clearHandlerRegistry();
-            registerHandlerMap({ ...getArrangementHandlers(), ...getFinalFeatureHandlers() });
+            registerHandlerMap({ ...getArrangementHandlers(), ...getElasticAudioHandlers() });
             await setElasticSensitivity(0.4);
             expect(elasticAudioStore.value?.redetectingClipId).toBeNull();
             expect(notices.filter((notice) => notice.level === 'error' || notice.level === 'warning')).toEqual([]);

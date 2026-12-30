@@ -35,6 +35,7 @@ import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
 
 import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
 import { LoopStationBarReadout } from './LoopStationBarReadout';
+import { OrphanLoopSlots } from './OrphanLoopSlots';
 
 const emptyLoopState: LoopStationState = {
     slots: [],
@@ -190,7 +191,11 @@ const LoopStationSlotCell = ({
                     size="icon-xs"
                     className="size-5 opacity-40 hover:opacity-100"
                     aria-label={`Create loop slot row ${row + 1} on ${trackName}`}
-                    onClick={() => createSlot(trackId, row, row)}
+                    onClick={() => {
+                        void createSlot(trackId, row, row).catch((error: unknown) =>
+                            logger.error(new Error('Loop Station could not create a slot.', { cause: error }))
+                        );
+                    }}
                 >
                     <Plus className="size-2.5" />
                 </Button>
@@ -318,7 +323,11 @@ const LoopStationSlotCell = ({
                     size="icon-xs"
                     className="size-5"
                     aria-label={`Clear slot ${row + 1} on ${trackName}`}
-                    onClick={() => clearSlot(slot.id)}
+                    onClick={() => {
+                        void clearSlot(slot.id).catch((error: unknown) =>
+                            logger.error(new Error('Loop Station could not clear a slot.', { cause: error }))
+                        );
+                    }}
                 >
                     <Eraser className="size-2.5" />
                 </Button>
@@ -341,14 +350,11 @@ export const LoopStationPanel = (): ReactElement => {
 
     const discretePlayheadPosition = transport.playheadPosition;
     const isHeaderTicking = loopState.syncToTransport && transport.isPlaying;
-
     const fixedLoopLengthBars = loopState.fixedLoopLengthBars;
     const [fixedInput, setFixedInput] = useState<string>(String(fixedLoopLengthBars));
-
     useEffect(() => {
         setFixedInput(String(fixedLoopLengthBars));
     }, [fixedLoopLengthBars]);
-
     const commitFixedLoopLength = (input: HTMLInputElement): void => {
         setFixedInput(String(setFixedLoopLength(input.valueAsNumber)));
     };
@@ -417,6 +423,8 @@ export const LoopStationPanel = (): ReactElement => {
                     </Row>
                 }
             />
+
+            <OrphanLoopSlots />
 
             {tracks.length === 0 ? (
                 <Row justify="center" grow className="p-6">

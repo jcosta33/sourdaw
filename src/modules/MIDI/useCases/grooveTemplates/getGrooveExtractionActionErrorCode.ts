@@ -5,7 +5,7 @@ import {
 } from '../../errors/GrooveExtractionActionError';
 
 function isGrooveExtractionActionErrorCode(value: unknown): value is GrooveExtractionActionErrorCode {
-    return GROOVE_EXTRACTION_ACTION_ERROR_CODES.some((code) => code === value);
+    return typeof value === 'string' && (GROOVE_EXTRACTION_ACTION_ERROR_CODES as readonly string[]).includes(value);
 }
 
 /**
