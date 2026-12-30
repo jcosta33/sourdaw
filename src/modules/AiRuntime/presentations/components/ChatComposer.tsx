@@ -3,7 +3,6 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, type RefObject }
 import { ArrowUp, Square } from 'lucide-react';
 
 import { Button } from '#/components/ui/button';
-import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type AgentExecutionMode } from '../../models/AgentExecutionMode';
@@ -130,25 +129,13 @@ function ModeSlot({
 function ModelSlot({
     llmAvailable,
     isCheckingLlmAvailability,
-    isGenerating,
     routeBadge,
-}: Pick<
-    ChatComposerProps,
-    'llmAvailable' | 'isCheckingLlmAvailability' | 'isGenerating' | 'routeBadge'
->): ReactElement {
+}: Pick<ChatComposerProps, 'llmAvailable' | 'isCheckingLlmAvailability' | 'routeBadge'>): ReactElement {
     if (llmAvailable) {
-        // While answering, no width of its own makes a long model name truncate instead of moving Stop.
-        const answeringClassName = isGenerating ? 'w-0' : undefined;
-
         // The pixel of padding, and an inward outline in forced colours, keep a badge key's focus ring unclipped.
+        // A status in the badge is sized like its ready key, so a long name truncates instead of wrapping the row.
         return (
-            <div
-                className={cn(
-                    'flex h-[26px] min-w-0 flex-auto items-center overflow-hidden px-px *:min-w-0 *:shrink',
-                    'forced-colors:[&_button:focus-visible]:-outline-offset-2',
-                    answeringClassName
-                )}
-            >
+            <div className="flex h-[26px] min-w-0 flex-auto items-center overflow-hidden px-px *:min-w-0 *:shrink has-[[role=status]]:w-[78px] forced-colors:[&_button:focus-visible]:-outline-offset-2">
                 {routeBadge}
             </div>
         );
@@ -203,7 +190,6 @@ export const ChatComposer = ({
                 <ModelSlot
                     llmAvailable={llmAvailable}
                     isCheckingLlmAvailability={isCheckingLlmAvailability}
-                    isGenerating={isGenerating}
                     routeBadge={routeBadge}
                 />
                 <Button
