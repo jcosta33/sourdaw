@@ -1,10 +1,12 @@
 import { type ReactElement, useRef } from 'react';
 
 import { Row, Stack } from '#/components/layout';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#/components/ui/dialog';
 import { Slider } from '#/components/ui/slider';
 
 import { EFFECT_PRESETS, type AdjustmentLayer, type AdjustmentParameter } from '../../stores/adjustmentLayer';
+
+import { getAdjustmentEffectLabel } from './adjustmentEffectTypes';
 
 type AdjustmentLayerParamEditorProps = {
     layer: AdjustmentLayer;
@@ -75,7 +77,6 @@ export const AdjustmentLayerParamEditor = ({
             <DialogContent
                 ref={sheetRef}
                 aria-modal="true"
-                aria-describedby={undefined}
                 className="daw-sheet-focus w-[380px] sm:max-w-[380px]"
                 // Opened on a slider, one arrow press would change the sound.
                 onOpenAutoFocus={(event) => {
@@ -85,6 +86,9 @@ export const AdjustmentLayerParamEditor = ({
             >
                 <DialogHeader>
                     <DialogTitle className="pr-6 text-base wrap-anywhere">{layer.name}</DialogTitle>
+                    <DialogDescription className="text-xs">
+                        {getAdjustmentEffectLabel(layer.effectType)}
+                    </DialogDescription>
                 </DialogHeader>
 
                 <div>

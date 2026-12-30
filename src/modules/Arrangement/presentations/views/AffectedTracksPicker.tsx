@@ -110,7 +110,7 @@ export const AffectedTracksPicker = ({
 
                 <DialogFooter className="flex-row justify-between sm:justify-between">
                     <Button variant="ghost" size="sm" type="button" onClick={() => onChange([])}>
-                        Clear Selection
+                        Clear (= all below)
                     </Button>
                     <Button variant="default" size="sm" type="button" onClick={onClose}>
                         Done

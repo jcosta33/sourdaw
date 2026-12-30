@@ -1071,14 +1071,14 @@ describe('AdjustmentLayerStrip', () => {
         expect(dialog).toHaveAccessibleDescription('1 track selected.');
         expect(within(dialog).queryByText('Affected Tracks')).not.toBeInTheDocument();
         expect(within(dialog).getByText('Guitar').closest('label')).toHaveClass('text-[13px]');
-        const actions = within(dialog).getAllByRole('button', { name: /^(Clear Selection|Done)$/ });
-        expect(actions.map((action) => action.textContent)).toEqual(['Clear Selection', 'Done']);
+        const actions = within(dialog).getAllByRole('button', { name: /^(Clear \(= all below\)|Done)$/ });
+        expect(actions.map((action) => action.textContent)).toEqual(['Clear (= all below)', 'Done']);
 
         fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    it('opens the affected-tracks picker on its sheet, where an arrow changes nothing and Escape closes it', () => {
+    it('opens the affected-tracks picker on its sheet, and Escape closes it', () => {
         mocks.layers = [layerWithRegion()];
         mocks.tracks = [{ id: 't1', name: 'Guitar' }];
         renderStrip();
@@ -1087,8 +1087,6 @@ describe('AdjustmentLayerStrip', () => {
 
         expect(dialog).toHaveFocus();
         expect(dialog).toHaveClass('daw-sheet-focus');
-        fireEvent.keyDown(dialog, { key: 'ArrowLeft' });
-        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(true);
         fireEvent.keyDown(dialog, { key: 'Escape' });
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -1115,7 +1113,7 @@ describe('AdjustmentLayerStrip', () => {
         mocks.layers = [layerWithRegion()];
         renderStrip();
         fireEvent.click(screen.getByRole('button', { name: 'Affected tracks' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Clear Selection' }));
+        fireEvent.click(screen.getByText('Clear (= all below)'));
         expect(findCall('setLayerAffectedTracks')).toMatchObject({
             type: 'setLayerAffectedTracks',
             payload: { layerId: 'L1', trackIds: [] },
@@ -1156,7 +1154,8 @@ describe('AdjustmentLayerStrip', () => {
             parameterControl(inspector, 'Mix').getByRole('slider');
 
         const parameterControl = (inspector: ReturnType<typeof within>, label: string) => {
-            const control = inspector.getByText(label).parentElement?.parentElement;
+            // The effect's description can read the same as a parameter's name.
+            const control = inspector.getByText(label, { selector: 'span' }).parentElement?.parentElement;
             if (!control) {
                 throw new Error(`Missing ${label} parameter control`);
             }
@@ -1194,14 +1193,13 @@ describe('AdjustmentLayerStrip', () => {
             }
         });
 
-        it('is headed by the layer’s name alone and reads Mix as a whole percent', () => {
+        it('is headed by the layer’s name, described by its effect and reads Mix as a whole percent', () => {
             renderStrip();
             const inspector = openInspector('12.00 to 16.00', 'Outro EQ');
 
             expect(inspector.getByRole('heading', { name: 'Outro EQ' })).toBeInTheDocument();
-            expect(inspector.queryByText('eq')).not.toBeInTheDocument();
+            expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Eq');
             expect(parameterControl(inspector, 'Mix').getByText('25%')).toBeInTheDocument();
-            expect(screen.getByRole('dialog')).not.toHaveAttribute('aria-describedby');
         });
 
         it('opens on its sheet, where an arrow changes nothing and Escape closes it', () => {

@@ -20,8 +20,7 @@ export const SIGNAL_SECTION_INK_CLASS =
 export const SIGNAL_SECTION_TINT_CLASS = `${SIGNAL_SECTION_INK_CLASS} bg-[linear-gradient(180deg,color-mix(in_oklab,var(--signal)_26%,var(--signal-tint-base,var(--color-timeline-section-base))),var(--signal-tint-base,var(--color-timeline-section-base)))] shadow-[inset_0_1.5px_color-mix(in_oklab,var(--signal)_var(--timeline-section-line-mix),var(--color-timeline-section-line))]`;
 
 /** A see-through ground for the section tint, for bands that can overlap: what lies beneath stays visible. */
-export const SIGNAL_SHEER_BASE_CLASS =
-    '[--signal-tint-base:color-mix(in_oklab,var(--color-timeline-section-base)_80%,transparent)]';
+export const SIGNAL_SHEER_BASE_CLASS = '[--signal-tint-base:transparent]';
 
 /** Drawn as an inset shadow so the line takes no layout space. Each theme says how far it keeps the colour. */
 export const SIGNAL_TOP_LINE_CLASS =

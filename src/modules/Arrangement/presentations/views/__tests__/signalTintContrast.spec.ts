@@ -33,9 +33,7 @@ const TINT_WEIGHT = signalWeight(SIGNAL_TINT_CLASS, 'var(--color-bg-recess)');
 const TEXT_WEIGHT = signalWeight(SIGNAL_TINT_CLASS, 'var(--color-text-primary)');
 const SECTION_TINT_WEIGHT = signalWeight(SIGNAL_SECTION_TINT_CLASS, SECTION_GROUND);
 const SECTION_INK_WEIGHT = signalWeight(SIGNAL_SECTION_INK_CLASS, 'var(--color-timeline-section-ink)');
-const SHEER_BASE_PATTERN =
-    /^\[--signal-tint-base:color-mix\(in_oklab,var\(--color-timeline-section-base\)_(\d+)%,transparent\)\]$/;
-const SHEER_BASE_SHARE = Number(SHEER_BASE_PATTERN.exec(SIGNAL_SHEER_BASE_CLASS)?.[1]) / 100;
+const SHEER_GROUND = /^\[--signal-tint-base:(transparent)\]$/.exec(SIGNAL_SHEER_BASE_CLASS)?.[1] ?? '';
 const AA_TEXT = 4.5;
 
 const tokensCss = readStylesheet('src/styles/tokens.css');
@@ -114,15 +112,13 @@ const gradientStops = (classes: string): string[] => {
 
 describe('the see-through tint', () => {
     it('lets what lies beneath show at every gradient stop', () => {
-        const stops = gradientStops(SIGNAL_SECTION_TINT_CLASS);
+        const stops = gradientStops(SIGNAL_SECTION_TINT_CLASS.replaceAll(SECTION_GROUND, SHEER_GROUND));
 
         expect(stops).toHaveLength(2);
         for (const stop of stops) {
-            expect(stop).toContain(SECTION_GROUND);
+            expect(stop).toMatch(/(^|,)transparent\)?$/);
             expect(stop).not.toMatch(/--(color-)?(bg|surface)/);
         }
-        expect(SIGNAL_SHEER_BASE_CLASS).toMatch(SHEER_BASE_PATTERN);
-        expect(SHEER_BASE_SHARE).toBeLessThan(1);
     });
 });
 
@@ -152,10 +148,11 @@ describe.each(['dark', 'light'] as const)('a name on a section tint in the %s th
         const signal = parseCssColor(liftSignalColor(color))!;
         const ink = mixOklab(signal, SECTION_INK_WEIGHT, sectionInk);
         const opaqueTop = mixOklab(signal, SECTION_TINT_WEIGHT, base);
-        const sheerAlpha = SECTION_TINT_WEIGHT + (1 - SECTION_TINT_WEIGHT) * SHEER_BASE_SHARE;
-        const sheerTop = composite(mixOklab(signal, SECTION_TINT_WEIGHT / sheerAlpha, base), sheerAlpha, slot);
+        const sheerTop = composite(signal, SECTION_TINT_WEIGHT, slot);
 
         expect(contrast(ink, opaqueTop)).toBeGreaterThanOrEqual(AA_TEXT);
         expect(contrast(ink, sheerTop)).toBeGreaterThanOrEqual(AA_TEXT);
+        // The see-through gradient ends on the bare row.
+        expect(contrast(ink, slot)).toBeGreaterThanOrEqual(AA_TEXT);
     });
 });

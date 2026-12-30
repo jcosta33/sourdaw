@@ -6,7 +6,7 @@ import {
     SIGNAL_SHEER_BASE_CLASS,
     SIGNAL_TOP_LINE_CLASS,
 } from '#/components/daw/signalTintStyle';
-import { contrastRatio, mix, mixInOklab, readThemeToken, type THEMES } from '#/styles/testing/themeTokens';
+import { contrastRatio, mix, readThemeToken, type THEMES } from '#/styles/testing/themeTokens';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { liftSignalColor, parseCssColor } from '#/utils/UI/signalInk';
 
@@ -103,21 +103,15 @@ const gripToken = (element: Element): string => {
 /** The grounds a region grip can lie on: the slot, and each layer's tint over it, bare or under a fade. */
 const gripGrounds = (theme: (typeof THEMES)[number], fadeShare: number): string[] => {
     const slot = readThemeToken(theme, '--color-timeline-header-slot');
-    const base = readThemeToken(theme, '--color-timeline-section-base');
+    // Throws unless a region's ground is see-through, which compositing the tint over the slot assumes.
+    captured(SIGNAL_SHEER_BASE_CLASS, /^\[--signal-tint-base:(transparent)\]$/);
     const tintShare =
         Number(captured(SIGNAL_SECTION_TINT_CLASS, /var\(--signal\)_(\d+)%,var\(--signal-tint-base,/)) / 100;
-    const baseShare =
-        Number(captured(SIGNAL_SHEER_BASE_CLASS, /var\(--color-timeline-section-base\)_(\d+)%,transparent\)/)) / 100;
-    // CSS mixes premultiplied, so the see-through base lowers the stop's alpha and raises the signal's weight in it.
-    const tintAlpha = tintShare + (1 - tintShare) * baseShare;
-    const tints = LAYER_COLORS.map((color) =>
-        mix(mixInOklab(toHex(liftSignalColor(color)), base, tintShare / tintAlpha), slot, tintAlpha)
-    );
+    const tints = LAYER_COLORS.map((color) => mix(toHex(liftSignalColor(color)), slot, tintShare));
     const ink = readThemeToken(theme, '--color-text-primary');
-    const bands = [mix(base, slot, baseShare), ...tints];
-    const grounds = [slot, ...bands];
+    const grounds = [slot, ...tints];
     if (fadeShare > 0) {
-        grounds.push(...bands.map((band) => mix(ink, band, fadeShare)));
+        grounds.push(...tints.map((tint) => mix(ink, tint, fadeShare)));
     }
     return grounds;
 };
