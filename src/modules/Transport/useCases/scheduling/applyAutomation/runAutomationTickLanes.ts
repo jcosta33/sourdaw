@@ -39,8 +39,11 @@ function createMixerRetirement(tick: AutomationTick) {
     let gains: Map<string, AutomationLane | null> | undefined;
     let pans: Map<string, AutomationLane | null> | undefined;
 
-    function targets(parameterId: string): Map<string, AutomationLane | null> | undefined {
+    function targets(parameterId: string, trackKind: Track['kind']): Map<string, AutomationLane | null> | undefined {
         if (parameterId === 'gain') {
+            if (trackKind === 'vca') {
+                return undefined;
+            }
             gains ??= new Map();
             return gains;
         }
@@ -52,11 +55,7 @@ function createMixerRetirement(tick: AutomationTick) {
     }
 
     function retire(lane: AutomationLane, track: Track): void {
-        if (lane.parameterId === 'gain' && track.kind === 'vca') {
-            restoreBaseAtTick(tick, lane, track);
-            return;
-        }
-        const pending = targets(lane.parameterId);
+        const pending = targets(lane.parameterId, track.kind);
         if (!pending) {
             restoreBaseAtTick(tick, lane, track);
             return;
@@ -68,10 +67,7 @@ function createMixerRetirement(tick: AutomationTick) {
     }
 
     function written(lane: AutomationLane, track: Track): void {
-        if (lane.parameterId === 'gain' && track.kind === 'vca') {
-            return;
-        }
-        targets(lane.parameterId)?.set(lane.trackId, null);
+        targets(lane.parameterId, track.kind)?.set(lane.trackId, null);
     }
 
     function flushTargets(pending: Map<string, AutomationLane | null> | undefined): void {
