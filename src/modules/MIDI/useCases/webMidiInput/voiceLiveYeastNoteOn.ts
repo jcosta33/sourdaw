@@ -29,7 +29,6 @@ type LiveYeastNoteOnDependencies = Pick<
 
 type LiveYeastNoteOnInput = {
     noteData: ActiveNoteData;
-    targetTrack: Track | undefined;
     instrumentTrack: Track;
     instrumentTrackId: string;
     toasterChildPad: number | null;
@@ -98,7 +97,6 @@ export async function voiceLiveYeastNoteOn(input: LiveYeastNoteOnInput): Promise
     noteData.yeastDeviceId = yeastDevice.id;
     const sampleTime = dispatchFrame;
     let processedEvents;
-    // A drain can arrive before the continuation that sets the voicing.
     let voicing: YeastVoicing | undefined;
     try {
         processedEvents = await deps.processRealtimeMidiInput({
@@ -114,9 +112,6 @@ export async function voiceLiveYeastNoteOn(input: LiveYeastNoteOnInput): Promise
             sampleRate: engine.context.sampleRate,
             noteInstanceId,
             onDrainedEvents: (drainedEvents) => {
-                if (voicing === undefined) {
-                    throw new ReferenceError('The Yeast input session ended before its drain could be voiced');
-                }
                 return drainYeastEvents(input, voicing, drainedEvents);
             },
         });
@@ -146,7 +141,7 @@ export async function voiceLiveYeastNoteOn(input: LiveYeastNoteOnInput): Promise
 
 function drainYeastEvents(
     input: LiveYeastNoteOnInput,
-    voicing: YeastVoicing,
+    voicing: YeastVoicing | undefined,
     drainedEvents: readonly RealtimeMidiEvent[]
 ): false | undefined {
     const { noteData, yeastDevice, yeastOwnerTrackId, targetTrackId, generation, deps, engine } = input;
@@ -173,6 +168,9 @@ function drainYeastEvents(
         })
     ) {
         return false;
+    }
+    if (voicing === undefined) {
+        throw new ReferenceError('The Yeast input session ended before its drain could be voiced');
     }
     voiceYeastEvents(input, voicing, drainedEvents);
     return undefined;

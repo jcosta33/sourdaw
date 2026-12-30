@@ -177,7 +177,6 @@ export const handleWebMidiNoteOn = inject({
             if (instrumentTrack && yeastDevice) {
                 await voiceLiveYeastNoteOn({
                     noteData,
-                    targetTrack,
                     instrumentTrack,
                     instrumentTrackId,
                     toasterChildPad,
