@@ -57,6 +57,8 @@ const buttonVariants = cva(
             },
             size: {
                 default: 'h-7 px-3.5 text-xs rounded-sm',
+                lg: 'h-9 rounded-sm px-4 text-[13px]',
+                xl: 'h-10 rounded-sm px-[18px] text-sm',
                 inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
@@ -94,9 +96,10 @@ const buttonVariants = cva(
             { variant: [...QUIET_VARIANTS], class: 'daw-key-quiet disabled:opacity-100' },
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
+            { variant: 'primary', size: 'lg', class: 'px-[18px] text-sm' },
             {
                 variant: [...LAMP_VARIANTS],
-                size: ['default', 'xs', 'sm', 'bar', 'panel', 'panel-sm'],
+                size: ['default', 'lg', 'xl', 'xs', 'sm', 'bar', 'panel', 'panel-sm'],
                 lamp: true,
                 class: 'daw-lamp',
             },
@@ -108,6 +111,8 @@ const buttonVariants = cva(
             },
             // A row's content can take two lines, so its sizes set a floor rather than a height.
             { variant: 'row', size: 'default', className: 'h-auto min-h-7 py-1' },
+            { variant: 'row', size: 'lg', className: 'h-auto min-h-9 py-1' },
+            { variant: 'row', size: 'xl', className: 'h-auto min-h-10 py-1' },
             { variant: 'row', size: 'sm', className: 'h-auto min-h-6 py-0.5' },
             { variant: 'row', size: 'xs', className: 'h-auto min-h-5 py-0.5' },
         ],
