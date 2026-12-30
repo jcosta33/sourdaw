@@ -10,8 +10,16 @@ import { pendingAutoMatch } from './autoMatchState';
 import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { commitGainWritePass } from './commitGainWritePass';
 import { commitRecordedPass } from './commitRecordedPass';
+import { finishGainWriteSession } from './finishGainWriteSession';
 import { gainWriteIdentityKey } from './gainWriteIdentityKey';
-import { activeRecording, laneBaselines, pendingOwners, pendingPoints, touchActive } from './recordingSessionState';
+import {
+    activeRecording,
+    laneBaselines,
+    pendingOwners,
+    pendingPoints,
+    type RecordingSession,
+    touchActive,
+} from './recordingSessionState';
 import { retainedGainWritePasses } from './retainedGainWritePasses';
 import { recordingLifecycle } from './withheldTouchTerminalState';
 import { ordinaryGainRecordingWrites, writePassCompBaselines } from './writePassCompBaselines';
@@ -49,6 +57,13 @@ function retryRetainedPasses(rootIdentity: string): Set<string> {
     return failedGainLaneIds;
 }
 
+function noteRetainedGainPass(session: RecordingSession, failedGainLaneIds: Set<string>): void {
+    const identity = session.gainWriteIdentity;
+    if (identity !== undefined && retainedGainWritePasses.has(gainWriteIdentityKey(identity))) {
+        failedGainLaneIds.add(identity.laneId);
+    }
+}
+
 function commitActivePasses(
     tracks: NonNullable<typeof trackStore.value>['tracks'],
     failedGainLaneIds: Set<string>,
@@ -56,14 +71,13 @@ function commitActivePasses(
 ): void {
     for (const [key, session] of activeRecording) {
         const track = tracks.find((time) => time.id === session.trackId);
+        if (track?.automationMode !== 'write' && finishGainWriteSession(key)) {
+            noteRetainedGainPass(session, failedGainLaneIds);
+            continue;
+        }
         if (track?.automationMode === 'write' || track?.automationMode === 'latch') {
             commitRecordedPass(key, track.automationMode, finalBoundaryBeat ?? null);
-            if (
-                session.gainWriteIdentity !== undefined &&
-                retainedGainWritePasses.has(gainWriteIdentityKey(session.gainWriteIdentity))
-            ) {
-                failedGainLaneIds.add(session.gainWriteIdentity.laneId);
-            }
+            noteRetainedGainPass(session, failedGainLaneIds);
             continue;
         }
         commitRecordedPass(key, 'touch', null);

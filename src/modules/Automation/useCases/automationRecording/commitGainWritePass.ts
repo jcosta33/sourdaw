@@ -39,13 +39,13 @@ function eligibleLane(lane: AutomationLane | undefined): lane is AutomationLane 
     );
 }
 
-function writableGainLane({ laneId, trackId, retained }: Input): AutomationLane | undefined {
+function writableGainLane({ laneId, trackId, retained, identity }: Input): AutomationLane | undefined {
     const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
     if (!eligibleLane(lane) || !track || track.frozen) {
         return undefined;
     }
-    if (retained === undefined && track.automationMode !== 'write') {
+    if (retained === undefined && identity === undefined && track.automationMode !== 'write') {
         return undefined;
     }
     return lane;
