@@ -111,7 +111,7 @@ fn source_without_non_code(source: &str) -> String {
         } else if ch == '"' {
             output.push(' ');
             mode = 3;
-        } else if ch == '\'' {
+        } else if ch == '\'' && char_literal_follows(&chars) {
             output.push(' ');
             mode = 4;
         } else {
@@ -119,6 +119,15 @@ fn source_without_non_code(source: &str) -> String {
         }
     }
     output
+}
+
+fn char_literal_follows(chars: &std::iter::Peekable<std::str::Chars<'_>>) -> bool {
+    let mut lookahead = chars.clone();
+    match lookahead.next() {
+        Some('\\') => true,
+        Some(_) => lookahead.next() == Some('\''),
+        None => false,
+    }
 }
 
 fn executable_function_bodies(source: &str) -> Vec<String> {
@@ -249,10 +258,11 @@ fn device_type_in_module_source(source: &str) -> Option<String> {
     None
 }
 
-/// Production Rust files under one module directory, in stable path order.
+/// Rust files under one module directory, in stable path order.
 ///
 /// A device's binding, instance type and render export can live in owner
-/// submodules, so the census reads the whole tree without test-only source.
+/// submodules, so the census reads the whole tree. The caller removes the
+/// `#[cfg(test)]` module targets it derives from the tree's declarations.
 fn production_rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
     let entries = std::fs::read_dir(directory)
         .unwrap_or_else(|error| panic!("{} must be readable: {error}", directory.display()));
@@ -277,15 +287,101 @@ fn production_rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
     files.sort();
 }
 
+/// Names declared by `#[cfg(test)] mod NAME;` in one source file.
+///
+/// Only external declarations end in `;`, so an inline test module never names
+/// another file.
+fn cfg_test_module_names(source: &str) -> Vec<String> {
+    let source = source_without_non_code(source);
+    let mut names = Vec::new();
+    let mut cursor = 0;
+    while let Some(offset) = source[cursor..].find("#[cfg(test)]") {
+        let start = cursor + offset + "#[cfg(test)]".len();
+        if let Some(name) = declared_module_name(&source[start..]) {
+            names.push(name);
+        }
+        cursor = start;
+    }
+    names
+}
+
+fn declared_module_name(source: &str) -> Option<String> {
+    let mut remainder = source.trim_start();
+    while let Some(attribute) = remainder.strip_prefix("#[") {
+        let close = attribute.find(']')?;
+        remainder = attribute[close + 1..].trim_start();
+    }
+    if let Some(visibility) = remainder.strip_prefix("pub") {
+        remainder = visibility.trim_start();
+        if let Some(group) = remainder.strip_prefix('(') {
+            let close = group.find(')')?;
+            remainder = group[close + 1..].trim_start();
+        }
+    }
+    let declaration = remainder.strip_prefix("mod")?;
+    if declaration
+        .chars()
+        .next()
+        .is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
+    {
+        return None;
+    }
+    let declaration = declaration.trim_start();
+    let name: String = declaration
+        .chars()
+        .take_while(|character| character.is_ascii_alphanumeric() || *character == '_')
+        .collect();
+    if name.is_empty() {
+        return None;
+    }
+    declaration[name.len()..]
+        .trim_start()
+        .starts_with(';')
+        .then_some(name)
+}
+
+/// The directory in which one source file's child modules resolve.
+fn module_directory(source_path: &Path) -> PathBuf {
+    let parent = source_path
+        .parent()
+        .unwrap_or_else(|| panic!("{} must have a parent directory", source_path.display()));
+    if source_path.ends_with("mod.rs") {
+        return parent.to_path_buf();
+    }
+    let stem = source_path
+        .file_stem()
+        .unwrap_or_else(|| panic!("{} must have a file stem", source_path.display()));
+    parent.join(stem)
+}
+
 /// The first complete device type found in a module's production source files.
 fn device_type_in_module_directory(directory: &Path) -> Option<String> {
     let mut files = Vec::new();
     production_rust_files(directory, &mut files);
-    files.into_iter().find_map(|path| {
+
+    let mut sources = Vec::with_capacity(files.len());
+    let mut test_only_files = BTreeSet::new();
+    let mut test_only_directories = BTreeSet::new();
+    for path in files {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("{} must be readable: {error}", path.display()));
-        device_type_in_module_source(&source)
-    })
+        let module_dir = module_directory(&path);
+        for name in cfg_test_module_names(&source) {
+            test_only_files.insert(module_dir.join(format!("{name}.rs")));
+            test_only_directories.insert(module_dir.join(name));
+        }
+        sources.push((path, source));
+    }
+
+    sources
+        .into_iter()
+        .filter(|(path, _)| {
+            !test_only_files.contains(path)
+                && !test_only_directories
+                    .iter()
+                    .any(|directory| path.starts_with(directory))
+        })
+        .find_map(|(_, source)| device_type_in_module_source(&source))
 }
 
 fn devices_in_crate(src: &Path) -> Vec<Device> {

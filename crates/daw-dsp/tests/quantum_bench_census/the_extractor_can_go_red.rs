@@ -232,3 +232,35 @@ fn string_and_unreachable_constructor_markers_are_not_coverage() {
         "SourdoughInstance"
     ));
 }
+
+#[test]
+fn cfg_test_module_files_are_not_production_device_sources() {
+    let root = fixture_root("cfg-test-modules");
+    let module_dir = root.join("sourdough");
+    write_fixture(
+        &module_dir.join("mod.rs"),
+        r#"
+            mod engine;
+            #[cfg(test)]
+            // A comment may sit between the attribute and the declaration.
+            pub(crate) mod alias_probe;
+        "#,
+    );
+    write_fixture(
+        &module_dir.join("engine.rs"),
+        r#"
+            #[cfg(test)]
+            mod test_support;
+        "#,
+    );
+    write_fixture(&module_dir.join("alias_probe.rs"), WASM_DEVICE);
+    write_fixture(&module_dir.join("engine/test_support.rs"), WASM_DEVICE);
+
+    let found = device_type_in_module_directory(&module_dir);
+    remove_fixture(&root);
+
+    assert_eq!(
+        found, None,
+        "files declared by #[cfg(test)] modules under any name must not be production device sources"
+    );
+}
