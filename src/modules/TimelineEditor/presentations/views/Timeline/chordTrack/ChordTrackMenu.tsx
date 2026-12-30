@@ -8,11 +8,10 @@ import { DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts
 import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { getNoteNames } from '#/utils/noteNames';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_ENTRY_CLASS_NAME, MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
-import { getChordDisplayName, getChordEventName } from './chordLabel';
+import { getChordDisplayName, getChordEventName, getShownRootNames } from './chordLabel';
 import {
     ADD_MENU_QUALITIES,
     getContextMenuQualities,
@@ -69,7 +68,7 @@ type ChordRootOptionsProps = {
 };
 
 const ChordRootOptions = ({ event, pending, useFlats, onPickRoot }: ChordRootOptionsProps): ReactElement => {
-    const noteNames = getNoteNames(useFlats);
+    const noteNames = getShownRootNames(useFlats);
 
     return (
         <Row align="stretch" wrap gap={0.5} className="pl-[26px] pr-2 pb-1" aria-label="Root" role="group">
@@ -155,7 +154,7 @@ const ChordEmptyMenu = ({
     onToggleEnabled,
     onClear,
 }: ChordEmptyMenuProps): ReactElement => {
-    const noteNames = getNoteNames(useFlats);
+    const noteNames = getShownRootNames(useFlats);
 
     return (
         <>
@@ -305,7 +304,7 @@ export const ChordPickerPopover = ({
     onPick: (root: number, quality: ChordQuality) => void;
     className?: string;
 }): ReactElement => {
-    const noteNames = getNoteNames(useFlats);
+    const noteNames = getShownRootNames(useFlats);
 
     return (
         <div

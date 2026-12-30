@@ -23,7 +23,7 @@ import { focusFirstMenuItem, isContextMenuKey } from './menuKeyboard';
 
 type ValueMenuKind = 'gain' | 'pan';
 
-export type ChannelValueMenuAnchor = { x: number; y: number; keyboardOpen: boolean };
+export type ChannelValueMenuAnchor = { x: number; y: number };
 
 export type ChannelValueMenuController = {
     menu: ChannelValueMenuAnchor | null;
@@ -344,7 +344,7 @@ function openValueMenuFromPointer(
 ): void {
     event.preventDefault();
     event.stopPropagation();
-    openValueMenu(context, closers, { x: event.clientX, y: event.clientY, keyboardOpen: false });
+    openValueMenu(context, closers, { x: event.clientX, y: event.clientY });
 }
 
 function openValueMenuFromKeyboard(
@@ -361,7 +361,6 @@ function openValueMenuFromKeyboard(
     openValueMenu(context, closers, {
         x: bounds?.left ?? 0,
         y: bounds?.bottom ?? 0,
-        keyboardOpen: true,
     });
 }
 
@@ -414,7 +413,7 @@ function useChannelValueMenu(options: UseChannelValueMenuOptions): ChannelValueM
     const closeMenu = (): void => setMenu(null);
     useContextMenuDismiss(menuRef, closeMenu);
     useEffect(() => {
-        if (menu?.keyboardOpen) {
+        if (menu) {
             focusFirstMenuItem(menuRef.current);
         }
     }, [menu]);

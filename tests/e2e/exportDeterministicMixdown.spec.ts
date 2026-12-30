@@ -176,18 +176,15 @@ async function configureExport(
     dialog: Locator,
     options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }
 ): Promise<void> {
-    await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-    await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-        'aria-checked',
-        'false'
-    );
-    await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
+    await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
     await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
-    await dialog.getByRole('button', { name: options.sampleRate === 48_000 ? '48.0k' : '44.1k', exact: true }).click();
-    await dialog.getByRole('button', { name: `${options.bitDepth}-bit`, exact: true }).click();
-    await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+    await dialog.getByRole('radio', { name: options.sampleRate === 48_000 ? '48.0k' : '44.1k', exact: true }).click();
+    await dialog.getByRole('radio', { name: `${options.bitDepth}-bit`, exact: true }).click();
+    await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
     if (options.bitDepth !== 32) {
-        await dialog.getByRole('button', { name: options.dither, exact: true }).click();
+        await dialog.getByRole('radio', { name: options.dither, exact: true }).click();
     }
     await dialog.getByLabel('Auto-detect').setChecked(false);
     await dialog.getByLabel('Tail seconds').fill('0');

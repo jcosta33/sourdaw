@@ -133,22 +133,20 @@ for (const width of [720, 800, 900]) {
         expect(geometry.width).toBe(width);
         expectUnclipped(geometry);
 
-        const strip = frame.getByTestId('selected-track-clip-count').locator('..');
-        const keys = strip.locator('[data-slot="key-slot"]').getByRole('button');
-        await expect(keys).toHaveCount(4);
-        const selected = keys.and(frame.locator('[aria-pressed="true"]'));
-        await expect(selected).toHaveCount(1);
+        const slot = frame.getByRole('toolbar', { name: 'Clip editor tools' }).locator('button[aria-haspopup="menu"]');
+        await slot.click();
+        const rows = frame.getByRole('menuitemradio');
+        await expect(rows).toHaveCount(4);
+        await expect(rows.and(frame.locator('[aria-checked="true"]'))).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        await expect(rows).toHaveCount(0);
         const selectedStart = frame.getByTestId('selected-clip-start-beat');
         const selectedPosition = await selectedStart.getAttribute('aria-label');
         if (selectedPosition === null) {
             throw new Error('Selected clip has no start position');
         }
-        const selectedIndex = await keys.evaluateAll((elements) =>
-            elements.findIndex((element) => element.getAttribute('aria-pressed') === 'true')
-        );
-        expect(selectedIndex).toBeGreaterThanOrEqual(0);
-        const selectedKey = keys.nth(selectedIndex);
-        const selectedName = await selectedKey.textContent();
+        const selectedClipName = slot.locator('[title]');
+        const selectedName = await selectedClipName.getAttribute('title');
         if (selectedName === null) {
             throw new Error('Selected clip has no name');
         }
@@ -158,21 +156,19 @@ for (const width of [720, 800, 900]) {
         await automation.click();
         await expect(automation).toHaveAttribute('aria-pressed', 'true');
         await expect(tray.getByRole('combobox', { name: 'Automation lane type' })).toBeVisible();
-        await expect(selectedKey).toHaveAttribute('aria-pressed', 'true');
-        await expect(selectedKey).toHaveText(selectedName);
+        await expect(selectedClipName).toHaveAttribute('title', selectedName);
         await expect(selectedStart).toHaveAttribute('aria-label', selectedPosition);
         await expect(tray.getByRole('group', { name: 'Velocity lane' }).locator('canvas')).toBeVisible();
         await automation.click();
         await expect(tray).toHaveCount(0);
 
-        await keys.last().focus();
+        await slot.focus();
         await page.keyboard.press('Tab');
         await expect(automation).toBeFocused();
         await page.keyboard.press('Enter');
         await expect(automation).toHaveAttribute('aria-pressed', 'true');
         await expect(tray.getByRole('combobox', { name: 'Automation lane type' })).toBeVisible();
-        await expect(selectedKey).toHaveAttribute('aria-pressed', 'true');
-        await expect(selectedKey).toHaveText(selectedName);
+        await expect(selectedClipName).toHaveAttribute('title', selectedName);
         await expect(selectedStart).toHaveAttribute('aria-label', selectedPosition);
         await expect(tray.getByRole('group', { name: 'Velocity lane' }).locator('canvas')).toBeVisible();
         await page.keyboard.press('Space');

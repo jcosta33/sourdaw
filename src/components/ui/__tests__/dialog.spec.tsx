@@ -23,6 +23,20 @@ describe('Dialog', () => {
         expect(screen.getByText('Actions')).toBeInTheDocument();
     });
 
+    it('dims what lies behind it without blurring it', () => {
+        render(
+            <Dialog open>
+                <DialogContent showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Scrim</DialogTitle>
+                </DialogContent>
+            </Dialog>
+        );
+
+        const scrim = document.querySelector('[data-slot="dialog-overlay"]');
+        expect(scrim).toHaveClass('bg-bg-scrim');
+        expect(scrim?.className).not.toContain('backdrop-blur');
+    });
+
     it('carries the closing animation and drops the browser outline on its content', () => {
         render(
             <Dialog open>

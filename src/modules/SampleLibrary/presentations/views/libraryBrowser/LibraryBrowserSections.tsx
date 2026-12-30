@@ -190,7 +190,7 @@ export function LibraryCrumbTitle({
         return (
             <LibraryBackControl
                 label={activeRoot.name}
-                ariaLabel="Back to Folders"
+                ariaLabel={`Back to Folders from ${activeRoot.name}`}
                 title={activeRoot.name}
                 onClick={() => setActiveRoot(null)}
             />
@@ -198,10 +198,11 @@ export function LibraryCrumbTitle({
     }
     const parentPath = parentFolderPath(currentFolder);
     const parentName = parentPath === null ? activeRoot.name : basename_from_path(parentPath);
+    const currentName = basename_from_path(currentFolder);
     return (
         <LibraryBackControl
-            label={basename_from_path(currentFolder)}
-            ariaLabel={`Back to ${parentName}`}
+            label={currentName}
+            ariaLabel={`Back to ${parentName} from ${currentName}`}
             title={`${activeRoot.name}/${currentFolder}`}
             onClick={() => setCurrentFolder(parentPath)}
         />

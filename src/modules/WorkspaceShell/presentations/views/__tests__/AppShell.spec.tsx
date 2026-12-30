@@ -2085,14 +2085,6 @@ describe('AppShell', () => {
                 deprecatedBorderColor: 'border-amber-500/20',
             },
             {
-                label: 'Bacteria',
-                kind: 'bacteria',
-                expectedLabelColor: 'text-[var(--color-accent-rose)]',
-                removedBorderColor: 'border-[var(--color-accent-rose)]/20',
-                deprecatedLabelColor: 'text-rose-400',
-                deprecatedBorderColor: 'border-rose-500/20',
-            },
-            {
                 label: 'Grinder',
                 kind: 'grinder',
                 expectedLabelColor: 'text-[var(--color-accent-copper)]',
@@ -2133,6 +2125,19 @@ describe('AppShell', () => {
                 expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
             }
         );
+
+        it('gives the Bacteria window its device colour on the title mark and no accent border', () => {
+            activeDevicePanelStateMock.activePanel = { kind: 'bacteria', deviceId: 'device-bacteria', trackId: null };
+
+            render(<AppShell>Content</AppShell>);
+
+            const panelContainer = screen.getByRole('dialog', { name: 'Bacteria' });
+            expect(panelContainer).toHaveAttribute('aria-modal', 'false');
+            expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(
+                'var(--color-device-bacteria)'
+            );
+            expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
+        });
     });
 
     describe('project mutation refusal', () => {

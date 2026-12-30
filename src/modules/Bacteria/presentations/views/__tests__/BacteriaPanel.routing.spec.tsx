@@ -77,7 +77,10 @@ function makeState(overrides: Partial<BacteriaState>): BacteriaState {
  * module chip buttons and metric-cell readouts that reuse the same words.
  */
 function clickKnobByLabel(label: string): void {
-    const labelNodes = screen.getAllByText(label).filter((node) => node.className.includes('leading-none'));
+    // The routing graph draws some of the same words as SVG text, whose `className` is not a string.
+    const labelNodes = screen
+        .getAllByText(label)
+        .filter((node) => node.getAttribute('class')?.includes('leading-none'));
     expect(labelNodes).toHaveLength(1);
     const stack = labelNodes[0]?.parentElement;
     expect(stack).not.toBeNull();
@@ -110,7 +113,6 @@ describe('BacteriaPanel K-knob write routing', () => {
         bacteriaStore.set({ 'dev-1': makeState({ uiLevel: 2, activeBand: 0, activeModule: 'distortion' }) });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
         clickKnobByLabel('Drive');
 
         expect(setBacteriaBandParamWithAudio).toHaveBeenCalledWith('dev-1', 0, 'drive', SENTINEL_VALUE);
@@ -121,7 +123,6 @@ describe('BacteriaPanel K-knob write routing', () => {
         bacteriaStore.set({ 'dev-1': makeState({ uiLevel: 2, activeBand: 2, activeModule: 'distortion' }) });
         render(<BacteriaPanel deviceId="dev-1" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
         clickKnobByLabel('Drive');
 
         expect(setBacteriaBandParamWithAudio).toHaveBeenCalledWith('dev-1', 2, 'drive', SENTINEL_VALUE);
