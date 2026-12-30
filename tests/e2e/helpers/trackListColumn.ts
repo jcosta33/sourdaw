@@ -118,7 +118,7 @@ export async function scrollbarGutter(page: Page): Promise<number> {
     return scroller.evaluate((element: HTMLElement) => element.offsetWidth - element.clientWidth);
 }
 
-/** A row is as wide as the column's inside, its border left out. */
+/** A row is as wide as the column's inside. */
 export async function expectRowsFillColumn(page: Page): Promise<void> {
     const column = page.locator('[data-onboarding="track-list"]');
     const inside = await column.evaluate((element: HTMLElement) => element.clientWidth);
