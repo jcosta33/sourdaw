@@ -165,11 +165,17 @@ fn detector_state_setter_trace_distinguishes_owner_and_worker_per_instance() {
     assert_ne!(worker, owner);
     traced_result.unwrap();
     unarmed_result.unwrap();
-    assert_eq!(&lifecycle_log(&traced)[traced_before.len()..], b"CoVoEoCwVwEw");
+    assert_eq!(
+        &lifecycle_log(&traced)[traced_before.len()..],
+        b"CoVoEoCwVwEw"
+    );
     assert_eq!(lifecycle_log(&unarmed), unarmed_before);
 
     traced.set_state(&ordinary).unwrap();
-    assert_eq!(&lifecycle_log(&traced)[traced_before.len()..], b"CoVoEoCwVwEwCoVoEo");
+    assert_eq!(
+        &lifecycle_log(&traced)[traced_before.len()..],
+        b"CoVoEoCwVwEwCoVoEo"
+    );
     assert_eq!(lifecycle_log(&unarmed), unarmed_before);
 }
 
