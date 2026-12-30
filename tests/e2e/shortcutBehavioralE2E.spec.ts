@@ -116,10 +116,9 @@ test.describe('Panel shortcuts', () => {
 
     test('Cmd+J shows then hides AI chat', async ({ page }) => {
         const toggle = page.getByRole('button', { name: 'Toggle AI chat panel' });
-        const empty = page.getByText(
-            'Ask about music production, finding your way around, or your project.',
-            { exact: true }
-        );
+        const empty = page.getByText('Ask about music production, finding your way around, or your project.', {
+            exact: true,
+        });
 
         await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
         await expect(empty).toHaveCount(0);

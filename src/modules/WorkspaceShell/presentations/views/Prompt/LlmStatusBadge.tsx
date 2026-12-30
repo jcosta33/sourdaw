@@ -210,9 +210,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
         return (
             <Row gap={1.5} shrink={false} title={status.text}>
                 <Loader2 className="size-3 shrink-0 animate-spin text-lit" aria-hidden="true" />
-                <span className="truncate text-[11px] text-lit tabular-nums">
-                    {Math.round(status.progress * 100)}%
-                </span>
+                <span className="truncate text-[11px] text-lit tabular-nums">{Math.round(status.progress * 100)}%</span>
             </Row>
         );
     }
