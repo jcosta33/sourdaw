@@ -250,11 +250,12 @@ function createGitWritePort(
                     console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
                     console.log('Consider splitting independent changes.');
                 }
-                const warnings = result.rows
+                const formattingRows = result.rows
                     .filter((row) => row.category === 'test' && isFormattingTarget(row.path))
-                    .filter((row) =>
-                        shouldWarnFormattingGrowth(row.old?.oid, row.next?.oid, (objects) => readBlobSizes(lane, objects, shell.executables.git))
-                    )
+                const objects = formattingRows.flatMap((row) => [row.old?.oid, row.next?.oid]).filter((oid): oid is string => oid !== undefined);
+                const sizes = readBlobSizes(lane, objects, shell.executables.git);
+                const warnings = formattingRows
+                    .filter((row) => shouldWarnFormattingGrowth(row.old?.oid, row.next?.oid, () => sizes))
                     .map((row) => row.path);
                 if (warnings.length > 0) {
                     console.log(`Formatting diagnostic advisory: ${warnings.join(', ')} exceed the 64 KiB suggestion limit.`);
@@ -294,23 +295,27 @@ function createGitWritePort(
 
 function readBlobSizes(cwd: string, objects: string[], git: string): Map<string, number | undefined> {
     const sizes = new Map<string, number | undefined>();
-    if (objects.length === 0) {
+    const uniqueObjects = [...new Set(objects)];
+    if (uniqueObjects.length === 0) {
         return sizes;
     }
-    const result = spawnSync(git, ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'], {
-        cwd,
-        env: tokenFreeGitEnv(process.env),
-        encoding: 'utf8',
-        input: `${objects.join('\n')}\n`,
-    });
-    if (result.status !== 0) {
-        return new Map();
-    }
-    for (const line of result.stdout.trim().split(/\r?\n/u)) {
-        const [oid, type, rawSize] = line.split(/\s+/u);
-        if (oid && type === 'blob') {
-            const size = Number(rawSize);
-            sizes.set(oid, Number.isSafeInteger(size) && size >= 0 ? size : undefined);
+    for (let index = 0; index < uniqueObjects.length; index += 256) {
+        const batch = uniqueObjects.slice(index, index + 256);
+        const result = spawnSync(git, ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'], {
+            cwd,
+            env: tokenFreeGitEnv(process.env),
+            encoding: 'utf8',
+            input: `${batch.join('\n')}\n`,
+        });
+        if (result.status !== 0) {
+            continue;
+        }
+        for (const line of result.stdout.trim().split(/\r?\n/u)) {
+            const [oid, type, rawSize] = line.split(/\s+/u);
+            if (oid && type === 'blob') {
+                const size = Number(rawSize);
+                sizes.set(oid, Number.isSafeInteger(size) && size >= 0 ? size : undefined);
+            }
         }
     }
     return sizes;

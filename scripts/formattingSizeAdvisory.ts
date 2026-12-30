@@ -10,6 +10,12 @@ export function shouldWarnFormattingGrowth(
     readSizes: (objects: string[]) => Map<string, number | undefined>
 ): boolean {
     const sizes = readSizes([before, after].filter((value): value is string => value !== undefined));
+    if (before !== undefined && !sizes.has(before)) {
+        return false;
+    }
+    if (after !== undefined && !sizes.has(after)) {
+        return false;
+    }
     const beforeSize = before === undefined ? undefined : sizes.get(before);
     const afterSize = after === undefined ? undefined : sizes.get(after);
     const limit = FORMAT_DIAGNOSTIC_BYTE_LIMIT;

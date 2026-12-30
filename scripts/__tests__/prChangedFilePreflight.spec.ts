@@ -61,14 +61,16 @@ it('warns for new oversized blobs and suppresses unavailable or unchanged sizes'
     expect(shouldWarnFormattingGrowth(undefined, 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(true);
     expect(shouldWarnFormattingGrowth('same', 'same', sizes({ same: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(false);
     expect(shouldWarnFormattingGrowth('before', 'after', sizes({ before: undefined, after: undefined }))).toBe(false);
+    expect(shouldWarnFormattingGrowth('missing', 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(false);
 });
 
 it('uses byte counts for multibyte content and excludes production paths', () => {
+    const multibyte = Buffer.byteLength('é'.repeat(FORMAT_DIAGNOSTIC_BYTE_LIMIT / 2 + 1), 'utf8');
     expect(
         shouldWarnFormattingGrowth(
             'before',
             'after',
-            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 2 })
+            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: multibyte })
         )
     ).toBe(true);
     expect(isFormattingTarget('scripts/__tests__/prChangedFilePreflight.spec.ts')).toBe(true);
