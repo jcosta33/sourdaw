@@ -111,7 +111,7 @@ function createWorkletNode(context: unknown, name: string, options?: AudioWorkle
         }
         const process = processor.process;
         if (typeof process !== 'function') {
-            throw new Error('Harness processor has no process method');
+            throw new TypeError('Harness processor has no process method');
         }
         const values: Record<string, Float32Array> = {};
         for (const key of GRINDER_AUDIO_PARAM_NAMES) {
