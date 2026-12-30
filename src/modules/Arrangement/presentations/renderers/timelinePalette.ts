@@ -136,7 +136,6 @@ const STOCK_COLOURS = [...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR
 const MAX_CACHED_CLIP_COLOURS = 256;
 const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
 const WHITE: Rgba = [1, 1, 1, 1];
-const BLACK: Rgba = [0, 0, 0, 1];
 const NAME_CONTRAST = 4.5;
 /** Stacks up to this depth enumerate their grounds; deeper ones keep a box that covers them. */
 const EXACT_STACK_DEPTH = 3;
@@ -522,9 +521,10 @@ function takeGrounds(stacks: ClipStacks, sources: TakeSources): TakeGrounds {
 /** Whether the name ink reads on a chosen fill over every ground. */
 function nameReads(grounds: Grounds, fill: Rgba, tokens: Tokens): boolean {
     const name = tokens[TAKE_NAME_INK].rgba;
+    const readFill = parseCssColor(inkOf(fill).css) ?? fill;
     const listed = 'hi' in grounds ? [hasLightName(tokens) ? grounds.hi : grounds.lo] : grounds;
     return listed.every((ground) => {
-        const behind = over(fill, CHOSEN_TAKE_TINT_ALPHA, ground);
+        const behind = over(readFill, CHOSEN_TAKE_TINT_ALPHA, ground);
         const tinted = over(tokens.comp.rgba, COMP_REGION_ALPHA, behind);
         return contrast(name, behind) >= NAME_CONTRAST && contrast(name, tinted) >= NAME_CONTRAST;
     });
@@ -558,7 +558,7 @@ function lineReads(grounds: Grounds, tokens: Tokens): (line: Rgba) => boolean {
 
 /** The nearest reading line to `preferred`, moved from the theme's text ink, white or black. */
 function fallbackTakeLine(reads: (line: Rgba) => boolean, preferred: Rgba, tokens: Tokens): Rgba | null {
-    for (const base of [tokens.textPrimary.rgba, WHITE, BLACK]) {
+    for (const base of [tokens.textPrimary.rgba, WHITE, [0, 0, 0, 1] satisfies Rgba]) {
         if (reads(base)) {
             return fadedTo(base, preferred, reads);
         }
