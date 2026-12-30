@@ -196,7 +196,9 @@ describe('Grinder imported capture offline PCM', () => {
             }
             expect(first.profile.modelDigest).not.toBe(second.profile.modelDigest);
             expect({ ...first.profile, model: null, modelDigest: null }).toEqual({
-                ...second.profile, model: null, modelDigest: null,
+                ...second.profile,
+                model: null,
+                modelDigest: null,
             });
 
             const outputs: Float32Array[] = [];
@@ -205,7 +207,11 @@ describe('Grinder imported capture offline PCM', () => {
                 const parameters: Record<string, number> = {};
                 injectDependencies(loadGrinderPatchWithAudio, {
                     getAllTracks: () => [],
-                    resolveEligibleDeviceWriteTarget: () => ({ status: 'eligible', trackId: 'guitar', deviceId: 'amp' }),
+                    resolveEligibleDeviceWriteTarget: () => ({
+                        status: 'eligible',
+                        trackId: 'guitar',
+                        deviceId: 'amp',
+                    }),
                     updateDeviceParam: (_track: string, _device: string, key: string, value: number) => {
                         parameters[key] = value;
                     },
