@@ -93,6 +93,14 @@ function recordGround(theme: Theme): string {
     return mix(readThemeToken(theme, tint.token ?? ''), surface(theme), percent(tint.share ?? ''));
 }
 
+/** The track colour held to the column's chroma limit, or the fallback where a track has none. */
+function shownTrackColor(theme: Theme, trackColor: string | null, fallbackToken: string, limitToken: string): Rgba {
+    if (trackColor === NO_COLOR) {
+        return parse(readThemeToken(theme, fallbackToken));
+    }
+    return limitChroma(parse(trackColor), Number.parseFloat(readThemeToken(theme, limitToken)));
+}
+
 /** `--loop-cell-color`: the track colour as a cell draws with it. */
 function cellColor(theme: Theme, trackColor: string | null): Rgba {
     const shown = read(
@@ -106,10 +114,7 @@ function cellColor(theme: Theme, trackColor: string | null): Rgba {
         /^color-mix\( ?in oklab, var\(--track-color-shown, var\((?<fallback>--[\w-]+)\)\) (?<weight>\d+%), var\((?<base>--[\w-]+)\) ?\)$/u
     );
 
-    const track =
-        trackColor === NO_COLOR
-            ? parse(readThemeToken(theme, written.fallback ?? ''))
-            : limitChroma(parse(trackColor), Number.parseFloat(readThemeToken(theme, shown.limit ?? '')));
+    const track = shownTrackColor(theme, trackColor, written.fallback ?? '', shown.limit ?? '');
     return mixOklab(track, percent(written.weight ?? ''), parse(readThemeToken(theme, written.base ?? '')));
 }
 

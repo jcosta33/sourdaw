@@ -436,7 +436,37 @@ describe('LoopSlotCell', () => {
         render(cell(slotWith(), true, { label: '⇧ P', ariaKeyShortcuts: 'Shift+P' }));
 
         expect(screen.getByText('⇧ P')).toHaveAttribute('aria-hidden', 'true');
-        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toHaveAttribute('aria-keyshortcuts', 'Shift+P');
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toHaveAttribute(
+            'aria-keyshortcuts',
+            'Shift+P'
+        );
+    });
+
+    it.each([
+        { state: 'playing', verb: 'Stop', slot: slotWith({ state: 'playing' }) },
+        { state: 'recording', verb: 'Stop', slot: slotWith({ state: 'recording', layers: [], lengthBeats: 0 }) },
+        { state: 'empty', verb: 'Play', slot: slotWith({ state: 'empty', layers: [], lengthBeats: 0 }) },
+    ])('keeps the pad letter but names no key on the disc of a $state slot', ({ verb, slot }) => {
+        render(cell(slot, true, { label: 'P', ariaKeyShortcuts: 'P' }));
+
+        expect(screen.getByRole('button', { name: `${verb} slot 1 on Drums` })).not.toHaveAttribute(
+            'aria-keyshortcuts'
+        );
+        expect(screen.getByText('P')).toBeInTheDocument();
+    });
+
+    it.each([
+        { label: 'Space', ariaKeyShortcuts: 'Space' },
+        { label: 'ArrowUp', ariaKeyShortcuts: 'ArrowUp' },
+        { label: '⌘ ⇧ A', ariaKeyShortcuts: 'Meta+Shift+A Control+Shift+A' },
+    ])('draws no corner text for $label, too long for the corner, and still names it', (padKey) => {
+        const view = render(cell(slotWith(), true, padKey));
+
+        expect(view.container.querySelector('[data-pad-key]')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toHaveAttribute(
+            'aria-keyshortcuts',
+            padKey.ariaKeyShortcuts
+        );
     });
 
     it('draws no pad key on a cell that has no slot', () => {

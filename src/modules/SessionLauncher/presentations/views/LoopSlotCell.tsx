@@ -95,7 +95,7 @@ function LoopSlotText(props: LoopSlotTextProps): ReactElement {
 type LoopSlotContentProps = LoopSlotTextProps & {
     slotNumber: number;
     trackName: string;
-    keyShortcuts: string | undefined;
+    padKey: LoopSlotCellProps['padKey'];
     feedback: number;
     discRef: RefObject<HTMLButtonElement | null>;
     moreRef: RefObject<HTMLButtonElement | null>;
@@ -107,7 +107,7 @@ type LoopSlotContentProps = LoopSlotTextProps & {
 function LoopSlotContent({
     slotNumber,
     trackName,
-    keyShortcuts,
+    padKey,
     feedback,
     discRef,
     moreRef,
@@ -119,6 +119,8 @@ function LoopSlotContent({
     const { slot, description } = textProps;
     const { disc, recordKey } = description;
     const discVerb = disc.action === 'stop' ? 'Stop' : 'Play';
+    // The pad's key only ever plays, so no other disc may claim it.
+    const playsByKey = disc.action === 'play' && !disc.disabled;
     const recordLabel = recordKey.word === 'Finish' ? 'Finish' : 'Record or overdub';
 
     const toggleRecording = (): void => {
@@ -137,13 +139,14 @@ function LoopSlotContent({
 
     return (
         <>
+            {padKey ? <PadLetter label={padKey.label} /> : null}
             <LoopSlotDisc
                 ref={discRef}
                 slot={slot}
                 disc={disc}
                 lit={description.tint !== 'none'}
                 label={`${discVerb} slot ${slotNumber} on ${trackName}`}
-                keyShortcuts={keyShortcuts}
+                keyShortcuts={playsByKey ? padKey?.ariaKeyShortcuts : undefined}
                 onPress={pressDisc}
             />
             <LoopSlotText {...textProps} />
@@ -176,8 +179,18 @@ function LoopSlotContent({
     );
 }
 
-// The disc names the key for assistive technology, so the letter is for the eye only.
-function PadLetter({ label }: { label: string }): ReactElement {
+// The corner has room for one key glyph behind at most one modifier; anything longer runs under the disc.
+function fitsInCorner(label: string): boolean {
+    const glyphs = label.split(' ');
+    return glyphs.length <= 2 && glyphs.every((glyph) => glyph.length === 1);
+}
+
+// Assistive technology hears the key from the disc it plays, so the letter is for the eye only.
+function PadLetter({ label }: { label: string }): ReactElement | null {
+    if (!fitsInCorner(label)) {
+        return null;
+    }
+
     return (
         <span
             aria-hidden="true"
@@ -264,7 +277,6 @@ export const LoopSlotCell = ({
             data-tint={description?.tint ?? 'none'}
             className="loop-cell relative h-[67px] shrink-0 border-b border-l border-border-hairline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
-            {slot && padKey ? <PadLetter label={padKey.label} /> : null}
             {slot && description ? (
                 <LoopSlotContent
                     slot={slot}
@@ -274,7 +286,7 @@ export const LoopSlotCell = ({
                     discretePlayheadPosition={discretePlayheadPosition}
                     slotNumber={slotNumber}
                     trackName={trackName}
-                    keyShortcuts={padKey?.ariaKeyShortcuts}
+                    padKey={padKey}
                     feedback={feedback}
                     discRef={discRef}
                     moreRef={moreRef}
