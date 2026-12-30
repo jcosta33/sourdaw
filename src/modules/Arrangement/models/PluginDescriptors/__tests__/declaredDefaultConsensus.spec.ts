@@ -610,8 +610,8 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
         noPatchReason:
             'Toaster has no device-level default declaration. Its four descriptor parameters (masterGain, ' +
             'reverbMix, delayMix, swing) are kit-level and live in the store the kit loader seeds; ' +
-            '`models/ToasterKit.ts` exports pad identity (`DEFAULT_PAD_NAMES`, `DEFAULT_ENGINE_TYPES`, ' +
-            '`PAD_COLORS`) and no parameter values at all.',
+            '`models/ToasterKit.ts` exports pad identity (`DEFAULT_PAD_NAMES`, `DEFAULT_ENGINE_TYPES`) and no ' +
+            'parameter values at all; the shared `PAD_COLORS` palette lives in `utils/UI/padColors.ts`.',
         noPanelReason: '',
     },
     levain: {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { glutenPreviewLedger } from '../glutenParamPreviewLedger';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +16,8 @@ vi.mock('#/modules/Command/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({ updateDeviceParam: vi.fn() }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    clampDeviceParameterValue: ({ value }: { value: number }) => value,
+    derivedDeviceParameterValue: () => undefined,
     planStoredLinkedParameterWrites: () => ({
         writes: [{ paramId: 'threshold', saved: -12, engine: -12 }],
         changesProject: mocks.moves,
@@ -67,6 +70,7 @@ async function restingReleaseSends(deviceId: string): Promise<boolean> {
 
 describe('a gesture released while an earlier commit is saving', () => {
     beforeEach(() => {
+        glutenPreviewLedger.reset();
         mocks.executeUserAppAction.mockReset();
         mocks.moves = false;
     });

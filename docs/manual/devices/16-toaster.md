@@ -123,8 +123,8 @@ panel changes a pattern's length. A new step is off, velocity 80% if you turn it
 | Open step settings | Right-click         | L, or the menu key              |
 
 Tab moves from step to step. Velocity runs from 5% to 100%, and a stronger step is drawn stronger.
-Alt-drag counts from 50% where you press, not from the step's present velocity. Alt-drag does not
-turn a step on, and the velocity keys work only on a step that is on.
+Alt-drag counts from the step's present velocity. Alt-drag does not turn a step on, and the velocity
+keys work only on a step that is on.
 
 A step that is on shows what is set on it:
 

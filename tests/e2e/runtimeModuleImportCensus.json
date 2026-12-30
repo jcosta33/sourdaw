@@ -157,6 +157,14 @@
             "specifier": "/src/modules/Project/useCases/projectPersistence/getProjectSnapshotKey.ts"
         },
         {
+            "file": "tests/e2e/dutchOvenKeyboardProjectReopen.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectory.ts"
+        },
+        {
+            "file": "tests/e2e/dutchOvenKeyboardProjectReopen.spec.ts",
+            "specifier": "/src/modules/Project/repositories/project/projectDirectoryBinding.ts"
+        },
+        {
             "file": "tests/e2e/elasticTransientWorkerPerformance.spec.ts",
             "specifier": "/src/modules/Project/stores/projectStore.ts"
         },

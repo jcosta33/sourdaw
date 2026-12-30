@@ -230,6 +230,8 @@ export type AutomergeStorageTransactionControl = {
     readonly scope: AutomergeStorageTransactionScope;
     abort(): void;
     commit(): void;
+    /** Whether this open transaction has staged project truth. */
+    hasProjectWrites(): boolean;
     validateCommit(validator: () => string | null): void;
     validateDocument(
         docId: AutomergeStorageDocId,
