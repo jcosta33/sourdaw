@@ -85,7 +85,7 @@ fn clap_latency_restart_realigns_settled_native_callback_pcm() {
     assert_eq!(f64::from(engine.sample_rate()), LIVE_RATE);
 
     let path = fx.clap_path.clone();
-    let (wrapper, parameters) = call_on_ui_thread(ui.as_ref(), move || {
+    let (wrapper, parameters, latency_frames) = call_on_ui_thread(ui.as_ref(), move || {
         ClapWrapper::new(
             path.to_str().expect("CLAP path"),
             CLAP_VARIABLE_DELAY_PLUGIN_ID,
@@ -93,12 +93,12 @@ fn clap_latency_restart_realigns_settled_native_callback_pcm() {
         )
         .map(|wrapper| {
             let parameters = wrapper.get_parameters();
-            (wrapper, parameters)
+            let latency_frames = wrapper.latency_samples() as usize;
+            (wrapper, parameters, latency_frames)
         })
     })
     .expect("the CLAP construction reaches its UI thread")
     .expect("the variable-delay CLAP instance loads");
-    let latency_frames = wrapper.latency_samples() as usize;
     assert_eq!(latency_frames, 64);
     let state = AppState::default();
     let registration = register_runtime_with_engine(
@@ -132,12 +132,12 @@ fn clap_latency_restart_realigns_settled_native_callback_pcm() {
 
     let events = LatencyEvents::default();
     let latency_state = || {
-        runtime
-            .with_control(Duration::from_secs(2), |plugin| {
-                Ok::<_, String>((
+        state
+            .with_engine_plugin_on_ui_thread(INSTANCE, ui.as_ref(), |plugin| {
+                (
                     plugin.latency_samples() as usize,
                     plugin.has_pending_latency_change(),
-                ))
+                )
             })
             .expect("read the CLAP latency and pending restart")
     };
