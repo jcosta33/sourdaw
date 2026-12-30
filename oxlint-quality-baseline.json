@@ -10575,14 +10575,6 @@
             "count": 8
         }
     },
-    "src/modules/Fermenter/presentations/components/Oscilloscope.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Fermenter/presentations/components/__tests__/EffectsSection.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

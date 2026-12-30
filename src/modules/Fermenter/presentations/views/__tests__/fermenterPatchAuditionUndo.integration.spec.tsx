@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -102,6 +103,8 @@ import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwn
 import { selectFermenterFilterChoice } from '../../../useCases/selectFermenterFilterChoice';
 import { selectFermenterOscillatorEngine } from '../../../useCases/selectFermenterOscillatorEngine';
 import { FermenterPanel } from '../FermenterPanel';
+
+fillCommittedLoopSlotsPort();
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

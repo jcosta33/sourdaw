@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -15,6 +16,8 @@ import { saveProject } from '../projectPersistence/saveProject/saveProject';
 import type { ProjectStoreState } from '../../stores/projectStore';
 import type { BuiltProjectData } from '../projectPersistence/fileIO/buildProjectData';
 import type { ExternalPluginCaptureOutcome } from '../projectPersistence/saveProject/captureExternalPluginStates';
+
+fillCommittedLoopSlotsPort();
 
 const { emit } = vi.hoisted(() => ({
     emit: vi.fn(),
