@@ -21,11 +21,9 @@ import { getPlannedActionAffectedIds } from '../getPlannedActionAffectedIds';
 import { getProjectContext } from '../getProjectContext';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
+
 import { reproposalSupport } from './reproposalSupport';
-import {
-    type ReproposePendingChatActionsInput,
-    type ReproposePendingChatActionsResult,
-} from './types';
+import { type ReproposePendingChatActionsInput, type ReproposePendingChatActionsResult } from './types';
 
 type WorkingBatch = NonNullable<PendingAppActionConfirmation['approvalSnapshot']['commandBatch']>;
 

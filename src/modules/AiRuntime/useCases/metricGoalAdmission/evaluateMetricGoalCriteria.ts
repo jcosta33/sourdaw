@@ -237,10 +237,10 @@ function targetComparison(
     context: ObservationContext
 ) {
     const initial = observation({ goal, targetId: id, hash: prefix.after, side: 'baseline', context });
-    const before =
-        prefix.before === null
-            ? initial
-            : observation({ goal, targetId: id, hash: prefix.before, side: 'preview', context });
+    let before = initial;
+    if (prefix.before !== null) {
+        before = observation({ goal, targetId: id, hash: prefix.before, side: 'preview', context });
+    }
     const after = observation({ goal, targetId: id, hash: prefix.after, side: 'preview', context });
     const final = observation({
         goal,
@@ -270,13 +270,7 @@ type CriterionTargetsInput = {
     initialFailure: Failure | null;
 };
 
-function criterionTargets({
-    goal,
-    prefix,
-    context,
-    reference,
-    initialFailure,
-}: CriterionTargetsInput) {
+function criterionTargets({ goal, prefix, context, reference, initialFailure }: CriterionTargetsInput) {
     const baseline: number[] = [];
     const observed: number[] = [];
     const initialFigures: number[] = [];

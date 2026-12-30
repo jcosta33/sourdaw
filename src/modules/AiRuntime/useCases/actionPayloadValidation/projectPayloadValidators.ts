@@ -1,9 +1,4 @@
-import {
-    hasExactKeys,
-    hasNoPayload,
-    isNonNegativeNumber,
-    isObj,
-} from '#/utils/payloadValidationPrimitives';
+import { hasExactKeys, hasNoPayload, isNonNegativeNumber, isObj } from '#/utils/payloadValidationPrimitives';
 
 import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';

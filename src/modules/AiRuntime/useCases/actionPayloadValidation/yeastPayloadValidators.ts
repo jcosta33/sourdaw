@@ -43,9 +43,7 @@ function hasValidYeastArpStepKeys(value: Record<string, unknown>): boolean {
 }
 
 function hasValidYeastArpStepType(value: Record<string, unknown>): boolean {
-    return (
-        isString(value.stepType) && YEAST_STEP_TYPES.has(value.stepType) && isYeastNoteSelector(value.noteSelector)
-    );
+    return isString(value.stepType) && YEAST_STEP_TYPES.has(value.stepType) && isYeastNoteSelector(value.noteSelector);
 }
 
 function hasValidYeastArpVelocity(value: Record<string, unknown>): boolean {
@@ -67,11 +65,7 @@ function hasValidYeastArpOffsets(value: Record<string, unknown>): boolean {
 }
 
 function hasValidYeastArpProbability(value: Record<string, unknown>): boolean {
-    return (
-        isInRange(value.probability, 0, 1) &&
-        isInRange(value.ratchet, 1, 4) &&
-        Number.isInteger(value.ratchet)
-    );
+    return isInRange(value.probability, 0, 1) && isInRange(value.ratchet, 1, 4) && Number.isInteger(value.ratchet);
 }
 
 function isYeastArpStep(value: unknown): boolean {

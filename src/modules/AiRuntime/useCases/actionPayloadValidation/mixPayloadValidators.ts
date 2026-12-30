@@ -1,11 +1,5 @@
 import { hasAdmissibleLevel, LEVEL_PAYLOAD_FIELDS } from '#/utils/levelPayloadFields';
-import {
-    hasExactKeys,
-    hasOnlyKeys,
-    isInRange,
-    isObj,
-    isOptionalOwn,
-} from '#/utils/payloadValidationPrimitives';
+import { hasExactKeys, hasOnlyKeys, isInRange, isObj, isOptionalOwn } from '#/utils/payloadValidationPrimitives';
 
 import { normalizeSafeProjectName } from '../../validators/normalizeSafeProjectName';
 

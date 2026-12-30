@@ -1,10 +1,5 @@
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
-import {
-    hasExactKeys,
-    hasOnlyKeys,
-    isNumber,
-    isObj,
-} from '#/utils/payloadValidationPrimitives';
+import { hasExactKeys, hasOnlyKeys, isNumber, isObj } from '#/utils/payloadValidationPrimitives';
 
 import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';

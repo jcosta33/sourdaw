@@ -14,6 +14,5 @@ type TransportContributedActionType = keyof typeof transportTimelinePayloadValid
 
 export type OwnedPayloadValidatorPool = {
     [ActionType in Exclude<RuntimeActionType, TransportContributedActionType>]?:
-        | PayloadValidator<ActionType>
-        | 'unchecked';
+        PayloadValidator<ActionType> | 'unchecked';
 };

@@ -136,9 +136,7 @@ function projectMeasuredPreview(
  * Each side is read from its own approval snapshot, so the diff compares the two batches exactly as
  * each was put to the user.
  */
-function projectPreviousProposalDiff(
-    confirmation: PendingAppActionConfirmation
-): ApprovalPreviousProposalDiff | null {
+function projectPreviousProposalDiff(confirmation: PendingAppActionConfirmation): ApprovalPreviousProposalDiff | null {
     if (confirmation.supersedes === null) {
         return null;
     }
