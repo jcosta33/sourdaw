@@ -53,6 +53,7 @@ import {
     rawGainLane,
     recordFader,
     resetHistory,
+    setCursorBeat,
     setupGainWritePassFixture,
     swipeFirstPass,
     teardownGainWritePassFixture,
@@ -181,6 +182,70 @@ describe('Gain Write pass comp through production composition', () => {
         expect(rawBrief()).toEqual(brief);
         expect(undoStore.value?.past).toHaveLength(1);
         expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('retains the actual prior exterior when a longer Write pass overwrites a newly covered range', async () => {
+        await recordFader(0.4);
+        const earlierPasses = structuredClone(gainLane().writePassComp!.passes);
+        const original = earlierPasses.find((pass) => pass.kind === 'original');
+        expect(original?.points.every((point) => point.value === 0.2)).toBe(true);
+        expect(getAutomationValueAtBeat(gainLane().id, 9)).toBeCloseTo(0.35, 8);
+        await act(async () => {
+            await insertAutomationLanePoints(gainLane(), {
+                kind: 'point',
+                point: { beat: 9, value: 0.55, curve: 'linear', tension: 0 },
+            });
+        });
+        const priorPoint = structuredClone(gainLane().points.find((point) => point.beat === 9));
+        const priorValue = getAutomationValueAtBeat(gainLane().id, 9);
+        expect(priorValue).toBeCloseTo(0.55, 8);
+        expect(priorPoint?.id).toBeDefined();
+        await recordFader(0.7, [[2, 0.7]], () => setCursorBeat(10));
+        const longer = structuredClone(gainLane());
+        const comp = longer.writePassComp;
+        if (!comp) {
+            throw new Error('Expected the longer recorded Gain pass.');
+        }
+        expect(getAutomationValueAtBeat(longer.id, 9)).toBeCloseTo(0.7, 8);
+        expect(comp.passes.filter((pass) => earlierPasses.some((earlier) => earlier.id === pass.id))).toEqual(
+            earlierPasses
+        );
+        const source = comp.passes.find(
+            (pass) => pass.kind === 'original' && pass.startBeat <= 8.5 && pass.endBeat >= 9.5
+        );
+        expect(source).toBeDefined();
+        if (!source) {
+            throw new Error('Expected the actual prior source covering the newly overwritten Gain range.');
+        }
+        expect(source.points).toContainEqual(priorPoint);
+        const exteriorBeats = [1, 8.25, 9.5, 9.75, 11];
+        const exteriorValues = exteriorBeats.map((beat) => getAutomationValueAtBeat(longer.id, beat));
+        resetHistory();
+        await act(async () => {
+            await insertAutomationLanePoints(gainLane(), {
+                kind: 'recorded-pass-region',
+                passId: source.id,
+                startBeat: 8.5,
+                endBeat: 9.5,
+            });
+        });
+        const selected = structuredClone(gainLane());
+        expect(getAutomationValueAtBeat(selected.id, 9)).toBe(priorValue);
+        expect(exteriorBeats.map((beat) => getAutomationValueAtBeat(selected.id, beat))).toEqual(exteriorValues);
+        expect(selected.writePassComp?.passes).toEqual(comp.passes);
+        expect(selected.writePassComp?.selection).toContainEqual({ passId: source.id, startBeat: 8.5, endBeat: 9.5 });
+        expect(rawGainLane()).toEqual(selected);
+        expect(undoStore.value?.past).toHaveLength(1);
+        await act(async () => {
+            expect((await undo()).headConsumed).toBe(true);
+        });
+        expect(gainLane()).toEqual(longer);
+        expect(rawGainLane()).toEqual(longer);
+        await act(async () => {
+            await redo();
+        });
+        expect(gainLane()).toEqual(selected);
+        expect(rawGainLane()).toEqual(selected);
     });
 
     it('moves recorded Gain sources and selection through Insert Time with exact undo and redo', async () => {
