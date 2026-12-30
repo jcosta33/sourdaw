@@ -70,19 +70,16 @@ test.describe('Launch Screen & Project Entry', () => {
             expect(overflow).toBeLessThanOrEqual(0);
         });
 
-        test('scrolls the heading and tabs away with the cards', async ({ page }) => {
+        test('scrolls the tabs away with the cards', async ({ page }) => {
             await page.setViewportSize({ width: 1000, height: 700 });
             await wait_for_launch_first_paint(page);
-            const heading = page.getByRole('heading', { name: 'Create a project' });
             const tab_list = page.getByRole('tablist', { name: 'Template category' });
             const last_card = page.getByRole('tabpanel').getByRole('button').last();
-            const heading_box = await boxOf(heading, 'Gallery heading');
             const tabs_box = await boxOf(tab_list, 'Template category tabs');
 
             await last_card.scrollIntoViewIfNeeded();
 
             await expect(last_card).toBeInViewport({ ratio: 1 });
-            expect((await boxOf(heading, 'Gallery heading')).y).toBeLessThan(heading_box.y);
             expect((await boxOf(tab_list, 'Template category tabs')).y).toBeLessThan(tabs_box.y);
         });
 
@@ -90,7 +87,7 @@ test.describe('Launch Screen & Project Entry', () => {
             const launch_screen = page.getByLabel('Sourdaw — start a project');
             await launch_screen.waitFor({ state: 'visible' });
 
-            await expect(page.getByRole('heading', { name: 'Create a project' })).toBeVisible();
+            await expect(page.getByRole('region', { name: 'Create a project' })).toBeVisible();
             await expect(page.getByRole('button', { name: 'Empty Project' })).toHaveCount(0);
             await expect(page.getByRole('button', { name: 'EDM' })).toBeVisible();
             await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
@@ -104,22 +101,22 @@ test.describe('Launch Screen & Project Entry', () => {
         test('Template view keeps its place and card size under every category filter', async ({ page }) => {
             await page.getByLabel('Sourdaw — start a project').waitFor({ state: 'visible' });
 
-            const heading = page.getByRole('heading', { name: 'Create a project' });
+            const plate = page.getByRole('region', { name: 'Create a project' });
             const tab_list = page.getByRole('tablist', { name: 'Template category' });
             const card = page.getByRole('button', { name: 'Cinematic' });
-            await expect(heading).toBeVisible();
+            await expect(plate).toBeVisible();
             await expect(card).toBeVisible();
 
-            const heading_box = await boxOf(heading, 'Gallery heading');
+            const plate_box = await boxOf(plate, 'Template plate');
             const tabs_box = await boxOf(tab_list, 'Template category tabs');
             const all_card_box = await boxOf(card, 'Cinematic card');
 
             for (const name of ['Music', 'Demos', 'Podcast', 'Film']) {
                 await page.getByRole('tab', { name, exact: true }).click();
                 await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
-                const heading_now = await boxOf(heading, 'Gallery heading');
+                const plate_now = await boxOf(plate, 'Template plate');
                 const tabs_now = await boxOf(tab_list, 'Template category tabs');
-                expect(Math.abs(heading_now.y - heading_box.y)).toBeLessThanOrEqual(1);
+                expect(Math.abs(plate_now.y - plate_box.y)).toBeLessThanOrEqual(1);
                 expect(Math.abs(tabs_now.y - tabs_box.y)).toBeLessThanOrEqual(1);
             }
 
@@ -194,10 +191,10 @@ test.describe('Launch Screen & Project Entry', () => {
 
             await page.getByRole('button', { name: 'All projects…' }).click();
             await expect(page.getByRole('heading', { name: 'All projects' })).toBeVisible();
-            await expect(page.getByRole('heading', { name: 'Create a project' })).toHaveCount(0);
+            await expect(page.getByRole('region', { name: 'Create a project' })).toHaveCount(0);
 
             await page.getByRole('button', { name: 'Back to home' }).click();
-            await expect(page.getByRole('heading', { name: 'Create a project' })).toBeVisible();
+            await expect(page.getByRole('region', { name: 'Create a project' })).toBeVisible();
             await expect(page.locator('#launch-new-project')).toBeVisible();
         });
 

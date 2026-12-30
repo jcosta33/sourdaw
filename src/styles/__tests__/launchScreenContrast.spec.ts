@@ -7,7 +7,6 @@ import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/th
 /** The two ends of a plate's sheet. */
 const PLATE = ['--surface-plate-top', '--surface-base'] as const;
 const FIELD = ['--color-recess-floor'] as const;
-const BETWEEN_PLATES = ['--surface-deep'] as const;
 
 type Pairing = {
     what: string;
@@ -24,7 +23,6 @@ const PAIRINGS: readonly Pairing[] = [
     { what: 'the drop text', colour: '--color-text-secondary', grounds: FIELD, least: 4.5 },
     { what: 'the drop drawing', colour: '--color-label-unavailable', grounds: FIELD, least: 3 },
     { what: 'the drop drawing while files are held', colour: '--color-lit', grounds: FIELD, least: 3 },
-    { what: 'the bottom strip', colour: '--color-text-tertiary', grounds: BETWEEN_PLATES, least: 4.5 },
     { what: 'the focus outline', colour: '--color-border-focus', grounds: [...PLATE, ...FIELD], least: 3 },
 ];
 

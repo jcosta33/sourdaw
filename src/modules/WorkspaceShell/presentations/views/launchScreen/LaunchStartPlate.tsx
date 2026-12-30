@@ -8,14 +8,14 @@ import { cn } from '#/utils/Styles/cn';
 import { SourdawLogo } from '../../components/SourdawLogo';
 
 import { LaunchDropField } from './LaunchDropField';
-import { formatRelativeTime, getRecentRowId, launchTagline, type RecentProject } from './launchShared';
+import { formatRelativeTime, getRecentRowId, type RecentProject } from './launchShared';
 import { type LaunchFlow } from './useLaunchFlow';
 
 type FlowProps = {
     flow: LaunchFlow;
 };
 
-/** The logo and name, side by side. On a first visit they stand large, one above the other, if there is room. */
+/** The logo and name, side by side. On a first visit they stand large, one above the other, where there is room. */
 const LaunchMark = ({ firstVisit }: { firstVisit: boolean }): ReactElement => (
     <div
         className={cn(
@@ -32,26 +32,15 @@ const LaunchMark = ({ firstVisit }: { firstVisit: boolean }): ReactElement => (
                     '[@media(min-width:960px)_and_(min-height:780px)]:-mt-0.5 [@media(min-width:960px)_and_(min-height:780px)]:-ml-[18px] [@media(min-width:960px)_and_(min-height:780px)]:size-[132px]'
             )}
         />
-        <div className="min-w-0">
-            <h1
-                className={cn(
-                    'text-2xl leading-7 tracking-[-0.005em]',
-                    firstVisit &&
-                        '[@media(min-width:960px)_and_(min-height:780px)]:mt-2 [@media(min-width:960px)_and_(min-height:780px)]:text-[34px] [@media(min-width:960px)_and_(min-height:780px)]:leading-10'
-                )}
-            >
-                Sourdaw
-            </h1>
-            <p
-                className={cn(
-                    'mt-0.5 text-xs leading-[15px] text-text-tertiary',
-                    firstVisit &&
-                        '[@media(min-width:960px)_and_(min-height:780px)]:text-[13px] [@media(min-width:960px)_and_(min-height:780px)]:leading-[1.3]'
-                )}
-            >
-                {launchTagline}
-            </p>
-        </div>
+        <h1
+            className={cn(
+                'min-w-0 text-2xl leading-7 tracking-[-0.005em]',
+                firstVisit &&
+                    '[@media(min-width:960px)_and_(min-height:780px)]:mt-2 [@media(min-width:960px)_and_(min-height:780px)]:text-[34px] [@media(min-width:960px)_and_(min-height:780px)]:leading-10'
+            )}
+        >
+            Sourdaw
+        </h1>
     </div>
 );
 
@@ -97,10 +86,10 @@ const LaunchRecents = ({ flow }: FlowProps): ReactElement | null => {
         if (flow.storedProjects.length === 0 && flow.storedProjectsError === null) {
             return null;
         }
-        return <AllProjectsLink flow={flow} className="mt-[26px] self-start" />;
+        return <AllProjectsLink flow={flow} className="mt-5 self-start" />;
     }
     return (
-        <div className="mt-[26px]">
+        <div className="mt-5">
             <div className="flex items-center justify-between gap-2">
                 <h2 className="leading-[18px] text-text-secondary">Recent Projects</h2>
                 <AllProjectsLink flow={flow} />
@@ -150,7 +139,6 @@ const LaunchDawKeys = ({ flow }: FlowProps): ReactElement => {
 
 /** The left plate: start something of your own, or go back to it. */
 export const LaunchStartPlate = ({ flow }: FlowProps): ReactElement => {
-    const captionId = useId();
     const firstVisit = flow.recentProjects.length === 0;
 
     return (
@@ -165,18 +153,14 @@ export const LaunchStartPlate = ({ flow }: FlowProps): ReactElement => {
                 size="xl"
                 fullWidth
                 id="launch-new-project"
-                aria-describedby={captionId}
                 className="mt-6"
                 onClick={flow.handleNewProject}
             >
                 <Plus className="size-4" aria-hidden="true" />
                 New Project
             </Button>
-            <p id={captionId} className="mt-2 text-[11px] leading-[15px] text-text-tertiary">
-                Start with an empty project
-            </p>
             <LaunchRecents flow={flow} />
-            <LaunchDropField holding={flow.isDragOver} className={firstVisit ? 'mt-[38px]' : 'mt-5'} />
+            <LaunchDropField holding={flow.isDragOver} className="mt-5" />
             <LaunchDawKeys flow={flow} />
         </div>
     );

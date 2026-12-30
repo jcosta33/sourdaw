@@ -27,11 +27,11 @@ const LAYOUTS = {
         demos: DIALOG_COLUMNS,
     },
     launch: {
-        headRow: '@min-[568px]:flex-row @min-[568px]:items-center @min-[568px]:gap-6',
-        // Whatever holds the gallery scrolls all of it.
+        // No heading stands beside the tabs here, and whatever holds the gallery scrolls all of it.
+        headRow: '',
         panel: '',
-        tabs: '@min-[568px]:shrink-0',
-        tabsBesideHeading: '@min-[568px]:ml-auto',
+        tabs: '',
+        tabsBesideHeading: '',
         templates: cn(LAUNCH_COLUMNS, 'min-[960px]:@min-[802px]:grid-cols-5'),
         demos: LAUNCH_COLUMNS,
     },
@@ -39,7 +39,6 @@ const LAYOUTS = {
 
 type TemplateGroupProps = {
     title: string;
-    caption: string;
     columns: string;
     format: 'template' | 'demo';
     templates: readonly TemplateCardTemplate[];
@@ -47,20 +46,9 @@ type TemplateGroupProps = {
     disabled: boolean;
 };
 
-const TemplateGroup = ({
-    title,
-    caption,
-    columns,
-    format,
-    templates,
-    onSelect,
-    disabled,
-}: TemplateGroupProps): ReactElement => (
+const TemplateGroup = ({ title, columns, format, templates, onSelect, disabled }: TemplateGroupProps): ReactElement => (
     <section className="mt-6 first:mt-3.5">
-        <div className="mb-2.5 flex items-baseline gap-2.5">
-            <h3 className="text-[13px] leading-[18px] text-muted-foreground">{title}</h3>
-            <p className="min-w-0 truncate text-[11px] leading-[15px] text-text-tertiary">{caption}</p>
-        </div>
+        <h3 className="mb-2.5 text-[13px] leading-[18px] text-muted-foreground">{title}</h3>
         <div className={cn('grid gap-x-4 gap-y-[18px]', columns)}>
             {templates.map((template) => (
                 <TemplateCard
@@ -129,7 +117,6 @@ export const TemplateGallery = ({
                 {starters.length > 0 ? (
                     <TemplateGroup
                         title="Templates"
-                        caption="Pre-baked recipes"
                         columns={classes.templates}
                         format="template"
                         templates={starters}
@@ -140,7 +127,6 @@ export const TemplateGallery = ({
                 {demos.length > 0 ? (
                     <TemplateGroup
                         title="Demos"
-                        caption="Hear what's cooking"
                         columns={classes.demos}
                         format="demo"
                         templates={demos}

@@ -15,7 +15,7 @@ test.describe('Template Filtering and Loading', () => {
         const launch_screen = page.getByLabel('Sourdaw — start a project');
         await launch_screen.waitFor({ state: 'visible' });
 
-        await expect(page.getByRole('heading', { name: 'Create a project' })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Create a project' })).toBeVisible();
 
         await expect(page.getByRole('button', { name: 'EDM' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();

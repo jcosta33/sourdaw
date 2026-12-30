@@ -238,7 +238,7 @@ test.describe('Launch Screen Back Navigation', () => {
         await expect(page.getByRole('heading', { name: 'All projects' })).toBeVisible();
 
         await page.getByRole('button', { name: 'Back to home' }).click();
-        await expect(page.getByRole('heading', { name: 'Create a project' })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Create a project' })).toBeVisible();
         await expect(page.locator('#launch-new-project')).toBeVisible();
     });
 });

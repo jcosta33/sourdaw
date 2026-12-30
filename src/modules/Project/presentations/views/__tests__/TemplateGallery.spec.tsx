@@ -32,8 +32,8 @@ describe('TemplateGallery', () => {
 
         const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
         expect(headings).toEqual(['Templates', 'Demos']);
-        expect(screen.getByText('Pre-baked recipes')).toBeInTheDocument();
-        expect(screen.getByText("Hear what's cooking")).toBeInTheDocument();
+        expect(screen.queryByText('Pre-baked recipes')).not.toBeInTheDocument();
+        expect(screen.queryByText("Hear what's cooking")).not.toBeInTheDocument();
     });
 
     it.each([
@@ -139,10 +139,8 @@ describe('TemplateGallery', () => {
         expect(screen.getByRole('tabpanel')).toHaveClass('[scrollbar-gutter:stable]');
     });
 
-    it('leaves the scrolling to whatever holds it on the launch shelf, so the heading moves with the cards', () => {
-        render(
-            <TemplateGallery layout="launch" templates={TEMPLATES} onSelect={vi.fn()} heading={<h2>New project</h2>} />
-        );
+    it('leaves the scrolling to whatever holds it on the launch shelf, so the tabs move with the cards', () => {
+        render(<TemplateGallery layout="launch" templates={TEMPLATES} onSelect={vi.fn()} />);
 
         const panel = screen.getByRole('tabpanel');
         expect(panel).toHaveClass('p-2');

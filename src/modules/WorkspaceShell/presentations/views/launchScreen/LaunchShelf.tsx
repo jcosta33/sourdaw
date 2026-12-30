@@ -12,38 +12,34 @@ type FlowProps = {
 
 const SHELF_CLASS = 'daw-panel-surface flex min-h-0 min-w-0 flex-col rounded-[6px] px-[19px] pt-[21px]';
 
-const ShelfHeading = (): ReactElement => (
-    <div className="min-w-0">
-        <h2 className="text-xl">Create a project</h2>
-        <p className="mt-0.5 text-xs leading-[15px] text-text-tertiary">
-            Start empty, use a template, or explore a demo.
-        </p>
-    </div>
-);
-
 /** The right plate: start from something made. */
 export const LaunchShelf = ({ flow }: FlowProps): ReactElement => {
+    const headingId = useId();
     // The New Project key starts the empty project, so it has no card here.
     const recipes = flow.templates.filter((template) => template.category !== 'empty');
 
     return (
-        // With two columns the whole plate scrolls, heading and tabs with the cards. The gallery pads 8px below
-        // its last card, which makes up the plate's foot.
-        <div
+        // With two columns the whole plate scrolls, tabs with the cards. The gallery pads 8px below its last
+        // card, which makes up the plate's foot.
+        <section
+            aria-labelledby={headingId}
             className={cn(
                 SHELF_CLASS,
-                'pb-[11px] min-[960px]:overflow-x-hidden min-[960px]:overflow-y-auto',
+                'relative pb-[11px] min-[960px]:overflow-x-hidden min-[960px]:overflow-y-auto',
                 'min-[960px]:[scrollbar-gutter:stable]'
             )}
         >
+            {/* The tabs and cards say what this is; the name is for the outline a screen reader walks. */}
+            <h2 id={headingId} className="sr-only">
+                Create a project
+            </h2>
             <TemplateGallery
                 layout="launch"
-                heading={<ShelfHeading />}
                 templates={recipes}
                 onSelect={flow.handleTemplateSelect}
                 className="shrink-0"
             />
-        </div>
+        </section>
     );
 };
 

@@ -230,9 +230,10 @@ describe('LaunchScreen', () => {
 
         render(<LaunchScreen exiting={false} />);
 
-        expect(screen.getByRole('heading', { name: 'Create a project' })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Create a project' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 2, name: 'Create a project' })).toHaveClass('sr-only');
         const newProject = screen.getByRole('button', { name: 'New Project' });
-        expect(newProject).toHaveAccessibleDescription('Start with an empty project');
+        expect(newProject).not.toHaveAccessibleDescription();
         expect(newProject).toHaveAttribute('data-variant', 'primary');
         expect(newProject).toHaveAttribute('data-size', 'xl');
         const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
@@ -251,6 +252,28 @@ describe('LaunchScreen', () => {
 
         expect(screen.getByRole('button', { name: 'Basic Band' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Empty Project' })).not.toBeInTheDocument();
+    });
+
+    it('writes no line that only decorates the screen', () => {
+        mocks.getTemplates.mockReturnValue([
+            { id: 'basic-band', name: 'Basic Band', description: 'A band', category: 'music' },
+            { id: 'demo', name: 'Demo Session', description: 'A demo', category: 'demo' },
+        ]);
+
+        render(<LaunchScreen exiting={false} />);
+
+        expect(screen.getByRole('heading', { level: 1, name: 'Sourdaw' }).nextElementSibling).toBeNull();
+        for (const line of [
+            'Start with an empty project',
+            'Start empty, use a template, or explore a demo.',
+            'Pre-baked recipes',
+            "Hear what's cooking",
+            'Sourdaw Studio · Time to cook',
+        ]) {
+            expect(screen.queryByText(line)).not.toBeInTheDocument();
+        }
+        expect(screen.getByText('Drop audio or MIDI to start instantly')).toBeInTheDocument();
+        expect(screen.getByText('Import from Ableton, Bitwig, Studio One…')).toBeInTheDocument();
     });
 
     it('starts with the focus on New Project', () => {

@@ -19,20 +19,6 @@ export const LOADING_QUIPS = [
     'Almost golden brown…',
 ];
 
-const FALLBACK_TAGLINE = 'Fresh beats, zero preservatives.';
-const BREAD_TAGLINES = [
-    FALLBACK_TAGLINE,
-    'Let it rise. Then drop it.',
-    'Knead it. Proof it. Ship it.',
-    'The best thing since sliced tracks.',
-    'Baked from scratch, mixed to perfection.',
-    'Your starter is ready.',
-    'Good music takes time to proof.',
-    'Roll up your sleeves.',
-];
-
-export const launchTagline = BREAD_TAGLINES[Math.floor(Math.random() * BREAD_TAGLINES.length)] ?? FALLBACK_TAGLINE;
-
 export const RECENT_PROJECTS_LIMIT = 10;
 export const PROJECT_ACTIVATION_FAILURE_MESSAGE = 'Failed to create a new project.';
 export const UNSUPPORTED_DROP_MESSAGE = 'No supported audio or MIDI files were dropped.';
