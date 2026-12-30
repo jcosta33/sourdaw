@@ -56,7 +56,7 @@ function decode(bytes: Uint8Array, bits: 24 | 32): Wav {
     expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
     let data: Buffer | undefined;
     let formatSeen = false;
-    for (let offset = 12; offset + 8 <= wav.length; ) {
+    for (let offset = 12; offset + 8 <= wav.length;) {
         const name = wav.toString('ascii', offset, offset + 4);
         const size = wav.readUInt32LE(offset + 4);
         const start = offset + 8;
