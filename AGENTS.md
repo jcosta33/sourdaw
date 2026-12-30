@@ -105,16 +105,22 @@ point callers use and compares behavior and public types before and after.
 
 All lanes share RAM, disk, processes, stash and author locks. Run commands sequentially
 within a lane. Checking is owned by pull request CI and Nightly: do not run local test, lint,
-typecheck, format, build, preflight or resource-guard checks. Fix the named cause and push for
-exact-head CI.
+typecheck, format, build, preflight or resource-guard checks, except the advisory app-boot
+admission probe below. Fix the named cause and push for exact-head CI.
+
+Before booting the app for manual testing, it is advisable to check headroom with the guard's
+admission probe for a 4 GiB run: `pnpm guard --profile extended --max-rss-mib 4096 -- node -e ""`.
+If it reports memory or disk pressure, free resources or proceed at your discretion. The probe is
+advisory, is not a delivery gate, and does not guard the running app.
 
 ## Checks
 
 Pull request CI owns checking. Push the lane and let the exact-head required `Health gates` decide
 the result; Nightly owns the complete unit suite. Do not run local test, lint, typecheck, format,
-unit, end-to-end, build, preflight or resource-guard checks, and do not reproduce a CI failure
-locally. Fix the named cause and push the lane for fresh CI. Optional human verification may
-inform the PR but is never a delivery gate. Follow the
+unit, end-to-end, build, preflight or resource-guard checks (the advisory app-boot admission probe
+in Resource Safety is the only exception), and do not reproduce a CI failure locally. Fix the named
+cause and push the lane for fresh CI. Optional human verification may inform the PR but is never a
+delivery gate. Follow the
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
 
