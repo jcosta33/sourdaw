@@ -29,6 +29,7 @@ type Tone =
     | 'indigo'
     | 'sage'
     | 'copper'
+    | 'crust'
     | 'gluten'
     | 'fermenter'
     | 'toaster';
@@ -46,6 +47,7 @@ const TONE_COLORS: Record<Tone, string> = {
     indigo: 'var(--color-accent-indigo)',
     sage: 'var(--color-accent-sage)',
     copper: 'var(--color-accent-copper)',
+    crust: 'var(--color-device-crust)',
     gluten: 'var(--color-device-gluten)',
     fermenter: 'var(--color-device-fermenter)',
     toaster: 'var(--color-device-toaster)',
