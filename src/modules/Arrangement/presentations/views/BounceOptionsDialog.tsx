@@ -178,14 +178,18 @@ export const BounceOptionsDialog = ({
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             {/* The 1px border is part of the 480px, so the 23px side paddings put the content 24px in. */}
-            <DialogContent frame="flush" showCloseButton={false} className="w-[480px] sm:max-w-[calc(100%-2rem)]">
+            <DialogContent
+                frame="flush"
+                showCloseButton={false}
+                className="flex max-h-[calc(100dvh-2rem)] w-[480px] flex-col sm:max-w-[calc(100%-2rem)]"
+            >
                 <div className="pt-[18px] pr-[53px] pb-[13px] pl-[23px]">
                     <DialogTitle className="text-xl leading-[26px] font-light wrap-anywhere">
                         Bounce {track.name}
                     </DialogTitle>
                 </div>
 
-                <div className="flex flex-col gap-5 px-[23px] pb-5">
+                <div className="flex min-h-0 scroll-py-2 flex-col gap-5 overflow-y-auto px-[23px] pb-5">
                     <DialogDescription className="text-caption leading-[15px] text-text-tertiary">
                         Render this track to a high-quality audio clip.
                     </DialogDescription>
@@ -218,7 +222,7 @@ export const BounceOptionsDialog = ({
                     </div>
                 </div>
 
-                <div aria-hidden="true" className="daw-groove-x h-0.5" />
+                <div aria-hidden="true" className="daw-groove-x h-0.5 shrink-0" />
                 <Row justify="end" gap={3} className="px-[23px] py-[15px]">
                     <Button variant="ghost" onClick={() => onOpenChange(false)}>
                         Cancel
