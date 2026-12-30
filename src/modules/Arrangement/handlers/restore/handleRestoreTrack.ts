@@ -96,6 +96,15 @@ function appendRestoredVcaEffects(
     }
 }
 
+function stageCommittedLoopRestore(
+    committedLoopSlots: Extract<AppAction, { type: 'restoreTrack' }>['payload']['committedLoopSlots']
+): (() => void) | undefined {
+    if (committedLoopSlots === undefined || committedLoopSlots.length === 0) {
+        return undefined;
+    }
+    return trackLoopOwnership.read('restoreTrack').stageRestore(committedLoopSlots);
+}
+
 /**
  * Inverse-action handler for `removeTrack`. Replays snapshot data carried in the
  * action payload — does not compute state itself.
@@ -115,7 +124,6 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
     validate: (action, context) => restoreStateMatches(action, context),
     execute: (alpha, context) => {
         const {
-            committedLoopSlots = [],
             trackKind,
             trackParentId,
             wasSelected,
@@ -131,7 +139,6 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
         if (!state || !restored || !restoreStateMatches(alpha)) {
             return { status: 'conflict' };
         }
-        const loopOwnership = committedLoopSlots.length > 0 ? trackLoopOwnership.read('restoreTrack') : undefined;
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
         const tracks = buildRestoredTracks(state.tracks, alpha.payload, restored.track);
         if (!restoredTracksHaveValidMidiOutputRoutes(alpha, tracks, context)) {
@@ -147,7 +154,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             selectedTrackId,
         });
 
-        const finalizeLoopRestore = loopOwnership?.stageRestore(committedLoopSlots);
+        const finalizeLoopRestore = stageCommittedLoopRestore(alpha.payload.committedLoopSlots);
 
         restoreTrackSatellitesAndMidi(alpha.payload, restored.takeLanes);
 
