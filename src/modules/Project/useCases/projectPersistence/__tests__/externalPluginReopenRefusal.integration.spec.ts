@@ -49,7 +49,6 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { externalPluginActivationStore } from '#/modules/PluginHost/stores';
 import { clearLoadedExternalPlugins } from '#/modules/PluginHost/useCases';
-import type { activateExternalPlugin } from '#/modules/PluginHost/useCases';
 import { bytesToBase64 } from '#/utils/base64';
 
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
@@ -66,11 +65,11 @@ import { initPluginStateDirtyTracking } from '../saveProject/initPluginStateDirt
 import { initProjectDirtyTracking } from '../saveProject/initProjectDirtyTracking';
 import { saveProject } from '../saveProject/saveProject';
 
+import type { activateExternalPlugin } from '#/modules/PluginHost/useCases';
+
 const bridge = vi.hoisted(() => ({
     invoke: vi.fn<(command: string, args?: { instanceId?: string; pluginId?: string }) => Promise<unknown>>(),
-    binaryWrite: vi.fn<
-        (input: { command: string; bytes: Uint8Array; positionalMeta?: string[] }) => Promise<void>
-    >(),
+    binaryWrite: vi.fn<(input: { command: string; bytes: Uint8Array; positionalMeta?: string[] }) => Promise<void>>(),
 }));
 
 vi.mock('#/utils/desktopBridge', async (importOriginal) => ({
