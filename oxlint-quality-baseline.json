@@ -13309,7 +13309,7 @@
     },
     "src/modules/TimelineEditor/presentations/helpers/pianoRollConstants.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 5
+            "count": 1
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/pianoRollOpeningScroll.ts": {

@@ -65,6 +65,7 @@ import {
 } from '../applyPianoRollTakeMenuAction';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../editPianoRollTakeNote';
 import { ROW_HEIGHT } from '../pianoRollConstants';
+import { createPianoRollPointedSignal } from '../pianoRollPointedSignal';
 import { movePianoRollTakeRows } from '../pianoRollTakeRowActions';
 
 beforeEach(() => {
@@ -247,6 +248,7 @@ function SelectedNoteEditor({
     const handlers = usePianoRollInteractions({
         canvasRef,
         scrollRef: { current: null },
+        pointed: createPianoRollPointedSignal(),
         clipId: 'clip',
         trackId: 'track',
         notes: [...projection.baseNotes, ...projection.notes],
@@ -566,7 +568,7 @@ describe('selected piano roll Command callbacks', () => {
         }
         render(createElement(SelectedNoteEditor, { projection, viewId: view.id }));
         const canvas = screen.getByLabelText('selected-note-editor');
-        const y = 22 + (127 - expressive.pitch) * 16 + 8;
+        const y = 18 + (127 - expressive.pitch) * 16 + 8;
 
         fireEvent.mouseDown(canvas, { clientX: 76, clientY: y });
         fireEvent.mouseMove(canvas, { clientX: 56, clientY: y });
@@ -629,7 +631,7 @@ describe('selected piano roll Command callbacks', () => {
             takeLaneStore.value
         );
         render(createElement(SelectedNoteEditor, { projection, stepInput: true }));
-        const y = 22 + (127 - 70) * 16 + 8;
+        const y = 18 + (127 - 70) * 16 + 8;
         fireEvent.mouseDown(screen.getByLabelText('selected-note-editor'), { clientX: 120, clientY: y });
         await waitFor(() => expect(rows()?.map((takeRows) => takeRows?.length)).toEqual([4, 4]));
         const inserted = rows()?.[0]?.find((note) => note.pitch === 70);
@@ -659,7 +661,7 @@ describe('selected piano roll Command callbacks', () => {
         );
         const canvas = screen.getByLabelText('selected-note-editor');
         const x = aliases[0].startBeat * 40 + 20;
-        const y = 22 + (127 - aliases[0].pitch) * 16 + 8;
+        const y = 18 + (127 - aliases[0].pitch) * 16 + 8;
         fireEvent.mouseDown(canvas, { clientX: x, clientY: y });
         fireEvent.mouseMove(canvas, { clientX: x + 20, clientY: y });
         fireEvent.mouseUp(canvas, { clientX: x + 20, clientY: y });
@@ -701,7 +703,7 @@ describe('selected piano roll Command callbacks', () => {
         render(createElement(SelectedNoteEditor, { projection, selectedIds: new Set([frozen.id, base.id]) }));
         const canvas = screen.getByLabelText('selected-note-editor');
         const x = frozen.startBeat * 40 + 20;
-        const y = 22 + (127 - frozen.pitch) * 16 + 8;
+        const y = 18 + (127 - frozen.pitch) * 16 + 8;
         fireEvent.mouseDown(canvas, { clientX: x, clientY: y });
         fireEvent.mouseMove(canvas, { clientX: x + 20, clientY: y });
         fireEvent.mouseUp(canvas, { clientX: x + 20, clientY: y });

@@ -18,6 +18,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
 import { editPianoRollTakeNote, insertPianoRollTakeNote } from '../../helpers/editPianoRollTakeNote';
 import { type DragState, type PianoRollLassoPath, type PianoRollMenu } from '../../helpers/pianoRollConstants';
+import { type PianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 
 export type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 
@@ -49,6 +50,8 @@ export type PianoRollInteractionArgs = {
      * turned into content space through `contentX` below.
      */
     scrollRef: RefObject<HTMLElement | null>;
+    /** Takes the row and note under the pointer. */
+    pointed: Pick<PianoRollPointedSignal, 'set'>;
     clipId: string;
     trackId: string;
     notes: MidiNote[];

@@ -25,11 +25,18 @@ export const LOWEST_PITCH = 0;
 export const HIGHEST_PITCH = 127;
 export const TOTAL_ROWS = HIGHEST_PITCH - LOWEST_PITCH + 1;
 export const ROW_HEIGHT = 16;
-export const NOTE_INSET_X = 1;
-export const getPaintedNoteWidth = (width: number): number => Math.max(4, width - 2 * NOTE_INSET_X);
+/** Left, width and height of a note as painted, `width` being its length in pixels. */
+export const getPaintedNoteLeft = (startBeat: number, beatWidth: number): number => startBeat * beatWidth + 0.5;
+export const getPaintedNoteWidth = (width: number): number => Math.max(3, width - 1);
+export const getPaintedNoteHeight = (rowHeight: number): number => rowHeight - 2;
+
+/** The pointer target of a note and its resize zones, narrower than what is painted. */
+export const HIT_NOTE_INSET_X = 1;
+export const getHitNoteWidth = (width: number): number => Math.max(4, width - 2 * HIT_NOTE_INSET_X);
+
 /** Minimum grid span, in beats, so an empty or very short clip still opens on a usable grid. */
 export const GRID_BEATS = 32;
-export const RULER_HEIGHT = 22;
+export const RULER_HEIGHT = 18;
 
 /**
  * The piano roll's one vertical geometry law, in pixels from the top of the
@@ -79,7 +86,7 @@ export const getPianoRollRowAtY = (y: number, rowCount: number, rowHeight = ROW_
  * that subtraction is what tells it how much of the arrangement it is actually
  * drawing.
  */
-export const PITCH_RAIL_WIDTH = 40;
+export const PITCH_RAIL_WIDTH = 66;
 
 /**
  * Bar length used to round the grid extent, matching the ruler and grid's
@@ -215,26 +222,4 @@ export const getVisiblePitches = (scaleType: string, scaleRoot: number, isFolded
         }
     }
     return pitches;
-};
-
-/** Inject an alpha value into an oklch() color string. */
-export const colorWithAlpha = (color: string, alpha: number): string => {
-    const match = color.match(/oklch\(([^)]+)\)/);
-    if (match) {
-        const base = match[1]!.replace(/\s*\/\s*[\d.]+\s*$/, '').trim();
-        return `oklch(${base} / ${alpha})`;
-    }
-    return color;
-};
-
-/** Return a brighter version of an oklch color (for selected notes). */
-export const brightenColor = (color: string, amount: number = 0.18): string => {
-    const match = color.match(/oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
-    if (match) {
-        const length = Math.min(1, parseFloat(match[1]!) + amount);
-        const context = parseFloat(match[2]!);
-        const h = parseFloat(match[3]!);
-        return `oklch(${length.toFixed(3)} ${context} ${h})`;
-    }
-    return color;
 };

@@ -6,7 +6,6 @@ import { addMidiNote, removeMidiNote } from '#/modules/MIDI/useCases';
 
 import { getDefaultNoteVelocity } from '../../helpers/getDefaultNoteVelocity';
 import {
-    RULER_HEIGHT,
     type DragState,
     getPianoRollRowAtY,
     getPianoRollRowTop,
@@ -31,6 +30,7 @@ import {
     storedNoteId,
     toContentX,
 } from './interactionModel';
+import { isUnderRuler, resolvePointed } from './pointedRow';
 import { handlePianoRollMouseUp } from './pointerRelease';
 import { clearHoverAudition, updateHoverNotePreview } from './usePianoRollInteractionLifecycle';
 
@@ -314,7 +314,7 @@ export function handlePianoRollMouseDown(ctx: PianoRollInteractionContext, event
     const rect = canvas.getBoundingClientRect();
     const x = toContentX(args.scrollRef, event.clientX, rect);
     const rawY = event.clientY - rect.top;
-    if (rawY < RULER_HEIGHT) {
+    if (isUnderRuler(ctx, rawY)) {
         return;
     }
     const noteY = rawY - getPianoRollRowTop(0);
@@ -337,9 +337,10 @@ function handleIdlePointerMove(ctx: PianoRollInteractionContext, event: MouseEve
     }
     const rect = canvas.getBoundingClientRect();
     const hx = toContentX(args.scrollRef, event.clientX, rect);
-    const hy = event.clientY - rect.top - getPianoRollRowTop(0);
-    if (hy >= 0) {
-        const hit = hitTestAt(ctx, hx, hy);
+    const rawY = event.clientY - rect.top;
+    if (!isUnderRuler(ctx, rawY)) {
+        const hit = hitTestAt(ctx, hx, rawY - getPianoRollRowTop(0));
+        args.pointed.set(resolvePointed(ctx, rawY, hit));
         let cursor = 'crosshair';
         if (hit) {
             cursor = hit.edge === 'body' ? 'grab' : 'ew-resize';
@@ -353,6 +354,7 @@ function handleIdlePointerMove(ctx: PianoRollInteractionContext, event: MouseEve
         });
         return;
     }
+    args.pointed.set(null);
     ctx.setHoverCursor('crosshair');
     clearHoverAudition(refs);
 }
@@ -563,7 +565,7 @@ export function handlePianoRollDoubleClick(
     const rect = canvas.getBoundingClientRect();
     const x = toContentX(args.scrollRef, event.clientX, rect);
     const rawY = event.clientY - rect.top;
-    if (rawY < RULER_HEIGHT) {
+    if (isUnderRuler(ctx, rawY)) {
         return;
     }
     const hit = hitTestAt(ctx, x, rawY - getPianoRollRowTop(0));
@@ -612,6 +614,7 @@ export function handlePianoRollMouseLeave(
     ctx: PianoRollInteractionContext,
     event: MouseEvent<HTMLCanvasElement>
 ): void {
+    ctx.args.pointed.set(null);
     if (!ctx.refs.cancelLasso()) {
         handlePianoRollMouseUp(ctx, event);
     }

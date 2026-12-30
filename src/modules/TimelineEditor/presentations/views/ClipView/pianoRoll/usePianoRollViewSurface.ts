@@ -23,6 +23,7 @@ import {
     getPianoRollZoomAnchor,
     clampPianoRollScrollTop,
 } from '../../../helpers/pianoRollConstants';
+import { type PianoRollPointedSignal, createPianoRollPointedSignal } from '../../../helpers/pianoRollPointedSignal';
 import { type PianoRollChordType } from '../../../hooks/pianoRollInteractions/interactionModel';
 import { usePianoRollInteractions } from '../../../hooks/usePianoRollInteractions';
 import { usePianoRollOpeningScroll } from '../../../hooks/usePianoRollOpeningScroll';
@@ -49,12 +50,14 @@ export type PianoRollExpressionLaneName = 'velocity' | 'pressure' | 'slide' | 'p
 
 type PianoRollSurfaceRefs = {
     canvasRef: RefObject<HTMLCanvasElement | null>;
+    rulerRef: RefObject<HTMLCanvasElement | null>;
     scrollRef: RefObject<HTMLDivElement | null>;
     expressionScrollRef: RefObject<HTMLDivElement | null>;
 };
 
 function usePianoRollSurfaceRefs(): PianoRollSurfaceRefs {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const rulerRef = useRef<HTMLCanvasElement>(null);
     // The scroll container is the piano roll's viewport: the renderer sizes the
     // canvas backing store from its `clientWidth` and draws from its
     // `scrollLeft`, and the interaction handlers add that same `scrollLeft` to
@@ -69,7 +72,7 @@ function usePianoRollSurfaceRefs(): PianoRollSurfaceRefs {
     // real length, not a fixed zoom-independent cap. Both scroll containers live
     // in this component, so this one syncs them internally.
     const expressionScrollRef = useRef<HTMLDivElement>(null);
-    return { canvasRef, scrollRef, expressionScrollRef };
+    return { canvasRef, rulerRef, scrollRef, expressionScrollRef };
 }
 
 type PianoRollViewportState = {
@@ -211,12 +214,15 @@ type SurfaceModelsInput = {
     projection: PianoRollEditorProjection;
     beatWidth: number;
     setSelectedNoteIds: Dispatch<SetStateAction<Set<string>>>;
+    pointed: PianoRollPointedSignal;
 };
 
 function buildRendererDeps(input: SurfaceModelsInput, refs: PianoRollGestureRefs) {
     const { props, refs: surfaceRefs, viewport, project, modes, projection, beatWidth } = input;
     return {
         canvasRef: surfaceRefs.canvasRef,
+        rulerRef: surfaceRefs.rulerRef,
+        pointed: input.pointed,
         scrollRef: surfaceRefs.scrollRef,
         notes: projection.notes,
         openedClipNotes: projection.openedClipNotes,
@@ -246,6 +252,7 @@ function buildInteractionArgs(input: SurfaceModelsInput, refs: PianoRollGestureR
     return {
         canvasRef: surfaceRefs.canvasRef,
         scrollRef: surfaceRefs.scrollRef,
+        pointed: input.pointed,
         clipId: props.clipId,
         trackId: props.trackId,
         notes: projection.notes,
@@ -388,6 +395,7 @@ export type PianoRollViewSurface = {
     setSelectedNoteIds: Dispatch<SetStateAction<Set<string>>>;
     models: ReturnType<typeof usePianoRollSurfaceModels>;
     opening: ReturnType<typeof usePianoRollOpeningState>;
+    pointed: PianoRollPointedSignal;
 };
 
 export function usePianoRollViewSurface(props: PianoRollProps): PianoRollViewSurface {
@@ -402,6 +410,7 @@ export function usePianoRollViewSurface(props: PianoRollProps): PianoRollViewSur
         scrollRef: refs.scrollRef,
     });
     const setSelectedNoteIds = createSelectedNoteIdsSetter(props.onSelectedNoteIdsChange, projection.takeProjections);
+    const [pointed] = useState(createPianoRollPointedSignal);
     const models = usePianoRollSurfaceModels({
         props,
         refs,
@@ -411,6 +420,7 @@ export function usePianoRollViewSurface(props: PianoRollProps): PianoRollViewSur
         projection,
         beatWidth,
         setSelectedNoteIds,
+        pointed,
     });
     const opening = usePianoRollOpeningState({
         scrollRef: refs.scrollRef,
@@ -424,5 +434,17 @@ export function usePianoRollViewSurface(props: PianoRollProps): PianoRollViewSur
         zoomAnchorRef: viewport.zoomAnchorRef,
         beatWidth,
     });
-    return { props, refs, viewport, project, modes, projection, beatWidth, setSelectedNoteIds, models, opening };
+    return {
+        props,
+        refs,
+        viewport,
+        project,
+        modes,
+        projection,
+        beatWidth,
+        setSelectedNoteIds,
+        models,
+        opening,
+        pointed,
+    };
 }

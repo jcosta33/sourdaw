@@ -130,11 +130,12 @@ test.describe('Expression lanes on a new MIDI clip', () => {
         await expect(scaleType).toHaveValue('major');
         await fold.click();
         await expect(fold).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.getByText('C#4', { exact: true })).toHaveCount(0);
+        const cSharp4Key = page.locator('[data-pitch="61"]');
+        await expect(cSharp4Key).toHaveCount(0);
 
         await root.selectOption({ label: 'D' });
         await expect(root).toHaveValue('2');
-        await expect(page.getByText('C#4', { exact: true })).toBeVisible();
+        await expect(cSharp4Key).toBeVisible();
         await expect(readout).toBeVisible();
         await expect(lane).toBeVisible();
     });

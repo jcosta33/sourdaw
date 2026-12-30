@@ -178,7 +178,7 @@ describe('AutomationLane', () => {
 
     it('should render piano-key gutter spacer', () => {
         const { container } = render(<AutomationLane {...defaultProps} />);
-        const gutter = container.querySelector('[style*="40px"]');
+        const gutter = container.querySelector('[style*="66px"]');
         expect(gutter).toBeTruthy();
     });
 

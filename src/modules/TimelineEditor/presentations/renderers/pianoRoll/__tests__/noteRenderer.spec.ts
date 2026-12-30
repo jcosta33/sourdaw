@@ -35,8 +35,10 @@ describe('drawActiveNotes fonts', () => {
             view: { leftPx: 0, rightPx: 1000 },
             dragPreview: null,
             rowHeight: 16,
+            rowColorFor: () => '#141210',
+            pointedNoteId: null,
         });
 
-        expect(ctx.font).toBe(`500 9px ${SANS_LIST}`);
+        expect(ctx.font).toBe(`500 11px ${SANS_LIST}`);
     });
 });

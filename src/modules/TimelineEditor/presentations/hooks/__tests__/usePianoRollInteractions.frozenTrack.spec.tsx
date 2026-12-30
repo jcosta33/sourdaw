@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { defaultStepRecordState, stepRecordStore } from '#/modules/MIDI/stores';
 
+import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 import { usePianoRollInteractions } from '../usePianoRollInteractions';
 
 const mocks = vi.hoisted(() => ({
@@ -86,7 +87,7 @@ type HookArgs = Parameters<typeof usePianoRollInteractions>[0];
 type HarnessArgs = Omit<HookArgs, 'canvasRef'>;
 
 const ROW = 16;
-const RULER = 22;
+const RULER = 18;
 const yForPitch = (pitch: number): number => RULER + (127 - pitch) * ROW + 8;
 const FROZEN_MESSAGE = 'This track is frozen. Unfreeze it to edit its notes.';
 const NOTE = { id: 'n1', pitch: 60, startBeat: 2, duration: 2, velocity: 100 };
@@ -111,6 +112,7 @@ const Harness = ({ args }: { args: HarnessArgs }): ReactElement => {
 const renderRoll = (overrides: Partial<HarnessArgs> = {}): HTMLElement => {
     const args: HarnessArgs = {
         scrollRef: { current: null },
+        pointed: createPianoRollPointedSignal(),
         clipId: 'clip-1',
         trackId: 'track-1',
         notes: [NOTE],

@@ -1,3 +1,5 @@
+import { resolveToken } from '#/utils/UI/resolveToken';
+
 import { type PianoRollLassoPath } from './pianoRollConstants';
 
 export function drawPianoRollLasso(ctx: CanvasRenderingContext2D, path: PianoRollLassoPath | null): void {
@@ -5,8 +7,8 @@ export function drawPianoRollLasso(ctx: CanvasRenderingContext2D, path: PianoRol
         return;
     }
     ctx.save();
-    ctx.strokeStyle = 'rgba(128, 104, 152, 0.8)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = resolveToken('--color-piano-roll-ink', '#f0ece7');
+    ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
     let isFirstPoint = true;

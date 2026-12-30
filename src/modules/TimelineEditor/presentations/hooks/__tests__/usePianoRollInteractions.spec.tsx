@@ -7,6 +7,7 @@ import { executeAppActionBatch, executeUserAppAction } from '#/modules/Command/u
 import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { ROW_HEIGHT } from '../../helpers/pianoRollConstants';
+import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 import { usePianoRollInteractions } from '../usePianoRollInteractions';
 
 const mocks = vi.hoisted(() => {
@@ -169,12 +170,12 @@ type Note = HookArgs['notes'][number];
 
 // ── Geometry (chromatic scale, unfolded) ─────────────────────────────────
 // getVisiblePitches yields pitches 127 → 0 top-to-bottom, ROW_HEIGHT = 16,
-// RULER_HEIGHT = 22. Fixture beatWidth = 40, gridSnap = 1.
+// RULER_HEIGHT = 18. Fixture beatWidth = 40, gridSnap = 1.
 const ROW = 16;
-const RULER = 22;
+const RULER = 18;
 const BEAT_W = 40;
 /** PITCH_RAIL_WIDTH — where the sticky canvas's left edge sits on screen. */
-const PITCH_RAIL_W = 40;
+const PITCH_RAIL_W = 66;
 
 /** clientY at the vertical middle of the row for a pitch. */
 const yForPitch = (pitch: number): number => RULER + (127 - pitch) * ROW + 8;
@@ -237,6 +238,7 @@ const draw = vi.fn();
 
 const buildArgs = (overrides: Partial<HarnessArgs> = {}): HarnessArgs => ({
     scrollRef: { current: null },
+    pointed: createPianoRollPointedSignal(),
     clipId: 'clip-1',
     trackId: 'track-1',
     notes: [makeNote('n1', 60, 2, 2)],
@@ -707,6 +709,37 @@ describe('usePianoRollInteractions', () => {
 
             expect(mocks.addMidiNote).not.toHaveBeenCalled();
             expect(setSelectedNoteIds).not.toHaveBeenCalled();
+        });
+
+        it('treats the ruler as covering the rows scrolled under it', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 640, configurable: true });
+            const { canvas } = renderRoll({ scrollRef: { current: viewport } });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: 640 + 10 });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: 640 + 10 });
+            fireEvent.doubleClick(canvas, { clientX: 45, clientY: 640 + 10 });
+
+            expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(setSelectedNoteIds).not.toHaveBeenCalled();
+        });
+
+        it('reports the pointed row and note, and nothing over the ruler or outside the roll', () => {
+            const pointed = createPianoRollPointedSignal();
+            const { canvas } = renderRoll({ pointed });
+
+            fireEvent.mouseMove(canvas, { clientX: 100, clientY: yForPitch(60) });
+            expect(pointed.get()).toEqual({ pitch: 60, noteId: 'n1' });
+
+            fireEvent.mouseMove(canvas, { clientX: 300, clientY: yForPitch(64) });
+            expect(pointed.get()).toEqual({ pitch: 64, noteId: null });
+
+            fireEvent.mouseMove(canvas, { clientX: 100, clientY: 10 });
+            expect(pointed.get()).toBeNull();
+
+            fireEvent.mouseMove(canvas, { clientX: 100, clientY: yForPitch(60) });
+            fireEvent.mouseLeave(canvas);
+            expect(pointed.get()).toBeNull();
         });
 
         it('selects the note under the cursor on body mouse-down and auditions it', () => {
