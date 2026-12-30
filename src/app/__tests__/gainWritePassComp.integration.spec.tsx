@@ -361,7 +361,13 @@ describe('Gain Write pass comp through production composition', () => {
         expect(transportStore.value?.isPlaying).toBe(false);
         const after = structuredClone(gainLane());
         expect(rawGainLane()).toEqual(after);
-        expect(getAutomationValueAtBeat(after.id, 6)).toBeCloseTo(0.7);
+        expect(rawGainLane().points).toEqual(expect.arrayContaining([
+            expect.objectContaining({ beat: 6, value: expect.closeTo(0.7, 8) }),
+        ]));
+        expect(getAutomationValueAtBeat(after.id, 5)).toBeCloseTo(0.65);
+        if (mode === 'latch') {
+            expect(getAutomationValueAtBeat(after.id, 6)).toBeCloseTo(0.7);
+        }
         expect(after.writePassComp?.passes).toHaveLength(2);
         const historyLength = undoStore.value!.past.length;
         expect(historyLength).toBeGreaterThan(0);
@@ -395,8 +401,35 @@ describe('Gain Write pass comp through production composition', () => {
         if (!port || !mutateValidated) {
             throw new Error('Expected the validated project publication boundary.');
         }
+        const beforeTouch = structuredClone(automationStore.value!.lanes.find((lane) => lane.id === 'touch-ride')!.points);
+        let denyGain = false;
+        const refuseGainCandidate = (document: { readonly [key: string]: unknown }): void => {
+            const state = document.automation;
+            if (denyGain && typeof state === 'object' && state !== null && 'lanes' in state && Array.isArray(state.lanes) &&
+                state.lanes.some((lane: unknown) => typeof lane === 'object' && lane !== null &&
+                    'id' in lane && lane.id === 'gain-ride' && 'writePassComp' in lane)) {
+                throw new AutomergeStorageWriteConflictError('Fixture refuses only the Gain compound candidate.');
+            }
+        };
         let releasedPoints: ReturnType<typeof gainLane>['points'] = [];
         try {
+            configureAutomergeStoragePort({
+                ...port,
+                mutateDoc: (input) => port.mutateDoc({
+                    ...input,
+                    changeFn: (document) => {
+                        input.changeFn(document);
+                        refuseGainCandidate(document);
+                    },
+                }),
+                mutateDocValidated: (input) => mutateValidated({
+                    ...input,
+                    validateDocument: (document) => {
+                        input.validateDocument(document);
+                        refuseGainCandidate(document);
+                    },
+                }),
+            });
             await recordFader(0.9, [[2, 0.4], [7, 0.5], [2, 0.8], [7, 0.9]], () => {
                 expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Press Stop again'), 'error');
                 const raw = getCrdtDoc<{ automation: AutomationStoreState }>('root');
@@ -405,7 +438,7 @@ describe('Gain Write pass comp through production composition', () => {
                     expect.objectContaining({ beat: 5, value: expect.closeTo(0.3, 8) }),
                     expect.objectContaining({ beat: 6, value: expect.closeTo(0.6, 8) }),
                 ]));
-                configureAutomergeStoragePort(port);
+                denyGain = false;
             }, (index) => {
                 if (index !== 2) {
                     return;
@@ -415,6 +448,7 @@ describe('Gain Write pass comp through production composition', () => {
                 if (!cap) {
                     throw new Error('Expected the real Touch fader cap.');
                 }
+                denyGain = true;
                 cursorBeat = 5;
                 fireEvent.pointerDown(cap, { button: 0, pointerId: 3, clientY: 50 });
                 const firstDelta = faderValueToPosition(0.8, 0, FADER_MAX_GAIN, 'gain') - faderValueToPosition(0.3, 0, FADER_MAX_GAIN, 'gain');
@@ -424,18 +458,10 @@ describe('Gain Write pass comp through production composition', () => {
                 fireEvent.pointerMove(fader, { pointerId: 3, clientY: 50 + delta * 100 });
                 fireEvent.pointerUp(fader, { button: 0, pointerId: 3 });
                 releasedPoints = structuredClone(automationStore.value!.lanes.find((lane) => lane.id === 'touch-ride')!.points);
-                configureAutomergeStoragePort({ ...port, mutateDocValidated: (input) => mutateValidated({
-                    ...input,
-                    validateDocument: (document) => {
-                        input.validateDocument(document);
-                        const state = document.automation;
-                        if (typeof state === 'object' && state !== null && 'lanes' in state && Array.isArray(state.lanes) &&
-                            state.lanes.some((lane: unknown) => typeof lane === 'object' && lane !== null &&
-                                'id' in lane && lane.id === 'gain-ride' && 'writePassComp' in lane)) {
-                            throw new AutomergeStorageWriteConflictError('Fixture refuses only the Gain compound candidate.');
-                        }
-                    },
-                }) });
+                expect(releasedPoints).not.toEqual(beforeTouch);
+                expect(getCrdtDoc<{ automation: AutomationStoreState }>('root')?.automation.lanes.find(
+                    (lane) => lane.id === 'touch-ride'
+                )?.points).toEqual(beforeTouch);
             });
         } finally {
             configureAutomergeStoragePort(port);
