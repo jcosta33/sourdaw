@@ -117,7 +117,9 @@ vi.mock('../publishGainWritePass', () => ({
         if (!state) {
             throw new Error('Expected the recorder persistence fixture.');
         }
-        automationSnapshot.value = { lanes: state.lanes.map((lane) => (lane.id === before.id ? after : lane)) };
+        automationSnapshot.value = {
+            lanes: state.lanes.map((lane) => (lane.id === before.id ? after : lane)),
+        };
         return {
             status: 'published',
             pin: { rootIdentity: 'recording-fixture', laneId: before.id, laneObjectId: before.id },
@@ -236,17 +238,34 @@ describe('stopAutomationRecording', () => {
             lastValue: 0.4,
         };
         activeRecording.set('t1::gain', session);
-        pendingPoints.set('t1::gain', [2, 8].map((beat) => ({ beat, value: 0.4, curve: 'linear', tension: 0 })));
+        const firstPoints: AutomationPoint[] = [2, 8].map((beat) => ({
+            beat,
+            value: 0.4,
+            curve: 'linear',
+            tension: 0,
+        }));
+        pendingPoints.set('t1::gain', firstPoints);
         commitRecordedPass('t1::gain', 'write', null);
         const recorded = automationSnapshot.value?.lanes[0];
         if (!recorded || !('writePassComp' in recorded)) {
             throw new Error('Expected the first recorded pass.');
         }
-        const peerPoints: AutomationPoint[] = [2, 8].map((beat) => ({ beat, value: 0.6, curve: 'linear', tension: 0 }));
+        const peerPoints: AutomationPoint[] = [2, 8].map((beat) => ({
+            beat,
+            value: 0.6,
+            curve: 'linear',
+            tension: 0,
+        }));
         const peer = { ...recorded, points: peerPoints };
         automationSnapshot.value = { lanes: [peer] };
         session.lastValue = 0.8;
-        pendingPoints.set('t1::gain', [2, 8].map((beat) => ({ beat, value: 0.8, curve: 'linear', tension: 0 })));
+        const nextPoints: AutomationPoint[] = [2, 8].map((beat) => ({
+            beat,
+            value: 0.8,
+            curve: 'linear',
+            tension: 0,
+        }));
+        pendingPoints.set('t1::gain', nextPoints);
         stopAutomationRecording();
         expect(undoEntries).toHaveLength(1);
         expect(undoEntries[0]?.inverseAction).toMatchObject({

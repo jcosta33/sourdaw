@@ -140,7 +140,10 @@ export function setupGainWritePassFixture(): void {
     const track = createTrack({ id: 'track', name: 'Gain Comp', kind: 'audio', withoutDefaultDevice: true });
     trackStore.set({
         ...trackStore.value!,
-        tracks: [...trackStore.value!.tracks, { ...track, gain: 0.8, automationMode: 'write', showVariationLanes: true }],
+        tracks: [
+            ...trackStore.value!.tracks,
+            { ...track, gain: 0.8, automationMode: 'write', showVariationLanes: true },
+        ],
         selectedTrackId: track.id,
     });
     automationStore.set({

@@ -66,10 +66,7 @@ function isPass(value: unknown, isPoint: PointParser): value is Pass {
 
 function isRegion(value: unknown): value is Region {
     return (
-        isRecord(value) &&
-        Object.keys(value).length === 3 &&
-        typeof value.passId === 'string' &&
-        hasFiniteExtent(value)
+        isRecord(value) && Object.keys(value).length === 3 && typeof value.passId === 'string' && hasFiniteExtent(value)
     );
 }
 

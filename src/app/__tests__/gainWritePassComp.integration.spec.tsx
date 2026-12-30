@@ -93,7 +93,9 @@ describe('Gain Write pass comp through production composition', () => {
             'false'
         );
         expect(undoStore.value?.past).toHaveLength(1);
-        await vi.waitFor(() => expect(JSON.parse(sessionStorage.getItem('sourdaw-undo-session')!).past).toHaveLength(1));
+        await vi.waitFor(() =>
+            expect(JSON.parse(sessionStorage.getItem('sourdaw-undo-session')!).past).toHaveLength(1)
+        );
         const document = getCrdtDoc('root');
         if (!document) {
             throw new Error('Expected the committed project document.');
@@ -247,12 +249,16 @@ describe('Gain Write pass comp through production composition', () => {
         expect([0.4, 0.7].some((value) => Math.abs(value - rawValue!) < 1e-8)).toBe(true);
         const activeId = merged.writePassComp!.selection[0]?.passId;
         expect(
-            passes.find((pass) => pass.id === activeId)?.points.some((point) => Math.abs(point.value - rawValue!) < 1e-8)
+            passes
+                .find((pass) => pass.id === activeId)
+                ?.points.some((point) => Math.abs(point.value - rawValue!) < 1e-8)
         ).toBe(true);
         resetHistory();
         const sourceIndex = passes.findIndex((pass) => pass.points.some((point) => Math.abs(point.value - 0.4) < 1e-8));
         await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: `Comp Gain pass ${sourceIndex + 1} across its full pass` }));
+            fireEvent.click(
+                screen.getByRole('button', { name: `Comp Gain pass ${sourceIndex + 1} across its full pass` })
+            );
         });
         await vi.waitFor(() => expect(getAutomationValueAtBeat(merged.id, 5)).toBeCloseTo(0.4));
         await act(async () => {

@@ -167,6 +167,21 @@ function readWritableLane(laneId: string, owner: InsertionOwner) {
     return { lane, rawLane, laneObjectId };
 }
 
+type FreshInsertionPayload = InsertAutomationLanePoints['payload'] & {
+    insertion: Parameters<typeof planLaneInsertion>[2];
+};
+
+function isFreshInsertionAdmitted(
+    payload: InsertAutomationLanePoints['payload'],
+    context: HandlerMaterializationContext | undefined
+): payload is FreshInsertionPayload {
+    return (
+        isLaneInsertion(payload.insertion) &&
+        isInsertionOwner(payload.owner) &&
+        (context === undefined || context.actions.length === 1)
+    );
+}
+
 function materializeInsertion(action: InsertAutomationLanePoints, context?: HandlerMaterializationContext): void {
     const payload = action.payload;
     if (Object.hasOwn(payload, 'capture') || Object.hasOwn(payload, 'direction')) {
@@ -175,11 +190,7 @@ function materializeInsertion(action: InsertAutomationLanePoints, context?: Hand
         }
         return;
     }
-    if (
-        !isLaneInsertion(payload.insertion) ||
-        !isInsertionOwner(payload.owner) ||
-        (context !== undefined && context.actions.length !== 1)
-    ) {
+    if (!isFreshInsertionAdmitted(payload, context)) {
         return;
     }
 

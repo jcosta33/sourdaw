@@ -60,7 +60,9 @@ function apply(
         value,
         baseValue,
         metadata: null,
-        reconcile: (next, base) => reconcileCrdtSlot({ doc: document, key: 'automation', value: next, baseValue: base }),
+        reconcile(next, base) {
+            reconcileCrdtSlot({ doc: document, key: 'automation', value: next, baseValue: base });
+        },
     });
 }
 

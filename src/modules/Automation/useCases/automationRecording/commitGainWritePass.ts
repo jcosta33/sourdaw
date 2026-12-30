@@ -41,12 +41,10 @@ function eligibleLane(lane: AutomationLane | undefined): lane is AutomationLane 
 function writableGainLane({ laneId, trackId, retained }: Input): AutomationLane | undefined {
     const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
-    if (
-        !eligibleLane(lane) ||
-        !track ||
-        track.frozen ||
-        (retained === undefined && track.automationMode !== 'write')
-    ) {
+    if (!eligibleLane(lane) || !track || track.frozen) {
+        return undefined;
+    }
+    if (retained === undefined && track.automationMode !== 'write') {
         return undefined;
     }
     return lane;
@@ -101,11 +99,16 @@ function prepareGainPass(lane: AutomationLane, input: Input, passId: string) {
     }
     const precedingIndex = merged.findLastIndex((point) => point.beat < startBeat);
     const followingIndex = merged.findIndex((point) => point.beat > endBeat);
-    const sourcePoints = merged.slice(
-        Math.max(0, precedingIndex),
-        followingIndex < 0 ? merged.length : followingIndex + 1
-    );
-    const pass = { id: passId, kind: 'recorded' as const, startBeat, endBeat, points: structuredClone(sourcePoints) };
+    const sourceStart = Math.max(0, precedingIndex);
+    const sourceEnd = followingIndex < 0 ? merged.length : followingIndex + 1;
+    const sourcePoints = merged.slice(sourceStart, sourceEnd);
+    const pass = {
+        id: passId,
+        kind: 'recorded' as const,
+        startBeat,
+        endBeat,
+        points: structuredClone(sourcePoints),
+    };
     passes.push(pass);
     const writePassComp = selectAutomationWritePassRegion(
         {
@@ -140,7 +143,8 @@ function publishPreparedPass(
     const { merged, writePassComp } = prepared;
     const previous = retained?.segment ?? writePassCompBaselines.get(laneId);
     const { beforePoints, beforeComp } = recordingBaseline(lane, previous);
-    const published = publishGainWritePass(lane, { ...lane, points: merged, writePassComp }, retained?.pin ?? identity);
+    const after = { ...lane, points: merged, writePassComp };
+    const published = publishGainWritePass(lane, after, retained?.pin ?? identity);
     if (published.status === 'retained') {
         retainedGainWritePasses.set(gainWriteIdentityKey(published.pin), {
             laneId,
@@ -159,7 +163,9 @@ function publishPreparedPass(
     retainedGainWritePasses.delete(gainWriteIdentityKey(published.pin));
     if (published.warning !== undefined) {
         logger.warn(
-            new Error('Gain automation was published before a later project update failed', { cause: published.warning })
+            new Error('Gain automation was published before a later project update failed', {
+                cause: published.warning,
+            })
         );
         notifyUser('Gain automation was recorded, but updating the project reported an error.', 'warning');
     }

@@ -61,7 +61,14 @@ function recordingSession(input: {
         }
         return existing;
     }
-    const session: RecordingSession = { parameterId, trackId, startBeat: beat, lastValue: null, tempoAtStart: tempo, passMode: mode };
+    const session: RecordingSession = {
+        parameterId,
+        trackId,
+        startBeat: beat,
+        lastValue: null,
+        tempoAtStart: tempo,
+        passMode: mode,
+    };
     if (producer) {
         session.lanePin = producer.lanePin;
     }

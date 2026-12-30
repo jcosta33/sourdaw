@@ -174,7 +174,8 @@ describe('Gain Write recording ownership through production composition', () => 
             if (mode === 'latch') {
                 heldEndValues.push(getAutomationValueAtBeat(after.id, 6));
             }
-            expect(heldEndValues).toEqual(mode === 'latch' ? [expect.closeTo(0.7, 2)] : []);
+            const expectedHeldEndValue = expect.closeTo(0.7, 2);
+            expect(heldEndValues).toEqual(mode === 'latch' ? [expectedHeldEndValue] : []);
             expect(after.writePassComp?.passes).toHaveLength(2);
             const historyLength = undoStore.value!.past.length;
             expect(historyLength).toBeGreaterThan(0);

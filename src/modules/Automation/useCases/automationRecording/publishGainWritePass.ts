@@ -53,10 +53,10 @@ export function publishGainWritePass(before: AutomationLane, after: AutomationLa
         const lane = committed && findRawAutomationLane(committed, before.id);
         return Boolean(
             lane &&
-                captureProjectRootIdentity() === pin.rootIdentity &&
-                getObjectId(lane) === pin.laneObjectId &&
-                valuesEqual(lane.points, after.points) &&
-                valuesEqual(readAutomationWritePassComp(lane, is_exact_automation_point), after.writePassComp)
+            captureProjectRootIdentity() === pin.rootIdentity &&
+            getObjectId(lane) === pin.laneObjectId &&
+            valuesEqual(lane.points, after.points) &&
+            valuesEqual(readAutomationWritePassComp(lane, is_exact_automation_point), after.writePassComp)
         );
     }
     try {
@@ -77,10 +77,11 @@ export function publishGainWritePass(before: AutomationLane, after: AutomationLa
             automationStore.hydrate();
             return { status: 'retained', pin, error };
         } catch (projectionError) {
+            const failure = new AggregateError([error, projectionError], 'Gain publication and projection both failed.');
             return {
                 status: 'retained',
                 pin,
-                error: new AggregateError([error, projectionError], 'Gain publication and projection both failed.'),
+                error: failure,
             };
         }
     }
