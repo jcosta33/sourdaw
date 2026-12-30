@@ -90,6 +90,35 @@ function captureFile(name: string, swap: boolean): File {
 const wasmModule = new WebAssembly.Module(readFileSync(resolve('public/wasm/daw-dsp/daw_dsp_bg.wasm')));
 const harness = createNullTestRenderHarness();
 
+function createWorkletNode(context: unknown, name: string, options?: AudioWorkletNodeOptions) {
+    const node = new harness.AudioWorkletNode(context, name, options);
+    if (typeof node !== 'object' || node === null || !('port' in node)) {
+        throw new Error('Harness worklet has no port');
+    }
+    const port = node.port;
+    if (typeof port !== 'object' || port === null) {
+        throw new Error('Harness worklet port is invalid');
+    }
+    const events = new EventTarget();
+    let onmessage: ((event: MessageEvent) => void) | null = null;
+    Object.defineProperties(port, {
+        onmessage: {
+            configurable: true,
+            get: () => (event: MessageEvent) => {
+                onmessage?.(event);
+                events.dispatchEvent(new MessageEvent('message', { data: event.data }));
+            },
+            set: (handler: ((event: MessageEvent) => void) | null) => {
+                onmessage = handler;
+            },
+        },
+        addEventListener: { value: events.addEventListener.bind(events) },
+        removeEventListener: { value: events.removeEventListener.bind(events) },
+    });
+    return node;
+}
+
+
 function reference(parameters: Record<string, number>, modelJson: string): Float32Array {
     const wasm = initSync({ module: wasmModule });
     const instance = new GrinderInstance(RATE);
@@ -185,7 +214,7 @@ describe('Grinder imported capture offline PCM', () => {
         }));
         try {
             harness.installWorkletGlobals({ sampleRate: RATE });
-            vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
+            vi.stubGlobal('AudioWorkletNode', createWorkletNode);
             vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
             await importWorkletProcessor('metering-processor');
             await importWorkletProcessor('grinder-processor');
