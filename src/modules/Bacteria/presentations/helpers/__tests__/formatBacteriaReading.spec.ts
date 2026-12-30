@@ -22,6 +22,11 @@ describe('formatBacteriaReading', () => {
         [999.6, 'hertz', '1.0 kHz'],
         [999.6, 'milliseconds', '1 s'],
         [9.996, 'hertz', '10 Hz'],
+        [9960, 'hertz', '9.96 kHz'],
+        [10_000, 'hertz', '10 kHz'],
+        [12_000, 'hertz', '12 kHz'],
+        [20_000, 'hertz', '20 kHz'],
+        [-1000, 'signed-hertz', '−1.0 kHz'],
     ])('prints %s as %s', (value, reading, printed) => {
         expect(formatBacteriaReading(value, reading)).toBe(printed);
     });

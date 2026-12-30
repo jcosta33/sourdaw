@@ -33,7 +33,9 @@ function hertz(value: number, finest: number): string {
     const printed = Math.abs(Number(value.toFixed(2))) < 10 ? 2 : 0;
     const text = digits(value, printed, Math.max(printed, finest));
     if (Math.abs(Number(text)) >= 1000) {
-        return `${digits(Number(text) / 1000, 1, finest + 3)} kHz`;
+        const kilohertz = Number(text) / 1000;
+        const kilohertzPrinted = Math.abs(kilohertz) < 10 ? 1 : 0;
+        return `${digits(kilohertz, kilohertzPrinted, finest + 3)} kHz`;
     }
     return `${text} Hz`;
 }
