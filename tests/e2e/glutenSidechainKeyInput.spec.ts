@@ -52,9 +52,13 @@ async function measureLiveTarget(page: Page, targetId: string, deviceId: string)
                 }
             }
             const monitor = new AudioWorkletNode(context, 'gluten-target-monitor', {
-                numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+                numberOfInputs: 1,
+                numberOfOutputs: 1,
+                outputChannelCount: [1],
             });
+            let timeout = 0;
             const result = new Promise<number>((resolve, reject) => {
+                timeout = window.setTimeout(() => reject(new Error('Gluten live capture timed out')), 15000);
                 monitor.port.onmessage = (event: MessageEvent<number>) => resolve(event.data);
                 monitor.onprocessorerror = () => reject(new Error('Gluten monitor failed'));
             });
@@ -63,6 +67,7 @@ async function measureLiveTarget(page: Page, targetId: string, deviceId: string)
             return {
                 result,
                 cleanup() {
+                    window.clearTimeout(timeout);
                     device.outputNode.disconnect(monitor);
                     monitor.disconnect();
                     monitor.port.close();
@@ -72,16 +77,20 @@ async function measureLiveTarget(page: Page, targetId: string, deviceId: string)
         { targetId, deviceId, source: MONITOR, audioUrl: '/src/modules/AudioEngine/useCases/index.ts' }
     );
     try {
+        await page.keyboard.press('Home');
         await page.getByTestId('transport-play').click();
-        return await capture.evaluate((state) => state.result);
+        try {
+            return await capture.evaluate((state) => state.result);
+        } finally {
+            await page.getByTestId('transport-play').click();
+        }
     } finally {
-        await page.getByTestId('transport-play').click();
         await capture.evaluate((state) => state.cleanup());
         await capture.dispose();
     }
 }
 
-test('Gluten follows the selected external key in the exported target stem', async ({ page }) => {
+test('Gluten follows and clears the selected external key in live and exported audio', async ({ page }) => {
     test.setTimeout(120_000);
     await setupWorkspace(page);
     await launch_new_project(page);
@@ -123,7 +132,14 @@ test('Gluten follows the selected external key in the exported target stem', asy
                 const audioBufferId = audio.cacheAudioBuffer({ buffer: tone(source.frequency, source.amplitude) });
                 await command.executeAppAction({
                     type: 'addClip',
-                    payload: { trackId: source.trackId, name: source.name, startBeat: 0, endBeat: 4, type: 'audio', audioBufferId },
+                    payload: {
+                        trackId: source.trackId,
+                        name: source.name,
+                        startBeat: 0,
+                        endBeat: 4,
+                        type: 'audio',
+                        audioBufferId,
+                    },
                 });
             }
             await command.executeAppAction({
@@ -156,7 +172,10 @@ test('Gluten follows the selected external key in the exported target stem', asy
                 const audio: typeof import('../../src/modules/AudioEngine/useCases') = await import(audioUrl);
                 const warnings: string[] = [];
                 const stems = await audio.exportStems({
-                    durationBeats: 4, sampleRate, tailSeconds: 0, onWarning: (message) => warnings.push(message),
+                    durationBeats: 4,
+                    sampleRate,
+                    tailSeconds: 0,
+                    onWarning: (message) => warnings.push(message),
                 });
                 const stem = stems.get(targetId);
                 if (!stem) {
@@ -236,11 +255,11 @@ test('Gluten follows the selected external key in the exported target stem', asy
     await setExternalKey(1);
 
     const reopenedRoutes = await page.evaluate(
-        async ({ projectUrl, storeUrl, routingUrl, workspaceUrl, deviceId }) => {
+        async ({ projectUrl, storeUrl, routingUrl, commandUrl, targetId }) => {
             const project: typeof import('../../src/modules/Project/useCases') = await import(projectUrl);
             const stores: typeof import('../../src/modules/Project/stores') = await import(storeUrl);
             const routing: typeof import('../../src/modules/Routing/stores') = await import(routingUrl);
-            const workspace: typeof import('../../src/modules/WorkspaceShell/useCases') = await import(workspaceUrl);
+            const command: typeof import('../../src/modules/Command/useCases') = await import(commandUrl);
             const createdAt = stores.projectStore.value?.createdAt;
             if (createdAt === undefined) {
                 throw new Error('Expected project identity');
@@ -252,18 +271,19 @@ test('Gluten follows the selected external key in the exported target stem', asy
             if ((await project.loadRecentProject(key, { outgoingProject: 'discard' })) !== 'committed') {
                 throw new Error('Reopen refused');
             }
-            workspace.showDevicePanel('gluten', deviceId);
+            await command.executeAppAction({ type: 'selectTrack', payload: { trackId: targetId } });
             return structuredClone(routing.sidechainStore.value?.routes);
         },
         {
             projectUrl: '/src/modules/Project/useCases/index.ts',
             storeUrl: '/src/modules/Project/stores/index.ts',
             routingUrl: '/src/modules/Routing/stores/index.ts',
-            workspaceUrl: '/src/modules/WorkspaceShell/useCases/index.ts',
-            deviceId: setup.deviceId,
+            commandUrl: '/src/modules/Command/useCases/index.ts',
+            targetId: setup.targetId,
         }
     );
     expect(reopenedRoutes).toEqual(routeBeforeSave);
+    await inspector.getByTestId(`device-card-${setup.deviceId}`).click();
     await expect(key).toHaveValue(setup.keyId);
 
     await key.selectOption({ value: '' });

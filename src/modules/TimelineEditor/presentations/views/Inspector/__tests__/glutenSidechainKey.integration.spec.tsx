@@ -46,13 +46,38 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 function track(id: string, name: string, devices: Track['devices'] = []): Track {
     return {
-        id, name, kind: 'audio', muted: false, soloed: false, armed: false, gain: 0.8, pan: 0,
-        color: '#00ff88', clips: [], devices, sends: [], frozen: false, freezeState: { status: 'unfrozen' },
-        parentId: null, collapsed: false, inputMonitoring: 'auto', hidden: false, disabled: false,
-        height: 80, outputId: 'master', automationMode: 'read', groupId: null, soloSafe: false,
-        notes: '', inputId: null, activeAlternativeId: 'alt-1',
+        id,
+        name,
+        kind: 'audio',
+        muted: false,
+        soloed: false,
+        armed: false,
+        gain: 0.8,
+        pan: 0,
+        color: '#00ff88',
+        clips: [],
+        devices,
+        sends: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 80,
+        outputId: 'master',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: 'alt-1',
         alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
-        vcaGroupId: null, midiOutputTrackId: null, followChordTrack: false, midiFx: [],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        midiFx: [],
     };
 }
 
@@ -112,10 +137,15 @@ describe('Gluten inspector key routing', () => {
 
         trackStore.set({
             tracks: [
-                track('bass', 'Bass', [{
-                    id: 'gluten-1', name: 'Gluten', type: 'gluten', bypassed: false,
-                    parameterValues: { extSidechain: 0 },
-                }]),
+                track('bass', 'Bass', [
+                    {
+                        id: 'gluten-1',
+                        name: 'Gluten',
+                        type: 'gluten',
+                        bypassed: false,
+                        parameterValues: { extSidechain: 0 },
+                    },
+                ]),
                 track('drums', 'Drums'),
             ],
             selectedTrackId: 'bass',
@@ -148,8 +178,11 @@ describe('Gluten inspector key routing', () => {
         await waitFor(() => expect(documentState().sidechainRoutes?.routes).toHaveLength(1));
         const route = documentState().sidechainRoutes?.routes?.[0];
         expect(route).toMatchObject({
-            sourceTrackId: 'drums', targetTrackId: 'bass', targetDeviceId: 'gluten-1',
-            targetParameterId: 'threshold', gain: 1,
+            sourceTrackId: 'drums',
+            targetTrackId: 'bass',
+            targetDeviceId: 'gluten-1',
+            targetParameterId: 'threshold',
+            gain: 1,
         });
         expect(sidechainStore.value?.routes).toEqual([route]);
         expect(engine.wire).toHaveBeenCalledWith('drums', 'bass', 'gluten-1');
