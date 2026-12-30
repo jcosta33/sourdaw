@@ -20,7 +20,8 @@ import { useModalDialogOpen } from './useModalDialogOpen';
 
 const EXPIRY_MS = 8000;
 
-export function useNotificationQueue({ focusInside = false }: { focusInside?: boolean } = {}): {
+/** `held` is true while the musician has the focus or the pointer on the toast. */
+export function useNotificationQueue({ held = false }: { held?: boolean } = {}): {
     items: AppNotification[];
     /** The notice the toast shows, among those that may show now. */
     current: AppNotification | undefined;
@@ -31,7 +32,7 @@ export function useNotificationQueue({ focusInside = false }: { focusInside?: bo
     const { items, shownId } = useStore(notificationStore, EMPTY_NOTIFICATION_STATE);
     const dialogOpen = useModalDialogOpen();
     const showable = dialogOpen ? items.filter(isShownOverDialog) : items;
-    const current = chooseShownNotification(showable, shownId, focusInside);
+    const current = chooseShownNotification(showable, shownId, held);
 
     useEffect(() => {
         const unsubscribe = onNotification(receiveNotification);
@@ -47,8 +48,8 @@ export function useNotificationQueue({ focusInside = false }: { focusInside?: bo
         holdShownNotification(currentId);
     }, [currentId]);
 
-    // The 8s do not restart when a later notice arrives, and do not run while the shown one stays or holds the focus.
-    const expiringId = current && !focusInside && !isStayingNotification(current) ? current.id : undefined;
+    // The 8s do not restart when a later notice arrives, and do not run while the shown one stays or is held.
+    const expiringId = current && !held && !isStayingNotification(current) ? current.id : undefined;
     useEffect(() => {
         if (expiringId === undefined) {
             return undefined;

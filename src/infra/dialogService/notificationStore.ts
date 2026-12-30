@@ -3,6 +3,8 @@ import { createStore } from '#/infra/store/createStore';
 import type { NotificationAction, NotifyPayload } from '#/utils/Notification/notificationEventBus';
 
 const HISTORY_LIMIT = 50;
+/** A queued notice repeated within this long of its last telling belongs to the same burst. */
+const RETELL_AFTER_MS = 8000;
 
 type NotificationActionStatus = 'idle' | 'running' | 'success' | 'stale' | 'refused' | 'failed';
 
@@ -55,18 +57,18 @@ export function countUnread(history: AppNotification[]): number {
 
 /**
  * The notice the toast shows. The one on screen keeps it, except that a waiting error takes the screen
- * from any notice that is not an error and does not hold the focus.
+ * from a notice that is not an error and that the musician is not holding.
  */
 export function chooseShownNotification(
     showable: AppNotification[],
     shownId: string | undefined,
-    focusInside: boolean
+    held: boolean
 ): AppNotification | undefined {
-    const held = showable.find((notification) => notification.id === shownId);
-    if (held && (focusInside || held.level === 'error')) {
-        return held;
+    const shown = showable.find((notification) => notification.id === shownId);
+    if (shown && (held || shown.level === 'error')) {
+        return shown;
     }
-    return showable.find((notification) => notification.level === 'error') ?? held ?? showable[0];
+    return showable.find((notification) => notification.level === 'error') ?? shown ?? showable[0];
 }
 
 /** Puts a notice in a queued one's place, along with the screen if that one had it. */
@@ -96,13 +98,15 @@ function enqueueNotification(state: NotificationState, notification: AppNotifica
     if (notification.action) {
         return replaceQueued(state, queued, notification, history);
     }
-    // Only a staying error is told again, and not while it still offers its action.
-    if (queued.level !== 'error' || isActionOffered(queued)) {
+    if (isActionOffered(queued)) {
         return state;
     }
     // A finished offer stays in the history as it ended.
     if (queued.action) {
         return replaceQueued(state, queued, notification, history);
+    }
+    if (notification.timestamp - queued.timestamp < RETELL_AFTER_MS) {
+        return state;
     }
     // The same entry moves to the front, so that a control focused on it is not removed.
     const again = { ...queued, told: queued.told + 1, timestamp: notification.timestamp, read: false };
@@ -110,11 +114,19 @@ function enqueueNotification(state: NotificationState, notification: AppNotifica
     return replaceQueued(state, queued, again, [again, ...others]);
 }
 
-/** Trims the history, along with the queued notices it lets go that would expire by themselves. */
+/**
+ * Trims the history. While a queued notice stays, what waits behind it cannot drain, so a queued notice
+ * the history lets go of is dropped too, unless it stays itself or is on screen.
+ */
 function applyHistoryLimit(state: NotificationState): NotificationState {
     const history = state.history.slice(0, HISTORY_LIMIT);
+    if (!state.items.some(isStayingNotification)) {
+        return { ...state, history };
+    }
     const kept = new Set(history.map((entry) => entry.id));
-    const items = state.items.filter((item) => isStayingNotification(item) || kept.has(item.id));
+    const items = state.items.filter(
+        (item) => isStayingNotification(item) || item.id === state.shownId || kept.has(item.id)
+    );
     return { ...state, items, history };
 }
 

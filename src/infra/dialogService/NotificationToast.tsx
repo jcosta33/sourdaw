@@ -17,6 +17,7 @@ type NoticeToastProps = {
     closesToast: boolean;
     onDismiss: () => void;
     onFocusInsideChange: (inside: boolean) => void;
+    onPointerOverChange: (over: boolean) => void;
 };
 
 /** A pointer press anywhere in the toast leaves the focus where the musician is working. */
@@ -46,6 +47,7 @@ const NoticeToast = ({
     closesToast,
     onDismiss,
     onFocusInsideChange,
+    onPointerOverChange,
 }: NoticeToastProps): ReactElement => {
     const toastRef = useRef<HTMLElement>(null);
     const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -87,6 +89,8 @@ const NoticeToast = ({
             )}
             onMouseDown={keepFocusOnPress}
             onPointerDown={keepPressFromDialog}
+            onPointerEnter={() => onPointerOverChange(true)}
+            onPointerLeave={() => onPointerOverChange(false)}
             onFocus={enter}
             onBlur={leave}
         >
@@ -129,10 +133,13 @@ const NotificationLiveRegions = ({ notices }: { notices: AppNotification[] }): R
 
 export const NotificationToast = (): ReactElement => {
     const [focusInside, setFocusInside] = useState(false);
-    const { items, current, hasNext, dismissCurrent } = useNotificationQueue({ focusInside });
-    // A toast removed while it holds the focus raises no blur, which would leave every later expiry paused.
-    if (focusInside && !current) {
+    const [pointerOver, setPointerOver] = useState(false);
+    const held = focusInside || pointerOver;
+    const { items, current, hasNext, dismissCurrent } = useNotificationQueue({ held });
+    // A toast removed while held raises no blur and no pointer leave, which would hold every later notice.
+    if (held && !current) {
         setFocusInside(false);
+        setPointerOver(false);
     }
 
     return (
@@ -145,6 +152,7 @@ export const NotificationToast = (): ReactElement => {
                     closesToast={!hasNext}
                     onDismiss={dismissCurrent}
                     onFocusInsideChange={setFocusInside}
+                    onPointerOverChange={setPointerOver}
                 />
             ) : null}
         </>

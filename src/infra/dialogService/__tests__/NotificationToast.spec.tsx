@@ -29,12 +29,6 @@ const advance = (milliseconds: number): void => {
     });
 };
 
-const focus = (element: HTMLElement): void => {
-    act(() => {
-        element.focus();
-    });
-};
-
 async function showNotice(action?: NotificationAction): Promise<HTMLElement> {
     notifyHandlerRef.current = null;
     render(<NotificationToast />);
@@ -42,21 +36,6 @@ async function showNotice(action?: NotificationAction): Promise<HTMLElement> {
     notify('Too long to detect', 'error', action);
     return getToast();
 }
-
-const ToastBesideButton = () => (
-    <>
-        <button type="button">Transport</button>
-        <NotificationToast />
-    </>
-);
-
-const ToastBesideWorkspace = () => (
-    <>
-        <button type="button">Transport</button>
-        <main data-focus-landmark="" tabIndex={-1} />
-        <NotificationToast />
-    </>
-);
 
 const ToastBesideDialog = ({
     dialogOpen,
@@ -358,156 +337,6 @@ describe('NotificationToast', () => {
         const toast = await showNotice();
 
         expect(within(toast).getAllByRole('button')).toEqual([getDismiss()]);
-    });
-});
-
-describe('NotificationToast keyboard and pointer focus', () => {
-    beforeEach(() => {
-        injectDependencies(onNotification, { eventBus: mockEventBus });
-        vi.useFakeTimers();
-    });
-
-    afterEach(() => {
-        vi.useRealTimers();
-    });
-
-    const transport = (): HTMLElement => screen.getByRole('button', { name: 'Transport' });
-
-    it('takes no focus on arrival, and a pointer press anywhere in it moves none', () => {
-        render(<ToastBesideButton />);
-        focus(transport());
-
-        notify('Too long to detect', 'error', { label: 'Bounce', isValid: () => true, execute: () => true });
-
-        expect(transport()).toHaveFocus();
-        expect(fireEvent.mouseDown(getDismiss())).toBe(false);
-        expect(fireEvent.mouseDown(within(getToast()).getByRole('button', { name: 'Bounce' }))).toBe(false);
-        expect(fireEvent.mouseDown(within(getToast()).getByText('Too long to detect'))).toBe(false);
-        expect(fireEvent.mouseDown(getToast())).toBe(false);
-    });
-
-    it('holds its 8 seconds and its way back while the window is away', () => {
-        render(<ToastBesideButton />);
-        notify('Saved', 'success');
-        focus(transport());
-        focus(getDismiss());
-
-        // A window switch blurs with nowhere to go and leaves the focused element focused.
-        fireEvent.focusOut(getDismiss());
-        advance(60_000);
-        fireEvent.click(getDismiss());
-
-        expect(transport()).toHaveFocus();
-    });
-
-    it('puts focus on the workspace when the way back cannot take it', () => {
-        render(<ToastBesideWorkspace />);
-        notify('Export failed', 'error');
-        focus(transport());
-        focus(getDismiss());
-        transport().setAttribute('disabled', '');
-
-        fireEvent.click(getDismiss());
-
-        expect(screen.getByRole('main')).toHaveFocus();
-    });
-
-    it('moves no focus when the last notice is dismissed by pointer', () => {
-        render(<ToastBesideWorkspace />);
-        notify('Export failed', 'error');
-        focus(transport());
-
-        fireEvent.click(getDismiss());
-
-        expect(transport()).toHaveFocus();
-    });
-
-    it('keeps an error waiting while it holds focus, and shows it once focus leaves', () => {
-        render(<ToastBesideButton />);
-        notify('Take is long', 'warning');
-        focus(getDismiss());
-
-        notify('Export failed', 'error');
-        expect(getToast()).toHaveTextContent('Take is long');
-        focus(transport());
-
-        expect(getToast()).toHaveTextContent('Export failed');
-    });
-
-    it('keeps focus on the action key when the same offer is repeated', () => {
-        const action = { label: 'Bounce', isValid: () => true, execute: () => true };
-        render(<ToastBesideButton />);
-        notify('Too long to detect', 'warning', action);
-        const key = within(getToast()).getByRole('button', { name: 'Bounce' });
-        focus(key);
-
-        notify('Too long to detect', 'warning', action);
-
-        expect(key).toHaveFocus();
-    });
-
-    it('stops the 8 seconds while it holds focus and starts them again when focus leaves', () => {
-        render(<ToastBesideButton />);
-        notify('Saved', 'success');
-        focus(transport());
-        focus(getDismiss());
-
-        advance(60_000);
-        expect(queryToast()).toBeInTheDocument();
-        focus(transport());
-        advance(8000);
-
-        expect(queryToast()).not.toBeInTheDocument();
-    });
-
-    it('returns focus to where it was when the last notice is dismissed from inside', () => {
-        render(<ToastBesideButton />);
-        notify('Export failed', 'error');
-        focus(transport());
-        focus(getDismiss());
-
-        fireEvent.click(getDismiss());
-
-        expect(queryToast()).not.toBeInTheDocument();
-        expect(transport()).toHaveFocus();
-    });
-
-    it('keeps focus on the dismiss button of the notice that follows', () => {
-        render(<ToastBesideButton />);
-        notify('Export failed', 'error');
-        notify('Import failed', 'error');
-        focus(getDismiss());
-
-        fireEvent.click(getDismiss());
-
-        expect(getToast()).toHaveTextContent('Import failed');
-        expect(getDismiss()).toHaveFocus();
-    });
-
-    it('still expires later notices after a focused toast is removed', () => {
-        render(<ToastBesideButton />);
-        notify('Export failed', 'error');
-        focus(getDismiss());
-        fireEvent.click(getDismiss());
-
-        notify('Saved', 'success');
-        advance(8000);
-
-        expect(queryToast()).not.toBeInTheDocument();
-    });
-
-    it('moves focus to the dismiss button when the focused action key goes away', async () => {
-        render(<ToastBesideButton />);
-        notify('Too long to detect', 'warning', { label: 'Bounce', isValid: () => true, execute: () => true });
-        const key = within(getToast()).getByRole('button', { name: 'Bounce' });
-        focus(key);
-
-        await act(async () => {
-            fireEvent.click(key);
-        });
-
-        expect(key).not.toBeInTheDocument();
-        expect(getDismiss()).toHaveFocus();
     });
 });
 

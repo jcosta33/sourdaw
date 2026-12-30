@@ -175,36 +175,80 @@ describe('useNotificationQueue — repeated messages', () => {
         });
 
         act(() => {
-            vi.advanceTimersByTime(1000);
+            vi.advanceTimersByTime(8000);
             emit!({ message: 'full', level: 'error' });
         });
 
         expect(result.current.items.map((item) => item.message)).toEqual(['full', 'later']);
         expect(result.current.items[0]).toMatchObject({ id: first.id, told: 2, read: false });
-        expect(result.current.items[0]!.timestamp).toBe(first.timestamp + 1000);
+        expect(result.current.items[0]!.timestamp).toBe(first.timestamp + 8000);
         expect(readHistory().map((item) => item.message)).toEqual(['full', 'later']);
         expect(readHistory()[0]).toEqual(result.current.items[0]);
     });
 
-    it('raises a new error after its offer finished, and keeps the finished one in the history', async () => {
+    it('tells a burst of one failure once, and again 8 seconds after it was last told', () => {
         const { result } = renderHook(() => useNotificationQueue());
-        act(() => {
-            emit!({ message: 'full', level: 'error', action });
-        });
-        const offered = result.current.items[0]!;
-        await act(async () => {
-            await runNotificationAction(offered.id);
-        });
-
         act(() => {
             emit!({ message: 'full', level: 'error' });
         });
 
-        expect(result.current.items).toHaveLength(1);
-        expect(result.current.items[0]!.id).not.toBe(offered.id);
-        expect(readHistory().map((item) => item.id)).toEqual([result.current.items[0]!.id, offered.id]);
-        expect(readHistory()[1]).toMatchObject({ actionStatus: 'success' });
+        act(() => {
+            vi.advanceTimersByTime(7999);
+            emit!({ message: 'full', level: 'error' });
+        });
+        expect(result.current.items[0]).toMatchObject({ told: 1 });
+        act(() => {
+            vi.advanceTimersByTime(1);
+            emit!({ message: 'full', level: 'error' });
+        });
+
+        expect(result.current.items[0]).toMatchObject({ told: 2 });
+        expect(readHistory()).toHaveLength(1);
     });
+
+    it('records a notice repeated after it has waited 8 seconds behind an error', () => {
+        const { result } = renderHook(() => useNotificationQueue());
+        act(() => {
+            emit!({ message: 'failure', level: 'error' });
+            emit!({ message: 'Project saved', level: 'success' });
+        });
+        const waiting = result.current.items[1]!;
+        act(() => {
+            markAllNotificationsRead();
+        });
+
+        act(() => {
+            vi.advanceTimersByTime(8000);
+            emit!({ message: 'Project saved', level: 'success' });
+        });
+
+        expect(result.current.items[1]).toMatchObject({ id: waiting.id, told: 2, read: false });
+        expect(readHistory().map((item) => item.message)).toEqual(['Project saved', 'failure']);
+        expect(countUnread(readHistory())).toBe(1);
+    });
+
+    it.each(['error', 'info'] as const)(
+        'raises a new %s after its offer finished, and keeps the finished one in the history',
+        async (level) => {
+            const { result } = renderHook(() => useNotificationQueue());
+            act(() => {
+                emit!({ message: 'full', level, action });
+            });
+            const offered = result.current.items[0]!;
+            await act(async () => {
+                await runNotificationAction(offered.id);
+            });
+
+            act(() => {
+                emit!({ message: 'full', level });
+            });
+
+            expect(result.current.items).toHaveLength(1);
+            expect(result.current.items[0]!.id).not.toBe(offered.id);
+            expect(readHistory().map((item) => item.id)).toEqual([result.current.items[0]!.id, offered.id]);
+            expect(readHistory()[1]).toMatchObject({ actionStatus: 'success' });
+        }
+    );
 
     it('ignores a repeat without an action while the error still offers one', () => {
         const { result } = renderHook(() => useNotificationQueue());
@@ -266,8 +310,8 @@ describe('useNotificationQueue — which notices stay', () => {
         expect(result.current.items).toHaveLength(remaining);
     });
 
-    it('does not run the 8 seconds while the toast holds focus, and starts them again afterwards', () => {
-        const { result, rerender } = renderHook((focusInside: boolean) => useNotificationQueue({ focusInside }), {
+    it('does not run the 8 seconds while the toast is held, and starts them again afterwards', () => {
+        const { result, rerender } = renderHook((held: boolean) => useNotificationQueue({ held }), {
             initialProps: true,
         });
         act(() => {
@@ -332,6 +376,37 @@ describe('useNotificationQueue — session history', () => {
         expect(result.current.items).toHaveLength(51);
         expect(result.current.items[0]?.message).toBe('failure');
         expect(result.current.items[1]?.message).toBe('notification-5');
+    });
+
+    it('lets a burst drain in full when no queued notice stays', () => {
+        const { result } = renderHook(() => useNotificationQueue());
+
+        act(() => {
+            for (let index = 0; index < 55; index++) {
+                emit!({ message: `notification-${index}`, level: 'info' });
+            }
+        });
+
+        expect(result.current.items).toHaveLength(55);
+        expect(readHistory()).toHaveLength(50);
+    });
+
+    it('keeps the notice on screen queued after the history lets it go', () => {
+        const { result } = renderHook(() => useNotificationQueue({ held: true }));
+        act(() => {
+            emit!({ message: 'shown', level: 'info' });
+        });
+
+        act(() => {
+            emit!({ message: 'failure', level: 'error' });
+            for (let index = 0; index < 55; index++) {
+                emit!({ message: `notification-${index}`, level: 'info' });
+            }
+        });
+
+        expect(result.current.current?.message).toBe('shown');
+        expect(result.current.items[0]?.message).toBe('shown');
+        expect(readHistory().some((item) => item.message === 'shown')).toBe(false);
     });
 
     it('acknowledges toast dismissal and removes only the chosen queued history entry', () => {

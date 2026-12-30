@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { type NotifyPayload } from '#/utils/Notification/notificationEventBus';
@@ -53,6 +53,10 @@ const dismissOf = (message: string): HTMLElement => screen.getByRole('button', {
 describe('NotificationHistory', () => {
     beforeEach(() => {
         injectDependencies(onNotification, { eventBus: mockEventBus });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
     });
 
     it('has no trigger until there has been a notice', () => {
@@ -131,6 +135,7 @@ describe('NotificationHistory', () => {
     });
 
     it('moves a repeated error to the top and keeps the focus on its entry', () => {
+        vi.useFakeTimers();
         renderHistory();
         notify('Export failed', 'error');
         notify('Saved', 'info');
@@ -140,6 +145,9 @@ describe('NotificationHistory', () => {
             dismiss.focus();
         });
 
+        act(() => {
+            vi.advanceTimersByTime(8000);
+        });
         notify('Export failed', 'error');
 
         expect(within(dialog).getAllByRole('listitem')[0]).toHaveAccessibleName('error: Export failed');
