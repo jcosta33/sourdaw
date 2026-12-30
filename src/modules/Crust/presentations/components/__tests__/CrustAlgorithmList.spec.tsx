@@ -34,7 +34,11 @@ describe('Crust algorithm list', () => {
         renderList();
 
         const group = within(screen.getByRole('group', { name: 'Limiter algorithm' }));
-        expect(group.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(NAMES);
+        const rows = group.getAllByRole('button');
+        expect(rows).toHaveLength(NAMES.length);
+        for (const [index, name] of NAMES.entries()) {
+            expect(rows[index]).toHaveAccessibleName(name);
+        }
         expect(screen.getByRole('heading', { level: 2, name: 'Algorithm' })).toBeVisible();
         expect(screen.getByText('After one 6 dB hit, 0.5 s')).toBeVisible();
     });
