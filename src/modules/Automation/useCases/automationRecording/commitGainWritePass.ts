@@ -10,6 +10,7 @@ import { DEFAULT_BEAT_MERGE_EPSILON } from '../automation/batchAddAutomationPoin
 import { mergeAutomationPointBatch } from '../automation/mergeAutomationPointBatch';
 import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
 
+import { captureGainWriteIdentity } from './captureGainWriteIdentity';
 import { captureLaneBaseline } from './captureLaneBaseline';
 import { gainWriteIdentityKey } from './gainWriteIdentityKey';
 import { publishGainWritePass } from './publishGainWritePass';
@@ -28,6 +29,7 @@ type Input = {
 };
 type Pin = NonNullable<RecordingSession['gainWriteIdentity']>;
 type Result = 'unhandled' | 'handled' | 'retained';
+type PreparedPass = { merged: AutomationPoint[]; writePassComp: AutomationWritePassComp | undefined };
 
 function eligibleLane(lane: AutomationLane | undefined): lane is AutomationLane {
     return (
@@ -53,7 +55,13 @@ function writableGainLane({ laneId, trackId, retained, identity }: Input): Autom
 
 function retainUnavailablePass(input: Input, pin: Pin | undefined, passId: string): Result {
     const { laneId, trackId, points, startBeat, endBeat, retained } = input;
-    if (pin === undefined || points.length === 0 || !(endBeat > startBeat)) {
+    if (
+        pin === undefined ||
+        points.length === 0 ||
+        !Number.isFinite(startBeat) ||
+        !Number.isFinite(endBeat) ||
+        endBeat < startBeat
+    ) {
         return 'unhandled';
     }
     retainedGainWritePasses.set(gainWriteIdentityKey(pin), {
@@ -168,13 +176,16 @@ function publishPreparedPass(
     input: Input,
     lane: AutomationLane,
     passId: string,
-    prepared: NonNullable<ReturnType<typeof prepareGainPass>>
+    prepared: PreparedPass
 ): Result {
     const { laneId, points, startBeat, endBeat, identity, retained } = input;
     const { merged, writePassComp } = prepared;
     const previous = retained?.segment ?? writePassCompBaselines.get(laneId);
     const { beforePoints, beforeComp } = recordingBaseline(lane, previous);
-    const after = { ...lane, points: merged, writePassComp };
+    const after = { ...lane, points: merged };
+    if (writePassComp !== undefined) {
+        after.writePassComp = writePassComp;
+    }
     const published = publishGainWritePass(lane, after, retained?.pin ?? identity);
     if (published.status === 'retained') {
         retainedGainWritePasses.set(gainWriteIdentityKey(published.pin), {
@@ -207,9 +218,22 @@ function publishPreparedPass(
         beforePoints,
         afterPoints: structuredClone(merged),
         beforeComp,
-        afterComp: structuredClone(writePassComp),
+        afterComp: structuredClone(writePassComp ?? null),
     });
     return 'handled';
+}
+
+function publishRetainedPoint(input: Input, lane: AutomationLane, passId: string): Result {
+    const merged = mergeAutomationPointBatch(
+        lane.points,
+        simplifyGesturePoints(input.points),
+        DEFAULT_BEAT_MERGE_EPSILON
+    );
+    if (merged === null) {
+        return 'retained';
+    }
+    captureLaneBaseline(lane.id);
+    return publishPreparedPass(input, lane, passId, { merged, writePassComp: lane.writePassComp });
 }
 
 export function commitGainWritePass(input: Input): Result {
@@ -217,10 +241,16 @@ export function commitGainWritePass(input: Input): Result {
     const lane = writableGainLane(input);
     const passId = retained?.passId ?? crypto.randomUUID();
     const pin = retained?.pin ?? identity;
-    if (!lane) {
+    if (!lane || (pin !== undefined && !valuesEqual(pin, captureGainWriteIdentity(input.trackId)))) {
         return retainUnavailablePass(input, pin, passId);
     }
-    if (points.length === 0 || !Number.isFinite(startBeat) || !Number.isFinite(endBeat) || endBeat <= startBeat) {
+    if (points.length === 0 || !Number.isFinite(startBeat) || !Number.isFinite(endBeat) || endBeat < startBeat) {
+        return 'unhandled';
+    }
+    if (retained !== undefined && endBeat === startBeat) {
+        return publishRetainedPoint(input, lane, passId);
+    }
+    if (endBeat === startBeat) {
         return 'unhandled';
     }
     captureLaneBaseline(laneId);

@@ -30,19 +30,20 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
     beforeEach(setupGainWritePassFixture);
     afterEach(teardownGainWritePassFixture);
 
-    it.each(['recreated', 'absent'] as const)(
-        'holds original Write samples after its lane is %s and the track changes to Read',
-        async (disposition) => {
+    it.each([
+        { disposition: 'recreated', sampleCount: 2 },
+        { disposition: 'absent', sampleCount: 2 },
+        { disposition: 'recreated', sampleCount: 1 },
+    ])(
+        'holds $sampleCount original Write samples after its lane is $disposition and the track changes to Read',
+        async ({ disposition, sampleCount }) => {
             const originalObjectId = getObjectId(rawGainLane());
             expect(originalObjectId).toEqual(expect.any(String));
             let replacement: ReturnType<typeof gainLane> | undefined;
             let replacementObjectId: ReturnType<typeof getObjectId> | undefined;
             await recordFader(
                 0.7,
-                [
-                    [2, 0.4],
-                    [6, 0.7],
-                ],
+                sampleCount === 1 ? [[2, 0.7]] : [[2, 0.4], [6, 0.7]],
                 async () => {
                     await executeAppAction({
                         type: 'removeAutomationLane',
@@ -169,9 +170,11 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
             [12, 0.2],
         ]);
         expect(rawReplacement).toEqual(replacement);
+        expect(beforeStop?.points.filter((point) => point.beat === 2 || point.beat === 6)).toEqual([]);
         expect(beforeStop?.points.map(({ beat, value }) => [beat, value])).toEqual([
             [0, 0.2],
             [9, expect.closeTo(0.9, 8)],
+            [10, expect.closeTo(0.6, 8)],
             [10, expect.closeTo(0.6, 8)],
             [10, 0.2],
             [12, 0.2],
