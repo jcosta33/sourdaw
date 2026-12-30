@@ -16,6 +16,7 @@ type SamplePlayerScreenProps = {
     keyLabel: { symbol: string; spoken: string } | undefined;
     sourceBpm: string;
     onSourceBpmCommit: (draft: string) => void;
+    onSourceBpmRejectedChange: (rejected: boolean) => void;
     sourceBpmDescribedBy?: string;
 };
 
@@ -30,6 +31,7 @@ export function SamplePlayerScreen({
     keyLabel,
     sourceBpm,
     onSourceBpmCommit,
+    onSourceBpmRejectedChange,
     sourceBpmDescribedBy,
 }: SamplePlayerScreenProps): ReactElement {
     let total = '-';
@@ -57,6 +59,7 @@ export function SamplePlayerScreen({
                     key={sample.id}
                     value={sourceBpm}
                     onCommit={onSourceBpmCommit}
+                    onRejectedChange={onSourceBpmRejectedChange}
                     describedBy={sourceBpmDescribedBy}
                 />
                 <div>

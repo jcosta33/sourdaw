@@ -43,7 +43,7 @@ type SourceBpmInputProps = {
     describedBy: string | undefined;
     onDraftChange: (draft: string) => void;
     onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
-    onLeave: (typed: string) => void;
+    onLeave: (input: HTMLInputElement) => void;
 };
 
 function SourceBpmInput({
@@ -86,7 +86,7 @@ function SourceBpmInput({
             value={draft}
             onChange={(event) => onDraftChange(event.currentTarget.value)}
             onKeyDown={onKeyDown}
-            onBlur={(event) => onLeave(event.currentTarget.value)}
+            onBlur={(event) => onLeave(event.currentTarget)}
         />
     );
 }
@@ -98,18 +98,21 @@ type SourceBpmFieldProps = {
     /** The session draft or the analysed tempo; empty when neither gives one. */
     value: string;
     onCommit: (draft: string) => void;
+    /** True once the field refuses what was typed, false again when the editor reopens. */
+    onRejectedChange: (rejected: boolean) => void;
     /** The element that says why Sync cannot use this value. */
     describedBy: string | undefined;
 };
 
 /** The source tempo as a figure that turns into its own input: Enter or leaving keeps, Escape does not. */
-export function SourceBpmField({ value, onCommit, describedBy }: SourceBpmFieldProps): ReactElement {
+export function SourceBpmField({ value, onCommit, onRejectedChange, describedBy }: SourceBpmFieldProps): ReactElement {
     const [field, setField] = useState<FieldState>({ editing: false, takesFocus: false });
     // Removing a focused input blurs it, which must not keep what Escape just dropped.
     const closedByKeyRef = useRef(false);
 
     const open = (draft: string, openedBy: 'press' | 'digit'): void => {
         closedByKeyRef.current = false;
+        onRejectedChange(false);
         setField({ editing: true, draft, openedBy });
     };
     const handleFigureKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
@@ -121,9 +124,14 @@ export function SourceBpmField({ value, onCommit, describedBy }: SourceBpmFieldP
         event.stopPropagation();
         open(event.key, 'digit');
     };
-    const keep = (typed: string): void => {
-        if (typed !== value) {
-            onCommit(typed);
+    const keep = (input: HTMLInputElement): void => {
+        // Rejected text reads as empty, which would drop the value the musician had.
+        if (input.validity.badInput) {
+            onRejectedChange(true);
+            return;
+        }
+        if (input.value !== value) {
+            onCommit(input.value);
         }
     };
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -134,15 +142,15 @@ export function SourceBpmField({ value, onCommit, describedBy }: SourceBpmFieldP
         event.stopPropagation();
         closedByKeyRef.current = true;
         if (event.key === 'Enter') {
-            keep(event.currentTarget.value);
+            keep(event.currentTarget);
         }
         setField({ editing: false, takesFocus: true });
     };
-    const handleLeave = (typed: string): void => {
+    const handleLeave = (input: HTMLInputElement): void => {
         if (closedByKeyRef.current) {
             return;
         }
-        keep(typed);
+        keep(input);
         setField({ editing: false, takesFocus: false });
     };
 
