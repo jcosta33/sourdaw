@@ -28,6 +28,7 @@
     --color-browser-heading-play-dough: #733d18;
 
     --color-text-primary: #292521;
+    --color-text-name: var(--color-text-primary);
     --color-text-secondary: #4c4540;
     --color-text-tertiary: #5f5750;
     --color-text-disabled: #8a8076;

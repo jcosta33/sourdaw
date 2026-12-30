@@ -38,7 +38,7 @@ export const DawBlockedState = ({
         ) : null}
         {icon !== undefined ? <div className="text-text-tertiary">{icon}</div> : null}
         <Stack gap={1}>
-            <p className={cn('font-medium text-foreground', compact ? 'text-xs' : 'text-sm')}>{title}</p>
+            <p className={cn('font-medium text-text-name', compact ? 'text-xs' : 'text-sm')}>{title}</p>
             {description !== undefined ? (
                 <p className={cn('leading-relaxed text-muted-foreground', compact ? 'text-caption' : 'text-xs')}>
                     {description}

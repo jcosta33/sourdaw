@@ -30,6 +30,22 @@ describe('InlineTrackName', () => {
         expect(screen.getByText('Test Track')).toBeInTheDocument();
     });
 
+    it('draws the resting name in the name tone and in the primary tone while its row is hovered or selected', () => {
+        render(<InlineTrackName track={mockTrack} />);
+        const name = screen.getByText('Test Track');
+
+        expect(name).toHaveClass(
+            'text-text-name',
+            'group-hover/track-row:text-text-primary',
+            'group-data-selected/track-row:text-text-primary'
+        );
+        expect(name).not.toHaveClass('text-text-primary');
+
+        fireEvent.doubleClick(name);
+
+        expect(screen.getByLabelText('Rename track Test Track')).toHaveClass('text-text-primary');
+    });
+
     it('should enter edit mode on double click', () => {
         render(<InlineTrackName track={mockTrack} />);
         const name = screen.getByText('Test Track');

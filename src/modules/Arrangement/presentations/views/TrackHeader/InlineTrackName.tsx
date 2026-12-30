@@ -78,7 +78,7 @@ export const InlineTrackName = ({ track }: InlineTrackNameProps): ReactElement =
 
     return (
         <span
-            className="min-w-0 flex-1 truncate text-[13px] font-[450] text-text-primary"
+            className="min-w-0 flex-1 truncate text-[13px] font-[450] text-text-name group-hover/track-row:text-text-primary group-data-selected/track-row:text-text-primary"
             onDoubleClick={(event) => {
                 event.stopPropagation();
                 skipBlurCommitRef.current = false;

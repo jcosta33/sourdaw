@@ -380,6 +380,12 @@ describe('FloatingDevicePanel device window row', () => {
         expect(screen.getByTestId('floating-device-panel-mark')).toHaveClass('forced-colors:bg-[CanvasText]!');
     });
 
+    it("draws the device's name in the name tone", () => {
+        openEditor();
+
+        expect(screen.getByText('Gluten')).toHaveClass('text-text-name');
+    });
+
     it("gives the device's 15px name the medium weight with no weight utility", () => {
         openEditor();
         const name = screen.getByText('Gluten');

@@ -200,6 +200,7 @@
     --color-border-active: rgba(255, 238, 214, 0.25);
 
     --color-text-primary: #f0ece7;
+    --color-text-name: var(--color-text-secondary);
     --color-text-secondary: #c4bfb9;
     --color-text-tertiary: #a39e98;
     --color-text-disabled: #5f5a55;

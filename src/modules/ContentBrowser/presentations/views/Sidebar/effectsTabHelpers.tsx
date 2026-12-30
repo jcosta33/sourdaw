@@ -190,7 +190,7 @@ export const NavCard = ({
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5 leading-[1.3]">
                 <span className="flex min-w-0 items-baseline justify-between gap-2">
-                    <span id={labelId} className="truncate text-[13px] text-foreground">
+                    <span id={labelId} className="truncate text-[13px] text-text-name group-hover:text-text-primary">
                         {label}
                     </span>
                     {count === undefined ? null : (
@@ -260,7 +260,7 @@ export const EffectItem = ({
         >
             <Row justify="between">
                 <Stack className="min-w-0">
-                    <span className="text-[12px] font-semibold text-foreground/90 leading-tight block truncate drop-shadow-sm">
+                    <span className="text-[12px] font-semibold text-text-name group-hover:text-text-primary leading-tight block truncate drop-shadow-sm">
                         {plugin.name}
                     </span>
                     <span className="text-[10px] text-muted-foreground/70 mt-0.5 capitalize">
