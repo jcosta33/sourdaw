@@ -6,8 +6,6 @@ mod fixtures;
 mod startup;
 mod take_requests;
 mod telemetry;
-#[cfg(test)]
-mod tests;
 mod timeline;
 
 pub use capture::PreparedCaptureRegistration;
@@ -27,3 +25,6 @@ pub use fixtures::{capture_lifecycle_fixture, capture_lifecycle_fixture_at_rate}
 
 #[cfg(test)]
 pub(crate) use fixtures::engine_handle_fixture;
+
+#[cfg(test)]
+mod tests;

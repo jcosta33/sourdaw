@@ -13,7 +13,7 @@ use crate::timeline::{timeline_rt_diagnostics_channel, TimelineRtDiagnosticsRead
 use crate::EngineHandle;
 use crate::MASTER_PCM_RING_CAPACITY;
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU8};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
