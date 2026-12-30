@@ -33,13 +33,14 @@ function formatPlayingValue(parameter: MixerAutomationParameter, value: number):
     if (parameter === 'gain') {
         return formatGainDb(value);
     }
-    if (value === 0) {
+    const rounded = Math.round(value);
+    if (rounded === 0) {
         return 'C';
     }
-    if (value > 0) {
-        return `R${Math.round(value)}`;
+    if (rounded > 0) {
+        return `R${rounded}`;
     }
-    return `L${Math.abs(Math.round(value))}`;
+    return `L${Math.abs(rounded)}`;
 }
 
 function ActivePlayingMixerReading({ trackId, parameter, children }: LaneReadingProps): ReactNode {

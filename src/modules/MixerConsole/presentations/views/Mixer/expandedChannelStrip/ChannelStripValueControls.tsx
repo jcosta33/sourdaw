@@ -30,13 +30,14 @@ type ChannelStripValueControlsProps = ValueControlProps & {
 };
 
 function formatPanReadout(pan: number): string {
-    if (pan === 0) {
+    const rounded = Math.round(pan);
+    if (rounded === 0) {
         return 'C';
     }
-    if (pan > 0) {
-        return `R${Math.round(pan)}`;
+    if (rounded > 0) {
+        return `R${rounded}`;
     }
-    return `L${Math.abs(Math.round(pan))}`;
+    return `L${Math.abs(rounded)}`;
 }
 
 function GainControl({

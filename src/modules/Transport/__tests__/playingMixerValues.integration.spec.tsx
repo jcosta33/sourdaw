@@ -194,6 +194,32 @@ describe('playing audio track mixer automation display', () => {
         expectBaseControls();
     });
 
+    it.each([0.4, -0.4])('reads a set pan of %s, under half a unit off centre, as C on the strip', (pan) => {
+        const track = normalizeTrack({
+            id: TRACK_ID,
+            name: 'Audio',
+            kind: 'audio',
+            gain: 0.8,
+            pan,
+            automationMode: 'read',
+        });
+
+        act(() => {
+            trackStore.set({ tracks: [track], selectedTrackId: TRACK_ID });
+            transportStore.set({ ...defaultTransportState, isPlaying: false });
+        });
+
+        const view = render(
+            <TooltipProvider>
+                <MixerPanel />
+            </TooltipProvider>
+        );
+        const strip = within(view.getByTestId(`channel-${TRACK_ID}`));
+
+        expect(strip.getByText('C')).toBeInTheDocument();
+        expect(strip.queryByText(/^[LR]0$/)).toBeNull();
+    });
+
     it('shows what plays in the strip numbers and keeps the set values in tooltips and descriptions', async () => {
         const track = normalizeTrack({
             id: TRACK_ID,
