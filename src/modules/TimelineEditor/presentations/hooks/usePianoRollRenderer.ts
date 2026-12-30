@@ -1,35 +1,14 @@
 /**
  * Canvas drawing hook for the PianoRoll editor.
  *
- * ## Architecture — AnimationScheduler + cached grid canvas
- *
- * This hook previously called `draw()` inside a `useEffect`, which meant every
- * React re-render (triggered by `useStore` subscriptions on midiStore / trackStore)
- * forced a full canvas repaint through React's reconciler. That caused
- * frame-pacing issues: dragging notes → React re-renders → useEffect fires →
- * canvas redraws — all serialised through the JS event loop.
- *
- * The new design decouples rendering from React entirely:
- *
- * 1. **rAF loop** — runs independently at 60-120fps. Reads midiStore and
- *    trackStore directly via reference equality checks. Skips the repaint when
- *    nothing has changed.
- *
- * 2. **Grid cache canvas** — the static beat grid, ruler, and row backgrounds
- *    are drawn once to one hidden canvas per editor and bitblit-ted onto the
- *    main canvas every frame. The grid is only rebuilt when beat width, snap,
- *    scale, fold state, or canvas dimensions change — eliminating thousands of
- *    `moveTo`/`lineTo` path strokes per frame. The canvas is in the document so
- *    the ruler's text weighs like page text (see `createAttachedCanvas`), and
- *    is removed when the editor unmounts.
- *
- * 3. **Ref-based layout props** — all layout/config props are synchronously
- *    mirrored into refs each render so the rAF closure always reads the current
- *    value without needing to be re-created.
- *
- * 4. **Exposed `draw()`** — the synchronous draw function is still returned so
- *    interaction handlers can request an immediate repaint (e.g. on mousemove
- *    during drag) without waiting for the next rAF tick.
+ * Rendering is decoupled from React: a rAF loop reads the stores and skips
+ * repaints when nothing changed, layout/config props are mirrored into refs so
+ * the loop always reads current values without being re-created, the static
+ * grid is cached on a hidden canvas and bitblitted onto the main canvas, and
+ * the exposed synchronous `draw()` lets interaction handlers request an
+ * immediate repaint without waiting for the next tick. The grid canvas stays in
+ * the document so the ruler's text measures like page text, and is removed when
+ * the editor unmounts.
  *
  * ## The canvas covers the viewport, not the arrangement
  *
@@ -38,8 +17,8 @@
  * translated by the container's `scrollLeft`, so canvas x `0` is the beat at
  * the left edge of the viewport rather than beat zero. The element itself is
  * `position: sticky` at the rail's right edge inside a wrapper that carries
- * the full content width (`PianoRoll.tsx`), so CSS layout owns the scroll
- * extent and the canvas never has to.
+ * the full content width, so CSS layout owns the scroll extent and the canvas
+ * never has to.
  *
  * This is what keeps every beat reachable at every zoom. A backing store sized
  * to the whole arrangement made the reachable beat count inversely
@@ -146,7 +125,6 @@ type PianoRollRendererCache = {
 
 function usePianoRollRendererCache(deps: RendererDeps, fontRevision: number): PianoRollRendererCache {
     const gridCacheRef = useRef<HTMLCanvasElement | null>(null);
-    // String key of the layout params that were used to draw the cached grid.
     const gridCacheKeyRef = useRef('');
     // Left edge of the cached window, in whole device pixels of content space.
     // -1 means "no window cached yet", which no real offset can equal.
@@ -204,7 +182,6 @@ export const usePianoRollRenderer = (deps: RendererDeps): (() => void) => {
     const mirror = usePianoRollRendererMirror(deps, themeRevision);
     const fontRevision = useFontRevision();
     const { cache, sentinels } = usePianoRollRendererCache(deps, fontRevision);
-    // ── Stable draw() ref — updated each rAF tick ───────────────────────
     const drawFnRef = useRef<() => void>(() => {});
     const frameState: PianoRollFrameState = { mirror, cache, sentinels };
 

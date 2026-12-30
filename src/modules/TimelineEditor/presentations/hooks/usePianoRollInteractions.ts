@@ -1,11 +1,3 @@
-/**
- * usePianoRollInteractions — Manages all pointer/keyboard gesture logic for
- * the PianoRoll editor: mouse-down/move/up, double-click, wheel zoom,
- * keyboard nudging, delete, step-input velocity, context menu, rubber-band
- * selection, lasso, and paint-mode draws.
- *
- * Extracted from PianoRoll.tsx to keep the view file focused on layout + rendering.
- */
 import { useEffect, useEffectEvent, useState } from 'react';
 
 import { type PianoRollMenu } from '../helpers/pianoRollConstants';

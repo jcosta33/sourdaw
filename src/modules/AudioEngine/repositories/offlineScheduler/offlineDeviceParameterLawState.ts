@@ -10,18 +10,17 @@
  * range would render past the value the monitor clamps it to.
  *
  * It cannot import that law. Arrangement drives the audio engine, so an
- * AudioEngine → `Arrangement/useCases` import inverts the dependency and closes
- * a module cycle (`no-circular` is an error, and the cycle really does break
- * module-load order — it reds a few dozen Arrangement specs). The composition
- * root hands the same functions down instead, exactly as it already does for
+ * AudioEngine → Arrangement import inverts the dependency and closes a module
+ * cycle that breaks module-load order. The composition root hands the same
+ * functions down instead, exactly as it already does for
  * `evaluateAutomationValue`.
  *
- * This seam is no longer the offline render's alone. The live producer that
- * stamps hosted plugin parameters onto the native engine
- * (`livePlayback/readLiveAutomationWrites.ts`) runs the same laws over the same
- * projection and reaches them the same way, for the same reason (#3568) — the
- * name stays for the caller that opened the seam rather than being widened
- * every time another one arrives.
+ * This seam is not the offline render's alone. The live producer that
+ * stamps hosted plugin parameters onto the native engine,
+ * `readLiveAutomationWrites`, runs the same laws over the same projection and
+ * reaches them the same way, for the same reason — the name stays for the
+ * caller that opened the seam rather than being widened every time another one
+ * arrives.
  */
 
 export type OfflineDeviceParameterAutomatablePredicate = (input: { deviceType: string; paramId: string }) => boolean;

@@ -43,49 +43,18 @@ const ARRANGEMENT_ROOT = resolve(__dirname, '../..');
  * The action types Arrangement sources name as an `inverseAction` or a `redoAction`,
  * read off the syntax tree.
  *
- * Derived rather than listed. A written-down list only ever audits the names someone
- * remembered to add to it, so the handler it would most want to catch — a new one whose
- * author never touched this file — is exactly the one it misses.
+ * Derived rather than listed: a written-down list only audits names someone remembered,
+ * so a new handler's author never touches it. It reads the property, its shorthand, and
+ * an assignment to a property of either name (how describe-then-finalize handlers name
+ * their inverse), then follows the value through conditionals, `??`, `||` and `&&`,
+ * parentheses, `as`/`satisfies`/`!`, local `const`s and calls, taking each object
+ * literal's **own** `type` property.
  *
- * Deriving it with a regular expression did not work. The one this replaced required `{`
- * immediately after the key, and that is the minority shape here: `setAutomationMode`
- * writes `inverseAction: track ? { … } : null`, and the track mute, solo, arm, rename,
- * colour and pan handlers, the clip gain, fade, loop, lock and mute handlers, bypass
- * device, add and remove send, and the marker and section removals are all written the
- * same way. Every one of them was invisible to it.
- *
- * WHAT THIS READS. Three ways an inverse gets named: an `inverseAction:`/`redoAction:`
- * property, its shorthand, and an assignment to a property of either name. That last one
- * is not a variant but the whole of how the describe-then-finalize handlers work —
- * `handleLoadTrackTemplate`, `handleDeleteTime`, `handleInsertTime` and
- * `handleDuplicateTimeRange` all return `inverseAction: null` from `describe` as a
- * placeholder and assign the real action in `execute`, because none of them can name their
- * inverse before the write happens. From any of the three it follows the value through
- * conditionals, `??`, `||` and `&&`, parentheses, `as`/`satisfies`/`!`, a reference to a
- * file-local `const`, and a call to a file-local function, and takes the **own** `type`
- * property of every object literal it reaches.
- *
- * The assignment match does not look at what is on the left of the dot. A holder called
- * `pending` is no less an inverse than a describe result, and narrowing on the receiver
- * would re-create the shape blindness in a subtler place. `pending.inverseAction = null`
- * and `= undefined` name nothing and reach no literal, so they contribute nothing.
- *
- * WHAT IT STILL CANNOT SEE, named here rather than papered over:
- *  - a `type` arriving through a spread instead of an own property, as in `handleCreateBus`'s
- *    `{ ...inverseAction, payload }`;
- *  - a value read off another object, or returned by an imported function, since neither
- *    is resolvable within one file;
- *  - a `type` that is not a string literal.
- * Each is a real gap, and none is an argument for going back to a list: the list saw none
- * of them either, and unlike this it also missed the ordinary shapes.
- *
- * It does not descend into a matched literal's nested objects, deliberately. A payload can
- * carry a `type` field of its own — `handleLoadPreset` builds device snapshots that do —
- * and reading one would put a name belonging to no handler into the registration audit
- * below, reddening this spec over a handler that does not exist.
- *
- * `redoAction: action` re-dispatches the forward action and names no separate handler. It
- * resolves to a parameter rather than a `const`, so it contributes nothing, which is right.
+ * The assignment match intentionally ignores the receiver: a holder named `pending` is no
+ * less an inverse than a describe result. It does not see a `type` from a spread, another
+ * object or an imported function, or a non-string `type`; nor does it descend into a
+ * matched literal's nested objects, where a payload's own `type` would name a handler
+ * that does not exist.
  */
 const INVERSE_ACTION_KEYS = new Set(['inverseAction', 'redoAction']);
 
@@ -122,11 +91,11 @@ function returnExpressions(body: ConciseBody | undefined): Expression[] {
 }
 
 /**
- * File-local names an inverse expression can stand behind: `const` initializers and the
- * expressions functions declared in the same file return.
+ * Local names an inverse expression can stand behind: `const` initializers and the
+ * expressions functions declared alongside it return.
  *
  * A name is mapped to every declaration carrying it rather than to one, because two blocks
- * in a file may each declare `const inverse`. Resolving both over-approximates only when a
+ * may each declare `const inverse`. Resolving both over-approximates only when a
  * name shadows another, and the alternative — resolving neither — loses real inverses.
  */
 type LocalScope = {
@@ -215,7 +184,7 @@ function collectActionTypes(expression: Expression, scope: LocalScope, into: Set
 }
 
 /** Exercised directly by the ternary case below, on a real handler, so the extraction is
- *  proved against production syntax rather than a fixture shaped to match it. */
+ *  proved against production syntax rather than synthetic input shaped to match it. */
 function readInverseActionTypesInSource(path: string, text: string): string[] {
     const file = createSourceFile(
         path,
@@ -274,7 +243,7 @@ function isSourceFile(name: string): boolean {
     return (name.endsWith('.ts') || name.endsWith('.tsx')) && !isSpecFile(name);
 }
 
-/** Reads the set off the Arrangement sources, skipping specs — a spec quoting an
+/** Reads the set off the Arrangement sources, skipping tests — a test quoting an
  *  inverse in an assertion is describing a handler, not declaring one. */
 function readInverseActionTypes(): string[] {
     const types = new Set<string>();
@@ -286,8 +255,8 @@ function readInverseActionTypes(): string[] {
     return [...types].sort();
 }
 
-/** Every Arrangement spec, concatenated, so coverage is read off the corpus that
- *  actually exists rather than a list in this file that drifts the day it is written. */
+/** Every Arrangement test, concatenated, so coverage is read off the corpus that
+ *  actually exists rather than a list in the audit that drifts the day it is written. */
 function readSpecCorpus(): string {
     return collectSpecFiles(ARRANGEMENT_ROOT)
         .filter((path) => !path.endsWith('undoableHandlersAudit.spec.ts'))
@@ -315,11 +284,10 @@ describe('Arrangement undoable handlers audit', () => {
             .filter((type) => !corpus.includes(`'${type}'`))
             .sort();
 
-        // Registry growth fails here: a newly registered undoable handler has no spec
+        // Registry growth fails here: a newly registered undoable handler has no test
         // naming its action type until someone writes one. This is a coverage floor,
         // not proof of behaviour — the round trips that prove an inverse actually
-        // restores the original state live in the `*.integration.spec.ts` files this
-        // corpus includes.
+        // restores the original state live in the integration cases this corpus includes.
         expect(uncovered).toEqual([]);
     });
 
@@ -332,10 +300,10 @@ describe('Arrangement undoable handlers audit', () => {
     });
 
     it('reads an inverse written behind a ternary, not only a direct object literal', () => {
-        // `setAutomationMode.ts` writes `inverseAction: track ? { type: … } : null` — a
+        // `setAutomationMode` writes `inverseAction: track ? { type: … } : null` — a
         // real, registered, unconditional inverse in the shape most handlers here use.
-        // Reading that one file on its own is what makes this discriminating: asserting
-        // only against the whole set would pass on any other file naming the same type.
+        // Reading just that handler is what makes this discriminating: asserting only
+        // against the whole set would pass on any other handler naming the same type.
         const path = join(ARRANGEMENT_ROOT, 'handlers', 'track', 'setAutomationMode.ts');
         expect(readInverseActionTypesInSource(path, readFileSync(path, 'utf8'))).toContain('setAutomationMode');
         expect(readInverseActionTypes()).toContain('setAutomationMode');
@@ -348,8 +316,8 @@ describe('Arrangement undoable handlers audit', () => {
         // The whole inverse lives in an assignment, a node kind object-literal matching
         // never reaches, and three time-operation handlers use the same idiom.
         //
-        // Read against this one file deliberately: `discardCreatedTracks` also appears as
-        // an ordinary literal in `createFolder.ts`, so the aggregate carries the name
+        // Read against this one handler deliberately: `discardCreatedTracks` also appears
+        // as an ordinary literal in `createFolder`, so the aggregate carries the name
         // whether or not the assignment shape is read at all.
         const path = join(ARRANGEMENT_ROOT, 'handlers', 'template', 'handleLoadTrackTemplate.ts');
         expect(readInverseActionTypesInSource(path, readFileSync(path, 'utf8'))).toContain('discardCreatedTracks');
@@ -357,7 +325,7 @@ describe('Arrangement undoable handlers audit', () => {
 
     it('registers every action type named as an inverse or redo action', () => {
         // An Arrangement command may unwind through another module's handler —
-        // `arpeggiate` restores through MIDI's `restoreMidiClipNotes` — so the registry
+        // `arpeggiate` restores through `restoreMidiClipNotes` — so the registry
         // this checks against is every registry an Arrangement inverse can name.
         const registered = new Set([
             ...handlerEntries().map(([type]) => type),

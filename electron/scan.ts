@@ -1,24 +1,23 @@
 /**
- * Plugin scanning, in its own process (REQ-007).
+ * Plugin scanning, in its own process.
  *
  * A CLAP entry point is third-party native code that the host has to execute in
  * order to learn anything about it, and some of it aborts, hangs or corrupts
- * the process that loaded it. The Rust scan policy already answers that with a
+ * the process that loaded it. Native plugin scanning already answers that with a
  * bounded child process per plugin, and none of that changes here.
  *
- * What changes is where the *supervisor* runs. Under Tauri it was the
- * application process; under Electron it is a `utilityProcess`, so a scan that
- * takes the supervisor down with it takes down a process the app can rebuild
- * rather than the one holding the session. The addon is loaded there and
- * nowhere else on the scan path, which is what keeps a plugin's code out of the
- * process that owns the audio device.
+ * The *supervisor* runs in a `utilityProcess`, so a scan that takes the
+ * supervisor down with it takes down a process the app can rebuild rather than
+ * the one holding the session. The addon is loaded there and nowhere else on
+ * the scan path, which is what keeps a plugin's code out of the process that
+ * owns the audio device.
  *
  * The supervisor below owns three properties, and all three are testable
  * against a fake process because every seam is injected:
  *
  * - **One scan at a time.** A second request while one is running is refused
  *   rather than racing it: two concurrent scans would multiply the plugin
- *   processes and fight over the same policy roots.
+ *   processes and fight over the same scan roots.
  * - **A crash is a failed scan, not a broken app.** A killed or exiting worker
  *   resolves the request as a failure.
  * - **The next scan works.** The worker reference is dropped on every ending,
@@ -32,8 +31,8 @@ import type { Timers } from './timers.js';
  * The scan process, as the supervisor drives it.
  *
  * Two named subscriptions rather than one `on(event, …)`: the supervisor needs
- * exactly these two signals, and naming them means the adapter in `main.ts` is
- * the only place that has to know what Electron calls them.
+ * exactly these two signals, and naming them means the adapter is the only
+ * place that has to know what Electron calls them.
  */
 export type ScanProcess = {
     readonly postMessage: (message: unknown) => void;
@@ -47,9 +46,9 @@ export type ScanRequest = {
     /**
      * Clear every quarantine record a candidate under `paths` carries before
      * its helper runs, so a binary whose helper previously crashed or timed
-     * out gets one more attempt. Omitted or `false` is the default
-     * incremental scan, which skips a quarantined candidate without ever
-     * clearing its record (#2911).
+     * out gets one more attempt. Omitted or `false` is the default incremental
+     * scan, which skips a quarantined candidate without ever clearing its
+     * record.
      */
     readonly retryQuarantined?: boolean;
 };
@@ -65,7 +64,7 @@ export type CreateScanSupervisorInput = {
 /**
  * How long the whole scan gets.
  *
- * Generous next to the per-plugin bound in `plugin_scan_worker.rs`, and
+ * Generous next to the native per-plugin bound, and
  * deliberately so: this one exists to catch a supervisor that stopped
  * answering, not to time individual plugins. The inner bound is the one that
  * decides how long a single hostile plugin may stall discovery.

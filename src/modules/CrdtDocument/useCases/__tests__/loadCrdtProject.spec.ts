@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
                 bundle: Map<string, Uint8Array>;
                 shouldCommit?: () => boolean;
                 onInstalled?: (headsByDoc: Map<string, string[]>) => void;
+                preservesLivePlayback?: boolean;
+                preservedRoot?: unknown;
             }) => Promise<boolean>
         >(),
     loadPersistenceSnapshotFromIdb: vi.fn<() => Promise<TestPersistenceSnapshot | null>>(),
@@ -116,6 +118,52 @@ describe('loadCrdtProject', () => {
             authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
             bundle: mockBundle,
         });
+    });
+
+    it('binds live-playback preservation to the captured rollback root', async () => {
+        const mockBundle = new Map<string, Uint8Array>();
+        mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
+            authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
+            bundle: mockBundle,
+        });
+        const rollbackRoot = change(init<{ label: string }>(), (document) => {
+            document.label = 'live';
+        });
+        mocks.loadAll.mockResolvedValueOnce(false);
+
+        await expect(
+            loadCrdtProject({
+                rollbackLocalRoot: { branchId: 'main', doc: rollbackRoot },
+                preservesLivePlayback: true,
+            })
+        ).resolves.toBe(false);
+
+        const loadInput = mocks.loadAll.mock.calls[0]?.[0];
+        expect(loadInput?.preservesLivePlayback).toBe(true);
+        expect(loadInput?.preservedRoot).toBe(rollbackRoot);
+    });
+
+    it('does not preserve live playback when the stored root belongs to another branch', async () => {
+        const mockBundle = new Map<string, Uint8Array>();
+        mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
+            authority: { epoch: 'test-project', revision: 1, rootLineage: 'feature' },
+            bundle: mockBundle,
+        });
+        const rollbackRoot = change(init<{ label: string }>(), (document) => {
+            document.label = 'live';
+        });
+        mocks.loadAll.mockResolvedValueOnce(false);
+
+        await expect(
+            loadCrdtProject({
+                rollbackLocalRoot: { branchId: 'main', doc: rollbackRoot },
+                preservesLivePlayback: true,
+            })
+        ).resolves.toBe(false);
+
+        const loadInput = mocks.loadAll.mock.calls[0]?.[0];
+        expect(loadInput?.preservesLivePlayback).toBe(false);
+        expect(loadInput?.preservedRoot).toBeUndefined();
     });
 
     it('returns absence from one empty persistence read without committing', async () => {

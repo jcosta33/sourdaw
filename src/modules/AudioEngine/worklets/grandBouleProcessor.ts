@@ -46,9 +46,8 @@ import { publishGrandBouleConsumerClock } from './grandBouleConsumerClock';
  * two clocks separate permanently at every dropout.
  */
 /**
- * Int32 slot indices of the shared dropout SAB (audit RT-10) — mirrored by
- * literal from `engine/dropoutCounter.ts`, since worklet code stays isolated
- * from app modules.
+ * Int32 slot indices of the shared dropout SAB, mirrored by literal from the
+ * main-thread counter, since worklet code stays isolated from app modules.
  */
 const DROPOUT_BLOCKS_IDX = 0;
 const DROPOUT_SILENT_FRAMES_IDX = 1;
@@ -140,7 +139,7 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
     _ringFrames = 0;
     _ready = false;
     _disposed = false;
-    /** Shared dropout counters (audit RT-10); null when the host supplied none. */
+    /** Shared dropout counters; null when the host supplied none. */
     _dropoutInts: Int32Array | null = null;
     /** Shared consumer-offset slot the engine worker schedules notes against. */
     _syncInts: Int32Array | null = null;
@@ -323,9 +322,9 @@ class GrandBouleProcessor extends AudioWorkletProcessor {
             this._publishConsumerClock(readHead, blockStart + frames);
             out0.fill(0);
             out1?.fill(0);
-            // Underrun — output silence. The engine worker will catch up. This
-            // used to vanish without a trace; now it lands in the shared dropout
-            // counters so the glitch is diagnosable after the fact (audit RT-10).
+            // Underrun — output silence. The engine worker will catch up. The
+            // glitch lands in the shared dropout counters so it is diagnosable
+            // after the fact.
             const sleepHead = Atomics.load(this._controlInts, GRAND_BOULE_SLEEP_HEAD_IDX);
             const lifecycleState = Atomics.load(this._controlInts, GRAND_BOULE_LIFECYCLE_IDX);
             const expectedSilence = lifecycleState === GRAND_BOULE_LIFECYCLE_SLEEP || sleepHead === readHead;

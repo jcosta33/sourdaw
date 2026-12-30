@@ -4,19 +4,14 @@ import { vi } from 'vitest';
  * A pull-rendering stand-in for `OfflineAudioContext` that actually runs
  * `AudioWorkletProcessor.process()`.
  *
- * jsdom has no Web Audio implementation and `setupTests.ts` provides only enough
- * of one for `instanceof` checks and node construction, so nothing in the suite
- * could previously assert what an offline render *sounds* like — only which
- * calls it made. That is exactly the wrong instrument for a class of defect where
- * the calls are all correct and the samples are silence: Grand Boule's export was
- * 97–99 % silent while every note reached the engine (INVENTORY-device-clock-parity
- * G-1), and freeze then baked that silence over the track (G-6).
- *
- * This renders. Nodes sum their inputs, gains multiply, panners pan, and a worklet
- * node calls its registered processor once per 128-frame quantum with the real
- * `currentFrame` advancing underneath it. `startRendering()` walks the quanta
- * synchronously and yields only at a `suspend()` checkpoint, which is how a real
- * offline render behaves: it has no deadline (Web Audio §2.6), it does not
+ * jsdom has no Web Audio implementation, and the environment provides only enough
+ * of a stub for `instanceof` checks and node construction, so call-level assertions
+ * cannot catch a defect where every call is correct and the samples are silence.
+ * This harness renders: nodes sum their inputs, gains multiply, panners pan, and
+ * a worklet node calls its registered processor once per 128-frame quantum with
+ * the real `currentFrame` advancing underneath it. `startRendering()` walks the
+ * quanta synchronously and yields only at a `suspend()` checkpoint, which is how
+ * a real offline render behaves: it has no deadline (Web Audio §2.6), it does not
  * interleave with the main thread's macrotask queue between quanta, and the
  * suspend/resume round trip is the one place another thread gets a turn.
  *
@@ -190,12 +185,8 @@ export function createOfflineWorkletRenderHarness(): OfflineWorkletRenderHarness
      *
      * `scheduleTrackClips` builds the builtin fallback synth out of these when a
      * track has no instrument. A silent oscillator does not stop that
-     * substitution — it *hides* it: the fallback renders as zeros, so a spec
-     * asserting the fallback is absent passes whether or not it happened. This
-     * harness was written the other way round on the theory that silence stopped
-     * a test passing *on* the fallback, which is true only for a spec asserting
-     * energy. Every spec here asserts its absence, so the polarity was inverted
-     * and the guard was blind.
+     * substitution — it *hides* it: the fallback renders as zeros, so a test
+     * asserting the fallback is absent passes whether or not it happened.
      *
      * It is still a model. It emits a plain sine at `frequency.value` whatever
      * `type` says, and `setValueAtTime` is a spy, so a note's scheduled pitch

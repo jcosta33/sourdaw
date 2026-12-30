@@ -23,9 +23,10 @@ registerDeviceEnginePorts();
  * exact integer to the DSP on every tick.
  *
  * The applier slews every device param through a first-order IIR
- * (`slewStep`, α = 0.4) and then passes the smoothed value through
- * `clampDeviceParameterValue`, which used to bound the range and nothing else.
- * A ride between two engine indices therefore handed the WASM node
+ * (`slewStep`, α = 0.4), clamps the smoothed value to the declared parameter
+ * range with `clampToDeclaredParameterRange`, then delivers it through
+ * `quantiseDeviceParameterValue`, which resolves a stepped parameter to a legal
+ * integer: a ride between two engine indices must not hand the WASM node
  * `2.4, 4.08, 5.048, …` for a parameter the descriptor declares `int`.
  *
  * Both cases below name the two values they drive between, and both pairs are
@@ -180,7 +181,7 @@ describe('applyAutomation — stepped device parameters', () => {
         // Measured: the slew (α = 0.4) produces 2.4, 4.08, 5.048, 5.629,
         // 5.777, … which round to 2, 4, 5, 6, 6, … and dedupe to this. The
         // seed tick leads the ride with its own value (0): entering the
-        // lane's scope writes once (#4741).
+        // lane's scope writes once.
         expect(delivered).toEqual([0, 2, 4, 5, 6]);
     });
 
@@ -222,7 +223,7 @@ describe('applyAutomation — stepped device parameters', () => {
         expect(delivered.filter((value) => !Number.isInteger(value))).toEqual([]);
         // Measured: 3.2, 5.12, 6.272, 6.963, 7.378, … rounding and deduping to
         // this step curve, which arrives at mode 8 rather than dead-zoning at 7.
-        // The seed tick leads with its own value (0) — the #4741 entry write.
+        // The seed tick leads with its own value (0) — the entry write.
         expect(delivered).toEqual([0, 3, 5, 6, 7, 8]);
         expect(scheduleTrackPan).not.toHaveBeenCalled();
     });
@@ -230,10 +231,9 @@ describe('applyAutomation — stepped device parameters', () => {
     it("delivers only factors the cascade builds to Crust's oversampling while riding 1 → 32", () => {
         // An integer is not enough for a parameter whose engine distinguishes
         // fewer settings than its range. `crust/oversampling` declares 1..32,
-        // and `crates/daw-dsp/src/crust/oversample.rs` builds {1,2,4,8,16,32};
-        // before the legal set was declared this ride handed the node 9, 14,
-        // 21 and 26, each of which the engine silently re-snapped while the
-        // Inspector and the lane both read back the number nobody was playing.
+        // and the cascade builds {1,2,4,8,16,32}: handing the node 9, 14, 21
+        // and 26 would let the engine silently re-snap while the Inspector and
+        // the lane both read back the number nobody is playing.
         seedSteppedLane({
             deviceId: 'device-c1',
             deviceType: 'crust',
@@ -251,25 +251,23 @@ describe('applyAutomation — stepped device parameters', () => {
         // ride that never leaves its starting factor. The slew (α = 0.4) runs
         // 13.4, 20.8, 25.3, 28.0, 29.6, 30.6, 31.1, 31.5, 31.7, … which the
         // integer law rounds to 13, 21, 25, 28, 30, 31, 31, 32 — every one of
-        // the first six an oversampling factor the cascade cannot build, and
-        // exactly what this node used to be handed. Resolved onto the set and
+        // the first six an oversampling factor the cascade cannot build.
+        // Resolved onto the set and
         // deduped by the repeat gate, the same ride is three factors. It still
         // arrives at 32 rather than stalling under it. The seed tick leads
-        // with its own value (1, itself a legal factor) — the #4741 entry
-        // write.
+        // with its own value (1, itself a legal factor) — the entry write.
         expect(delivered).toEqual([1, 8, 16, 32]);
         expect(scheduleTrackPan).not.toHaveBeenCalled();
     });
 
     it("delivers a moving waveform index to Fermenter's oscWaveform while riding 0 → 3", () => {
-        // The live half of the offline/live divergence closed by
-        // `fermenterOscWaveformOfflineParity.spec.ts`. This is what the user
-        // hears while monitoring; that spec asserts the same lane now reaches
-        // the offline scheduled-parameter port, which it previously did not —
-        // the bounce froze on whichever waveform the patch started on.
+        // The live half of the offline/live divergence for this waveform index.
+        // This is what the user hears while monitoring; the offline path must
+        // reach the same scheduled-parameter port instead of freezing on the
+        // waveform the patch started on.
         //
         // `oscWaveform` defaults to **1** (saw), so the ride 0 → 3 starts off
-        // the default and ends on a third index: `layer.rs` stores it as
+        // the default and ends on a third index: the DSP stores it as
         // `(value as u8).min(3)` selecting one of four wavetables, and a ride
         // that never left the default would satisfy the integer assertion
         // without the selector moving at all.
@@ -283,7 +281,7 @@ describe('applyAutomation — stepped device parameters', () => {
         // The slew (α = 0.4) runs 1.2, 2.04, 2.42, 2.65, 2.79, … which the
         // integer law rounds and the repeat gate dedupes to this, arriving at
         // waveform 3 rather than stalling one index below it. The seed tick
-        // leads with its own value (0) — the #4741 entry write.
+        // leads with its own value (0) — the entry write.
         expect(delivered).toEqual([0, 1, 2, 3]);
     });
 
@@ -309,13 +307,13 @@ describe('applyAutomation — stepped device parameters', () => {
         // the octave rather than stalling a semitone under it.
         // Measured: the slew (α = 0.4) runs 4.8, 7.68, 9.408, 10.44, 11.07,
         // 11.44, 11.66 … which round and dedupe to this. The seed tick leads
-        // with its own value (0) — the #4741 entry write.
+        // with its own value (0) — the entry write.
         expect(delivered).toEqual([0, 5, 8, 9, 10, 11, 12]);
     });
 
     it("delivers fractional cents to Fermenter's oscFine while riding 0 → 7", () => {
         // The half of the same pair that must NOT be quantised. `oscFine` is
-        // cents: `layer.rs` clamps it as a continuous `f32`, the sibling
+        // cents: the DSP clamps it as a continuous `f32`, the sibling
         // `unisonDetune` declares the same unit and range with no step, and no
         // surveyed product steps a fine-tune control (Vital's `tune` is
         // `kLinear` and passes its host bridge unrounded). While it carried
@@ -335,16 +333,16 @@ describe('applyAutomation — stepped device parameters', () => {
         // The claim is the fractions, so assert they are actually there rather
         // than only that the sequence matches — the pinned array below would
         // still be "a sequence" if every entry were whole. Only the seed
-        // tick's own value (0, the ride's start) is whole: the #4741 entry
-        // write, exact because the curve asks for it.
+        // tick's own value (0, the ride's start) is whole: the entry write,
+        // exact because the curve asks for it.
         expect(delivered[0]).toBe(0);
         expect(delivered.slice(1).filter((value) => Number.isInteger(value))).toEqual([]);
-        // The whole ride, pinned. Twelve deliveries where the `int` law gave
-        // five (`3, 4, 5, 6, 7`, measured): the repeat gate reads on the
-        // delivered domain, so seven of these twelve ticks used to send nothing
-        // at all — the last six consecutively, with the detune parked on 7 ct
-        // while the filter was still climbing through it. IEEE-754 doubles, so
-        // these values are exact and reproducible rather than approximated.
+        // The whole ride, pinned. Twelve deliveries where the `int` law gives
+        // five (`3, 4, 5, 6, 7`): the repeat gate reads on the delivered
+        // domain, so seven of these twelve ticks would send nothing at all —
+        // the last six consecutively, with the detune parked on 7 ct while the
+        // filter was still climbing through it. IEEE-754 doubles, so these
+        // values are exact and reproducible rather than approximated.
         expect(delivered).toEqual([
             0, 2.8000000000000003, 4.48, 5.488, 6.0928, 6.45568, 6.673408, 6.8040448, 6.88242688, 6.929456128,
             6.9576736768, 6.9746042060799995, 6.9847625236479995,
@@ -352,9 +350,9 @@ describe('applyAutomation — stepped device parameters', () => {
     });
 
     it('leaves a float device parameter unrounded while riding 0 → 0.75', () => {
-        // The complement, so the fix cannot be "round everything": Bacteria's
-        // `mix` is declared `float` (step 0.01), and its slewed ride must still
-        // land fractional values at the DSP.
+        // The complement, so quantisation cannot become "round everything":
+        // Bacteria's `mix` is declared `float` (step 0.01), and its slewed ride
+        // must still land fractional values at the DSP.
         seedSteppedLane({ deviceId: 'device-b2', deviceType: 'bacteria', paramId: 'mix', startValue: 0 });
 
         ride({ startValue: 0, endValue: 0.75 });

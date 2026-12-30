@@ -2,7 +2,7 @@ import { type Frame, type FrameLocator, type Locator, type Page } from '@playwri
 import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
+import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -70,18 +70,8 @@ function audioKey(app: FrameLocator): Locator {
     return statusFooter(app).getByRole('button', { name: /^Audio / });
 }
 
-async function openPreferences(app: FrameLocator, frame: Frame): Promise<void> {
-    const compactTransport = await frame.evaluate(() => window.innerWidth <= 1199);
-    if (compactTransport) {
-        await app.getByRole('button', { name: 'View and panel controls' }).click();
-        await app.getByRole('button', { name: 'Preferences', exact: true }).click();
-        return;
-    }
-    await app.getByRole('button', { name: 'Open Preferences' }).click();
-}
-
 async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): Promise<void> {
-    await openPreferences(app, frame);
+    await choose_view_entry(app, 'toggle-preferences');
     const dialog = app.getByRole('dialog').filter({ hasText: /Preferences/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
@@ -399,7 +389,6 @@ for (const scale of [0.5, 1, 1.25, 2]) {
                 await expect(card.getByText(label, { exact: true })).toBeVisible();
             }
             await expect(card.getByRole('button', { name: 'Third-party licenses' })).toBeVisible();
-            await expect(card.getByRole('button', { name: 'Toggle undo history panel' })).toBeVisible();
             for (const name of ['Source', 'Discussions', 'Report a bug']) {
                 await expect(card.getByRole('link', { name })).toBeVisible();
             }

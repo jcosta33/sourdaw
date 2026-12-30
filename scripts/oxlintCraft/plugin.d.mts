@@ -1,6 +1,5 @@
-// Companion declaration for plugin.mjs. The scripts TypeScript project does
-// not set `allowJs`, so a plain .mjs import would otherwise resolve to an
-// implicit `any` (TS7016).
+// Companion declaration: type-aware checking does not allow JavaScript, so importing the rule
+// plugin would otherwise resolve to an implicit `any` (TS7016).
 import type { Rule } from 'eslint';
 
 export type CraftRuleId =
@@ -24,6 +23,5 @@ declare const plugin: {
     rules: Record<CraftRuleId, Rule.RuleModule>;
 };
 
-// oxlint jsPlugins require a default export from plugin.mjs; this file is that module's types.
 // oxlint-disable-next-line import/no-default-export -- jsPlugins loads the companion .mjs as default.
 export default plugin;

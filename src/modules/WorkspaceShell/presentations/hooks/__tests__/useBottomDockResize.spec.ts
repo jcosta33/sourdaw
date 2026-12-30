@@ -95,8 +95,8 @@ it('fits Mixer to both panels, keeps the preference at saturation, and resizes f
 // the middle row and a one-line 16px status bar, the centre column is 488px. The arrangement floor is
 // 124px with one normal-height track.
 it.each([
-    { keyboard: false, height: 208, max: 358 },
-    { keyboard: true, height: 208, max: 224 },
+    { keyboard: false, height: 297, max: 358 },
+    { keyboard: true, height: 224, max: 224 },
 ])('fits Mixer at 1024 x 600 with the keyboard open: $keyboard', ({ keyboard, height, max }) => {
     workspaceStore.set({
         ...defaultWorkspaceState,

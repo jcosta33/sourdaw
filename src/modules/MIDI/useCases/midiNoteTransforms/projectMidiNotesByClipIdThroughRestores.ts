@@ -20,7 +20,7 @@ import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
-import { midiFxNotesProjectionByActionType } from './midiFxNotesProjectionByActionType';
+import { midiFxNotesProjectionByActionType, noNotesProjection } from './midiFxNotesProjectionByActionType';
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
@@ -36,12 +36,7 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
  * compares.
  */
 function cloneSnapshotNotes(notes: MidiNotesSnapshot): MidiNote[] {
-    const notesWithAllFields = notes as readonly MidiNote[];
-    return notesWithAllFields.map((note) => structuredClone(note));
-}
-
-function noNotesProjection(): void {
-    return undefined;
+    return (notes as readonly MidiNote[]).map((note) => structuredClone(note));
 }
 
 function projectNotes(
@@ -362,6 +357,7 @@ const notesProjectionByActionType: {
     removeShortMidiOverlaps: projectRemoveShortMidiOverlaps,
     createDrumPreviewBranches: noNotesProjection,
     deleteDrumPreviewBranches: noNotesProjection,
+    pruneUnreachableYeastRacks: noNotesProjection,
     copyMidiArticulations: projectCopyMidiArticulations,
     restoreMidiClipNotes: projectNotes,
     quantizeNoteLengths: projectQuantizeNoteLengths,
@@ -438,6 +434,7 @@ const notesProjectionByActionType: {
     thinAutomation: noNotesProjection,
     quantizeAutomation: noNotesProjection,
     restoreAutomationLanePoints: noNotesProjection,
+    recordHostedParameterTouch: noNotesProjection,
     restoreAutomationPointPresence: noNotesProjection,
     loadPreset: noNotesProjection,
     restorePresetDeviceChain: noNotesProjection,

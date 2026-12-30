@@ -75,7 +75,7 @@ import {
     type MintPermissions,
 } from '../githubAppIdentity.ts';
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
-import { summarizeGateWorkflow } from '../trustedGithubWriteBootstrap.ts';
+import { summarizeGateWorkflow } from '../trusted-github/gate-workflow.ts';
 
 import type { CrossingSinceMeasuredMain, LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 
@@ -132,7 +132,7 @@ async function gateWorkflowSummary(
     calledSources: Record<string, string> = {}
 ): Promise<string> {
     return JSON.stringify(
-        await summarizeGateWorkflow(workflowSource, (usesPath) => {
+        await summarizeGateWorkflow(workflowSource, parse, (usesPath) => {
             const source = calledSources[usesPath];
             if (source === undefined) {
                 throw new Error(`no called-workflow fixture for ${usesPath}`);
@@ -964,7 +964,7 @@ function supersededRunCheckRuns(): HeadCheckRun[] {
         checkRun({ name: 'Validation / Lint', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
         checkRun({ name: 'Gate', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
         checkRun({
-            name: 'Validation / Native audio backend (macOS)',
+            name: 'Validation / Rust workspace and collaboration server',
             conclusion: 'SKIPPED',
             startedAt: PUSH_RUN_START,
         }),
@@ -1560,8 +1560,8 @@ function deliverPullRequest(
         complete: (issueNumber: number) => expect.fail(`unexpected issue completion: ${issueNumber}`),
     },
     markRemoteMutationKnownAbsent?: () => void
-): void {
-    deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent);
+): string {
+    return deliverPullRequestWithTracker(number, port, tracker, markRemoteMutationKnownAbsent);
 }
 
 function deliverPullRequestWithRequiredCi(
@@ -8054,7 +8054,9 @@ describe('pull-request delivery', () => {
         {
             ciState: 'skipped',
             mergeStateStatus: 'CLEAN',
-            headCheckRuns: [checkRun({ name: 'Validation / Native audio backend (macOS)', conclusion: 'SKIPPED' })],
+            headCheckRuns: [
+                checkRun({ name: 'Validation / Rust workspace and collaboration server', conclusion: 'SKIPPED' }),
+            ],
         },
         {
             ciState: 'cancelled',
@@ -8459,7 +8461,9 @@ describe('pull-request delivery', () => {
         {
             ciState: 'skipped',
             mergeStateStatus: 'CLEAN',
-            headCheckRuns: [checkRun({ name: 'Validation / Native audio backend (macOS)', conclusion: 'SKIPPED' })],
+            headCheckRuns: [
+                checkRun({ name: 'Validation / Rust workspace and collaboration server', conclusion: 'SKIPPED' }),
+            ],
         },
         {
             ciState: 'cancelled',
@@ -9114,12 +9118,16 @@ describe('pull-request delivery', () => {
      */
     it('refuses an UNSTABLE head whose cancellation is skipped beside under another gating name', () => {
         expect(gatingCheckNames.has('Validation / Lint')).toBe(true);
-        expect(gatingCheckNames.has('Validation / Production build')).toBe(true);
+        expect(gatingCheckNames.has('Validation / Affected unit tests')).toBe(true);
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
                 checkRun({ name: 'Validation / Lint', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
-                checkRun({ name: 'Validation / Production build', conclusion: 'SKIPPED', startedAt: REVIEW_RUN_START }),
+                checkRun({
+                    name: 'Validation / Affected unit tests',
+                    conclusion: 'SKIPPED',
+                    startedAt: REVIEW_RUN_START,
+                }),
                 checkRun(),
             ],
         });
@@ -9290,7 +9298,7 @@ describe('pull-request delivery', () => {
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
                 checkRun({ name: 'Lint', conclusion: 'CANCELLED' }),
-                checkRun({ name: 'Native audio backend (macOS)', conclusion: 'SKIPPED' }),
+                checkRun({ name: 'Rust workspace and collaboration server', conclusion: 'SKIPPED' }),
                 checkRun(),
             ],
             gateRequiredCheckNames: derived,
@@ -10006,8 +10014,12 @@ describe('Gate provenance', () => {
                             ...cancelledAttemptWith('cancelled'),
                             jobs: [
                                 ...cancelledAttemptWith('cancelled').jobs,
-                                { id: 1098, name: 'Validation / Build', conclusion: 'success' },
-                                { id: 1099, name: 'Validation / Native audio backend (macOS)', conclusion: 'skipped' },
+                                { id: 1098, name: 'Validation / Types and contracts', conclusion: 'success' },
+                                {
+                                    id: 1099,
+                                    name: 'Validation / Rust workspace and collaboration server',
+                                    conclusion: 'skipped',
+                                },
                             ],
                         },
                     ]),
@@ -10964,7 +10976,7 @@ describe('gating check names', () => {
     it('derives the gating set from the workflow summary the launcher passed', async () => {
         const names = readGateRequiredCheckNames({
             SOURDAW_TRUSTED_GATE_WORKFLOW: JSON.stringify(
-                await summarizeGateWorkflow(workflow(decide, boundaries, dependencyReview, nightly, gate))
+                await summarizeGateWorkflow(workflow(decide, boundaries, dependencyReview, nightly, gate), parse)
             ),
         });
 
@@ -11287,10 +11299,11 @@ describe('delivery author authentication', () => {
             },
             deliver: (number, deliveredPort) => {
                 events.push(`deliver:${number}`);
-                delivered = builtPorts.find((entry) => entry.port === deliveredPort)?.authentication;
+                delivered = builtPorts.find((entry) => entry.port.merge === deliveredPort.merge)?.authentication;
                 if (input.deliverError !== undefined) {
                     throw input.deliverError;
                 }
+                return input.headSha;
             },
         };
         if (ledgerRefPort !== undefined) {
@@ -11674,9 +11687,10 @@ describe('delivery author authentication', () => {
                     });
                     dependencies.deliveryPort = () => merged.port;
                     dependencies.deliver = (number, port) => {
-                        deliverPullRequest(number, port, merged.tracker);
+                        const deliveredHead = deliverPullRequest(number, port, merged.tracker);
                         expect(merged.calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
                         events.push('recovered merged delivery');
+                        return deliveredHead;
                     };
                 } else {
                     dependencies.deliver = () => {
@@ -11684,6 +11698,7 @@ describe('delivery author authentication', () => {
                         if (scenario === 'delivery failure') {
                             throw new Error('delivery refused');
                         }
+                        return headSha;
                     };
                 }
                 dependencies.cleanupAfterDelivery = async (primary, head) => {
@@ -11733,6 +11748,7 @@ describe('delivery author authentication', () => {
                 if (options.deliveryFails) {
                     throw new Error('delivery refused');
                 }
+                return headSha;
             };
             dependencies.cleanupAfterDelivery = async () => {
                 events.push('cleanup');
@@ -14235,7 +14251,8 @@ describe('delivery shell boundary', () => {
                         '  gate:',
                         '    name: Gate',
                         '    needs: dependency-review',
-                    ].join('\n')
+                    ].join('\n'),
+                    parse
                 )
             )
         );

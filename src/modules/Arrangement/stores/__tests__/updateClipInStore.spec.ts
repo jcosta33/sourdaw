@@ -29,11 +29,9 @@ function setRuntimeKind(track: Track, kind: string): Track {
 }
 
 /**
- * F8 — this is the single source of truth for clip find-and-update logic
- * that `repositories/track/updateClip.ts` used to duplicate verbatim. That
- * repository function now delegates here, so this direct coverage is what
- * every one of its call sites (Arrangement, Knead, MIDI, Transport) relies
- * on transitively.
+ * This is the single source of truth for clip find-and-update logic; the
+ * repository's `updateClip` delegates here, so this direct coverage is what
+ * every call site relies on.
  */
 describe('updateClipInStore', () => {
     beforeEach(() => {
@@ -61,8 +59,6 @@ describe('updateClipInStore', () => {
         expect(updater).toHaveBeenCalledTimes(1);
         expect(trackStore.set).toHaveBeenCalledTimes(1);
         expect(updatedTrack.clips[0]?.name).toBe('New');
-        // The sibling track was cloned (new array reference from the state
-        // spread) but its own clip content is untouched.
         expect(unrelatedTrack.clips[0]?.name).toBe('Untouched');
     });
 

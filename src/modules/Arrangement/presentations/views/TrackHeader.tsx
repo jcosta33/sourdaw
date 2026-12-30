@@ -224,7 +224,7 @@ function ChannelTrackHeader({
             >
                 <span aria-hidden="true" className="track-row-strip mr-1 w-0.5 shrink-0 self-stretch" />
 
-                {/* One line, so that a narrow column can order every key and the meter; see `main.css`. */}
+                {/* One line, so that a narrow column can order every key and the meter. */}
                 <div className="track-row-line flex min-w-0 flex-1 items-center gap-2 self-stretch">
                     <div className="track-row-name flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
                         <LevainLoadingSpinner track={track} />

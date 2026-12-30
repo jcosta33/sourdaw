@@ -1,9 +1,8 @@
 /**
  * The text a trimmed native render's error carries when its requested frames
  * fit the frame ceiling but the engine's own compensation head rendered ahead
- * of them does not (`OFFLINE_RENDER_HEAD_PAST_CEILING` in
- * `crates/sourdaw-native/src/commands/graph.rs`). A seam contract — never
- * reword one side alone.
+ * of them does not (`OFFLINE_RENDER_HEAD_PAST_CEILING`). A seam contract —
+ * never reword one side alone.
  */
 export const NATIVE_OFFLINE_RENDER_HEAD_PAST_CEILING = 'offline-render-head-past-ceiling';
 

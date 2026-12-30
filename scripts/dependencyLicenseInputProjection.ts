@@ -1,34 +1,29 @@
 /**
  * The bytes of each licence-proof input that can change the generated dependency licence proof.
  *
- * `release/dependency-license-proofs.json` and `release/open-source-inventory.json` pin the
- * manifests the licence generator resolves from. A whole-file digest made every unrelated edit —
- * a new `package.json` script, a crate `version` or `description`, a `[lints]` table, a comment —
- * restamp both files, so unrelated pull requests conflicted there. Each projection below drops
- * only what neither the generator, `cargo metadata --features <runtime set>`, nor the packaging
- * path can read, so the pin still moves for every change that can alter the proof or what the
- * bundle ships:
+ * The licence manifests pin the inputs the generator resolves from. A whole-file digest restamped
+ * them for every unrelated edit — a new packaging script, a crate version or description, a lint
+ * table, a comment — so unrelated pull requests conflicted. Each projection below drops only
+ * what neither the generator, the dependency metadata, nor the packaging path can read, so a pin
+ * still moves for every change that can alter the proof or what the bundle ships:
  *
- * - a `Cargo.toml` is parsed as TOML and keeps every dependency table (normal, `dev-`, `build-`,
- *   `target.*.`, and `[workspace.dependencies]`), `[features]`, `[patch]`, `[replace]`,
- *   `[workspace]` `members`, `exclude`, `default-members` and `resolver`, `package.resolver`, and
- *   the `license`/`license-file` keys of `[package]` and `[workspace.package]`, workspace-inherited
- *   and underscore-separated forms included, rendered as canonical JSON. Parsing rather than line
- *   matching means quoting, escapes, comments and multi-line strings mean what Cargo reads them as.
- *   Any other key ending in `dependencies` outside `package.metadata`, `workspace.metadata`, `lints` and `workspace.lints` (where `unused_crate_dependencies` is a lint, not a table) fails closed, so a table spelling
- *   the selection does not know cannot reach the graph unpinned, and an unparseable manifest fails
- *   closed too. Members are the roots the runtime graph walks from, so a new member brings its
- *   dependencies into the proof. Dev-dependencies stay because `cargo metadata` unifies features
- *   across dependency kinds: a dev-dependency that enables an optional dependency adds a normal edge
- *   to the runtime graph.
- * - `package.json` keeps every key but `version` and the scripts the packaging and release path
- *   never runs. The generator reads only `license` and `scripts.build`, but electron-builder and
- *   npm read `build`, `main`, `files`, `dependencies` and more, so a selection of the keys known to
- *   matter today would let the next one change the bundle unpinned.
+ * - A Cargo manifest is parsed as TOML and keeps every dependency table (normal, dev, build,
+ *   target and workspace dependencies), features, patch, replace, workspace membership keys,
+ *   resolver and licence keys, rendered as canonical JSON. Parsing rather than line matching means
+ *   quoting, escapes, comments and multi-line strings mean what Cargo reads them as. Any other key
+ *   ending in `dependencies` outside metadata and lint tables fails closed, so an unrecognised
+ *   table cannot reach the graph unpinned, and an unparseable manifest fails closed too. Members
+ *   are the roots the runtime graph walks from, so a new member brings its dependencies into the
+ *   proof. Dev-dependencies stay because dependency metadata unifies features across kinds: one
+ *   that enables an optional dependency adds a normal edge to the runtime graph.
+ * - The package manifest keeps every key but `version` and the scripts the packaging and release
+ *   path never runs. The generator reads only `license` and `scripts.build`, but the packaging
+ *   tool and npm read `build`, `main`, `files`, `dependencies` and more, so selecting only the
+ *   keys known to matter today would let the next one change the bundle unpinned.
  *
- * Every other input is pinned whole, `electron-builder.yml` included: electron-builder applies its
- * `files` patterns in order, so a later pattern can re-include `node_modules` past the exclusion
- * the generator matches, and no line projection sees that.
+ * Every other input is pinned whole, including the packaging configuration: its `files` patterns
+ * apply in order, so a later pattern can re-include installed dependencies past the exclusion the
+ * generator matches, and no line projection sees that.
  */
 
 import { createHash } from 'node:crypto';
@@ -49,7 +44,7 @@ export type LicenceInputProjection = (typeof LICENCE_INPUT_PROJECTIONS)[number];
 
 export type LicenceInputDigest = { projection: LicenceInputProjection; sha256: string };
 
-/** The packaging line that keeps `node_modules` out of the desktop bundle; the generator relies on it. */
+/** The packaging line that keeps installed dependencies out of the desktop bundle; the generator relies on it. */
 export const ELECTRON_NODE_MODULES_EXCLUSION_PATTERN = /^\s*- '!node_modules\/\*\*\/\*'$/u;
 
 /**
@@ -89,7 +84,7 @@ const CARGO_LICENCE_GRAPH_SELECTION: CargoTableSelection = {
     },
 };
 
-/** The scripts the release path runs: `pnpm build` and the nightly's `pnpm desktop:build` package step. */
+/** The packaging script roots the release path runs. */
 const PACKAGING_SCRIPT_ROOTS = ['build', 'desktop:build'] as const;
 
 /** The scripts npm and pnpm run on their own during install, pack and publish. */
@@ -282,9 +277,9 @@ function packagingScripts(scripts: { [key: string]: JsonValue }): { [key: string
 }
 
 /**
- * The canonical JSON of `package.json` minus what the packaging and release path never reads:
- * `version`, which a release bump moves, and every script outside `packagingScripts`. Every other
- * key, known or future, stays: electron-builder and npm read `build`, `main`, `files`,
+ * The canonical JSON of the package manifest minus what the packaging and release path never
+ * reads: `version`, which a release bump moves, and every script outside `packagingScripts`. Every
+ * other key, known or future, stays: the packaging tool and npm read `build`, `main`, `files`,
  * `dependencies` and more, and any of them can change what the bundle ships.
  */
 export function packageJsonPackagingProjection(text: string, path: string): string {

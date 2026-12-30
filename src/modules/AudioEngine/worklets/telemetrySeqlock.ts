@@ -1,13 +1,12 @@
 /**
- * Worklet-side seqlock writer for the shared telemetry SAB (audit RT-2).
+ * Worklet-side seqlock writer for the shared telemetry SAB.
  *
- * Every SAB device publishes a multi-field snapshot into its
- * `telemetryAllocator` slot with plain (non-atomic) float stores. A main-thread
- * poll landing between two of those stores would otherwise read a torn
- * snapshot — some fields from the current block, some from the previous one.
- * Bracketing the field writes with an odd/even generation counter lets the
- * reader (`readTelemetrySnapshot` in engine/telemetryAllocator.ts) detect the
- * overlap and retry.
+ * Every SAB device publishes a multi-field snapshot into its slot with plain
+ * (non-atomic) float stores. A main-thread poll landing between two of those
+ * stores would otherwise read a torn snapshot — some fields from the current
+ * block, some from the previous one. Bracketing the field writes with an
+ * odd/even generation counter lets the main-thread reader detect the overlap
+ * and retry.
  *
  * Protocol: the writer bumps the counter to an odd value BEFORE the fields and
  * to the next even value AFTER them. The reader accepts a snapshot only when
@@ -16,9 +15,8 @@
  * RT-safe: two `Atomics` read-modify-writes on an already-mapped view — no
  * allocation, no lock, no port traffic, bounded work.
  *
- * The index is duplicated (not imported) from engine/telemetryAllocator.ts on
- * purpose: worklet code stays isolated from app modules, so both sides pin the
- * same literal and the processor specs assert against it.
+ * The index is duplicated (not imported) on purpose: worklet code stays
+ * isolated from app modules, so both sides pin the same literal.
  */
 export const TELEMETRY_SEQ_IDX = 31;
 

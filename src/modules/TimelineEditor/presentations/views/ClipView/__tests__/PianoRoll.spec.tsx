@@ -167,10 +167,9 @@ vi.mock('../../AutomationLane/NotePropertyLane', () => ({
 // bulk of this file's assertions don't depend on real scale/geometry math.
 // `getPianoRollExtentBeats` is stubbed only so PianoRoll's render doesn't
 // crash calling it — its numeric output is NOT asserted anywhere in this
-// file. The real extent rule (rounding, trailing room, the actual
-// GRID_BEATS floor) is covered against the real module in the sibling
-// PianoRollGridExtent.spec.tsx; duplicating that math here with fake inputs
-// would just be a second copy of the same defect risk this issue fixed.
+// file. The real extent rule (rounding, trailing room, the actual GRID_BEATS
+// floor) is asserted against the real module; duplicating that math here with
+// fake inputs would just be a second copy of the same defect risk.
 vi.mock('../../../helpers/pianoRollConstants', () => ({
     NOTE_NAMES: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
     GRID_BEATS: 256,
@@ -768,11 +767,11 @@ describe('PianoRoll', () => {
         expect(screen.getByLabelText('Piano roll editor')).toBeInTheDocument();
     });
 
-    // Regression (#21): the focused canvas must advertise itself as a canvas
-    // editor so the global keyboard contract's `closest('[data-canvas-editor]')`
-    // gate goes live and suppresses the arrangement clip-delete while the piano
-    // roll (which owns Delete via `handleKeyDown`) is focused. Without this
-    // attribute the gate is always-false and Delete double-fires.
+    // The focused canvas must advertise itself as a canvas editor so the global
+    // keyboard contract's `closest('[data-canvas-editor]')` gate goes live and
+    // suppresses the arrangement clip-delete while the piano roll (which owns
+    // Delete via `handleKeyDown`) is focused. Without this attribute the gate is
+    // always-false and Delete double-fires.
     it('marks its focusable canvas with data-canvas-editor so the global delete gate is live', () => {
         render(<PianoRoll {...defaultProps} />);
         const canvas = screen.getByLabelText('Piano roll editor');
@@ -802,20 +801,16 @@ describe('PianoRoll', () => {
         const onBeatWidthChange = vi.fn();
         render(<PianoRoll {...defaultProps} onBeatWidthChange={onBeatWidthChange} />);
 
-        // beatWidth = max(1, 40 * zoom=1) = 40.
         expect(onBeatWidthChange).toHaveBeenCalledWith(40);
     });
 
     // The reported content width is derived from `getPianoRollExtentBeats`,
-    // which this file stubs to a fixed value (see the pianoRollConstants
-    // mock above) so it doesn't crash — real width behaviour, including the
-    // clip-length/furthest-note/GRID_BEATS-floor rule, is asserted against
-    // the real module in PianoRollGridExtent.spec.tsx.
+    // which this file stubs to a fixed value so it doesn't crash — the real
+    // extent rule is asserted against the real module.
     it('reports a content width derived from beat width and the grid extent', () => {
         const onContentWidthChange = vi.fn();
         render(<PianoRoll {...defaultProps} onContentWidthChange={onContentWidthChange} />);
 
-        // extentBeats is stubbed to 256; totalWidth = max(parentClientWidth=0, 256 * 40).
         expect(onContentWidthChange).toHaveBeenCalledWith(10_240);
     });
 
@@ -845,10 +840,10 @@ describe('PianoRoll', () => {
         expect(onScrollChange).toHaveBeenCalledWith(250);
     });
 
-    // Issue #2302: the scroll container's onScroll used to mirror scrollLeft
-    // into a local useState nothing read, re-rendering the canvas editor on
-    // every scroll frame. The renderer hook is called once per render, so its
-    // call count is the render observation: scrolling must leave it unchanged.
+    // The scroll container's onScroll must not mirror scrollLeft into local
+    // state: that re-rendered the canvas editor on every scroll frame. The
+    // renderer hook is called once per render, so its call count is the render
+    // observation: scrolling must leave it unchanged.
     it('does not re-render while the scroll container scrolls', () => {
         render(<PianoRoll {...defaultProps} />);
 
@@ -998,7 +993,6 @@ describe('PianoRoll', () => {
             activateExpressionLane('pitchBend');
             const { getValue, setValue } = notePropertyLanePropsRef.current as NotePropertyLaneCapturedProps;
 
-            // Centered pitch bend (0) maps to (0 + 8192) / 16383 * 127.
             expect(getValue({})).toBeCloseTo(((0 + 8192) / 16_383) * 127, 5);
 
             setValue('clip-1', 'note-4', 127);

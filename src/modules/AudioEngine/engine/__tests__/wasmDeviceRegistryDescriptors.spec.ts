@@ -2231,7 +2231,7 @@ describe('wasmDeviceRegistry descriptors', () => {
         // Knead buffers a whole 2048-sample analysis frame before emitting, so it
         // delays its track by 2047 samples even at zero shift. It reported nothing
         // to PDC, so the vocal on three shipped templates sat ~43 ms behind the mix
-        // with every other device compensated. ADR 0016 ruling 3: report it.
+        // with every other device compensated. Report it.
         it('reports the ready-handshake latency to PDC in milliseconds and retracts it on destroy', async () => {
             const result: KneadNodeResult = {
                 workletNode: makeWorkletNode(),

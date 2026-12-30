@@ -2,22 +2,20 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 // ----------------------------------------------------------------------------
-// Module tier manifest: the single source for where each src/modules/<Module>
-// sits, which tiers it may depend on, and which cycles and upward edges are
-// accepted. scripts/check-dependency-boundaries.mjs reads it for the
-// `moduleTiers` gate, which compares every non-presentation cross-module edge
-// against these rules and every module-level cycle against `allowedCycles`.
-// The gate has no baseline file: `allowedCycles` and `acceptedTierEdges` are
-// its only known rows, matched exactly.
+// Module tier manifest: the single source for where each module sits, which
+// tiers it may depend on, and which cycles and upward edges are accepted. The
+// `moduleTiers` gate reads it, comparing every non-presentation cross-module
+// edge against these rules and every module-level cycle against `allowedCycles`.
+// The gate has no baseline: `allowedCycles` and `acceptedTierEdges` are its
+// only known rows, matched exactly.
 //
-// A module's tier follows its role — its ADR 0011 subdomain kind, its own
-// AGENTS.md and the aggregate it owns — never today's import graph, so an
-// upward edge must be accepted below with its reason instead of being blessed
-// by a tier change. Same-tier edges are always allowed; cycles among them are
-// caught separately. A new cycle member, a second cycle, an upward edge, or an
-// allowance the code no longer produces all fail the gate. A new allowance is
-// argued in review as a change to this file; one the code stops producing is
-// shrunk or deleted here.
+// A module's tier follows its role — its subdomain kind and the aggregate it
+// owns — never today's import graph, so an upward edge must be accepted below
+// with its reason instead of being blessed by a tier change. Same-tier edges are
+// always allowed; cycles among them are caught separately. A new cycle member, a
+// second cycle, an upward edge, or an allowance the code no longer produces all
+// fail the gate. A new allowance is argued in review as a change to this
+// manifest; one the code stops producing is shrunk or deleted here.
 // ----------------------------------------------------------------------------
 
 const tiers = [

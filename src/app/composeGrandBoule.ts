@@ -10,8 +10,8 @@ export type ComposeGrandBouleInput = {
 
 /**
  * Wire Grand Boule's runtime event bus binding and its `audioDevice.loaded`
- * subscriber. Split out of `bootstrap.ts` so an edit here does not churn the
- * digest of every other module's composition wiring — see #3089.
+ * subscriber. Kept separate from the rest of bootstrapping so an edit here does
+ * not churn the digest of every other module's composition wiring.
  */
 export function composeGrandBoule({ eventBus, logger }: ComposeGrandBouleInput): void {
     setGrandBouleEventBus(eventBus);

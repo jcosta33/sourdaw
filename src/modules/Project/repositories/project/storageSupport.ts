@@ -1,16 +1,15 @@
 /**
- * Shared IndexedDB state for project storage operations.
+ * Shared IndexedDB state for project storage operations. This module holds the
+ * cache, connection, constants, and low-level storage helpers shared by the
+ * project's public repository operations.
  *
- * Public repository operations live in separate files; this module keeps
- * their cache, connection, constants, and low-level storage helpers shared.
- *
- * Durability contract (ADR 0013): every write resolves on
- * `transaction.oncomplete` and rejects on `onerror`/`onabort`. An IndexedDB
- * request's `success` event fires before the transaction commits and is not a
- * durability signal (IDB 3.0 §5.6, §2.7.1), so no write path may resolve on it.
- * Writes await the database handle rather than null-checking it — a write
- * issued during the page-load window is queued behind the open, never dropped —
- * and reject outright when the database cannot be opened at all.
+ * Durability contract: every write resolves on `transaction.oncomplete` and
+ * rejects on `onerror`/`onabort`. An IndexedDB request's `success` event fires
+ * before the transaction commits and is not a durability signal (IndexedDB 3.0),
+ * so no write path may resolve on it. Writes await the database handle rather
+ * than null-checking it — a write issued during the page-load window is queued
+ * behind the open, never dropped — and reject outright when the database cannot
+ * be opened at all.
  */
 
 import { ACTIVE_PROJECT_KEY, LEGACY_PROJECT_STORAGE_KEY } from '../../models/ProjectData';
@@ -74,7 +73,7 @@ function openDatabase(): Promise<IDBDatabase> {
             // handle then throws InvalidStateError on every `transaction()`.
             // Caching it forever would turn a transient event into permanent
             // save failure until reload, so drop it and let the next call
-            // reopen. Matches CrdtDocument's crdtPersistence helpers.
+            // reopen.
             database.onversionchange = () => {
                 database.close();
                 invalidate(promise);
@@ -107,7 +106,7 @@ async function runTransaction<Result>(
         const tx = database.transaction(STORE_NAME, mode);
         const readResult = run(tx.objectStore(STORE_NAME));
 
-        // Resolve on commit, never on request success — see the module docstring.
+        // Resolve on commit, never on request success: a success event precedes the commit.
         tx.oncomplete = () => resolve(readResult());
         tx.onerror = () => reject(tx.error ?? new Error('IDB transaction failed'));
         tx.onabort = () => reject(tx.error ?? new Error('IDB transaction aborted'));
@@ -197,9 +196,9 @@ const storageSupport = {
     setCachedJson,
 };
 
-// Bootstrap — start loading IndexedDB immediately. initDB swallows an
-// unavailable database because warming a read cache is best-effort; writes
-// issued later still reject rather than no-op.
+// Start loading IndexedDB immediately: warming a read cache is best-effort, so
+// an unavailable database is swallowed here, while writes issued later still
+// reject rather than no-op.
 void initDB();
 
 export { storageSupport };

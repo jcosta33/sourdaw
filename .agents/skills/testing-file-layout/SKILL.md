@@ -49,7 +49,7 @@ Module-wide dummies, fixtures, and module-local mocks that are not a single-spec
 
 **Why:** the DI seam is the one the code actually exposes, so a hoisted `vi.mock` over an injectable hides it and makes the spec order-dependent; a stale barrel factory breaks specs in modules the author never touched.
 
-**Enforced by:** `pnpm test:barrel-mocks` (PR CI) for contract-barrel factory coverage and `injectDependencies()` for missing declared DI mocks; does not enforce choosing `injectDependencies` over `vi.mock`.
+**Enforced by:** `pnpm test:barrel-mocks` (Nightly) for contract-barrel factory coverage and `injectDependencies()` for missing declared DI mocks; does not enforce choosing `injectDependencies` over `vi.mock`.
 
 ### 6. Hard gate: the targeted spec passes in CI
 

@@ -1,16 +1,14 @@
 /**
  * `loadProject` runs `migrateTrimmedClipPassTakes()` inside its hydration
- * batch (#4996). The migration's own spec calls the function directly against
- * mocked stores, and every other load-path spec either mocks the hydration or
- * seeds no take lane, so deleting the wiring from `loadProject` left the whole
- * suite green. This spec observes the production wiring: the Arrangement
- * use-case barrel is deliberately left unmocked, so `loadProject`'s own import
- * of the migration is the production one, and the hydration seam
+ * batch. A test that calls the migration directly against mocked stores, mocks
+ * the hydration, or seeds no take lane would stay green if that wiring were
+ * deleted. This spec observes the production wiring: the Arrangement use-case
+ * barrel is deliberately left unmocked, so `loadProject`'s own import of the
+ * migration is the production one, and the hydration seam
  * (`projectCrdtToStores`) seeds a pre-migration document into the same store
  * singletons the migration reads — spied rather than replaced, because their
  * automerge write path needs a live document this hermetic load spec does not
- * mint. The sibling `loadProjectPreservesSessionUndo.spec.ts` reaches live
- * state through the same public seam.
+ * mint.
  */
 
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
@@ -238,7 +236,7 @@ function trackFixture(clips: Clip[]): Track {
     };
 }
 
-/** A loop pass as a pre-#4987 build saved it: a media depth, no placement seconds. */
+/** A loop pass as older builds saved it: a media depth, no placement seconds. */
 function passTake(id: string, startBeat: number, endBeat: number, sourceOffsetBeats: number): LaneTake {
     return { id, clipId: 'clip-1', name: id, startBeat, endBeat, selected: false, sourceOffsetBeats };
 }
@@ -279,9 +277,9 @@ describe('loadProject runs the trimmed pass-take migration inside the hydration 
 
     it('clamps the pass takes a start trim left behind when the loaded document carries them', async () => {
         // Loop [0,4) recorded for two passes, then the clip start trimmed to
-        // beat 1 on a build that did not carry takes along (#4996): the saved
-        // document hydrates with the stale spans, and the load must write the
-        // clamped lane back.
+        // beat 1 on a build that did not carry takes along: the saved document
+        // hydrates with the stale spans, and the load must write the clamped
+        // lane back.
         hydrateVia(
             { tracks: [trackFixture([trimmedClip])], selectedTrackId: 'track-1', ghostClips: [] },
             {
@@ -304,7 +302,7 @@ describe('loadProject runs the trimmed pass-take migration inside the hydration 
     });
 
     it('round-trips a current document without writing the lane', async () => {
-        // Post-#4987 commit of a recording begun inside the loop: nothing for
+        // A current commit of a recording begun inside the loop: nothing for
         // the migration to repair, so the load must not touch the lane store.
         hydrateVia(
             {

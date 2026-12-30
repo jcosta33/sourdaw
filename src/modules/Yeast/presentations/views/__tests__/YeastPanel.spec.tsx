@@ -68,8 +68,8 @@ vi.mock('../../../stores/yeastStore', () => ({
         },
         set: storeMock.setYeastState,
     },
-    // The panel pins its device on mount (issue #2422); these tests drive the
-    // store mock directly, so the pin is an observed no-op.
+    // The panel pins its device on mount; these tests drive the store mock
+    // directly, so the pin is an observed no-op.
     setActiveYeastDevice: vi.fn(),
     // The panel's device; every rack gesture names it, and the mocked store is its rack.
     getActiveYeastDeviceId: () => PANEL_DEVICE_ID,
@@ -99,8 +99,8 @@ describe('YeastPanel', () => {
         runtimeMocks.applyProjection.mockResolvedValue(undefined);
         runtimeMocks.getStatus.mockReturnValue('ready');
         runtimeMocks.getError.mockReturnValue(undefined);
-        // The panel dispatches through the guarded action pipeline (#2111), so
-        // the production handlers must resolve for a control write to land.
+        // The panel dispatches through the guarded action pipeline, so the
+        // production handlers must resolve for a control write to land.
         clearHandlerRegistry();
         for (const handlerMap of getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true })) {
             registerHandlerMap(handlerMap);
@@ -208,12 +208,10 @@ describe('YeastPanel', () => {
     });
 
     it('renders honest Gate/Swing readouts at mid-range values instead of a collapsed "%"', () => {
-        // Pre-fix both readouts used `unit="%"` with the raw fraction: gate 0.8
-        // and swing 0.5 both rendered as "1%" (toFixed(0) of the unscaled
-        // value), collapsing the entire range to 0/1/2%. Gate is a note-length
-        // multiplier (Arpeggiator.ts multiplies step length by it), not a
-        // percentage, so it now reads as "×"; swing is a fraction and is
-        // scaled to an honest percent.
+        // Gate is a note-length multiplier, not a percentage, so it reads as
+        // "×"; swing is a fraction and is scaled to an honest percent. A
+        // percent unit with the raw fraction would collapse the entire range to
+        // 0/1/2%.
         storeMock.yeastState = {
             processors: [
                 {
@@ -252,10 +250,9 @@ describe('YeastPanel', () => {
         expect(gateSlider).toHaveAttribute('aria-valuenow', '1.2');
 
         // RotaryKnob treats an alt-clicked pointerdown as reset-to-default
-        // rather than the start of a drag. Pre-fix, KnobCol passed
-        // `defaultValue={value}` (the live value itself), so
-        // `Object.is(value, defaultValue)` was always true and this gesture
-        // was a permanent no-op.
+        // rather than the start of a drag. KnobCol must pass the compiled
+        // default, not the live value itself, or `Object.is(value, defaultValue)`
+        // is always true and this gesture is a no-op.
         fireEvent.pointerDown(gateSlider, { button: 0, pointerId: 1, altKey: true });
 
         await waitFor(() => {
@@ -264,10 +261,9 @@ describe('YeastPanel', () => {
     });
 
     it('commits an integer when dragging the Octaves knob (integer-domain param)', async () => {
-        // Pre-fix, KnobCol hardcoded step={0.01} for every knob including the
-        // integer-domain octave_range (1-4). The worker rounds this param
-        // (Arpeggiator.ts setParam), so a fractional commit here would store a
-        // value the audio thread silently disagrees with.
+        // KnobCol must use a step of 1 for the integer-domain octave_range
+        // (1-4). The worker rounds this param, so a fractional commit here
+        // would store a value the audio thread silently disagrees with.
         storeMock.yeastState = {
             processors: [
                 {
