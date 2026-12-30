@@ -1,11 +1,8 @@
 import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
-import { useStore } from '#/infra/store/useStore';
-import { executeUserAppAction } from '#/modules/Command/useCases';
 import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
-import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import {
     confirmBranchLoss,
     createFromTemplate,
@@ -274,7 +271,7 @@ const createLaunchDropHandler = ({
     };
 };
 
-type LaunchDawActionsInput = {
+type LaunchDawImportInput = {
     importingDawProject: boolean;
     setImportingDawProject: Dispatch<SetStateAction<boolean>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
@@ -282,19 +279,14 @@ type LaunchDawActionsInput = {
     setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
 };
 
-type LaunchDawActions = {
-    handleImportDawProject: () => void;
-    handleExportDawProject: () => void;
-};
-
-const createLaunchDawActions = ({
+const createLaunchDawImportHandler = ({
     importingDawProject,
     setImportingDawProject,
     setView,
     setLoadingName,
     setRecentProjects,
-}: LaunchDawActionsInput): LaunchDawActions => {
-    const handleImportDawProject = (): void => {
+}: LaunchDawImportInput): (() => void) => {
+    return (): void => {
         if (importingDawProject) {
             return;
         }
@@ -314,20 +306,12 @@ const createLaunchDawActions = ({
             }
         })();
     };
-
-    const handleExportDawProject = (): void => {
-        void executeUserAppAction({ type: 'exportDawProject' });
-    };
-
-    return { handleImportDawProject, handleExportDawProject };
 };
 
 export type LaunchFlow = {
     view: LaunchView;
     loadingName: string;
     importingDawProject: boolean;
-    /** A project is open and settled, so there is something to export. */
-    canExportDawProject: boolean;
     isDragOver: boolean;
     quipIndex: number;
     recentProjects: RecentProject[];
@@ -340,7 +324,6 @@ export type LaunchFlow = {
     setIsDragOver: Dispatch<SetStateAction<boolean>>;
     handleNewProject: () => void;
     handleImportDawProject: () => void;
-    handleExportDawProject: () => void;
     handleOpenAllProjects: () => void;
     handleRetryStoredProjects: () => void;
     handleRecentProjectSelect: (entry: RecentProject) => void;
@@ -436,7 +419,6 @@ export const useLaunchFlow = (): LaunchFlow => {
     const stored = useStoredProjectsState();
     useLaunchLifecycle(view, setView, stored.requestRefresh);
     const templates = getTemplates();
-    const project = useStore(projectStore, defaultProjectStoreState);
     const quipIndex = useQuipRotation(view);
     const projectActions = useLaunchProjectActions({
         templates,
@@ -446,7 +428,7 @@ export const useLaunchFlow = (): LaunchFlow => {
         setRecentProjects,
     });
     const handleDrop = createLaunchDropHandler({ setView, setLoadingName, setIsDragOver });
-    const dawActions = createLaunchDawActions({
+    const handleImportDawProject = createLaunchDawImportHandler({
         importingDawProject,
         setImportingDawProject,
         setView,
@@ -463,7 +445,6 @@ export const useLaunchFlow = (): LaunchFlow => {
         view,
         loadingName,
         importingDawProject,
-        canExportDawProject: project.initialized && !project.loading,
         isDragOver,
         quipIndex,
         recentProjects,
@@ -477,7 +458,7 @@ export const useLaunchFlow = (): LaunchFlow => {
         handleOpenAllProjects,
         handleRetryStoredProjects: stored.requestRefresh,
         handleDrop,
+        handleImportDawProject,
         ...projectActions,
-        ...dawActions,
     };
 };

@@ -103,33 +103,24 @@ const LaunchRecents = ({ flow }: FlowProps): ReactElement | null => {
     );
 };
 
-const LaunchDawKeys = ({ flow }: FlowProps): ReactElement => {
+const LaunchDawImport = ({ flow }: FlowProps): ReactElement => {
     const captionId = useId();
 
     return (
         <div className="mt-5">
-            <div className="grid grid-cols-2 gap-2">
-                <Button
-                    type="button"
-                    id="launch-import-dawproject"
-                    aria-describedby={captionId}
-                    // Kept focusable while busy: a focused key that becomes `disabled` blurs to
-                    // <body>, so a keyboard user would lose their place behind a slow picker.
-                    aria-busy={flow.importingDawProject}
-                    unavailable={flow.importingDawProject}
-                    onClick={flow.handleImportDawProject}
-                >
-                    {flow.importingDawProject ? 'Importing .dawproject…' : 'Import .dawproject'}
-                </Button>
-                <Button
-                    type="button"
-                    id="launch-export-dawproject"
-                    unavailable={flow.importingDawProject || !flow.canExportDawProject}
-                    onClick={flow.handleExportDawProject}
-                >
-                    Export .dawproject
-                </Button>
-            </div>
+            <Button
+                type="button"
+                fullWidth
+                id="launch-import-dawproject"
+                aria-describedby={captionId}
+                // Kept focusable while busy: a focused key that becomes `disabled` blurs to
+                // <body>, so a keyboard user would lose their place behind a slow picker.
+                aria-busy={flow.importingDawProject}
+                unavailable={flow.importingDawProject}
+                onClick={flow.handleImportDawProject}
+            >
+                {flow.importingDawProject ? 'Importing .dawproject…' : 'Import .dawproject'}
+            </Button>
             <p id={captionId} className="mt-2 text-[11px] leading-[15px] text-text-tertiary">
                 Import from Ableton, Bitwig, Studio One…
             </p>
@@ -161,7 +152,7 @@ export const LaunchStartPlate = ({ flow }: FlowProps): ReactElement => {
             </Button>
             <LaunchRecents flow={flow} />
             <LaunchDropField holding={flow.isDragOver} className="mt-5" />
-            <LaunchDawKeys flow={flow} />
+            <LaunchDawImport flow={flow} />
         </div>
     );
 };

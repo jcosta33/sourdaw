@@ -22,7 +22,6 @@ type StoredProjectFixture =
     | { readonly status: 'unreadable'; readonly key: string; readonly label: string };
 const mocks = vi.hoisted(() => ({
     createFromTemplate: vi.fn(),
-    executeUserAppAction: vi.fn(),
     getRecentProjects: vi.fn((): RecentProjectFixture[] => []),
     getTemplates: vi.fn((): TemplateFixture[] => []),
     importDroppedLaunchFiles: vi.fn(),
@@ -54,11 +53,6 @@ const createFakeWorkspaceEventBus = (): WorkspaceEventBus & { fire: (event: stri
         },
     };
 };
-
-vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    executeUserAppAction: mocks.executeUserAppAction,
-}));
 
 vi.mock('#/modules/DawInterchange/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/DawInterchange/useCases')>()),
@@ -302,7 +296,6 @@ describe('LaunchScreen', () => {
             'All projects…',
             'Open recent project Recent Mix',
             'Import .dawproject',
-            'Export .dawproject',
             'All',
             'Basic Band',
             'Demo Session',
@@ -364,25 +357,11 @@ describe('LaunchScreen', () => {
         });
     });
 
-    it('should dispatch a payloadless export action from the export click', () => {
-        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
+    it('offers the DAWproject import and no export, for which the start screen has no project', () => {
         render(<LaunchScreen exiting={false} />);
 
-        fireEvent.click(screen.getByRole('button', { name: /Export \.dawproject/ }));
-
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({ type: 'exportDawProject' });
-    });
-
-    it('keeps Export off, but focusable, while no project is open', () => {
-        render(<LaunchScreen exiting={false} />);
-        const exportKey = screen.getByRole('button', { name: 'Export .dawproject' });
-
-        exportKey.focus();
-        fireEvent.click(exportKey);
-
-        expect(exportKey).toHaveFocus();
-        expect(exportKey).toHaveAttribute('aria-disabled', 'true');
-        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: 'Import .dawproject' })).toHaveClass('w-full');
+        expect(screen.queryByRole('button', { name: /Export/ })).not.toBeInTheDocument();
     });
 
     it('creates the project of a template card chosen on the launch screen', async () => {
@@ -588,11 +567,9 @@ describe('LaunchScreen', () => {
         expect(busyButton).toHaveAttribute('aria-disabled', 'true');
         expect(busyButton).toHaveAttribute('aria-busy', 'true');
 
-        // A second click while in flight must not start a second import, and the other key waits too.
+        // A second click while in flight must not start a second import.
         fireEvent.click(busyButton);
         expect(mocks.pickAndImportDawProject).toHaveBeenCalledTimes(1);
-        fireEvent.click(screen.getByRole('button', { name: 'Export .dawproject' }));
-        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
 
         await act(async () => {
             settleImport(false);
@@ -602,18 +579,6 @@ describe('LaunchScreen', () => {
             expect(screen.getByRole('button', { name: /Import \.dawproject/ })).not.toHaveAttribute('aria-disabled');
         });
         expect(screen.getByRole('button', { name: /Import \.dawproject/ })).toHaveAttribute('aria-busy', 'false');
-    });
-
-    it('refuses both DAWproject keys while an import runs over an open project', () => {
-        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
-        mocks.pickAndImportDawProject.mockReturnValue(new Promise(() => {}));
-        render(<LaunchScreen exiting={false} />);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Import .dawproject' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Export .dawproject' }));
-
-        expect(screen.getByRole('button', { name: 'Export .dawproject' })).toHaveAttribute('aria-disabled', 'true');
-        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('dispatches dropped files and renders import failures', async () => {

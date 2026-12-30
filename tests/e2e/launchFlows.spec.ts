@@ -50,7 +50,6 @@ test.describe('Launch Screen & Project Entry', () => {
             for (const control of [
                 page.locator('#launch-new-project'),
                 page.locator('#launch-import-dawproject'),
-                page.locator('#launch-export-dawproject'),
                 page.getByRole('button', { name: 'Cinematic' }),
                 page.getByRole('button', { name: /Nebula Drift/i }),
             ]) {
