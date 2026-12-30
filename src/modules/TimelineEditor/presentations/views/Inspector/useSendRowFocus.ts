@@ -15,6 +15,13 @@ export const stopAwaitingCreatedBus = (busId: string): void => {
     }
 };
 
+// Stays outside the hook: compiled with it, the read moves after the clear and no claim is ever seen.
+const takeCreatedBus = (): string | null => {
+    const busId = createdBusAwaitingFocus;
+    createdBusAwaitingFocus = null;
+    return busId;
+};
+
 /**
  * Moves focus with the sends: to a send chosen from the add menu once its row
  * exists, to the add key when the row holding focus goes, and to the add key of
@@ -46,8 +53,7 @@ export const useSendRowFocus = (trackId: string, rowKeys: readonly string[]) => 
     // Making a bus selects it, which replaces the section focus was in. The first section to appear
     // afterwards takes the claim, and drops it when it belongs to another track.
     useLayoutEffect(() => {
-        const createdBus = createdBusAwaitingFocus;
-        createdBusAwaitingFocus = null;
+        const createdBus = takeCreatedBus();
         // Focus that went down with the old section is restored, never focus moved somewhere else.
         if (createdBus === trackId && document.activeElement === document.body) {
             addKeyRef.current?.focus();
