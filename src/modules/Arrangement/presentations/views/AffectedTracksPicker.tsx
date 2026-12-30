@@ -114,7 +114,7 @@ export const AffectedTracksPicker = ({
                     )}
                 </Stack>
 
-                <Row justify="between">
+                <Row data-slot="dialog-footer" justify="between">
                     <Button variant="ghost" size="sm" type="button" onClick={() => onChange([])}>
                         Clear (= all below)
                     </Button>

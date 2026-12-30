@@ -4,6 +4,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { DIALOG_SERVICE_LAYER } from './dialogServiceLayer';
 import { NoticeRow } from './NoticeRow';
+import { useNoticeLift } from './useNoticeLift';
 import { useNotificationQueue } from './useNotificationQueue';
 
 import type { AppNotification } from './notificationStore';
@@ -51,6 +52,7 @@ const NoticeToast = ({
 }: NoticeToastProps): ReactElement => {
     const toastRef = useRef<HTMLElement>(null);
     const returnFocusRef = useRef<HTMLElement | null>(null);
+    const liftedStyle = useNoticeLift(toastRef);
 
     const enter = (event: FocusEvent<HTMLElement>): void => {
         const from = event.relatedTarget;
@@ -87,6 +89,7 @@ const NoticeToast = ({
                 'min-[680px]:[body:has([data-bottom-right-window])_&]:right-[338px]',
                 DIALOG_SERVICE_LAYER
             )}
+            style={liftedStyle}
             onMouseDown={keepFocusOnPress}
             onPointerDown={keepPressFromDialog}
             onPointerEnter={() => onPointerOverChange(true)}

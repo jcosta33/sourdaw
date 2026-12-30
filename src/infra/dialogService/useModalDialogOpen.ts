@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-const DIALOG_CONTENT_SELECTOR = '[data-slot="dialog-content"]';
+export const DIALOG_CONTENT_SELECTOR = '[data-slot="dialog-content"]';
 
 // The shared dialog portals straight under the body, so the body's own children are all there is to watch.
 function subscribeToBodyChildren(onChange: () => void): () => void {
