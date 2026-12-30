@@ -82,7 +82,12 @@ export function PianoRollScaleSlot({
                     </Button>
                 )}
             </PopoverTrigger>
-            <PopoverContent align="start" aria-label="Scale" className="grid w-60 gap-2">
+            <PopoverContent
+                align="start"
+                aria-label="Scale"
+                className="grid w-60 gap-2"
+                data-toolbar-options={inOptions ? '' : undefined}
+            >
                 <ChoiceKeys
                     label="Scale root note"
                     value={String(scaleRoot)}

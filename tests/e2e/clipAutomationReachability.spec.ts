@@ -173,13 +173,20 @@ for (const width of [720, 800, 900]) {
         await togglePianoRollOption(frame, firstLane);
         await expect(tray).toHaveCount(0);
 
-        // The slot leads to the chosen tool, the next Tab stop in the row; Options is reached from itself.
+        // The slot leads to the chosen tool, the next Tab stop in the row, and Tab goes on to Options.
         await slot.focus();
         await page.keyboard.press('Tab');
         // Below 900px the dock is too narrow for five tool keys, so one key stands for the chosen tool.
         const chosenTool = width < 900 ? foldedPianoRollTool(frame, 'Select') : pianoRollTool(frame, 'Select');
         await expect(chosenTool).toBeFocused();
-        await automation.focus();
+        // How many stops lie between depends on what the width keeps in the row: at most seven.
+        for (let presses = 0; presses < 7; presses += 1) {
+            if (await automation.evaluate((element) => element === element.ownerDocument.activeElement)) {
+                break;
+            }
+            await page.keyboard.press('Tab');
+        }
+        await expect(automation).toBeFocused();
         await page.keyboard.press('Enter');
         const laneSwitch = frame.getByRole('checkbox', { name: firstLane });
         await laneSwitch.focus();

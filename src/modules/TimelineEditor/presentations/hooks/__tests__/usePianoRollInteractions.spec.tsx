@@ -2078,8 +2078,8 @@ describe('usePianoRollInteractions', () => {
         });
     });
 
-    // Issue #2425. The toolbar's "Focused clip for note input" selector is a
-    // promise about WHERE new notes land, so every creation gesture — and the
+    // Issue #2425. The clip slot's "New notes go to" list is a promise about
+    // WHERE new notes land, so every creation gesture — and the
     // undo/redo closures that retract and replay it — must address the focused
     // clip, not the primary one. A focus whose clip is no longer open, and an
     // unset focusedClipId, both fall back to the primary clip.

@@ -333,7 +333,7 @@ describe('PianoRollToolbar in a narrow row', () => {
         expect(within(options).getByRole('checkbox', { name: 'Constrain' })).toHaveAttribute('aria-checked', 'true');
     });
 
-    it('moves a key that is on into Options where it would push Options out, and shows it on there', () => {
+    it('takes a key that is on out of the row where five tool keys leave it no room, on in Options', () => {
         measured.width = 350;
 
         renderToolbar({ isFolded: true, constrainToScale: true });
@@ -493,6 +493,48 @@ describe('PianoRollToolbar in a narrow row', () => {
         toolbar.rerender(<Toolbar />);
 
         expect(document.body).toHaveFocus();
+    });
+
+    it('keeps the focus the pointer’s when Space follows the click, so a later resize hands nothing on', () => {
+        measured.width = 1280;
+        const toolbar = renderToolbar();
+        const fold = screen.getByRole('button', { name: 'Toggle fold to scale' });
+        fireEvent.pointerDown(fold);
+        act(() => fold.focus());
+        fireEvent.click(fold);
+        fireEvent.keyDown(fold, { key: ' ' });
+        fireEvent.keyUp(fold, { key: ' ' });
+
+        measured.width = 540;
+        toolbar.rerender(<Toolbar />);
+
+        expect(document.body).toHaveFocus();
+    });
+
+    it.each([
+        {
+            window: 'Scale window',
+            open: () => fireEvent.click(screen.getByTestId('toolbar-scale')),
+            choice: () => screen.getByRole('radio', { name: 'D' }),
+        },
+        {
+            window: 'Snap menu',
+            open: () => fireEvent.keyDown(screen.getByTestId('toolbar-snap'), { key: 'Enter' }),
+            choice: () => screen.getByRole('menuitemradio', { name: '1/8' }),
+        },
+    ])('does not take the $window opened from Options for a control of the row', ({ open, choice }) => {
+        measured.width = 390;
+        const toolbar = renderToolbar();
+        openOptions();
+        open();
+        const focused = choice();
+        act(() => focused.focus());
+
+        measured.width = 1280;
+        toolbar.rerender(<Toolbar />);
+
+        expect(focused).not.toBeInTheDocument();
+        expect(screen.getByTestId('toolbar-options')).not.toHaveFocus();
     });
 
     it('hands the focus on again once the keys have been used', () => {

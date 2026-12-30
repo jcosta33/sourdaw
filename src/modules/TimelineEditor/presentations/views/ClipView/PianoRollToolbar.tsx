@@ -2,6 +2,7 @@
 import {
     type CSSProperties,
     type FocusEvent,
+    type KeyboardEvent,
     type ReactElement,
     type ReactNode,
     type RefObject,
@@ -132,9 +133,11 @@ type RowFocusHandlers = {
     onFocus: (event: FocusEvent<HTMLDivElement>) => void;
     onBlur: (event: FocusEvent<HTMLDivElement>) => void;
     onPointerDown: () => void;
-    onKeyDown: () => void;
-    onKeyUp: () => void;
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+    onKeyUp: (event: KeyboardEvent<HTMLDivElement>) => void;
 };
+
+const FOCUS_KEYS = new Set(['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
 /**
  * A focused control that a change of width takes away hands the focus on: a tool to the key that now stands
@@ -159,8 +162,11 @@ function useFocusHandOff({ layout, optionsRef, rowRef }: FocusHandOff): RowFocus
         rowRef.current?.querySelector<HTMLElement>('[data-tool-control]:not([tabindex="-1"])')?.focus();
     }, [layout, optionsRef, rowRef]);
 
-    const usedKeys = (): void => {
-        byPointerRef.current = false;
+    // Only the keys that move the focus: Space or a shortcut after a click leaves it the pointer's.
+    const movedByKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (FOCUS_KEYS.has(event.key)) {
+            byPointerRef.current = false;
+        }
     };
     return {
         // What is focused in the Options list is no control of the row.
@@ -176,9 +182,9 @@ function useFocusHandOff({ layout, optionsRef, rowRef }: FocusHandOff): RowFocus
         onPointerDown: () => {
             byPointerRef.current = true;
         },
-        onKeyDown: usedKeys,
+        onKeyDown: movedByKey,
         // Tab's key up is what reaches the row when the keys bring the focus in from outside it.
-        onKeyUp: usedKeys,
+        onKeyUp: movedByKey,
     };
 }
 

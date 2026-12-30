@@ -59,7 +59,7 @@ export function PianoRollSnapSlot({
                     </Button>
                 )}
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" aria-label="Snap">
+            <DropdownMenuContent align="start" aria-label="Snap" data-toolbar-options={inOptions ? '' : undefined}>
                 <DropdownMenuRadioGroup
                     value={String(gridSnap)}
                     onValueChange={(value) => onGridSnapChange(Number(value))}
