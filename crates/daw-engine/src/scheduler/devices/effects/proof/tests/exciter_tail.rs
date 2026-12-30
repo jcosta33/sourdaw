@@ -69,7 +69,10 @@ fn tape_and_warm_exciter_settle_to_silence_at_native_output() {
         let mut bypassed = exciter_body(saturation_type, true);
         let bypass_silence = render_stereo(&mut bypassed, silence.clone(), silence.clone());
         for channel in [&bypass_silence.0, &bypass_silence.1] {
-            assert!(proof_peak(channel) < SILENCE_LIMIT, "{name} bypass produces noise");
+            assert!(
+                proof_peak(channel) < SILENCE_LIMIT,
+                "{name} bypass produces noise"
+            );
         }
 
         let mut active = exciter_body(saturation_type, false);
@@ -91,13 +94,19 @@ fn tape_and_warm_exciter_settle_to_silence_at_native_output() {
             .zip(&dry.0[..BURST_FRAMES])
             .map(|(wet, dry)| (wet - dry).abs())
             .fold(0.0_f32, f32::max);
-        assert!(difference > 0.001, "{name} exciter did not change the burst");
+        assert!(
+            difference > 0.001,
+            "{name} exciter did not change the burst"
+        );
         let band_difference = burst.0[..BURST_FRAMES]
             .iter()
             .zip(&disabled.0[..BURST_FRAMES])
             .map(|(enabled, disabled)| (enabled - disabled).abs())
             .fold(0.0_f32, f32::max);
-        assert!(band_difference > 0.001, "{name} band did not change the burst");
+        assert!(
+            band_difference > 0.001,
+            "{name} band did not change the burst"
+        );
         mode_bursts.push(burst.0[..BURST_FRAMES].to_vec());
         let burst_levels = [
             levels(&burst.0[..BURST_FRAMES]),
