@@ -101,7 +101,7 @@
   {
     "type": "contract-reexport",
     "from": "src/modules/Fermenter/useCases/fermenterQueries/FERMENTER_PARAMS.ts",
-    "to": "src/modules/Fermenter/models/FermenterPatch.ts",
+    "to": "src/modules/Fermenter/models/FermenterParams.ts",
     "rule": {
       "severity": "error",
       "name": "no-models-repos-transformers-in-contract-folders"
