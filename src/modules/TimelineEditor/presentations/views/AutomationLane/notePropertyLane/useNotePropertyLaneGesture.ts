@@ -13,6 +13,7 @@ import {
     captureInitialValues,
     collectUndoChanges,
     frozenOwnerOf,
+    isRampHandleHeld,
     pushGestureUndo,
     rampAnchors,
     replayChanges,
@@ -265,6 +266,8 @@ const onRampPointerDown = (
     const startRightVal = context.getValue(lastNote);
     const initialValues = captureInitialValues(context.sortedSelected, context, context.takeProjections);
     const captureTarget = event.currentTarget;
+    const pressedValue = side === 'left' ? startLeftVal : startRightVal;
+    const stillAt = isRampHandleHeld(pressedValue, h) ? { clientX: event.clientX, clientY: event.clientY } : undefined;
 
     const onMove = (position: LanePointerPosition): void => {
         const newVal = valueFromLaneY(toLanePoint(context, position.clientX, position.clientY).y, h);
@@ -299,6 +302,7 @@ const onRampPointerDown = (
     context.beginDrag({
         pointerId: event.pointerId,
         captureTarget,
+        stillAt,
         move: onMove,
         commit: onCommit,
         cancel: () => context.frozen.revertGesture(initialValues),

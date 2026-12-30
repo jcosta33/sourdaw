@@ -150,11 +150,6 @@ function buildNotePalette(clipColor: string, tokens: PaletteTokens): NotePalette
     };
 }
 
-/** A note's line colour as a CSS value, for DOM drawings that follow the theme by themselves. */
-export function getNoteLineCss(clipColor: string): string {
-    return `color-mix(in oklab, ${clipColor} ${LINE_SHARE_OF_CLIP * 100}%, var(--color-piano-roll-note-ink))`;
-}
-
 export function getNotePalette(clipColor: string): NotePalette {
     const tokens = readPaletteTokens();
     const key = [

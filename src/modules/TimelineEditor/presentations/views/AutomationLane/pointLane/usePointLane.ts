@@ -1,11 +1,12 @@
-import { type RefObject } from 'react';
+import { type RefObject, useLayoutEffect, useState } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { type LaneCanvasHandle, useLaneCanvas } from '../../../hooks/useLaneCanvas';
 import { drawLaneGround, prepareLaneCanvas } from '../../../renderers/notePropertyLane/laneCanvas';
-import { getNoteLineCss } from '../../../renderers/pianoRoll/notePalette';
+import { getNotePalette } from '../../../renderers/pianoRoll/notePalette';
 import {
     type NotePropertyTrackState,
     DEFAULT_NOTE_PROPERTY_TRACK_STATE,
@@ -25,24 +26,27 @@ type PointLaneOptions = {
 };
 
 type PointLane = LaneCanvasHandle & {
-    /** The clip's note line colour. */
+    /** The clip's note line colour, readable on the lane. */
     color: string;
 };
 
-/** The ground, measured height and colour of a lane that draws a clip's points. */
+/** The ground, measured size and colour of a lane that draws a clip's points. */
 export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLaneOptions): PointLane => {
     const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
-    const { canvasRef, containerRef, height } = useLaneCanvas(scrollRef, (target) => {
+    const { canvasRef, containerRef, height, width } = useLaneCanvas(scrollRef, (target) => {
         const surface = prepareLaneCanvas(target);
         if (surface) {
             drawLaneGround({ ...surface, beatWidth, midY: laneYForValue(midValue, surface.height) });
         }
     });
 
-    return {
-        canvasRef,
-        containerRef,
-        height: height || UNMEASURED_LANE_HEIGHT,
-        color: getNoteLineCss(colorForClipInTracks(trackState, clipId ?? '')),
-    };
+    const clipColor = colorForClipInTracks(trackState, clipId ?? '');
+    const themeRevision = useThemeRevision();
+    const [color, setColor] = useState(clipColor);
+    // The palette reads theme tokens, so the theme is an input of this colour as much as the clip is.
+    useLayoutEffect(() => {
+        setColor(getNotePalette(clipColor).barCap);
+    }, [clipColor, themeRevision]);
+
+    return { canvasRef, containerRef, height: height || UNMEASURED_LANE_HEIGHT, width, color };
 };

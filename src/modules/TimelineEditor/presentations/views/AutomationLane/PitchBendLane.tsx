@@ -55,7 +55,7 @@ function addPitchBendPointWithUndo(clipId: string, beat: number, value: number):
 }
 
 export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLaneProps): ReactElement => {
-    const { canvasRef, containerRef, height, color } = usePointLane({
+    const { canvasRef, containerRef, height, width, color } = usePointLane({
         clipId,
         scrollRef,
         beatWidth,
@@ -164,6 +164,8 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
         };
 
         beginDrag({
+            // The handle of a point at an edge is held inside the lane, off the point's own position.
+            stillAt: { clientX: event.clientX, clientY: event.clientY },
             pointerId: event.pointerId,
             captureTarget: event.currentTarget,
             move: onMove,
@@ -237,6 +239,8 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
                     kind="pb"
                     x={point.beat * beatWidth}
                     y={bendToY(point.value, height)}
+                    laneWidth={width}
+                    laneHeight={height}
                     color={color}
                     isDragging={dragId === point.id}
                     title={`Beat ${point.beat.toFixed(2)}: ${point.value} (center: 0)`}

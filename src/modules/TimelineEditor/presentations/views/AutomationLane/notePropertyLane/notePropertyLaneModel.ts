@@ -96,6 +96,24 @@ export const laneScaleAtY = (y: number, height: number): number => {
 };
 
 /** Lane-local y → a whole 0–127 property value. */
+/** A handle's centre, kept at least half the handle inside a lane; an extent of 0 is unmeasured. */
+export const holdHandleInside = (centre: number, half: number, extent: number): number => {
+    const fromStart = Math.max(centre, half);
+    if (extent <= 0) {
+        return fromStart;
+    }
+    return Math.min(fromStart, extent - half);
+};
+
+/** Half the 12px press area of a ramp handle. */
+export const RAMP_HANDLE_HALF = 6;
+
+/** Whether a ramp handle would overhang the lane's bottom edge and is held above its value. */
+export const isRampHandleHeld = (value: number, laneHeight: number): boolean => {
+    const scaleHeight = laneHeight - lanePadForHeight(laneHeight);
+    return scaleHeight > 0 && (value / 127) * scaleHeight < RAMP_HANDLE_HALF;
+};
+
 export const valueFromLaneY = (y: number, height: number): number => Math.round(laneScaleAtY(y, height));
 
 /**

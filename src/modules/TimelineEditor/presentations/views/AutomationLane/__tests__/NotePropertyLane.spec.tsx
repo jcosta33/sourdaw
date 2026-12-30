@@ -421,6 +421,22 @@ describe('NotePropertyLane', () => {
             expect(multi.container.querySelector('svg line')).not.toBeNull();
         });
 
+        it('holds a ramp handle at value 0 inside the lane, where a press changes nothing', () => {
+            seedNotes([makeNote('n1', 0, 0), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+            expect(handle.style.top).toBe('calc(100% - 6px)');
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+
+            expect(liveSetValue).not.toHaveBeenCalled();
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
         it('keeps the ramp on the value scale when the lane is resized', () => {
             const resizes: (() => void)[] = [];
             vi.stubGlobal(

@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { laneYForValue, valueFromLaneY } from '../notePropertyLaneModel';
+import { holdHandleInside, laneYForValue, valueFromLaneY } from '../notePropertyLaneModel';
 
 const VALUES = Array.from({ length: 128 }, (_, value) => value);
+
+describe('holding a handle inside its lane', () => {
+    it.each([
+        { centre: 0, extent: 800, expected: 5 },
+        { centre: 400, extent: 800, expected: 400 },
+        { centre: 800, extent: 800, expected: 795 },
+        { centre: 800, extent: 0, expected: 800 },
+    ])('places a centre of $centre in an extent of $extent at $expected', ({ centre, extent, expected }) => {
+        expect(holdHandleInside(centre, 5, extent)).toBe(expected);
+    });
+});
 
 describe.each([
     { height: 47, pad: 6 },

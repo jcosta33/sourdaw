@@ -108,7 +108,12 @@ function addCCPointWithUndo(clipId: string, controller: number, beat: number, va
 }
 
 export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps): ReactElement => {
-    const { canvasRef, containerRef, height, color } = usePointLane({ clipId, scrollRef, beatWidth, midValue: 64 });
+    const { canvasRef, containerRef, height, width, color } = usePointLane({
+        clipId,
+        scrollRef,
+        beatWidth,
+        midValue: 64,
+    });
     const { hasActiveDrag, beginDrag, dragHandlers } = useLaneDragSession();
     const [dragId, setDragId] = useState<string | null>(null);
 
@@ -233,6 +238,8 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
         };
 
         beginDrag({
+            // The handle of a point at an edge is held inside the lane, off the point's own position.
+            stillAt: { clientX: event.clientX, clientY: event.clientY },
             pointerId: event.pointerId,
             captureTarget: event.currentTarget,
             move: onMove,
@@ -311,6 +318,8 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
                     kind="cc"
                     x={point.beat * beatWidth}
                     y={laneYForValue(point.value, height)}
+                    laneWidth={width}
+                    laneHeight={height}
                     color={color}
                     isDragging={dragId === point.id}
                     title={`Beat ${point.beat.toFixed(2)}: ${point.value}`}

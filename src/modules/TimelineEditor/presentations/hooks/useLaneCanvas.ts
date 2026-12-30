@@ -10,6 +10,8 @@ export type LaneCanvasHandle = {
     containerRef: RefObject<HTMLDivElement | null>;
     /** The container's measured height, following resizes; 0 until it is laid out. */
     height: number;
+    /** The container's measured width; 0 until it is laid out. */
+    width: number;
 };
 
 /**
@@ -26,6 +28,7 @@ export const useLaneCanvas = (
     const containerRef = useRef<HTMLDivElement>(null);
     const paintRef = useRef(paint);
     const [height, setHeight] = useState(0);
+    const [width, setWidth] = useState(0);
     // Neither value is read: a change renders again, which repaints in the new fonts or theme.
     useFontRevision();
     useThemeRevision();
@@ -33,7 +36,9 @@ export const useLaneCanvas = (
     useLayoutEffect(() => {
         const container = containerRef.current;
         if (container) {
-            setHeight(container.getBoundingClientRect().height);
+            const rect = container.getBoundingClientRect();
+            setHeight(rect.height);
+            setWidth(rect.width);
         }
     });
 
@@ -64,7 +69,9 @@ export const useLaneCanvas = (
         const resize = (): void => {
             const container = containerRef.current;
             if (container) {
-                setHeight(container.getBoundingClientRect().height);
+                const rect = container.getBoundingClientRect();
+                setHeight(rect.height);
+                setWidth(rect.width);
             }
             repaint();
         };
@@ -83,5 +90,5 @@ export const useLaneCanvas = (
         };
     }, [scrollRef]);
 
-    return { canvasRef, containerRef, height };
+    return { canvasRef, containerRef, height, width };
 };

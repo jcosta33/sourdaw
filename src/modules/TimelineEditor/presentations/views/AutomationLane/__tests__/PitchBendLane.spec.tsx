@@ -357,6 +357,25 @@ describe('PitchBendLane', () => {
         const draggedBeat = beatFromX(88, 40);
         const draggedValue = valueFromY(20, 80);
 
+        it('holds the handle of the lowest bend at beat 0 inside the lane, where a press changes nothing', () => {
+            laneMocks.midiState.pitchBendByClipId['clip-1'] = [
+                { id: 'pb-a', value: -8192, beat: 0, channel: 0 },
+                { id: 'pb-b', value: 0, beat: 2, channel: 0 },
+            ];
+            const { container } = render(<PitchBendLane {...defaultProps} />);
+            const point = getPoint(container);
+            expect([point.style.left, point.style.top]).toEqual(['5px', '75px']);
+            expect(container.querySelector('polyline')).toHaveAttribute('points', `0,80 80,${valueToY(0, 80)}`);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 5, clientY: 75 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 5, clientY: 75 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 5, clientY: 75 });
+
+            expect(movePitchBend).not.toHaveBeenCalled();
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+            expect(readPoint()).toMatchObject({ beat: 0, value: -8192 });
+        });
+
         it('should move a point via drag and push a Move undo entry on release when changed', () => {
             seedPoint();
             const { container } = render(<PitchBendLane {...defaultProps} />);

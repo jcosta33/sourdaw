@@ -652,6 +652,25 @@ describe('CCLane', () => {
         const draggedBeat = beatFromX(88, 40);
         const draggedValue = valueFromY(20, 80);
 
+        it('holds the handle of a point at beat 0 and value 0 inside the lane, where a press changes nothing', () => {
+            laneMocks.midiState.ccByClipId['clip-1'] = [
+                { id: 'cc-a', controller: 1, value: 0, beat: 0, channel: 0 },
+                { id: 'cc-b', controller: 1, value: 127, beat: 2, channel: 0 },
+            ];
+            const { container } = render(<CCLane {...defaultProps} />);
+            const point = getPoint(container);
+            expect([point.style.left, point.style.top]).toEqual(['5px', '75px']);
+            expect(container.querySelector('polyline')).toHaveAttribute('points', '0,80 80,17');
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 5, clientY: 75 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 5, clientY: 75 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 5, clientY: 75 });
+
+            expect(moveMidiCC).not.toHaveBeenCalled();
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+            expect(readPoint()).toMatchObject({ beat: 0, value: 0 });
+        });
+
         it('should move a point via drag and push a Move undo entry on release when changed', () => {
             seedPoint();
             const { container } = render(<CCLane {...defaultProps} />);
