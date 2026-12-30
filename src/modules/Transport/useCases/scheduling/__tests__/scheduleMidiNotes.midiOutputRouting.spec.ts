@@ -15,8 +15,8 @@ import {
 } from '../../../__tests__/scheduleMidiNotesHarness';
 import { defaultTransportState } from '../../../models/TransportState';
 import { hasStoredControllersTrackMuteWithheld } from '../../../services/storedControllerEngagement';
-import { scheduleMidiNotes } from '../scheduleMidiNotes';
 import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
+import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 describe('scheduleMidiNotes', () => {
     beforeEach(resetScheduleMidiNotesMocks);
