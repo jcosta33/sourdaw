@@ -522,7 +522,7 @@ function takeGrounds(stacks: ClipStacks, sources: TakeSources): TakeGrounds {
 /** Whether the name ink reads on a chosen fill over every ground. */
 function nameReads(grounds: Grounds, fill: Rgba, tokens: Tokens): boolean {
     const name = tokens[TAKE_NAME_INK].rgba;
-    const listed = Array.isArray(grounds) ? grounds : [hasLightName(tokens) ? grounds.hi : grounds.lo];
+    const listed = 'hi' in grounds ? [hasLightName(tokens) ? grounds.hi : grounds.lo] : grounds;
     return listed.every((ground) => {
         const behind = over(fill, CHOSEN_TAKE_TINT_ALPHA, ground);
         const tinted = over(tokens.comp.rgba, COMP_REGION_ALPHA, behind);
@@ -545,7 +545,7 @@ function readsBox(box: GroundBox, line: Rgba): boolean {
 /** Whether a line reads on every ground, plain and under a comp region. */
 function lineReads(grounds: Grounds, tokens: Tokens): (line: Rgba) => boolean {
     const comp = (color: Rgba): Rgba => over(tokens.comp.rgba, COMP_REGION_ALPHA, color);
-    if (Array.isArray(grounds)) {
+    if (!('hi' in grounds)) {
         return (line) =>
             grounds.every(
                 (ground) =>
@@ -635,7 +635,7 @@ function createTakeInk(sources: TakeSources): TimelinePalette['takeInk'] {
             return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(ink ?? tokens.textPrimary.rgba) };
         }
         const below = own.underName;
-        const nameGrounds = Array.isArray(below) ? below.concat(lanes) : mergeBoxes(below, boundsOfPoints(lanes));
+        const nameGrounds = 'hi' in below ? mergeBoxes(below, boundsOfPoints(lanes)) : below.concat(lanes);
         const accepts = (fill: Rgba): boolean =>
             nameReads(nameGrounds, fill, tokens) &&
             chosenTakeLine(chosenOutlineGrounds(own, fill, lanes), shown, tokens) !== null;

@@ -1267,6 +1267,8 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
 describe.each(['dark', 'light'] as const)('the cause-based take fill gate in the %s theme', (theme) => {
     beforeEach(() => applyTheme(theme));
 
+    const comp = (palette: TimelinePalette, colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
+
     const arbitraryClips = [
         ...new Set([
             ...IMPORT_COLOURS,
