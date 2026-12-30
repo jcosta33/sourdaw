@@ -560,18 +560,46 @@ async function persistProjectSnapshot(
     try {
         // Enter the identity migration in the save's own synchronous turn:
         // the join cleanup read below yields, and the snapshot must wait for
-        // the migration the save started.
-        const identityMigration = migrateActiveProjectIdentity();
-        // A cleanup refusal returns before the await below; consume a
-        // rejection here so it does not escape unhandled.
-        void identityMigration.catch(() => undefined);
+        // the migration the save started. Settle its outcome now so a
+        // rejection is observed on every path below.
+        const identityMigrationOutcome = migrateActiveProjectIdentity().then(
+            () => ({ status: 'fulfilled' as const }),
+            (error: unknown) => ({ status: 'rejected' as const, error })
+        );
 
-        if (!(await settlePendingJoinIdentityCleanupForSave(recentKey, project.projectId, isCurrent))) {
+        let joinCleanupAccepted: boolean;
+        try {
+            joinCleanupAccepted = await settlePendingJoinIdentityCleanupForSave(
+                recentKey,
+                project.projectId,
+                isCurrent
+            );
+        } catch (cleanupError) {
+            const migrationOutcome = await identityMigrationOutcome;
+            if (migrationOutcome.status === 'rejected') {
+                logger.warn(
+                    '[saveProject] Identity migration failed after join identity cleanup threw:',
+                    migrationOutcome.error
+                );
+            }
+            throw cleanupError;
+        }
+        if (!joinCleanupAccepted) {
+            const migrationOutcome = await identityMigrationOutcome;
+            if (migrationOutcome.status === 'rejected') {
+                logger.warn(
+                    '[saveProject] Identity migration failed after join identity cleanup refused the save:',
+                    migrationOutcome.error
+                );
+            }
             return false;
         }
         assertRecentKeyOwnedByProject(recentKey, project.projectId);
 
-        await identityMigration;
+        const migrationOutcome = await identityMigrationOutcome;
+        if (migrationOutcome.status === 'rejected') {
+            throw migrationOutcome.error;
+        }
         if (!isCurrent()) {
             return false;
         }
