@@ -66,6 +66,6 @@ export function applyNoteExpression({
     }
 
     const { bendSemitones, pressure, slide } = normalizeNoteExpression(expression, bendRangeSemitones);
-    controls.noteExpression(note, channel, bendSemitones, pressure, slide, sampleFrame);
+    controls.noteExpression({ note, channel, bendSemitones, pressure, slide, sampleFrame });
     return true;
 }

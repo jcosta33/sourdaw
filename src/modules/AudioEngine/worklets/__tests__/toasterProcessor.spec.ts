@@ -4,7 +4,9 @@ import {
     loadProcessor,
     MINIMAL_WASM_MODULE,
     noteOffCalls,
+    noteOffVoiceCalls,
     noteOnCalls,
+    noteOnVoiceCalls,
     padParamByIdCalls,
     padParamCalls,
     padParamId,
@@ -249,5 +251,16 @@ describe('ToasterProcessor dispatch paths & process guards', () => {
         });
         expect(padParamLockByIdCalls).toContainEqual([3, 999, 0.42]);
         vi.stubGlobal('currentFrame', 0);
+    });
+
+    it('forwards the MIDI channel and source voice identity to the drum engine', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+
+        send(proc, { type: 'noteOn', pad: 2, velocity: 100, note: 64, channel: 4, voiceId: 77 });
+        send(proc, { type: 'noteOff', pad: 2, channel: 4, voiceId: 77 });
+
+        expect(noteOnVoiceCalls).toEqual([[2, 100, 64, 4, 77]]);
+        expect(noteOffVoiceCalls).toEqual([[2, 77]]);
     });
 });

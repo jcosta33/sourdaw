@@ -109,13 +109,10 @@ function emitWorkletNote(event: PlannedWorkletSynthNote, input: EmitMidiWindowEv
     if (worklet.entry.controlsKey === 'levainControls' && worklet.node.levainControls) {
         const levainControls = worklet.node.levainControls;
         posts.add('on', event.sampleFrame, () =>
-            levainControls.noteOn(
-                event.pitch,
-                event.scaledVelocity,
-                event.sampleFrame,
-                event.noteChannel,
-                event.articulationId ?? undefined
-            )
+            levainControls.noteOn(event.pitch, event.scaledVelocity, event.sampleFrame, {
+                channel: event.noteChannel,
+                articulationId: event.articulationId ?? undefined,
+            })
         );
     } else {
         posts.add('on', event.sampleFrame, () =>

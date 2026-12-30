@@ -212,7 +212,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         const root = getCrdtDoc('root');
         paused.resume();
 
-        await expect(reset).resolves.toEqual({ status: 'refused', reason: 'superseded' });
+        await expect(reset).resolves.toEqual({ status: 'refused', reason: 'declined' });
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
         expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Main" and "Idea" will be deleted.');
         expect(branches.names).toEqual(['Main', 'Idea', 'Late']);
@@ -245,7 +245,7 @@ describe('resetCrdtProjectWithTransportStopped with real branches', () => {
         expect(captureProjectRootIdentity()).not.toBe(rootIdentity);
         paused.resume();
 
-        await expect(reset).resolves.toEqual({ status: 'refused', reason: 'superseded' });
+        await expect(reset).resolves.toEqual({ status: 'refused', reason: 'declined' });
         unsubscribe();
         expect(mocks.confirmUser).toHaveBeenCalledTimes(2);
         expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Main" will be deleted.');

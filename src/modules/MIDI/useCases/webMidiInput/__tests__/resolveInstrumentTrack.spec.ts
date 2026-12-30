@@ -8,6 +8,7 @@ type CreateTrackInput = {
     id: string;
     devices?: Device[];
     parent_id?: string | null;
+    midi_output?: string | null;
 };
 
 function create_device(input: { id: string; type: string }): Device {
@@ -52,7 +53,7 @@ function create_track(input: CreateTrackInput): Track {
         activeAlternativeId: 'alt-1',
         alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
         vcaGroupId: null,
-        midiOutputTrackId: null,
+        midiOutputTrackId: input.midi_output ?? null,
         followChordTrack: false,
     };
 }
@@ -106,5 +107,59 @@ describe('resolveInstrumentTrack', () => {
             instrumentTrack: child_track,
             toasterChildPad: null,
         });
+    });
+
+    it('follows the MIDI output route to the destination instrument', () => {
+        const source = create_track({ id: 'source', midi_output: 'hop' });
+        const hop = create_track({ id: 'hop', midi_output: 'destination' });
+        const destination = create_track({
+            id: 'destination',
+            devices: [create_device({ id: 'levain-1', type: 'levain' })],
+        });
+
+        const result = resolveInstrumentTrack(create_track_state([source, hop, destination]), 'source');
+
+        expect(result).toEqual({ instrumentTrack: destination, toasterChildPad: null });
+    });
+
+    it('resolves the Toaster parent and pad of a routed child destination', () => {
+        const source = create_track({ id: 'source', midi_output: 'child' });
+        const parent = create_track({
+            id: 'parent',
+            devices: [create_device({ id: 'toaster-1', type: 'toaster' })],
+        });
+        const earlierChild = create_track({ id: 'earlier-child', parent_id: 'parent' });
+        const child = create_track({ id: 'child', parent_id: 'parent' });
+
+        const result = resolveInstrumentTrack(create_track_state([source, parent, earlierChild, child]), 'source');
+
+        expect(result).toEqual({ instrumentTrack: parent, toasterChildPad: 1 });
+    });
+
+    it.each([
+        ['a missing destination', [create_track({ id: 'source', midi_output: 'missing' })]],
+        [
+            'a missing intermediate track',
+            [
+                create_track({ id: 'source', midi_output: 'missing-hop' }),
+                create_track({ id: 'hop', midi_output: 'destination' }),
+            ],
+        ],
+        [
+            'a routing cycle',
+            [create_track({ id: 'source', midi_output: 'hop' }), create_track({ id: 'hop', midi_output: 'source' })],
+        ],
+        [
+            'a disabled destination',
+            [
+                create_track({ id: 'source', midi_output: 'destination' }),
+                {
+                    ...create_track({ id: 'destination' }),
+                    disabled: true,
+                },
+            ],
+        ],
+    ])('returns no instrument for %s', (_case, tracks) => {
+        expect(resolveInstrumentTrack(create_track_state(tracks), 'source')).toBeNull();
     });
 });

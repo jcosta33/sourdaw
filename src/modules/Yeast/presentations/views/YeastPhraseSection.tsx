@@ -113,7 +113,7 @@ function PhraseTimingKnobs({ arp, paramActions }: PhraseControlsProps): ReactEle
                 min={0.01}
                 max={2}
                 step={0.01}
-                // Gate is a note-length multiplier (the arpeggiator multiplies the
+                // Gate is a note-length multiplier (`Arpeggiator` multiplies the
                 // step length by this value), not a percentage — 0.8 does not mean
                 // "80%", it means "0.8x the step". "%" here previously read every
                 // sub-1 value as 0% or 1%.

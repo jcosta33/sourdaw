@@ -54,6 +54,20 @@ type TestMidiEvent = {
         | { type: 'noteOff'; channel: number; note: number };
 };
 
+type CrumbsNoteOnCall = (
+    note: number,
+    velocity: number,
+    sampleFrame?: number,
+    options?: { channel?: number; voiceId?: number }
+) => void;
+
+type ToasterNoteOnCall = (
+    pad: number,
+    velocity: number,
+    midiNote?: number,
+    sampleFrameOrOptions?: number | { sampleFrame?: number; channel?: number; voiceId?: number }
+) => void;
+
 vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({
     getMpeEnabled: () => mpe_enabled.value,
 }));
@@ -898,7 +912,7 @@ describe('handleWebMidiNoteOn', () => {
         // With no resolved child pad, the toaster maps by MIDI note: pad = note - 36, and
         // notes in the second octave (note 60..75) wrap back to pads 0..15. The pitched
         // sample is fixed at 60.
-        const toaster_note_on = vi.fn<(pad: number, velocity: number, pitchNote: number) => void>();
+        const toaster_note_on = vi.fn<ToasterNoteOnCall>();
         const fn = handleWebMidiNoteOn._factory(
             make_dependencies({
                 getTrackStoreState: () => ({
@@ -915,12 +929,16 @@ describe('handleWebMidiNoteOn', () => {
         // note 60 -> pad = 60 - 36 = 24, in [24,39] so pad -= 24 -> 0, pitchNote 60.
         await fn(0, 60, 100);
 
-        expect(toaster_note_on).toHaveBeenCalledWith(0, 100, 60, LIVE_DISPATCH_FRAME);
+        expect(toaster_note_on).toHaveBeenCalledWith(0, 100, 60, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 0,
+            voiceId: expect.any(Number),
+        });
         expect(activeNotes.get(createWebMidiNoteKey(0, 60))?.toasterRoute).toEqual({ deviceId: 'toast-1', pad: 0 });
     });
 
     it('maps a low Toaster note (36) to pad 0 in the first octave', async () => {
-        const toaster_note_on = vi.fn<(pad: number, velocity: number, pitchNote: number) => void>();
+        const toaster_note_on = vi.fn<ToasterNoteOnCall>();
         const fn = handleWebMidiNoteOn._factory(
             make_dependencies({
                 getTrackStoreState: () => ({
@@ -937,7 +955,11 @@ describe('handleWebMidiNoteOn', () => {
         // note 36 -> pad = 0 (first octave), not in [24,39], pitchNote 60.
         await fn(0, 36, 100);
 
-        expect(toaster_note_on).toHaveBeenCalledWith(0, 100, 60, LIVE_DISPATCH_FRAME);
+        expect(toaster_note_on).toHaveBeenCalledWith(0, 100, 60, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 0,
+            voiceId: expect.any(Number),
+        });
     });
 
     it('routes a Grand Boule note-on applying the velocity curve from calibration', async () => {
@@ -2360,12 +2382,20 @@ describe('handleWebMidiNoteOn', () => {
 
             await noteOn(0, 60, 100);
 
-            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledWith(60, 100, LIVE_DISPATCH_FRAME, 0);
+            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledWith(60, 100, LIVE_DISPATCH_FRAME, {
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(nodes.levain.levainControls.noteOn).not.toHaveBeenCalled();
 
             await noteOff(0, 60);
 
-            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledWith(60, expect.any(Number), 0);
+            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledWith(
+                60,
+                expect.any(Number),
+                0,
+                expect.any(Number)
+            );
             expect(nodes.levain.levainControls.noteOff).not.toHaveBeenCalled();
         });
 
@@ -2465,7 +2495,11 @@ describe('handleWebMidiNoteOn', () => {
 
             await fn(0, 60, 100);
 
-            expect(toaster_note_on).toHaveBeenCalledExactlyOnceWith(0, 100, 60, LIVE_DISPATCH_FRAME);
+            expect(toaster_note_on).toHaveBeenCalledExactlyOnceWith(0, 100, 60, {
+                sampleFrame: LIVE_DISPATCH_FRAME,
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(nodes.levain.levainControls.noteOn).not.toHaveBeenCalled();
         });
 
@@ -2633,7 +2667,7 @@ describe('handleWebMidiNoteOn', () => {
             await strike_remove_yeast_and_lift({ id: 'f', type: 'faust-epiano' }, generated_from_key(67));
 
             expect(schedule_device_key_on).toHaveBeenCalledExactlyOnceWith('track-1', 'f', 67, 100, 96_240 / 48_000);
-            expect(schedule_device_key_off).toHaveBeenCalledExactlyOnceWith('track-1', 'f', 67, 0, expect.any(Number));
+            expect(schedule_device_key_off).toHaveBeenCalledExactlyOnceWith('track-1', 'f', 67, 0, 96_240 / 48_000);
         });
 
         it('releases a Crumbs voice', async () => {
@@ -2641,8 +2675,13 @@ describe('handleWebMidiNoteOn', () => {
 
             await strike_remove_yeast_and_lift({ id: 'crumbs-1', type: 'builtin-crumbs' }, generated_from_key(67));
 
-            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, 0);
-            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, expect.any(Number), 0);
+            const voiceId = nodes.crumbs.crumbsControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
+            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, {
+                channel: 0,
+                voiceId,
+            });
+            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, 96_240, 0, voiceId);
         });
 
         it('releases a Levain voice', async () => {
@@ -2651,7 +2690,7 @@ describe('handleWebMidiNoteOn', () => {
             await strike_remove_yeast_and_lift({ id: 'lev-1', type: 'levain' }, generated_from_key(67));
 
             expect(nodes.levain.levainControls.noteOn).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, 0);
-            expect(nodes.levain.levainControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, expect.any(Number), 0);
+            expect(nodes.levain.levainControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, 96_240, 0);
         });
 
         it('releases a Toaster pad', async () => {
@@ -2660,8 +2699,14 @@ describe('handleWebMidiNoteOn', () => {
             // Note 36 is the low bank's first pad.
             await strike_remove_yeast_and_lift({ id: 'toaster-1', type: 'toaster' }, generated_from_key(36));
 
-            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, 96_240);
-            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, expect.any(Number));
+            const voiceId = nodes.toaster.toasterControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
+            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, {
+                sampleFrame: 96_240,
+                channel: 0,
+                voiceId,
+            });
+            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, 96_240, 0, voiceId);
         });
 
         it('releases a voice Yeast started with no note instance of its own', async () => {
@@ -2673,7 +2718,7 @@ describe('handleWebMidiNoteOn', () => {
             }));
 
             expect(nodes.levain.levainControls.noteOn).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, 0);
-            expect(nodes.levain.levainControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, expect.any(Number), 0);
+            expect(nodes.levain.levainControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, 96_240, 0);
         });
 
         /** Note-on and note-off handlers over one mutable chain on `track-1`. */
@@ -3192,8 +3237,13 @@ describe('handleWebMidiNoteOn', () => {
             await live.noteOn(0, 60, 100);
             releaseCapturedYeastVoices('track-1', 0, 72);
 
-            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(72, 100, 96_240, 0);
-            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(72, undefined, 0);
+            const voiceId = nodes.crumbs.crumbsControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
+            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(72, 100, 96_240, {
+                channel: 0,
+                voiceId,
+            });
+            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(72, undefined, 0, voiceId);
         });
 
         it('releases a generated note on the Toaster pad it struck', async () => {
@@ -3204,8 +3254,14 @@ describe('handleWebMidiNoteOn', () => {
             releaseCapturedYeastVoices('track-1', 0, 36);
 
             // Note 36 is the low bank's first pad.
-            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, 96_240);
-            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, undefined);
+            const voiceId = nodes.toaster.toasterControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
+            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, {
+                sampleFrame: 96_240,
+                channel: 0,
+                voiceId,
+            });
+            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 0, voiceId);
         });
 
         it('keys a generated note on a Faust instrument off', async () => {
@@ -3320,7 +3376,13 @@ describe('handleWebMidiNoteOn', () => {
 
             await fn(0, 60, 100);
 
-            expect(toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, 96_240);
+            const voiceId = toaster.toasterControls.noteOn.mock.calls[0]?.[3]?.voiceId;
+            expect(voiceId).toBeTypeOf('number');
+            expect(toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, {
+                sampleFrame: 96_240,
+                channel: 0,
+                voiceId,
+            });
             expect(levain.levainControls.noteOn).not.toHaveBeenCalled();
         });
     });
@@ -3360,7 +3422,11 @@ describe('handleWebMidiNoteOn', () => {
 
             await fn(0, 60, 100);
 
-            expect(toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 60, LIVE_DISPATCH_FRAME);
+            expect(toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 60, {
+                sampleFrame: LIVE_DISPATCH_FRAME,
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(activeNotes.get(createWebMidiNoteKey(0, 60))?.toasterRoute).toEqual({
                 deviceId: 'toaster-1',
                 pad: 1,
@@ -3389,11 +3455,17 @@ describe('handleWebMidiNoteOn', () => {
             type: 'builtin-crumbs',
             controls: 'crumbsControls',
             key: 60,
-            keyUp: [60, expect.any(Number), 0],
+            keyUp: [60, expect.any(Number), 0, expect.any(Number)],
             panic: [60],
         },
         // Note 36 is the low bank's first pad.
-        { type: 'toaster', controls: 'toasterControls', key: 36, keyUp: [0], panic: [0] },
+        {
+            type: 'toaster',
+            controls: 'toasterControls',
+            key: 36,
+            keyUp: [0, undefined, 0, expect.any(Number)],
+            panic: [0],
+        },
     ])('a $type note played on another $type node than the receiver', ({ type, controls, key, keyUp, panic }) => {
         function two_nodes() {
             const voice = () => ({ ready: true, noteOn: vi.fn(), noteOff: vi.fn() });
@@ -3451,6 +3523,223 @@ describe('handleWebMidiNoteOn', () => {
 
             expect(nodes.otherVoice.noteOff).toHaveBeenCalledExactlyOnceWith(...panic);
             expect(nodes.receiverVoice.noteOff).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('MIDI output track routing', () => {
+        const routedState = (
+            options: {
+                sourceMuted?: boolean;
+                sourceDisabled?: boolean;
+                destinationType?: string;
+                externalInstanceId?: string;
+            } = {}
+        ) => {
+            const device: {
+                id: string;
+                type: string;
+                bypassed: boolean;
+                parameterValues: Record<string, number>;
+                externalInstanceId?: string;
+            } = {
+                id: 'dest-instrument',
+                type: options.destinationType ?? 'builtin-crumbs',
+                bypassed: false,
+                parameterValues: {},
+            };
+            if (options.externalInstanceId !== undefined) {
+                device.externalInstanceId = options.externalInstanceId;
+            }
+            return {
+                tracks: [
+                    {
+                        id: 'source-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: 'dest-track',
+                        devices: [],
+                        clips: [],
+                        muted: options.sourceMuted ?? false,
+                        disabled: options.sourceDisabled ?? false,
+                    },
+                    {
+                        id: 'dest-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: null,
+                        devices: [device],
+                        clips: [],
+                    },
+                ],
+                selectedTrackId: 'source-track',
+            };
+        };
+
+        it('sends a routed note to the destination Crumbs with a source-owned voice identity', async () => {
+            target_track_id.value = 'source-track';
+            const crumbsNoteOn = vi.fn<CrumbsNoteOnCall>();
+            ensure_track_strip.mockReturnValue({
+                gainNode: { id: 'dest-gain' },
+                deviceNodes: [
+                    {
+                        deviceId: 'dest-instrument',
+                        type: 'builtin-crumbs',
+                        ready: true,
+                        crumbsControls: { ready: true, noteOn: crumbsNoteOn },
+                    },
+                ],
+            });
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => routedState(),
+                    getSynthParamsForTrack: vi.fn(),
+                })
+            );
+
+            await fn(2, 60, 100);
+
+            expect(ensure_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
+            expect(crumbsNoteOn).toHaveBeenCalledExactlyOnceWith(60, 100, LIVE_DISPATCH_FRAME, {
+                channel: 2,
+                voiceId: expect.any(Number),
+            });
+            const voiceId = crumbsNoteOn.mock.calls[0]?.[3]?.voiceId;
+            const held = activeNotes.get(createWebMidiNoteKey(2, 60));
+            expect(held?.trackId).toBe('source-track');
+            expect(held?.instrumentTrackId).toBe('dest-track');
+            expect(held?.voiceId).toBe(voiceId);
+            expect(held?.crumbsDeviceId).toBe('dest-instrument');
+        });
+
+        it('routes a native carried Crumbs note to the destination with its source identity', async () => {
+            target_track_id.value = 'source-track';
+            const sendNativeLiveMidiNote = vi.fn(async (_input: { voiceId?: number }) => true);
+            ensure_track_strip.mockReturnValue({ gainNode: { id: 'dest-gain' }, deviceNodes: [] });
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => routedState(),
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: (type: string) => type === 'builtin-crumbs',
+                    sendNativeLiveMidiNote,
+                })
+            );
+
+            await fn(2, 60, 100);
+
+            expect(ensure_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
+            expect(sendNativeLiveMidiNote).toHaveBeenCalledExactlyOnceWith({
+                trackId: 'dest-track',
+                deviceId: 'dest-instrument',
+                note: 60,
+                velocity: 100,
+                channel: 2,
+                voiceId: expect.any(Number),
+                isNoteOn: true,
+            });
+            const held = activeNotes.get(createWebMidiNoteKey(2, 60));
+            expect(held?.nativeVoiceId).toBe(sendNativeLiveMidiNote.mock.calls[0]?.[0]?.voiceId);
+        });
+
+        it('routes a live note to a hosted destination instead of the source track', async () => {
+            target_track_id.value = 'source-track';
+            const sendNativeLiveMidiNote = vi.fn(async (_input: { voiceId?: number }) => true);
+            ensure_track_strip.mockReturnValue({ gainNode: { id: 'dest-gain' }, deviceNodes: [] });
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () =>
+                        routedState({
+                            destinationType: 'external-plugin',
+                            externalInstanceId: 'planned-instance-1',
+                        }),
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: () => false,
+                    sendNativeLiveMidiNote,
+                })
+            );
+
+            await fn(0, 64, 90);
+
+            expect(sendNativeLiveMidiNote).toHaveBeenCalledExactlyOnceWith({
+                trackId: 'dest-track',
+                deviceId: 'dest-instrument',
+                note: 64,
+                velocity: 90,
+                channel: 0,
+                isNoteOn: true,
+            });
+        });
+
+        it.each(['muted', 'disabled'] as const)(
+            'withholds a routed note-on from a %s source but keeps its held note for key-up',
+            async (withheldField) => {
+                target_track_id.value = 'source-track';
+                const getSynthParamsForTrack = vi.fn();
+                const sendNativeLiveMidiNote = vi.fn(async (_input: { voiceId?: number }) => true);
+                const fn = handleWebMidiNoteOn._factory(
+                    make_dependencies({
+                        getSynthParamsForTrack,
+                        sendNativeLiveMidiNote,
+                        getTrackStoreState: () =>
+                            routedState(withheldField === 'muted' ? { sourceMuted: true } : { sourceDisabled: true }),
+                    })
+                );
+
+                await fn(2, 60, 100);
+
+                expect(ensure_track_strip).not.toHaveBeenCalled();
+                expect(getSynthParamsForTrack).not.toHaveBeenCalled();
+                expect(sendNativeLiveMidiNote).not.toHaveBeenCalled();
+                const held = activeNotes.get(createWebMidiNoteKey(2, 60));
+                expect(held?.trackId).toBe('source-track');
+                expect(held?.instrumentTrackId).toBe('dest-track');
+                expect(held?.crumbsDeviceId).toBeUndefined();
+                expect(held?.nativeDeviceId).toBeUndefined();
+            }
+        );
+
+        it.each([
+            [
+                'a missing destination',
+                [
+                    {
+                        id: 'source-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: 'missing-track',
+                        devices: [],
+                        clips: [],
+                    },
+                ],
+            ],
+            [
+                'a routing cycle',
+                [
+                    {
+                        id: 'source-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: 'hop-track',
+                        devices: [],
+                        clips: [],
+                    },
+                    {
+                        id: 'hop-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: 'source-track',
+                        devices: [],
+                        clips: [],
+                    },
+                ],
+            ],
+        ])('plays nothing for %s and leaves active notes empty', async (_case, tracks) => {
+            target_track_id.value = 'source-track';
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => ({ tracks, selectedTrackId: 'source-track' }),
+                })
+            );
+
+            await fn(2, 60, 100);
+
+            expect(ensure_track_strip).not.toHaveBeenCalled();
+            expect(activeNotes.size).toBe(0);
+            expect(channelToNote.size).toBe(0);
         });
     });
 });

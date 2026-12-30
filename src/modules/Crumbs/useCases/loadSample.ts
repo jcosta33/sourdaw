@@ -9,6 +9,11 @@ import { basename_from_path } from '#/utils/path-basename';
 import { getCrumbsDroppedSampleWrites } from '../repositories/crumbsBridge/getCrumbsDroppedSampleWrites';
 import { getWaveformPeaks } from '../repositories/crumbsBridge/getWaveformPeaks';
 import { loadSample } from '../repositories/crumbsBridge/loadSample';
+import {
+    isCrumbsProjectRetirementPending,
+    readCrumbsProjectRetirementGeneration,
+    waitForCrumbsProjectRetirementChange,
+} from '../stores/crumbsProjectRetirement';
 import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
 import { crumbsStore, setActiveSample, setLoading, setWaveformPeaks } from '../stores/crumbsStore';
 import { currentNativeOpening } from '../stores/nativeOpeningWitness';
@@ -134,6 +139,46 @@ async function publishSampleDetails(
     }
 }
 
+function toSampleMeta(result: CrumbsLoadResult, filePath: string): SampleMeta {
+    return {
+        sampleId: result.sampleId,
+        sampleRate: result.sampleRate,
+        channels: result.channels,
+        frameCount: result.frameCount,
+        durationSecs: result.durationSecs,
+        detectedRoot: result.detectedRoot,
+        detectedBpm: result.detectedBpm,
+        category: toSampleCategory(result.category),
+        filePath,
+        fileName: basename_from_path(filePath),
+    };
+}
+
+type ProjectRetirementWaitInput = {
+    instanceId: string;
+    isCurrentOwner: () => boolean;
+    ownsPublication: () => boolean;
+    hasRetirementAdvanced: () => boolean;
+};
+
+async function waitOutProjectRetirement({
+    instanceId,
+    isCurrentOwner,
+    ownsPublication,
+    hasRetirementAdvanced,
+}: ProjectRetirementWaitInput): Promise<boolean> {
+    while (isCrumbsProjectRetirementPending()) {
+        await waitForCrumbsProjectRetirementChange();
+        if (!isCurrentOwner() || hasRetirementAdvanced()) {
+            if (ownsPublication()) {
+                setLoading(instanceId, false);
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
 export async function loadSampleFromPath(
     instanceId: string,
     filePath: string,
@@ -145,9 +190,12 @@ export async function loadSampleFromPath(
         return undefined;
     }
     const sequence = beginCrumbsSampleLoad(instanceId);
+    const startRetirementGeneration = readCrumbsProjectRetirementGeneration();
     const isCurrentOwner = (): boolean =>
         crumbsSampleProjectAccess.current === captureOwner && captureOwner(instanceId) === owner;
     const isCurrentLoad = (): boolean => isCurrentOwner() && isLatestCrumbsSampleLoad(instanceId, sequence);
+    const hasRetirementAdvanced = (): boolean => readCrumbsProjectRetirementGeneration() !== startRetirementGeneration;
+    const canDispatch = (): boolean => isCurrentLoad() && !hasRetirementAdvanced();
     let acceptedSample: SampleMeta | undefined;
     const ownsPublication = (): boolean =>
         isCurrentLoad() &&
@@ -155,6 +203,20 @@ export async function loadSampleFromPath(
     setLoading(instanceId, true);
 
     try {
+        if (isCrumbsProjectRetirementPending()) {
+            const retirementSettled = await waitOutProjectRetirement({
+                instanceId,
+                isCurrentOwner,
+                ownsPublication,
+                hasRetirementAdvanced,
+            });
+            if (!retirementSettled) {
+                return undefined;
+            }
+        }
+        if (!canDispatch()) {
+            return undefined;
+        }
         const opening = currentNativeOpening(instanceId);
         if (opening && !(await opening)) {
             if (ownsPublication()) {
@@ -162,9 +224,10 @@ export async function loadSampleFromPath(
             }
             return undefined;
         }
-        if (!isCurrentLoad()) {
+        if (!canDispatch()) {
             return undefined;
         }
+        setLoading(instanceId, true);
         const result = await loadSample(instanceId, filePath);
         // Last-started-wins, the Levain bridge's load-sequence law: a decode
         // that finishes after a newer load for this device started must not
@@ -178,19 +241,7 @@ export async function loadSampleFromPath(
 
         warnAboutSkippedAudioPackets(result);
 
-        const fileName = basename_from_path(filePath);
-        const meta: SampleMeta = {
-            sampleId: result.sampleId,
-            sampleRate: result.sampleRate,
-            channels: result.channels,
-            frameCount: result.frameCount,
-            durationSecs: result.durationSecs,
-            detectedRoot: result.detectedRoot,
-            detectedBpm: result.detectedBpm,
-            category: toSampleCategory(result.category),
-            filePath,
-            fileName,
-        };
+        const meta = toSampleMeta(result, filePath);
 
         if (!isCurrentLoad()) {
             return undefined;

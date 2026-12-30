@@ -41,6 +41,10 @@ vi.stubGlobal('currentFrame', 0);
 // --- WASM module mock ------------------------------------------------------
 export const noteOffCalls: number[] = [];
 export const noteOnCalls: number[] = [];
+export const noteOnChannelCalls: Array<[number, number, number, number]> = [];
+export const noteOffChannelCalls: Array<[number, number]> = [];
+export const noteOnVoiceCalls: Array<[number, number, number, number, number]> = [];
+export const noteOffVoiceCalls: Array<[number, number]> = [];
 export const padParamCalls: Array<[number, string, number]> = [];
 export const padParamByIdCalls: Array<[number, number, number]> = [];
 export const padParamLockByIdCalls: Array<[number, number, number]> = [];
@@ -76,6 +80,18 @@ export class ToasterInstanceMock {
     }
     note_off(pad: number): void {
         noteOffCalls.push(pad);
+    }
+    note_on_with_channel(pad: number, velocity: number, midiNote: number, channel: number): void {
+        noteOnChannelCalls.push([pad, velocity, midiNote, channel]);
+    }
+    note_off_with_channel(pad: number, channel: number): void {
+        noteOffChannelCalls.push([pad, channel]);
+    }
+    note_on_with_voice(pad: number, velocity: number, midiNote: number, channel: number, voiceId: number): void {
+        noteOnVoiceCalls.push([pad, velocity, midiNote, channel, voiceId]);
+    }
+    note_off_with_voice(pad: number, voiceId: number): void {
+        noteOffVoiceCalls.push([pad, voiceId]);
     }
     set_param(name: string, value: number): void {
         kitParamCalls.push([name, value]);
@@ -157,6 +173,10 @@ export function send(proc: ToasterProcessorLike, data: unknown): void {
 export function resetToasterProcessorHarness(): void {
     noteOffCalls.length = 0;
     noteOnCalls.length = 0;
+    noteOnChannelCalls.length = 0;
+    noteOffChannelCalls.length = 0;
+    noteOnVoiceCalls.length = 0;
+    noteOffVoiceCalls.length = 0;
     padParamCalls.length = 0;
     padParamByIdCalls.length = 0;
     padParamLockByIdCalls.length = 0;

@@ -23,6 +23,7 @@ import {
     type FermenterNoteMessage,
     type FermenterOfflineNote,
 } from '../models/FermenterOfflineNotes';
+import { type NoteExpressionRequest } from '../models/NoteInputRequests';
 import { isOfflineAudioContext } from '../transformers/isOfflineAudioContext';
 import fermenterProcessorUrl from '../worklets/fermenterProcessor.ts?worker&url';
 
@@ -104,14 +105,7 @@ export type FermenterNodeResult = {
     workletNode: AudioWorkletNode;
     noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
     noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
-    noteExpression: (
-        note: number,
-        channel: number,
-        bendSemitones: number,
-        pressure: number,
-        slide: number,
-        sampleFrame?: number
-    ) => void;
+    noteExpression: (request: NoteExpressionRequest) => void;
     allNotesOff: () => void;
     setParam: (name: string, value: number | number[], sampleFrame?: number) => void;
     acceptsScheduledParam?: (name: string) => boolean;
@@ -321,14 +315,7 @@ export async function createFermenterNode(
         noteOff(note: number, sampleFrame?: number, channel?: number) {
             postNote({ type: 'noteOff', note, sampleFrame, channel });
         },
-        noteExpression(
-            note: number,
-            channel: number,
-            bendSemitones: number,
-            pressure: number,
-            slide: number,
-            sampleFrame?: number
-        ) {
+        noteExpression({ note, channel, bendSemitones, pressure, slide, sampleFrame }) {
             // MPE per-note expression. Bypass gates new notes but not
             // expression on voices already sounding, matching noteOff.
             if (note < 0 || note > 127) {

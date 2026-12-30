@@ -13,10 +13,9 @@ use super::*;
 /// [`BacteriaBody::set_param`] refuses on the audio thread.
 ///
 /// The refusal is only sound if there is a thread where that name *does*
-/// land: a body that dropped `phaserStages` everywhere would satisfy
-/// the audio-thread refusal test
-/// while quietly rendering a saved project's phaser with the wrong stage
-/// count. So the same name is put through
+/// land: a body that dropped `phaserStages` everywhere would look like a
+/// correct refusal while quietly rendering a saved project's phaser with the
+/// wrong stage count. So the same name is put through
 /// [`PluginCore::bacteria_with_patch`] here, where
 /// [`BacteriaBody::load_patch`] writes the engine directly, and the two
 /// stage counts have to render differently.

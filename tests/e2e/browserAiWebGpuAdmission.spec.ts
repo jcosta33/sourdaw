@@ -54,7 +54,7 @@ declare global {
 }
 
 function isWebGpuUnavailableReason(value: unknown): value is WebGpuUnavailableReason {
-    return WEB_GPU_UNAVAILABLE_REASONS.some((reason) => reason === value);
+    return typeof value === 'string' && (WEB_GPU_UNAVAILABLE_REASONS as readonly string[]).includes(value);
 }
 
 /**

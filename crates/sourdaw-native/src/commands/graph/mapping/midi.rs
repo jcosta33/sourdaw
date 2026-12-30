@@ -142,6 +142,7 @@ pub(in crate::commands::graph) fn map_midi_note(
             absolute_occurrence_index: note.absolute_occurrence_index.unwrap_or(0),
             articulation_id: note.articulation_id,
             message: MidiChannelMessage::Note,
+            voice_id: None,
         },
     })
 }

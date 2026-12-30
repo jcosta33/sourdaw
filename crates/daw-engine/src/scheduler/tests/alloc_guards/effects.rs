@@ -332,6 +332,7 @@ fn swap_removed_tail_relocates_both_work_sets_before_they_process_without_alloca
                 frame_offset: 0,
                 articulation_id: None,
                 message: MidiChannelMessage::Note,
+                voice_id: None,
             },
         ))
         .unwrap();
