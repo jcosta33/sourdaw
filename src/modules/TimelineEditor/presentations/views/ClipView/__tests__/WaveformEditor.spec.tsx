@@ -1928,7 +1928,7 @@ describe('WaveformEditor', () => {
         it('asks for an audio file in page text when there is no recording', () => {
             render(<WaveformEditor {...defaultProps} />);
 
-            expect(screen.getByText('Drop an audio file here')).toBeInTheDocument();
+            expect(screen.getByText('Drop an audio file here')).toHaveClass('text-foreground');
         });
 
         it('places the view on a recording that arrives after the editor opened', () => {

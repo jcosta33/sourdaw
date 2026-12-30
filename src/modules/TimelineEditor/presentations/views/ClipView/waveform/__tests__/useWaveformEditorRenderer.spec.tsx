@@ -98,16 +98,23 @@ describe('useWaveformEditorRenderer fonts', () => {
         }
         const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
         vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
+        // The ruler sets a font after the markers, so the one in force for the label is taken as it is filled.
+        const labelFonts: string[] = [];
+        vi.spyOn(ctx, 'fillText').mockImplementation((text) => {
+            if (text === '1.3.1') {
+                labelFonts.push(ctx.font);
+            }
+        });
         render(<WaveformHost />);
-        expect(ctx.font).toContain('First Sans');
+        expect(labelFonts.at(-1)).toContain('First Sans');
 
         setSansToken(LATER_SANS);
-        ctx.font = '';
+        labelFonts.length = 0;
         act(() => {
             fonts.dispatchEvent(new Event('loadingdone'));
         });
 
-        expect(ctx.font).toContain('Later Sans');
+        expect(labelFonts.at(-1)).toContain('Later Sans');
     });
 
     it('repaints when the document theme changes', async () => {

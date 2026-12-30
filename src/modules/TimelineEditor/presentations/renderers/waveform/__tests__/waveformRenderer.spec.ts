@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/components/daw/colorPresets';
 import { type Clip, type ClipGainEnvelope } from '#/modules/Arrangement/stores';
 import { getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
-import { contrastRatio, readThemeToken, type Theme } from '#/styles/testing/themeTokens';
+import { contrastRatio, mix, readThemeToken, type Theme } from '#/styles/testing/themeTokens';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { parseCssColor } from '#/utils/UI/signalInk';
 
@@ -57,7 +57,9 @@ const recordingCanvas = (): {
     texts: string[];
     rulerTexts: { text: string; x: number }[];
     rects: { color: string; box: number[]; textsBefore: number }[];
+    arcs: [number, number][];
 } => {
+    const arcs: [number, number][] = [];
     const fills: FilledShape[] = [];
     const strokes: { color: string; points: [number, number][] }[] = [];
     const fonts: string[] = [];
@@ -97,7 +99,9 @@ const recordingCanvas = (): {
             points.push([x, y]);
         },
         closePath: vi.fn(),
-        arc: vi.fn(),
+        arc: (x: number, y: number) => {
+            arcs.push([x, y]);
+        },
         stroke: () => {
             strokes.push({ color: context.strokeStyle, points });
         },
@@ -117,7 +121,7 @@ const recordingCanvas = (): {
     };
     const canvas = document.createElement('canvas');
     Object.defineProperty(canvas, 'getContext', { value: () => context });
-    return { canvas, fills, strokes, fonts, texts, rulerTexts, rects };
+    return { canvas, fills, strokes, fonts, texts, rulerTexts, rects, arcs };
 };
 
 const audioClip = (overrides: Partial<Clip> = {}): Clip => ({
@@ -370,7 +374,9 @@ describe('drawWaveform detail', () => {
             points: [{ id: 'p', beatOffset: 0, gainDb: -5 }],
         };
 
-        const { strokes, palette } = drawScene(sceneFor(audioClip({ fadeInBeats: 2 }), envelope));
+        const { strokes, arcs, palette } = drawScene(sceneFor(audioClip({ fadeInBeats: 2 }), envelope));
+
+        expect(arcs).toEqual([[0, 202]]);
 
         const fadeLines = strokes.filter((stroke) => stroke.color === palette.fade).map((stroke) => stroke.points);
         expect(fadeLines).toEqual([
@@ -386,6 +392,29 @@ describe('drawWaveform detail', () => {
         // The strip starts at 172 with 0 dB 14 below, and a decibel is 3.2 tall.
         const curve = strokes.find((stroke) => stroke.color === palette.wave)?.points;
         expect(curve?.at(-1)).toEqual([160, 202]);
+    });
+
+    // Quiet on purpose: the line only says that nothing is shaped.
+    it('paints a flat line at 0 dB in the dim colour, with no points, while the envelope is off', () => {
+        const envelope: ClipGainEnvelope = {
+            clipId: 'clip-1',
+            enabled: false,
+            points: [{ id: 'p', beatOffset: 0, gainDb: -5 }],
+        };
+
+        const { strokes, arcs, palette } = drawScene(sceneFor(audioClip(), envelope));
+
+        // 0 dB lies 14 below the top of the strip at 172.
+        expect(strokes).toEqual([
+            {
+                color: palette.dimInside,
+                points: [
+                    [0, 186],
+                    [160, 186],
+                ],
+            },
+        ]);
+        expect(arcs).toEqual([]);
     });
 });
 
@@ -411,6 +440,25 @@ describe('drawWaveform without audio', () => {
 
         expect(recording.fills).toEqual([]);
         expect(recording.strokes).toEqual([]);
+
+        // With no recording there is no clip window either, so the ground is that of an empty editor.
+        const empty = recordingCanvas();
+        drawWaveform({
+            canvas: empty.canvas,
+            frame: FRAME,
+            scene: {
+                ...scene,
+                clip: null,
+                audio: null,
+                timeline: buildWaveformTimeline({
+                    clip: null,
+                    warpState: scene.warpState,
+                    sourceDurationSeconds: null,
+                    clock: { tempo: 120, changes: [] },
+                }),
+            },
+        });
+        expect(recording.rects).toEqual(empty.rects);
     });
 });
 
@@ -419,10 +467,10 @@ describe('drawWaveform ruler', () => {
         vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) => new Float32Array(numBins));
     });
 
-    const drawFrom = (leftBeat: number, clip: Clip, sourceSeconds: number, devicePixelRatio = 1) => {
+    const drawFrom = (leftBeat: number, clip: Clip, sourceSeconds: number) => {
         const recording = recordingCanvas();
         const scene = sceneFor(clip, undefined, sourceSeconds);
-        drawWaveform({ canvas: recording.canvas, frame: { ...FRAME, leftBeat, devicePixelRatio }, scene });
+        drawWaveform({ canvas: recording.canvas, frame: { ...FRAME, leftBeat }, scene });
         return recording;
     };
 
@@ -442,14 +490,21 @@ describe('drawWaveform ruler', () => {
     });
 
     it('puts each grid line on the device pixel of its ruler tick', () => {
-        const { rects } = drawFrom(2.013, audioClip({ endBeat: 16 }), 8, 1.5);
+        // Neither the left edge nor any beat falls on a whole device pixel at this width and ratio.
+        const frame = { ...FRAME, leftBeat: 2.013, beatWidth: 37.3, devicePixelRatio: 1.5 };
+        const { canvas, rects } = recordingCanvas();
+
+        drawWaveform({ canvas, frame, scene: sceneFor(audioClip({ endBeat: 16 }), undefined, 8) });
 
         // A time line is two device pixels wide at this ratio. The wave is 154 tall; ticks stand in the ruler.
         const lines = rects.filter(({ box }) => box[2] === 2 / 1.5);
-        const gridXs = lines.filter(({ box }) => box[3] === 154).map(({ box }) => box[0]);
+        const gridXs = lines.filter(({ box }) => box[3] === 154).map(({ box }) => box[0] ?? Number.NaN);
         const tickXs = lines.filter(({ box }) => (box[1] ?? 0) < RULER_HEIGHT).map(({ box }) => box[0]);
         expect(gridXs.length).toBeGreaterThanOrEqual(4);
         expect(tickXs).toEqual(expect.arrayContaining(gridXs));
+        for (const x of gridXs) {
+            expect(Math.abs(x * 1.5 - Math.round(x * 1.5))).toBeLessThan(1e-6);
+        }
     });
 });
 
@@ -472,23 +527,20 @@ describe('waveform colours', () => {
         expect(contrastRatio(hex(light.wave), LIGHT.lane)).toBeGreaterThanOrEqual(3);
     });
 
-    // With the envelope off, the gain line is drawn in the recording colour.
-    it.each(stockColors)('keeps the flat gain line of %s clear of the lane in both themes', (color) => {
-        const dark = buildWaveformPalette(color, DARK);
-        const light = buildWaveformPalette(color, LIGHT);
-
-        expect(contrastRatio(hex(dark.dimInside), DARK.lane)).toBeGreaterThanOrEqual(3);
-        expect(contrastRatio(hex(light.dimInside), LIGHT.lane)).toBeGreaterThanOrEqual(3);
-    });
-
     it.each([
         ['dark', DARK],
         ['light', LIGHT],
     ] as const)('keeps the drop sentence readable on both rows in the %s theme', (theme, tokens) => {
         const text = readThemeToken(theme, '--color-text-primary');
+        const [, red, green, blue, alpha] =
+            /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/u.exec(readThemeToken(theme, '--color-choice-fill')) ?? [];
+        const fill = hex(`rgb(${red}, ${green}, ${blue})`);
 
-        expect(contrastRatio(text, tokens.row)).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(text, tokens.rowShaded)).toBeGreaterThanOrEqual(4.5);
+        for (const row of [tokens.row, tokens.rowShaded]) {
+            expect(contrastRatio(text, row)).toBeGreaterThanOrEqual(4.5);
+            // A dragged file lays the chosen fill over the row.
+            expect(contrastRatio(text, mix(fill, row, Number(alpha)))).toBeGreaterThanOrEqual(4.5);
+        }
     });
 
     it.each([
