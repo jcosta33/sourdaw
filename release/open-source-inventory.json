@@ -1627,7 +1627,10 @@
                 "src/modules/Fermenter/models/FermenterPatch.ts",
                 "src/modules/Fermenter/presentations/components/FilterSection.tsx",
                 "src/modules/Fermenter/presentations/components/PresetBrowser.tsx",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/acousticPresetSpecs.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/padKeyStringPresetSpecs.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/starterPresetSpecs.ts",
                 "src/modules/Fermenter/AGENTS.md",
                 "src/modules/Gluten/models/GlutenPatch.ts",
                 "src/modules/Gluten/models/GlutenTopologyGating.ts",
@@ -2595,7 +2598,7 @@
             "value": "Roland",
             "paths": [
                 "src/modules/Arrangement/repositories/presets/expandedPresets.ts",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts"
             ]
         },
         {
@@ -2616,14 +2619,14 @@
             "value": "TB-303",
             "paths": [
                 "src/modules/FactorySynthesis/transformers/bass.ts",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts"
             ]
         },
         {
             "value": "Steinway",
             "paths": [
                 "src/modules/ContentBrowser/presentations/views/Sidebar/OnlineSampleBrowser.tsx",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/acousticPresetSpecs.ts"
             ]
         },
         {
@@ -2667,7 +2670,7 @@
                 "src/modules/Fermenter/models/FermenterPatch.ts",
                 "src/modules/Fermenter/presentations/components/FilterSection.tsx",
                 "src/modules/Fermenter/presentations/components/PresetBrowser.tsx",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/starterPresetSpecs.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts"
             ]
         },
@@ -2705,13 +2708,13 @@
             "value": "Clavinet",
             "paths": [
                 "src/modules/Arrangement/repositories/presets/expandedPresets.ts",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/padKeyStringPresetSpecs.ts"
             ]
         },
         {
             "value": "CS-80",
             "paths": [
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts"
             ]
         },
         {
@@ -2719,7 +2722,9 @@
             "paths": [
                 "public/faust/libfaust-wasm.js",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/acousticPresetSpecs.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/padKeyStringPresetSpecs.ts"
             ]
         },
         {
@@ -2747,7 +2752,7 @@
         {
             "value": "Juno",
             "paths": [
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts"
             ]
         },
         {
@@ -2784,7 +2789,7 @@
                 "src/modules/AudioEngine/models/SidechainInputByDeviceType.ts",
                 "src/modules/AudioEngine/models/StoredControllerHostingByDeviceType.ts",
                 "src/modules/ContentBrowser/models/DevicePresetExplorerByDeviceType.ts",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/padKeyStringPresetSpecs.ts",
                 "src/modules/TimelineEditor/presentations/views/Inspector/layouts/BuiltinSynthLayout.tsx",
                 "src/modules/WorkspaceShell/models/DevicePanelByDeviceType.ts",
                 "src/utils/builtinDeviceTypes.ts",
@@ -2797,7 +2802,7 @@
                 "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptors.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptorsGuidanceBuiltin.ts",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts"
             ]
         },
@@ -2818,25 +2823,26 @@
                 "src/modules/Fermenter/AGENTS.md",
                 "src/modules/Fermenter/models/FermenterPatch.ts",
                 "src/modules/Fermenter/presentations/components/FilterSection.tsx",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/starterPresetSpecs.ts"
             ]
         },
         {
             "value": "Oberheim",
             "paths": [
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/padKeyStringPresetSpecs.ts"
             ]
         },
         {
             "value": "OB-X",
             "paths": [
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts"
             ]
         },
         {
             "value": "Prophet",
             "paths": [
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts"
             ]
         },
         {
@@ -2846,14 +2852,15 @@
                 "src/modules/Fermenter/AGENTS.md",
                 "src/modules/Fermenter/models/FermenterPatch.ts",
                 "src/modules/Fermenter/presentations/components/FilterSection.tsx",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts",
+                "src/modules/Fermenter/repositories/fermenterPresets/padKeyStringPresetSpecs.ts",
                 "src/modules/Project/useCases/demoProjects/nebulaDrift/configureNebulaDriftDevices.ts"
             ]
         },
         {
             "value": "SH-101",
             "paths": [
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts"
             ]
         },
         {
@@ -2877,13 +2884,13 @@
             "value": "Wurlitzer",
             "paths": [
                 "src/modules/Arrangement/repositories/presets/expandedPresets.ts",
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/padKeyStringPresetSpecs.ts"
             ]
         },
         {
             "value": "Yamaha",
             "paths": [
-                "src/modules/Fermenter/repositories/fermenterPresets.ts"
+                "src/modules/Fermenter/repositories/fermenterPresets/classicSynthPresetSpecs.ts"
             ]
         },
         {
