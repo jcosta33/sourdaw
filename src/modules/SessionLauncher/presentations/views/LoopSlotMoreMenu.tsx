@@ -7,10 +7,15 @@ import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
 import { logger } from '#/infra/logger/appLogger';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { type LoopSlot } from '../../stores/loopStationStore';
 import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { type CellFocusTarget } from '../helpers/describeLoopSlotCell';
+
+// The shared popover sets the outline style to none, so the ring sets it back.
+const KEYBOARD_OPEN_RING =
+    'focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-solid focus-visible:outline-ring';
 
 type FeedbackProps = {
     label: string;
@@ -139,7 +144,7 @@ function useMoreMenuFocus(
     focusTargetRef: RefObject<CellFocusTarget | null>
 ) {
     const contentRef = useRef<HTMLDivElement>(null);
-    const isPointerPressRef = useRef(false);
+    const [isPointerPress, setIsPointerPress] = useState(false);
     const isClearingRef = useRef(false);
 
     // A slot that empties on its own takes the menu and its key with it, and any focus in either.
@@ -154,15 +159,16 @@ function useMoreMenuFocus(
 
     return {
         contentRef,
+        isPointerPress,
         notePress: (event: MouseEvent<HTMLButtonElement>): void => {
-            isPointerPressRef.current = event.detail > 0;
+            setIsPointerPress(event.detail > 0);
         },
         noteClearing: (): void => {
             isClearingRef.current = true;
         },
         // A row focused by script would take the next Space, so after a pointer press the menu itself has focus.
         onOpenAutoFocus: (event: Event): void => {
-            if (isPointerPressRef.current || !hasSafeFirstRow) {
+            if (isPointerPress || !hasSafeFirstRow) {
                 event.preventDefault();
                 // The menu is not yet placed, so focusing it must not scroll the page to it.
                 contentRef.current?.focus({ preventScroll: true });
@@ -221,11 +227,8 @@ export const LoopSlotMoreMenu = ({
 }: LoopSlotMoreMenuProps): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
     const canRedo = slot.overdubHistory === 'redo';
-    const { contentRef, notePress, noteClearing, onOpenAutoFocus, onCloseAutoFocus } = useMoreMenuFocus(
-        slot.id,
-        offersStop || canRedo,
-        focusTargetRef
-    );
+    const { contentRef, isPointerPress, notePress, noteClearing, onOpenAutoFocus, onCloseAutoFocus } =
+        useMoreMenuFocus(slot.id, offersStop || canRedo, focusTargetRef);
     const hasLayers = slot.layers.length > 0;
     const menuLabel = `More actions for slot ${slotNumber} on ${trackName}`;
 
@@ -242,7 +245,7 @@ export const LoopSlotMoreMenu = ({
                 ref={contentRef}
                 aria-label={menuLabel}
                 align="start"
-                className="w-[212px] p-[5px]"
+                className={cn('w-[212px] p-[5px]', !isPointerPress && KEYBOARD_OPEN_RING)}
                 data-loop-menu={slot.id}
                 data-menu-track={slot.trackId}
                 data-row={slot.row}

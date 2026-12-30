@@ -272,7 +272,9 @@ describe('LoopSlotCell', () => {
 
         fireEvent.click(moreKey(), { detail: 1 });
 
-        expect(screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' })).toHaveFocus();
+        const menu = screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' });
+        expect(menu).toHaveFocus();
+        expect(menu).not.toHaveClass('focus-visible:outline-solid');
     });
 
     // jsdom presses no button for a key, so this does what a browser does with Enter on the focused one.
@@ -296,14 +298,20 @@ describe('LoopSlotCell', () => {
             const menu = screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' });
 
             expect(menu).toHaveFocus();
+            expect(menu).toHaveClass(
+                'focus-visible:outline-1',
+                'focus-visible:outline-solid',
+                'focus-visible:outline-ring'
+            );
             pressEnterWhereFocusIs();
 
             expect(mocks.clearSlot).not.toHaveBeenCalled();
             expect(menu).toBeInTheDocument();
-            // Nothing before it takes a Tab from the menu that would skip it.
-            const clear = screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' });
-            expect(clear).toBeEnabled();
-            expect(clear).not.toHaveAttribute('tabindex', '-1');
+            // The first Tab from the menu goes to its first tab stop.
+            const tabStops = Array.from(menu.querySelectorAll<HTMLElement>('button, [tabindex]')).filter(
+                (element) => element.tabIndex >= 0 && !element.matches(':disabled')
+            );
+            expect(tabStops[0]).toBe(screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' }));
         }
     );
 
