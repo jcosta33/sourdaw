@@ -797,16 +797,24 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(pinned.action.payload.value).toBe(50);
         expect(pinned.action.payload.expectedDeviceType).toBe('gluten');
         expect(pinned.action.payload.linkedValues).toEqual(pins);
-        expect(pinned.inverseAction?.type).toBe('setDeviceParameter');
-        if (pinned.inverseAction?.type === 'setDeviceParameter') {
-            expect(pinned.inverseAction.payload.expectedDeviceType).toBe('gluten');
-            expect(pinned.inverseAction.payload.linkedValues).toEqual(pins);
-        }
-        expect(pinned.redoAction?.type).toBe('setDeviceParameter');
-        if (pinned.redoAction?.type === 'setDeviceParameter') {
-            expect(pinned.redoAction.payload.expectedDeviceType).toBe('gluten');
-            expect(pinned.redoAction.payload.linkedValues).toEqual(pins);
-        }
+        expect(pinned.inverseAction).toEqual(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({
+                    expectedDeviceType: 'gluten',
+                    linkedValues: pins,
+                }),
+            })
+        );
+        expect(pinned.redoAction).toEqual(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({
+                    expectedDeviceType: 'gluten',
+                    linkedValues: pins,
+                }),
+            })
+        );
 
         saveAndReopen();
         resetGlutenForProject();
@@ -821,9 +829,7 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(savedParameters()).toEqual(saved);
         expect(panelSettings()).toEqual([50, -12, 3]);
         expect(['amount', 'threshold', 'ratio'].map((paramId) => new Map(engineWrites).get(paramId))).toEqual([
-            50,
-            -12,
-            3,
+            50, -12, 3,
         ]);
 
         engineWrites.length = 0;
@@ -832,9 +838,7 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(savedParameters()).toEqual({ amount: 50, threshold: -12, ratio: 3 });
         expect(panelSettings()).toEqual([50, -12, 3]);
         expect(['amount', 'threshold', 'ratio'].map((paramId) => new Map(engineWrites).get(paramId))).toEqual([
-            50,
-            -12,
-            3,
+            50, -12, 3,
         ]);
     });
 
@@ -851,16 +855,24 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(pinned.action.payload.value).toBe(50);
         expect(pinned.action.payload.expectedDeviceType).toBe('gluten');
         expect(pinned.action.payload.linkedValues).toEqual(pins);
-        expect(pinned.inverseAction?.type).toBe('setDeviceParameter');
-        if (pinned.inverseAction?.type === 'setDeviceParameter') {
-            expect(pinned.inverseAction.payload.expectedDeviceType).toBe('gluten');
-            expect(pinned.inverseAction.payload.linkedValues).toEqual(pins);
-        }
-        expect(pinned.redoAction?.type).toBe('setDeviceParameter');
-        if (pinned.redoAction?.type === 'setDeviceParameter') {
-            expect(pinned.redoAction.payload.expectedDeviceType).toBe('gluten');
-            expect(pinned.redoAction.payload.linkedValues).toEqual(pins);
-        }
+        expect(pinned.inverseAction).toEqual(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({
+                    expectedDeviceType: 'gluten',
+                    linkedValues: pins,
+                }),
+            })
+        );
+        expect(pinned.redoAction).toEqual(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({
+                    expectedDeviceType: 'gluten',
+                    linkedValues: pins,
+                }),
+            })
+        );
 
         saveAndReopen();
         resetGlutenForProject();
@@ -883,9 +895,7 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(savedParameters()).toEqual({ amount: 50 });
         expect(panelSettings()).toEqual([50, -22.5, 5]);
         expect(['amount', 'threshold', 'ratio'].map((paramId) => new Map(engineWrites).get(paramId))).toEqual([
-            50,
-            -22.5,
-            5,
+            50, -22.5, 5,
         ]);
     });
 

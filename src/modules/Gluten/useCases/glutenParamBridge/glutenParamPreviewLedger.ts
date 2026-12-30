@@ -28,8 +28,8 @@ export type GlutenLinkedParamWrite = { paramId: GlutenLinkedParamId; engine: num
 
 export type { GlutenCommitMove, ParameterMove } from './glutenParamPreviewLedgerTypes';
 
-let entries = new Map<string, ParameterEntry>();
-let truthBeforeReplay = new Map<string, TrackedTruth>();
+const entries = new Map<string, ParameterEntry>();
+const truthBeforeReplay = new Map<string, TrackedTruth>();
 const gestureLinkedTargets = new Map<number, Set<string>>();
 const gestureSources = new Map<number, GestureSource>();
 const openSourceGestures = new Map<string, number>();
@@ -85,10 +85,12 @@ function entryHasSurvivingLivePreview(deviceId: string, paramId: GlutenPatchKey,
     if (latest === undefined || latest.preview === undefined || !movesSurviveReplay(entry, latest)) {
         return false;
     }
-    const open =
-        latest.gestureId === null
-            ? openSourceGestures.has(parameterKey(deviceId, paramId))
-            : gestureIsOpen(latest.gestureId);
+    let open: boolean;
+    if (latest.gestureId === null) {
+        open = openSourceGestures.has(parameterKey(deviceId, paramId));
+    } else {
+        open = gestureIsOpen(latest.gestureId);
+    }
     return latest.generation === entry.generation && (open || latest.heldByCommits > 0);
 }
 
@@ -291,9 +293,10 @@ function commitMoveFor(deviceId: string, commit: GlutenCommitMove) {
     if (entry === undefined || move === undefined || entry.generation !== commit.generation) {
         return undefined;
     }
-    return move.generation === commit.generation && samePreviewOwner(move.owner, commit.owner)
-        ? { entry, move }
-        : undefined;
+    if (move.generation !== commit.generation || !samePreviewOwner(move.owner, commit.owner)) {
+        return undefined;
+    }
+    return { entry, move };
 }
 
 function holdCommitMoves(deviceId: string, key: GlutenPatchKey, moves: readonly GlutenCommitMove[]): void {
@@ -401,7 +404,8 @@ function settleCommit(
     reapplyParams: readonly GlutenPatchKey[] = []
 ): void {
     const generation = moves[0]?.generation;
-    const settle = (): void => {
+
+    function settle(): void {
         if (generation === undefined || entries.get(parameterKey(deviceId, key))?.generation !== generation) {
             return;
         }
@@ -415,7 +419,7 @@ function settleCommit(
                 releaseCommitMove(deviceId, key, move);
             }
         }
-    };
+    }
     if (navigationIsActive()) {
         pendingSettlements.push({ deviceId, settle });
         return;
@@ -519,21 +523,27 @@ function drainPendingSettlements(): void {
     }
 }
 
-function scheduledMoveIsCurrent(deviceId: string, scheduled: ScheduledMove): boolean {
+function latestScheduledMove(deviceId: string, scheduled: ScheduledMove) {
     const entry = entries.get(parameterKey(deviceId, scheduled.paramId));
-    const latest = entry?.moves.at(-1);
-    if (entry === undefined || latest === undefined) {
+    const move = entry?.moves.at(-1);
+    if (entry === undefined || move === undefined) {
+        return undefined;
+    }
+    return { entry, move };
+}
+
+function scheduledMoveMatches(entry: ParameterEntry, move: ParameterMove, scheduled: ScheduledMove): boolean {
+    if (move.sequence !== scheduled.sequence || move.truthRevision !== scheduled.truthRevision) {
         return false;
     }
-    if (latest.sequence !== scheduled.sequence || latest.truthRevision !== scheduled.truthRevision) {
-        return false;
-    }
-    if (!movesSurviveReplay(entry, latest)) {
-        return false;
-    }
-    if (!Object.is(effectiveTruth(scheduled.owner, scheduled.paramId), scheduled.truthEncoded)) {
-        return false;
-    }
+    return movesSurviveReplay(entry, move);
+}
+
+function scheduledTruthMatches(scheduled: ScheduledMove): boolean {
+    return Object.is(effectiveTruth(scheduled.owner, scheduled.paramId), scheduled.truthEncoded);
+}
+
+function scheduledSourceIsCurrent(scheduled: ScheduledMove): boolean {
     if (scheduled.gestureId === null) {
         return true;
     }
@@ -543,14 +553,33 @@ function scheduledMoveIsCurrent(deviceId: string, scheduled: ScheduledMove): boo
     }
     const sourceEntry = entries.get(parameterKey(source.deviceId, source.paramId));
     const sourceMove = sourceEntry?.moves.at(-1);
-    return (
-        sourceEntry !== undefined &&
-        sourceMove !== undefined &&
-        samePreviewOwner(source.owner, scheduled.owner) &&
-        samePreviewOwner(sourceMove.owner, source.owner) &&
-        sourceMove.sequence === source.sequence &&
-        movesSurviveReplay(sourceEntry, sourceMove)
-    );
+    if (sourceEntry === undefined || sourceMove === undefined) {
+        return false;
+    }
+    if (!samePreviewOwner(source.owner, scheduled.owner)) {
+        return false;
+    }
+    if (!samePreviewOwner(sourceMove.owner, source.owner)) {
+        return false;
+    }
+    if (sourceMove.sequence !== source.sequence) {
+        return false;
+    }
+    return movesSurviveReplay(sourceEntry, sourceMove);
+}
+
+function scheduledMoveIsCurrent(deviceId: string, scheduled: ScheduledMove): boolean {
+    const current = latestScheduledMove(deviceId, scheduled);
+    if (current === undefined) {
+        return false;
+    }
+    if (!scheduledMoveMatches(current.entry, current.move, scheduled)) {
+        return false;
+    }
+    if (!scheduledTruthMatches(scheduled)) {
+        return false;
+    }
+    return scheduledSourceIsCurrent(scheduled);
 }
 
 function scheduleTransientPreview(input: {
@@ -560,13 +589,14 @@ function scheduleTransientPreview(input: {
     linkedWrites: readonly GlutenLinkedParamWrite[];
 }): void {
     const scheduled: ScheduledMove[] = [];
-    const capture = (paramId: GlutenPatchKey): void => {
+
+    function capture(paramId: GlutenPatchKey): void {
         const latest = entries.get(parameterKey(input.deviceId, paramId))?.moves.at(-1);
         if (latest?.preview === undefined) {
             return;
         }
         scheduled.push({ ...latest, paramId, engine: latest.preview.engine });
-    };
+    }
     capture(input.key);
     for (const { paramId } of input.linkedWrites) {
         capture(paramId);
@@ -603,13 +633,18 @@ function resetLedger(): void {
 
 function clearDevicePreviews(deviceId: string): void {
     nextGeneration += 1;
-    for (const entry of entries.values()) {
-        if (entry.deviceId === deviceId) {
-            paramBatcher.cancel(parameterKey(entry.deviceId, entry.paramId));
+    for (const [key, entry] of entries) {
+        if (entry.deviceId !== deviceId) {
+            continue;
+        }
+        paramBatcher.cancel(parameterKey(entry.deviceId, entry.paramId));
+        entries.delete(key);
+    }
+    for (const [key, before] of truthBeforeReplay) {
+        if (before.owner.deviceId === deviceId) {
+            truthBeforeReplay.delete(key);
         }
     }
-    entries = new Map([...entries].filter(([, entry]) => entry.deviceId !== deviceId));
-    truthBeforeReplay = new Map([...truthBeforeReplay].filter(([, before]) => before.owner.deviceId !== deviceId));
     pendingSettlements = pendingSettlements.filter((pending) => pending.deviceId !== deviceId);
 
     const removedGestures = new Set<number>();

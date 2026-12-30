@@ -155,6 +155,101 @@ function shouldPreserveLivePreview(
     return committedName === undefined && glutenPreviewLedger.isGlutenParamPreviewLive(deviceId, paramId);
 }
 
+function hydrateNumericFields(
+    patch: GlutenPatch,
+    encoded: Readonly<Record<string, unknown>>,
+    deviceId: string,
+    committedName: string | undefined
+): GlutenPatch {
+    let next = patch;
+    for (const field of NUMERIC_FIELDS) {
+        if (shouldPreserveLivePreview(deviceId, committedName, field)) {
+            continue;
+        }
+        next = hydrateEncodedField(next, encoded, field, NUMERIC_NORMALIZERS[field]);
+    }
+    return next;
+}
+
+function hydrateDerivedFields(
+    patch: GlutenPatch,
+    encoded: Readonly<Record<string, unknown>>,
+    deviceType: string,
+    deviceId: string,
+    committedName: string | undefined
+): GlutenPatch {
+    let next = patch;
+    // Linked values show what plays even when unsaved, so an undo moves them back:
+    // Amount sets Threshold and Ratio, and VCA type sets Color.
+    for (const field of DERIVED_FIELDS) {
+        if (shouldPreserveLivePreview(deviceId, committedName, field)) {
+            continue;
+        }
+        if (!Object.hasOwn(encoded, field)) {
+            const played = derivedDeviceParameterValue(deviceType, field, encoded) ?? DEFAULT_PATCH[field];
+            next = withField(next, field, NUMERIC_NORMALIZERS[field](played));
+        }
+    }
+    return next;
+}
+
+function hydrateBooleanFields(
+    patch: GlutenPatch,
+    encoded: Readonly<Record<string, unknown>>,
+    deviceId: string,
+    committedName: string | undefined
+): GlutenPatch {
+    let next = patch;
+    for (const field of BOOLEAN_FIELDS) {
+        if (shouldPreserveLivePreview(deviceId, committedName, field)) {
+            continue;
+        }
+        next = hydrateEncodedField(next, encoded, field, (value) => value > 0.5);
+    }
+    return next;
+}
+
+function hydrateChoiceFields(
+    patch: GlutenPatch,
+    encoded: Readonly<Record<string, unknown>>,
+    deviceId: string,
+    committedName: string | undefined
+): GlutenPatch {
+    let next = patch;
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.topology)) {
+        next = hydrateEncodedField(next, encoded, GLUTEN_PARAM_IDS.topology, (value) =>
+            topologyFromWire(value, DEFAULT_PATCH.topology)
+        );
+    }
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.blendTopology)) {
+        next = hydrateEncodedField(next, encoded, GLUTEN_PARAM_IDS.blendTopology, (value) =>
+            topologyFromWire(value, DEFAULT_PATCH.blendTopology)
+        );
+    }
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.style)) {
+        next = hydrateEncodedField(
+            next,
+            encoded,
+            GLUTEN_PARAM_IDS.style,
+            (value) => STYLES[rustU8(value)] ?? DEFAULT_PATCH.style
+        );
+    }
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.detection)) {
+        next = hydrateEncodedField(next, encoded, GLUTEN_PARAM_IDS.detection, (value) =>
+            value > 0.5 ? 'peak' : 'rms'
+        );
+    }
+    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.stereoMode)) {
+        next = hydrateEncodedField(
+            next,
+            encoded,
+            GLUTEN_PARAM_IDS.stereoMode,
+            (value) => STEREO_MODES[rustU8(value)] ?? DEFAULT_PATCH.stereoMode
+        );
+    }
+    return next;
+}
+
 export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: string): void {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
@@ -170,63 +265,10 @@ export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: 
     const currentPatch = getGlutenState(deviceId).patch;
     let patch = initialPatchForHydration(currentPatch, device.deviceState, committedName);
 
-    for (const field of NUMERIC_FIELDS) {
-        if (shouldPreserveLivePreview(deviceId, committedName, field)) {
-            continue;
-        }
-        patch = hydrateEncodedField(patch, encoded, field, NUMERIC_NORMALIZERS[field]);
-    }
-
-    // Linked values show what plays even when unsaved, so an undo moves them back:
-    // Amount sets Threshold and Ratio, and VCA type sets Color.
-    for (const field of DERIVED_FIELDS) {
-        if (shouldPreserveLivePreview(deviceId, committedName, field)) {
-            continue;
-        }
-        if (!Object.hasOwn(encoded, field)) {
-            const played = derivedDeviceParameterValue(device.type, field, encoded) ?? DEFAULT_PATCH[field];
-            patch = withField(patch, field, NUMERIC_NORMALIZERS[field](played));
-        }
-    }
-
-    for (const field of BOOLEAN_FIELDS) {
-        if (shouldPreserveLivePreview(deviceId, committedName, field)) {
-            continue;
-        }
-        patch = hydrateEncodedField(patch, encoded, field, (value) => value > 0.5);
-    }
-
-    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.topology)) {
-        patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.topology, (value) =>
-            topologyFromWire(value, DEFAULT_PATCH.topology)
-        );
-    }
-    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.blendTopology)) {
-        patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.blendTopology, (value) =>
-            topologyFromWire(value, DEFAULT_PATCH.blendTopology)
-        );
-    }
-    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.style)) {
-        patch = hydrateEncodedField(
-            patch,
-            encoded,
-            GLUTEN_PARAM_IDS.style,
-            (value) => STYLES[rustU8(value)] ?? DEFAULT_PATCH.style
-        );
-    }
-    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.detection)) {
-        patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.detection, (value) =>
-            value > 0.5 ? 'peak' : 'rms'
-        );
-    }
-    if (!shouldPreserveLivePreview(deviceId, committedName, GLUTEN_PARAM_IDS.stereoMode)) {
-        patch = hydrateEncodedField(
-            patch,
-            encoded,
-            GLUTEN_PARAM_IDS.stereoMode,
-            (value) => STEREO_MODES[rustU8(value)] ?? DEFAULT_PATCH.stereoMode
-        );
-    }
+    patch = hydrateNumericFields(patch, encoded, deviceId, committedName);
+    patch = hydrateDerivedFields(patch, encoded, device.type, deviceId, committedName);
+    patch = hydrateBooleanFields(patch, encoded, deviceId, committedName);
+    patch = hydrateChoiceFields(patch, encoded, deviceId, committedName);
 
     if (!valuesEqual(patch, currentPatch)) {
         loadGlutenPatch(deviceId, patch);

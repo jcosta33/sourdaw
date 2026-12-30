@@ -1030,49 +1030,46 @@ describe('Gluten parameter changes are undoable', () => {
         expect(lastEngineWrite('threshold')).toBe(-20);
     });
 
-    it(
-        'keeps a newer Threshold preview when redoing a pinned Amount replay leaves target truth unchanged',
-        async () => {
-            trackStore.set({
-                tracks: [glutenBus({ amount: 80, threshold: -9, ratio: 3 })],
-                selectedTrackId: TRACK_ID,
-                ghostClips: [],
-            });
-            await executeAppAction({
-                type: 'setDeviceParameter',
-                payload: {
-                    deviceId: DEVICE_ID,
-                    paramId: 'amount',
-                    value: 90,
-                    expectedDeviceType: 'gluten',
-                    linkedValues: {
-                        threshold: { value: -9, expectedValue: -9 },
-                        ratio: { value: 3, expectedValue: 3 },
-                    },
+    it('keeps a newer Threshold preview when redoing a pinned Amount replay leaves target truth unchanged', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -9, ratio: 3 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: DEVICE_ID,
+                paramId: 'amount',
+                value: 90,
+                expectedDeviceType: 'gluten',
+                linkedValues: {
+                    threshold: { value: -9, expectedValue: -9 },
+                    ratio: { value: 3, expectedValue: 3 },
                 },
-            });
-            expect(storedParam('amount')).toBe(90);
-            expect(storedThreshold()).toBe(-9);
+            },
+        });
+        expect(storedParam('amount')).toBe(90);
+        expect(storedThreshold()).toBe(-9);
 
-            await undo();
-            expect(storedParam('amount')).toBe(80);
-            expect(storedThreshold()).toBe(-9);
+        await undo();
+        expect(storedParam('amount')).toBe(80);
+        expect(storedThreshold()).toBe(-9);
 
-            setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20, true);
-            await flushRafBatch();
-            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
-            expect(lastEngineWrite('threshold')).toBe(-20);
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20, true);
+        await flushRafBatch();
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
 
-            const revision = currentNavigationRevision();
-            await redo();
+        const revision = currentNavigationRevision();
+        await redo();
 
-            expect(currentNavigationRevision()).toBeGreaterThan(revision);
-            expect(storedParam('amount')).toBe(90);
-            expect(storedThreshold()).toBe(-9);
-            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
-            expect(lastEngineWrite('threshold')).toBe(-20);
-        }
-    );
+        expect(currentNavigationRevision()).toBeGreaterThan(revision);
+        expect(storedParam('amount')).toBe(90);
+        expect(storedThreshold()).toBe(-9);
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+    });
 
     it('drops an Amount target frame when undo changes Amount but keeps an explicit saved Threshold', async () => {
         trackStore.set({

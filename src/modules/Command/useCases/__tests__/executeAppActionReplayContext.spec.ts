@@ -330,9 +330,9 @@ describe('telling a handler a dispatch replays recorded history', () => {
             },
         });
 
-        await expect(
-            executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true })
-        ).rejects.toThrow('abort after write');
+        await expect(executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true })).rejects.toThrow(
+            'abort after write'
+        );
 
         expect(abortContexts).toHaveLength(1);
         expect(abortContexts[0]?.replaysRecordedHistory).toBe(true);
