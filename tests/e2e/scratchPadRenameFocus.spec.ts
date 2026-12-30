@@ -121,7 +121,11 @@ for (const theme of ['light', 'dark']) {
                 });
                 await expect(input).toBeFocused();
             } finally {
-                await clone.evaluateAll((elements) => elements.forEach((element) => element.remove()));
+                await clone.evaluateAll((elements) => {
+                    for (const element of elements) {
+                        element.remove();
+                    }
+                });
             }
             await expect(input).toBeFocused();
             const actual = await readPixels(input, painted);
