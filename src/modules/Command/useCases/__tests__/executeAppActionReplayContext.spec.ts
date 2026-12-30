@@ -17,6 +17,7 @@ import {
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearActionReplayCapabilities } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { undoNavigationStore } from '../../stores/undoNavigationStore';
 import { undoStore } from '../../stores/undoStore';
 import { createUndoEntry } from '../createUndoEntry';
 import { executeAppAction } from '../executeAppAction';
@@ -47,6 +48,10 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser
 
 const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
 const ENTRY_ID = 'recorded-entry';
+
+function currentNavigationRevision(): number {
+    return undoNavigationStore.value?.revision ?? 0;
+}
 
 type DescribeCall = { action: SetEditingToolAction; context: HandlerValidationContext | undefined };
 
@@ -167,6 +172,36 @@ describe('telling a handler a dispatch replays recorded history', () => {
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBe(true);
         }
+    });
+
+    it('does not advance replay revision when a project handler executes without staging truth', async () => {
+        const { handler } = createObservingHandler();
+        registerHandlerMap({ setEditingTool: handler });
+        const revision = currentNavigationRevision();
+
+        await executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true });
+
+        expect(currentNavigationRevision()).toBe(revision);
+    });
+
+    it('does not advance replay revision for a runtime-only replay', async () => {
+        const { handler } = createObservingHandler('runtime');
+        registerHandlerMap({ setEditingTool: handler });
+        const revision = currentNavigationRevision();
+
+        await executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true });
+
+        expect(currentNavigationRevision()).toBe(revision);
+    });
+
+    it('does not advance replay revision when a project handler reports no write', async () => {
+        const { handler } = createObservingHandler();
+        registerHandlerMap({ setEditingTool: { ...handler, execute: () => ({ status: 'no-write' }) } });
+        const revision = currentNavigationRevision();
+
+        await executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true });
+
+        expect(currentNavigationRevision()).toBe(revision);
     });
 
     it('describes a macro-style recorded replay without entry provenance', async () => {
@@ -328,6 +363,65 @@ describe('telling a handler a dispatch replays recorded history', () => {
         expect(validateContexts[2]?.replaysRecordedHistory).toBe(true);
         expect(validateContexts[2]?.recordedRedo?.inverseAction).toBe(undoAction);
         expect(redoCurrentFlags).toEqual([true]);
+    });
+
+    it('tells a real single replay abort that it replays recorded history', async () => {
+        const abortContexts: (HandlerValidationContext | undefined)[] = [];
+        const revision = currentNavigationRevision();
+        registerHandlerMap({
+            setEditingTool: {
+                execute: () => {
+                    throw new Error('abort after write');
+                },
+                describe: () => ({ label: 'Set tool', inverseAction: null }),
+                prepareAbort: (_candidate, context) => {
+                    abortContexts.push(context);
+                    return () => undefined;
+                },
+                validate: () => true,
+                undoable: true,
+                requiresAbortCompensation: false,
+            },
+        });
+
+        await expect(executeAppAction(action, { undoEntryId: ENTRY_ID, replaysRecordedAction: true })).rejects.toThrow(
+            'abort after write'
+        );
+
+        expect(abortContexts).toHaveLength(1);
+        expect(abortContexts[0]?.replaysRecordedHistory).toBe(true);
+        expect(abortContexts[0]?.actions).toEqual([action]);
+        expect(abortContexts[0]?.actionIndex).toBe(0);
+        expect(currentNavigationRevision()).toBe(revision);
+    });
+
+    it('tells a real batch replay abort that it replays recorded history', async () => {
+        const abortContexts: (HandlerValidationContext | undefined)[] = [];
+        const revision = currentNavigationRevision();
+        registerHandlerMap({
+            setEditingTool: {
+                execute: () => {
+                    throw new Error('abort after write');
+                },
+                describe: () => ({ label: 'Set tool', inverseAction: null }),
+                prepareAbort: (_candidate, context) => {
+                    abortContexts.push(context);
+                    return () => undefined;
+                },
+                validate: () => true,
+                undoable: true,
+                requiresAbortCompensation: false,
+            },
+        });
+
+        const result = await executeAppActionBatch([action], { undoEntryIds: [ENTRY_ID], skipUndo: true });
+
+        expect(result.status).toBe('failed');
+        expect(currentNavigationRevision()).toBe(revision);
+        expect(abortContexts).toHaveLength(1);
+        expect(abortContexts[0]?.replaysRecordedHistory).toBe(true);
+        expect(abortContexts[0]?.actions).toEqual([action]);
+        expect(abortContexts[0]?.actionIndex).toBe(0);
     });
 
     it('tells a single redo describe the pending entry forward origin', async () => {
