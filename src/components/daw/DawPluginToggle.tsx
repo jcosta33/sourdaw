@@ -9,7 +9,6 @@ type DawPluginToggleProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'child
     tone?: 'neutral' | 'amber' | 'cyan' | 'peach' | 'lavender' | 'mint' | 'steel' | 'danger';
     size?: 'xs' | 'sm';
     shape?: 'pill' | 'soft';
-    caps?: boolean;
     children?: ReactNode;
 };
 
@@ -20,11 +19,10 @@ export const DawPluginToggle = ({
     tone = 'neutral',
     size = 'xs',
     shape = 'pill',
-    caps = true,
     children,
     ...props
 }: DawPluginToggleProps): ReactElement => (
-    <DawPluginChip active={pressed} aria-pressed={pressed} tone={tone} size={size} shape={shape} caps={caps} {...props}>
+    <DawPluginChip active={pressed} aria-pressed={pressed} tone={tone} size={size} shape={shape} {...props}>
         {children ?? (pressed ? onLabel : offLabel)}
     </DawPluginChip>
 );

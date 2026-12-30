@@ -33,7 +33,6 @@ const BacteriaTaskNavigation = ({ panel }: BacteriaPanelSectionProps): ReactElem
                 key={entry}
                 choice
                 size="xs"
-                caps={false}
                 className="min-w-0 px-1"
                 active={panel.task === entry}
                 onClick={() => panel.selectTask(entry)}

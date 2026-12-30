@@ -260,6 +260,18 @@ const SliderRow = ({
 // ── Algorithm data ────────────────────────────────────────────────────────────
 
 const SAT_ALGORITHMS = ['soft', 'hard', 'tape', 'tube', 'fold'] as const;
+const SAT_ALGORITHM_LABELS: Record<(typeof SAT_ALGORITHMS)[number], string> = {
+    soft: 'Soft',
+    hard: 'Hard',
+    tape: 'Tape',
+    tube: 'Tube',
+    fold: 'Fold',
+};
+const MULTI_BAND_LABELS: Record<CrustPatch['multiBand'], string> = {
+    wideband: 'Wide',
+    '3band': '3-band',
+    '5band': '5-band',
+};
 
 const DITHER_OPTIONS: readonly { id: CrustDither; label: string }[] = [
     { id: 'off', label: 'Off' },
@@ -402,7 +414,7 @@ const SaturationControls = ({ patch, setParam, gestureAuthority, onCancel }: Sec
                         disabled={!patch.satEnabled}
                         aria-pressed={patch.satAlgorithm === a}
                     >
-                        {a}
+                        {SAT_ALGORITHM_LABELS[a]}
                     </DawPluginChip>
                 ))}
             </Row>
@@ -467,7 +479,7 @@ const RoutingControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                             size="xs"
                             onClick={() => setParam(CRUST_PARAM_IDS.multiBand, mb)}
                         >
-                            {mb === 'wideband' ? 'Wide' : mb}
+                            {MULTI_BAND_LABELS[mb]}
                         </DawPluginChip>
                     ))}
                 </Row>

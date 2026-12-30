@@ -45,7 +45,6 @@ export const NoiseSection = ({
                         active={noiseColor === i}
                         tone="neutral"
                         size="xs"
-                        caps={false}
                         onClick={() => onNoiseColorChange(i)}
                     >
                         {name}

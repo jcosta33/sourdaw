@@ -123,16 +123,16 @@ describe('Bacteria crossover and band routing', () => {
         fireEvent.click(bass.getByRole('button', { name: 'Route' }));
         fireEvent.click(guitar.getByRole('button', { name: 'Route' }));
         const bassBand = bandControls(bass, 2);
-        const serial = bassBand.getByRole('button', { name: 'serial', pressed: true });
+        const serial = bassBand.getByRole('button', { name: 'Serial', pressed: true });
         const midSide = bassBand.getByRole('button', { name: 'M/S', pressed: false });
 
         fireEvent.click(midSide);
 
         expect(midSide).toHaveAttribute('aria-pressed', 'true');
         expect(serial).toHaveAttribute('aria-pressed', 'false');
-        expect(bandControls(bass, 1).getByRole('button', { name: 'serial' })).toHaveAttribute('aria-pressed', 'true');
-        expect(bandControls(bass, 3).getByRole('button', { name: 'parallel' })).toHaveAttribute('aria-pressed', 'true');
-        expect(bandControls(guitar, 2).getByRole('button', { name: 'parallel' })).toHaveAttribute(
+        expect(bandControls(bass, 1).getByRole('button', { name: 'Serial' })).toHaveAttribute('aria-pressed', 'true');
+        expect(bandControls(bass, 3).getByRole('button', { name: 'Parallel' })).toHaveAttribute('aria-pressed', 'true');
+        expect(bandControls(guitar, 2).getByRole('button', { name: 'Parallel' })).toHaveAttribute(
             'aria-pressed',
             'true'
         );

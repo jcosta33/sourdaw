@@ -9,7 +9,7 @@ import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
 import { BandModuleControls } from './BacteriaPanelBandModuleSections';
-import { BandStrips, BChip, EFFECT_MODULES, K, SectionHeader } from './BacteriaPanelParts';
+import { BandStrips, BChip, EFFECT_MODULES, K, ROUTING_MODE_LABELS, SectionHeader } from './BacteriaPanelParts';
 
 type BandsSectionProps = { panel: BacteriaPanelModel };
 
@@ -68,7 +68,7 @@ const BandsStripTray = ({ panel }: BandsSectionProps): ReactElement => {
                     <div className="text-micro uppercase tracking-[0.24em] text-muted-foreground">Band broth</div>
                     <div className="text-[12px] font-medium text-foreground">Zoomed strips</div>
                 </Stack>
-                <DawPluginLed tone="mint">{state.patch.globalRouting.replace('-', ' ')}</DawPluginLed>
+                <DawPluginLed tone="mint">{ROUTING_MODE_LABELS[state.patch.globalRouting]}</DawPluginLed>
             </Row>
             <BandStrips state={state} onSelectBand={panel.setActiveBand} onParamChange={panel.setBandParamFromStrip} />
         </Stack>

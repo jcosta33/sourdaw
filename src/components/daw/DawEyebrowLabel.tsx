@@ -7,10 +7,7 @@ type DawEyebrowLabelProps = ComponentProps<'span'> & {
 };
 
 export const DawEyebrowLabel = ({ size = 'xs', className, children, ...props }: DawEyebrowLabelProps): ReactElement => (
-    <span
-        className={cn('font-medium text-text-tertiary', size === 'sm' ? 'text-xs' : 'text-caption', className)}
-        {...props}
-    >
+    <span className={cn('text-text-tertiary', size === 'sm' ? 'text-xs' : 'text-caption', className)} {...props}>
         {children}
     </span>
 );

@@ -250,7 +250,7 @@ describe('Crust rendered project controls', () => {
 
         const sections = [
             ['Saturation', () => screen.getByRole('switch', { name: 'Saturation' })],
-            ['Routing', () => screen.getByRole('button', { name: '3band' })],
+            ['Routing', () => screen.getByRole('button', { name: '3-band' })],
             ['Dither', () => screen.getByRole('combobox', { name: 'Dither mode' })],
             ['Loudness', () => screen.getByRole('group', { name: 'Loudness statistics' })],
             ['Limiter', limiterWitness],
@@ -678,10 +678,10 @@ describe('Crust rendered project controls', () => {
         selectSection('Saturation');
 
         const saturation = screen.getByRole('switch', { name: 'Saturation' });
-        const tape = screen.getByRole('button', { name: 'tape' });
+        const tape = screen.getByRole('button', { name: 'Tape' });
         expect(saturation).toHaveAttribute('aria-checked', 'false');
         expect(tape).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'soft' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Soft' })).toHaveAttribute('aria-pressed', 'true');
         fireEvent.click(saturation);
         await waitFor(() => {
             expect(saturation).toHaveAttribute('aria-checked', 'true');
@@ -696,7 +696,7 @@ describe('Crust rendered project controls', () => {
         fireEvent.click(tape);
         await waitFor(() => {
             expect(tape).toHaveAttribute('aria-pressed', 'true');
-            expect(screen.getByRole('button', { name: 'soft' })).not.toHaveAttribute('aria-pressed', 'true');
+            expect(screen.getByRole('button', { name: 'Soft' })).not.toHaveAttribute('aria-pressed', 'true');
             expect(screen.getByLabelText('Saturation transfer curve: tape')).toBeInTheDocument();
             expect(getCrustState('crust-a').patch).toMatchObject({ satEnabled: true, satAlgorithm: 'tape' });
         });
@@ -771,7 +771,7 @@ describe('Crust rendered project controls', () => {
         selectSection('Routing');
 
         const wide = screen.getByRole('button', { name: 'Wide' });
-        const threeBand = screen.getByRole('button', { name: '3band' });
+        const threeBand = screen.getByRole('button', { name: '3-band' });
         fireEvent.click(threeBand);
         await waitFor(() => {
             expect(threeBand).toHaveAttribute('aria-pressed', 'true');

@@ -10,7 +10,7 @@ import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { XYMorphPad } from '../components/XYMorphPad';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
-import { BChip, K, SectionHeader } from './BacteriaPanelParts';
+import { BChip, K, ROUTING_MODE_LABELS, SectionHeader } from './BacteriaPanelParts';
 
 type MorphSectionProps = { panel: BacteriaPanelModel };
 
@@ -60,7 +60,6 @@ const MorphSnapshotCard = ({
                         ? 'border-[var(--color-accent-mint)]/60 bg-[var(--color-accent-mint)]/12 text-[var(--color-accent-mint)]'
                         : ''
                 }`}
-                caps={false}
                 aria-label={`Capture snapshot ${snapshot.id}`}
                 aria-description={populated ? 'Populated; capturing overwrites the stored snapshot' : undefined}
                 onClick={() => panel.captureSnapshot(index)}
@@ -101,7 +100,7 @@ const MorphQuickRead = ({ panel }: MorphSectionProps): ReactElement => {
                     eyebrow="Quick read"
                     title="Current broth"
                     description="The analyzer and split map stay visible so the patch never feels like a blind box."
-                    detail={state.patch.globalRouting.replace('-', ' ')}
+                    detail={ROUTING_MODE_LABELS[state.patch.globalRouting]}
                 />
                 <FitRendererWidth maxWidth={560}>
                     {(width) => (

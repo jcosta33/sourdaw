@@ -101,7 +101,6 @@ const InstrumentBrowser = ({
                             key={entry}
                             active={family === entry}
                             tone="amber"
-                            caps={false}
                             role="radio"
                             aria-checked={family === entry}
                             onClick={() => onFamily(entry)}
@@ -258,7 +257,6 @@ const LevainSectionPicker = ({
             </DawCompactSelect>
             <DawPluginChip
                 tone="amber"
-                caps={false}
                 aria-expanded={browsing}
                 aria-controls={browsing ? sectionId : undefined}
                 onClick={() => onChange(browsing ? 'Expression' : 'Instruments')}
@@ -400,7 +398,6 @@ const LevainOutput = ({
                 active={releaseTriggers.enabled}
                 tone="amber"
                 size="sm"
-                caps={false}
                 onClick={() =>
                     setLevainParamWithAudio(deviceId, 'releaseTriggers', {
                         ...releaseTriggers,
@@ -414,7 +411,6 @@ const LevainOutput = ({
                 active={releaseTriggers.dynamicScale}
                 tone="amber"
                 size="sm"
-                caps={false}
                 onClick={() =>
                     setLevainParamWithAudio(deviceId, 'releaseTriggers', {
                         ...releaseTriggers,

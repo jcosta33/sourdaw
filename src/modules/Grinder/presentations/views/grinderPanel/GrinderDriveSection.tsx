@@ -311,7 +311,6 @@ function DriveChainCard({
                     pressed={pedal.enabled}
                     tone="amber"
                     size="sm"
-                    caps={false}
                     className="max-w-full wrap-anywhere text-left"
                     onClick={() =>
                         setGrinderPedalParamWithAudio(
@@ -329,7 +328,6 @@ function DriveChainCard({
                 <DawPluginChip
                     tone="steel"
                     size="sm"
-                    caps={false}
                     disabled={index === 0}
                     aria-label={`Move ${control.label} left`}
                     onClick={() => {
@@ -341,7 +339,6 @@ function DriveChainCard({
                 <DawPluginChip
                     tone="steel"
                     size="sm"
-                    caps={false}
                     disabled={index === count - 1}
                     aria-label={`Move ${control.label} right`}
                     onClick={() => {

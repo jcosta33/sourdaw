@@ -245,14 +245,14 @@ describe('CrustPanel', () => {
         expect(screen.getByRole('switch', { name: 'Attack auto' })).toBeVisible();
 
         fireEvent.change(selector, { target: { value: 'Routing' } });
-        expect(screen.getByRole('button', { name: '3band' })).toBeVisible();
+        expect(screen.getByRole('button', { name: '3-band' })).toBeVisible();
         expect(screen.queryByRole('switch', { name: 'Attack auto' })).toBeNull();
 
         crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 1, name: 'Punchy Bus' }) };
         useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -7 });
         panel.rerender(<CrustPanel deviceId="crust-1" />);
         expect(selector).toHaveValue('Routing');
-        expect(screen.getByRole('button', { name: '3band' })).toBeVisible();
+        expect(screen.getByRole('button', { name: '3-band' })).toBeVisible();
         expect(screen.getByRole('button', { name: 'Style LOUD' })).toBeVisible();
         expect(screen.getByRole('group', { name: 'Limiter style' })).toBeVisible();
         expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();

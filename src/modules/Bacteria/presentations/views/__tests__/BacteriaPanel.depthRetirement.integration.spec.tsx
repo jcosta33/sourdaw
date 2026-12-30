@@ -125,7 +125,7 @@ async function openShape(): Promise<void> {
     expect(shape).toBeVisible();
     fireEvent.click(shape);
     expect(await screen.findByRole('slider', { name: 'Drive' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'breakdown' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Breakdown' })).toHaveAttribute('aria-pressed', 'true');
 }
 
 describe('Bacteria Breakdown Depth retirement', () => {
@@ -163,7 +163,7 @@ describe('Bacteria Breakdown Depth retirement', () => {
 
         expect(await screen.findByRole('slider', { name: 'Drive' })).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Asym' })).toBeVisible();
-        expect(screen.getByRole('button', { name: 'breakdown' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Breakdown' })).toHaveAttribute('aria-pressed', 'true');
 
         // The retired control wrote `breakdownDepth` and rendered beside Drive
         // and Asym. Its knob label was "Depth" while the descriptor labels the
@@ -196,7 +196,7 @@ describe('Bacteria Breakdown Depth retirement', () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
         await openShape();
 
-        const breakdown = await screen.findByRole('button', { name: 'breakdown' });
+        const breakdown = await screen.findByRole('button', { name: 'Breakdown' });
         const enabled = screen.getByRole('button', { name: 'Enabled' });
         const initialEnabled = getBacteriaState(DEVICE_ID).patch.bands[0]!.distortionEnabled;
         fireEvent.click(enabled);
@@ -206,7 +206,7 @@ describe('Bacteria Breakdown Depth retirement', () => {
         fireEvent.click(enabled);
         await waitFor(() => expect(getBacteriaState(DEVICE_ID).patch.bands[0]?.distortionEnabled).toBe(initialEnabled));
 
-        fireEvent.click(screen.getByRole('button', { name: 'bitcrush' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Bitcrush' }));
         expect(await screen.findByRole('slider', { name: 'Bits' })).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Rate div' })).toBeVisible();
         fireEvent.click(breakdown);

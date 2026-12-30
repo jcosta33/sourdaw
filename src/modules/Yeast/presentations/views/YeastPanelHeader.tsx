@@ -54,7 +54,6 @@ export function YeastPanelHeader({ panel }: { panel: YeastPanelModel }): ReactEl
                 pressed={arp !== undefined}
                 tone="peach"
                 shape="soft"
-                caps={false}
                 className="min-h-6"
                 onClick={() => {
                     if (arp) {

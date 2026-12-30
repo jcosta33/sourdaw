@@ -9,7 +9,9 @@ import {
     BODY_CHOICES,
     BChip,
     type BacteriaBand,
+    DISTORTION_MODE_LABELS,
     DISTORTION_MODES,
+    FILTER_MODE_LABELS,
     FILTER_MODES,
     K,
     SectionHeader,
@@ -33,7 +35,7 @@ const DistortionModeChips = ({ panel, band }: BandModuleProps): ReactElement => 
                     active={band.distortionMode === mode}
                     onClick={() => panel.setBandParam('distortionMode', mode)}
                 >
-                    {mode.replace('-', ' ')}
+                    {DISTORTION_MODE_LABELS[mode]}
                 </BChip>
             ))}
         </Row>
@@ -137,7 +139,7 @@ const FilterModeChips = ({ panel, band }: BandModuleProps): ReactElement => (
                     active={band.filterMode === mode}
                     onClick={() => panel.setBandParam('filterMode', mode)}
                 >
-                    {mode}
+                    {FILTER_MODE_LABELS[mode]}
                 </BChip>
             ))}
         </Row>

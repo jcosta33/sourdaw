@@ -29,19 +29,11 @@ export const DawPluginMetricTile = ({
         className={cn(compact ? 'min-w-0 px-2 py-0.5' : 'min-w-[96px] px-3 py-2', className)}
         {...props}
     >
+        <span className={cn('text-caption leading-tight text-text-tertiary', labelClassName)}>{label}</span>
         <span
             className={cn(
-                compact ? 'text-[7px] tracking-[0.2em]' : 'text-[8px] tracking-[0.24em]',
-                'uppercase text-text-secondary',
-                labelClassName
-            )}
-        >
-            {label}
-        </span>
-        <span
-            className={cn(
-                'font-mono text-foreground',
-                compact ? 'text-[11px] leading-tight' : 'text-[13px]',
+                'font-mono tabular-nums text-foreground',
+                compact ? 'text-xs leading-tight' : 'text-[13px]',
                 valueClassName
             )}
         >
@@ -50,8 +42,8 @@ export const DawPluginMetricTile = ({
         {detail ? (
             <span
                 className={cn(
-                    'text-text-secondary',
-                    compact ? 'text-[8px] leading-tight' : 'text-[9px] leading-4',
+                    'text-caption text-text-secondary',
+                    compact ? 'leading-tight' : 'leading-4',
                     detailClassName
                 )}
             >

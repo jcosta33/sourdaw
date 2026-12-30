@@ -71,16 +71,11 @@ describe('DawPluginChip — shape variants', () => {
     });
 });
 
-describe('DawPluginChip — caps', () => {
-    it('caps=true sets the label in capitals, with no letter spacing', () => {
-        const btn = renderChip({ caps: true });
-        expect(btn.className).toContain('uppercase');
-        expect(btn.className).not.toContain('tracking-');
-    });
-
-    it('caps=false omits uppercase', () => {
-        const btn = renderChip({ caps: false });
+describe('DawPluginChip — label case', () => {
+    it('leaves the label as written, with no capitals or letter spacing', () => {
+        const btn = renderChip();
         expect(btn.className).not.toContain('uppercase');
+        expect(btn.className).not.toContain('tracking-');
     });
 });
 

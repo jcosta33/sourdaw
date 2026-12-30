@@ -64,7 +64,6 @@ export const CrumbsModeStrip = ({
                 choice
                 active={mode === id}
                 tone="lavender"
-                caps={false}
                 className="focus-visible:ring-1 focus-visible:ring-border-focus"
                 onClick={() => onModeChange(id)}
             >

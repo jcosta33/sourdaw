@@ -237,6 +237,27 @@ describe('DawPluginChip', () => {
         expect(dropped.length).toBeGreaterThan(0);
     });
 
+    it('keeps an aria-disabled chip focusable and titled, and draws it unavailable without fading', () => {
+        render(<DawPluginChip aria-disabled title="Inert here.">Gated</DawPluginChip>);
+
+        const chip = screen.getByRole('button', { name: 'Gated' });
+        chip.focus();
+
+        expect(chip).toHaveFocus();
+        expect(chip).toHaveAttribute('title', 'Inert here.');
+        expect(chip).toHaveClass('text-label-unavailable');
+        expect(chip.className).not.toContain('opacity-');
+    });
+
+    it('keeps the chosen label of an unusable chip readable', () => {
+        render(<DawPluginChip choice active disabled>Chosen</DawPluginChip>);
+
+        const chip = screen.getByRole('button', { name: 'Chosen' });
+
+        expect(chip).toHaveClass('text-(--quiet-label)', 'bg-choice-fill');
+        expect(chip).not.toHaveClass('text-label-unavailable');
+    });
+
     it('treats aria-disabled="false" as live', () => {
         const { container } = render(
             <>

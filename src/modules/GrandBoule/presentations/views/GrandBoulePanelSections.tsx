@@ -27,7 +27,6 @@ export const GrandBoulePresetBar = ({ panel }: SectionProps): ReactElement => (
             {panel.presets.map((preset) => (
                 <DawPluginChip
                     key={preset.id}
-                    caps={false}
                     choice
                     active={panel.matchingPresetId === preset.id}
                     className="min-w-0 whitespace-normal wrap-anywhere text-left"
@@ -38,7 +37,7 @@ export const GrandBoulePresetBar = ({ panel }: SectionProps): ReactElement => (
                 </DawPluginChip>
             ))}
         </Row>
-        <DawPluginChip tone="danger" size="sm" caps={false} className="shrink-0 gap-1" onClick={panel.actions.panic}>
+        <DawPluginChip tone="danger" size="sm" className="shrink-0 gap-1" onClick={panel.actions.panic}>
             <Power aria-hidden="true" className="size-3.5" />
             Panic
         </DawPluginChip>
@@ -157,7 +156,6 @@ export const GrandBouleEditorTabs = ({ panel }: SectionProps): ReactElement => (
             <DawPluginChip
                 key={id}
                 active={panel.editorSection === id}
-                caps={false}
                 aria-controls={`${panel.editorSectionId}-${id}`}
                 onClick={() => panel.setEditorSection(id)}
             >

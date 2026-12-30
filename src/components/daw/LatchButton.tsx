@@ -105,7 +105,7 @@ export function LatchButton({
             data-active={active}
             className={cn(
                 // Base structure & smooth DAW transitions
-                'group/latch relative inline-flex items-center justify-center font-medium select-none overflow-hidden cursor-pointer',
+                'group/latch relative inline-flex items-center justify-center select-none overflow-hidden cursor-pointer',
                 'transition-[color,background-color,border-color,box-shadow] duration-fast easing-press',
                 'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                 'disabled:pointer-events-none disabled:text-label-unavailable disabled:unavailable-lamp forced-colors:disabled:text-[GrayText] forced-colors:disabled:[&_*]:text-[GrayText]',

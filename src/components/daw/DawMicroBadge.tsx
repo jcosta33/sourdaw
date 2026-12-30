@@ -11,12 +11,11 @@ type DawMicroBadgeProps = HTMLAttributes<HTMLSpanElement> & {
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawMicroBadgeProps['tone']>, string> = {
     muted: 'border-border-soft bg-surface-overlay/50 text-text-tertiary',
-    primary: 'border-lit/30 bg-lit/12 text-lit',
-    cyan: 'border-[var(--color-accent-cyan)]/30 bg-[var(--color-accent-cyan)]/12 text-[var(--color-accent-cyan)]',
-    peach: 'border-[var(--color-accent-peach)]/30 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)]',
-    success:
-        'border-[var(--color-state-success)]/30 bg-[var(--color-state-success)]/12 text-[var(--color-state-success)]',
-    danger: 'border-[var(--color-state-danger)]/30 bg-[var(--color-state-danger)]/12 text-[var(--color-state-danger)]',
+    primary: 'border-transparent bg-lit/12 text-lit',
+    cyan: 'border-transparent bg-[var(--color-accent-cyan)]/12 text-[var(--color-accent-cyan)]',
+    peach: 'border-transparent bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)]',
+    success: 'border-transparent bg-[var(--color-state-success)]/12 text-[var(--color-state-success)]',
+    danger: 'border-transparent bg-[var(--color-state-danger)]/12 text-[var(--color-state-danger)]',
 };
 
 export const DawMicroBadge = ({
@@ -28,7 +27,7 @@ export const DawMicroBadge = ({
 }: DawMicroBadgeProps): ReactElement => (
     <span
         className={cn(
-            'inline-flex shrink-0 items-center gap-1 border px-1.5 py-0.5 text-caption font-medium leading-none',
+            'inline-flex shrink-0 items-center gap-1 border px-1.5 py-0.5 text-caption leading-none',
             rounded === 'full' ? 'rounded-full' : 'rounded',
             TONE_CLASS_NAMES[tone],
             className

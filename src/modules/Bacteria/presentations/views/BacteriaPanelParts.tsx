@@ -36,7 +36,26 @@ export const DISTORTION_MODES = [
     'smudge',
     'custom',
 ] as const;
+export const DISTORTION_MODE_LABELS: Record<(typeof DISTORTION_MODES)[number], string> = {
+    'soft-clip': 'Soft clip',
+    'hard-clip': 'Hard clip',
+    foldback: 'Foldback',
+    wavefold: 'Wavefold',
+    bitcrush: 'Bitcrush',
+    tube: 'Tube',
+    breakdown: 'Breakdown',
+    smudge: 'Smudge',
+    custom: 'Custom',
+};
 export const FILTER_MODES = ['lowpass', 'highpass', 'bandpass', 'notch', 'formant', 'comb'] as const;
+export const FILTER_MODE_LABELS: Record<(typeof FILTER_MODES)[number], string> = {
+    lowpass: 'Lowpass',
+    highpass: 'Highpass',
+    bandpass: 'Bandpass',
+    notch: 'Notch',
+    formant: 'Formant',
+    comb: 'Comb',
+};
 export const BODY_CHOICES = [
     { id: '', label: 'None' },
     { id: 'ceramic', label: 'Ceramic' },
@@ -45,6 +64,11 @@ export const BODY_CHOICES = [
     { id: 'spring', label: 'Spring' },
 ] as const satisfies ReadonlyArray<{ id: BacteriaConvolutionIr; label: string }>;
 export const ROUTING_MODES = ['serial', 'parallel', 'mid-side'] as const;
+export const ROUTING_MODE_LABELS: Record<(typeof ROUTING_MODES)[number], string> = {
+    serial: 'Serial',
+    parallel: 'Parallel',
+    'mid-side': 'Mid/side',
+};
 
 export function formatValue(v: number, unit: string): string {
     if (unit === 'dB') {

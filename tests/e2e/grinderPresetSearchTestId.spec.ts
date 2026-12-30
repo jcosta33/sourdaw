@@ -118,7 +118,7 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
             }
             expect(Math.abs(clean.y - crunch.y)).toBeLessThan(2);
             expect(Math.abs(clean.y - lead.y)).toBeLessThan(2);
-            const solidState = dialog.getByRole('button', { name: 'solid-state', exact: true });
+            const solidState = dialog.getByRole('button', { name: 'Solid-state', exact: true });
             const lineCount = await solidState.evaluate((element) => {
                 const range = document.createRange();
                 range.selectNodeContents(element);

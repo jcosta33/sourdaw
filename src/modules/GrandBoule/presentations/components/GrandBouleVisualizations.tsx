@@ -127,7 +127,6 @@ export const GrandBouleVisualizationControls = ({
                 return (
                     <DawPluginChip
                         key={id}
-                        caps={false}
                         size="sm"
                         className="gap-1"
                         aria-disabled={collapseDisabled || undefined}

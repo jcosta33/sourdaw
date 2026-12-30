@@ -76,7 +76,7 @@ describe('DawPluginChoiceRow — active state and onPress', () => {
     it('active=true adds active class', () => {
         const { container } = render(<DawPluginChoiceRow title="X" active />);
         expect(container.firstChild).toHaveProperty('className');
-        expect((container.firstChild as HTMLElement).className).toContain('bg-white');
+        expect((container.firstChild as HTMLElement).className).toContain('bg-choice-fill');
     });
 
     it('renders a button when onPress is provided', () => {

@@ -25,16 +25,12 @@ export const DawPluginSectionCard = ({
     <Stack as="section" gap={3} className={cn('p-3', className)} {...props}>
         {detailMode === 'badge' ? (
             <Row justify="between" gap={2}>
-                <div className={cn('text-[8px] font-semibold uppercase tracking-[0.24em]', titleClassName)}>
-                    {title}
-                </div>
+                <div className={cn('text-xs text-text-secondary', titleClassName)}>{title}</div>
                 {detail ? <div className={detailClassName}>{detail}</div> : null}
             </Row>
         ) : (
             <Stack gap={1}>
-                <div className={cn('text-[8px] font-semibold uppercase tracking-[0.24em]', titleClassName)}>
-                    {title}
-                </div>
+                <div className={cn('text-xs text-text-secondary', titleClassName)}>{title}</div>
                 {detail ? <span className="sr-only">{detail}</span> : null}
             </Stack>
         )}

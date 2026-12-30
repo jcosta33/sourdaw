@@ -14,7 +14,7 @@ import { StepSequencerEditor } from '../components/StepSequencerEditor';
 import { WaveshaperEditor } from '../components/WaveshaperEditor';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
-import { BandStrips, BChip, K, ROUTING_MODES, SectionHeader } from './BacteriaPanelParts';
+import { BandStrips, BChip, K, ROUTING_MODE_LABELS, ROUTING_MODES, SectionHeader } from './BacteriaPanelParts';
 
 type StageSectionProps = { panel: BacteriaPanelModel };
 
@@ -72,7 +72,7 @@ const SplitBandCards = ({ panel }: StageSectionProps): ReactElement => {
                     <div className="text-micro uppercase tracking-[0.24em] text-muted-foreground">Band cards</div>
                     <div className="text-[12px] font-medium text-foreground">The organism split open</div>
                 </Stack>
-                <DawPluginLed tone="mint">{state.patch.crossoverMode}</DawPluginLed>
+                <DawPluginLed tone="mint">{state.patch.crossoverMode === 'lr4' ? 'LR4' : 'Linear phase'}</DawPluginLed>
             </Row>
             <BandStrips state={state} onSelectBand={panel.setActiveBand} onParamChange={panel.setBandParamFromStrip} />
         </Stack>
@@ -172,7 +172,7 @@ export const RouteHero = ({ panel }: StageSectionProps): ReactElement => {
                     eyebrow="Dish map"
                     title="Signal petri"
                     description="The signal path for the selected global routing mode."
-                    detail={state.patch.globalRouting.replace('-', ' ')}
+                    detail={ROUTING_MODE_LABELS[state.patch.globalRouting]}
                 />
                 <Stack grow align="center" justify="center">
                     <FitRendererWidth maxWidth={620}>
@@ -206,25 +206,16 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
             <Stack gap={3} className="bacteria-window p-3">
                 <SectionHeader eyebrow="Global" title="Routing mode" description="Choose how the bands combine." />
                 <Row wrap gap={2}>
-                    {ROUTING_MODES.map((mode) => {
-                        let modeLabel = 'Mid/side';
-                        if (mode === 'serial') {
-                            modeLabel = 'Serial';
-                        } else if (mode === 'parallel') {
-                            modeLabel = 'Parallel';
-                        }
-
-                        return (
-                            <BChip
-                                key={mode}
-                                choice
-                                active={state.patch.globalRouting === mode}
-                                onClick={() => panel.setParam('globalRouting', mode)}
-                            >
-                                {modeLabel}
-                            </BChip>
-                        );
-                    })}
+                    {ROUTING_MODES.map((mode) => (
+                        <BChip
+                            key={mode}
+                            choice
+                            active={state.patch.globalRouting === mode}
+                            onClick={() => panel.setParam('globalRouting', mode)}
+                        >
+                            {ROUTING_MODE_LABELS[mode]}
+                        </BChip>
+                    ))}
                 </Row>
             </Stack>
             <Stack gap={3} className="bacteria-window p-3">
@@ -246,7 +237,7 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
                                         active={state.patch.bands[index]?.routingMode === mode}
                                         onClick={() => panel.setBandRoutingMode(index, mode)}
                                     >
-                                        {mode === 'mid-side' ? 'M/S' : mode}
+                                        {mode === 'mid-side' ? 'M/S' : ROUTING_MODE_LABELS[mode]}
                                     </BChip>
                                 ))}
                             </Row>

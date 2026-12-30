@@ -69,7 +69,7 @@ describe('CrustControlZone Saturation', () => {
     it('disables saturation algorithms and knobs when saturation is off', () => {
         const { setParam } = renderZone('Saturation', { satEnabled: false });
 
-        for (const name of ['soft', 'hard', 'tape', 'tube', 'fold']) {
+        for (const name of ['Soft', 'Hard', 'Tape', 'Tube', 'Fold']) {
             expect(screen.getByRole('button', { name })).toBeDisabled();
         }
         for (const name of ['Drive', 'Mix']) {
@@ -98,7 +98,7 @@ describe('CrustControlZone Routing', () => {
     it('forwards the multi-band selection to setParam', () => {
         const { setParam } = renderZone('Routing', { multiBand: 'wideband' });
 
-        fireEvent.click(screen.getByRole('button', { name: '3band' }));
+        fireEvent.click(screen.getByRole('button', { name: '3-band' }));
 
         expect(setParam).toHaveBeenCalledWith('multiBand', '3band');
     });

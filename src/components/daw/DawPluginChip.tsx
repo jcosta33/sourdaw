@@ -30,7 +30,6 @@ type DawPluginChipProps = ButtonHTMLAttributes<HTMLButtonElement> & {
         | 'copper';
     size?: 'xs' | 'sm';
     shape?: 'pill' | 'soft';
-    caps?: boolean;
 };
 
 /** The colour of a lit chip's lamp. The label keeps the normal text colour. */
@@ -101,12 +100,25 @@ function keyClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Required
     return active ? cn('daw-key-on text-text-primary', ACTIVE_TONE_CLASS_NAMES[tone]) : 'daw-key text-text-secondary';
 }
 
-/** A chip that is off answers the pointer, and reads as pressed while held, unless it is inert. */
-function hoverClassNames({ active, oneOfSeveral, inert }: ChipState & { inert: boolean }): string {
-    // Hover feedback is a promise that the control will respond, so an inert chip must not make it. Chosen here
-    // rather than with an `aria-disabled:hover:` variant because two variants of the same property resolve by
-    // stylesheet order, not by class-list order, and this has to win.
-    if (active || inert) {
+/**
+ * The look of a chip that can't be used: flat, and quiet by colour alone. A chip that is on or chosen still says what
+ * is set, so its label stays readable.
+ */
+function unusableClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Required<DawPluginChipProps>, 'tone'>) {
+    if (oneOfSeveral) {
+        return active
+            ? 'daw-quiet-chosen daw-forced-on bg-choice-fill text-(--quiet-label) forced-colors:text-[GrayText] forced-colors:after:bg-[GrayText]!'
+            : 'daw-ghost-edge text-label-unavailable forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
+    }
+    return cn(
+        'daw-flush forced-colors:border forced-colors:border-[GrayText] forced-colors:text-[GrayText]',
+        active ? cn('text-text-secondary', ACTIVE_TONE_CLASS_NAMES[tone]) : 'text-label-unavailable'
+    );
+}
+
+/** A chip that is off answers the pointer, and reads as pressed while held. */
+function hoverClassNames({ active, oneOfSeveral }: ChipState): string {
+    if (active) {
         return '';
     }
     // One of several is never pressed in: pressing is for keys that are on, not for every choice.
@@ -121,7 +133,6 @@ export const DawPluginChip = ({
     tone = 'neutral',
     size = 'xs',
     shape = 'pill',
-    caps = true,
     className,
     style,
     type = 'button',
@@ -131,6 +142,14 @@ export const DawPluginChip = ({
     const inert = isAriaDisabled(props['aria-disabled']);
     // One of several has no lamp and no tone: the pressed shape and the label say which is chosen.
     const oneOfSeveral = choice === true || props.role === 'radio';
+    const unusable = inert || props.disabled === true;
+    const state = { active: active === true, oneOfSeveral };
+
+    // Chosen here rather than with `disabled:` variants, so that a chip marked only `aria-disabled` draws the same
+    // and keeps no hover look. An omitted `active` is a one-shot chip, which draws as one that is off.
+    const lookClassName = unusable
+        ? unusableClassNames({ ...state, tone })
+        : cn(keyClassNames({ ...state, tone }), hoverClassNames(state));
 
     return (
         <button
@@ -139,21 +158,20 @@ export const DawPluginChip = ({
             style={{ fontSize: SIZE_FONT_SIZES[size], fontWeight: 'var(--weight-small)', ...style }}
             className={cn(
                 oneOfSeveral ? '' : 'daw-lamp',
-                'inline-flex items-center justify-center font-medium transition-[background-color,border-color,color,box-shadow]',
-                'disabled:pointer-events-none disabled:opacity-45',
+                'inline-flex items-center justify-center transition-[background-color,border-color,color,box-shadow]',
+                'disabled:pointer-events-none',
                 // Forced colours drop the ring, so the hidden outline is what shows focus there.
                 'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                 SIZE_CLASS_NAMES[size],
                 SHAPE_CLASS_NAMES[shape],
-                caps ? 'uppercase' : '',
-                // An omitted `active` is a one-shot chip, which draws as one that is off.
-                keyClassNames({ active: active === true, oneOfSeveral, tone }),
-                hoverClassNames({ active: active === true, oneOfSeveral, inert }),
+                // A caller's colours dress a chip that works; the unavailable look goes over them.
+                unusable ? '' : lookClassName,
                 // Not `pointer-events-none`: the reason lives in `title`, and
                 // suppressing pointer events would take the explanation away
                 // with the interactivity.
-                inert ? 'cursor-not-allowed opacity-45' : '',
-                className
+                inert ? 'cursor-not-allowed' : '',
+                className,
+                unusable ? lookClassName : ''
             )}
             {...props}
         >
