@@ -115,14 +115,14 @@ vi.mock('../../../engine/LevainNode', () => {
     const noteOff: LevainNodeResult['noteOff'] = (note, sampleFrame, channel) => {
         portHolder.post?.({ type: 'noteOff', note, sampleFrame, channel });
     };
-    const noteExpression: LevainNodeResult['noteExpression'] = (
+    const noteExpression: LevainNodeResult['noteExpression'] = ({
         note,
         channel,
         bendSemitones,
         pressure,
         slide,
-        sampleFrame
-    ) => {
+        sampleFrame,
+    }) => {
         portHolder.post?.({ type: 'noteExpression', note, channel, bendSemitones, pressure, slide, sampleFrame });
     };
     return {

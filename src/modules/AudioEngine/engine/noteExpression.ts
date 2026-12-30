@@ -27,6 +27,7 @@ import { PITCH_BEND_CENTER, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiD
 
 import { type BuiltinDeviceNode } from '../models/AudioEngineState';
 import { type NoteExpressionDimension, resolveLiveNoteControls } from '../models/LiveNoteControlsByDeviceType';
+import { type NoteExpressionRequest } from '../models/NoteInputRequests';
 
 /** Per-note expression exactly as stored on a MIDI note or a live note record. */
 export type NoteExpressionWireValues = {
@@ -47,14 +48,7 @@ export const MPE_MEMBER_BEND_RANGE_SEMITONES = 48;
 
 /** The method an expression-capable instrument node exposes. */
 export type NoteExpressionControls = {
-    noteExpression: (
-        note: number,
-        channel: number,
-        bendSemitones: number,
-        pressure: number,
-        slide: number,
-        sampleFrame?: number
-    ) => void;
+    noteExpression: (request: NoteExpressionRequest) => void;
 };
 
 /** Dimensions the given device type sounds; empty when it has no expression path. */

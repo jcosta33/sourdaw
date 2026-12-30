@@ -38,7 +38,7 @@ function readTargetTracks(): { targetTrack: Track | undefined; instrumentTrack: 
  * child of the same parent keeps the parent's sink and releases nothing.
  */
 export const releaseHoldsOnHostedSinkMove = inject({ releaseNativeLiveHolds, takesCarriedNativeNotes })(
-        (deps) =>
+    (deps) =>
         function releaseHoldsOnHostedSinkMove(): void {
             const { targetTrack, instrumentTrack } = readTargetTracks();
             const device = resolveStructuralHostedSink(instrumentTrack, deps, targetTrack);

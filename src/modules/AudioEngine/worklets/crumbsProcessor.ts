@@ -225,22 +225,8 @@ class CrumbsProcessor extends AudioWorkletProcessor {
                 break;
             }
             case 'noteOn':
-                if (msg.voiceId !== undefined) {
-                    inst.note_on_with_voice(msg.note, msg.velocity, msg.channel ?? 0, msg.voiceId);
-                } else if (msg.channel !== undefined) {
-                    inst.note_on_with_channel(msg.note, msg.velocity, msg.channel);
-                } else {
-                    inst.note_on(msg.note, msg.velocity);
-                }
-                break;
             case 'noteOff':
-                if (msg.voiceId !== undefined) {
-                    inst.note_off_with_voice(msg.note, msg.voiceId);
-                } else if (msg.channel !== undefined) {
-                    inst.note_off_with_channel(msg.note, msg.channel);
-                } else {
-                    inst.note_off(msg.note);
-                }
+                this._dispatchNote(inst, msg);
                 break;
             case 'padAuditionOn':
                 inst.pad_audition_on(msg.note, msg.velocity, msg.auditionId);
@@ -271,6 +257,26 @@ class CrumbsProcessor extends AudioWorkletProcessor {
                 break;
             case 'dispose':
                 break;
+        }
+    }
+
+    _dispatchNote(inst: CrumbsInstance, msg: Extract<CrumbsMsg | CrumbsQueued, { type: 'noteOn' | 'noteOff' }>): void {
+        if (msg.type === 'noteOn') {
+            if (msg.voiceId !== undefined) {
+                inst.note_on_with_voice(msg.note, msg.velocity, msg.channel ?? 0, msg.voiceId);
+            } else if (msg.channel !== undefined) {
+                inst.note_on_with_channel(msg.note, msg.velocity, msg.channel);
+            } else {
+                inst.note_on(msg.note, msg.velocity);
+            }
+            return;
+        }
+        if (msg.voiceId !== undefined) {
+            inst.note_off_with_voice(msg.note, msg.voiceId);
+        } else if (msg.channel !== undefined) {
+            inst.note_off_with_channel(msg.note, msg.channel);
+        } else {
+            inst.note_off(msg.note);
         }
     }
 

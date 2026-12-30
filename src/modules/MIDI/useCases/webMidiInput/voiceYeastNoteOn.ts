@@ -25,10 +25,10 @@ type CapturedVoiceRelease = (sampleFrame?: number, releaseVelocity?: number) => 
 
 type YeastVoicingStrip = ReturnType<ReturnType<typeof readAudioEngine>['getTrackStrip']>;
 
-/** The note surface Fermenter, Levain and Crumbs share: velocity in MIDI units, release by pitch and channel. */
+/** The note surface Fermenter and Levain share: velocity in MIDI units, release by pitch and channel. */
 type KeyboardVoice = Readonly<{
-    noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
-    noteOff: (note: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
+    noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
+    noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
 }>;
 
 type YeastVoicingDependencies = Pick<
@@ -135,15 +135,24 @@ function voiceWorkletSynth(input: VoiceYeastNoteOnInput, device: Device): void {
         void input.deps.eventBus.emit('midi.noteOn', { deviceId: device.id, midiNote: note, velocity: scaledVelocity });
         return;
     }
+    const scaledVelocity = liveNoteControls.scaleVelocity(velocity);
+    if (liveNoteControls.controlsKey === 'crumbsControls') {
+        const control = deviceNode?.crumbsControls;
+        if (control) {
+            capture(
+                () => control.noteOn(note, scaledVelocity, sampleFrame, { channel, voiceId }),
+                (releaseFrame) => control.noteOff(note, releaseFrame, channel, voiceId)
+            );
+        }
+        return;
+    }
     const voice: KeyboardVoice | undefined = deviceNode?.[liveNoteControls.controlsKey];
     if (!voice) {
         return;
     }
-    const scaledVelocity = liveNoteControls.scaleVelocity(velocity);
-    const crumbsVoiceId = liveNoteControls.controlsKey === 'crumbsControls' ? voiceId : undefined;
     capture(
-        () => voice.noteOn(note, scaledVelocity, sampleFrame, channel, crumbsVoiceId),
-        (releaseFrame) => voice.noteOff(note, releaseFrame, channel, crumbsVoiceId)
+        () => voice.noteOn(note, scaledVelocity, sampleFrame, channel),
+        (releaseFrame) => voice.noteOff(note, releaseFrame, channel)
     );
 }
 
@@ -155,14 +164,11 @@ function voiceToaster(input: VoiceYeastNoteOnInput, device: Device): void {
     }
     input.capture(
         () =>
-            control.noteOn(
-                target.pad,
-                input.velocity,
-                target.midiNote,
-                input.sampleFrame,
-                input.channel,
-                input.voiceId
-            ),
+            control.noteOn(target.pad, input.velocity, target.midiNote, {
+                sampleFrame: input.sampleFrame,
+                channel: input.channel,
+                voiceId: input.voiceId,
+            }),
         (releaseFrame) => control.noteOff(target.pad, releaseFrame, input.channel, input.voiceId)
     );
 }

@@ -14,7 +14,6 @@ type ToasterProcessorLike = {
 type ProcessorConstructor = new (...args: unknown[]) => ToasterProcessorLike;
 
 const QUANTUM = 128;
-const SAMPLE_RATE = 48_000;
 const PAD = 3;
 
 let Processor: ProcessorConstructor;
@@ -37,7 +36,9 @@ afterAll(() => {
 
 function openHatSnapshot() {
     const pads = Array.from({ length: PAD + 1 }, (_, index) =>
-        index === PAD ? { engineType: 'hihat-open', engineParams: {}, chokeGroup: 0, sendReverb: 0, sendDelay: 0 } : null
+        index === PAD
+            ? { engineType: 'hihat-open', engineParams: {}, chokeGroup: 0, sendReverb: 0, sendDelay: 0 }
+            : null
     );
     return { version: 1, data: { kit: { pads, reverbMix: 0, delayMix: 0 } } };
 }
@@ -72,9 +73,7 @@ function createWorklet() {
                 right.set(output[1]!, quantum * QUANTUM);
                 frame += QUANTUM;
             }
-            expect(processor.port.postMessage).not.toHaveBeenCalledWith(
-                expect.objectContaining({ type: 'error' })
-            );
+            expect(processor.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
             return { left, right };
         },
     };

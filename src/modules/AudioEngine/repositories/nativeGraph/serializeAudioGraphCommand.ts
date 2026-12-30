@@ -317,15 +317,20 @@ function serializeDevice(device: AudioGraphDevice): NativeGraphWireDevice {
 }
 
 function serializeFade(fade: AudioGraphClipFade): AudioGraphClipFade {
-    return {
-        ...(fade.fadeIn
-            ? { fadeIn: fade.fadeIn.reachesFullAt !== undefined ? { reachesFullAt: fade.fadeIn.reachesFullAt } : {} }
-            : {}),
-        ...(fade.fadeOut
-            ? { fadeOut: fade.fadeOut.beginsAt !== undefined ? { beginsAt: fade.fadeOut.beginsAt } : {} }
-            : {}),
-        microFadeSeconds: fade.microFadeSeconds,
-    };
+    let wire: AudioGraphClipFade = { microFadeSeconds: fade.microFadeSeconds };
+    if (fade.fadeIn) {
+        wire = {
+            ...wire,
+            fadeIn: fade.fadeIn.reachesFullAt !== undefined ? { reachesFullAt: fade.fadeIn.reachesFullAt } : {},
+        };
+    }
+    if (fade.fadeOut) {
+        wire = {
+            ...wire,
+            fadeOut: fade.fadeOut.beginsAt !== undefined ? { beginsAt: fade.fadeOut.beginsAt } : {},
+        };
+    }
+    return wire;
 }
 
 function serializePlayback(playback: AudioGraphClipPlayback): NativeGraphWireClipPlayback {
@@ -379,23 +384,32 @@ function serializeScheduledMidiEvent(
 }
 
 function serializeMidiNote(note: AudioGraphMidiNoteEvent): NativeGraphWireMidiNote {
-    return {
+    let wire: NativeGraphWireMidiNote = {
         time: note.time,
         note: note.note,
         velocity: note.velocity,
         channel: note.channel,
         isNoteOn: note.isNoteOn,
-        // Absence is the mirror's default on each of these, and the default is
-        // the meaning the contract gives an absent field, so only a stated one
-        // travels.
-        ...(note.probability !== undefined ? { probability: note.probability } : {}),
-        ...(note.clipIdHash !== undefined ? { clipIdHash: note.clipIdHash } : {}),
-        ...(note.eventIdHash !== undefined ? { eventIdHash: note.eventIdHash } : {}),
-        ...(note.absoluteOccurrenceIndex !== undefined
-            ? { absoluteOccurrenceIndex: note.absoluteOccurrenceIndex }
-            : {}),
-        ...(note.articulationId !== undefined ? { articulationId: note.articulationId } : {}),
     };
+    // Absence is the mirror's default on each of these, and the default is
+    // the meaning the contract gives an absent field, so only a stated one
+    // travels.
+    if (note.probability !== undefined) {
+        wire = { ...wire, probability: note.probability };
+    }
+    if (note.clipIdHash !== undefined) {
+        wire = { ...wire, clipIdHash: note.clipIdHash };
+    }
+    if (note.eventIdHash !== undefined) {
+        wire = { ...wire, eventIdHash: note.eventIdHash };
+    }
+    if (note.absoluteOccurrenceIndex !== undefined) {
+        wire = { ...wire, absoluteOccurrenceIndex: note.absoluteOccurrenceIndex };
+    }
+    if (note.articulationId !== undefined) {
+        wire = { ...wire, articulationId: note.articulationId };
+    }
+    return wire;
 }
 
 /**
@@ -502,16 +516,20 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
     }
     const target = { trackId: command.target.trackId, deviceId: command.target.deviceId };
     switch (command.kind) {
-        case 'send-midi-note':
-            return {
+        case 'send-midi-note': {
+            const note = {
                 kind: command.kind,
                 ...target,
                 note: command.note,
                 velocity: command.velocity,
                 channel: command.channel,
-                ...(command.voiceId === undefined ? {} : { voiceId: command.voiceId }),
                 isNoteOn: command.isNoteOn,
             };
+            if (command.voiceId === undefined) {
+                return note;
+            }
+            return { ...note, voiceId: command.voiceId };
+        }
         case 'send-midi-channel':
         case 'chase-midi-channel':
             return { kind: command.kind, ...target, channel: command.channel, message: command.message };

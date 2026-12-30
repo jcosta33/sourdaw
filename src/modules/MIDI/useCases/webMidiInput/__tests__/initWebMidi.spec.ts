@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
-import { createWebMidiNoteKey, type ActiveNoteData } from '../../../models/WebMidiTypes';
-import { activeNotes } from '../../../repositories/webMidi/state';
-
 type InstrumentSnapshot = Readonly<{
     id: string;
     devices: readonly Readonly<{ id: string; type: string }>[];
@@ -158,7 +155,9 @@ vi.mock('../subscribeToInputReset', () => ({
     subscribeToInputReset: subscribeToInputResetMock,
 }));
 
+import { createWebMidiNoteKey, type ActiveNoteData } from '../../../models/WebMidiTypes';
 import { pendingYeastRelease } from '../../../repositories/webMidi/pendingYeastRelease';
+import { activeNotes } from '../../../repositories/webMidi/state';
 import { WebMidiEventBus } from '../../../repositories/webMidi/webMidiEventBus';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import * as subject from '../initWebMidi';

@@ -1,4 +1,56 @@
+//! Plugin slot — trait for external plugins processed on the native audio thread.
 
+use std::any::Any;
+
+/// A MIDI note event to send to a plugin.
+#[derive(Clone, Copy)]
+pub struct MidiNoteEvent {
+    pub note: u8,
+    pub velocity: u8,
+    pub channel: i16,
+    pub is_note_on: bool,
+    /// The sample, inside the buffer handed to
+    /// [`NativePlugin::process_with_events`], at which this event applies.
+    ///
+    /// Zero for an event delivered at the head of a block, which is the
+    /// immediate path's only answer: a note played live has no timeline
+    /// position to stamp it against. A scheduled note carries the distance
+    /// from the block's first frame to the timeline frame it was written on,
+    /// so the instrument sounds it on that sample rather than on whichever
+    /// block boundary happened to reach it first.
+    pub frame_offset: u32,
+    /// Fixed acceptance cutoff in the inclusive range 0..=2^32.
+    pub probability_cutoff: u64,
+    pub project_probability_seed: u32,
+    pub clip_id_hash: u32,
+    pub event_id_hash: u32,
+    pub absolute_occurrence_index: u64,
+    /// The instrument's articulation for this note, as the DSP engine numbers
+    /// it, or `None` for the instrument's current articulation.
+    ///
+    /// Carried on a note-on alone: it selects the sound the key is struck with,
+    /// and a release addresses the key rather than choosing between sounds. An
+    /// instrument with no per-note articulation surface ignores it.
+    pub articulation_id: Option<u16>,
+    /// Source-owned voice identity for a live note whose destination allocates
+    /// voices beyond the MIDI channel/pitch pair. `None` for stored events, a
+    /// channel message, and any destination that addresses voices by MIDI
+    /// channel alone. An explicit `Some(0)` asks a destination that reads this
+    /// field to release every voice at the addressed key.
+    pub voice_id: Option<u32>,
+    /// What this event says to the instrument: a key, or a channel message.
+    ///
+    /// A channel message rides the note path so it shares the store, the
+    /// frame stamp and the block order its notes have: a pedal written on the
+    /// frame of a note-on reaches the instrument in the order its producer
+    /// stored the two. For anything but [`MidiChannelMessage::Note`] the key
+    /// fields — `note`, `velocity`, `is_note_on` — are zero and unread, and
+    /// the event is no key: it never enters a sounding set and no stop owes
+    /// it a release.
+    pub message: MidiChannelMessage,
+}
+
+impl MidiNoteEvent {
     /// Whether this event is a key rather than a channel message.
     #[inline]
     pub fn is_note(&self) -> bool {

@@ -81,13 +81,7 @@ class ToasterInstanceMock {
     note_off_with_channel(pad: number, channel: number): void {
         noteOffChannelCalls.push([pad, channel]);
     }
-    note_on_with_voice(
-        pad: number,
-        velocity: number,
-        midiNote: number,
-        channel: number,
-        voiceId: number
-    ): void {
+    note_on_with_voice(pad: number, velocity: number, midiNote: number, channel: number, voiceId: number): void {
         noteOnVoiceCalls.push([pad, velocity, midiNote, channel, voiceId]);
     }
     note_off_with_voice(pad: number, voiceId: number): void {

@@ -405,15 +405,18 @@ export const handleWebMidiNoteOn = inject({
                 if (usesVoiceIdentity) {
                     noteData.nativeVoiceId = noteData.voiceId;
                 }
-                void deps.sendNativeLiveMidiNote({
+                let nativeNote: Parameters<typeof deps.sendNativeLiveMidiNote>[0] = {
                     trackId: instrumentTrackId,
                     deviceId: nativeSink.id,
                     note,
                     velocity: nativeVelocity,
                     channel,
-                    ...(noteData.nativeVoiceId === undefined ? {} : { voiceId: noteData.nativeVoiceId }),
                     isNoteOn: true,
-                });
+                };
+                if (noteData.nativeVoiceId !== undefined) {
+                    nativeNote = { ...nativeNote, voiceId: noteData.nativeVoiceId };
+                }
+                void deps.sendNativeLiveMidiNote(nativeNote);
                 return;
             }
 
@@ -469,14 +472,11 @@ export const handleWebMidiNoteOn = inject({
                         pitchNote = 60;
                     }
                     if (startsToasterPad(deviceNode.deviceId, pad)) {
-                        deviceNode.toasterControls.noteOn(
-                            pad,
-                            velocity,
-                            pitchNote,
-                            dispatchFrame,
+                        deviceNode.toasterControls.noteOn(pad, velocity, pitchNote, {
+                            sampleFrame: dispatchFrame,
                             channel,
-                            noteData.voiceId
-                        );
+                            voiceId: noteData.voiceId,
+                        });
                         noteData.toasterRoute = { deviceId: deviceNode.deviceId, pad };
                     }
                 }
@@ -526,13 +526,10 @@ export const handleWebMidiNoteOn = inject({
                 const crumbsDevice = receivingDevice;
                 const deviceNode = resolveDeviceNode(strip, { deviceId: crumbsDevice.id, type: crumbsDevice.type });
                 if (deviceNode?.crumbsControls?.ready) {
-                    deviceNode.crumbsControls.noteOn(
-                        note,
-                        liveNoteControls.scaleVelocity(velocity),
-                        dispatchFrame,
+                    deviceNode.crumbsControls.noteOn(note, liveNoteControls.scaleVelocity(velocity), dispatchFrame, {
                         channel,
-                        noteData.voiceId
-                    );
+                        voiceId: noteData.voiceId,
+                    });
                     noteData.crumbsDeviceId = deviceNode.deviceId;
                 }
                 return;

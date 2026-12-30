@@ -16,8 +16,8 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
 import { createRecordedAdmittedMidiNote } from './createRecordedAdmittedMidiNote';
 import { hasRecordedNoteExpression } from './hasRecordedNoteExpression';
-import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { isRecordingOnArmedTrack } from './isRecordingOnArmedTrack';
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
 import { releaseKeyInRemovedYeastRack } from './releaseKeyInRemovedYeastRack';
@@ -342,15 +342,18 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         }
 
         if (noteData.nativeDeviceId) {
-            void deps.sendNativeLiveMidiNote({
+            let nativeNote: Parameters<typeof deps.sendNativeLiveMidiNote>[0] = {
                 trackId: instrumentTrackId,
                 deviceId: noteData.nativeDeviceId,
                 note,
                 velocity: 0,
                 channel: noteData.channel,
-                ...(noteData.nativeVoiceId === undefined ? {} : { voiceId: noteData.nativeVoiceId }),
                 isNoteOn: false,
-            });
+            };
+            if (noteData.nativeVoiceId !== undefined) {
+                nativeNote = { ...nativeNote, voiceId: noteData.nativeVoiceId };
+            }
+            void deps.sendNativeLiveMidiNote(nativeNote);
         }
 
         if (noteData.fermenterDeviceId) {

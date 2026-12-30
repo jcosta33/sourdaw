@@ -12,6 +12,7 @@ import { INIT_SAB_MESSAGE_TYPE } from '#/infra/audioWorklet/workletPortMessages'
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
+import { type ToasterNoteOnOptions } from '../models/NoteInputRequests';
 import { TOASTER_AUTOMATION_PARAM_IDS } from '../models/ToasterAutomationParams';
 import {
     TOASTER_OFFLINE_NOTES_ADMITTED,
@@ -129,9 +130,7 @@ export type ToasterNodeResult = {
         pad: number,
         velocity: number,
         midiNote?: number,
-        sampleFrame?: number,
-        channel?: number,
-        voiceId?: number
+        sampleFrameOrOptions?: number | ToasterNoteOnOptions
     ) => void;
     noteOff: (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
     scheduleHit: (input: ScheduleToasterHitInput) => void;
@@ -319,11 +318,14 @@ export async function createToasterNode(
             pad: number,
             velocity: number,
             midiNote: number = 60,
-            sampleFrame?: number,
-            channel?: number,
-            voiceId?: number
+            sampleFrameOrOptions?: number | ToasterNoteOnOptions
         ) {
             if (!bypassed) {
+                const options: ToasterNoteOnOptions =
+                    typeof sampleFrameOrOptions === 'number'
+                        ? { sampleFrame: sampleFrameOrOptions }
+                        : sampleFrameOrOptions ?? {};
+                const { sampleFrame, channel, voiceId } = options;
                 const message: ToasterNoteMessage = {
                     type: 'noteOn',
                     pad,

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createWebMidiNoteKey, type ActiveNoteData } from '../../../models/WebMidiTypes';
-import { activeNotes } from '../state';
 import { releaseActiveNotesForSourceTrack } from '../releaseActiveNotesForSourceTrack';
+import { activeNotes } from '../state';
 
 import type { ActiveNoteReleaseInput } from '../releaseActiveNoteVoice';
 

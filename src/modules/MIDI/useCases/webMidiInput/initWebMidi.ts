@@ -4,8 +4,8 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { AudioEngineToken } from '#/modules/AudioEngine/useCases';
 
 import { initWebMidi as initializeWebMidi } from '../../repositories/webMidi/lifecycle/initWebMidi';
-import { releaseActiveNoteVoice, type ActiveNoteReleaseInput } from '../../repositories/webMidi/releaseActiveNoteVoice';
 import { releaseActiveNotesForSourceTrack } from '../../repositories/webMidi/releaseActiveNotesForSourceTrack';
+import { releaseActiveNoteVoice, type ActiveNoteReleaseInput } from '../../repositories/webMidi/releaseActiveNoteVoice';
 import { releaseHeldYeastVoices } from '../../repositories/webMidi/releaseHeldYeastVoices';
 import { releaseCapturedYeastLifecycleVoices } from '../../repositories/webMidi/routeYeastLifecycleNoteOff';
 import { routeYeastNoteOffsForTargetTrack } from '../../repositories/webMidi/routeYeastNoteOff';
@@ -172,7 +172,7 @@ function subscribeToYeastNotesOff(engine: TrackStripEngine): void {
 }
 
 export const initWebMidi = inject({ audioEngine: AudioEngineToken })(
-        ({ audioEngine }) =>
+    ({ audioEngine }) =>
         function initWebMidi(): ReturnType<typeof initializeWebMidi> {
             subscribeToTrackSelection(audioEngine);
             subscribeToYeastNotesOff(audioEngine);

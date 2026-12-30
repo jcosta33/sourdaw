@@ -12,22 +12,21 @@ import { createReadyHandshake, ensureWorkletRegistered, fetchWasmModule } from '
 import { logger } from '#/infra/logger/appLogger';
 
 import { STEREO_CHANNEL_COUNT } from '../models/ChannelLaw';
+import { type LevainNoteOnOptions, type NoteExpressionRequest } from '../models/NoteInputRequests';
 import levainProcessorUrl from '../worklets/levainProcessor.ts?worker&url';
 
 const DEFAULT_WASM_URL = '/wasm/daw-dsp/daw_dsp_bg.wasm';
 
 export type LevainNodeResult = {
     workletNode: AudioWorkletNode;
-    noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number, articulationId?: number) => void;
-    noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
-    noteExpression: (
+    noteOn: (
         note: number,
-        channel: number,
-        bendSemitones: number,
-        pressure: number,
-        slide: number,
-        sampleFrame?: number
+        velocity: number,
+        sampleFrame?: number,
+        channelOrOptions?: number | LevainNoteOnOptions
     ) => void;
+    noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
+    noteExpression: (request: NoteExpressionRequest) => void;
     allNotesOff: () => void;
     setParam: (name: string, value: number) => void;
     /** `stored` marks a move stored clip playback posts, so `discardStoredCc` can drop it while it is queued. */
@@ -177,10 +176,11 @@ export async function createLevainNode(
         note: number,
         velocity: number,
         sampleFrame?: number,
-        channel?: number,
-        articulationId?: number
+        channelOrOptions?: number | LevainNoteOnOptions
     ): void => {
         if (!bypassed) {
+            const channel = typeof channelOrOptions === 'number' ? channelOrOptions : channelOrOptions?.channel;
+            const articulationId = typeof channelOrOptions === 'number' ? undefined : channelOrOptions?.articulationId;
             node.port.postMessage({ type: 'noteOn', note, velocity, sampleFrame, channel, articulationId });
         }
     };
@@ -193,14 +193,14 @@ export async function createLevainNode(
 
     // MPE per-note expression (audit MD-2). Bypass gates new notes but not
     // expression on voices already sounding, matching noteOff.
-    const noteExpression = (
-        note: number,
-        channel: number,
-        bendSemitones: number,
-        pressure: number,
-        slide: number,
-        sampleFrame?: number
-    ): void => {
+    const noteExpression = ({
+        note,
+        channel,
+        bendSemitones,
+        pressure,
+        slide,
+        sampleFrame,
+    }: NoteExpressionRequest): void => {
         if (note < 0 || note > 127) {
             return;
         }

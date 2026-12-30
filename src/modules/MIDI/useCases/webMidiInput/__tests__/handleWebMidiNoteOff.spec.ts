@@ -1608,7 +1608,11 @@ describe('handleWebMidiNoteOff', () => {
 
             await fn(0, 60);
 
-            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, 96_480);
+            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, {
+                sampleFrame: 96_480,
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(nodes.levain.levainControls.noteOn).not.toHaveBeenCalled();
         });
     });

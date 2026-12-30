@@ -16,6 +16,7 @@ import { isScoringDevice, createScoringNode } from '../../engine/ScoringNode';
 import { isToasterDevice, createToasterNode } from '../../engine/ToasterNode';
 import { createTransientShaperNode, isTransientShaperDevice } from '../../engine/TransientShaperNode';
 import { type DeviceRuntimeOfflineFacts } from '../../models/BuiltinDeviceRuntime';
+import { type LevainNoteOnOptions } from '../../models/NoteInputRequests';
 import { type RuntimeDeviceControlTarget } from '../../models/RuntimeDeviceControl';
 import { isOfflineAudioContext } from '../../transformers/isOfflineAudioContext';
 import { registerOfflineWorkletPlan } from '../offlineScheduler/offlineWorkletPlans';
@@ -96,7 +97,12 @@ type ReleaseVelocityNoteNode = {
 };
 
 type ArticulatedMelodicNoteNode = {
-    noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number, articulationId?: number) => void;
+    noteOn: (
+        note: number,
+        velocity: number,
+        sampleFrame?: number,
+        channelOrOptions?: number | LevainNoteOnOptions
+    ) => void;
     noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
 };
 
@@ -139,7 +145,7 @@ function bindArticulatedMelodicNotes<TNode extends ArticulatedMelodicNoteNode>(n
     return {
         ...node,
         noteOn: ({ noteOrPad, velocity, sampleFrame, channel, articulationId }) =>
-            node.noteOn(noteOrPad, velocity, sampleFrame, channel, articulationId),
+            node.noteOn(noteOrPad, velocity, sampleFrame, { channel, articulationId }),
         noteOff: ({ noteOrPad, sampleFrame, channel }) => node.noteOff(noteOrPad, sampleFrame, channel),
     };
 }

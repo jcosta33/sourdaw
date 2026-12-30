@@ -104,7 +104,7 @@ describe('createCrumbsNode', () => {
     it('sends the channel and source voice identity when a live voice owns the note', async () => {
         const node = await createCrumbsNode(makeCtx());
 
-        node.noteOn(62, 96, 480, 3, 41);
+        node.noteOn(62, 96, 480, { channel: 3, voiceId: 41 });
         node.noteOff(62, 960, 3, 41);
 
         expect(messagesOfType('noteOn')).toEqual([

@@ -554,7 +554,7 @@ describe('createFermenterNode message surface & lifecycle', () => {
 
         result.noteOn(60, 100);
         result.noteOff(60);
-        result.noteExpression(60, 1, 1.5, 0.5, 0.25);
+        result.noteExpression({ note: 60, channel: 1, bendSemitones: 1.5, pressure: 0.5, slide: 0.25 });
         result.allNotesOff();
         result.setParam('cutoff', 440);
         result.scheduleParam?.('filterCutoff', [{ startFrame: 0, endFrame: 128, startValue: 200, endValue: 800 }]);
@@ -706,7 +706,7 @@ describe('createFermenterNode message surface & lifecycle', () => {
 
         result.noteOn(60, 100);
         result.noteOff(60);
-        result.noteExpression(60, 1, 1.5, 0.5, 0.25);
+        result.noteExpression({ note: 60, channel: 1, bendSemitones: 1.5, pressure: 0.5, slide: 0.25 });
         result.allNotesOff();
         result.setParam('cutoff', 440);
         result.scheduleParam?.('filterCutoff', [{ startFrame: 0, endFrame: 128, startValue: 200, endValue: 800 }]);
@@ -985,7 +985,7 @@ describe('Fermenter offline note admission', () => {
         port.postMessage.mockClear();
         node.noteOff(60, 512, 2);
         node.noteOn(60, 200, 0, 2);
-        node.noteExpression(60, 2, 1, 0.5, 0, 0);
+        node.noteExpression({ note: 60, channel: 2, bendSemitones: 1, pressure: 0.5, slide: 0, sampleFrame: 0 });
         expect(port.postMessage).not.toHaveBeenCalled();
         const admit = node.admitOfflineNotes;
         if (!admit) {
@@ -1073,6 +1073,8 @@ describe('Fermenter offline note admission', () => {
         node.destroy();
         expect(() => node.noteOn(60, 100, 0)).not.toThrow();
         expect(() => node.noteOff(60, 128)).not.toThrow();
-        expect(() => node.noteExpression(60, 0, 1, 0.5, 0, 0)).not.toThrow();
+        expect(() =>
+            node.noteExpression({ note: 60, channel: 0, bendSemitones: 1, pressure: 0.5, slide: 0, sampleFrame: 0 })
+        ).not.toThrow();
     });
 });

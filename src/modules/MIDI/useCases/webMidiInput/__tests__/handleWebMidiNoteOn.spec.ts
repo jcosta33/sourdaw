@@ -2360,7 +2360,10 @@ describe('handleWebMidiNoteOn', () => {
 
             await noteOn(0, 60, 100);
 
-            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledWith(60, 100, LIVE_DISPATCH_FRAME, 0);
+            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledWith(60, 100, LIVE_DISPATCH_FRAME, {
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(nodes.levain.levainControls.noteOn).not.toHaveBeenCalled();
 
             await noteOff(0, 60);
@@ -2641,7 +2644,10 @@ describe('handleWebMidiNoteOn', () => {
 
             await strike_remove_yeast_and_lift({ id: 'crumbs-1', type: 'builtin-crumbs' }, generated_from_key(67));
 
-            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, 0);
+            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(67, 100, 96_240, {
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, expect.any(Number), 0);
         });
 
@@ -2660,7 +2666,11 @@ describe('handleWebMidiNoteOn', () => {
             // Note 36 is the low bank's first pad.
             await strike_remove_yeast_and_lift({ id: 'toaster-1', type: 'toaster' }, generated_from_key(36));
 
-            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, 96_240);
+            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, {
+                sampleFrame: 96_240,
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, expect.any(Number));
         });
 
@@ -3192,7 +3202,10 @@ describe('handleWebMidiNoteOn', () => {
             await live.noteOn(0, 60, 100);
             releaseCapturedYeastVoices('track-1', 0, 72);
 
-            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(72, 100, 96_240, 0);
+            expect(nodes.crumbs.crumbsControls.noteOn).toHaveBeenCalledExactlyOnceWith(72, 100, 96_240, {
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(72, undefined, 0);
         });
 
@@ -3204,7 +3217,11 @@ describe('handleWebMidiNoteOn', () => {
             releaseCapturedYeastVoices('track-1', 0, 36);
 
             // Note 36 is the low bank's first pad.
-            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, 96_240);
+            expect(nodes.toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(0, 100, 60, {
+                sampleFrame: 96_240,
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, undefined);
         });
 
@@ -3320,7 +3337,11 @@ describe('handleWebMidiNoteOn', () => {
 
             await fn(0, 60, 100);
 
-            expect(toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, 96_240);
+            expect(toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 62, {
+                sampleFrame: 96_240,
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(levain.levainControls.noteOn).not.toHaveBeenCalled();
         });
     });
@@ -3360,7 +3381,11 @@ describe('handleWebMidiNoteOn', () => {
 
             await fn(0, 60, 100);
 
-            expect(toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 60, LIVE_DISPATCH_FRAME);
+            expect(toaster.toasterControls.noteOn).toHaveBeenCalledExactlyOnceWith(1, 100, 60, {
+                sampleFrame: LIVE_DISPATCH_FRAME,
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(activeNotes.get(createWebMidiNoteKey(0, 60))?.toasterRoute).toEqual({
                 deviceId: 'toaster-1',
                 pad: 1,
@@ -3460,37 +3485,44 @@ describe('handleWebMidiNoteOn', () => {
             sourceDisabled?: boolean;
             destinationType?: string;
             externalInstanceId?: string;
-        } = {}) => ({
-            tracks: [
-                {
-                    id: 'source-track',
-                    kind: 'midi' as const,
-                    midiOutputTrackId: 'dest-track',
-                    devices: [],
-                    clips: [],
-                    muted: options.sourceMuted ?? false,
-                    disabled: options.sourceDisabled ?? false,
-                },
-                {
-                    id: 'dest-track',
-                    kind: 'midi' as const,
-                    midiOutputTrackId: null,
-                    devices: [
-                        {
-                            id: 'dest-instrument',
-                            type: options.destinationType ?? 'builtin-crumbs',
-                            bypassed: false,
-                            parameterValues: {},
-                            ...(options.externalInstanceId === undefined
-                                ? {}
-                                : { externalInstanceId: options.externalInstanceId }),
-                        },
-                    ],
-                    clips: [],
-                },
-            ],
-            selectedTrackId: 'source-track',
-        });
+        } = {}) => {
+            const device: {
+                id: string;
+                type: string;
+                bypassed: boolean;
+                parameterValues: Record<string, number>;
+                externalInstanceId?: string;
+            } = {
+                id: 'dest-instrument',
+                type: options.destinationType ?? 'builtin-crumbs',
+                bypassed: false,
+                parameterValues: {},
+            };
+            if (options.externalInstanceId !== undefined) {
+                device.externalInstanceId = options.externalInstanceId;
+            }
+            return {
+                tracks: [
+                    {
+                        id: 'source-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: 'dest-track',
+                        devices: [],
+                        clips: [],
+                        muted: options.sourceMuted ?? false,
+                        disabled: options.sourceDisabled ?? false,
+                    },
+                    {
+                        id: 'dest-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: null,
+                        devices: [device],
+                        clips: [],
+                    },
+                ],
+                selectedTrackId: 'source-track',
+            };
+        };
 
         it('sends a routed note to the destination Crumbs with a source-owned voice identity', async () => {
             target_track_id.value = 'source-track';

@@ -332,7 +332,7 @@ describe('createToasterNode', () => {
         const node = await createToasterNode(makeCtx());
         postMessage.mockClear();
 
-        node.noteOn(1, 100, 60, 0, 3, 41);
+        node.noteOn(1, 100, 60, { sampleFrame: 0, channel: 3, voiceId: 41 });
         node.noteOff(1, 960, 3, 41);
 
         expect(postMessage).toHaveBeenNthCalledWith(1, {

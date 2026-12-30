@@ -44,15 +44,17 @@ export function sendNativeLiveMidiNote(input: NativeLiveMidiNote): Promise<boole
         if (!backend) {
             return false;
         }
-        const command: AudioGraphSendMidiNoteCommand = {
+        let command: AudioGraphSendMidiNoteCommand = {
             kind: 'send-midi-note',
             target: { trackId: input.trackId, deviceId: input.deviceId },
             note: input.note,
             velocity: input.velocity,
             channel: input.channel,
-            ...(input.voiceId === undefined ? {} : { voiceId: input.voiceId }),
             isNoteOn: input.isNoteOn,
         };
+        if (input.voiceId !== undefined) {
+            command = { ...command, voiceId: input.voiceId };
+        }
         await backend.apply({ schemaVersion: 1, commands: [command] });
         return true;
     });

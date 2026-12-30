@@ -2,6 +2,12 @@ import type { AudioPreviewIntent } from './AudioPreviewIntent';
 import type { BuiltinLufsMeterReader, BuiltinLufsMeterReading } from './BuiltinLufsMeterReader';
 import type { EngineUseCaseCollaborators } from './EngineDeviceCollaborators';
 import type {
+    CrumbsNoteOnOptions,
+    LevainNoteOnOptions,
+    NoteExpressionRequest,
+    ToasterNoteOnOptions,
+} from './NoteInputRequests';
+import type {
     RuntimeGraphDeltaResult,
     RuntimeGraphProjectRevisionValidator,
     RuntimeGraphTopologyValidator,
@@ -272,14 +278,7 @@ export type BuiltinDeviceNode = {
          * `applyNoteExpression`, which owns the wire-unit conversion for both
          * the live and the scheduled path.
          */
-        noteExpression: (
-            note: number,
-            channel: number,
-            bendSemitones: number,
-            pressure: number,
-            slide: number,
-            sampleFrame?: number
-        ) => void;
+        noteExpression: (request: NoteExpressionRequest) => void;
         allNotesOff: () => void;
         setParam: (name: string, value: number | number[], sampleFrame?: number) => void;
         setPatch?: (patch: Record<string, unknown>) => void;
@@ -293,9 +292,7 @@ export type BuiltinDeviceNode = {
             pad: number,
             velocity: number,
             midiNote?: number,
-            sampleFrame?: number,
-            channel?: number,
-            voiceId?: number
+            sampleFrameOrOptions?: number | ToasterNoteOnOptions
         ) => void;
         noteOff: (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
         scheduleHit: (hit: ToasterScheduledHit) => void;
@@ -331,14 +328,7 @@ export type BuiltinDeviceNode = {
          * pressure and slide are dropped at the engine, and its registry entry
          * advertises pitch bend alone so the editor never offers those lanes.
          */
-        noteExpression: (
-            midiNote: number,
-            channel: number,
-            bendSemitones: number,
-            pressure: number,
-            slide: number,
-            sampleFrame?: number
-        ) => void;
+        noteExpression: (request: NoteExpressionRequest) => void;
         setParam: (name: string, value: number, sampleFrame?: number) => void;
         /** `stored` marks a move stored clip playback posts, so `discardStoredPedals` can drop it while it is queued. */
         setSustain: (position: number, sampleFrame?: number, stored?: boolean) => void;
@@ -367,7 +357,12 @@ export type BuiltinDeviceNode = {
     crumbsControls?: {
         ready: boolean;
         startPadAudition: (note: number, velocity: number) => (() => void) | undefined;
-        noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
+        noteOn: (
+            note: number,
+            velocity: number,
+            sampleFrame?: number,
+            channelOrOptions?: number | CrumbsNoteOnOptions
+        ) => void;
         noteOff: (note: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
         allNotesOff: () => void;
         setParam: (name: string, value: number) => void;
@@ -383,19 +378,11 @@ export type BuiltinDeviceNode = {
             note: number,
             velocity: number,
             sampleFrame?: number,
-            channel?: number,
-            articulationId?: number
+            channelOrOptions?: number | LevainNoteOnOptions
         ) => void;
         noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
         /** MPE per-note expression in engine units — see `fermenterControls.noteExpression`. */
-        noteExpression: (
-            note: number,
-            channel: number,
-            bendSemitones: number,
-            pressure: number,
-            slide: number,
-            sampleFrame?: number
-        ) => void;
+        noteExpression: (request: NoteExpressionRequest) => void;
         allNotesOff: () => void;
         /** `stored` marks a move stored clip playback posts, so `discardStoredCc` can drop it while it is queued. */
         handleCc: (cc: number, value: number, sampleFrame?: number, stored?: boolean) => void;

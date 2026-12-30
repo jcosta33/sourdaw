@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { type FermenterNodeResult } from '../../../engine/FermenterNode';
 import { type ToasterNodeResult } from '../../../engine/ToasterNode';
+import { type LevainNoteOnOptions } from '../../../models/NoteInputRequests';
 import { offlineWorkletPlans } from '../../offlineScheduler/offlineWorkletPlans';
 import { prepareOfflineWorkletPlans } from '../../offlineScheduler/prepareOfflineWorkletPlans';
 import { NATIVE_DSP_DEVICE_FACTORIES } from '../nativeDspDeviceFactories';
@@ -26,7 +27,7 @@ import { NATIVE_DSP_DEVICE_FACTORIES } from '../nativeDspDeviceFactories';
 // or binding an existing one to the wrong adapter, fails here — it caught
 // Crumbs bound to the pad adapter on the first device added after this landed.
 
-type Recorded = { method: 'noteOn' | 'noteOff'; args: (number | undefined)[] };
+type Recorded = { method: 'noteOn' | 'noteOff'; args: (number | LevainNoteOnOptions | undefined)[] };
 
 const recorded: Recorded[] = [];
 let fermenterNodeOverrides: Partial<
@@ -44,9 +45,8 @@ function makeRecordingNode() {
     return {
         workletNode: {} as AudioWorkletNode,
         ready: Promise.resolve({}),
-        noteOn: (a: number, b: number, c?: number, d?: number, e?: number) => {
-            const args = e === undefined ? [a, b, c, d] : [a, b, c, d, e];
-            recorded.push({ method: 'noteOn', args });
+        noteOn: (a: number, b: number, c?: number, d?: number | LevainNoteOnOptions) => {
+            recorded.push({ method: 'noteOn', args: [a, b, c, d] });
         },
         noteOff: (a: number, b?: number, c?: number, d?: number) => {
             recorded.push({ method: 'noteOff', args: [a, b, c, d] });
@@ -143,12 +143,12 @@ describe('native DSP note bindings map the named request onto each device own no
         expect(recorded).toEqual([{ method: 'noteOff', args: expected }]);
     });
 
-    it('levain receives per-note articulation in slot 5', async () => {
+    it('levain receives its per-note articulation in the channel options object', async () => {
         const node = await buildNode('levain');
 
         node.noteOn?.({ noteOrPad: 62, velocity: 96, sampleFrame: 6000, channel: 4, articulationId: 8 });
 
-        expect(recorded).toEqual([{ method: 'noteOn', args: [62, 96, 6000, 4, 8] }]);
+        expect(recorded).toEqual([{ method: 'noteOn', args: [62, 96, 6000, { channel: 4, articulationId: 8 }] }]);
     });
 
     // A melodic device must not be handed a pad request's `midiNote`: there is

@@ -131,10 +131,7 @@ describe('resolveInstrumentTrack', () => {
         const earlierChild = create_track({ id: 'earlier-child', parent_id: 'parent' });
         const child = create_track({ id: 'child', parent_id: 'parent' });
 
-        const result = resolveInstrumentTrack(
-            create_track_state([source, parent, earlierChild, child]),
-            'source'
-        );
+        const result = resolveInstrumentTrack(create_track_state([source, parent, earlierChild, child]), 'source');
 
         expect(result).toEqual({ instrumentTrack: parent, toasterChildPad: 1 });
     });
