@@ -33,10 +33,6 @@ const EXECUTION_MODE_LABELS: Record<AgentExecutionMode, string> = {
     macro: 'Macro',
 };
 
-const CONTROL_GRID_CLASS_NAME = 'mt-2 grid grid-cols-[minmax(0,118px)_minmax(0,1fr)_66px] gap-1.5';
-// The longest mode label needs a wider Mode cell than the others.
-const APPLY_CONTROL_GRID_CLASS_NAME = 'mt-2 grid grid-cols-[minmax(0,146px)_minmax(0,1fr)_66px] gap-1.5';
-
 function getPlaceholder({
     llmAvailable,
     isCheckingLlmAvailability,
@@ -91,7 +87,7 @@ function ComposerField({
                 onClick={isGenerating ? onStop : onSend}
                 aria-label={isGenerating ? 'Stop generation' : 'Send message'}
                 title={isGenerating ? 'Stop Generation' : undefined}
-                className="absolute right-[5px] bottom-[5px]"
+                className="absolute right-[5px] bottom-[5px] text-text-tertiary"
             >
                 {isGenerating ? <Square className="size-3 fill-current" /> : <ArrowUp className="size-3.5" />}
             </Button>
@@ -109,8 +105,9 @@ function ModeSlot({
     'executionMode' | 'executionModes' | 'isGenerating' | 'onExecutionModeChange'
 >): ReactElement {
     return (
-        <label className="daw-recess flex h-[26px] min-w-0 items-center gap-1.5 rounded-sm pl-[9px]">
-            <span className="text-xs text-text-tertiary">Mode</span>
+        <label className="daw-recess relative flex h-[26px] min-w-0 items-center gap-1.5 rounded-sm pl-[9px]">
+            {/* The longest mode label only fits the cell without the visible word. */}
+            <span className={executionMode === 'apply' ? 'sr-only' : 'text-xs text-text-tertiary'}>Mode</span>
             <select
                 aria-label="Agent execution mode"
                 value={executionMode}
@@ -179,7 +176,7 @@ export const ChatComposer = ({
             onStop={onStop}
             placeholder={getPlaceholder({ llmAvailable, isCheckingLlmAvailability, isGenerating })}
         />
-        <div className={executionMode === 'apply' ? APPLY_CONTROL_GRID_CLASS_NAME : CONTROL_GRID_CLASS_NAME}>
+        <div className="mt-2 grid grid-cols-[minmax(0,118px)_minmax(0,1fr)_66px] gap-1.5">
             <ModeSlot
                 executionMode={executionMode}
                 executionModes={executionModes}
@@ -196,6 +193,7 @@ export const ChatComposer = ({
                 size="sm"
                 type="button"
                 fullWidth
+                className="text-xs"
                 aria-pressed={enableReasoning}
                 onClick={onToggleReasoning}
                 disabled={isGenerating}

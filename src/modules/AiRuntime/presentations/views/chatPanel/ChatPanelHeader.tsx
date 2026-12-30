@@ -22,7 +22,13 @@ function ChatPanelMoreMenu({ isGenerating }: { isGenerating: boolean }): ReactEl
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" title="More" aria-label="More chat actions">
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title="More"
+                    aria-label="More chat actions"
+                    className="text-text-tertiary aria-expanded:bg-accent aria-expanded:text-text-primary"
+                >
                     <Ellipsis className="size-3.5" />
                 </Button>
             </DropdownMenuTrigger>
@@ -51,6 +57,7 @@ export function ChatPanelHeader({ isGenerating }: { isGenerating: boolean }): Re
                     onClick={toggleChat}
                     title="Close Chat Panel"
                     aria-label="Close chat panel"
+                    className="text-text-tertiary"
                 >
                     <X className="size-3.5" />
                 </Button>
