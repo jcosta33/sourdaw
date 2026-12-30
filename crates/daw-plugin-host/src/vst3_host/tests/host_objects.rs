@@ -21,8 +21,7 @@ fn a_binary_read_stays_valid_across_a_read_of_another_key() {
     let mut first_size: uint32 = 0;
     // SAFETY: `list` is live, `first` is NUL-terminated, the outputs are
     // writable locals.
-    let first_read =
-        unsafe { list.getBinary(first.as_ptr(), &mut first_data, &mut first_size) };
+    let first_read = unsafe { list.getBinary(first.as_ptr(), &mut first_data, &mut first_size) };
     assert_eq!(first_read, kResultOk);
     let mut second_data: *const c_void = std::ptr::null();
     let mut second_size: uint32 = 0;
@@ -80,8 +79,7 @@ fn an_attribute_list_round_trips_every_value_kind() {
 
     let payload = [1u8, 2, 3];
     // SAFETY: `list` is live, `key` is NUL-terminated, `payload` has 3 readable bytes.
-    let set_binary =
-        unsafe { list.setBinary(key.as_ptr(), payload.as_ptr() as *const c_void, 3) };
+    let set_binary = unsafe { list.setBinary(key.as_ptr(), payload.as_ptr() as *const c_void, 3) };
     assert_eq!(set_binary, kResultOk);
     let mut data: *const c_void = std::ptr::null();
     let mut size: uint32 = 0;

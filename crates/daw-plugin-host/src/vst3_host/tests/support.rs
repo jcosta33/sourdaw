@@ -53,10 +53,7 @@ pub(super) fn handler2(context: &Vst3HostContext) -> ComPtr<IComponentHandler2> 
     // SAFETY: the context owns the handler, so `component_handler()` is a live
     // COM object for the whole call.
     let queried = unsafe {
-        IComponentHandler::query_interface(
-            context.component_handler(),
-            &IComponentHandler2::IID,
-        )
+        IComponentHandler::query_interface(context.component_handler(), &IComponentHandler2::IID)
     };
     let raw = queried.expect("the handler answers queryInterface for IComponentHandler2");
     // SAFETY: `query_interface` returned `raw` carrying one reference for the

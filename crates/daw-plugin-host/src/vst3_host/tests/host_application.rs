@@ -34,9 +34,8 @@ fn the_host_creates_the_message_class_a_plugin_asks_for() {
     let mut object: *mut c_void = std::ptr::null_mut();
 
     // SAFETY: `cid`, `iid` and `object` are live, writable locals.
-    let created = unsafe {
-        application.createInstance(&mut cid, &mut iid, &mut object as *mut *mut c_void)
-    };
+    let created =
+        unsafe { application.createInstance(&mut cid, &mut iid, &mut object as *mut *mut c_void) };
 
     assert_eq!(created, kResultOk);
     assert!(!object.is_null());
@@ -126,8 +125,7 @@ fn the_host_creates_a_standalone_attribute_list_the_caller_owns() {
 
     let payload = [4u8, 5, 6];
     // SAFETY: `list` is live, `key` is NUL-terminated, `payload` has 3 readable bytes.
-    let set_binary =
-        unsafe { list.setBinary(key.as_ptr(), payload.as_ptr() as *const c_void, 3) };
+    let set_binary = unsafe { list.setBinary(key.as_ptr(), payload.as_ptr() as *const c_void, 3) };
     assert_eq!(set_binary, kResultOk);
     let mut data: *const c_void = std::ptr::null();
     let mut size: uint32 = 0;
