@@ -326,8 +326,9 @@ const drawEQLabels = (
 
     if (activeDrag) {
         ctx.textAlign = 'left';
+        const bandName = activeDrag.band.charAt(0).toUpperCase() + activeDrag.band.slice(1);
         ctx.fillText(
-            `${activeDrag.band.charAt(0).toUpperCase()}${activeDrag.band.slice(1)} ·${formatFreqHz(activeDrag.freq)} · ${formatDb(activeDrag.gain)}`,
+            `${bandName} · ${formatFreqHz(activeDrag.freq)} · ${formatDb(activeDrag.gain)}`,
             6,
             12
         );
