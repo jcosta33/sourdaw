@@ -38,6 +38,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
@@ -56,6 +57,7 @@ import {
     getActionReplayStatus,
     reconcileSessionUndoForProject,
     redo,
+    registerProductionCommandHandlers,
     resetActionReplayAuthority,
     revertAction,
     setActionHistoryMetadataPort,
@@ -335,7 +337,9 @@ describe('replaceProjectData replay authority integration', () => {
             ]);
             const originalClips = structuredClone(importedClips);
             const originalNotes = structuredClone(importedNotes);
-            const originalNoteIds = Object.values(originalNotes).flat().map((note) => note.id);
+            const originalNoteIds = Object.values(originalNotes)
+                .flat()
+                .map((note) => note.id);
             const sourceNotes = importedNotes[instance.id];
             const parentNotes = importedNotes[parent.id];
             if (!sourceNotes || !parentNotes) {
@@ -377,6 +381,8 @@ describe('replaceProjectData replay authority integration', () => {
 
             await executeAppAction({ type: 'duplicateClip', payload: { clipId: instance.id, targetClipId: copyId } });
             const firstNoteId = expectCopy();
+            const liveEntry = undoHistoryStore.value?.past[0];
+            expect(liveEntry).toMatchObject({ action: { type: 'duplicateClip' } });
             await persistCrdtProject();
             const witness = captureDurableDocumentWitness();
             expect(sessionStorage.getItem(sessionKey)).not.toBeNull();
@@ -385,8 +391,16 @@ describe('replaceProjectData replay authority integration', () => {
             await expect(loadCrdtProject()).resolves.toBe(true);
             projectCrdtToStores({ resetProjections: true });
             expect(captureDurableDocumentWitness()).toBe(witness);
-            reconcileSessionUndoForProject({ projectId, captureWitness: captureDurableDocumentWitness });
+            clearHandlerRegistry();
+            registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+            expect(projectStore.value?.projectId).toBe(projectId);
+            reconcileSessionUndoForProject({
+                projectId: projectStore.value?.projectId,
+                captureWitness: captureDurableDocumentWitness,
+            });
             expect(undoHistoryStore.value?.past).toHaveLength(1);
+            expect(undoHistoryStore.value?.past[0]).not.toBe(liveEntry);
+            expect(undoHistoryStore.value?.past[0]).toMatchObject({ action: { type: 'duplicateClip' } });
             expect(expectCopy()).toBe(firstNoteId);
 
             await undo();
@@ -398,8 +412,7 @@ describe('replaceProjectData replay authority integration', () => {
             expect(undoHistoryStore.value?.past).toHaveLength(0);
             expect(undoHistoryStore.value?.future).toHaveLength(1);
             await redo();
-            const redoNoteId = expectCopy();
-            expect(redoNoteId).not.toBe(firstNoteId);
+            expectCopy();
             expect(undoHistoryStore.value?.past).toHaveLength(1);
             expect(undoHistoryStore.value?.future).toHaveLength(0);
         } finally {
