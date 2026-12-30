@@ -175,14 +175,11 @@ mod tests {
             interleaved: vec![0.5, f32::NAN, f32::INFINITY, -0.25, f32::NEG_INFINITY, 0.75],
         };
 
-        //
         assert!(
             decoded.interleaved.iter().any(|s| !s.is_finite()),
             "precondition: the raw decoded PCM propagates non-finite samples"
         );
 
-        //
-        //
         let out = decoded.take_samples();
         assert!(
             out.iter().all(|s| s.is_finite()),

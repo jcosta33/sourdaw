@@ -143,8 +143,7 @@ test('Crust Sat Mix automation survives durable reopen in the exported WAV', asy
             expect(capture.abortCount()).toBe(0);
             const pcm = readStereoPcm24(await readFile(capture.path));
             expect(pcm[0].length).toBe(SAMPLE_RATE * 4);
-            await dialog.getByRole('button', { name: 'Close' }).first().click();
-            await expect(dialog).toBeHidden();
+            await expect(dialog).toBeHidden({ timeout: 10_000 });
             return pcm;
         } finally {
             await capture.dispose();

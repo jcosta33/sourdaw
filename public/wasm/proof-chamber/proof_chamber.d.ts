@@ -26,6 +26,9 @@ export class ProofChamberInstance {
     load_ir(ir_data: Float32Array | number[], channels: number): void;
     constructor(sample_rate: number);
     process(frames: number): number;
+    /**
+     * Set a parameter by its numeric wire id; unknown ids are ignored.
+     */
     set_param_by_id(param_id: number, value: number): void;
     set_param(name: string, value: number): void;
 }

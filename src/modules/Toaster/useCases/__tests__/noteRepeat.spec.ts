@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Container } from '#/infra/di/Container';
 import { getAudioTime } from '#/modules/AudioEngine/useCases';
 
-import { isNoteRepeating } from '../isNoteRepeating';
+import { activeNoteRepeatSessions } from '../noteRepeatState';
 import { startNoteRepeat } from '../startNoteRepeat';
 import { stopNoteRepeat } from '../stopNoteRepeat';
 import { triggerToasterPad } from '../triggerPad';
@@ -44,12 +44,12 @@ describe('startNoteRepeat', () => {
 
         startNoteRepeat('d1', 1, 90, 120, '1/4');
         startNoteRepeat('d2', 2, 90, 120, '1/4');
-        expect(isNoteRepeating('d1')).toBe(true);
-        expect(isNoteRepeating('d2')).toBe(true);
+        expect(activeNoteRepeatSessions.has('d1')).toBe(true);
+        expect(activeNoteRepeatSessions.has('d2')).toBe(true);
 
         stopNoteRepeat('d1');
-        expect(isNoteRepeating('d1')).toBe(false);
-        expect(isNoteRepeating('d2')).toBe(true);
+        expect(activeNoteRepeatSessions.has('d1')).toBe(false);
+        expect(activeNoteRepeatSessions.has('d2')).toBe(true);
     });
 
     // Regression — Finding #50: after a long tab-suspend the clock jumps far

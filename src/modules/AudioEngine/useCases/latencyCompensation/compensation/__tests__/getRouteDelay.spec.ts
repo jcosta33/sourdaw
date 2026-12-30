@@ -5,7 +5,6 @@ import { getOutputRouteDelaySeconds } from '../getOutputRouteDelaySeconds';
 import { getSendRouteDelayMs } from '../getSendRouteDelayMs';
 import { getSendRouteDelaySeconds } from '../getSendRouteDelaySeconds';
 import { getStripDownstreamLatenciesMs } from '../getStripDownstreamLatenciesMs';
-import { getStripRouteDelays } from '../getStripRouteDelays';
 import { type LatencyCompensationInput } from '../LatencyCompensationInput';
 import { roundRouteDelayToWholeFrames } from '../roundRouteDelayToWholeFrames';
 
@@ -99,10 +98,8 @@ describe('getRouteDelay', () => {
         expect(downstream.outputDownstreamMs).toBe(14);
         expect(downstream.sendDownstreamMsByBusId.get('bus-d')).toBe(20);
         expect(downstream.maxDownstreamMs).toBe(20);
-
-        const delays = getStripRouteDelays('track-a', 48_000, { input });
-        expect(delays.outputDelaySeconds).toBe(288 / 48_000);
-        expect(delays.sendDelaySecondsByBusId.get('bus-d')).toBe(0);
+        expect(getOutputRouteDelaySeconds('track-a', 48_000, { input })).toBe(288 / 48_000);
+        expect(getSendRouteDelaySeconds('track-a', 'bus-d', 48_000, { input })).toBe(0);
     });
 
     it('holds back direct output and shallower send when a sidechain route is deeper', () => {
@@ -162,10 +159,6 @@ describe('getRouteDelay', () => {
 
         expect(getOutputRouteDelaySeconds('right', 48_000, { input, bypass: true })).toBe(0);
         expect(getSendRouteDelaySeconds('right', 'fx-bus', 48_000, { input, bypass: true })).toBe(0);
-        expect(getStripRouteDelays('right', 48_000, { input, bypass: true })).toEqual({
-            outputDelaySeconds: 0,
-            sendDelaySecondsByBusId: new Map(),
-        });
     });
 
     it('rounds delays to whole frames at both 44.1 kHz and 48 kHz', () => {

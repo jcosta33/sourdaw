@@ -372,7 +372,7 @@ trait PacketAccumulator: Default {
     fn append(&mut self, packet: DecodedPacket) -> Result<(), AudioDecodeError>;
 }
 
-//
+/// Accumulates decoded packets as one interleaved buffer.
 #[derive(Default)]
 struct InterleavedAccumulator {
     layout: ChannelLayout,
@@ -1104,7 +1104,7 @@ mod tests {
         md5.md5()
     }
 
-    //
+    /// The 32-bit counterpart of `flac_md5_16bit`.
     fn flac_md5_32bit(samples: &[i32]) -> [u8; 16] {
         let mut bytes = Vec::new();
         for sample in samples {
