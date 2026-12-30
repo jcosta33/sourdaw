@@ -26,7 +26,7 @@ export function effectDisclosureLevel(tier: EffectDisclosureTier): 1 | 2 | 3 | 4
 }
 
 export function isEffectDisclosureTier(value: unknown): value is EffectDisclosureTier {
-    return typeof value === 'string' && EFFECT_DISCLOSURE_TIERS.some((tier) => tier === value);
+    return typeof value === 'string' && (EFFECT_DISCLOSURE_TIERS as readonly string[]).includes(value);
 }
 
 export function isEffectDisclosureStageVisible(selected: EffectDisclosureTier, stage: EffectDisclosureTier): boolean {

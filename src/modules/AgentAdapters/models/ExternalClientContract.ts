@@ -138,7 +138,7 @@ export type ExternalClientTransportEnablement =
     { status: 'enabled' } | { status: 'refused'; reason: 'native-transport-unavailable' };
 
 export function isExternallyReachableTransport(transport: ExternalClientTransport): boolean {
-    return EXTERNALLY_REACHABLE_TRANSPORTS.some((reachable) => reachable === transport);
+    return (EXTERNALLY_REACHABLE_TRANSPORTS as readonly string[]).includes(transport);
 }
 
 /**

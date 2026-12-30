@@ -1,15 +1,7 @@
-//! Portable signed anchors for the shipped plate render.
+//! Signed window projections of the shipped Plate render.
 //!
-//! Absolute sample hashes are sensitive to last-bit `libm` differences. These
-//! projections instead correlate four tail windows with deterministic signed
-//! sequences and normalize each result by the window energy. The expectations
-//! were re-captured after #4430's render-preserving arm re-seeded the input
-//! diffusers at the `set_param` diffusion formula's output at the declared
-//! default 0.75, so the anchored render is the sound every app-created unit
-//! has always rendered. Linux and macOS agreed to well under the tolerance on
-//! the previous capture; the 1.2e-7 tolerance keeps that margin while the
-//! independent windows and signs remain sensitive to polarity, phase, and a
-//! one-sample timing change.
+//! The projections tolerate platform math differences while keeping polarity
+//! and one-sample timing changes visible.
 
 const FINE_STRUCTURE_TOLERANCE: f64 = 1.2e-7;
 

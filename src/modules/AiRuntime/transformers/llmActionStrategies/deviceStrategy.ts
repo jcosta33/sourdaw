@@ -583,7 +583,7 @@ export const deviceStrategyRegistry = createLlmActionStrategyRegistry<
 >(deviceStrategyDefinitions, deviceActionNames);
 
 function isDeviceCallName(value: string): value is DeviceCallName {
-    return deviceActionNames.some((actionName) => actionName === value);
+    return (deviceActionNames as readonly string[]).includes(value);
 }
 
 export function bridgeDeviceToolCall(input: DeviceStrategyInput): RuntimeAction | LlmActionRejection | null {
