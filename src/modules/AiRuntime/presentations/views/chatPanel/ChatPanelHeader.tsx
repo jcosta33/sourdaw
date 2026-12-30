@@ -13,10 +13,10 @@ import {
 } from '#/components/ui/dropdown-menu';
 import { showBottomDockAgent } from '#/modules/WorkspaceShell/useCases';
 
-import { toggleAiHistoryPanel } from '../../../stores/aiActionHistoryStore';
 import { toggleMixAnalysisPanel } from '../../../stores/mixAnalysisStore';
 import { toggleChat } from '../../../useCases/aiPanelActions/toggleChat';
 import { clearChatThread } from '../../../useCases/clearChatThread';
+import { toggleAiHistoryPanel } from '../../../useCases/toggleAiHistoryPanel';
 
 function ChatPanelMoreMenu({ isGenerating }: { isGenerating: boolean }): ReactElement {
     return (

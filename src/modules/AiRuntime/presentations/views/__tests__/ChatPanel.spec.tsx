@@ -928,6 +928,33 @@ describe('ChatPanel', () => {
         expect(screen.getByText('Failed')).toBeInTheDocument();
     });
 
+    it('divides a first request from an answer that precedes it', () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            ...chatState,
+            messages: [
+                { id: 'opening-answer', role: 'assistant', content: 'Ready when you are.', timestamp: 1 },
+                { id: 'first-request', role: 'user', content: 'Warm up the drums.', timestamp: 2 },
+            ],
+        });
+
+        render(<ChatPanel />);
+
+        const request = screen.getByText('You').parentElement;
+        expect(request?.previousElementSibling).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('draws no divider above a request that opens the thread', () => {
+        (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
+            ...chatState,
+            messages: [{ id: 'first-request', role: 'user', content: 'Warm up the drums.', timestamp: 1 }],
+        });
+
+        render(<ChatPanel />);
+
+        const request = screen.getByText('You').parentElement;
+        expect(request?.previousElementSibling).toBeNull();
+    });
+
     it('offers Skip batch and Stop run on a vibe batch card, skipping that card on activation', () => {
         usePendingChatState({
             messages: [

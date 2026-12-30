@@ -69,11 +69,15 @@ function ChatMessageBody({ msg }: { msg: ChatMessage }): ReactElement {
     );
 }
 
-export function ChatMessageItem(props: ChatMessageItemProps): ReactElement {
+export function ChatMessageItem({
+    followsAnswer,
+    ...props
+}: ChatMessageItemProps & { followsAnswer: boolean }): ReactElement {
     const { msg } = props;
     const textClassName = msg.role === 'user' ? REQUEST_CLASS_NAME : ANSWER_CLASS_NAME;
+    const separationClassName = followsAnswer ? 'mt-2' : '';
     return (
-        <div className="relative flex w-full flex-col">
+        <div className={`relative flex w-full flex-col ${separationClassName}`}>
             <span className="sr-only">{getRoleLabel(msg)}</span>
             {/* Reasoning (collapsible) */}
             {msg.reasoning ? (

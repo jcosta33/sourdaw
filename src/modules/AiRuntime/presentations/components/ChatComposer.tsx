@@ -106,7 +106,7 @@ function ModeSlot({
     'executionMode' | 'executionModes' | 'isGenerating' | 'onExecutionModeChange'
 >): ReactElement {
     return (
-        <label className="daw-recess relative flex h-[26px] min-w-0 grow basis-[118px] items-center gap-1.5 rounded-sm pl-[9px]">
+        <label className="daw-recess relative col-span-2 flex h-[26px] min-w-0 items-center gap-1.5 rounded-sm pl-[9px] @min-[284px]:col-span-1">
             {/* The longest mode label only fits the cell without the visible word. */}
             <span className={executionMode === 'apply' ? 'sr-only' : 'text-xs text-text-tertiary'}>Mode</span>
             <select
@@ -133,15 +133,14 @@ function ModelSlot({
 }: Pick<ChatComposerProps, 'llmAvailable' | 'isCheckingLlmAvailability' | 'routeBadge'>): ReactElement {
     if (llmAvailable) {
         // The pixel of padding, and an inward outline in forced colours, keep a badge key's focus ring unclipped.
-        // A status in the badge is sized like its ready key, so a long name truncates instead of wrapping the row.
         return (
-            <div className="flex h-[26px] min-w-0 flex-auto items-center overflow-hidden px-px *:min-w-0 *:shrink has-[[role=status]]:w-[78px] forced-colors:[&_button:focus-visible]:-outline-offset-2">
+            <div className="flex h-[26px] min-w-0 items-center overflow-hidden px-px *:min-w-0 *:shrink forced-colors:[&_button:focus-visible]:-outline-offset-2">
                 {routeBadge}
             </div>
         );
     }
     return (
-        <div className="daw-recess flex h-[26px] min-w-0 flex-auto items-center gap-1.5 rounded-sm px-[9px]">
+        <div className="daw-recess flex h-[26px] min-w-0 items-center gap-1.5 overflow-hidden rounded-sm px-[9px]">
             {/* "Checking…" only fits a narrow panel without the visible word. */}
             <span className={isCheckingLlmAvailability ? 'sr-only' : 'text-xs text-text-tertiary'}>Model</span>
             <span className="truncate text-xs text-text-primary">
@@ -168,7 +167,7 @@ export const ChatComposer = ({
     isCheckingLlmAvailability,
     routeBadge,
 }: ChatComposerProps): ReactElement => (
-    <div className="shrink-0 px-3 pb-3">
+    <div className="@container shrink-0 px-3 pb-3">
         <ComposerField
             isGenerating={isGenerating}
             inputValue={inputValue}
@@ -179,32 +178,31 @@ export const ChatComposer = ({
             onStop={onStop}
             placeholder={getPlaceholder({ llmAvailable, isCheckingLlmAvailability, isGenerating })}
         />
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_66px] gap-1.5 @min-[284px]:grid-cols-[118px_minmax(0,1fr)_66px]">
             <ModeSlot
                 executionMode={executionMode}
                 executionModes={executionModes}
                 isGenerating={isGenerating}
                 onExecutionModeChange={onExecutionModeChange}
             />
-            <div className="flex min-w-0 grow-[999] basis-auto flex-wrap gap-1.5">
-                <ModelSlot
-                    llmAvailable={llmAvailable}
-                    isCheckingLlmAvailability={isCheckingLlmAvailability}
-                    routeBadge={routeBadge}
-                />
-                <Button
-                    variant="default"
-                    size="sm"
-                    type="button"
-                    className="w-[66px] shrink-0 text-xs"
-                    aria-pressed={enableReasoning}
-                    onClick={onToggleReasoning}
-                    disabled={isGenerating}
-                    title="Toggle model's thinking process"
-                >
-                    Think
-                </Button>
-            </div>
+            <ModelSlot
+                llmAvailable={llmAvailable}
+                isCheckingLlmAvailability={isCheckingLlmAvailability}
+                routeBadge={routeBadge}
+            />
+            <Button
+                variant="default"
+                size="sm"
+                type="button"
+                fullWidth
+                className="text-xs"
+                aria-pressed={enableReasoning}
+                onClick={onToggleReasoning}
+                disabled={isGenerating}
+                title="Toggle model's thinking process"
+            >
+                Think
+            </Button>
         </div>
     </div>
 );

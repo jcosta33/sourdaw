@@ -3,6 +3,7 @@ import { type ReactElement, useId, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { Button } from '#/components/ui/button';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type AnswerEvidenceEntry } from '../../models/PlanningOutcome';
 
@@ -28,7 +29,7 @@ export const AnswerEvidenceDisclosure = ({ evidence }: AnswerEvidenceDisclosureP
                 onClick={() => setExpanded(!expanded)}
                 aria-expanded={expanded}
                 aria-controls={regionId}
-                className="-ml-[3px] h-6 gap-[5px] text-[11px] leading-[14px] text-text-tertiary hover:text-text-secondary"
+                className={`-ml-[3px] h-6 gap-[5px] text-[11px] leading-[14px] text-text-tertiary hover:text-text-secondary ${FORCED_EDGE_CLASS_NAME}`}
             >
                 {expanded ? <ChevronDown className="size-2.5" /> : <ChevronRight className="size-2.5" />}
                 <span>Evidence</span>
@@ -38,7 +39,7 @@ export const AnswerEvidenceDisclosure = ({ evidence }: AnswerEvidenceDisclosureP
                 <ul
                     id={regionId}
                     aria-label="Evidence"
-                    className="w-full pl-[15px] text-xs leading-normal text-text-tertiary"
+                    className="w-full pl-3 text-xs leading-normal text-text-tertiary"
                 >
                     {evidence.map((entry) => (
                         <li key={entry.callId}>

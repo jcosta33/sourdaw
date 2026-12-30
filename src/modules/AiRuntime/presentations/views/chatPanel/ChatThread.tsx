@@ -228,14 +228,14 @@ export function ChatThread({
     ) {
         return <ChatEmptyState />;
     }
-    const firstRequestId = chatState.messages.find((message) => message.role === 'user')?.id;
     return (
         <Stack className="w-full gap-[3px]">
-            {chatState.messages.map((msg) => (
+            {chatState.messages.map((msg, index) => (
                 <Fragment key={msg.id}>
-                    {msg.role === 'user' && msg.id !== firstRequestId ? <TurnDivider /> : null}
+                    {msg.role === 'user' && index > 0 ? <TurnDivider /> : null}
                     <ChatMessageItem
                         msg={msg}
+                        followsAnswer={msg.role === 'assistant' && chatState.messages[index - 1]?.role === 'assistant'}
                         isGenerating={chatState.isGenerating}
                         onConfirmPendingActions={handleConfirmPendingActions}
                         onCancelPendingActions={handleCancelPendingActions}
