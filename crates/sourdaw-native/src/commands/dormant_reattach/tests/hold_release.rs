@@ -17,6 +17,11 @@ use crate::host::dormant_attach_wake::{
 };
 use crate::state::locked_or_poisoned;
 
+/// The unload-all writer holds the plugin-runtime gate across a batch's
+/// attach, so the attach is refused; the writer letting the gate go is
+/// what attaches the instance, and nothing before it. Mutation: drop the
+/// `RuntimeGateRelease` the writer declares in `unload_all_plugin_runtimes`,
+/// and no event ever arrives.
 #[test]
 fn a_dormant_instance_the_unload_all_writer_refused_attaches_once_the_writer_lets_go() {
     let _gate_serial = serialize_against_exclusive_gate_holds();
@@ -68,6 +73,8 @@ fn a_dormant_instance_the_unload_all_writer_refused_attaches_once_the_writer_let
     worker.stop();
 }
 
+/// The defect itself: Play pressed while an editor close holds the
+/// instance's lease, and no edit after it. The release alone attaches it.
 #[test]
 fn a_dormant_instance_a_held_lease_refused_attaches_once_the_lease_is_released() {
     let _gate_serial = serialize_against_exclusive_gate_holds();
@@ -85,6 +92,9 @@ fn a_dormant_instance_a_held_lease_refused_attaches_once_the_lease_is_released()
     worker.stop();
 }
 
+/// The same for a dormant control call still inside the instance: here the
+/// editor drain's own snapshot, which holds a clone of every dormant
+/// runtime while it visits them.
 #[test]
 fn a_dormant_instance_a_call_in_flight_refused_attaches_once_the_call_lets_go() {
     let _gate_serial = serialize_against_exclusive_gate_holds();
@@ -107,6 +117,13 @@ fn a_dormant_instance_a_call_in_flight_refused_attaches_once_the_call_lets_go() 
     worker.stop();
 }
 
+/// An editor drain's snapshot covers every dormant instance, so letting go
+/// of one says nothing about an instance another call is still inside. Only
+/// the refused instance's own release may wake the re-attach, or a pass
+/// that refuses it again re-raises the drain, whose snapshot wakes the
+/// next pass, for as long as the call lasts. Mutation: have the release
+/// wake on any watched runtime left with only the map's reference, and the
+/// snapshots below make a wake due.
 #[test]
 fn letting_go_of_another_dormant_instance_does_not_wake_the_refused_ones_reattach() {
     let _gate_serial = serialize_against_exclusive_gate_holds();

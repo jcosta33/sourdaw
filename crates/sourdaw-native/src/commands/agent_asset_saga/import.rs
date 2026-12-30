@@ -6,12 +6,12 @@ use sha2::{Digest, Sha256};
 use super::handles::resolve_handle;
 use super::state::{
     hex_digest, new_saga_id, parse_owner, validate_handle_id, write_assets, OPERATION_IMPORT,
-    RegisteredAsset,
 };
 use super::types::{
     AgentAssetCompensation, AgentAssetDeclaredMetadata, AgentAssetFailureKind, AgentAssetMetadata,
     AgentAssetSagaError, AgentAssetSagaReceipt, AgentAssetSagaState, AssetHandleMode,
 };
+use super::RegisteredAsset;
 use crate::commands::filesystem::ensure_file_ipc_size;
 
 /// What the bytes say they are. WAV is recognised by parsing it, so a file
