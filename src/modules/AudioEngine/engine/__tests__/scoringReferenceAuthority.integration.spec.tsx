@@ -516,6 +516,9 @@ describe('Scoring saved reference reconstruction', () => {
         render(<TunerPanel deviceId={DEVICE_ID} />);
         const slider = screen.getByRole('slider', { name: 'Concert A reference' });
         const reference = 446;
+        act(() => {
+            detect(INITIAL_REFERENCE);
+        });
         const endY = 200 - ((reference - INITIAL_REFERENCE) / 90) * 150;
         fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientY: 200 });
         fireEvent.pointerMove(slider, { pointerId: 1, clientY: endY });
@@ -529,7 +532,6 @@ describe('Scoring saved reference reconstruction', () => {
         }
         const engine = runtime.audio.readAudioEngine();
         const originalStrip = engine.ensureTrackStrip(TRACK_ID);
-        scoringNode?.destroy();
         scoringNode = undefined;
         engine.removeTrackStrip(TRACK_ID);
         workletHosts.length = 0;
