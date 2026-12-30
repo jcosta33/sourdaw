@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -46,6 +47,7 @@ import {
 } from './aiWorkflowCommandPreflightFixture';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 const provider = vi.fn<(params: Record<string, unknown>) => Promise<unknown>>();
 const VOCAL_ID = 'track-lead-vocal';
