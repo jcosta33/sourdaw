@@ -530,11 +530,7 @@ async function prepareProjectSnapshotAuthority(
 
     let joinCleanupAccepted: boolean;
     try {
-        joinCleanupAccepted = await settlePendingJoinIdentityCleanupForSave(
-            recentKey,
-            project.projectId,
-            isCurrent
-        );
+        joinCleanupAccepted = await settlePendingJoinIdentityCleanupForSave(recentKey, project.projectId, isCurrent);
     } catch (cleanupError) {
         observeAbandonedIdentityMigration(
             identityMigrationOutcome,
