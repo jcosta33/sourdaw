@@ -80,6 +80,7 @@ Use the existing control components and their real states:
 - `DawDisplaySurface` for readouts and focused status.
 - `DawTabStrip` for tabs; `size="title"` stands them in a window's title row, and a tab's `lamp` marks it with a lamp whose label is read while it is on.
 - `DawPickButton` for a recessed field that shows a value and opens a menu or popover to pick another.
+- `DawValueReadout` for a value set by dragging or typing that reads large under its caption, with no knob, fader or card; `ValueField` is the compact field. Both take their drag and step keys from the same gesture.
 - `DawCompactInput` and `DawCompactSelect` with `size="sidebar"` for a 26px field or dropdown in a side panel.
 - `DawSegmentGroup` for one of a few choices side by side. It is a radio group: one tab stop, and the arrow keys choose.
 - `DawSwatchRow` for picking a colour from square chips; `spread` sets them across the full width.

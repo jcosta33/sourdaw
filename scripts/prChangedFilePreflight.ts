@@ -8,21 +8,13 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
+import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, isFormattingTarget, unsafeFormattingTarget } from './formattingSizeAdvisory.ts';
 import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
 import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
 import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
 
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.
-const SUPPORTED_PATH = /^(?:src\/.+\.tsx?|(?:scripts|electron|tests\/e2e)\/.+\.ts)$/u;
-const UNSAFE_CHARACTERS = '*?[]{}!\\:';
-
-function unsafeTarget(path: string): boolean {
-    return [...path].some((character) => {
-        const code = character.codePointAt(0)!;
-        return code < 32 || code === 127 || code === 0xfffd || UNSAFE_CHARACTERS.includes(character);
-    });
-}
 const MAX_BATCH_BYTES = 16_000;
 
 function changedTargets(root: string, diff: string): string[] {
@@ -36,7 +28,7 @@ function changedTargets(root: string, diff: string): string[] {
         if (/^[RC]/u.test(record.status)) {
             record = records[++index]!;
         }
-        if (record.status === 'D' || !SUPPORTED_PATH.test(record.path) || unsafeTarget(record.path)) {
+        if (record.status === 'D' || !isFormattingTarget(record.path) || unsafeFormattingTarget(record.path)) {
             continue;
         }
         if (lstatSync(resolve(root, record.path), { throwIfNoEntry: false })?.isFile()) {
@@ -220,13 +212,13 @@ async function formattingSuggestion(root: string, target: string, budget: Sugges
             }
         } else if (!stat.isFile()) {
             return;
-        } else if (stat.size > 64 * 1024) {
+        } else if (stat.size > FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
             reportOversizedFormattingSuggestion(target, budget);
             return;
         }
     }
     const source = readFileSync(path, 'utf8');
-    if (Buffer.byteLength(source) > 64 * 1024) {
+    if (Buffer.byteLength(source) > FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
         reportOversizedFormattingSuggestion(target, budget);
         return;
     }
@@ -238,7 +230,13 @@ async function formattingSuggestion(root: string, target: string, budget: Sugges
         const child = execFile(
             process.execPath,
             [prettier, '--stdin-filepath', target],
-            { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024, timeout: 2000, killSignal: 'SIGKILL' },
+            {
+                cwd: root,
+                encoding: 'utf8',
+                maxBuffer: FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+                timeout: 2000,
+                killSignal: 'SIGKILL',
+            },
             (error, stdout) => {
                 if (error || inputFailed) {
                     _resolve(null);
@@ -275,7 +273,7 @@ async function checkFormatting(root: string, batch: string[], budget: Suggestion
                     child.stderr.pause();
                     process.stderr.once('drain', () => child.stderr.resume());
                 }
-                if (!saturated && bytes + chunk.length <= 64 * 1024) {
+                if (!saturated && bytes + chunk.length <= FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
                     chunks.push(chunk);
                     bytes += chunk.length;
                 } else {
@@ -330,7 +328,11 @@ function checkQuality(root: string, targets: string[]): void {
             '--format=json',
             ...targets,
         ],
-        { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }
+        {
+            cwd: root,
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+        }
     );
     if (result.error) {
         throw result.error;

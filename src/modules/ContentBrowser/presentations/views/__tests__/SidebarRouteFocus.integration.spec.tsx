@@ -78,15 +78,15 @@ describe('Sidebar route focus across browser tabs', () => {
         const opener = screen.getByRole('button', { name: 'EQ & Filter' });
         opener.focus();
         fireEvent.click(opener);
-        expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'EQ & Filter, back' })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Instruments' }));
         expect(screen.getByRole('button', { name: /^My Presets/ })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /back$/i })).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
-        expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(screen.getByRole('button', { name: 'EQ & Filter, back' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'EQ & Filter, back' }));
         expect(screen.getByRole('button', { name: 'EQ & Filter' })).toHaveFocus();
 
         const nextOpener = screen.getByRole('button', { name: 'MIDI Effects' });
@@ -94,7 +94,7 @@ describe('Sidebar route focus across browser tabs', () => {
         fireEvent.click(nextOpener);
         fireEvent.click(screen.getByRole('tab', { name: 'Instruments' }));
         fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        fireEvent.click(screen.getByRole('button', { name: 'MIDI Effects, back' }));
         expect(screen.getByRole('button', { name: 'MIDI Effects' })).toHaveFocus();
     });
 
@@ -104,15 +104,15 @@ describe('Sidebar route focus across browser tabs', () => {
         const opener = screen.getByRole('button', { name: /^My Presets/ });
         opener.focus();
         fireEvent.click(opener);
-        expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'My Presets, back' })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
         expect(screen.getByRole('button', { name: 'EQ & Filter' })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /back$/i })).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Instruments' }));
-        expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(screen.getByRole('button', { name: 'My Presets, back' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'My Presets, back' }));
         expect(screen.getByRole('button', { name: /^My Presets/ })).toHaveFocus();
     });
 });

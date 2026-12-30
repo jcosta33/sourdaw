@@ -16,10 +16,11 @@ import {
 import { getNotesForClip, setPianoRollGridSnap, setStepRecordBeat } from '#/modules/MIDI/useCases';
 
 import { ROW_HEIGHT } from '../../helpers/pianoRollConstants';
+import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 import { usePianoRollInteractions } from '../usePianoRollInteractions';
 
 const ROW = 16;
-const RULER = 22;
+const RULER = 18;
 const BEAT_W = 40;
 const CLICKED_PITCH = 64;
 
@@ -34,6 +35,7 @@ const Harness = (): ReactElement => {
     const handlers = usePianoRollInteractions({
         canvasRef,
         scrollRef: { current: null },
+        pointed: createPianoRollPointedSignal(),
         clipId: 'clip-1',
         trackId: 'track-1',
         notes: midi.notesByClipId['clip-1'] ?? [],

@@ -32,6 +32,7 @@ function makeEngine() {
 function makeComposite(context: AudioContext): MasterDisplayAnalysers {
     return {
         context,
+        analysisBus: context.createGain(),
         mono: context.createAnalyser(),
         spectrum: context.createAnalyser(),
         left: context.createAnalyser(),
