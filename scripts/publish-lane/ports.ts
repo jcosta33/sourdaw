@@ -31,9 +31,13 @@ import {
     parseBranchPullRequests,
     parseMarkedPullRequestReady,
 } from '../pullRequestReadiness.ts';
+import {
+    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+    formattingGrowthWarnings,
+    isFormattingAdvisoryRow,
+} from '../formattingSizeAdvisory.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite, sharedConfigWriteEnv } from '../sharedGitConfig.ts';
-import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, formattingGrowthWarnings, isFormattingAdvisoryRow } from '../formattingSizeAdvisory.ts';
 import {
     assertStackAcyclic,
     parseStackParents,
@@ -251,10 +255,9 @@ function createGitWritePort(
                     console.log('Consider splitting independent changes.');
                 }
                 const formattingRows = result.rows;
-                const objects = formattingRows
-                    .filter(isFormattingAdvisoryRow)
-                    .flatMap((row) => [row.old?.oid, row.next?.oid])
-                    .filter((oid): oid is string => oid !== undefined);
+                const candidateRows = formattingRows.filter(isFormattingAdvisoryRow);
+                const objectCandidates = candidateRows.flatMap((row) => [row.old?.oid, row.next?.oid]);
+                const objects = objectCandidates.filter((oid): oid is string => oid !== undefined);
                 const sizes = readBlobSizes(lane, objects, shell.executables.git);
                 const warnings = formattingGrowthWarnings(formattingRows, sizes);
                 if (warnings.length > 0) {

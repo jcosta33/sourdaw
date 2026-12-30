@@ -14,7 +14,7 @@ export function isFormattingTarget(path: string): boolean {
 const UNSAFE_CHARACTERS = '*?[]{}!\\:';
 
 export function unsafeFormattingTarget(path: string): boolean {
-    return [...path].some((character) => {
+    return Array.from(path).some((character) => {
         const code = character.codePointAt(0)!;
         return code < 32 || code === 127 || code === 0xfffd || UNSAFE_CHARACTERS.includes(character);
     });
@@ -54,16 +54,15 @@ export function formattingGrowthWarnings(
     rows: readonly FormattingSizeRow[],
     sizes: ReadonlyMap<string, number | undefined>
 ): string[] {
-    return rows
-        .filter(isFormattingAdvisoryRow)
-        .filter((row) =>
-            shouldWarnFormattingGrowth(
-                row.old?.oid,
-                row.next?.oid,
-                (objects) => new Map(objects.map((object) => [object, sizes.get(object)]))
-            )
-        )
-        .map((row) => row.path);
+    const candidateRows = rows.filter(isFormattingAdvisoryRow);
+    const warnings: string[] = [];
+    for (const row of candidateRows) {
+        const readSizes = (objects: string[]) => new Map(objects.map((object) => [object, sizes.get(object)]));
+        if (shouldWarnFormattingGrowth(row.old?.oid, row.next?.oid, readSizes)) {
+            warnings.push(row.path);
+        }
+    }
+    return warnings;
 }
 
 export function isFormattingAdvisoryRow(row: FormattingSizeRow): boolean {

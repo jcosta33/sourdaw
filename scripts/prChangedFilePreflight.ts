@@ -8,14 +8,14 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
-import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
-import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
-import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
 import {
     FORMAT_DIAGNOSTIC_BYTE_LIMIT,
     isFormattingTarget,
     unsafeFormattingTarget,
 } from './formattingSizeAdvisory.ts';
+import { parseQualityReport, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
+import { parseChangedRecords, readCheckoutDiff } from './prValidationScopeCheckout.ts';
+import { buildPublicPluginsArgv, expectedPluginFiles, lintThreads } from './runLint.ts';
 
 // Git pathspecs, Prettier and Oxlint interpret metacharacters in target names.
 // Leave those names to the existing full validation rather than broadening a target.

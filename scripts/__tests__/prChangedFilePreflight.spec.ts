@@ -5,7 +5,6 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { afterEach, expect, it } from 'vitest';
 
-import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 import {
     FORMAT_DIAGNOSTIC_BYTE_LIMIT,
     formattingGrowthWarnings,
@@ -13,6 +12,7 @@ import {
     shouldWarnFormattingGrowth,
     unsafeFormattingTarget,
 } from '../formattingSizeAdvisory.ts';
+import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 
 const repository = resolve(import.meta.dirname, '../..');
 const entry = join(repository, 'scripts/prChangedFilePreflight.ts');
