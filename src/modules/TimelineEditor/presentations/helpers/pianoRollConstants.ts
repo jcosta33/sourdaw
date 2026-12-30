@@ -58,12 +58,8 @@ export const getPianoRollContentHeight = (rowCount: number, rowHeight = ROW_HEIG
 export const getPianoRollRowTop = (row: number, rowHeight = ROW_HEIGHT): number => RULER_HEIGHT + row * rowHeight;
 
 /** Preserve the visible pitch and its within-row position when the pitch scale changes. */
-export const getPianoRollZoomAnchor = (scrollTop: number, oldHeight: number, newHeight: number): number => {
-    if (scrollTop <= RULER_HEIGHT) {
-        return scrollTop;
-    }
-    return RULER_HEIGHT + Math.floor(((scrollTop - RULER_HEIGHT) / oldHeight) * newHeight);
-};
+export const getPianoRollZoomAnchor = (scrollTop: number, oldHeight: number, newHeight: number): number =>
+    Math.floor((scrollTop / oldHeight) * newHeight);
 
 /** Clamp a scroll anchor to the browser viewport's current content bounds. */
 export const clampPianoRollScrollTop = (

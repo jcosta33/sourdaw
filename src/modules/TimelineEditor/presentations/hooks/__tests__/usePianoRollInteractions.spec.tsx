@@ -714,14 +714,37 @@ describe('usePianoRollInteractions', () => {
         it('treats the ruler as covering the rows scrolled under it', () => {
             const viewport = document.createElement('div');
             Object.defineProperty(viewport, 'scrollTop', { value: 640, configurable: true });
-            const { canvas } = renderRoll({ scrollRef: { current: viewport } });
+            const { canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('hidden', 88, 0, 4)],
+            });
 
             fireEvent.mouseDown(canvas, { clientX: 45, clientY: 640 + 10 });
             fireEvent.mouseUp(canvas, { clientX: 45, clientY: 640 + 10 });
             fireEvent.doubleClick(canvas, { clientX: 45, clientY: 640 + 10 });
 
             expect(mocks.addMidiNote).not.toHaveBeenCalled();
+            expect(mocks.removeMidiNote).not.toHaveBeenCalled();
             expect(setSelectedNoteIds).not.toHaveBeenCalled();
+        });
+
+        it('neither points at nor auditions a note hovered under the scrolled ruler', () => {
+            vi.useFakeTimers();
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 640, configurable: true });
+            const pointed = createPianoRollPointedSignal();
+            const { canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('hidden', 88, 0, 4)],
+                notePreviewEnabled: true,
+                pointed,
+            });
+
+            fireEvent.mouseMove(canvas, { clientX: 45, clientY: 640 + 10 });
+            vi.advanceTimersByTime(1000);
+
+            expect(pointed.get()).toBeNull();
+            expect(mocks.playAuditionNote).not.toHaveBeenCalled();
         });
 
         it('reports the pointed row and note, and nothing over the ruler or outside the roll', () => {
@@ -909,6 +932,41 @@ describe('usePianoRollInteractions', () => {
             fireEvent.mouseUp(canvas, { clientX: 100, clientY: yForPitch(60) - ROW });
 
             expect(mocks.moveMidiNote).toHaveBeenCalledWith('clip-1', 'n1', 61, 2);
+        });
+
+        it('stops a note dragged into the scrolled ruler at the first shown row, and points there', () => {
+            const viewport = document.createElement('div');
+            // Row 18 (pitch 109) starts 2px above the ruler's lower edge.
+            Object.defineProperty(viewport, 'scrollTop', { value: 290, configurable: true });
+            const pointed = createPianoRollPointedSignal();
+            const { args, canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('n1', 105, 2, 2)],
+                pointed,
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 100, clientY: yForPitch(105) + 4 });
+            fireEvent.mouseMove(canvas, { clientX: 100, clientY: 295 });
+
+            expect(args.dragPreviewRef.current?.pitchDelta).toBe(4);
+            expect(pointed.get()).toEqual({ pitch: 109, noteId: 'n1' });
+        });
+
+        it('stops a selection box dragged into the scrolled ruler at the first shown row', () => {
+            const viewport = document.createElement('div');
+            Object.defineProperty(viewport, 'scrollTop', { value: 300, configurable: true });
+            const { args, canvas } = renderRoll({
+                scrollRef: { current: viewport },
+                notes: [makeNote('shown', 109, 1, 1), makeNote('hidden', 110, 1, 1)],
+            });
+
+            fireEvent.mouseDown(canvas, { clientX: 200, clientY: yForPitch(105) });
+            fireEvent.mouseMove(canvas, { clientX: 10, clientY: 200 });
+            const boxTop = args.rubberBandRef.current?.y;
+            fireEvent.mouseUp(canvas, { clientX: 10, clientY: 200 });
+
+            expect(boxTop).toBe(300);
+            expect(setSelectedNoteIds).toHaveBeenLastCalledWith(new Set(['shown']));
         });
 
         it('alt-drag duplicates: original stays, copy lands at the offset position', () => {

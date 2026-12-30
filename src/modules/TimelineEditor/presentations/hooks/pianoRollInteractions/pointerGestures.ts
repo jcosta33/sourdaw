@@ -30,7 +30,7 @@ import {
     storedNoteId,
     toContentX,
 } from './interactionModel';
-import { isUnderRuler, resolvePointed } from './pointedRow';
+import { isUnderRuler, pointDraggedRow, resolvePointed } from './pointedRow';
 import { handlePianoRollMouseUp } from './pointerRelease';
 import { clearHoverAudition, updateHoverNotePreview } from './usePianoRollInteractionLifecycle';
 
@@ -421,7 +421,9 @@ function handleMovePointerMove(
     const anchorOrigRow = visiblePitches.indexOf(drag.origPitch);
     let targetPitch = drag.origPitch;
     if (anchorOrigRow !== -1) {
-        const anchorNewRow = Math.max(0, Math.min(visiblePitches.length - 1, anchorOrigRow + deltaRow));
+        // Half-row rounding alone could still carry the note one row up, under the ruler.
+        const firstShownRow = Math.floor((args.scrollRef.current?.scrollTop ?? 0) / args.rowHeight);
+        const anchorNewRow = Math.max(firstShownRow, Math.min(visiblePitches.length - 1, anchorOrigRow + deltaRow));
         const nextPitch = visiblePitches[anchorNewRow];
         if (nextPitch !== undefined) {
             targetPitch = nextPitch;
@@ -517,7 +519,9 @@ function handleActiveDragPointerMove(
     }
     const rect = canvas.getBoundingClientRect();
     const x = toContentX(ctx.args.scrollRef, event.clientX, rect);
-    const noteY = event.clientY - rect.top - getPianoRollRowTop(0);
+    const firstShownY = ctx.args.scrollRef.current?.scrollTop ?? 0;
+    const noteY = Math.max(firstShownY, event.clientY - rect.top - getPianoRollRowTop(0));
+    pointDraggedRow(ctx, noteY + getPianoRollRowTop(0), drag.noteId);
 
     if (drag.mode === 'rubber-band') {
         ctx.args.rubberBandRef.current = {

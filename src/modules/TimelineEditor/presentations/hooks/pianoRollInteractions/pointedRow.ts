@@ -29,3 +29,11 @@ export function resolvePointed(
     }
     return { pitch, noteId: null };
 }
+
+/** During a drag the pointed row follows the pointer while the dragged note stays the pointed one. */
+export function pointDraggedRow(ctx: PianoRollInteractionContext, rawY: number, noteId: string | null): void {
+    const row = resolvePointed(ctx, rawY, null);
+    if (row) {
+        ctx.args.pointed.set({ pitch: row.pitch, noteId });
+    }
+}

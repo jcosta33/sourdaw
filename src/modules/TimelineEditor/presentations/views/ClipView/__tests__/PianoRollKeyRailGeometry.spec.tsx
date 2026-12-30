@@ -158,27 +158,38 @@ describe('PianoRoll key rail geometry', () => {
         const canvas = screen.getByLabelText('Piano roll editor');
         Object.defineProperty(scroller, 'scrollHeight', { value: 5000, configurable: true });
         Object.defineProperty(scroller, 'clientHeight', { value: 200, configurable: true });
-        scroller.scrollTop = 18 + 67 * 16 + 15;
+        scroller.scrollTop = 67 * 16 + 15;
         scroller.scrollLeft = 120;
         fireEvent.click(screen.getByText('large rows'));
-        expect(scroller.scrollTop).toBe(18 + 67 * 32 + 30);
+        expect(scroller.scrollTop).toBe(67 * 32 + 30);
         expect(scroller.scrollLeft).toBe(120);
         expect(pxOf(rail.style.height)).toBe(18 + 128 * 32);
         expect(pxOf(canvas.style.height)).toBe(18 + 128 * 32);
-        scroller.scrollTop = 18 + 67 * 32 + 31;
+        scroller.scrollTop = 67 * 32 + 31;
         fireEvent.click(screen.getByText('small rows'));
-        expect(scroller.scrollTop).toBe(18 + 67 * 8 + 7);
+        expect(scroller.scrollTop).toBe(67 * 8 + 7);
         expect(pxOf(rail.style.height)).toBe(18 + 128 * 8);
         expect(pxOf(canvas.style.height)).toBe(18 + 128 * 8);
     });
 
-    it('keeps the viewport position inside the ruler', () => {
+    it.each([
+        { button: 'large rows', rowHeight: 32 },
+        { button: 'small rows', rowHeight: 8 },
+    ])('keeps the pitch at the ruler edge when zooming to $rowHeight px rows', ({ button, rowHeight }) => {
         const { scroller } = renderRoll();
         Object.defineProperty(scroller, 'scrollHeight', { value: 5000, configurable: true });
         Object.defineProperty(scroller, 'clientHeight', { value: 200, configurable: true });
-        scroller.scrollTop = 12;
-        fireEvent.click(screen.getByText('small rows'));
-        expect(scroller.scrollTop).toBe(12);
+        const visiblePitches = getVisiblePitches('chromatic', 0, false);
+        const pitchAtRulerEdge = (height: number): number | undefined => {
+            const row = getPianoRollRowAtY(scroller.scrollTop + RULER_HEIGHT, visiblePitches.length, height);
+            return visiblePitches[row ?? -1];
+        };
+        scroller.scrollTop = 69 * 16 + 1;
+        const before = pitchAtRulerEdge(16);
+
+        fireEvent.click(screen.getByText(button));
+
+        expect(pitchAtRulerEdge(rowHeight)).toBe(before);
     });
 
     it('places each key label on the canvas row of its pitch and sizes the rail to the canvas', () => {
