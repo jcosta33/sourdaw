@@ -18,10 +18,7 @@ function TooltipTrigger({ ...props }: ComponentProps<typeof TooltipPrimitive.Tri
     return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
 }
 
-function TooltipContent({
-    sideOffset = 6,
-    ...props
-}: ClosedProps<ComponentProps<typeof TooltipPrimitive.Content>>) {
+function TooltipContent({ sideOffset = 6, ...props }: ClosedProps<ComponentProps<typeof TooltipPrimitive.Content>>) {
     return (
         <TooltipPrimitive.Portal>
             <TooltipPrimitive.Content

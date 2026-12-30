@@ -235,11 +235,7 @@ export function DialogFooter({
 
 export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
     return (
-        <DialogPrimitive.Title
-            data-slot="dialog-title"
-            className={cn('text-lg leading-none', className)}
-            {...props}
-        />
+        <DialogPrimitive.Title data-slot="dialog-title" className={cn('text-lg leading-none', className)} {...props} />
     );
 }
 
