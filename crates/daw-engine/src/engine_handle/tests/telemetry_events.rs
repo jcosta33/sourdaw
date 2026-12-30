@@ -57,8 +57,7 @@ fn drain_engine_events_reports_output_before_input() {
 fn drain_engine_events_reports_a_capture_refusal_once() {
     let (command_tx, _command_rx) = RingBuffer::new(1);
     let (_diagnostics_tx, diagnostics_reader) = active_midi_rt_diagnostics_channel();
-    let (_timeline_diagnostics_tx, timeline_diagnostics_reader) =
-        timeline_rt_diagnostics_channel();
+    let (_timeline_diagnostics_tx, timeline_diagnostics_reader) = timeline_rt_diagnostics_channel();
     let (_graph_progress_tx, graph_progress_reader) = graph_progress_channel();
     let (_transport_position_tx, transport_position_reader) = transport_position_channel();
     let (_meter_tx, meter_reader) = meter_channel();

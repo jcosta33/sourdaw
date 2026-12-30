@@ -72,8 +72,7 @@ pub(super) fn handle_with_live_diagnostics_input(
 ) {
     let (command_tx, command_rx) = RingBuffer::new(capacity);
     let (diagnostics_tx, diagnostics_reader) = active_midi_rt_diagnostics_channel();
-    let (_timeline_diagnostics_tx, timeline_diagnostics_reader) =
-        timeline_rt_diagnostics_channel();
+    let (_timeline_diagnostics_tx, timeline_diagnostics_reader) = timeline_rt_diagnostics_channel();
     let (_graph_progress_tx, graph_progress_reader) = graph_progress_channel();
     let (_transport_position_tx, transport_position_reader) = transport_position_channel();
     let (_meter_tx, meter_reader) = meter_channel();
@@ -114,8 +113,7 @@ pub(super) fn engine_handle_with_live_event_producers(
 ) -> (EngineHandle, Producer<EngineEvent>, Producer<EngineEvent>) {
     let (command_tx, _command_rx) = RingBuffer::new(capacity);
     let (_diagnostics_tx, diagnostics_reader) = active_midi_rt_diagnostics_channel();
-    let (_timeline_diagnostics_tx, timeline_diagnostics_reader) =
-        timeline_rt_diagnostics_channel();
+    let (_timeline_diagnostics_tx, timeline_diagnostics_reader) = timeline_rt_diagnostics_channel();
     let (_graph_progress_tx, graph_progress_reader) = graph_progress_channel();
     let (_transport_position_tx, transport_position_reader) = transport_position_channel();
     let (_meter_tx, meter_reader) = meter_channel();

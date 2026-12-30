@@ -14,12 +14,8 @@ use super::*;
 fn a_refused_collision_returns_its_ledger_slot_on_the_next_observation() {
     let (mut engine, command_rx, diagnostics_tx) = handle_with_live_diagnostics_input(16);
     let (retired_tx, _retired_rx) = RingBuffer::new(16);
-    let mut scheduler = AudioScheduler::with_midi_rt_diagnostics(
-        command_rx,
-        retired_tx,
-        48_000.0,
-        diagnostics_tx,
-    );
+    let mut scheduler =
+        AudioScheduler::with_midi_rt_diagnostics(command_rx, retired_tx, 48_000.0, diagnostics_tx);
 
     engine.add_effect(7, "knead").expect("the device registers");
     scheduler.update_graph();
@@ -75,12 +71,8 @@ fn a_refused_collision_returns_its_ledger_slot_on_the_next_observation() {
 fn a_refused_master_chain_sink_returns_its_ledger_slot_on_the_next_observation() {
     let (mut engine, command_rx, diagnostics_tx) = handle_with_live_diagnostics_input(16);
     let (retired_tx, _retired_rx) = RingBuffer::new(16);
-    let mut scheduler = AudioScheduler::with_midi_rt_diagnostics(
-        command_rx,
-        retired_tx,
-        48_000.0,
-        diagnostics_tx,
-    );
+    let mut scheduler =
+        AudioScheduler::with_midi_rt_diagnostics(command_rx, retired_tx, 48_000.0, diagnostics_tx);
 
     let before = engine.registered_effect_count();
     engine
@@ -124,12 +116,8 @@ fn a_refused_master_chain_sink_returns_its_ledger_slot_on_the_next_observation()
 fn repeated_collisions_leave_the_ledger_on_the_table_population_it_counts() {
     let (mut engine, command_rx, diagnostics_tx) = handle_with_live_diagnostics_input(32);
     let (retired_tx, _retired_rx) = RingBuffer::new(32);
-    let mut scheduler = AudioScheduler::with_midi_rt_diagnostics(
-        command_rx,
-        retired_tx,
-        48_000.0,
-        diagnostics_tx,
-    );
+    let mut scheduler =
+        AudioScheduler::with_midi_rt_diagnostics(command_rx, retired_tx, 48_000.0, diagnostics_tx);
 
     for id in 7..=8 {
         engine

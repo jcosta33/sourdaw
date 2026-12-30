@@ -12,8 +12,8 @@
 pub mod audio_thread;
 pub mod capture;
 mod capture_clock;
-mod project_take;
 mod engine_handle;
+mod project_take;
 #[cfg(feature = "command-capture-fixture")]
 pub use audio_thread::CaptureLifecycleDriver;
 pub use audio_thread::{
