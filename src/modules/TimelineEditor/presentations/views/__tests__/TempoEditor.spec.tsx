@@ -570,6 +570,22 @@ describe('TempoEditor', () => {
         expect(note).toHaveTextContent('A meter event at beat 0 currently overrides it.');
     });
 
+    it('should show the project base scope note as its heading alone when nothing overrides it', () => {
+        mockState.timeSignatureControl.editingTimeSig = true;
+        mockState.timeSignatureControl.timeSigEditTarget = {
+            kind: 'base',
+            initialNumerator: 4,
+            initialDenominator: 4,
+            hasBeatZeroOverride: false,
+        };
+        render(<TempoEditor />);
+
+        const note = screen.getByRole('note', { name: 'Time signature edit scope' });
+        expect(note).toHaveTextContent(/^Project base meter$/);
+        expect(screen.getByLabelText('Time signature numerator')).toHaveAttribute('aria-describedby', note.id);
+        expect(screen.getByLabelText('Time signature denominator')).toHaveAccessibleDescription('Project base meter');
+    });
+
     it('should render "No tempo changes" when the map is open and empty', () => {
         mockState.mapOpen = true;
         render(<TempoEditor />);

@@ -87,11 +87,11 @@ function TimeSigScopeNote({
             ) : (
                 <>
                     <div className="font-semibold text-foreground">Project base meter</div>
-                    <div className="text-muted-foreground">
-                        {target?.hasBeatZeroOverride
-                            ? 'Updates the project starting meter. A meter event at beat 0 currently overrides it.'
-                            : 'Updates the project-wide starting time signature.'}
-                    </div>
+                    {target?.hasBeatZeroOverride ? (
+                        <div className="text-muted-foreground">
+                            Updates the project starting meter. A meter event at beat 0 currently overrides it.
+                        </div>
+                    ) : null}
                 </>
             )}
         </div>
