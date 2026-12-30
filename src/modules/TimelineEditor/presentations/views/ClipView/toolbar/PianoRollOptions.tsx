@@ -7,6 +7,7 @@ import { DawMenuButton, DawMenuControlRow, DawMenuSeparator } from '#/components
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
 
 import { TOOL_ROW_PART_WIDTH } from '../../../helpers/fitPianoRollToolbar';
 import { MPE_EXPRESSION_LANES, type MpeExpressionLane } from '../../../helpers/mpeAvailability';
@@ -228,7 +229,7 @@ function OptionsKey({ asIcon, triggerRef }: OptionsKeyProps): ReactElement {
     }
 
     return (
-        <Tooltip>
+        <Tooltip open={asIcon ? undefined : false}>
             <PopoverTrigger asChild>
                 <TooltipTrigger asChild>
                     <Button
@@ -237,7 +238,11 @@ function OptionsKey({ asIcon, triggerRef }: OptionsKeyProps): ReactElement {
                         variant={asIcon ? 'ghost' : undefined}
                         size={asIcon ? 'icon-sm' : 'bar'}
                         lamp={false}
-                        className="ml-auto shrink-0 gap-1.5"
+                        // The flat key has no pressed-in look of its own for an open list.
+                        className={cn(
+                            'ml-auto shrink-0 gap-1.5',
+                            asIcon && 'aria-expanded:daw-key-on aria-expanded:text-text-primary'
+                        )}
                         style={{ width: asIcon ? TOOL_ROW_PART_WIDTH.optionsIcon : TOOL_ROW_PART_WIDTH.options }}
                         aria-label={asIcon ? 'Options' : undefined}
                         data-testid="toolbar-options"

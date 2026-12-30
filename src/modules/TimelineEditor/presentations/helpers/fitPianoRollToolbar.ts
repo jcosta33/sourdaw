@@ -2,8 +2,6 @@
 export const TOOL_ROW_PART_WIDTH = {
     /** What the row keeps for the clip slot, so that its name stays readable. */
     slotMin: 100,
-    /** The slot's own minimum, the last floor in a row narrower than the parts need. */
-    slotFloor: 44,
     slot: 128,
     slotMax: 180,
     toolKey: 28,

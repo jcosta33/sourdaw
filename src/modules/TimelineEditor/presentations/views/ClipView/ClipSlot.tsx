@@ -14,8 +14,6 @@ import {
 } from '#/components/ui/dropdown-menu';
 import { cn } from '#/utils/Styles/cn';
 
-import { TOOL_ROW_PART_WIDTH } from '../../helpers/fitPianoRollToolbar';
-
 import { TOOL_SLOT_CLASS_NAME } from './toolSlotClassName';
 
 /** The clips open in the piano roll together, and which of them takes new notes. */
@@ -44,7 +42,7 @@ type ClipSlotProps = {
 };
 
 /** The tool row around the slot lowers the ceiling where it has no width to spare. */
-const SLOT_CLASS_NAME = cn(TOOL_SLOT_CLASS_NAME, 'max-w-[var(--clip-slot-max,180px)] shrink grow basis-32');
+const SLOT_CLASS_NAME = cn(TOOL_SLOT_CLASS_NAME, 'min-w-24 max-w-[var(--clip-slot-max,180px)] shrink grow basis-32');
 /** Tighter while other open clips are counted, so the count is whole at the slot's smallest. */
 const COUNTING_SLOT_CLASS_NAME = cn(SLOT_CLASS_NAME, 'gap-0.5 px-1');
 
@@ -200,7 +198,6 @@ export const ClipSlot = ({
                     variant="bare"
                     size="bare"
                     className={shown.otherOpenCount > 0 ? COUNTING_SLOT_CLASS_NAME : SLOT_CLASS_NAME}
-                    style={{ minWidth: TOOL_ROW_PART_WIDTH.slotFloor }}
                 >
                     <span className="min-w-0 flex-1 truncate text-left text-[12.5px] leading-4" title={shown.name}>
                         {shown.name}
