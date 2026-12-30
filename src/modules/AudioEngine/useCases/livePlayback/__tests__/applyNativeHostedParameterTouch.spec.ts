@@ -8,7 +8,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack, setVcaRuntimeProjectionDependencies } from '#/modules/Arrangement/useCases';
-import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { createCrdtDoc, registerCrdtStorageRuntime, removeCrdtDoc } from '#/modules/CrdtDocument/useCases';
 
@@ -21,6 +20,7 @@ import {
 import { stoppedEngineTransportPosition, type EngineTransportPosition } from '../../../models/EngineTransportPosition';
 import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { applyNativeHostedParameterTouch } from '../applyNativeHostedParameterTouch';
 import { armNativeLiveAutomationWriter } from '../armNativeLiveAutomationWriter';
 import { disarmNativeLiveAutomationWriter } from '../disarmNativeLiveAutomationWriter';
