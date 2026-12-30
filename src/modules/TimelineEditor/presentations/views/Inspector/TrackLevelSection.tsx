@@ -78,6 +78,8 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
 
     const activeGain = localGain !== null ? localGain : track.gain;
     const activePan = localPan !== null ? localPan : track.pan;
+    const panReadout = formatPan(activePan);
+    const panLearnRowClassName = cn('mt-0.5', LEARN_KEY_LEADING_CLASS_NAME);
 
     return (
         <div>
@@ -167,17 +169,15 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                         <Row gap={3} className="w-full">
                             <Stack justify="center" grow gap={1.5} className="min-w-0">
                                 <span className="text-[10px] font-medium text-foreground truncate w-full">Pan</span>
-                                <span className="text-[10px] font-mono text-muted-foreground">
-                                    {formatPan(activePan)}
-                                </span>
-                                <Row gap={1.5} className={cn('mt-0.5', LEARN_KEY_LEADING_CLASS_NAME)}>
+                                <span className="text-[10px] font-mono text-muted-foreground">{panReadout}</span>
+                                <Row gap={1.5} className={panLearnRowClassName}>
                                     <MidiLearnButton targetType="trackPan" trackId={track.id} />
                                 </Row>
                                 <PlayingMixerValue
                                     trackId={track.id}
                                     automationMode={track.automationMode}
                                     parameter="pan"
-                                    baseValue={formatPan(activePan)}
+                                    baseValue={panReadout}
                                 />
                             </Stack>
                             <Row
