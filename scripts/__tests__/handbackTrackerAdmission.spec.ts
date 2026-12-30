@@ -112,8 +112,8 @@ describe('handback admission', () => {
         let error: unknown;
         try {
             assertNoHandbackSuccessor(request, proof, openGh([[]], 0), () => worktree);
-        } catch (caught) {
-            error = caught;
+        } catch (error_) {
+            error = error_;
         }
         expect(error).toBeInstanceOf(Error);
         const message = error instanceof Error ? error.message : '';

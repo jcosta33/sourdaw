@@ -113,7 +113,7 @@ it('refuses a delivered worktree through the normal CLI without tracker mutation
     const gh: Gh = (args) => {
         const query = queryValue(args);
         if (args.includes('graphql') && query.includes('originHeads:ref')) {
-            const prefixes = [...query.matchAll(/(r\d+):refs/g)].map((match) => match[1]);
+            const prefixes = Array.from(query.matchAll(/(r\d+):refs/g), (match) => match[1]);
             return JSON.stringify({
                 data: {
                     repository: {
@@ -138,7 +138,13 @@ it('refuses a delivered worktree through the normal CLI without tracker mutation
         readState: () => state,
         verifyDelivery: () => proof,
         assertNoSuccessor: (candidate) =>
-            assertNoHandbackSuccessor(request, candidate, gh, () => worktree, () => refInventory),
+            assertNoHandbackSuccessor(
+                request,
+                candidate,
+                gh,
+                () => worktree,
+                () => refInventory
+            ),
         readIntent: () => null,
         writeIntent,
         readCompletion: () => null,
