@@ -171,7 +171,89 @@ describe('createSidechainRouting', () => {
         expect(sourceTap.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
         expect(delays[0]?.connect).toHaveBeenCalledExactlyOnceWith(gains[0]);
         expect(gains[0]?.connect).toHaveBeenCalledExactlyOnceWith(readyInput, 0, 1);
-        expect(detectorInput.connect).not.toHaveBeenCalled();
+    });
+
+    it.each(['builtin-compressor', 'gluten'])('rejects an unadmitted two-input %s endpoint', (deviceType) => {
+        const { routing, gains, strips } = createFixture();
+        const target = createStrip([{ deviceId: 'sc', type: deviceType, inputNode: createFakeNode(2) }]);
+        strips.set('dst', target.strip);
+
+        routing.wireRoute('src', 'dst', 'sc');
+        routing.reconnectTrack('dst', target.strip);
+
+        expect(gains).toHaveLength(0);
+        expect(routing.pendingRoutes.size).toBe(0);
+        expect(routing.connectionCount()).toBe(0);
+    });
+
+    it.each([
+        [-0.25, 0],
+        [0.03, 0.03],
+        [3, 1],
+    ] as const)('starts a delayed key at its resolved %s-second alignment clamped to %s', (resolved, expected) => {
+        const { routing, delays, detectorInput, strips } = createFixture();
+        detectorInput.numberOfInputs = 1;
+        routing.wireRoute('src', 'dst', 'sc');
+        const resolver = vi.fn(() => resolved);
+        routing.refreshAlignment(resolver);
+        const target = createStrip([
+            { deviceId: 'sc', type: 'builtin-sidechain-compressor', inputNode: createFakeNode(2) },
+        ]);
+        strips.set('dst', target.strip);
+
+        routing.reconnectTrack('dst', target.strip);
+        routing.refreshAlignment(resolver);
+
+        expect(resolver).toHaveBeenCalledWith({ sourceTrackId: 'src', targetTrackId: 'dst', targetDeviceId: 'sc' });
+        expect(delays[0]?.delayTime.value).toBe(expected);
+        expect(delays[0]?.delayTime.linearRampToValueAtTime).not.toHaveBeenCalled();
+    });
+
+    it('retires a replaced detector and keeps its intent until the new endpoint is ready', () => {
+        const { routing, gains, delays, sourceTap, strips, published } = createFixture();
+        routing.wireRoute('src', 'dst', 'sc');
+        routing.refreshAlignment(() => 0.03);
+        const placeholder = createStrip([
+            { deviceId: 'sc', type: 'builtin-sidechain-compressor', inputNode: createFakeNode() },
+        ]);
+        strips.set('dst', placeholder.strip);
+
+        routing.reconnectTrack('dst', placeholder.strip);
+
+        expect(sourceTap.disconnect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(delays[0]?.disconnect).toHaveBeenCalledTimes(1);
+        expect(gains[0]?.disconnect).toHaveBeenCalledTimes(1);
+        expect(routing.connectionCount()).toBe(0);
+        expect(routing.pendingRoutes.has('src→sc')).toBe(true);
+
+        const input = createFakeNode(2);
+        const ready = createStrip([{ deviceId: 'sc', type: 'builtin-sidechain-compressor', inputNode: input }]);
+        strips.set('dst', ready.strip);
+        routing.reconnectTrack('dst', ready.strip);
+        routing.reconnectTrack('dst', ready.strip);
+
+        expect(gains).toHaveLength(2);
+        expect(gains[1]?.connect).toHaveBeenCalledExactlyOnceWith(input, 0, 1);
+        expect(delays[1]?.delayTime.value).toBe(0.03);
+        expect(routing.connectionCount()).toBe(1);
+        expect(routing.pendingRoutes.size).toBe(0);
+        expect(published).toEqual([true]);
+    });
+
+    it('materializes a queued key when its source strip becomes available', () => {
+        const { routing, gains, delays, strips } = createFixture();
+        strips.delete('src');
+        routing.wireRoute('src', 'dst', 'sc');
+        expect(routing.pendingRoutes.has('src→sc')).toBe(true);
+        const source = createStrip();
+        strips.set('src', source.strip);
+
+        routing.reconnectTrack('src', source.strip);
+
+        expect(source.analyserNode.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(gains).toHaveLength(1);
+        expect(routing.connectionCount()).toBe(1);
+        expect(routing.pendingRoutes.size).toBe(0);
     });
 
     it('retains a fallback route whose target is still absent when another route replays the queue', () => {

@@ -157,6 +157,7 @@ function ensureTrackStripInGraph(state: StripState, trackId: string): RuntimeGra
         // carrying is a property of the track, not of this node instance.
         node.setNativeCarried(state.nativeCarried.trackIds.has(trackId));
         state.trackNodes.set(trackId, node);
+        state.sidechains.reconnectTrack(trackId, node.strip);
         created = true;
     }
     return { value: node.strip, changed: created && !state.lifecycle.isFallback() };

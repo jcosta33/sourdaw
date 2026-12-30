@@ -108,11 +108,15 @@ describe('connectOfflineSidechainRoutes', () => {
         expect(connector.connect).toHaveBeenCalledTimes(2);
     });
 
-    it('ignores targets without a two-input built-in sidechain compressor', () => {
+    it.each([
+        ['builtin-sidechain-compressor', 1],
+        ['builtin-compressor', 2],
+        ['gluten', 2],
+    ] as const)('ignores a %s target with %s inputs when its key endpoint is unavailable', (deviceType, numberOfInputs) => {
         const createGain = vi.fn();
         const createDelay = vi.fn();
         const connector = { connect: vi.fn() };
-        const singleInput = { numberOfInputs: 1 } as AudioNode;
+        const input = { numberOfInputs } as AudioNode;
 
         connectOfflineSidechainRoutes({
             offlineCtx: { createGain, createDelay } as unknown as OfflineAudioContext,
@@ -125,7 +129,7 @@ describe('connectOfflineSidechainRoutes', () => {
                 },
             ],
             trackStripsById: new Map([['kick', makeStrip({} as AudioNode)]]),
-            deviceEntriesByTrack: new Map([['bass', [makeDeviceEntry(singleInput)]]]),
+            deviceEntriesByTrack: new Map([['bass', [{ ...makeDeviceEntry(input), deviceType }]]]),
             keyDelaySecFor: () => 0.03,
         });
 

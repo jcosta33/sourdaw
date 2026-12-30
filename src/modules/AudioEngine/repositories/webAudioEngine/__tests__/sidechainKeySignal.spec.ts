@@ -183,7 +183,7 @@ it('renders stock key ducking, recovery and isolation through live readiness and
                     ['program', target],
                 ]);
                 const routing = api.createSidechainRouting({
-                    readContext: () => ctx as unknown as AudioContext,
+                    readContext: () => ctx,
                     isFallback: () => false,
                     readTrackStrip: (id) => strips.get(id),
                     mutateRuntimeGraph: (mutation) => {
