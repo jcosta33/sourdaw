@@ -103,6 +103,45 @@ pub(super) fn record_gui_lifecycle_thread(fixture: &EngineOwnedCommandFixture) {
 }
 
 #[cfg(feature = "engine-owned-command-fixture")]
+mod callback_witness {
+    use clap_sys::plugin::clap_plugin;
+    use std::sync::{Arc, Mutex};
+    use std::thread::{self, ThreadId};
+
+    type CallbackThreads = Arc<Mutex<Vec<ThreadId>>>;
+
+    unsafe extern "C" fn record_on_main_thread(plugin: *const clap_plugin) {
+        // SAFETY: the live fixture plugin owns this box until its destroy callback.
+        let threads = unsafe { &*((*plugin).plugin_data.cast::<CallbackThreads>()) };
+        threads
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(thread::current().id());
+    }
+
+    unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
+        // SAFETY: install boxed both allocations and the wrapper calls destroy once.
+        let plugin = unsafe { Box::from_raw(plugin.cast_mut()) };
+        drop(unsafe { Box::from_raw(plugin.plugin_data.cast::<CallbackThreads>()) });
+    }
+
+    pub(super) fn install(wrapper: &mut super::ClapWrapper) -> CallbackThreads {
+        assert!(wrapper.command_fixture.is_some() && wrapper.plugin.is_null());
+        let threads = Arc::new(Mutex::new(Vec::new()));
+
+        // SAFETY: all-zero pointers and optional callbacks are null / None.
+        let mut plugin: clap_plugin = unsafe { std::mem::zeroed() };
+        plugin.plugin_data = Box::into_raw(Box::new(Arc::clone(&threads))).cast();
+        plugin.destroy = Some(destroy);
+        plugin.on_main_thread = Some(record_on_main_thread);
+        wrapper.plugin = Box::into_raw(Box::new(plugin));
+        wrapper._host.host_data =
+            (&mut *wrapper.host_state as *mut super::HostCallbackState).cast();
+        threads
+    }
+}
+
+#[cfg(feature = "engine-owned-command-fixture")]
 mod flush_witness {
     use clap_sys::events::{
         clap_event_header, clap_event_param_value, clap_input_events, clap_output_events,
@@ -390,6 +429,23 @@ impl ClapWrapper {
             }),
             _module: None,
         }
+    }
+
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn install_engine_owned_command_fixture_callback_witness(
+        &mut self,
+    ) -> Arc<Mutex<Vec<std::thread::ThreadId>>> {
+        callback_witness::install(self)
+    }
+
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn request_engine_owned_command_fixture_callback(&self) {
+        assert!(self.command_fixture.is_some() && !self._host.host_data.is_null());
+        let request_callback = self._host.request_callback.expect("host request_callback");
+        // SAFETY: the borrowed wrapper keeps the descriptor and its host data live.
+        unsafe { request_callback(&*self._host) };
     }
 
     /// Leave the fixture at the processing state of a freshly activated plugin.

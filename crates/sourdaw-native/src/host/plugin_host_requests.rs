@@ -2171,6 +2171,12 @@ mod tests {
             .engine_owned_command_fixture_host_state()
             .mark_main_thread_callback_requested();
 
+        engine_plugins_for_callback_fixture(wrapper)
+    }
+
+    fn engine_plugins_for_callback_fixture(
+        wrapper: ClapWrapper,
+    ) -> (EnginePlugins, Arc<SharedHostedPlugin>) {
         let runtime = Arc::new(SharedHostedPlugin::new(wrapper.into()));
         let mut map = HashMap::new();
         map.insert(
@@ -2232,6 +2238,75 @@ mod tests {
         assert!(
             !ask_still_pending(engine_plugins, runtime),
             "the hinted ask was serviced, not left pending"
+        );
+    }
+
+    #[test]
+    fn coalesced_clap_callback_requests_reach_the_registered_ui_thread() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        use std::thread;
+
+        let _hint_guard = main_thread_callback_hint_guard();
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Callback Fixture", vec![], false);
+        let calls = wrapper.install_engine_owned_command_fixture_callback_witness();
+        let (engine_plugins, runtime) = engine_plugins_for_callback_fixture(wrapper);
+        let sink = RecordingEventSink::default();
+
+        let (watcher_id, requester_id) = thread::scope(|scope| {
+            let (sender, receiver) = channel::<QueuedRequest>();
+            drop(sender);
+
+            let (control_done, control_observed) = channel();
+            let (requests_done, requests_raised) = channel();
+            let engine_plugins = &engine_plugins;
+            let sink = &sink;
+            let watcher = thread::Builder::new()
+                .name("clap-callback-watcher".to_string())
+                .spawn_scoped(scope, move || {
+                    serve_wakes_and_hints(&receiver, engine_plugins, sink);
+                    control_done.send(()).expect("control pass observer");
+                    if requests_raised.recv().is_ok() {
+                        serve_wakes_and_hints(&receiver, engine_plugins, sink);
+                    }
+                    thread::current().id()
+                })
+                .expect("spawn callback watcher");
+
+            control_observed.recv().expect("no-request watcher pass");
+            assert!(calls.lock().expect("callback calls").is_empty());
+
+            let requester = thread::Builder::new()
+                .name("clap-callback-requester".to_string())
+                .spawn_scoped(scope, || {
+                    runtime
+                        .with_control(CONTROL_TIMEOUT, |plugin| {
+                            let daw_plugin_host::HostedRuntime::Clap(wrapper) = plugin else {
+                                panic!("expected the CLAP callback fixture");
+                            };
+                            wrapper.request_engine_owned_command_fixture_callback();
+                            wrapper.request_engine_owned_command_fixture_callback();
+                            Ok::<_, std::convert::Infallible>(())
+                        })
+                        .expect("request callbacks through the CLAP host ABI");
+                    thread::current().id()
+                })
+                .expect("spawn callback requester");
+            let requester_id = requester.join().expect("callback requester completed");
+            requests_done.send(()).expect("request pass starts");
+            let watcher_id = watcher.join().expect("callback watcher completed");
+            (watcher_id, requester_id)
+        });
+
+        assert_ne!(requester_id, watcher_id);
+        assert_ne!(requester_id, ui.thread_id);
+        assert_ne!(watcher_id, ui.thread_id);
+        assert_eq!(
+            calls.lock().expect("callback calls").as_slice(),
+            &[ui.thread_id],
+            "the coalesced asks must make one CLAP on_main_thread call on the registered UI thread"
         );
     }
 
