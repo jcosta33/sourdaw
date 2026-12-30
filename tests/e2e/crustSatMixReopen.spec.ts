@@ -200,56 +200,65 @@ test('Crust Sat Mix automation survives durable reopen in the exported WAV', asy
         { beat: 5, value: 0, curve: 'linear' as const, tension: 0 },
         { beat: 6, value: 0, curve: 'linear' as const, tension: 0 },
     ];
-    const authored = await page.evaluate(async ({ trackId, deviceId, points }) => {
-        const [{ executeAppAction }, { automationStore }, { insertAutomationLanePoints }] = await Promise.all([
-            import('/src/modules/Command/useCases/index.ts'),
-            import('/src/modules/Automation/stores/index.ts'),
-            import('/src/modules/Automation/useCases/index.ts'),
-        ]);
-        const laneId = crypto.randomUUID();
-        await executeAppAction({
-            type: 'addAutomationLane',
-            payload: { trackId, parameterId: `${deviceId}:satMix`, parameterName: 'Sat Mix', laneId },
-        });
-        const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
-        if (!lane) {
-            throw new Error('Sat Mix lane was not created');
-        }
-        await insertAutomationLanePoints(lane, { kind: 'stroke', points });
-        const actual = automationStore.value?.lanes.find((candidate) => candidate.id === laneId)?.points;
-        return { laneId, points: actual?.map(({ beat, value, curve, tension }) => ({ beat, value, curve, tension })) };
-    }, { ...seed, points });
+    const authored = await page.evaluate(
+        async ({ trackId, deviceId, points }) => {
+            const [{ executeAppAction }, { automationStore }, { insertAutomationLanePoints }] = await Promise.all([
+                import('/src/modules/Command/useCases/index.ts'),
+                import('/src/modules/Automation/stores/index.ts'),
+                import('/src/modules/Automation/useCases/index.ts'),
+            ]);
+            const laneId = crypto.randomUUID();
+            await executeAppAction({
+                type: 'addAutomationLane',
+                payload: { trackId, parameterId: `${deviceId}:satMix`, parameterName: 'Sat Mix', laneId },
+            });
+            const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+            if (!lane) {
+                throw new Error('Sat Mix lane was not created');
+            }
+            await insertAutomationLanePoints(lane, { kind: 'stroke', points });
+            const actual = automationStore.value?.lanes.find((candidate) => candidate.id === laneId)?.points;
+            return {
+                laneId,
+                points: actual?.map(({ beat, value, curve, tension }) => ({ beat, value, curve, tension })),
+            };
+        },
+        { ...seed, points }
+    );
     expect(authored.points).toEqual(points);
     const laneId = authored.laneId;
     const automated = await exportWav('automated');
-    const reopened = await page.evaluate(async ({ laneId, bufferId }) => {
-        const [
-            { saveProject, loadRecentProject, getRecentProjects },
-            { clearCachedAudioBuffers },
-            { automationStore },
-            { audioBufferCache },
-        ] = await Promise.all([
-            import('/src/modules/Project/useCases/index.ts'),
-            import('/src/modules/AudioEngine/useCases/index.ts'),
-            import('/src/modules/Automation/stores/index.ts'),
-            import('/src/modules/AudioEngine/stores/index.ts'),
-        ]);
-        const before = structuredClone(automationStore.value?.lanes.find((lane) => lane.id === laneId)?.points);
-        if (!before || !(await saveProject({ requestFolderSelection: true }))) {
-            throw new Error('Could not save the authored lane');
-        }
-        const recent = getRecentProjects().at(0);
-        if (!recent) {
-            throw new Error('Saved project missing from Recent');
-        }
-        clearCachedAudioBuffers();
-        if (audioBufferCache.get(bufferId)) {
-            throw new Error('Source cache was not cleared');
-        }
-        const loaded = await loadRecentProject(recent.key, { outgoingProject: 'discard', requireDurable: true });
-        const after = automationStore.value?.lanes.find((lane) => lane.id === laneId)?.points;
-        return { loaded, before, after };
-    }, { laneId, bufferId: seed.bufferId });
+    const reopened = await page.evaluate(
+        async ({ laneId, bufferId }) => {
+            const [
+                { saveProject, loadRecentProject, getRecentProjects },
+                { clearCachedAudioBuffers },
+                { automationStore },
+                { audioBufferCache },
+            ] = await Promise.all([
+                import('/src/modules/Project/useCases/index.ts'),
+                import('/src/modules/AudioEngine/useCases/index.ts'),
+                import('/src/modules/Automation/stores/index.ts'),
+                import('/src/modules/AudioEngine/stores/index.ts'),
+            ]);
+            const before = structuredClone(automationStore.value?.lanes.find((lane) => lane.id === laneId)?.points);
+            if (!before || !(await saveProject({ requestFolderSelection: true }))) {
+                throw new Error('Could not save the authored lane');
+            }
+            const recent = getRecentProjects().at(0);
+            if (!recent) {
+                throw new Error('Saved project missing from Recent');
+            }
+            clearCachedAudioBuffers();
+            if (audioBufferCache.get(bufferId)) {
+                throw new Error('Source cache was not cleared');
+            }
+            const loaded = await loadRecentProject(recent.key, { outgoingProject: 'discard', requireDurable: true });
+            const after = automationStore.value?.lanes.find((lane) => lane.id === laneId)?.points;
+            return { loaded, before, after };
+        },
+        { laneId, bufferId: seed.bufferId }
+    );
     expect(reopened.loaded).toBe('committed');
     expect(reopened.after).toEqual(reopened.before);
     const restored = await exportWav('reopened');
