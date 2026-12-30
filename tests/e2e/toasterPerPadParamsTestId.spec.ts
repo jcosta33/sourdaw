@@ -86,7 +86,6 @@ test('16 Levels performance keeps authored Hit and Bright values through Repeat 
     await setupWorkspace(page);
     await launch_new_project(page);
     await open_browser_instrument({ page, instrument: 'Toaster' });
-    await page.getByRole('button', { name: 'Pad', exact: true }).click();
     const hit = page.getByRole('slider', { name: 'Hit', exact: true });
     const bright = page.getByRole('slider', { name: 'Bright', exact: true });
     const initialHit = await hit.getAttribute('aria-valuenow');

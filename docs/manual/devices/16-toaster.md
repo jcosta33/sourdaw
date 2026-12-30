@@ -83,9 +83,10 @@ Two buttons sit above the pads. Each is on or off.
 
 **16 levels** spreads the selected pad across all sixteen pads, from the lowest level to the highest.
 The menu beside it picks what the levels change: **Tune**, **Velocity**, **Decay**, or **Filter**. A
-choice the pad's sound can't use is greyed out. **Tune**, **Decay**, and **Filter** change the pad
-itself, and it keeps the last level you hit. There is no Tune knob; in **Tune**, level 8 is 0.0st. To
-choose another pad while **16 levels** is on, click its name in the step grid or the mixer.
+choice the pad's sound can't use is greyed out. The chosen **Tune**, **Decay**, or **Filter** level is
+a temporary override: it does not change the pad's saved values, and the pad returns to its authored
+sound when **16 levels** is off. There is no Tune knob; in **Tune**, level 8 is 0.0st. To choose
+another pad while **16 levels** is on, click its name in the step grid or the mixer.
 
 With **Repeat** on, holding a pad retriggers it until you let go. Hold the mouse button, or hold
 Enter or Space. The menu beside it sets the rate, from 1/4 to 1/32, straight or triplet (**T**).
@@ -162,11 +163,11 @@ card. A click outside it, or resizing the window, closes it too.
 
 ## Play and To timeline
 
-| Control           | What it does                                                                                                                                                                                                               |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Play**/**Stop** | Starts or stops Toaster's sequencer at the arrangement tempo. Disabled when the assigned groove is not usable. Live only — not part of export or native playback until **To timeline** writes the pattern to the timeline. |
-| **Step**          | The step the sequencer is on, counted from 1. Reads 1 while stopped.                                                                                                                                                       |
-| **To timeline**   | Writes the pattern at the playhead as MIDI clips on the pad tracks under the Toaster track. Same disable rule as **Play**.                                                                                                 |
+| Control           | What it does                                                                                                                                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Play**/**Stop** | Starts or stops Toaster's sequencer at the arrangement tempo. An unusable assigned groove disables **Play**. **Stop** stays available while the sequencer is running. Use **To timeline** to write the pattern for export and native playback. |
+| **Step**          | The step the sequencer is on, counted from 1. Reads 1 while stopped.                                                                                                                                                                           |
+| **To timeline**   | Writes the pattern at the playhead as MIDI clips on the pad tracks under the Toaster track. Same disable rule as **Play**.                                                                                                                     |
 
 **To timeline** keeps velocity, repeats, timing shifts, swing, and groove. It does not keep
 **Plays**, **Chance**, or **Sound**: every step that is on is written, with the pad's own note. Muting

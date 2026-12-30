@@ -89,7 +89,7 @@ function SequenceTools({ panel }: PanelSectionProps): ReactElement {
                 // Its label already says whether it is playing.
                 lamp={false}
                 aria-pressed={isPlaying}
-                disabled={!panel.isGrooveAvailable}
+                disabled={!panel.canTogglePlay}
                 title={LIVE_ONLY_HINT}
                 onClick={panel.onTogglePlay}
             >
