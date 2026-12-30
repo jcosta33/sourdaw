@@ -1,13 +1,14 @@
 import { type ReactElement, useState } from 'react';
 
 import { useFontRevision } from '#/components/useFontRevision';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
 import { createNameMeasure } from './createNameMeasure';
 import { RoutingCrossings } from './RoutingCrossings';
 import { RoutingDrawing } from './RoutingDrawing';
-import { layoutRouting } from './routingLayout';
+import { canPinNames, LABEL_WIDTH, layoutRouting } from './routingLayout';
 import { buildRoutingModel } from './routingModel';
 import { ColumnNames, RowNames } from './RoutingNames';
 import { useElementSize } from './useElementSize';
@@ -29,14 +30,24 @@ export const RoutingBusBars = ({
     const model = buildRoutingModel(tracks);
     const layout = layoutRouting({ model, width, height, measure: createNameMeasure(fontRevision) });
     const bodyTop = layout.top - 2;
+    const isPinned = canPinNames(layout, height, model.buses.length);
     const lines = [...model.columns, ...model.buses];
     const selectedLine = lines.find((line) => selectedTrackId !== null && line.trackIds.includes(selectedTrackId));
     const selectedLineId = selectedLine?.track.id ?? null;
 
     return (
-        <div ref={ref} className="h-full min-h-0 overflow-auto">
+        // The stable gutter keeps the measured width the same with or without a vertical scrollbar, so fitting
+        // the drawing to it can never bring that scrollbar and take it away again.
+        <div
+            ref={ref}
+            className="h-full min-h-0 overflow-auto [scrollbar-gutter:stable]"
+            style={{ scrollPaddingLeft: LABEL_WIDTH, scrollPaddingTop: isPinned ? bodyTop : 0 }}
+        >
             <div className="relative" style={{ width: layout.width, height: layout.height }}>
-                <div className="sticky top-0 z-20 bg-routing-floor" style={{ height: bodyTop }}>
+                <div
+                    className={cn('z-20 bg-routing-floor', isPinned ? 'sticky top-0' : 'relative')}
+                    style={{ height: bodyTop }}
+                >
                     <ColumnNames
                         columns={model.columns}
                         layout={layout}

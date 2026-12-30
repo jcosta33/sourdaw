@@ -1,3 +1,4 @@
+import { placeFolderRisers } from './folderRisers';
 import { type RoutingEnd, type RoutingLine, type RoutingModel } from './routingModel';
 
 export const LABEL_WIDTH = 112;
@@ -5,6 +6,8 @@ export const MASTER_HEIGHT = 21;
 export const FOLDER_ROW_HEIGHT = 17;
 export const BUS_PITCH = 17;
 
+/** How far down its row a folder's line runs. */
+const FOLDER_ROW_LINE = 8;
 const MIN_COLUMN_STEP = 20.5;
 const GROUP_GAP = 8;
 const NAME_SPACING = 12.9;
@@ -30,16 +33,22 @@ export type RoutingLayout = {
     lineX: ReadonlyMap<string, number>;
     railY: ReadonlyMap<string, number>;
     folderY: ReadonlyMap<string, number>;
+    /** Where each folder row turns towards its output. */
+    folderX: ReadonlyMap<string, number>;
     names: ReadonlyMap<string, string>;
 };
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 function fitName(text: string, longest: number, measure: MeasureText): string {
     if (measure(text) <= longest) {
         return text;
     }
+    const characters = Array.from(graphemes.segment(text), ({ segment }) => segment);
     let cut = text;
-    while (cut.length > 0 && measure(`${cut}…`) > longest) {
-        cut = cut.slice(0, -1).trimEnd();
+    while (characters.length > 0 && measure(`${cut}…`) > longest) {
+        characters.pop();
+        cut = characters.join('').trimEnd();
     }
     return `${cut}…`;
 }
@@ -118,11 +127,30 @@ export function layoutRouting({
         folderY: new Map(
             folderRows.map((row, position) => [
                 row.track.id,
-                contentHeight - MASTER_HEIGHT - 6 - (folderRows.length - 1 - position) * FOLDER_ROW_HEIGHT,
+                contentHeight - MASTER_HEIGHT - (folderRows.length - position) * FOLDER_ROW_HEIGHT + FOLDER_ROW_LINE,
             ])
         ),
+        folderX: placeFolderRisers({
+            model,
+            lineX,
+            step,
+            end,
+            // Short of the first bus line, or inside the margin when there is none.
+            limit: end + (buses.length > 0 ? BUS_PITCH - 3 : 8),
+        }),
         names,
     };
+}
+
+/** The top of the folder row whose line runs at `lineY`. */
+export function getFolderRowTop(lineY: number): number {
+    return lineY - FOLDER_ROW_LINE;
+}
+
+/** Whether the names can stay put with a rail and Master still showing below them. */
+export function canPinNames(layout: RoutingLayout, panelHeight: number, busCount: number): boolean {
+    const oneRail = busCount > 0 ? layout.rail : 0;
+    return panelHeight - (layout.top - 2) >= oneRail + MASTER_HEIGHT;
 }
 
 /** Where a line that goes to `end` stops. */

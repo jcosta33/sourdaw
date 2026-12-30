@@ -7,10 +7,12 @@ export type RoutingEnd = { kind: 'master' } | { kind: 'bus' | 'folder'; id: stri
 export type MemberSend = { name: string; level: number; preFader: boolean };
 
 /**
- * `members` are the line's tracks that send here, loudest first. `mixed` marks a bundle whose tracks do
- * not all send at this level and tap point.
+ * `members` are the line's tracks that send here, loudest first. `agreement` says whether every track of
+ * the line sends alike, only some send but those alike, or the senders differ in level or tap point.
  */
-export type RoutingSend = { level: number; mixed: boolean; members: MemberSend[] };
+export type RoutingSend = { level: number; agreement: 'all' | 'some' | 'differs'; members: MemberSend[] };
+
+export type MemberOutput = { name: string; destination: string };
 
 /** A vertical line: a track, a closed folder standing for its tracks, or a bus. */
 export type RoutingLine = {
@@ -22,10 +24,11 @@ export type RoutingLine = {
     hidden: boolean;
     sends: ReadonlyMap<string, RoutingSend>;
     end: RoutingEnd;
-    severalOutputs: boolean;
+    /** Where each track of a bundle goes, when they do not all go to one place; otherwise empty. */
+    splitOutputs: MemberOutput[];
 };
 
-export type RoutingFolderRow = { track: Track; end: RoutingEnd };
+export type RoutingFolderRow = { track: Track; hidden: boolean; end: RoutingEnd };
 
 export type RoutingModel = {
     columns: RoutingLine[];
@@ -92,6 +95,14 @@ function getMemberSends(members: Track[], busId: string): MemberSend[] {
     return sending.sort((first, second) => second.level - first.level);
 }
 
+function getAgreement(sending: MemberSend[], memberCount: number): RoutingSend['agreement'] {
+    const [first] = sending;
+    if (sending.some((send) => send.level !== first?.level || send.preFader !== first.preFader)) {
+        return 'differs';
+    }
+    return sending.length < memberCount ? 'some' : 'all';
+}
+
 function bundleSends(members: Track[]): Map<string, RoutingSend> {
     const busIds = new Set(members.flatMap((member) => Array.from(getActiveSends(member).keys())));
     const bundled = new Map<string, RoutingSend>();
@@ -99,9 +110,7 @@ function bundleSends(members: Track[]): Map<string, RoutingSend> {
     for (const busId of busIds) {
         const sending = getMemberSends(members, busId);
         const level = Math.max(...sending.map((send) => send.level));
-        const preFader = sending[0]?.preFader;
-        const differs = sending.some((send) => send.level !== level || send.preFader !== preFader);
-        bundled.set(busId, { level, mixed: differs || sending.length < members.length, members: sending });
+        bundled.set(busId, { level, agreement: getAgreement(sending, members.length), members: sending });
     }
 
     return bundled;
@@ -125,11 +134,19 @@ function leaveBundle(member: Track, folderId: string, index: ProjectIndex): stri
     return outputId;
 }
 
+function getEndName(end: RoutingEnd, { tracksById }: ProjectIndex): string {
+    const target = end.kind === 'master' ? undefined : tracksById.get(end.id);
+    return target?.name ?? 'Master';
+}
+
 function bundleLine(folder: Track, members: Track[], index: ProjectIndex): RoutingLine {
-    const ends = members.map((member) => resolveEnd(leaveBundle(member, folder.id, index), index));
-    const distinct = new Map(ends.map((end) => [end.kind === 'master' ? end.kind : end.id, end]));
-    const severalOutputs = distinct.size > 1;
+    const outputs = members.map((member) => ({
+        name: member.name,
+        end: resolveEnd(leaveBundle(member, folder.id, index), index),
+    }));
+    const distinct = new Map(outputs.map(({ end }) => [end.kind === 'master' ? end.kind : end.id, end]));
     const [shared] = distinct.values();
+    const split = distinct.size > 1 ? outputs : [];
 
     return {
         kind: 'bundle',
@@ -139,15 +156,15 @@ function bundleLine(folder: Track, members: Track[], index: ProjectIndex): Routi
         group: getGroup(folder, index),
         hidden: index.hiddenIds.has(folder.id),
         sends: bundleSends(members),
-        end: severalOutputs || !shared ? { kind: 'master' } : shared,
-        severalOutputs,
+        end: split.length > 0 || !shared ? { kind: 'master' } : shared,
+        splitOutputs: split.map(({ name, end }) => ({ name, destination: getEndName(end, index) })),
     };
 }
 
 function singleLine(track: Track, kind: 'track' | 'bus', index: ProjectIndex): RoutingLine {
     const sends = new Map<string, RoutingSend>();
     for (const [busId, { level, preFader }] of getActiveSends(track)) {
-        sends.set(busId, { level, mixed: false, members: [{ name: track.name, level, preFader }] });
+        sends.set(busId, { level, agreement: 'all', members: [{ name: track.name, level, preFader }] });
     }
 
     return {
@@ -159,7 +176,7 @@ function singleLine(track: Track, kind: 'track' | 'bus', index: ProjectIndex): R
         hidden: index.hiddenIds.has(track.id),
         sends,
         end: resolveEnd(track.outputId, index),
-        severalOutputs: false,
+        splitOutputs: [],
     };
 }
 
@@ -209,7 +226,11 @@ function buildFolderRows(
     }
 
     const folders = tracks.filter((track) => folderIds.has(track.id));
-    return folders.map((track) => ({ track, end: resolveFolderEnd(track, index) }));
+    return folders.map((track) => ({
+        track,
+        hidden: index.hiddenIds.has(track.id),
+        end: resolveFolderEnd(track, index),
+    }));
 }
 
 export function buildRoutingModel(tracks: readonly Track[]): RoutingModel {

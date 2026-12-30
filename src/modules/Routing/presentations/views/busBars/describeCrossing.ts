@@ -52,12 +52,35 @@ function describeHeldSend(send: RoutingSend | undefined): string {
     if (!send) {
         return OPEN_FOLDER_HINT;
     }
-    if (send.mixed) {
+    if (send.agreement === 'differs') {
         const levels = send.members.map((member) => `${member.name} ${formatSendLevel(member)}`);
         return `Several levels: ${levels.join(', ')}. ${OPEN_FOLDER_HINT}`;
     }
     const preFader = send.members.some((member) => member.preFader);
-    return `Send ${formatSendLevel({ level: send.level, preFader })}. ${OPEN_FOLDER_HINT}`;
+    const sent = `Send ${formatSendLevel({ level: send.level, preFader })}`;
+    if (send.agreement === 'some') {
+        const senders = send.members.map((member) => member.name);
+        return `${sent} from ${senders.join(', ')} only. ${OPEN_FOLDER_HINT}`;
+    }
+    return `${sent}. ${OPEN_FOLDER_HINT}`;
+}
+
+function describeRoutedToMaster(name: string): Crossing {
+    return {
+        state: 'output',
+        label: `${name} output routed to Master`,
+        title: 'Track output — already routed to Master',
+    };
+}
+
+/** What a closed folder says where its column ends on Master. */
+export function describeBundleMasterCrossing(line: RoutingLine): Crossing {
+    if (line.splitOutputs.length === 0) {
+        return describeRoutedToMaster(line.track.name);
+    }
+    const outputs = line.splitOutputs.map(({ name, destination }) => `${name} → ${destination}`);
+    const title = `${line.track.name} has several outputs: ${outputs.join(', ')}`;
+    return { state: 'output', label: title, title };
 }
 
 /** A closed folder's crossing: it reports what its tracks do on this bus and changes nothing. */
@@ -132,11 +155,7 @@ export function describeBusCrossing({
 
 export function describeMasterCrossing(source: Track): Crossing {
     if (source.outputId === MASTER_ID) {
-        return {
-            state: 'output',
-            label: `${source.name} output routed to Master`,
-            title: 'Track output — already routed to Master',
-        };
+        return describeRoutedToMaster(source.name);
     }
     return {
         state: 'connect',

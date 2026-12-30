@@ -1,3 +1,4 @@
+import { outputsToFolder } from './folderRisers';
 import { getEndY, type RoutingLayout } from './routingLayout';
 import { type RoutingFolderRow, type RoutingLine, type RoutingModel } from './routingModel';
 
@@ -33,36 +34,40 @@ export function getBusPath(bus: RoutingLine, model: RoutingModel, layout: Routin
     return { d, dot: { x, y: endY } };
 }
 
-function reachesFolder(line: RoutingLine, folderId: string, folderRows: RoutingFolderRow[]): boolean {
-    const visited = new Set<string>();
-    let end = line.end;
-
-    while (end.kind === 'folder' && !visited.has(end.id)) {
-        if (end.id === folderId) {
-            return true;
-        }
-        const currentId = end.id;
-        visited.add(currentId);
-        const row = folderRows.find((candidate) => candidate.track.id === currentId);
-        end = row ? row.end : { kind: 'master' };
-    }
-
-    return false;
-}
-
-/** A folder's row collects the lines that output to it and runs on to the folder's own output. */
+/**
+ * A folder's row collects everything that outputs to the folder and turns at its riser towards the folder's
+ * own output. Columns and inner folder rows join from the left, buses from the right.
+ */
 export function getFolderPath(row: RoutingFolderRow, model: RoutingModel, layout: RoutingLayout): RoutingPath {
-    const xs = [...model.columns, ...model.buses]
-        .filter((line) => reachesFolder(line, row.track.id, model.folderRows))
-        .map((line) => layout.lineX.get(line.track.id) ?? layout.end);
-    const y = getEndY({ kind: 'folder', id: row.track.id }, layout);
-
-    const x = Math.max(...xs) + layout.step / 2 + 3;
+    const folderId = row.track.id;
+    const x = layout.folderX.get(folderId) ?? layout.end;
+    const y = getEndY({ kind: 'folder', id: folderId }, layout);
     const endY = getEndY(row.end, layout);
     const corner = endY > y ? FOLDER_CORNER : -FOLDER_CORNER;
 
-    return {
-        d: `M${Math.min(...xs)} ${y}H${x - FOLDER_CORNER}Q${x} ${y} ${x} ${y + corner}V${endY}`,
-        dot: { x, y: endY },
-    };
+    const columnXs = model.columns
+        .filter((line) => outputsToFolder(line.end, folderId))
+        .map((line) => layout.lineX.get(line.track.id) ?? x);
+    const innerXs = model.folderRows
+        .filter((inner) => outputsToFolder(inner.end, folderId))
+        .map((inner) => layout.folderX.get(inner.track.id) ?? x);
+    const busXs = model.buses
+        .filter((line) => outputsToFolder(line.end, folderId))
+        .map((line) => layout.lineX.get(line.track.id) ?? x);
+
+    const leftXs = [...columnXs, ...innerXs];
+    const right = Math.max(x, ...busXs);
+    const turn = `Q${x} ${y} ${x} ${y + corner}V${endY}`;
+    const dot = { x, y: endY };
+
+    if (leftXs.length === 0) {
+        return { d: `M${right} ${y}H${x + FOLDER_CORNER}${turn}`, dot };
+    }
+
+    let d = `M${Math.min(...leftXs)} ${y}H${x - FOLDER_CORNER}${turn}`;
+    if (right > x) {
+        d += `M${x - FOLDER_CORNER} ${y}H${right}`;
+    }
+
+    return { d, dot };
 }

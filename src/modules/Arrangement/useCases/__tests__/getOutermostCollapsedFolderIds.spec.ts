@@ -15,6 +15,15 @@ describe('getOutermostCollapsedFolderIds', () => {
         expect(Object.fromEntries(folderIds)).toEqual({ open: 'outer', inner: 'outer', kick: 'outer' });
     });
 
+    it('stops at a parent that no longer exists, keeping the closed folder below it', () => {
+        const folderIds = getOutermostCollapsedFolderIds([
+            { id: 'closed', kind: 'folder', parentId: 'gone', collapsed: true },
+            { id: 'kick', kind: 'audio', parentId: 'closed', collapsed: false },
+        ]);
+
+        expect(Object.fromEntries(folderIds)).toEqual({ kick: 'closed' });
+    });
+
     it('stops at a parent loop', () => {
         const folderIds = getOutermostCollapsedFolderIds([
             { id: 'first', kind: 'folder', parentId: 'second', collapsed: true },

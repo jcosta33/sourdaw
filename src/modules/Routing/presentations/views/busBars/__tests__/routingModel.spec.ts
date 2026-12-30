@@ -40,7 +40,19 @@ describe('buildRoutingModel', () => {
         expect(columnIds([folder, track({ id: 'inside-bus', kind: 'bus', parentId: 'kit' })])).toEqual([]);
     });
 
-    it('bundles the loudest level and marks it mixed when a track does not send', () => {
+    it('bundles the loudest of two different levels', () => {
+        const [line] = buildRoutingModel([
+            folder,
+            member('clap', { sends: [{ busId: 'bus', level: 0.25, preFader: false }] }),
+            member('hat', { sends: [{ busId: 'bus', level: 0.5, preFader: false }] }),
+            bus,
+        ]).columns;
+
+        expect(line?.sends.get('bus')?.level).toBe(0.5);
+        expect(line?.sends.get('bus')?.agreement).toBe('differs');
+    });
+
+    it('marks a bundled send as some when the senders agree and a track does not send', () => {
         const [line] = buildRoutingModel([
             folder,
             member('clap', { sends: [{ busId: 'bus', level: 0.5, preFader: false }] }),
@@ -50,12 +62,12 @@ describe('buildRoutingModel', () => {
 
         expect(line?.sends.get('bus')).toEqual({
             level: 0.5,
-            mixed: true,
+            agreement: 'some',
             members: [{ name: 'clap', level: 0.5, preFader: false }],
         });
     });
 
-    it('marks a bundled send mixed when only the tap point differs', () => {
+    it('marks a bundled send as differing when only the tap point differs', () => {
         const [line] = buildRoutingModel([
             folder,
             member('clap', { sends: [{ busId: 'bus', level: 0.5, preFader: false }] }),
@@ -65,7 +77,7 @@ describe('buildRoutingModel', () => {
 
         expect(line?.sends.get('bus')).toEqual({
             level: 0.5,
-            mixed: true,
+            agreement: 'differs',
             members: [
                 { name: 'clap', level: 0.5, preFader: false },
                 { name: 'hat', level: 0.5, preFader: true },
@@ -82,14 +94,17 @@ describe('buildRoutingModel', () => {
         ]).columns;
 
         expect(line?.end).toEqual({ kind: 'bus', id: 'bus' });
-        expect(line?.severalOutputs).toBe(false);
+        expect(line?.splitOutputs).toEqual([]);
     });
 
     it('ends a bundle whose tracks output to different places on Master and says so', () => {
         const [line] = buildRoutingModel([folder, member('clap'), member('hat', { outputId: 'bus' }), bus]).columns;
 
         expect(line?.end).toEqual({ kind: 'master' });
-        expect(line?.severalOutputs).toBe(true);
+        expect(line?.splitOutputs).toEqual([
+            { name: 'clap', destination: 'Master' },
+            { name: 'hat', destination: 'bus' },
+        ]);
     });
 
     it('treats an output that no longer exists as Master', () => {

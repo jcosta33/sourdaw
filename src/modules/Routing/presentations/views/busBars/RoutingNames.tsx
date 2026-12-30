@@ -6,7 +6,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
-import { FOLDER_ROW_HEIGHT, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
+import { FOLDER_ROW_HEIGHT, getFolderRowTop, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
 import { type RoutingLine, type RoutingModel } from './routingModel';
 
 const NAME_BASELINE = 11;
@@ -26,7 +26,7 @@ export const ColumnNames = ({
     <>
         {columns.map((line) => {
             const { id } = line.track;
-            const outputs = line.severalOutputs ? ', several outputs' : '';
+            const outputs = line.splitOutputs.length > 0 ? ', several outputs' : '';
 
             return (
                 <Button
@@ -34,7 +34,7 @@ export const ColumnNames = ({
                     variant="bare"
                     size="bare"
                     type="button"
-                    aria-label={`${line.label} column, select track`}
+                    aria-label={`${line.label} column, select track${outputs}`}
                     title={`${line.label}${outputs}`}
                     className={cn(
                         'absolute justify-start text-[11px] leading-[14px]',
@@ -77,14 +77,24 @@ const RowContent = ({ name, color }: { name: string; color: string | null }): Re
 
 const ROW_CLASS_NAME = 'absolute left-0 flex w-full items-center justify-start gap-2 pr-1.5 pl-2 text-xs';
 
-const RowName = ({ track, top, height }: { track: Track; top: number; height: number }): ReactElement => (
+const RowName = ({
+    track,
+    top,
+    height,
+    hidden = false,
+}: {
+    track: Track;
+    top: number;
+    height: number;
+    hidden?: boolean;
+}): ReactElement => (
     <Button
         variant="bare"
         size="bare"
         type="button"
         aria-label={`${track.name} row, select track`}
         title={track.name}
-        className={cn(ROW_CLASS_NAME, 'text-text-secondary hover:text-text-primary')}
+        className={cn(ROW_CLASS_NAME, 'text-text-secondary hover:text-text-primary', hidden ? 'opacity-50' : null)}
         style={{ top, height }}
         onClick={() => selectTrackRevealingHidden(track.id)}
     >
@@ -112,14 +122,16 @@ export const RowNames = ({
                     track={bus.track}
                     top={(layout.railY.get(bus.track.id) ?? 0) + 4 - layout.rail - offsetY}
                     height={layout.rail}
+                    hidden={bus.hidden}
                 />
             ))}
             {model.folderRows.map((row) => (
                 <RowName
                     key={row.track.id}
                     track={row.track}
-                    top={(layout.folderY.get(row.track.id) ?? 0) - FOLDER_ROW_HEIGHT / 2 - offsetY}
+                    top={getFolderRowTop(layout.folderY.get(row.track.id) ?? 0) - offsetY}
                     height={FOLDER_ROW_HEIGHT}
+                    hidden={row.hidden}
                 />
             ))}
             {model.master ? (

@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+
+import { type Track } from '../../../../models/TrackViewTypes';
+import { layoutRouting } from '../routingLayout';
+import { buildRoutingModel } from '../routingModel';
+import { getFolderPath } from '../routingPaths';
+
+const track = (over: Partial<Track> & Pick<Track, 'id' | 'kind'>): Track => ({
+    name: over.id,
+    color: '#888',
+    sends: [],
+    outputId: 'master',
+    parentId: null,
+    hidden: false,
+    collapsed: false,
+    ...over,
+});
+
+const draw = (tracks: Track[]) => {
+    const model = buildRoutingModel(tracks);
+    const layout = layoutRouting({ model, width: 930, height: 250, measure: (text) => text.length * 6 });
+    const paths = new Map(model.folderRows.map((row) => [row.track.id, getFolderPath(row, model, layout)]));
+
+    return {
+        layout,
+        x: (id: string): number => layout.lineX.get(id) ?? Number.NaN,
+        riser: (id: string): number => paths.get(id)?.dot.x ?? Number.NaN,
+        path: (id: string): string => paths.get(id)?.d ?? '',
+    };
+};
+
+/** Every x a path visits, from its move, horizontal and curve commands. */
+const pathXs = (d: string): number[] => {
+    const xs: number[] = [];
+    for (const [, command, values = ''] of d.matchAll(/([MHQ])([^MHQV]+)/g)) {
+        const numbers = values.trim().split(' ').map(Number);
+        const step = command === 'H' ? 1 : 2;
+        for (let position = 0; position < numbers.length; position += step) {
+            xs.push(numbers[position] ?? Number.NaN);
+        }
+    }
+    return xs;
+};
+
+const outer = track({ id: 'outer', kind: 'folder' });
+const inner = track({ id: 'inner', kind: 'folder', outputId: 'outer' });
+
+describe('getFolderPath', () => {
+    it('turns short of the bus lines and reaches out to a bus that outputs to the folder', () => {
+        const drawing = draw([
+            track({ id: 'group', kind: 'folder' }),
+            track({ id: 'bus', kind: 'bus', outputId: 'group' }),
+        ]);
+
+        expect(drawing.riser('group')).toBeCloseTo(drawing.layout.end - 3);
+        expect(drawing.riser('group')).toBeLessThan(drawing.x('bus'));
+        expect(Math.max(...pathXs(drawing.path('group')))).toBe(drawing.x('bus'));
+        expect(Math.max(...pathXs(drawing.path('group')))).toBeLessThanOrEqual(drawing.layout.width);
+    });
+
+    it.each([
+        ['first', [inner, outer]],
+        ['second', [outer, inner]],
+    ])('turns an outer folder right of an inner folder listed %s and starts its line there', (_, folders) => {
+        const drawing = draw([...folders, track({ id: 'lead', kind: 'audio', outputId: 'inner' })]);
+
+        expect(drawing.riser('inner')).toBeCloseTo(drawing.x('lead') + drawing.layout.step / 2 + 3);
+        expect(drawing.riser('outer')).toBeGreaterThanOrEqual(drawing.riser('inner') + 3);
+        expect(Math.min(...pathXs(drawing.path('outer')))).toBe(drawing.riser('inner'));
+    });
+
+    it('gives sibling folders that only buses reach a lane each, 5 apart', () => {
+        const drawing = draw([
+            track({ id: 'first', kind: 'folder' }),
+            track({ id: 'second', kind: 'folder' }),
+            track({ id: 'bus-a', kind: 'bus', outputId: 'first' }),
+            track({ id: 'bus-b', kind: 'bus', outputId: 'second' }),
+        ]);
+
+        expect(drawing.riser('second') - drawing.riser('first')).toBeCloseTo(5);
+    });
+
+    it('runs from its riser to the rail of the bus the folder outputs to', () => {
+        const drawing = draw([
+            track({ id: 'group', kind: 'folder', outputId: 'bus' }),
+            track({ id: 'lead', kind: 'audio', outputId: 'group' }),
+            track({ id: 'bus', kind: 'bus' }),
+        ]);
+        const railY = (drawing.layout.railY.get('bus') ?? Number.NaN) + 0.5;
+
+        expect(drawing.path('group').endsWith(`V${railY}`)).toBe(true);
+        expect(Math.min(...pathXs(drawing.path('group')))).toBe(drawing.x('lead'));
+    });
+
+    it('closes up the lanes so that no folder path runs past the drawing', () => {
+        const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+        const folders = ids.map((id, depth) => track({ id, kind: 'folder', outputId: ids[depth + 1] ?? 'master' }));
+        const drawing = draw([...folders, track({ id: 'lead', kind: 'audio', outputId: 'a' })]);
+        const risers = ids.map((id) => drawing.riser(id));
+
+        expect(risers).toEqual(risers.toSorted((first, second) => first - second));
+        expect(new Set(risers).size).toBe(ids.length);
+        const furthest = Math.max(...ids.flatMap((id) => pathXs(drawing.path(id))));
+        expect(furthest).toBeLessThanOrEqual(drawing.layout.width);
+    });
+});

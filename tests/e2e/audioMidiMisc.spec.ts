@@ -28,8 +28,8 @@ test.describe('Bottom dock routing', () => {
         const routing = page.getByRole('tabpanel', { name: 'Routing' });
         const matrix = routing.getByRole('region', { name: 'Routing matrix' });
         await expect(matrix).toBeVisible();
-        // A new project has no tracks, so there is nothing to draw yet.
-        await expect(matrix.getByText('No routing to display', { exact: true })).toBeVisible();
+        await expect(matrix.getByText('No buses yet', { exact: true })).toBeVisible();
+        await expect(matrix.getByText('Master', { exact: true })).toBeVisible();
 
         await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await expect(routing).toHaveCount(0);

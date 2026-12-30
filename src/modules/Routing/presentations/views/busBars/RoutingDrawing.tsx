@@ -66,7 +66,8 @@ const SendBlocks = ({
             {sentBuses.map((bus) => {
                 const send = line.sends.get(bus.track.id);
                 const base = layout.railY.get(bus.track.id) ?? 0;
-                const shortest = send?.mixed ? MIN_MIXED_HEIGHT : 0;
+                const isUneven = send !== undefined && send.agreement !== 'all';
+                const shortest = isUneven ? MIN_MIXED_HEIGHT : 0;
                 const height = Math.max(shortest, getBlockHeight(send?.level ?? 0, layout.rail));
 
                 return (
@@ -83,7 +84,7 @@ const SendBlocks = ({
                             className={pointed ? 'fill-routing-pointed' : undefined}
                             style={fill}
                         />
-                        {send?.mixed ? (
+                        {isUneven ? (
                             <rect
                                 data-mark="several-levels"
                                 data-line={line.track.id}
@@ -194,16 +195,14 @@ export const RoutingDrawing = ({
             )}
             <Rails model={model} layout={layout} />
             {model.buses.map((bus) => (
-                <g key={bus.track.id} opacity={bus.hidden ? 0.5 : 1}>
+                <g key={bus.track.id} data-mark="bus-path" data-line={bus.track.id} opacity={bus.hidden ? 0.5 : 1}>
                     <OutputPath path={getBusPath(bus, model, layout)} color={getLineColor(bus.track.color)} />
                 </g>
             ))}
             {model.folderRows.map((row) => (
-                <OutputPath
-                    key={row.track.id}
-                    path={getFolderPath(row, model, layout)}
-                    color={getLineColor(row.track.color)}
-                />
+                <g key={row.track.id} data-mark="folder-path" data-line={row.track.id} opacity={row.hidden ? 0.5 : 1}>
+                    <OutputPath path={getFolderPath(row, model, layout)} color={getLineColor(row.track.color)} />
+                </g>
             ))}
             {model.columns.map((line) => (
                 <ColumnLine key={line.track.id} line={line} layout={layout} />

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type Track } from '../../../../models/TrackViewTypes';
-import { getBlockHeight, layoutRouting } from '../routingLayout';
+import { canPinNames, getBlockHeight, getFolderRowTop, layoutRouting } from '../routingLayout';
 import { buildRoutingModel } from '../routingModel';
 
 const track = (over: Partial<Track> & Pick<Track, 'id' | 'kind'>): Track => ({
@@ -73,6 +73,66 @@ describe('layoutRouting', () => {
         const result = layout([track({ id: 'long', kind: 'audio', name: 'A very long track name indeed, again' })]);
 
         expect(result.names.get('long')).toBe('A very long track name i…');
+    });
+
+    it('never splits an emoji when it cuts a name', () => {
+        const result = layout([track({ id: 'long', kind: 'audio', name: 'abcdefghijklmnopqrstuvw🎹xyz' })]);
+
+        expect(result.names.get('long')).toBe('abcdefghijklmnopqrstuvw…');
+    });
+
+    it('cuts a name shorter where the columns stand close and the names turn steeply', () => {
+        const long = track({ id: 'long', kind: 'audio', name: 'abcdefghijklmnopqrstuvwxyz' });
+
+        const result = layout([long, ...sources(59)]);
+
+        expect(result.names.get('long')).toBe('abcdefghijklmnopqr…');
+    });
+
+    it.each([3, 30])('keeps the names of %i columns 12.9 apart across the slant', (count) => {
+        const result = layout(sources(count));
+
+        expect(result.step * Math.sin((result.turnDegrees * Math.PI) / 180)).toBeCloseTo(12.9);
+    });
+
+    it('shares the height between the rails', () => {
+        const result = layout([...sources(1), ...buses(3)]);
+
+        expect(result.rail).toBe(69);
+        expect(result.height).toBe(250);
+    });
+
+    it('stands every bus line right of every column', () => {
+        const result = layout([...sources(60), ...buses(3)]);
+        const columnXs = sources(60).map((source) => result.lineX.get(source.id) ?? Number.NaN);
+        const busXs = buses(3).map((bus) => result.lineX.get(bus.id) ?? Number.NaN);
+
+        expect(Math.min(...busXs)).toBeGreaterThan(Math.max(...columnXs));
+    });
+
+    it('meets rails, folder rows and Master without overlap', () => {
+        const result = layout([
+            track({ id: 'first-folder', kind: 'folder' }),
+            track({ id: 'second-folder', kind: 'folder' }),
+            track({ id: 'first', kind: 'audio', outputId: 'first-folder' }),
+            track({ id: 'second', kind: 'audio', outputId: 'second-folder' }),
+            ...buses(2),
+        ]);
+        const rowTop = (id: string): number => getFolderRowTop(result.folderY.get(id) ?? Number.NaN);
+
+        expect(result.top + 2 * result.rail).toBe(rowTop('first-folder'));
+        expect(rowTop('first-folder') + 17).toBe(rowTop('second-folder'));
+        expect(rowTop('second-folder') + 17).toBe(result.height - 21);
+    });
+});
+
+describe('canPinNames', () => {
+    it('keeps the names put only while a rail and Master still fit below them', () => {
+        const result = layout([...sources(1), ...buses(3)]);
+        const needed = result.top - 2 + result.rail + 21;
+
+        expect(canPinNames(result, needed, 3)).toBe(true);
+        expect(canPinNames(result, needed - 1, 3)).toBe(false);
     });
 });
 

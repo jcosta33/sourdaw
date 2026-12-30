@@ -34,7 +34,7 @@ type TrackFixture = {
     collapsed: boolean;
 };
 
-const track =(over: Partial<TrackFixture> & Pick<TrackFixture, 'id' | 'name' | 'kind'>): TrackFixture => ({
+const track = (over: Partial<TrackFixture> & Pick<TrackFixture, 'id' | 'name' | 'kind'>): TrackFixture => ({
     color: '#888',
     sends: [],
     outputId: 'master',
@@ -374,6 +374,91 @@ describe('RoutingMatrix', () => {
         expect(output).toBeDisabled();
         fireEvent.click(output);
         expect(executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('names who sends when the sending tracks agree and the others do not send', () => {
+        mockTracks([
+            ...kit([0.5, 0.5]),
+            track({ id: 'snare', name: 'Snare', kind: 'audio', parentId: 'kit', outputId: 'kit' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const title = 'Send -6.0 dB from Clap, Hat only. Open the folder to change its sends';
+        expect(screen.getByRole('button', { name: `Kit → Drum Bus: ${title}` })).toHaveAttribute('title', title);
+        expect(findMarks('several-levels', 'kit')).toHaveLength(1);
+    });
+
+    it('says in words that a closed folder goes to Master', () => {
+        mockTracks(kit([0.5, 0.5]));
+
+        render(<RoutingMatrix />);
+
+        const output = screen.getByRole('button', { name: 'Kit output routed to Master' });
+        expect(output).toBeDisabled();
+        expect(output).toHaveAttribute('title', 'Track output — already routed to Master');
+    });
+
+    it('says in words which folder row a closed folder ends on', () => {
+        mockTracks([
+            track({ id: 'group', name: 'Group', kind: 'folder' }),
+            track({ id: 'kit', name: 'Kit', kind: 'folder', collapsed: true, outputId: 'group' }),
+            track({ id: 'clap', name: 'Clap', kind: 'audio', parentId: 'kit', outputId: 'kit' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        expect(screen.getByRole('button', { name: 'Kit output routed to Group' })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: 'Kit output routed to Master' })).not.toBeInTheDocument();
+    });
+
+    it('lists where each track of a closed folder goes when they go to different places', () => {
+        mockTracks([
+            track({ id: 'kit', name: 'Kit', kind: 'folder', collapsed: true }),
+            track({ id: 'clap', name: 'Clap', kind: 'audio', parentId: 'kit', outputId: 'kit' }),
+            track({ id: 'hat', name: 'Hat', kind: 'audio', parentId: 'kit', outputId: 'bus-1' }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const title = 'Kit has several outputs: Clap → Master, Hat → Drum Bus';
+        expect(screen.getByRole('button', { name: title })).toBeDisabled();
+        expect(screen.getByRole('button', { name: title })).toHaveAttribute('title', title);
+        expect(
+            screen.getByRole('button', { name: 'Kit, 2 column, select track, several outputs' })
+        ).toBeInTheDocument();
+        expect(findOutputRow('kit')).toBe('master');
+    });
+
+    it('draws a hidden bus, folder row and column at half strength, names included', () => {
+        mockTracks([
+            track({ id: 'group', name: 'Group', kind: 'folder', hidden: true }),
+            track({ id: 'src-1', name: 'Kick', kind: 'audio', outputId: 'group', hidden: true }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus', hidden: true }),
+            track({ id: 'bus-2', name: 'Reverb Bus', kind: 'bus' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const opacityOf = (mark: string, lineId: string): string | null | undefined =>
+            findMarks(mark, lineId)[0]?.getAttribute('opacity');
+        expect(opacityOf('bus-path', 'bus-1')).toBe('0.5');
+        expect(opacityOf('bus-path', 'bus-2')).toBe('1');
+        expect(opacityOf('folder-path', 'group')).toBe('0.5');
+        expect(findMarks('output', 'src-1')[0]?.parentElement).toHaveAttribute('opacity', '0.5');
+        expect(screen.getByRole('button', { name: 'Drum Bus row, select track' })).toHaveClass('opacity-50');
+        expect(screen.getByRole('button', { name: 'Group row, select track' })).toHaveClass('opacity-50');
+        expect(screen.getByRole('button', { name: 'Kick column, select track' })).toHaveClass('opacity-50');
+        expect(screen.getByRole('button', { name: 'Reverb Bus row, select track' })).not.toHaveClass('opacity-50');
+    });
+
+    it('keeps a focused control clear of the pinned names and keeps the scrollbar gutter', () => {
+        render(<RoutingMatrix />);
+
+        const scroller = screen.getByRole('region', { name: 'Routing matrix' }).querySelector<HTMLElement>('div');
+        expect(scroller).toHaveClass('[scrollbar-gutter:stable]');
+        expect(scroller?.style.scrollPaddingLeft).toBe('112px');
     });
 
     it('marks a bundled send whose tracks differ in level', () => {

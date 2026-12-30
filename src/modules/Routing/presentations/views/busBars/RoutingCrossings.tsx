@@ -8,11 +8,13 @@ import { type Track } from '../../../models/TrackViewTypes';
 import {
     type Crossing,
     describeBundleCrossing,
+    describeBundleMasterCrossing,
     describeBusCrossing,
     describeMasterCrossing,
     describeOutput,
 } from './describeCrossing';
-import { BUS_PITCH, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
+import { outputsToFolder } from './folderRisers';
+import { BUS_PITCH, FOLDER_ROW_HEIGHT, getFolderRowTop, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
 import { type RoutingLine, type RoutingModel } from './routingModel';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -40,6 +42,28 @@ function getRailBox({
     offsetY: number;
 }): Box {
     return { x, y: (layout.railY.get(busId) ?? 0) + 4 - layout.rail - offsetY, width, height: layout.rail };
+}
+
+type LinePlace = { x: number; width: number; layout: RoutingLayout; offsetY: number };
+
+function getMasterBox({ x, width, layout, offsetY }: LinePlace): Box {
+    return { x, y: layout.height - MASTER_HEIGHT - offsetY, width, height: MASTER_HEIGHT };
+}
+
+/** The row of the folder a line outputs to, and the line's place on it. */
+function findFolderPlace(
+    line: RoutingLine,
+    model: RoutingModel,
+    { x, width, layout, offsetY }: LinePlace
+): { folder: Track; box: Box } | null {
+    const row = model.folderRows.find((candidate) => outputsToFolder(line.end, candidate.track.id));
+    const lineY = row ? layout.folderY.get(row.track.id) : undefined;
+    if (!row || lineY === undefined) {
+        return null;
+    }
+    const box = { x, y: getFolderRowTop(lineY) - offsetY, width, height: FOLDER_ROW_HEIGHT };
+
+    return { folder: row.track, box };
 }
 
 const PlusMark = (): ReactElement => (
@@ -92,6 +116,8 @@ type LineCrossingsProps = {
 const BundleCrossings = ({ line, model, layout, offsetY, onPoint }: LineCrossingsProps): ReactElement => {
     const x = layout.lineX.get(line.track.id) ?? 0;
     const point = (pointed: boolean): void => onPoint(pointed ? line.track.id : null);
+    const place = { x, width: layout.step, layout, offsetY };
+    const folderPlace = findFolderPlace(line, model, place);
 
     return (
         <>
@@ -103,6 +129,20 @@ const BundleCrossings = ({ line, model, layout, offsetY, onPoint }: LineCrossing
                     onPoint={point}
                 />
             ))}
+            {folderPlace ? (
+                <CrossingButton
+                    crossing={describeOutput(line.track, folderPlace.folder)}
+                    box={folderPlace.box}
+                    onPoint={point}
+                />
+            ) : null}
+            {line.end.kind === 'master' ? (
+                <CrossingButton
+                    crossing={describeBundleMasterCrossing(line)}
+                    box={getMasterBox(place)}
+                    onPoint={point}
+                />
+            ) : null}
         </>
     );
 };
@@ -112,8 +152,8 @@ const LineCrossings = ({ line, model, layout, tracks, offsetY, onPoint }: LineCr
     const x = layout.lineX.get(source.id) ?? 0;
     const width = line.kind === 'bus' ? BUS_PITCH : layout.step;
     const point = (pointed: boolean): void => onPoint(pointed ? source.id : null);
-    const folderRow = model.folderRows.find((row) => line.end.kind === 'folder' && row.track.id === line.end.id);
-    const folderY = folderRow ? layout.folderY.get(folderRow.track.id) : undefined;
+    const place = { x, width, layout, offsetY };
+    const folderPlace = findFolderPlace(line, model, place);
     const otherBuses = model.buses.filter((bus) => bus.track.id !== source.id);
 
     return (
@@ -126,18 +166,14 @@ const LineCrossings = ({ line, model, layout, tracks, offsetY, onPoint }: LineCr
                     onPoint={point}
                 />
             ))}
-            {folderRow && folderY !== undefined ? (
+            {folderPlace ? (
                 <CrossingButton
-                    crossing={describeOutput(source, folderRow.track)}
-                    box={{ x, y: folderY - 7 - offsetY, width, height: 14 }}
+                    crossing={describeOutput(source, folderPlace.folder)}
+                    box={folderPlace.box}
                     onPoint={point}
                 />
             ) : null}
-            <CrossingButton
-                crossing={describeMasterCrossing(source)}
-                box={{ x, y: layout.height - MASTER_HEIGHT - offsetY, width, height: MASTER_HEIGHT }}
-                onPoint={point}
-            />
+            <CrossingButton crossing={describeMasterCrossing(source)} box={getMasterBox(place)} onPoint={point} />
         </>
     );
 };
