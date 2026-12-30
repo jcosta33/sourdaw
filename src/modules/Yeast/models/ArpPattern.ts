@@ -192,7 +192,7 @@ function carriedStepCount(params: Readonly<Record<string, number>>): number {
         }
 
         const indexText = key.slice(0, separator);
-        if (!/^\d+$/.test(indexText)) {
+        if (!/^(0|[1-9]\d*)$/.test(indexText)) {
             continue;
         }
 
