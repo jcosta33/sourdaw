@@ -100,13 +100,12 @@ impl CrumbsInstance {
 
     /// Trigger a note owned by one source voice identity.
     pub fn note_on_with_voice(&mut self, note: u8, velocity: u8, channel: u8, voice_id: u32) {
-        self.engine
-            .handle_command(CrumbsCommand::NoteOnWithVoice {
-                note,
-                velocity,
-                channel,
-                voice_id,
-            });
+        self.engine.handle_command(CrumbsCommand::NoteOnWithVoice {
+            note,
+            velocity,
+            channel,
+            voice_id,
+        });
     }
 
     /// Release only the held voices at `note` belonging to `voice_id`.

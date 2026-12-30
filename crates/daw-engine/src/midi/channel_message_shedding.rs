@@ -413,7 +413,6 @@ mod tests {
             assert!(events.try_push(MidiNoteEvent {
                 note,
                 ..MidiNoteEvent::channel_message(0, MidiChannelMessage::Note)
-                voice_id: None,
             }));
         }
 

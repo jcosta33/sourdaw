@@ -30,7 +30,6 @@ fn scheduled_note(at_frame: u64, note: u8, is_note_on: bool) -> TimedMidiNote {
             note,
             is_note_on,
             ..note_on(note)
-            voice_id: None,
         },
     }
 }

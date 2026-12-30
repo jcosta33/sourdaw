@@ -12,7 +12,6 @@ fn actual_evaluator_keeps_the_published_near_boundary_vector() {
         event_id_hash: hash_probability_id("note-Ω"),
         absolute_occurrence_index: 4_294_967_297,
         ..note_on(60)
-        voice_id: None,
     }));
 
     ProbabilityEvaluator.process_midi(&mut events, &TransportState::default(), 48_000.0, 128);
@@ -29,7 +28,6 @@ fn does_not_shift_when_an_unrelated_event_is_inserted() {
         event_id_hash: hash_probability_id("event-target"),
         absolute_occurrence_index: 7,
         ..note_on(60)
-        voice_id: None,
     };
 
     let mut isolated = MidiEventBuffer::new();
@@ -44,7 +42,6 @@ fn does_not_shift_when_an_unrelated_event_is_inserted() {
         event_id_hash: hash_probability_id("event-unrelated"),
         absolute_occurrence_index: 99,
         ..note_on(61)
-        voice_id: None,
     }));
     assert!(with_unrelated.try_push(target));
     ProbabilityEvaluator.process_midi(
@@ -164,7 +161,6 @@ fn has_exact_edges_and_binomial_balance() {
         event_id_hash,
         absolute_occurrence_index: 17,
         ..note_on(62)
-        voice_id: None,
     };
     let mut isolated = MidiEventBuffer::new();
     assert!(isolated.try_push(target));
@@ -174,13 +170,11 @@ fn has_exact_edges_and_binomial_balance() {
     assert!(interleaved.try_push(MidiNoteEvent {
         probability_cutoff: 0,
         ..note_on(60)
-        voice_id: None,
     }));
     assert!(interleaved.try_push(target));
     assert!(interleaved.try_push(MidiNoteEvent {
         probability_cutoff: PROBABILITY_CUTOFF_RANGE,
         ..note_on(61)
-        voice_id: None,
     }));
     ProbabilityEvaluator.process_midi(&mut interleaved, &TransportState::default(), 48_000.0, 128);
 

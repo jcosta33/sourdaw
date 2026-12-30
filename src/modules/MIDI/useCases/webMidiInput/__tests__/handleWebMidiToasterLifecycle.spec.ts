@@ -183,11 +183,20 @@ function makeNoteOnDependencies(
     };
 }
 
+type ToasterNoteOnCall = (
+    pad: number,
+    velocity: number,
+    midiNote?: number,
+    sampleFrameOrOptions?: number | { sampleFrame?: number; channel?: number; voiceId?: number }
+) => void;
+
+type ToasterNoteOffCall = (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
+
 function installToasterStrips() {
-    const toasterANoteOn = vi.fn<(pad: number, velocity: number, note: number) => void>();
-    const toasterANoteOff = vi.fn<(pad: number) => void>();
-    const toasterBNoteOn = vi.fn<(pad: number, velocity: number, note: number) => void>();
-    const toasterBNoteOff = vi.fn<(pad: number) => void>();
+    const toasterANoteOn = vi.fn<ToasterNoteOnCall>();
+    const toasterANoteOff = vi.fn<ToasterNoteOffCall>();
+    const toasterBNoteOn = vi.fn<ToasterNoteOnCall>();
+    const toasterBNoteOff = vi.fn<ToasterNoteOffCall>();
     const strips = new Map([
         [
             'parent-a',
@@ -340,7 +349,7 @@ describe('Web MIDI Toaster note lifecycle', () => {
 
         await noteOff(1, 61);
 
-        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0);
+        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 1, expect.any(Number));
     });
 
     it.each(SOLO_CASES)(
@@ -427,7 +436,7 @@ describe('Web MIDI Toaster note lifecycle', () => {
         };
         await noteOff(1, 61);
 
-        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0);
+        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 1, expect.any(Number));
         expect(toasterBNoteOff).not.toHaveBeenCalled();
         expect(activeNotes.size).toBe(0);
     });
@@ -457,8 +466,8 @@ describe('Web MIDI Toaster note lifecycle', () => {
         await noteOff(2, 61);
         await noteOff(1, 61);
 
-        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(1);
-        expect(toasterBNoteOff).toHaveBeenCalledExactlyOnceWith(0);
+        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(1, undefined, 1, expect.any(Number));
+        expect(toasterBNoteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 2, expect.any(Number));
     });
 
     it('settles the stored route before a same-key retrigger replaces it', async () => {

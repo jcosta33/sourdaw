@@ -61,6 +61,13 @@ type CrumbsNoteOnCall = (
     options?: { channel?: number; voiceId?: number }
 ) => void;
 
+type ToasterNoteOnCall = (
+    pad: number,
+    velocity: number,
+    midiNote?: number,
+    sampleFrameOrOptions?: number | { sampleFrame?: number; channel?: number; voiceId?: number }
+) => void;
+
 vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({
     getMpeEnabled: () => mpe_enabled.value,
 }));
@@ -905,7 +912,7 @@ describe('handleWebMidiNoteOn', () => {
         // With no resolved child pad, the toaster maps by MIDI note: pad = note - 36, and
         // notes in the second octave (note 60..75) wrap back to pads 0..15. The pitched
         // sample is fixed at 60.
-        const toaster_note_on = vi.fn<(pad: number, velocity: number, pitchNote: number) => void>();
+        const toaster_note_on = vi.fn<ToasterNoteOnCall>();
         const fn = handleWebMidiNoteOn._factory(
             make_dependencies({
                 getTrackStoreState: () => ({
@@ -931,7 +938,7 @@ describe('handleWebMidiNoteOn', () => {
     });
 
     it('maps a low Toaster note (36) to pad 0 in the first octave', async () => {
-        const toaster_note_on = vi.fn<(pad: number, velocity: number, pitchNote: number) => void>();
+        const toaster_note_on = vi.fn<ToasterNoteOnCall>();
         const fn = handleWebMidiNoteOn._factory(
             make_dependencies({
                 getTrackStoreState: () => ({
@@ -2383,7 +2390,12 @@ describe('handleWebMidiNoteOn', () => {
 
             await noteOff(0, 60);
 
-            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledWith(60, expect.any(Number), 0);
+            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledWith(
+                60,
+                expect.any(Number),
+                0,
+                expect.any(Number)
+            );
             expect(nodes.levain.levainControls.noteOff).not.toHaveBeenCalled();
         });
 
@@ -2667,7 +2679,12 @@ describe('handleWebMidiNoteOn', () => {
                 channel: 0,
                 voiceId: expect.any(Number),
             });
-            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(67, expect.any(Number), 0);
+            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(
+                67,
+                expect.any(Number),
+                0,
+                expect.any(Number)
+            );
         });
 
         it('releases a Levain voice', async () => {
@@ -2690,7 +2707,12 @@ describe('handleWebMidiNoteOn', () => {
                 channel: 0,
                 voiceId: expect.any(Number),
             });
-            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, expect.any(Number));
+            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(
+                0,
+                undefined,
+                0,
+                expect.any(Number)
+            );
         });
 
         it('releases a voice Yeast started with no note instance of its own', async () => {
@@ -3225,7 +3247,12 @@ describe('handleWebMidiNoteOn', () => {
                 channel: 0,
                 voiceId: expect.any(Number),
             });
-            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(72, undefined, 0);
+            expect(nodes.crumbs.crumbsControls.noteOff).toHaveBeenCalledExactlyOnceWith(
+                72,
+                undefined,
+                0,
+                expect.any(Number)
+            );
         });
 
         it('releases a generated note on the Toaster pad it struck', async () => {
@@ -3241,7 +3268,12 @@ describe('handleWebMidiNoteOn', () => {
                 channel: 0,
                 voiceId: expect.any(Number),
             });
-            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(0, undefined);
+            expect(nodes.toaster.toasterControls.noteOff).toHaveBeenCalledExactlyOnceWith(
+                0,
+                undefined,
+                0,
+                expect.any(Number)
+            );
         });
 
         it('keys a generated note on a Faust instrument off', async () => {
@@ -3433,11 +3465,17 @@ describe('handleWebMidiNoteOn', () => {
             type: 'builtin-crumbs',
             controls: 'crumbsControls',
             key: 60,
-            keyUp: [60, expect.any(Number), 0],
+            keyUp: [60, expect.any(Number), 0, expect.any(Number)],
             panic: [60],
         },
         // Note 36 is the low bank's first pad.
-        { type: 'toaster', controls: 'toasterControls', key: 36, keyUp: [0], panic: [0] },
+        {
+            type: 'toaster',
+            controls: 'toasterControls',
+            key: 36,
+            keyUp: [0, undefined, 0, expect.any(Number)],
+            panic: [0],
+        },
     ])('a $type note played on another $type node than the receiver', ({ type, controls, key, keyUp, panic }) => {
         function two_nodes() {
             const voice = () => ({ ready: true, noteOn: vi.fn(), noteOff: vi.fn() });

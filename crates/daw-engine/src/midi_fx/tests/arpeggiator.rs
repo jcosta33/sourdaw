@@ -160,7 +160,6 @@ fn emitted_steps_inherit_the_held_notes_velocity_and_channel() {
         velocity: 37,
         channel: 5,
         ..note_on(60)
-        voice_id: None,
     }));
 
     arpeggiator.process_midi(&mut events, &playing_at(0.0), 48_000.0, 128);

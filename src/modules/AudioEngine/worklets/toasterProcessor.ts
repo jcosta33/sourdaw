@@ -495,11 +495,8 @@ class ToasterProcessor extends AudioWorkletProcessor {
 
     _silenceOutputs(outputs: Float32Array[][]): void {
         for (const output of outputs) {
-            if (!output) {
-                continue;
-            }
             for (const channel of output) {
-                channel?.fill(0);
+                channel.fill(0);
             }
         }
     }
