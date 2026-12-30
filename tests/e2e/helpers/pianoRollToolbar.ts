@@ -36,7 +36,8 @@ export async function choosePianoRollTool(surface: Surface, name: PianoRollToolN
     if (await folded.isVisible()) {
         await folded.click();
         await surface.getByRole('menuitemradio', { name, exact: true }).click();
-        await expect(foldedPianoRollTool(surface, name)).toBeFocused();
+        // Leaving Chord can make room for the five keys again, so either may hold the focus.
+        await expect(foldedPianoRollTool(surface, name).or(pianoRollTool(surface, name))).toBeFocused();
         return;
     }
     const key = pianoRollTool(surface, name);

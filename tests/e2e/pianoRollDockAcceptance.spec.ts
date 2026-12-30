@@ -9,6 +9,7 @@ import {
     choosePianoRollSnap,
     choosePianoRollTool,
     expectPianoRollOption,
+    foldedPianoRollTool,
     togglePianoRollOption,
     withPianoRollOptions,
 } from './helpers/pianoRollToolbar';
@@ -499,6 +500,7 @@ async function assertFoldedToolMenu(frame: Frame): Promise<void> {
     );
     await pressFromActiveControl(frame, 'Escape');
     await expect(frame.getByRole('menu')).toHaveCount(0);
+    await expect(foldedPianoRollTool(frame, 'Paint')).toBeFocused();
     assertToolbarFocus(await toolbarState(frame), 'Tool: Paint');
 }
 
