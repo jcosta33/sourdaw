@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -38,6 +39,8 @@ import { setAutomationParameterRangeResolver } from '../automation/automationPar
 import { getAutomationValueAtBeat } from '../automation/getAutomationValueAtBeat';
 import { planParameterRangeWrite } from '../automation/planParameterRangeWrite';
 import { getAutomationHandlers } from '../getAutomationHandlers';
+
+registerDeviceEnginePorts();
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

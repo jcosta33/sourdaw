@@ -117,7 +117,9 @@ async function prepareMixer(page: Page): Promise<{
 
     await tracks.getByRole('row').first().click();
     const committedSend = inspector.getByRole('slider', { name: 'Send to Bus 1', exact: true });
-    await expect(committedSend).toBeVisible();
+    // The Inspector lists the send once the mixer strip has made it.
+    await expect(inspector.getByRole('button', { name: 'Add send', exact: true })).toBeVisible();
+    await expect(committedSend).toHaveCount(0);
 
     return {
         trackGain,
