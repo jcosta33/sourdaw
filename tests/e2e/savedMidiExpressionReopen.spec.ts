@@ -4,6 +4,28 @@ import { launch_new_project, setupWorkspace, wait_for_workspace_ready } from './
 const PROJECT = 'Saved MIDI expression witness';
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function expectExpressionPresence(notes: unknown, expected: readonly object[]): void {
+    expect(notes).toMatchObject(expected);
+    if (!Array.isArray(notes)) {
+        throw new Error('MIDI notes are missing');
+    }
+    const absent = notes.find((note: unknown) => isRecord(note) && note.id === 'expression-absent');
+    const zero = notes.find((note: unknown) => isRecord(note) && note.id === 'expression-zero');
+    if (!isRecord(absent) || !isRecord(zero)) {
+        throw new Error('Expression presence controls are missing');
+    }
+    for (const key of ['pressure', 'slide', 'pitchBend', 'pitchBendRangeSemitones', 'expression']) {
+        expect(Object.hasOwn(absent, key)).toBe(false);
+    }
+    for (const key of ['pressure', 'slide', 'pitchBend']) {
+        expect(Object.hasOwn(zero, key)).toBe(true);
+    }
+}
+
 test('Save Project and Open Recent preserve optional MIDI expression in original units', async ({ page }) => {
     test.setTimeout(120_000);
     await setupWorkspace(page);
@@ -82,6 +104,7 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
             const root = getCrdtDoc<{ midi?: typeof midiStore.value }>('root');
             return {
                 projectId: projectStore.value?.projectId,
+                ready: projectStore.value?.initialized === true && projectStore.value.loading === false,
                 projected: midiStore.value?.notesByClipId[clipId],
                 raw: root?.midi?.notesByClipId[clipId],
             };
@@ -89,7 +112,8 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
 
     const before = await observe();
     expect(before.projectId).toBe(fixture.projectId);
-    expect(before.projected).toMatchObject(fixture.notes);
+    expectExpressionPresence(before.projected, fixture.notes);
+    expectExpressionPresence(before.raw, fixture.notes);
     expect(before.raw).toEqual(before.projected);
     await page.keyboard.press(`${MODIFIER}+k`);
     await page.getByTestId('command-palette-input').fill('Save Project');
@@ -134,28 +158,28 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
         meta: { projectId: fixture.projectId },
         midi: { notesByClipId: { [fixture.clipId]: fixture.notes } },
     });
+    if (!isRecord(saved) || !isRecord(saved.midi) || !isRecord(saved.midi.notesByClipId)) {
+        throw new Error('Named project MIDI notes are missing');
+    }
+    expectExpressionPresence(saved.midi.notesByClipId[fixture.clipId], fixture.notes);
     await page.getByTestId('project-name').click();
     await page.getByTestId('menu-new-project').click();
-    await expect.poll(async () => (await observe()).projectId).not.toBe(fixture.projectId);
+    await expect.poll(async () => {
+        const current = await observe();
+        return current.ready && !!current.projectId && current.projectId !== fixture.projectId;
+    }).toBe(true);
     await wait_for_workspace_ready(page);
     await page.getByTestId('project-name').click();
     await page.getByRole('menuitem', { name: 'Recent', exact: true }).hover();
     await page.getByRole('menuitem', { name: new RegExp(PROJECT) }).click();
-    await expect.poll(async () => (await observe()).projectId).toBe(fixture.projectId);
+    await expect.poll(async () => {
+        const current = await observe();
+        return current.ready && current.projectId === fixture.projectId;
+    }).toBe(true);
     const reopened = await observe();
     expect(reopened.projected).toEqual(before.projected);
     expect(reopened.raw).toEqual(before.raw);
     for (const notes of [reopened.projected, reopened.raw]) {
-        expect(notes).toBeDefined();
-        const absent = notes?.find((note) => note.id === 'expression-absent');
-        const zero = notes?.find((note) => note.id === 'expression-zero');
-        expect(absent).toBeDefined();
-        expect(zero).toBeDefined();
-        for (const key of ['pressure', 'slide', 'pitchBend', 'pitchBendRangeSemitones', 'expression']) {
-            expect(Object.hasOwn(absent ?? {}, key)).toBe(false);
-        }
-        for (const key of ['pressure', 'slide', 'pitchBend']) {
-            expect(Object.hasOwn(zero ?? {}, key)).toBe(true);
-        }
+        expectExpressionPresence(notes, fixture.notes);
     }
 });
