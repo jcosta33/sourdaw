@@ -1,0 +1,79 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { vi } from 'vitest';
+
+import { type PeaksWorkerRequest, readSamplePeaks } from '../models/SamplePeaks';
+
+export type DecodedSound = Pick<AudioBuffer, 'numberOfChannels' | 'getChannelData'>;
+
+export function createSound(level: number): DecodedSound {
+    const samples = new Float32Array(600).fill(level);
+    return { numberOfChannels: 1, getChannelData: () => samples };
+}
+
+class PeaksWorkerDouble {
+    onmessage: ((event: { data: number[][] }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    onmessageerror: (() => void) | null = null;
+
+    postMessage(request: PeaksWorkerRequest): void {
+        const data = request.sounds.map((channels) => readSamplePeaks(channels, request.count));
+        queueMicrotask(() => this.onmessage?.({ data }));
+    }
+
+    terminate(): void {}
+}
+
+/** The browser pieces jsdom lacks: an empty database, the peaks worker and the given decoder. */
+export function installPeaksPlatform(decode: (bytes: ArrayBuffer) => Promise<DecodedSound>): void {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('Worker', PeaksWorkerDouble);
+    vi.stubGlobal(
+        'OfflineAudioContext',
+        class {
+            decodeAudioData = decode;
+        }
+    );
+}
+
+/** A file of `size` bytes, so a decoder double can tell which one it was handed. */
+export function createFile(size: number, lastModified: number): File {
+    return { size, lastModified, arrayBuffer: () => Promise.resolve(new ArrayBuffer(size)) } as File;
+}
+
+export function createFolderHandle(files: ReadonlyMap<string, File>): FileSystemDirectoryHandle {
+    return {
+        getFileHandle: (name: string) => Promise.resolve({ getFile: () => Promise.resolve(files.get(name)) }),
+    } as FileSystemDirectoryHandle;
+}
+
+type VisibilityCallback = (entries: { isIntersecting: boolean }[]) => void;
+
+/** Nothing is in view until the test says so. */
+export function installVisibility(): { show: (isIntersecting: boolean) => void } {
+    const watching = new Set<VisibilityCallback>();
+    vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+            callback: VisibilityCallback;
+
+            constructor(callback: VisibilityCallback) {
+                this.callback = callback;
+            }
+
+            observe(): void {
+                watching.add(this.callback);
+            }
+
+            disconnect(): void {
+                watching.delete(this.callback);
+            }
+        }
+    );
+    return {
+        show: (isIntersecting) => {
+            for (const callback of watching) {
+                callback([{ isIntersecting }]);
+            }
+        },
+    };
+}

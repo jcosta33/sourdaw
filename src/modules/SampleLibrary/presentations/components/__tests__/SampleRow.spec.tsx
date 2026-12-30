@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
+import { installVisibility } from '../../../__tests__/waveformPlatform';
 import { type SampleRecord, makeMusicalKey, toBpm } from '../../../models/LibraryTypes';
 import { SampleRow } from '../SampleRow';
 
@@ -58,6 +59,50 @@ describe('SampleRow', () => {
             expect(screen.getByTitle(`${ext.toUpperCase()} may not preview in your browser`)).toBeTruthy();
         }
     );
+});
+
+describe('SampleRow — waveform under the name', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    function nameColumn(): HTMLElement | null {
+        return screen.getByText('a').parentElement;
+    }
+
+    it('gives the name the column alone while there are no peaks', () => {
+        render(<SampleRow sample={createSample()} isPlaying={false} {...baseProps} />);
+
+        expect(nameColumn()?.children).toHaveLength(1);
+        expect(screen.getByRole('option')).toHaveClass('h-11', 'items-center');
+    });
+
+    it.each([
+        [false, 'text-text-secondary'],
+        [true, 'text-lit'],
+    ])('draws the peaks under the name, hidden from screen readers (playing: %s)', (isPlaying, ink) => {
+        render(<SampleRow sample={createSample()} isPlaying={isPlaying} {...baseProps} peaks={[0.5, 1]} />);
+
+        const waveform = nameColumn()?.lastElementChild;
+        expect(waveform).toHaveClass('h-3.5', 'w-full', ink);
+        expect(waveform).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByRole('option')).toHaveClass('h-11');
+    });
+
+    it('asks for the peaks only once the row is seen, and only once', () => {
+        const visibility = installVisibility();
+        const run = vi.fn();
+        render(
+            <SampleRow sample={createSample()} isPlaying={false} {...baseProps} peaksRequest={{ key: 's1', run }} />
+        );
+
+        visibility.show(false);
+        expect(run).not.toHaveBeenCalled();
+
+        visibility.show(true);
+        visibility.show(true);
+        expect(run).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('SampleRow — fit with the song', () => {

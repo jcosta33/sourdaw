@@ -37,6 +37,7 @@ export function SamplePlayerScreen({
         <div className="daw-screen rounded pt-2 pb-[9px] text-screen-lit">
             {buffer ? (
                 <SampleWaveform
+                    size="player"
                     buffer={buffer}
                     played={played}
                     label={`${sample.name}, ${seconds.toFixed(1)} of ${buffer.duration.toFixed(1)} seconds played`}

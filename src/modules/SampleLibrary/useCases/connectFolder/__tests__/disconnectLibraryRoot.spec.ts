@@ -3,6 +3,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mocks = vi.hoisted(() => ({
     persistSamples: vi.fn<() => Promise<void>>(),
     removeLibraryRoot: vi.fn<(rootId: string) => void>(),
+    forgetLibraryRootWaveforms: vi.fn<(rootId: string) => Promise<void>>(),
+}));
+
+vi.mock('../../waveforms/forgetLibraryRootWaveforms', () => ({
+    forgetLibraryRootWaveforms: mocks.forgetLibraryRootWaveforms,
 }));
 
 vi.mock('../../../repositories/libraryPersistence/persistSamples', () => ({
@@ -35,6 +40,12 @@ describe('disconnectLibraryRoot', () => {
         expect(mocks.removeLibraryRoot).toHaveBeenCalledWith('root-1');
         expect(mocks.persistSamples).toHaveBeenCalledTimes(1);
         expect(callOrder).toEqual(['remove', 'persist']);
+    });
+
+    it("forgets the root's waveforms", async () => {
+        await disconnectLibraryRoot('root-3');
+
+        expect(mocks.forgetLibraryRootWaveforms).toHaveBeenCalledWith('root-3');
     });
 
     it('propagates a persistence failure to the caller', async () => {

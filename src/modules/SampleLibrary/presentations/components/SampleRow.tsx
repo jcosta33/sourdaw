@@ -14,7 +14,9 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { type SampleRecord, isBrowserDecodeRisky } from '../../models/LibraryTypes';
 import { sampleKeyLabel } from '../../models/SampleKeyLabel';
 import { fitsSong, type SampleSongFit } from '../../models/SampleSongFit';
+import { useFirstVisible, type VisibleRequest } from '../hooks/useFirstVisible';
 
+import { SampleWaveform } from './SampleWaveform';
 import { sourceBpmMessage, type SourceBpmStatus } from './sourceBpmStatus';
 
 /** The preview glyphs: a play triangle and a stop square on the same 10-unit box. */
@@ -28,6 +30,10 @@ type SampleRowProps = {
     sample: SampleRecord;
     /** How this sample's tempo and key compare with the song. */
     songFit: SampleSongFit;
+    /** Without them the name is drawn alone. */
+    peaks?: readonly number[];
+    /** Asks for the peaks once the row is seen. */
+    peaksRequest?: VisibleRequest;
     isPlaying: boolean;
     sourceBpmStatus?: SourceBpmStatus;
     onFocus?: () => void;
@@ -326,6 +332,8 @@ function sampleRowName(sample: SampleRecord, songFit: SampleSongFit): string {
 export const SampleRow = ({
     sample,
     songFit,
+    peaks,
+    peaksRequest,
     isPlaying,
     sourceBpmStatus,
     onFocus,
@@ -341,6 +349,7 @@ export const SampleRow = ({
     tabIndex = -1,
     onKeyDown,
 }: SampleRowProps): ReactElement => {
+    const nameRef = useFirstVisible<HTMLSpanElement>(peaksRequest);
     const descriptionId = useId();
     const description = sourceBpmMessage(sourceBpmStatus);
     return (
@@ -378,7 +387,10 @@ export const SampleRow = ({
                 onStop={onStop}
             />
 
-            <span className="mr-1 min-w-0 flex-1 text-xs text-foreground truncate">{sample.displayName}</span>
+            <span ref={nameRef} className="mr-1 min-w-0 flex-1">
+                <span className="block truncate text-xs text-foreground">{sample.displayName}</span>
+                {peaks ? <SampleWaveform size="row" peaks={peaks} playing={isPlaying} /> : null}
+            </span>
 
             {showBrowserDecodeWarnings && isBrowserDecodeRisky(sample.ext) ? (
                 <SampleRowDecodeWarning ext={sample.ext} />
