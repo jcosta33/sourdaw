@@ -49,8 +49,12 @@ const VISIBLE_DELIVERY_RECEIPT_PATTERN =
     /^<!-- sourdaw-delivery-receipt:v([234])\npull-request: ([1-9][0-9]*)\nhead: ([A-Za-z0-9._-]{1,128})\nbody-sha256: ([0-9a-f]{64})\nclosing-issue: (none|[1-9][0-9]*)(?:\nci-admission-mode: (advisory|required)(?:\nobserved-ci-state: (successful|failed|pending|absent|skipped|cancelled|unstable|malformed|unavailable))?)?(?:\nmanual-test-report: (.+))?\n-->$/;
 
 function deliveryReceiptPrefix(schemaVersion: 2 | 3 | 4): string {
-    if (schemaVersion === 2) return DELIVERY_RECEIPT_V2_PREFIX;
-    if (schemaVersion === 3) return DELIVERY_RECEIPT_V3_PREFIX;
+    if (schemaVersion === 2) {
+        return DELIVERY_RECEIPT_V2_PREFIX;
+    }
+    if (schemaVersion === 3) {
+        return DELIVERY_RECEIPT_V3_PREFIX;
+    }
     return DELIVERY_RECEIPT_V4_PREFIX;
 }
 
@@ -173,8 +177,12 @@ function parseVisibleDeliveryReceipt(hiddenReceipt: string): DeliveryReceiptPayl
     const [, version, rawPullRequest, head = '', bodySha256 = '', rawClosingIssue, rawCiMode, rawCiState, report] =
         match;
     let schemaVersion: 2 | 3 | 4 = 2;
-    if (version === '3') schemaVersion = 3;
-    if (version === '4') schemaVersion = 4;
+    if (version === '3') {
+        schemaVersion = 3;
+    }
+    if (version === '4') {
+        schemaVersion = 4;
+    }
     const payload: DeliveryReceiptPayload = {
         schemaVersion,
         pullRequest: Number(rawPullRequest),
