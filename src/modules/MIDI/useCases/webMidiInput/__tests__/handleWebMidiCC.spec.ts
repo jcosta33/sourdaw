@@ -1509,6 +1509,37 @@ describe('handleWebMidiCC routed live input', () => {
         selectedTrackId: 'source-track',
     });
 
+    const toaster_child_routed_tracks = () => ({
+        tracks: [
+            {
+                id: 'source-track',
+                kind: 'midi',
+                midiOutputTrackId: 'child-track',
+                devices: [{ id: 'source-instrument', type: 'levain' }],
+                clips: [],
+            },
+            {
+                id: 'parent-track',
+                kind: 'midi',
+                midiOutputTrackId: null,
+                devices: [
+                    { id: 'parent-levain', type: 'levain' },
+                    { id: 'parent-toaster', type: 'toaster' },
+                ],
+                clips: [],
+            },
+            {
+                id: 'child-track',
+                kind: 'midi',
+                midiOutputTrackId: null,
+                parentId: 'parent-track',
+                devices: [],
+                clips: [],
+            },
+        ],
+        selectedTrackId: 'source-track',
+    });
+
     beforeEach(() => {
         resetLiveInputDispatchFrameFloor();
         activeNotes.clear();
@@ -1609,6 +1640,72 @@ describe('handleWebMidiCC routed live input', () => {
         expect(set_track_gain).not.toHaveBeenCalled();
         expect(get_track_strip).not.toHaveBeenCalled();
         expect(send_native_live_midi_control).not.toHaveBeenCalled();
+    });
+
+    it('routes CC7 Channel Volume and its LSB 39 to a routed Toaster child strip', () => {
+        target_track_id.value = 'source-track';
+        const send_hosted = vi.fn<typeof sendNativeLiveMidiChannel>(async () => true);
+        const parent_handle_cc = vi.fn<(cc: number, value: number, sampleFrame?: number) => void>();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [
+                {
+                    type: 'levain',
+                    deviceId: 'parent-levain',
+                    levainControls: { ready: true, handleCc: parent_handle_cc },
+                },
+            ],
+        });
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: toaster_child_routed_tracks,
+                sendNativeLiveMidiChannel: send_hosted,
+            })
+        );
+
+        fn(0, 7, 100);
+        fn(0, 39, 43);
+
+        expect(set_track_gain).toHaveBeenNthCalledWith(1, 'child-track', 100 / 127);
+        expect(set_track_gain).toHaveBeenNthCalledWith(2, 'child-track', ((100 << 7) | 43) / 16383);
+        expect(set_track_gain).toHaveBeenCalledTimes(2);
+        expect(set_track_pan).not.toHaveBeenCalled();
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(parent_handle_cc).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+        expect(send_hosted).not.toHaveBeenCalled();
+    });
+
+    it('routes CC10 Pan and its LSB 42 to a routed Toaster child strip', () => {
+        target_track_id.value = 'source-track';
+        const send_hosted = vi.fn<typeof sendNativeLiveMidiChannel>(async () => true);
+        const parent_handle_cc = vi.fn<(cc: number, value: number, sampleFrame?: number) => void>();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [
+                {
+                    type: 'levain',
+                    deviceId: 'parent-levain',
+                    levainControls: { ready: true, handleCc: parent_handle_cc },
+                },
+            ],
+        });
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: toaster_child_routed_tracks,
+                sendNativeLiveMidiChannel: send_hosted,
+            })
+        );
+
+        fn(0, 10, 32);
+        fn(0, 42, 5);
+
+        expect(set_track_pan).toHaveBeenNthCalledWith(1, 'child-track', ((32 / 127) * 2 - 1) * 50);
+        expect(set_track_pan).toHaveBeenNthCalledWith(2, 'child-track', ((((32 << 7) | 5) / 16383) * 2 - 1) * 50);
+        expect(set_track_pan).toHaveBeenCalledTimes(2);
+        expect(set_track_gain).not.toHaveBeenCalled();
+        expect(get_track_strip).not.toHaveBeenCalled();
+        expect(parent_handle_cc).not.toHaveBeenCalled();
+        expect(send_native_live_midi_control).not.toHaveBeenCalled();
+        expect(send_hosted).not.toHaveBeenCalled();
     });
 
     it('keeps CC7 and CC10 on an unrouted Toaster child’s selected strip', () => {

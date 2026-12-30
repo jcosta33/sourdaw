@@ -319,7 +319,7 @@ describe('shipped Crumbs sample commit and audio', () => {
             const bothSources = render(target);
             const survivorOpening = render(survivorControl);
             expect(survivorOpening[0]![FRAMES - 1]).toBeGreaterThan(0.05);
-            expect(bothSources[0]![FRAMES - 1]).toBeGreaterThan(survivorOpening[0]![FRAMES - 1] * 1.5);
+            expect(bothSources[0]![FRAMES - 1]).toBeGreaterThan(survivorOpening[0]![FRAMES - 1]! * 1.5);
 
             send(target, { type: 'noteOff', note: 60, channel: 3, voiceId: 101 });
             const remainingSource = render(target);

@@ -1,5 +1,6 @@
 import { inject } from '#/infra/di/inject';
 import { readAudioEngine, resolveStoredControllerHosting } from '#/modules/AudioEngine/useCases';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import {
     CC_ALL_NOTES_OFF,
@@ -39,7 +40,6 @@ import {
     type CapturedInputEventTime,
 } from './resolveInputEventTime';
 import { resolveInstrumentTrack } from './resolveInstrumentTrack';
-import { resolveLiveNoteOnTarget } from './resolveLiveNoteOnTarget';
 import { routePedalToBodies } from './routePedalToBodies';
 
 import type { TrackStoreState } from '#/modules/Arrangement/stores';
@@ -53,17 +53,17 @@ function isTrackControlCc(cc: number): boolean {
 }
 
 /**
- * Track controls follow the resolved destination strip when routed, never the
- * instrument. Unrouted input, or a route with no live destination (broken,
- * disabled or cyclic), keeps the selected target track.
+ * Track controls follow the resolved final destination TRACK strip when
+ * routed, including a Toaster child, never the instrument-bearing parent.
+ * Unrouted input, or a route with no live destination (broken, disabled or
+ * cyclic), keeps the selected target track.
  */
 function resolveTrackControlTrackId(trackState: TrackStoreState | null, targetTrackId: string): string {
     const targetTrack = trackState?.tracks.find((track) => track.id === targetTrackId);
-    if (!trackState || !targetTrack?.midiOutputTrackId) {
+    if (!trackState || !targetTrack) {
         return targetTrackId;
     }
-    const liveTarget = resolveLiveNoteOnTarget(trackState, targetTrackId);
-    return liveTarget?.instrumentTrack?.id ?? targetTrackId;
+    return resolveMidiOutputDestinationTrack(trackState.tracks, targetTrack)?.id ?? targetTrackId;
 }
 
 /**
