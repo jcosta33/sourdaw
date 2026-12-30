@@ -206,11 +206,23 @@ test.describe('Mixer default window capacity', () => {
                     ).filter((row) => row.getAttribute('aria-label') !== 'Master channel');
                     return channelRows.filter((row) => {
                         const rect = row.getBoundingClientRect();
+                        const name = row.querySelector('.mixer-strip-name');
+                        if (!name) {
+                            return false;
+                        }
+
+                        const nameRect = name.getBoundingClientRect();
                         return (
+                            rect.width > 0 &&
+                            rect.height > 0 &&
                             rect.left >= visibleLeft - 0.5 &&
                             rect.right <= visibleRight + 0.5 &&
-                            rect.bottom > visibleTop &&
-                            rect.top < visibleBottom
+                            rect.top >= visibleTop - 0.5 &&
+                            rect.bottom <= visibleBottom + 0.5 &&
+                            nameRect.width > 0 &&
+                            nameRect.height > 0 &&
+                            nameRect.top >= visibleTop - 0.5 &&
+                            nameRect.bottom <= visibleBottom + 0.5
                         );
                     }).length;
                 })
@@ -252,11 +264,23 @@ test.describe('Mixer default window capacity', () => {
                     );
                     return vcaChannelRows.filter((row) => {
                         const rect = row.getBoundingClientRect();
+                        const name = row.querySelector('.mixer-strip-name');
+                        if (!name) {
+                            return false;
+                        }
+
+                        const nameRect = name.getBoundingClientRect();
                         return (
+                            rect.width > 0 &&
+                            rect.height > 0 &&
                             rect.left >= visibleLeft - 0.5 &&
                             rect.right <= visibleRight + 0.5 &&
-                            rect.bottom > visibleTop &&
-                            rect.top < visibleBottom
+                            rect.top >= visibleTop - 0.5 &&
+                            rect.bottom <= visibleBottom + 0.5 &&
+                            nameRect.width > 0 &&
+                            nameRect.height > 0 &&
+                            nameRect.top >= visibleTop - 0.5 &&
+                            nameRect.bottom <= visibleBottom + 0.5
                         );
                     }).length;
                 })
