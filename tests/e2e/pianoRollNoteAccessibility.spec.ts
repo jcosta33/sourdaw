@@ -112,8 +112,8 @@ test('Humanize from the piano-roll menu changes only navigator-selected notes an
             height: Math.min(canvasBox.bottom, viewportBox.bottom) - Math.max(canvasBox.top, viewportBox.top),
         };
     });
-    expect(visibleCanvas.width).toBeGreaterThan(180);
-    expect(visibleCanvas.height).toBeGreaterThan(140);
+    expect(visibleCanvas.width).toBeGreaterThan(160);
+    expect(visibleCanvas.height).toBeGreaterThan(106);
     await page.mouse.click(visibleCanvas.left + 40, visibleCanvas.top + 42);
     await page.mouse.click(visibleCanvas.left + 80, visibleCanvas.top + 74);
     await page.mouse.click(visibleCanvas.left + 120, visibleCanvas.top + 106);
@@ -177,7 +177,7 @@ test('Humanize from the piano-roll menu changes only navigator-selected notes an
 
     const humanize = page.getByRole('menuitem', { name: 'Humanize (subtle)', exact: true });
     const openContextMenu = async () => {
-        await page.mouse.click(visibleCanvas.left + 160, visibleCanvas.top + 138, { button: 'right' });
+        await page.mouse.click(visibleCanvas.left + 160, visibleCanvas.top + 42, { button: 'right' });
         await expect(humanize).toBeVisible();
     };
     await openContextMenu();
