@@ -98,7 +98,12 @@ async function prepareMixer(page: Page): Promise<{
     const trackGain = audio.getByRole('slider', { name: 'Audio 1 gain', exact: true });
     await setFader(page, trackGain, 'Track', '0 dB');
     await setFader(page, bus.getByRole('slider', { name: 'Bus 1 gain', exact: true }), 'Track', '0 dB');
-    await setFader(page, page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain' }), 'Master', '0 dB');
+    await setFader(
+        page,
+        page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain' }),
+        'Master',
+        '0 dB'
+    );
 
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
