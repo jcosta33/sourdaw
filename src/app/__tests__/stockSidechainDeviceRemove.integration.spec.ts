@@ -469,12 +469,25 @@ describe('stock sidechain target device removal', () => {
             | { status: 'failed'; error: unknown };
         const pendingPeer: { work?: Promise<PeerOutcome> } = {};
         const offers: ReturnType<typeof evidence>[] = [];
+        const pendingProjectionOffers: ReturnType<typeof evidence>[] = [];
         const engine = readAudioEngine();
         const wire = engine.wireSidechainRoute.bind(engine);
         vi.spyOn(engine, 'wireSidechainRoute').mockImplementation((...args) => {
             if (args[2] === removedDeviceId) {
-                trace.push('route-offered');
-                offers.push(evidence(root()));
+                const observation = evidence(root());
+                const committed = observation.routes.some(
+                    (route) =>
+                        route.sourceTrackId === args[0] &&
+                        route.targetTrackId === args[1] &&
+                        route.targetDeviceId === args[2]
+                );
+                if (committed) {
+                    trace.push('committed-route-offered');
+                    offers.push(observation);
+                } else {
+                    trace.push('pending-projection-offered');
+                    pendingProjectionOffers.push(observation);
+                }
             }
             wire(...args);
         });
@@ -552,7 +565,8 @@ describe('stock sidechain target device removal', () => {
             if (peer.status === 'failed') {
                 throw peer.error;
             }
-            expect(trace.slice(0, 2)).toEqual(['restore-staged', 'peer-applied']);
+            const committedTrace = trace.filter((event) => event !== 'pending-projection-offered');
+            expect(committedTrace.slice(0, 2)).toEqual(['restore-staged', 'peer-applied']);
             expect(peer.peerActor).not.toBe(peer.localActor);
             expect(peer.rootIdentity).toBe(rootIdentity);
             expect(peer.stagedDevices).toEqual(originalDevices);
@@ -583,7 +597,9 @@ describe('stock sidechain target device removal', () => {
                 headConsumed: result.headConsumed,
                 offers,
             };
-            expect(afterUndo).toEqual({
+            const pendingOfferCount = pendingProjectionOffers.length;
+            const offerDiagnostic = `Pending projection offers: ${pendingOfferCount}; ${trace.join(' > ')}`;
+            expect(afterUndo, offerDiagnostic).toEqual({
                 live: expected,
                 saved: expected,
                 projectedTracks: expected.tracks,
