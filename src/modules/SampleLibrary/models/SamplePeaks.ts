@@ -30,6 +30,11 @@ export type PeaksWorkerRequest = {
     count: number;
 };
 
+/** A record without a file time cannot tell a rescan whether its file is the one it was. */
+export function canProveUnchanged(sample: Pick<SampleRecord, 'sync'>): boolean {
+    return sample.sync.mtimeMs !== undefined;
+}
+
 /** Changes when a rescan finds another file behind the same record. */
 export function readSampleFileVersion(sample: Pick<SampleRecord, 'sync'>): string {
     return `${sample.sync.sizeBytes ?? 'unknown'}:${sample.sync.mtimeMs ?? 'unknown'}`;

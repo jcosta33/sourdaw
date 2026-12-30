@@ -5,6 +5,7 @@ import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 import { libraryStore, updateLibraryRootStatus } from '../../stores/libraryStore';
 import { rescanFactoryLibrary } from '../factoryLibrary/rescanFactoryLibrary';
 import { forgetFactoryWaveforms } from '../waveforms/readFactorySamplePeaks';
+import { scanAndRetakeWaveforms } from '../waveforms/scanAndRetakeWaveforms';
 
 import { scanBrowserDirectory } from './scanBrowserDirectory';
 import { scanNativeDirectory } from './scanNativeDirectory';
@@ -46,9 +47,9 @@ export async function rescanRoot(rootId: string): Promise<void> {
     // which scanner runs first, and only enter the scanning state when one will.
     if (root.provider === 'browser' && root.handle) {
         updateLibraryRootStatus(rootId, 'scanning');
-        await scanBrowserDirectory(root);
+        await scanAndRetakeWaveforms(rootId, () => scanBrowserDirectory(root));
     } else if (root.provider === 'desktop') {
         updateLibraryRootStatus(rootId, 'scanning');
-        await scanNativeDirectory(root);
+        await scanAndRetakeWaveforms(rootId, () => scanNativeDirectory(root));
     }
 }

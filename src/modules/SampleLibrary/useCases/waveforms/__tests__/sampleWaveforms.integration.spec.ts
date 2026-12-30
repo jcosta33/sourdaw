@@ -18,6 +18,7 @@ import { type SampleWaveform, waveformStore } from '../../../stores/waveformStor
 import { forgetLibraryRootWaveforms } from '../forgetLibraryRootWaveforms';
 import { forgetFactoryWaveforms } from '../readFactorySamplePeaks';
 import { requestSampleWaveform } from '../requestSampleWaveform';
+import { scanAndRetakeWaveforms } from '../scanAndRetakeWaveforms';
 
 const engine = vi.hoisted(() => ({
     getCachedAudioBuffer: vi.fn<(input: { bufferId: string }) => unknown>(),
@@ -268,6 +269,45 @@ describe('requestSampleWaveform', () => {
         await requestSampleWaveform(createSample('snare', FACTORY_LIBRARY_ROOT_ID));
         expect(engine.renderFactorySamples).toHaveBeenCalledTimes(2);
         expect(peaksOf('snare')).toHaveLength(ROW_PEAK_COUNT);
+    });
+});
+
+describe('scanAndRetakeWaveforms', () => {
+    const scan = (): Promise<void> => Promise.resolve();
+
+    function seedSamples(samples: SampleRecord[]): void {
+        libraryStore.set({ ...defaultLibraryState, roots: [createRoot('root-a')], samples });
+    }
+
+    it('retakes a sample whose record cannot prove its file is unchanged', async () => {
+        const sample: SampleRecord = { ...createSample('one'), sync: { exists: true, status: 'indexed' } };
+        seedSamples([sample]);
+        await requestSampleWaveform(sample);
+        decode.mockImplementation(() => Promise.resolve(createSound(0.25)));
+
+        await scanAndRetakeWaveforms('root-a', scan);
+        expect(statusOf('one')).toBeUndefined();
+        await expect(readStoredPeaks('one')).resolves.toBeUndefined();
+
+        await requestSampleWaveform(sample);
+        expect(peaksOf('one')).toEqual(Array.from({ length: ROW_PEAK_COUNT }, () => 0.25));
+    });
+
+    it('keeps the waveform of a record that proves itself and retries one that failed', async () => {
+        const kept = createSample('one');
+        const failed = createSample('two');
+        seedSamples([kept, failed]);
+        await requestSampleWaveform(kept);
+        decode.mockRejectedValueOnce(new Error('file busy'));
+        await requestSampleWaveform(failed);
+        expect(statusOf('two')).toBe('none');
+
+        await scanAndRetakeWaveforms('root-a', scan);
+
+        expect(peaksOf('one')).toHaveLength(ROW_PEAK_COUNT);
+        await expect(readStoredPeaks('one')).resolves.toBeDefined();
+        await requestSampleWaveform(failed);
+        expect(peaksOf('two')).toHaveLength(ROW_PEAK_COUNT);
     });
 });
 

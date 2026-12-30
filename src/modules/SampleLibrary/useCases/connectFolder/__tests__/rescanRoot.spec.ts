@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => {
         rescanFactoryLibrary: vi.fn(async (): Promise<void> => undefined),
         loggerError: vi.fn(),
         forgetFactoryWaveforms: vi.fn(),
+        scanAndRetakeWaveforms: vi.fn((_rootId: string, scan: () => Promise<void>) => scan()),
         audioContext: {},
         storeValue,
     };
@@ -29,6 +30,9 @@ vi.mock('../../factoryLibrary/rescanFactoryLibrary', () => ({
 }));
 vi.mock('../../waveforms/readFactorySamplePeaks', () => ({
     forgetFactoryWaveforms: mocks.forgetFactoryWaveforms,
+}));
+vi.mock('../../waveforms/scanAndRetakeWaveforms', () => ({
+    scanAndRetakeWaveforms: mocks.scanAndRetakeWaveforms,
 }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({ getAudioContext: () => mocks.audioContext }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: mocks.loggerError } }));
@@ -83,6 +87,7 @@ describe('rescanRoot', () => {
         expect(mocks.updateLibraryRootStatus).toHaveBeenCalledWith('r1', 'scanning');
         expect(mocks.scanBrowserDirectory).toHaveBeenCalledTimes(1);
         expect(mocks.scanNativeDirectory).not.toHaveBeenCalled();
+        expect(mocks.scanAndRetakeWaveforms).toHaveBeenCalledExactlyOnceWith('r1', expect.any(Function));
     });
 
     it('re-renders the handle-less factory root instead of leaving it untouched', async () => {
@@ -119,5 +124,6 @@ describe('rescanRoot', () => {
         expect(mocks.updateLibraryRootStatus).toHaveBeenCalledWith('r1', 'scanning');
         expect(mocks.scanNativeDirectory).toHaveBeenCalledTimes(1);
         expect(mocks.scanBrowserDirectory).not.toHaveBeenCalled();
+        expect(mocks.scanAndRetakeWaveforms).toHaveBeenCalledExactlyOnceWith('r1', expect.any(Function));
     });
 });

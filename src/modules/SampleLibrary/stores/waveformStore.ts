@@ -29,12 +29,17 @@ export function setSampleWaveform(sampleId: string, waveform: SampleWaveform): v
     setSampleWaveforms([[sampleId, waveform]]);
 }
 
-export function removeRootWaveforms(libraryRootId: string): void {
+/** A removed sample is tried again the next time its row is seen. */
+export function removeWaveforms(isRemoved: (sampleId: string, waveform: SampleWaveform) => boolean): void {
     const bySampleId = new Map(waveformStore.value?.bySampleId);
     for (const [sampleId, waveform] of bySampleId) {
-        if (waveform.libraryRootId === libraryRootId) {
+        if (isRemoved(sampleId, waveform)) {
             bySampleId.delete(sampleId);
         }
     }
     waveformStore.set({ bySampleId });
+}
+
+export function removeRootWaveforms(libraryRootId: string): void {
+    removeWaveforms((_sampleId, waveform) => waveform.libraryRootId === libraryRootId);
 }
