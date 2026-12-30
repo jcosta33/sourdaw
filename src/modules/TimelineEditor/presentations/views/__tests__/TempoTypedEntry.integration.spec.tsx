@@ -1,5 +1,5 @@
 import * as Automerge from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -26,6 +26,8 @@ import { TempoEditor } from '../TempoEditor';
 /** Every write the editor asked for, so that "nothing was written" is read after they have all finished. */
 const dispatched = vi.hoisted((): Promise<unknown>[] => []);
 const askedFor = vi.hoisted((): unknown[] => []);
+
+vi.unmock('#/components/ui/tooltip');
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
@@ -71,7 +73,6 @@ function openTempo(): void {
     fireEvent.click(screen.getByTestId('transport-tempo'));
 }
 
-
 describe('typed tempo entry', () => {
     beforeEach(() => {
         dispatched.length = 0;
@@ -106,7 +107,8 @@ describe('typed tempo entry', () => {
         renderEditor();
         openTempo();
         const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
-        fireEvent.focus(field);
+        act(() => field.focus());
+        expect(field).toHaveFocus();
         fireEvent.keyDown(field, { key: '1' });
         const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
         expect(input).toBeInstanceOf(HTMLInputElement);
