@@ -9,7 +9,12 @@ import {
     reopenPreparedBuffer,
 } from './audioBufferCachePreparedOperations';
 import { captureBuffersForExport, exportAudioBuffers, openExport } from './audioBufferCacheProjectExport';
-import { getCachedAudioBuffer, hasResidentAudioBuffer, readWaveformPeaks } from './audioBufferCacheResidency';
+import {
+    getCachedAudioBuffer,
+    hasResidentAudioBuffer,
+    readWaveformPeaks,
+    subscribeCachedBufferWrites,
+} from './audioBufferCacheResidency';
 import { readAudioStorageTransitionRevision } from './audioBufferCacheStorageWrite';
 import {
     holdCachedAudioBufferForSession,
@@ -36,6 +41,7 @@ export const audioBufferCache = {
     reopenPreparedBuffer,
     releasePreparedBuffer,
     getWaveformPeaks: readWaveformPeaks,
+    subscribeWrites: subscribeCachedBufferWrites,
     captureBuffersForExport,
     openExport,
     restoreFromIdb,

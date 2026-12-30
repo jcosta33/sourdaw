@@ -25,6 +25,8 @@ import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
 import { LoopSlotRecordKey } from './LoopSlotRecordKey';
 import { LoopSlotUndoKey } from './LoopSlotUndoKey';
 
+import type { describeLoopStationPadKey } from '#/modules/CommandInterface/useCases';
+
 type LoopSlotTiming = {
     numerator: number;
     beatsPerBar: number;
@@ -37,6 +39,8 @@ type LoopSlotCellProps = LoopSlotTiming & {
     canStartCapture: boolean;
     row: number;
     slot: LoopSlot | undefined;
+    /** The computer key that plays this pad while the keys are armed, or null where none does. */
+    padKey: ReturnType<typeof describeLoopStationPadKey>;
 };
 
 type LoopSlotTextProps = LoopSlotTiming & {
@@ -91,6 +95,7 @@ function LoopSlotText(props: LoopSlotTextProps): ReactElement {
 type LoopSlotContentProps = LoopSlotTextProps & {
     slotNumber: number;
     trackName: string;
+    keyShortcuts: string | undefined;
     feedback: number;
     discRef: RefObject<HTMLButtonElement | null>;
     moreRef: RefObject<HTMLButtonElement | null>;
@@ -102,6 +107,7 @@ type LoopSlotContentProps = LoopSlotTextProps & {
 function LoopSlotContent({
     slotNumber,
     trackName,
+    keyShortcuts,
     feedback,
     discRef,
     moreRef,
@@ -133,9 +139,11 @@ function LoopSlotContent({
         <>
             <LoopSlotDisc
                 ref={discRef}
+                slot={slot}
                 disc={disc}
                 lit={description.tint !== 'none'}
                 label={`${discVerb} slot ${slotNumber} on ${trackName}`}
+                keyShortcuts={keyShortcuts}
                 onPress={pressDisc}
             />
             <LoopSlotText {...textProps} />
@@ -168,6 +176,19 @@ function LoopSlotContent({
     );
 }
 
+// The disc names the key for assistive technology, so the letter is for the eye only.
+function PadLetter({ label }: { label: string }): ReactElement {
+    return (
+        <span
+            aria-hidden="true"
+            data-pad-key=""
+            className="pointer-events-none absolute top-[3px] left-[5px] text-[12px] leading-[14px] whitespace-nowrap text-(--loop-cell-ink)"
+        >
+            {label}
+        </span>
+    );
+}
+
 function NewSlotKey({ label, onPress }: { label: string; onPress: () => void }): ReactElement {
     return (
         <Button
@@ -190,6 +211,7 @@ export const LoopSlotCell = ({
     canStartCapture,
     row,
     slot,
+    padKey,
     numerator,
     beatsPerBar,
     discretePlayheadPosition,
@@ -242,6 +264,7 @@ export const LoopSlotCell = ({
             data-tint={description?.tint ?? 'none'}
             className="loop-cell relative h-[67px] shrink-0 border-b border-l border-border-hairline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         >
+            {slot && padKey ? <PadLetter label={padKey.label} /> : null}
             {slot && description ? (
                 <LoopSlotContent
                     slot={slot}
@@ -251,6 +274,7 @@ export const LoopSlotCell = ({
                     discretePlayheadPosition={discretePlayheadPosition}
                     slotNumber={slotNumber}
                     trackName={trackName}
+                    keyShortcuts={padKey?.ariaKeyShortcuts}
                     feedback={feedback}
                     discRef={discRef}
                     moreRef={moreRef}

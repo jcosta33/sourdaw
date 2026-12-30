@@ -5,6 +5,8 @@ import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { shortcutStore, type ShortcutStoreState } from '#/modules/CommandInterface/stores';
+import { describeLoopStationPadKey } from '#/modules/CommandInterface/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { parseCssColor } from '#/utils/UI/signalInk';
@@ -26,6 +28,8 @@ const emptyLoopState: LoopStationState = {
     fixedLoopLengthBars: 0,
 };
 
+const noShortcuts: ShortcutStoreState = { definitions: [], customMappings: {} };
+
 type ColumnTrack = {
     id: string;
     name: string;
@@ -35,6 +39,10 @@ type ColumnTrack = {
 
 type LoopStationColumnProps = {
     track: ColumnTrack;
+    /** The column's place in the grid, which is the column a pad key reaches. */
+    column: number;
+    /** The bindings while the keys are armed, else null. */
+    padShortcuts: ShortcutStoreState | null;
     rowCount: number;
     slots: LoopSlot[];
     numerator: number;
@@ -86,6 +94,8 @@ function findFocusedRow(column: HTMLElement, trackId: string): number | null {
 
 function LoopStationColumn({
     track,
+    column,
+    padShortcuts,
     rowCount,
     slots,
     numerator,
@@ -96,12 +106,12 @@ function LoopStationColumn({
     const columnRef = useRef<HTMLDivElement>(null);
 
     useLayoutEffect(() => {
-        const column = columnRef.current;
+        const element = columnRef.current;
         return () => {
-            if (column === null) {
+            if (element === null) {
                 return;
             }
-            const row = findFocusedRow(column, track.id);
+            const row = findFocusedRow(element, track.id);
             if (row !== null) {
                 removedRowRef.current = row;
             }
@@ -129,6 +139,7 @@ function LoopStationColumn({
                     canStartCapture={track.canStartCapture}
                     row={row}
                     slot={slots.find((slot) => slot.trackId === track.id && slot.row === row)}
+                    padKey={padShortcuts && describeLoopStationPadKey({ shortcuts: padShortcuts, row, column })}
                     numerator={numerator}
                     beatsPerBar={beatsPerBar}
                     discretePlayheadPosition={discretePlayheadPosition}
@@ -160,6 +171,8 @@ export const LoopStationPanel = (): ReactElement => {
     const loopState = useStore(loopStationStore, emptyLoopState);
     const trackState = useStore(trackStore, defaultTrackState);
     const transport = useStore(transportStore, defaultTransportState);
+    const shortcuts = useStore(shortcutStore, noShortcuts);
+    const padShortcuts = loopState.armed ? shortcuts : null;
     const tracks = getLoopStationTracks(trackState.tracks, loopState.slots).map((track) => ({
         id: track.id,
         name: track.name,
@@ -188,10 +201,12 @@ export const LoopStationPanel = (): ReactElement => {
                 <div className="flex-1 scroll-pt-[23px] overflow-auto">
                     <Row align="stretch" role="grid" aria-label="Loop slots">
                         <SlotNumberColumn rowCount={rowCount} />
-                        {tracks.map((track) => (
+                        {tracks.map((track, column) => (
                             <LoopStationColumn
                                 key={track.id}
                                 track={track}
+                                column={column}
+                                padShortcuts={padShortcuts}
                                 rowCount={rowCount}
                                 slots={loopState.slots}
                                 numerator={transport.timeSignatureNumerator}

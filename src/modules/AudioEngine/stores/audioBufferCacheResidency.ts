@@ -86,6 +86,30 @@ function evictUnprotectedWhile(isOverCapacity: () => boolean): void {
     }
 }
 
+type CachedBufferListener = (id: string) => void;
+
+const cachedBufferListeners = new Set<CachedBufferListener>();
+
+/** Reports every id whose PCM enters or is replaced in the cache. */
+export function subscribeCachedBufferWrites(listener: CachedBufferListener): () => void {
+    cachedBufferListeners.add(listener);
+    return () => {
+        cachedBufferListeners.delete(listener);
+    };
+}
+
+function announceCachedBuffer(id: string): void {
+    if (cachedBufferListeners.size === 0) {
+        return;
+    }
+    // Delivered after the writer has also dropped the peaks it held for the id.
+    queueMicrotask(() => {
+        for (const listener of cachedBufferListeners) {
+            listener(id);
+        }
+    });
+}
+
 export function writeAudioCacheEntry(
     id: string,
     buffer: AudioBuffer,
@@ -104,6 +128,7 @@ export function writeAudioCacheEntry(
     } else {
         residentFreezeProjectIdById.delete(id);
     }
+    announceCachedBuffer(id);
 }
 
 export function audioCacheSet(id: string, buffer: AudioBuffer, freezeProjectId?: number, ownershipKnown = false): void {

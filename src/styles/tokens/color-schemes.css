@@ -315,6 +315,9 @@
     --track-strip-max-lightness: 0.56;
     --color-loop-record: var(--color-record-outline);
     --loop-play-tint: 16%;
+    --loop-sound-playing-weight: 72%;
+    --loop-sound-stopped-weight: 92%;
+    --loop-sound-min-lightness: 0;
     --color-meter-unlit: rgba(190, 184, 176, 0.86);
 
     /* Screens sit on the light well here: ink is dark warm, and meter tints use a higher alpha to keep 3:1 on the well. */

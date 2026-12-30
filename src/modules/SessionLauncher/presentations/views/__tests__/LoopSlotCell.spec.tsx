@@ -23,6 +23,7 @@ vi.mock('#/modules/Transport/stores', () => ({ playheadPositionRef: { current: 0
 vi.mock('../../../useCases/loopStation/createSlotPlaybackProgressReader', () => ({
     createSlotPlaybackProgressReader: () => null,
 }));
+vi.mock('../../hooks/useLoopSoundPath', () => ({ useLoopSoundPath: () => null }));
 vi.mock('../../../useCases/loopStation/clearSlot', () => ({ clearSlot: mocks.clearSlot }));
 vi.mock('../../../useCases/loopStation/createSlot', () => ({ createSlot: mocks.createSlot }));
 vi.mock('../../../useCases/loopStation/stopSlot', () => ({ stopSlot: mocks.stopSlot }));
@@ -47,7 +48,11 @@ function slotWith(overrides: Partial<LoopSlot> = {}): LoopSlot {
     };
 }
 
-function cell(slot: LoopSlot | undefined, canStartCapture = true) {
+function cell(
+    slot: LoopSlot | undefined,
+    canStartCapture = true,
+    padKey: { label: string; ariaKeyShortcuts: string } | null = null
+) {
     return (
         <TooltipProvider>
             <button type="button">Elsewhere</button>
@@ -57,6 +62,7 @@ function cell(slot: LoopSlot | undefined, canStartCapture = true) {
                 canStartCapture={canStartCapture}
                 row={0}
                 slot={slot}
+                padKey={padKey}
                 numerator={4}
                 beatsPerBar={4}
                 discretePlayheadPosition={0}
@@ -424,6 +430,19 @@ describe('LoopSlotCell', () => {
             type: 'toggleLoopRecord',
             payload: { slotId: 'slot-1', feedback: 99 },
         });
+    });
+
+    it('draws the pad key for the eye only, and names it on the disc', () => {
+        render(cell(slotWith(), true, { label: '⇧ P', ariaKeyShortcuts: 'Shift+P' }));
+
+        expect(screen.getByText('⇧ P')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toHaveAttribute('aria-keyshortcuts', 'Shift+P');
+    });
+
+    it('draws no pad key on a cell that has no slot', () => {
+        render(cell(undefined, true, { label: 'P', ariaKeyShortcuts: 'P' }));
+
+        expect(screen.queryByText('P')).not.toBeInTheDocument();
     });
 
     it('presses Finish in without announcing a toggle', () => {

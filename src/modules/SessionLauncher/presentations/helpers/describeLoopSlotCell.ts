@@ -2,6 +2,8 @@ import { type LoopSlot, type LoopSlotState } from '../../stores/loopStationStore
 
 type LoopSlotRing = 'solid' | 'dashed' | 'thin' | 'none';
 type LoopSlotSecondLine = 'progress' | 'position' | 'length' | 'none';
+/** How strongly the disc draws the loop's own sound: at full while it is heard, quieter while it is not. */
+type LoopSlotSound = 'playing' | 'stopped' | 'none';
 
 type LoopSlotStateLook = {
     word: string;
@@ -9,6 +11,7 @@ type LoopSlotStateLook = {
     /** The disc stops the slot rather than playing it. */
     stops: boolean;
     ring: LoopSlotRing;
+    sound: LoopSlotSound;
     /** The record key finishes what is running rather than starting something. */
     finishes: boolean;
     recordKeyDisabled: boolean;
@@ -21,6 +24,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'none',
         stops: false,
         ring: 'none',
+        sound: 'none',
         finishes: false,
         recordKeyDisabled: false,
         secondLine: 'none',
@@ -30,6 +34,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'none',
         stops: true,
         ring: 'dashed',
+        sound: 'none',
         finishes: true,
         recordKeyDisabled: false,
         secondLine: 'none',
@@ -39,6 +44,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'none',
         stops: true,
         ring: 'dashed',
+        sound: 'none',
         finishes: false,
         recordKeyDisabled: true,
         secondLine: 'none',
@@ -48,6 +54,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'record',
         stops: true,
         ring: 'solid',
+        sound: 'none',
         finishes: true,
         recordKeyDisabled: false,
         secondLine: 'position',
@@ -57,6 +64,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'record',
         stops: true,
         ring: 'solid',
+        sound: 'none',
         finishes: true,
         recordKeyDisabled: true,
         secondLine: 'none',
@@ -66,6 +74,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'record',
         stops: true,
         ring: 'solid',
+        sound: 'none',
         finishes: true,
         recordKeyDisabled: true,
         secondLine: 'none',
@@ -75,6 +84,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'none',
         stops: false,
         ring: 'none',
+        sound: 'stopped',
         finishes: false,
         recordKeyDisabled: true,
         secondLine: 'length',
@@ -84,6 +94,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'record',
         stops: true,
         ring: 'thin',
+        sound: 'playing',
         finishes: true,
         recordKeyDisabled: false,
         secondLine: 'position',
@@ -93,6 +104,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'playing',
         stops: true,
         ring: 'none',
+        sound: 'playing',
         finishes: false,
         recordKeyDisabled: false,
         secondLine: 'progress',
@@ -102,6 +114,7 @@ const STATE_LOOKS: Record<LoopSlotState, LoopSlotStateLook> = {
         tint: 'none',
         stops: false,
         ring: 'none',
+        sound: 'stopped',
         finishes: false,
         recordKeyDisabled: false,
         secondLine: 'length',
@@ -114,7 +127,14 @@ export type CellFocusTarget = 'more' | 'cell';
 export type LoopSlotCellDescription = {
     word: string;
     tint: LoopSlotStateLook['tint'];
-    disc: { action: 'play' | 'stop'; disabled: boolean; ring: LoopSlotRing };
+    disc: {
+        action: 'play' | 'stop';
+        disabled: boolean;
+        ring: LoopSlotRing;
+        sound: LoopSlotSound;
+        /** A hand goes round with the loop. */
+        turns: boolean;
+    };
     recordKey: { word: 'Finish' | 'Record' | 'Overdub'; disabled: boolean; needsArm: boolean };
     canUndo: boolean;
     hasMore: boolean;
@@ -159,7 +179,13 @@ export function describeLoopSlotCell(slot: LoopSlot, canStartCapture: boolean): 
     return {
         word: look.word,
         tint: look.tint,
-        disc: { action: look.stops ? 'stop' : 'play', disabled: discDisabled, ring: look.ring },
+        disc: {
+            action: look.stops ? 'stop' : 'play',
+            disabled: discDisabled,
+            ring: look.ring,
+            sound: look.sound,
+            turns: slot.state === 'playing',
+        },
         recordKey: {
             word: recordKeyWord(look, layerCount),
             disabled: look.recordKeyDisabled || needsArm,
