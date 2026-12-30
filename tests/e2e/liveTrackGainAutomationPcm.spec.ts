@@ -18,8 +18,14 @@ declare global {
 async function prepareFixture(page: Page) {
     return page.evaluate(
         async ({ entry, subject, dry }) => {
-            const { command, audio, arrangement, automation, crdt, transport }: typeof import('./persistedHydrationEntry') =
-                await import(entry);
+            const {
+                command,
+                audio,
+                arrangement,
+                automation,
+                crdt,
+                transport,
+            }: typeof import('./persistedHydrationEntry') = await import(entry);
             await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
             await command.executeAppAction({ type: 'setMasterGain', payload: { gain: 1 } });
             const initialMaster = arrangement.trackStore.value?.tracks.find((track) => track.kind === 'master');
@@ -84,7 +90,10 @@ async function prepareFixture(page: Page) {
             await command.executeAppAction({ type: 'setAutomationLaneEnabled', payload: { laneId, enabled: true } });
             crdt.settlePendingProjectWritesAndCaptureRevision();
 
-            const tracks = arrangement.trackStore.value?.tracks ?? [];
+            const tracks = arrangement.trackStore.value?.tracks;
+            if (!tracks) {
+                throw new Error('Fixture tracks are not ready');
+            }
             const master = tracks.find((track) => track.kind === 'master');
             return {
                 laneId,
@@ -106,7 +115,10 @@ async function prepareFixture(page: Page) {
                 },
                 tracks: trackIds.map((id) => {
                     const track = tracks.find((candidate) => candidate.id === id);
-                    return track && {
+                    if (!track) {
+                        throw new Error(`Missing fixture track ${id}`);
+                    }
+                    return {
                         name: track.name,
                         gain: track.gain,
                         pan: track.pan,
@@ -116,14 +128,18 @@ async function prepareFixture(page: Page) {
                         sends: track.sends.length,
                         toMaster: track.outputId === master?.id,
                         clips: track.clips.map((clip) => {
-                            const buffer = clip.audioBufferId
-                                ? audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId })
-                                : undefined;
+                            if (!clip.audioBufferId) {
+                                throw new Error('Fixture clip has no audio buffer identity');
+                            }
+                            const buffer = audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId });
+                            if (!buffer) {
+                                throw new Error('Fixture audio buffer is not ready');
+                            }
                             return {
                                 startBeat: clip.startBeat,
                                 endBeat: clip.endBeat,
-                                channels: buffer?.numberOfChannels,
-                                duration: buffer?.duration,
+                                channels: buffer.numberOfChannels,
+                                duration: buffer.duration,
                             };
                         }),
                     };
