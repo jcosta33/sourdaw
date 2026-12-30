@@ -38,7 +38,7 @@ function isParseSclError(value: unknown): value is ParseSclError {
     if (typeof value !== 'object' || value === null) {
         return false;
     }
-    if (!('kind' in value) || !PARSE_ERROR_KINDS.some((kind) => kind === value.kind)) {
+    if (!('kind' in value) || !PARSE_ERROR_KINDS.includes(value.kind)) {
         return false;
     }
     if (!('line' in value) || typeof value.line !== 'number' || !Number.isSafeInteger(value.line) || value.line <= 0) {

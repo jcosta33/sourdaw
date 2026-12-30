@@ -297,11 +297,11 @@ function parseZone(value: unknown, path: string): ManifestZone {
 }
 
 function isLegatoTransitionType(value: unknown): value is LegatoTransitionType {
-    return LEGATO_TRANSITION_TYPES.some((candidate) => candidate === value);
+    return LEGATO_TRANSITION_TYPES.includes(value);
 }
 
 function isLegatoDynamic(value: unknown): value is LegatoDynamic {
-    return LEGATO_DYNAMICS.some((candidate) => candidate === value);
+    return LEGATO_DYNAMICS.includes(value);
 }
 
 function parseLegatoTransition(value: unknown, path: string, micCount: number): ManifestLegatoTransition {

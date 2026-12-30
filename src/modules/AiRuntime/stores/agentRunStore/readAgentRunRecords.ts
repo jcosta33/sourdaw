@@ -208,7 +208,7 @@ export function readBatch(value: unknown): AgentRunBatch | null {
         batchId === null ||
         commandIds === null ||
         receiptIdentity === undefined ||
-        !statuses.some((status) => status === value.status)
+        !statuses.includes(value.status)
     ) {
         return null;
     }
@@ -241,7 +241,7 @@ export function readArtifact(value: unknown): AgentRunArtifact | null {
         artifactId === null ||
         workId === null ||
         summary === undefined ||
-        !statuses.some((status) => status === value.status)
+        !statuses.includes(value.status)
     ) {
         return null;
     }
@@ -294,23 +294,17 @@ function hasValidErrorRemediation(remediation: UnknownRecord | null): boolean {
         return false;
     }
     if (
-        !(['never', 'read-only', 'owner-proven-idempotent'] as const).some(
-            (candidate) => candidate === remediation.retry
-        )
+        !(['never', 'read-only', 'owner-proven-idempotent'] as const).includes(remediation.retry)
     ) {
         return false;
     }
     if (
-        !(['none', 'review-scope', 'resolve-conflict', 'retry-later', 'manual-repair', 'reconfigure'] as const).some(
-            (candidate) => candidate === remediation.userAction
-        )
+        !(['none', 'review-scope', 'resolve-conflict', 'retry-later', 'manual-repair', 'reconfigure'] as const).includes(remediation.userAction)
     ) {
         return false;
     }
     if (
-        !(['not-needed', 'available', 'attempted', 'completed', 'uncompensated', 'manual-repair'] as const).some(
-            (candidate) => candidate === remediation.compensation
-        )
+        !(['not-needed', 'available', 'attempted', 'completed', 'uncompensated', 'manual-repair'] as const).includes(remediation.compensation)
     ) {
         return false;
     }

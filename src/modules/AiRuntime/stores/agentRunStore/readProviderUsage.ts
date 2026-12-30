@@ -123,7 +123,7 @@ function isUnknownDisclosureRetention(value: unknown): boolean {
 }
 
 function isKnownAgentDataCategory(value: unknown): boolean {
-    return AGENT_DATA_CATEGORIES.some((category) => category === value);
+    return AGENT_DATA_CATEGORIES.includes(value);
 }
 
 function readProviderUsageDisclosure(value: unknown): AgentRunProviderUsage['disclosure'] | null | undefined {

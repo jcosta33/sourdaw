@@ -21,5 +21,5 @@ export function servesDrumPart(
     ) {
         return true;
     }
-    return recipe.drumParts.some((part) => part === canonicalRole);
+    return recipe.drumParts.includes(canonicalRole);
 }

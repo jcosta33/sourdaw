@@ -624,7 +624,7 @@ async function assertR128State(dialog: Locator, measurement: FidelityMeasurement
     expect.soft(measurement.paragraphs, 'R128: shows the state-accurate copy').toContain(R128_COPY);
     expect
         .soft(
-            measurement.paragraphs.some((paragraph) => paragraph === AS_MIXED_COPY),
+            measurement.paragraphs.includes(AS_MIXED_COPY),
             'R128: no longer shows the As mixed copy'
         )
         .toBe(false);

@@ -348,7 +348,7 @@ export const automationRangeStrategyRegistry = createLlmActionStrategyRegistry<
 >(automationRangeStrategyDefinitions, automationRangeActionNames);
 
 function isAutomationRangeCallName(value: string): value is AutomationRangeCallName {
-    return automationRangeActionNames.some((actionName) => actionName === value);
+    return automationRangeActionNames.includes(value);
 }
 
 export function bridgeAutomationRangeToolCall(

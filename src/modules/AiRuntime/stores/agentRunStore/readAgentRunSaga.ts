@@ -116,8 +116,8 @@ function areSagaStepFieldsValid(fields: SagaStepFields): fields is SagaStepField
         fields.attempts === null,
         fields.lastError === undefined,
         typeof fields.compensationAvailable !== 'boolean',
-        !SAGA_STEP_OWNERS.some((owner) => owner === fields.owner),
-        !SAGA_STEP_STATES.some((state) => state === fields.state),
+        !SAGA_STEP_OWNERS.includes(fields.owner),
+        !SAGA_STEP_STATES.includes(fields.state),
     ];
     return !invalid.some(Boolean);
 }
@@ -225,8 +225,8 @@ export function readTemporaryAsset(value: unknown): AgentRunTemporaryAsset | nul
         assetId === null ||
         cleanupOwner === null ||
         createdAt === null ||
-        !kinds.some((kind) => kind === value.kind) ||
-        !statuses.some((status) => status === value.status)
+        !kinds.includes(value.kind) ||
+        !statuses.includes(value.status)
     ) {
         return null;
     }
@@ -437,7 +437,7 @@ function areWorkLeaseFieldsValid(fields: WorkLeaseFields): fields is WorkLeaseFi
         fields.terminalState === undefined,
         typeof fields.idempotent !== 'boolean',
         typeof fields.retriable !== 'boolean',
-        !WORK_LEASE_OWNER_KINDS.some((ownerKind) => ownerKind === fields.ownerKind),
+        !WORK_LEASE_OWNER_KINDS.includes(fields.ownerKind),
     ];
     return !invalid.some(Boolean);
 }

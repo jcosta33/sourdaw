@@ -80,19 +80,19 @@ function isBoundedString(value: unknown, maxLength: number): value is string {
 }
 
 function isQueryType(value: unknown): value is SemanticProjectQueryType {
-    return SEMANTIC_PROJECT_QUERY_TYPES.some((type) => type === value);
+    return SEMANTIC_PROJECT_QUERY_TYPES.includes(value);
 }
 
 function isStringFilterKey(key: string): key is (typeof STRING_FILTER_KEYS)[number] {
-    return STRING_FILTER_KEYS.some((candidate) => candidate === key);
+    return STRING_FILTER_KEYS.includes(key);
 }
 
 function isBooleanFilterKey(key: string): key is (typeof BOOLEAN_FILTER_KEYS)[number] {
-    return BOOLEAN_FILTER_KEYS.some((candidate) => candidate === key);
+    return BOOLEAN_FILTER_KEYS.includes(key);
 }
 
 function isNumberFilterKey(key: string): key is (typeof NUMBER_FILTER_KEYS)[number] {
-    return NUMBER_FILTER_KEYS.some((candidate) => candidate === key);
+    return NUMBER_FILTER_KEYS.includes(key);
 }
 
 function assignFilter<Key extends keyof SemanticProjectQueryFilters>(

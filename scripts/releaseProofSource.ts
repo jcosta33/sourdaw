@@ -441,7 +441,7 @@ async function verifySourceCandidate(
         specs.electron,
         read,
         (path) =>
-            ELECTRON_X64_FFMPEG_BUILD_INPUTS.some((input) => input === path) || path.startsWith(`${FFMPEG_PATCH_DIR}/`)
+            ELECTRON_X64_FFMPEG_BUILD_INPUTS.includes(path) || path.startsWith(`${FFMPEG_PATCH_DIR}/`)
     );
     const ffmpeg = await inspectSourceProofArchive(io, specs.ffmpeg, read);
     const faust = await inspectSourceProofArchive(io, specs.faust, read);

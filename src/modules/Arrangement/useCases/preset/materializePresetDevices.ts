@@ -49,7 +49,7 @@ export function materializePresetDevices(preset: SoundPreset): readonly DeviceSn
         }
         return snapshot;
     });
-    if (devices.some((device) => device === null)) {
+    if (devices.includes(null)) {
         return null;
     }
     const materialized = devices as DeviceSnapshot[];

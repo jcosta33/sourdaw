@@ -101,7 +101,7 @@ function parseMetrics(value: unknown): AgentMeasurementMetricId[] | null {
         return null;
     }
     const requested = new Set<unknown>(value);
-    if (requested.size !== value.length || value.some((entry) => !metricIds.some((id) => id === entry))) {
+    if (requested.size !== value.length || value.some((entry) => !metricIds.includes(entry))) {
         return null;
     }
     return metricIds.filter((id) => requested.has(id));

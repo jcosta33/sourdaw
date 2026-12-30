@@ -242,7 +242,7 @@ const markerSectionStrategyRegistry = createLlmActionStrategyRegistry<
 >(markerSectionStrategyDefinitions, markerSectionActionNames);
 
 function isMarkerSectionCallName(value: string): value is MarkerSectionCallName {
-    return markerSectionActionNames.some((actionName) => actionName === value);
+    return markerSectionActionNames.includes(value);
 }
 
 export function bridgeMarkerSectionToolCall(

@@ -396,7 +396,7 @@ export const coreAutomationStrategyRegistry = createLlmActionStrategyRegistry<
 >(coreAutomationStrategyDefinitions, coreAutomationActionNames);
 
 function isCoreAutomationCallName(value: string): value is CoreAutomationCallName {
-    return coreAutomationActionNames.some((actionName) => actionName === value);
+    return coreAutomationActionNames.includes(value);
 }
 
 export function bridgeCoreAutomationToolCall(
