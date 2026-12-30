@@ -1,7 +1,7 @@
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { createDefaultPatch } from '../../../models/LevainPatch';
+import { createDefaultPatch, type ArticulationType } from '../../../models/LevainPatch';
 import { sendMicParamToEngine } from '../../../useCases/levainParamBridge/sendMicParamToEngine';
 import { setLevainParamWithAudio } from '../../../useCases/levainParamBridge/setLevainParamWithAudio';
 import { setMacroWithAudio } from '../../../useCases/levainParamBridge/setMacroWithAudio';
@@ -13,6 +13,8 @@ import { LevainPanel } from '../LevainPanel';
 // before rendering. LevainPanel reads an instances map keyed by deviceId.
 type PanelState = Record<string, unknown>;
 let panelState: PanelState;
+
+type ArticulationListMockProps = { current: ArticulationType; onSelect: (type: ArticulationType) => void };
 
 // Per-index mic state the patch persists. The Stage card labels and truncates
 // this from `loadedMicPositions`; the underlying entry's own `type` here is
@@ -121,7 +123,7 @@ vi.mock('#/components/daw/DawReadoutRow', () => ({
 }));
 
 vi.mock('../../components/ArticulationList', () => ({
-    ArticulationList: ({ current, onSelect }: any) => (
+    ArticulationList: ({ current, onSelect }: ArticulationListMockProps) => (
         <button
             type="button"
             data-testid="articulation-list"
@@ -387,6 +389,19 @@ describe('LevainPanel', () => {
         expect(screen.getByRole('status', { name: 'Samples' })).toHaveAttribute('aria-live', 'polite');
         expect(screen.queryByText(/voices/i)).not.toBeInTheDocument();
         expect(screen.queryByText('violin 1')).not.toBeInTheDocument();
+    });
+
+    it('reports the samples, the engine and a load error while Playing is open', () => {
+        const { rerender } = render(<LevainPanel deviceId="test-device" />);
+        openTab('Playing');
+
+        panelState = { ...panelState, sampleLoadError: 'Failed to fetch manifest' };
+        rerender(<LevainPanel deviceId="test-device" />);
+
+        const playing = screen.getByRole('tabpanel', { name: 'Playing' });
+        expect(within(playing).getByRole('status', { name: 'Samples' })).toHaveTextContent('Samples: Error');
+        expect(within(playing).getByRole('status', { name: 'Engine ready' })).toHaveTextContent('Ready');
+        expect(within(playing).getByText('Failed to fetch manifest')).toBeVisible();
     });
 
     it('keeps the title row, macros, list and search mounted across load and empty search', () => {

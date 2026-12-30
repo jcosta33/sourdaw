@@ -11,10 +11,10 @@ The window's title row shows the instrument between **Previous instrument** and
 **Next instrument**, the **Instruments** key, and the **Stage** and **Playing** tabs. The two step
 keys walk the instruments with samples in list order and wrap at both ends.
 
-**Stage** shows sample and engine status, the eight performance knobs, **Articulations**,
-**Legato**, **Mics**, and **Output**. **Playing** shows **Expression**, **Humanize**,
-**Release tails**, and **Dynamic tails**. The pressed articulation is the patch selection. It does
-not indicate which articulation is currently sounding.
+Both tabs start with sample and engine status. **Stage** shows the eight performance knobs,
+**Articulations**, **Legato**, **Mics**, and **Output**. **Playing** shows **Expression**,
+**Humanize**, **Release tails**, and **Dynamic tails**. The pressed articulation is the patch
+selection. It does not indicate which articulation is currently sounding.
 
 Each Levain on a track keeps its own instrument, knobs, and sound. A second Levain is not a second
 view of the first.
@@ -188,8 +188,8 @@ control again.
 
 ## Selection detail
 
-The title row reports the instrument. **Stage** reports the selected patch articulation alongside
-engine and sample loading status.
+The title row reports the instrument. Both tabs report engine and sample loading status, and
+**Stage** reports the selected patch articulation.
 
 ## Presets
 

@@ -281,7 +281,6 @@ const LevainStage = ({
     const { patch, loadedMicPositions } = state;
     return (
         <>
-            <LevainStatus state={state} />
             <LevainMacroStrip
                 macros={patch.macros}
                 labels={patch.macroLabels}
@@ -361,6 +360,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 className="@container/levain min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-py-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
             >
                 <Stack gap={4} className="device-window-content py-3.5">
+                    <LevainStatus state={state} />
                     {tab === 'Stage' ? (
                         <LevainStage deviceId={deviceId} state={state} mics={mics} master={master} />
                     ) : (

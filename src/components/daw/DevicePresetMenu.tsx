@@ -291,7 +291,9 @@ const PresetSearch = ({ words, search, onSearchChange, presetCount }: PresetSear
                 aria-label={words.searchLabel}
                 className="flex-1"
             />
-            <span className="min-w-[4.5rem] shrink-0 whitespace-nowrap text-right text-compact tabular-nums text-muted-foreground">
+            <span
+                className="min-w-[4.5rem] shrink-0 whitespace-nowrap text-right text-compact tabular-nums text-muted-foreground"
+            >
                 {presetCount} {presetCount === 1 ? words.one : words.many}
             </span>
         </Row>
@@ -388,9 +390,7 @@ export const DevicePresetMenu = ({
                         </div>
                     </div>
                 ) : (
-                    <p role="status" className="text-compact text-muted-foreground">
-                        {words.empty}
-                    </p>
+                    <p role="status" className="text-compact text-muted-foreground">{words.empty}</p>
                 )}
             </PopoverContent>
         </Popover>
