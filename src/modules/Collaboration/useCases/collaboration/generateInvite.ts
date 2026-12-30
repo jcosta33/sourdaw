@@ -23,17 +23,10 @@ let currentInviteRequest = 0;
  * document. There are no roles, no read-only or listen-only mode, no
  * per-peer capabilities and no host approval step between joining and
  * writing. The only asymmetry left is that branch metadata (`__branches__`)
- * is host-authoritative; see `buildAutomergeSyncHooks` in `sessionManagement`.
+ * is host-authoritative.
  *
- * This is deliberate, not an oversight: a role scaffold (`viewer`,
- * `transport-controller`, capability checks) existed here and was deleted
- * under ADR 0016 ruling 4 because it was unreachable and only ever granted
- * `editor`. Treat an invite as you would a write-capable share link — the
- * way to un-invite someone is to end the session.
- *
- * The invite also carries the session's relay capability, so it is the single
- * thing a joiner needs whether the session runs peer-to-peer or through the
- * WebSocket relay.
+ * Treat an invite as you would a write-capable share link — the way to
+ * un-invite someone is to end the session.
  */
 export async function generateInvite(): Promise<string> {
     const owner = runtime.captureOwner();
@@ -49,8 +42,7 @@ export async function generateInvite(): Promise<string> {
     clearCollaborationFailure();
     try {
         const peerManager = runtime.state.peerManager;
-        const sessionSecret = runtime.state.sessionSecret;
-        if (!peerManager || !sessionSecret) {
+        if (!peerManager) {
             throw createCollaborationError('No active session');
         }
 
@@ -97,7 +89,6 @@ export async function generateInvite(): Promise<string> {
             sessionId: state.sessionId!,
             sdp,
             pendingPeerId: joinerPeerId,
-            sessionSecret,
         };
 
         const compressedInvite = await runtime.compressInvite(JSON.stringify(invite));

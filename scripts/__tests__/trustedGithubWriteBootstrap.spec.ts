@@ -26,15 +26,15 @@ import {
 } from '../prContract.ts';
 import {
     BOOTSTRAP_PATH,
-    assertTrustedSourceGraph,
     commandEntries,
+    parseTrustedCommandClosures,
+    trustedDependencyGraphs,
+    trustedLauncherRuntimeFiles,
+} from '../trusted-github/command-closures.ts';
+import { snapshotImportSpecifiers } from '../trusted-github/import-scan.ts';
+import {
     executeTrustedSnapshot,
     forwardTrustedSnapshotSignal,
-    resolveTrustedExecutable,
-    resolveTrustedLauncherBinding,
-    resolveTrustedPowerShellExecutable,
-    snapshotImportSpecifiers,
-    trustedDependencyGraphs,
     trustedSnapshotEnv,
     trustedSnapshotRunsDetached,
     TRUSTED_COMMON_DIR_ENV as BOOTSTRAP_TRUSTED_COMMON_DIR_ENV,
@@ -45,6 +45,12 @@ import {
     TRUSTED_POWERSHELL_PATH_ENV as BOOTSTRAP_TRUSTED_POWERSHELL_PATH_ENV,
     TRUSTED_PRIMARY_ROOT_ENV as BOOTSTRAP_TRUSTED_PRIMARY_ROOT_ENV,
     TRUSTED_PS_PATH_ENV as BOOTSTRAP_TRUSTED_PS_PATH_ENV,
+} from '../trusted-github/snapshot-runner.ts';
+import { assertTrustedSourceGraph } from '../trusted-github/source-graph.ts';
+import {
+    resolveTrustedExecutable,
+    resolveTrustedLauncherBinding,
+    resolveTrustedPowerShellExecutable,
 } from '../trustedGithubWriteBootstrap.ts';
 import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
@@ -147,10 +153,14 @@ describe('trusted GitHub write snapshot launcher', () => {
 describe('launcher self-containment before the pin check', () => {
     const bootstrapSource = readFileSync(join(repositoryRoot, 'scripts/trustedGithubWriteBootstrap.ts'), 'utf8');
 
-    it('names no module other than a node builtin and its lazy yaml parser', () => {
-        expect(snapshotImportSpecifiers(bootstrapSource).filter((specifier) => !specifier.startsWith('node:'))).toEqual(
-            ['yaml']
-        );
+    it('names no module other than a node builtin, its lazy yaml parser, and the verified runtime entry', () => {
+        const named = snapshotImportSpecifiers(bootstrapSource).filter((specifier) => !specifier.startsWith('node:'));
+        expect(named.sort()).toEqual(['./trusted-github/runtime.ts', 'yaml']);
+        expect(bootstrapSource).not.toMatch(/^import .*from ['"]\./m);
+        const selfCheck = bootstrapSource.indexOf('protected primary launcher does not match');
+        const runtimeLoad = bootstrapSource.indexOf("'./trusted-github/runtime.ts'");
+        expect(selfCheck).toBeGreaterThan(-1);
+        expect(runtimeLoad).toBeGreaterThan(selfCheck);
     });
 
     it.each(Object.keys(trustedEnvNames) as (keyof typeof trustedEnvNames)[])(
@@ -159,6 +169,72 @@ describe('launcher self-containment before the pin check', () => {
             expect(bootstrapTrustedEnv[name]).toBe(trustedEnvNames[name]);
         }
     );
+});
+
+describe('trusted command closures manifest validation', () => {
+    type ManifestCommand = { entry: string; runner: string; files: string[] };
+    type ManifestFixture = {
+        launcher: { runtimeFiles: string[] };
+        groups: Record<string, string[]>;
+        commands: Record<string, ManifestCommand> & { deliver: ManifestCommand };
+    };
+    const manifest = (): ManifestFixture =>
+        JSON.parse(readFileSync(join(repositoryRoot, 'scripts/trusted-github/command-closures.json'), 'utf8'));
+
+    it('refuses a missing required runtime file', () => {
+        const value = manifest();
+        value.launcher.runtimeFiles = value.launcher.runtimeFiles.filter(
+            (path) => path !== 'scripts/trusted-github/runtime.ts'
+        );
+        expect(() => parseTrustedCommandClosures(value)).toThrow(
+            'command closures launcher runtimeFiles must include scripts/trusted-github/runtime.ts'
+        );
+    });
+
+    it('refuses a command that references an unknown group', () => {
+        const value = manifest();
+        value.commands.deliver.files.push('@missingGroup');
+        expect(() => parseTrustedCommandClosures(value)).toThrow(
+            'command closures command deliver files references unknown group missingGroup'
+        );
+    });
+
+    it('refuses an unnormalized script path', () => {
+        const value = manifest();
+        value.commands.deliver.entry = 'scripts/../scripts/deliverPullRequest.ts';
+        expect(() => parseTrustedCommandClosures(value)).toThrow(
+            'command closures command deliver entry must be a normalized scripts/ source path'
+        );
+    });
+
+    it('refuses a runtime file listed more than once', () => {
+        const value = manifest();
+        value.launcher.runtimeFiles.push(value.launcher.runtimeFiles[0] ?? '');
+        expect(() => parseTrustedCommandClosures(value)).toThrow(
+            'command closures launcher runtimeFiles lists scripts/trusted-github/command-closures.ts more than once'
+        );
+    });
+
+    it('refuses a command whose files omit its entry', () => {
+        const value = manifest();
+        const entry = value.commands.deliver.entry;
+        value.commands.deliver.files = value.commands.deliver.files.filter((path) => path !== entry);
+        expect(() => parseTrustedCommandClosures(value)).toThrow(
+            `command closures command deliver files must list its entry ${entry}`
+        );
+    });
+
+    it('refuses an unknown command key', () => {
+        const value = manifest();
+        value.commands.unknown = {
+            entry: 'scripts/unknown.ts',
+            runner: 'runUnknown',
+            files: ['scripts/unknown.ts'],
+        };
+        expect(() => parseTrustedCommandClosures(value)).toThrow(
+            'command closures commands has unexpected key unknown'
+        );
+    });
 });
 
 describe('trusted executable resolution', () => {
@@ -240,12 +316,16 @@ describe.each([
     it('declares exactly the closure its entry imports', () => {
         const declared = trustedDependencyGraphs[command];
         expect(declared.slice(0, 2)).toEqual([BOOTSTRAP_PATH, entry]);
-        expect(new Set(declared)).toEqual(
-            new Set([
-                ...trustedLocalImportClosure(BOOTSTRAP_PATH, readSource),
-                ...trustedLocalImportClosure(entry, readSource),
-            ])
-        );
+        const expected = new Set([
+            ...trustedLocalImportClosure(BOOTSTRAP_PATH, readSource),
+            ...trustedLocalImportClosure(entry, readSource),
+        ]);
+        for (const runtimeFile of trustedLauncherRuntimeFiles) {
+            for (const reached of trustedLocalImportClosure(runtimeFile, readSource)) {
+                expected.add(reached);
+            }
+        }
+        expect(new Set(declared)).toEqual(expected);
     });
 
     it('runs from the pinned snapshot alone', { timeout: 30_000 }, async () => {

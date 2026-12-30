@@ -47,14 +47,15 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   The assertion requires successful scope and validation; cancelled or unexpectedly skipped checks fail. Do not add a
   trigger to this file, and do not rename `gate`. A later event in the same concurrency group
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
-- `.github/workflows/validation.yml` runs the scope-selected types, lint, boundaries,
-  Rust and native checks, plus release inventory, PR diff secret scanning and dependency
-  review for every non-draft pull request. It also runs the bounded `Affected unit tests` job:
+- `.github/workflows/validation.yml` runs scope-selected types, lint, the Rust workspace and
+  collaboration server, WASM artifact freshness, PR diff secret scanning and dependency review
+  for every non-draft pull request. Production build, dependency boundaries, the native jobs and
+  release inventory are not in PR. It also runs the bounded `Affected unit tests` job:
   an affected selection executes the sealed changed product unit specs and its failure fails
   `Gate`; `not-applicable` and `full` run no unit tests, and `full` explicitly states that
   Nightly owns the complete unit suite. It runs no macOS native addon parity proof: that belongs to
   Nightly's `native-parity` job, which builds the addon, requires the artifact the parity specs
-  probe for, and runs the addon parity specs. Nightly and `release:proof:assemble` also run release
+  probe for, and runs the addon parity specs. Nightly and `release:proof:assemble` run release
   inventory; the release owner still assembles proof before `release:cut`.
 - No pull-request workflow runs end-to-end (Playwright) tests: the PR path has no browser matrix,
   smoke job or shared E2E build. Pull requests run no CodeQL analysis either: the Nightly
@@ -87,7 +88,7 @@ No job outside `health-gates.yml` may be named `Gate`.
 plan with reasons. Documentation and explicitly known review tooling take the narrow profiles;
 everything else keeps broad validation. No path selects end-to-end tests. The latest nightly is
 the unconditional full-load end-to-end gate. A change that
-touches only `tests/e2e/**` or `playwright.config.ts` still selects lint and boundaries. Required
+touches only `tests/e2e/**` or `playwright.config.ts` still selects lint. Required
 selected jobs must succeed, and scope resolution or missing evidence fails closed.
 The ruleset requires the single `Gate`; review must catch heads weakening their own workflow.
 
@@ -167,7 +168,7 @@ Snapshot-backed CI admission is advisory: successful, failed, pending, absent, c
 or unavailable rollup evidence does not itself block delivery. GitHub still enforces the live
 ruleset's required `Gate`; `deliver` refuses `BLOCKED` before any remote write, including receipts or
 merge attempts. Independently of admission mode, `deliver` proves which `Gate` it relies on
-(`validateGateProvenance` in `scripts/deliverPullRequest.ts`): no commit status may be named
+(`validateGateProvenance` in `scripts/delivery/gate-validation.ts`): no commit status may be named
 `Gate`, every `Gate` check run must be the GitHub Actions job of a `health-gates.yml`
 `pull_request` run on the exact head, the newest must be the successful `Gate` job of the newest
 run, and no non-draft attempt on the head may have failed. A later green rerun never retires such
@@ -268,16 +269,16 @@ lane. Resolve conflicts in the integrating lane and regenerate from merged input
 Preserve unrelated hand-curated evidence and measured baselines. Commit affected
 outputs before publication and obtain fresh CI and review on the resolved head.
 
-The canonical WASM artifacts are the Ubuntu-hosted build. Use the Hosted WASM artifacts
-workflow, which now builds all four declared packages, for replacement files; the required
-WASM artifact freshness job also runs on Ubuntu. Binaryen `wasm-opt` output is host-dependent, so
-a local macOS rebuild alone cannot prove byte freshness and must not replace canonical Ubuntu
-artifacts when it differs.
+The canonical WASM artifacts are the Ubuntu-hosted build. Binaryen `wasm-opt` output is
+host-dependent, so a local macOS rebuild alone cannot prove byte freshness and must not replace
+canonical Ubuntu artifacts when it differs. The required WASM artifact freshness job runs on
+Ubuntu.
 
 For a targeted regeneration, run the affected package's `wasm:*` script, rewrite the manifest with
-`pnpm wasm:manifest` and commit the affected artifacts. The Hosted WASM artifacts workflow produces
-the canonical Ubuntu build, and PR CI owns the committed-surface and full inventory validation. Use
-the [release commands](../../../../AGENTS.md#checks) for affected inventory pins.
+`pnpm wasm:manifest` and commit the affected artifacts. The required WASM artifact freshness gate
+rebuilds the affected packages on Ubuntu and runs `wasm:verify` for their committed surface;
+Nightly owns the release inventory. Use the [release commands](../../../../AGENTS.md#checks) for
+affected inventory pins.
 
 ### Committed WASM
 
@@ -299,7 +300,7 @@ job rebuilds affected packages and compares the output with committed artifacts.
 ### Release tracked sets
 
 - **Release tracked sets**: the `gitPathspecs` of `GRAND_BOULE_RELEASE_REGISTRY` in
-  `scripts/checkReleaseInventory.ts` reach outside the Grand Boule module into Transport MIDI
+  `scripts/release-inventory/grand-boule-release.ts` reach outside the Grand Boule module into Transport MIDI
   scheduling, AudioEngine runtime and worklet files, and the command handler maps and argument
   keys. Two boundaries pin admitted bytes (`pinsAdmittedBytes`): the DSP source under
   `crates/daw-dsp/src/grand_boule` and ADR 0036. After committing an edit to either, run
@@ -307,5 +308,5 @@ job rebuilds affected packages and compares the output with committed artifacts.
   `release inventory already current` or each moved digest, and rewrites the inventory for you to
   commit. Editing a file in any other boundary needs no inventory edit: the inventory records only
   `tracked-set:<label>` for it, which moves when a boundary is added, removed, or renamed in
-  `GRAND_BOULE_RELEASE_REGISTRY`. PR CI's release inventory check still refuses a boundary with
+  `GRAND_BOULE_RELEASE_REGISTRY`. The release inventory check still refuses a boundary with
   no tracked, readable files.

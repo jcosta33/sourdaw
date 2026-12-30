@@ -366,9 +366,12 @@ registerHooks({ load(url, context, next) {
     if (${JSON.stringify(forceExitAfterPlan)} && url.endsWith('/scripts/retargetCapabilitySnapshot.ts')) {
         return { ...result, source: String(result.source) + '\\nprocess.exit(0);\\n' };
     }
-    if (url.endsWith('/scripts/githubAppIdentity.ts')) return { ...result, source: String(result.source) +
-        '\\nimport { capture, authenticate } from ' + JSON.stringify(fixture) +
-        ';\\nspawnCapture = capture;\\nauthenticateOrchestratorSession = authenticate;\\n' };
+    if (url.endsWith('/scripts/github-app/child-processes.ts')) return { ...result, source: String(result.source) +
+        '\\nimport { capture } from ' + JSON.stringify(fixture) +
+        ';\\nspawnCapture = capture;\\n' };
+    if (url.endsWith('/scripts/github-app/authorization.ts')) return { ...result, source: String(result.source) +
+        '\\nimport { authenticate } from ' + JSON.stringify(fixture) +
+        ';\\nauthenticateOrchestratorSession = authenticate;\\n' };
     return result;
 } });
 Date.prototype.toISOString = function () { return ${JSON.stringify(CLI_DATE)}; };

@@ -101,16 +101,18 @@ type RenderSamplesTabInput = {
 };
 
 const renderSamplesTab = ({ preview = createPreview(), samples = mockSamples }: RenderSamplesTabInput = {}) => {
+    const onImport = vi.fn<() => void>();
     renderWithTooltip(
         <SamplesTab
             samples={samples}
             favorites={new Set()}
             onToggleFavorite={vi.fn<(id: string) => void>()}
+            onImport={onImport}
             preview={preview}
         />
     );
 
-    return { preview };
+    return { preview, onImport };
 };
 
 const clickPreviewButton = (sampleName: string) => {
@@ -128,6 +130,21 @@ const cachedBuffer: AudioBuffer = {
 };
 
 describe('SamplesTab', () => {
+    it('shows the sample count beside an Import key that opens the file picker', () => {
+        const { onImport } = renderSamplesTab();
+
+        expect(screen.getByText(`${mockSamples.length} samples`)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+        expect(onImport).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the Import key when the list is empty', () => {
+        renderSamplesTab({ samples: [] });
+
+        expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy();
+    });
+
     beforeEach(() => {
         vi.mocked(getCachedAudioBuffer).mockReset();
         vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
@@ -220,6 +237,7 @@ describe('SamplesTab', () => {
                 samples={mockSamples}
                 favorites={new Set()}
                 onToggleFavorite={onToggleFavorite}
+                onImport={vi.fn<() => void>()}
                 preview={createPreview()}
             />
         );
@@ -229,6 +247,13 @@ describe('SamplesTab', () => {
 
         expect(addBrowserSample).not.toHaveBeenCalled();
         expect(onToggleFavorite).toHaveBeenCalledExactlyOnceWith('s1');
+    });
+
+    it('states the sample count and the drop hint beneath the rows', () => {
+        renderSamplesTab();
+
+        expect(screen.getByText('2 samples')).toBeInTheDocument();
+        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
     });
 
     it('hands a clicked sample to the shared browser placement', () => {

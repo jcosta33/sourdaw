@@ -76,7 +76,6 @@ export async function joinSession(inviteString: string, name: string): Promise<s
                 throw createCollaborationError('Join attempt was superseded');
             }
             const peerId = invite.pendingPeerId ?? runtime.generatePeerId();
-            runtime.state.sessionSecret = invite.sessionSecret ?? null;
             const color = runtime.pickPeerColor([PEER_COLORS[0]]);
 
             collaborationStore.set({

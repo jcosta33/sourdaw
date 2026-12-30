@@ -22,6 +22,7 @@ impl AudioScheduler {
         state: TransportState,
     ) -> Option<RetiredGraphObjects> {
         if !state.is_playing {
+            self.hosted_touches.clear();
             self.stop_playback();
         }
         self.begin_entry_pass_on_start(state.is_playing);
@@ -51,6 +52,7 @@ impl AudioScheduler {
         // retained tempo so plugins keep a consistent
         // (seconds, beats) pair.
         if !is_playing {
+            self.hosted_touches.clear();
             self.stop_playback();
         }
         self.begin_entry_pass_on_start(is_playing);

@@ -43,6 +43,20 @@ pub(in crate::commands::graph) fn map_batch(
             schema_version: batch.schema_version,
         });
     }
+    let has_touch = batch
+        .commands
+        .iter()
+        .any(|command| matches!(command, GraphCommandPayload::HostedParameterTouch { .. }));
+    if has_touch && registry.pending_hosted_touch_count() >= 128 {
+        return Err(GraphRefusal::HostedTouchUnavailable(
+            "The native Touch observation queue is full",
+        ));
+    }
+    if has_touch && batch.commands.len() != 1 {
+        return Err(GraphRefusal::HostedTouchUnavailable(
+            "A hosted Touch transition requires its own callback batch",
+        ));
+    }
     let model_inputs = native_grinder_inputs(batch)?;
     if !model_inputs.is_empty() && batch.schema_version != 2 {
         return Err(GraphRefusal::NamRequiresSchemaVersion2);

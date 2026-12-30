@@ -155,6 +155,48 @@ describe('emitted WAV chunk layout', () => {
 });
 
 describe('emitted WAV loudness analysis', () => {
+    it('reports the intersample peak of a streamed float WAV above its sample peak', async () => {
+        const sampleRate = 48000;
+        const length = sampleRate / 10;
+        const fadeFrames = sampleRate / 100;
+        const samples = Float32Array.from({ length }, (_, frame) => {
+            const envelope = Math.min(1, frame / fadeFrames, (length - 1 - frame) / fadeFrames);
+            return 1.41 * envelope * Math.sin((Math.PI * frame) / 2 + Math.PI / 4);
+        });
+        const bytes = new Uint8Array(
+            await audioBufferToWav(
+                { length, sampleRate, numberOfChannels: 1, getChannelData: () => samples },
+                32,
+                undefined,
+                { mode: 'none' }
+            )
+        );
+
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const dataOffset = dataOffsetOf(bytes);
+        let samplePeak = 0;
+        for (let frame = 0; frame < length; frame++) {
+            samplePeak = Math.max(samplePeak, Math.abs(view.getFloat32(dataOffset + frame * 4, true)));
+        }
+        expect(samplePeak).toBeCloseTo(1.41 / Math.sqrt(2), 5);
+
+        const first = createWavLoudnessReportAnalyzer(createIncrementalMd5());
+        for (let offset = 0; offset < bytes.length; offset += 257) {
+            first.write(bytes.subarray(offset, offset + 257));
+        }
+        const second = createWavLoudnessReportAnalyzer(createIncrementalMd5(), first.finish().relativeGatePower);
+        for (let offset = 0; offset < bytes.length; offset += 113) {
+            second.write(bytes.subarray(offset, offset + 113));
+        }
+        const report = second.finish();
+        if (!('value' in report.truePeak)) {
+            throw new Error('Expected a true-peak reading.');
+        }
+        expect(report.truePeak.unit).toBe('dBTP');
+        expect(report.truePeak.value).toBeGreaterThanOrEqual(2.6);
+        expect(report.truePeak.value).toBeLessThanOrEqual(3.2);
+    });
+
     const shapes: { rate: number; channels: 1 | 2 }[] = [
         { rate: 44100, channels: 1 },
         { rate: 48000, channels: 2 },

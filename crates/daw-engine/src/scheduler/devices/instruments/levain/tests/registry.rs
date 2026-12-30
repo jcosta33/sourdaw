@@ -16,11 +16,10 @@ use super::*;
 /// pitch.
 ///
 /// The key is down whether or not its channel was addressable, and a key
-/// nothing can ever lift is worse than releasing more than was asked
-/// (`crates/daw-engine/AGENTS.md`). So an unaddressable channel reaches the
-/// instrument's unnarrowed `note_off`, which is also what the worklet sends
-/// for a message carrying no channel at all (`_dispatch`,
-/// `src/modules/AudioEngine/worklets/levainProcessor.ts`).
+/// nothing can ever lift is worse than releasing more than was asked.
+/// So an unaddressable channel reaches the instrument's unnarrowed
+/// `note_off`, which is also what the worklet sends for a message carrying
+/// no channel at all.
 ///
 /// Two notes of one pitch are struck on two channels so the two answers
 /// differ: the narrowed release leaves one of them sounding, the broad one
@@ -90,12 +89,11 @@ fn a_levain_body_releases_every_voice_at_a_pitch_for_an_unaddressable_channel() 
 /// [`PluginCore::builtin`] carries no bank source, so the instance it
 /// builds has no recordings to sound and the honest answer is nothing at
 /// all: the instrument's own fallback tone is constructed disarmed
-/// (`crates/daw-dsp/src/levain/fallback.rs`) precisely so a bankless
-/// sampler does not stand a sine in for missing content, and
-/// `levain_unloaded_instance_is_silent` in `daw-dsp` pins that for the
-/// instance. What this adds is the body's side of it: the pair it was
-/// handed comes back carrying exactly what stood in it, so a bankless
-/// Levain on a strip neither sings nor erases the chain it sits in.
+/// precisely so a bankless sampler does not stand a sine in for missing
+/// content, and a `daw-dsp` test pins that for the instance. What this
+/// adds is the body's side of it: the pair it was handed comes back
+/// carrying exactly what stood in it, so a bankless Levain on a strip
+/// neither sings nor erases the chain it sits in.
 #[test]
 fn a_bankless_levain_body_renders_silence() {
     /// What the chain has already written where this body renders.
@@ -177,22 +175,18 @@ fn levain_answers_its_wire_name_and_declares_no_latency() {
 ///
 /// `legato_portamento_velocity_threshold` (36 bytes) and
 /// `expression_dynamic_crossfade_time` (33 bytes) are `LevainEngine::set_param`'s
-/// own widest names (`crates/daw-dsp/src/levain/engine.rs`), and the web
-/// patch projection emits both
-/// (`projectLevainPatchToEngineParameters.ts`). [`BuiltinParamName::parse`]
-/// refusing either would silently drop the entry the mapper builds for it —
-/// a name shaped exactly like the instrument's own that this carrier
-/// cannot hold.
+/// own widest names, and the web patch projection emits both.
+/// [`BuiltinParamName::parse`] refusing either would silently drop the
+/// entry the mapper builds for it — a name shaped exactly like the
+/// instrument's own that this carrier cannot hold.
 ///
 /// This is the whole of what this spec observes: the carrier admits both
 /// names. It does not observe that a patch carrying either name reaches
 /// the instrument — `legato_portamento_velocity_threshold` is read only
-/// inside a legato transition with a held note
-/// (`crates/daw-dsp/src/levain/legato.rs`), a state the one-note fixture
-/// below never enters, so a render comparison here would pass whether or
-/// not the patch landed. Patch delivery in general is
-/// `a_levain_patch_lands_on_the_instance_before_it_sounds`'s claim, not
-/// this one's.
+/// inside a legato transition with a held note, a state the one-note
+/// fixture below never enters, so a render comparison here would pass
+/// whether or not the patch landed. Patch delivery in general is pinned
+/// by a separate test, not this one.
 #[test]
 fn levain_longest_parameter_names_fit_the_carrier() {
     assert!(

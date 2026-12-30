@@ -4,8 +4,9 @@ Maintainer reference for the resource guard's storage, ownership, process and fi
 reclamation and explicit recovery proof, and for CI and nightly test infrastructure. Contributor-facing
 testing instructions live in [docs/06-testing.md](06-testing.md).
 
-Agents do not run local checks. The guard remains available for optional maintainer diagnostics and
-for the CI infrastructure it supports.
+The guard is available to maintainers and agents for resource checks around app boot and manual
+testing, and for the CI infrastructure it supports. Follow the
+[delivery workflow](../.agents/skills/delivery-orchestration/SKILL.md) for local-check guidance.
 
 ## Resource guard
 
@@ -323,12 +324,10 @@ No hosted Linux route runs those three files as the runner account. That account
 processes the guard cannot fully inspect, so the guard correctly retains the storage it creates
 there and each cleanup case reports a leak. The nightly unit shards are the only hosted Linux unit
 route and use this fresh-account helper. To exercise the Darwin-only `lsof` and file-use census
-cases directly, `guard-storage-macos` runs the whole `scripts/__tests__/resourceGuardStorage.spec.ts`
-on `macos-latest` with `VITEST_MAX_WORKERS: 1` in pull-request validation when its closure, test
-configuration or workflow definitions change, and unconditionally in Nightly. The review tooling
-script suite excludes the three files: guard sources are not review tooling, so a head that changes
-them takes the broad profile; required validation keeps `guard-storage-macos` for that closure and
-Nightly runs its isolated unit shards.
+cases directly, Nightly's `guard-storage-macos` runs the whole `scripts/__tests__/resourceGuardStorage.spec.ts`
+on `macos-latest` with `VITEST_MAX_WORKERS: 1`; pull-request validation does not run it. The review
+tooling script suite excludes the three files: guard sources are not review tooling, so a head that
+changes them takes the broad profile, and Nightly runs its isolated unit shards.
 
 Before install or Vitest concurrency, mandatory native verification starts a nondumpable same-UID
 Python consumer with cwd and an open file in owned storage. It requires denied cwd inspection and
@@ -429,8 +428,8 @@ and `nightly-report`; a failure or skip blocks both.
 
 The native render-invariance suite is nightly-only. Its cases live in
 `crates/sourdaw-native/src/commands/graph/tests/render_invariance.rs`, are `#[ignore]`d and are
-named `render_invariance_*`, so pull-request CI reports them ignored and spends nothing on them.
-The nightly `native-macos` leg runs them in its `Native render invariance` step:
+named `render_invariance_*`. Pull-request CI does not run the native crate matrix; Nightly's
+`native-macos` leg runs them in its `Native render invariance` step:
 `cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored`.
 They prove that a rich graph prints bit-identically twice and at a spread of block sizes up to
 the live callback ceiling, that a latent built-in's real delay is the latency it declares (plus
@@ -441,24 +440,30 @@ join it once they land on their own frame.
 
 ### Nightly parity with PR validation
 
-Nightly carries the non-diff-specific proofs that pull-request validation also runs, with the
-same commands: the complete `native-linux` and `native-windows-crate` jobs, `guard-storage-macos`,
-the macOS native-crate clippy step, the Windows audio-crate clippy and plugin-host test steps, the
-Hosted installer systemd proof, and `scripts/checkSizeBaselineShrinks.ts`. A scheduled checkout's
-`origin/main` equals `HEAD`, so an `origin/main` merge base would compare `HEAD` with itself.
+Nightly owns the whole-repository checks, with the same commands: dependency boundaries, native
+crate and audio jobs, guard storage census, release and installer proofs, and whole-repository
+static proofs including full Prettier, release proof and agent delivery scripts. Pull-request
+validation no longer duplicates them. A scheduled checkout's `origin/main` equals `HEAD`, so an
+`origin/main` merge base would compare `HEAD` with itself.
+The native transport mutation sensitivity proof runs in the `native-macos` job. The
+scheduled train has no pull-request base, so the proof runs against the exact clean `GITHUB_SHA`
+checkout on every run rather than being scoped to changed source. It applies production mutations
+to the transport source, requires each mutation's owning cases to fail, restores that source after
+every mutation, requires the baseline and restored originals to pass, and uploads its evidence for
+the run. It also checks the already-warm graph and job-private target before mutating the source.
+
 Nightly static's `Resolve the Nightly size baseline base` step keeps the `origin/main` merge base
 whenever it is a real base, so a workflow dispatch of a branch compares the whole dispatch diff
 against `origin/main`; only when that merge base equals `HEAD` does it fall back to the
 immediately prior main revision (the first parent, `HEAD^1`). It verifies the chosen base is a
 strict ancestor of `HEAD` and passes it as `SOURDAW_SIZE_BASELINE_BASE`. The size-baseline,
-quality-budget and native-exception comparisons all use that explicit base. Pull-request
-validation keeps the default per-PR `origin/main` merge-base comparison. The two new native legs and `guard-storage-macos` join `nightly-report` needs but never
-`deploy-web` needs, because they validate the desktop shell and guard tooling rather than the web
-artifact.
+quality-budget and native-exception comparisons all use that explicit base. The native jobs and
+`guard-storage-macos` join `nightly-report` needs but never `deploy-web` needs, because they
+validate the desktop shell and guard tooling rather than the web artifact.
 
 ### Pull-request-only checks
 
 The pull-request-only checks stay PR-only because they judge the pull request's base, head or
-payload: `dependency-review`, the PR diff secret scan (`pr-secrets`), native transport mutation
-sensitivity, and the PR scope/decide/validation-gate path. Moving them to Nightly would judge
-the wrong revision or payload.
+payload: `dependency-review`, the PR diff secret scan (`pr-secrets`), and the PR
+scope/decide/validation-gate path. Moving them to Nightly would judge the wrong revision or
+payload.

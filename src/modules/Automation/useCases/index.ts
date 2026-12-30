@@ -82,6 +82,7 @@ export { zoomToUsedRange } from './automationZoom/zoomToUsedRange';
 export { getAutomationValueAtBeat } from './automation/getAutomationValueAtBeat';
 export { insertAutomationLanePoints } from './automation/insertAutomationLanePoints';
 export { getAutomationLaneCeiling } from './automation/getAutomationLaneCeiling';
+export { getScaledGainAutomationPreview } from './automation/getScaledGainAutomationPreview';
 export { isLinearGainAutomationLane } from './automation/isLinearGainAutomationLane';
 export { isRecordingAutomation } from './automationRecording/isRecordingAutomation';
 
@@ -91,3 +92,6 @@ export { readActiveModulationValue } from './modulation/readActiveModulationValu
 export { isGlutenLeafModulated } from './modulation/isGlutenLeafModulated';
 export { requestModulationRedelivery } from './modulation/requestModulationRedelivery';
 export { cancelModulationRedelivery } from './modulation/cancelModulationRedelivery';
+
+export { createHostedTouchAutomationRecording } from './automationRecording/createHostedTouchAutomationRecording';
+export { findEnabledTrackAutomationLane } from './automationRecording/findEnabledTrackAutomationLane';

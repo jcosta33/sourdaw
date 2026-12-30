@@ -60,6 +60,7 @@ mod cancel_construction;
 mod cancel_lifecycle;
 mod cargo_json_artifact_tests;
 mod clap_detector;
+mod clap_detector_aux_return;
 mod clap_return_alignment;
 mod effect_print;
 mod hosted_instrument;

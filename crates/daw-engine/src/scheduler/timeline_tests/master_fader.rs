@@ -39,9 +39,9 @@ fn the_master_fader_is_applied_after_the_master_insert_chain() {
 
 /// The coefficient the master fader command carries at 48 kHz.
 ///
-/// `commands/graph.rs` maps a gesture to `1 - exp(-1 / (T * sample_rate))`
-/// with `T` the 10 ms time constant the Web Audio fader smooths on, so this
-/// is the same number the desktop app sends.
+/// A gesture maps to `1 - exp(-1 / (T * sample_rate))` with `T` the 10 ms
+/// time constant the Web Audio fader smooths on, so this is the same
+/// number the desktop app sends.
 fn master_smoothing() -> f32 {
     1.0 - (-1.0f32 / (0.010 * 48_000.0)).exp()
 }

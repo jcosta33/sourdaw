@@ -17,9 +17,8 @@ vi.mock('#/infra/logger/appLogger', () => ({
 }));
 
 /**
- * The exact payload `engine_rt_diagnostics` emits. Pinned against the Rust
- * wire-shape test in `crates/sourdaw-native/src/commands/engine_diagnostics.rs`: both sides
- * are hand-maintained, so a drift here is a drift in the contract.
+ * The exact payload `engine_rt_diagnostics` emits. Both sides are
+ * hand-maintained, so a drift here is a drift in the contract.
  */
 const nativePayload = {
     running: true,

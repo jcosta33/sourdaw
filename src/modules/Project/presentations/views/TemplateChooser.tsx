@@ -11,8 +11,7 @@ import { getTemplates } from '../../useCases/projectTemplates/templateDefinition
 
 import { TemplateGallery } from './TemplateGallery';
 
-// Inlined from WorkspaceShell/presentations/components/SourdawLogo to avoid
-// cross-module private-presentation import.
+// Inlined to avoid a cross-module private-presentation import.
 type SourdawLogoProps = {
     className?: string;
     paused?: boolean;
@@ -138,7 +137,6 @@ type TemplateChooserProps = {
     initialCategory?: TemplateCategory | 'all';
 };
 
-// Bread-themed loading messages that rotate
 const LOADING_MESSAGES = [
     'Preheating the oven...',
     'Measuring the flour...',
@@ -167,7 +165,6 @@ const LoadingState = ({ name }: { name: string }): ReactElement => {
 
     return (
         <Stack align="center" justify="center" className="py-14 gap-5">
-            {/* Animated bread icon */}
             <div className="relative">
                 <div
                     className="absolute inset-0 rounded-full blur-xl scale-[2] opacity-30"
@@ -191,7 +188,6 @@ const LoadingState = ({ name }: { name: string }): ReactElement => {
                 </p>
             </Stack>
 
-            {/* Progress shimmer */}
             <div className="w-48 h-1 rounded-full overflow-hidden bg-border/20">
                 <div
                     className="h-full w-1/3 rounded-full forced-colors:!bg-[Highlight]"
@@ -236,12 +232,10 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
 
         void (async () => {
             try {
-                // Await the pre-switch save (audit #568 F2). A failed save, or
-                // one that resolved with the project still dirty (a plugin
-                // capture rejected before commit keeps that edit uncaptured),
-                // asks whether to leave without saving; Cancel keeps the
-                // current project open. Choosing the open project meanwhile
-                // withdraws the template.
+                // Save before replacing: a failed save, or one that leaves
+                // the project dirty, asks whether to leave without saving;
+                // Cancel keeps the current project open. Choosing the open
+                // project meanwhile withdraws the template.
                 const outgoingProject = await saveProjectBeforeReplacement();
                 if (outgoingProject === 'stay' || !isStillChosen()) {
                     return;
@@ -290,7 +284,6 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
                             disabled={isLoading}
                         />
 
-                        {/* Footer hint */}
                         <p className="text-[9px] text-muted-foreground/40 text-center pt-1">
                             You can also drop audio or MIDI files onto the timeline to get started
                         </p>

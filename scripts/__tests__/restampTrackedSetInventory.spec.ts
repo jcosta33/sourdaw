@@ -106,6 +106,20 @@ const TRACKED_SET_FILES: ReadonlyArray<readonly [string, string]> = [
     ['crates/daw-dsp/benches/quantum-cost-table.md', 'fixture cost table'],
     ['crates/daw-dsp/tests/quantum_bench_census.rs', 'fixture census test'],
     ['scripts/checkReleaseInventory.ts', 'fixture checker'],
+    ['scripts/release-inventory/contracts.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/ddsp.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/distribution-contracts.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/grand-boule-measurement.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/grand-boule-release.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/grand-boule.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/inventory.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/owner-icon-decoding.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/owner-visual-assets.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/repository-read.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/repository-snapshot.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/source-analysis.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/surfaces.ts', 'fixture checker owner'],
+    ['scripts/release-inventory/wasm.ts', 'fixture checker owner'],
 ];
 
 function writeGrandBouleTrackedSetFixture(root: string): void {

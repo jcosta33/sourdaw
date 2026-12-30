@@ -12,10 +12,9 @@ use daw_engine::timeline::{BuiltinParamName, DeviceKind, DeviceParam};
 use serde_json::json;
 use serde_json::Value;
 
-/// Mirrors [`fermenter_write`] for the gluten fixtures below — the wrapper
-/// is the same for any built-in that answers to [`BuiltinParamName`], but
-/// naming it after the fermenter in a gluten test would misname what it
-/// asserts.
+/// The wrapper is the same for any built-in that answers to
+/// [`BuiltinParamName`], but naming it after the fermenter in a gluten
+/// assertion would misname what it asserts.
 fn gluten_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
     let name = BuiltinParamName::parse(key).expect("the fixture keys are well-shaped names");
     (
@@ -28,12 +27,10 @@ fn gluten_write(key: &str, value: f32) -> (usize, DeviceParam, f32) {
 /// A gluten batch routes `style`, `topology`, `amount` and `vca_type`
 /// first, in that order — `style` leads because the engine's style write
 /// also selects the style's own topology, so the explicit `topology`
-/// behind it wins (#4709), and `vca_type` leads the explicit
-/// `vca_character` behind it so a Color turned after the type wins —
-/// whatever order the wire record draws — the same law
-/// [`set_device_parameters_routes_a_fermenter_batch_through_active_layer_first`]
-/// proves for the fermenter's own routing key, applied to gluten's
-/// macros instead of one.
+/// behind it wins, and `vca_type` leads the explicit `vca_character` behind
+/// it so a Color turned after the type wins — whatever order the wire record
+/// draws. The body's precedence law puts its macros ahead of the names they
+/// rewrite.
 #[test]
 fn set_device_parameters_routes_a_gluten_batch_macros_first() {
     /// Fresh draws of the same record. A `HashMap` seeds its iteration
@@ -109,7 +106,7 @@ fn a_gluten_device_registers_as_an_effect_without_a_note_store() {
     );
 }
 
-/// [`render_builtin_clip`] for a gluten, over material hot enough to sit
+/// A render of a gluten over material hot enough to sit
 /// above any threshold the patch names — a compressor handed a signal
 /// under its threshold renders its input whatever it is set to.
 fn render_gluten_clip(parameter_values: Value) -> Vec<f32> {
@@ -119,9 +116,8 @@ fn render_gluten_clip(parameter_values: Value) -> Vec<f32> {
 /// A gluten's patch is written into the instance on the mapping thread and
 /// no `SetParam` command carries any of it.
 ///
-/// The same law the instruments are held to above, and for the same
-/// reason: a patch is some forty-five of the compressor's own parameters
-/// per strip and the command ring is finite. The render is what says the
+/// A patch is some forty-five of the compressor's own parameters per strip
+/// and the command ring is finite. The render is what says the
 /// patch was applied rather than merely not sent — a lower threshold at a
 /// higher ratio is more gain reduction, so a patch that reached nothing
 /// settles at the level an unpatched compressor settles at.
@@ -168,12 +164,9 @@ fn a_gluten_patch_is_applied_control_side_and_carries_no_set_param_op() {
 /// `amount` writes `threshold` and `ratio` on every topology, so a
 /// record naming all three settles wherever the explicit `threshold` and
 /// `ratio` land it, not wherever `amount`'s own macro computation would —
-/// which is what proves the record reached
-/// [`BuiltinEffectType::patch_precedence`]'s route rather than being
-/// applied in whatever order the map drew it in. The decisive probe for
-/// the ordering law itself is the scheduler's own parity spec
-/// (`a_hosted_gluten_renders_the_worklet_samples_for_the_same_material`);
-/// this only proves the control-side route reaches it.
+/// which is what shows the record reached
+/// [`BuiltinEffectType::patch_precedence`]'s route rather than being applied
+/// in whatever order the map drew it in.
 #[test]
 fn a_gluten_macro_lands_before_the_names_it_rewrites() {
     const TOLERANCE: f32 = 1e-6;
@@ -201,12 +194,12 @@ fn a_gluten_macro_lands_before_the_names_it_rewrites() {
 /// A gluten patch plays the VCA Color the record saves whatever order the
 /// record draws.
 ///
-/// `vca_character` and `vca_type` both write the VCA's own `vca_k2`
-/// (`vca.rs:159-169`). `vca_type` is one of `GLUTEN_MACRO_KEYS`, so the
+/// `vca_character` and `vca_type` both write the VCA's own `vca_k2`.
+/// `vca_type` is one of `GLUTEN_MACRO_KEYS`, so the
 /// precedence law lands it ahead of the explicit `vca_character` and the
 /// Color turned after the type wins, as the web host's replay does;
 /// `resolved_param_writes` reads the record in name order regardless,
-/// which is why every draw below renders the same samples.
+/// which is why every draw renders the same samples.
 #[test]
 fn a_gluten_patch_builds_one_compressor_whatever_order_the_record_draws() {
     const TOLERANCE: f32 = 1e-6;
@@ -249,14 +242,13 @@ fn a_gluten_patch_builds_one_compressor_whatever_order_the_record_draws() {
     );
 }
 
-/// An ill-shaped key refuses a contributing strip — the fixture's
+/// An ill-shaped key refuses a contributing strip — the strip's
 /// `contributesAudio` is `true` — naming the device and the key.
 ///
-/// Shape refuses only characters no built-in spells; a camelCase
-/// descriptor id reaching a snake_case engine is now that engine's silent
-/// no-op, as the carrier's doc always said and as the web worklet does,
-/// and the renderer's per-body tables plus `descriptorEngineParamWeld.spec.ts`
-/// are what keep the translation right.
+/// Shape refuses only characters no built-in spells; a camelCase descriptor
+/// id reaching a snake_case engine is now that engine's silent no-op, as the
+/// carrier's contract has always said and as the web worklet does, and the
+/// renderer's per-body tables are what keep the translation right.
 #[test]
 fn an_ill_shaped_gluten_key_is_refused_by_shape() {
     let refusal = map_unbound_batch(

@@ -58,9 +58,8 @@ function findFirstChangedParticipant(
  * The ordered participants of a project reset and hydrate. Project cannot import
  * the modules whose stores a project switch resets — most of them sit in a tier
  * Project may not depend on, and some import Project themselves — so the
- * composition root (`#/app/registerProjectLifecycle`) configures the list once
- * at boot, before anything can reset or load a project; the list order is the
- * order both phases run in.
+ * composition root configures the list once at boot, before anything can reset
+ * or load a project; the list order is the order both phases run in.
  */
 export const projectLifecycleRegistry = {
     /**

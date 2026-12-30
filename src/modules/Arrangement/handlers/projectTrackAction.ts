@@ -1,4 +1,3 @@
-import { resolveLevelFields, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
@@ -10,13 +9,13 @@ import { applyRestoreTrackVcaMemberPatch } from '../useCases/applyRestoreTrackVc
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
 import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSourceTimeFields';
 import { capturedClip } from '../useCases/clipEditing/capturedClip';
-import { projectClipFields } from '../useCases/clipEditing/projectClipFields';
+import { type ClipFieldReplayContext, projectClipFields } from '../useCases/clipEditing/projectClipFields';
 import { resolveClipRestoreInsertionIndex } from '../useCases/clipEditing/resolveClipRestoreInsertionIndex';
 import { projectTrackRoutingAction } from '../useCases/projectTrackRoutingAction';
 import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
-import { clampTrackGain } from '../useCases/setTrackGainPan/clampTrackGain';
 import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
 
+import { projectTrackGain } from './projectTrackGain';
 import { midiFxTrackProjectionByActionType } from './projectTrackMidiFxAction';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
@@ -100,28 +99,6 @@ function projectRestoredClip(action: ActionOf<'restoreClip'>, projected: Track):
     const clips = [...baseClips];
     clips.splice(insertionIndex, 0, ...restoredClips);
     projected.clips = clips;
-}
-
-function projectTrackGain(action: ActionOf<'setTrackGain'>, projected: Track): void {
-    // A batch that lowers the same fader twice has to compound: the second
-    // action's `deltaDb` is relative to what the first one left behind, not
-    // to what the store held before the batch began.
-    const resolved = resolveLevelFields(
-        {
-            linear: action.payload.gain,
-            absoluteDb: action.payload.gainDb,
-            deltaDb: action.payload.deltaDb,
-        },
-        projected.gain,
-        TRACK_FADER_LAW
-    );
-    // The writer clamps a resolved gain on write (`clampTrackGain`), so the
-    // projection must clamp it too, the same way the clip gain entry clamps
-    // its own resolved gain — otherwise a later action in the batch would
-    // plan against a gain the store could never actually hold.
-    if (resolved.ok) {
-        projected.gain = clampTrackGain(resolved.linear);
-    }
 }
 
 function projectTrackName(action: ActionOf<'renameTrack'>, projected: Track): void {
@@ -229,7 +206,11 @@ function projectRestoreFreezeState(action: ActionOf<'restoreFreezeState'>, proje
 
 // Every action type states how it changes the projected track: a new action does not compile until it does.
 export const trackProjectionByActionType: {
-    readonly [Type in AppActionType]: (action: ActionOf<Type>, projected: Track) => void;
+    readonly [Type in AppActionType]: (
+        action: ActionOf<Type>,
+        projected: Track,
+        replayContext?: ClipFieldReplayContext
+    ) => void;
 } = {
     importStemSet: keepTrack,
     discardImportedStemSet: keepTrack,
@@ -454,6 +435,7 @@ export const trackProjectionByActionType: {
     thinAutomation: keepTrack,
     quantizeAutomation: keepTrack,
     restoreAutomationLanePoints: keepTrack,
+    recordHostedParameterTouch: keepTrack,
     restoreAutomationPointPresence: keepTrack,
     loadPreset: keepTrack,
     restorePresetDeviceChain: keepTrack,
@@ -635,13 +617,17 @@ export const trackProjectionByActionType: {
     removeOverdubControllers: keepTrack,
 };
 
-function lookup<Type extends AppActionType>(action: ActionOf<Type>, projected: Track): void {
+function lookup<Type extends AppActionType>(
+    action: ActionOf<Type>,
+    projected: Track,
+    replayContext?: ClipFieldReplayContext
+): void {
     if (!Object.hasOwn(trackProjectionByActionType, action.type)) {
         return;
     }
-    trackProjectionByActionType[action.type](action, projected);
+    trackProjectionByActionType[action.type](action, projected, replayContext);
 }
 
-export function projectTrackAction(projected: Track, action: AppAction): void {
-    lookup(action, projected);
+export function projectTrackAction(projected: Track, action: AppAction, replayContext?: ClipFieldReplayContext): void {
+    lookup(action, projected, replayContext);
 }

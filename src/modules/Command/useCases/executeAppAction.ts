@@ -11,6 +11,7 @@ import {
     type ActionHandler,
     type AppAction,
     type ExecuteOptions,
+    type ForwardOrigin,
     type HandlerExecutionResult,
     type HandlerValidationContext,
 } from '#/utils/handlerContract';
@@ -37,6 +38,7 @@ import { commitRedoInverseCapture } from './commitRedoInverseCapture';
 import { type AbortCompensation, compensateAbortedActions } from './compensateAbortedActions';
 import { createExecutionCommandEnvelope } from './createExecutionCommandEnvelope';
 import { createSingleActionMaterializationContext } from './createSingleActionMaterializationContext';
+import { describeReplayAction } from './describeReplayAction';
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
@@ -72,6 +74,8 @@ export type ExecuteAppActionOptions = ExecuteOptions & {
      * replay behaviour they always had and skip the forward-dispatch protection admission, which judges a new request.
      */
     replaysRecordedAction?: boolean;
+    /** Persisted provenance for a new entry created by replaying a recorded inverse as a forward edit. */
+    forwardOrigin?: ForwardOrigin;
 };
 
 type ExecuteAppAction = (action: AppAction, options?: ExecuteAppActionOptions) => Promise<void>;
@@ -314,11 +318,7 @@ const executeAppActionImpl: ExecuteAppAction = inject({ logger })(
                 redoAction?: AppAction;
             } | null = null;
             if (handler.undoable) {
-                if (recordedRedo) {
-                    undoResult = handler.describe(action, { actions: [action], actionIndex: 0, recordedRedo });
-                } else {
-                    undoResult = handler.describe(action);
-                }
+                undoResult = describeReplayAction(handler, action, undoEntryId, recordedRedo);
             }
 
             const command = options?.commandEnvelope
@@ -340,7 +340,7 @@ const executeAppActionImpl: ExecuteAppAction = inject({ logger })(
             // handler up front, and every non-undoable handler is one, so here an absent inverse
             // means nothing to replay and the abort keeps its own classification.
             const described = undoResult;
-            const replayContext = recordedHistoryExecutionContext(undoEntryId);
+            const replayContext = recordedHistoryExecutionContext(undoEntryId, recordedRedo);
             const abortContext: HandlerValidationContext = {
                 ...runtimeAuthorityContext,
                 ...replayContext,
@@ -543,6 +543,7 @@ const executeAppActionImpl: ExecuteAppAction = inject({ logger })(
                         undoResult,
                         historyGroupId,
                         historyGroupLabel,
+                        forwardOrigin: options?.forwardOrigin,
                         options,
                     });
                 } catch (error) {
