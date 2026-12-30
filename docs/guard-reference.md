@@ -350,20 +350,33 @@ recorded cwd and receipt ownership still come from the stopped lane.
 
 ## CI and nightly test infrastructure
 
-### Required PR lint body-eligibility proof
+### Required PR lint scope
 
-For deltas confined to regular Rust files under crate source or test directories, the
-job records that it can skip the JavaScript and TypeScript lint engines. The job runs all lint engines
-on the exact changed files when up to 20 existing regular files each qualify. In a
-`src/**/__tests__/**/*.spec.ts` unit spec, only eligible test callback bodies can change. For
-ordinary `.ts` modules under `src/{app,components,helpers,infra,modules,routes,utils}`, only
-bodies of top-level named function declarations with explicit return types and typed identifier
-parameters without defaults can change. Type queries and computed property names in a signature
-can resolve body-local values, so those functions' bodies are ineligible. Declaration,
-generated, vendor and other test or mock paths are outside the product scope. The proof preserves
-imports, exports, signatures, and all other source outside the edited bodies byte for byte. Body
-eligibility excludes syntax for loading modules, declaring ambient names, or publishing CommonJS
-exports. A change can combine qualifying test and product edits.
+The lint job reads the plan for the tested GitHub merge commit and re-verifies it against the
+checked-out commit. A focused plan carries its checkout, the source diff evidence it was derived
+from, the canonical change records, and the selected files or declared skips. Changed and added
+lint-target files are selected for linting; deletions need no lint, and an edit does not need to
+be isolated to a function body. Selection is not a claim that an engine linted a file: only files
+a lint engine actually targets are guaranteed to be linted when modified. Skips are valid only
+for deleted files or declared non-lint targets.
+
+The predicate marks a lint rule, configuration or baseline change as the only ordinary full-lint
+exception. The configuration categories include type-resolution, Oxlint, ESLint and Prettier
+configuration, their formatting and ignore inputs, repository ignore files, suppression, size
+and quality baselines, and the lint rule and target sources; the predicate classifies by
+category rather than by an exhaustive inventory. Such a change requires an explicit full lint
+whose result decides the check. The runner independently applies the same classification to
+verified diff evidence, so a focused plan that hides one of these changes still runs full lint.
+
+The runner recomputes the expected files and skips from the diff evidence and refuses any plan
+that differs from it, targets another checkout, or is malformed or unverifiable; the job then
+runs full lint. Changed and added regular files under the lint roots with a known
+Oxlint-lintable extension are selected regardless of Oxlint and ESLint ignore configuration; the
+engines decide what to ignore. A changed source file every engine ignores, such as the generated
+route tree or wasm/vendor declarations, is still selected and passed, and if no engine processes
+it the check still passes. Ignore configuration is deliberately not modelled, so some ignored
+files are selected conservatively. A lint configuration change remains the explicit full-lint
+exception. Nightly owns full lint.
 
 ### Nightly unit coverage shard sequencing
 
@@ -380,17 +393,18 @@ minutes per shard were observed.
 ### Coverage-shard delta proof
 
 The isolated coverage-shard runner checks the copied tested commit against its first parent.
-On a two-parent integration checkout, a clean delta consisting entirely of existing collected
-unit specs with only eligible test callback body edits uses the same body proof as focused lint.
-The coverage sequencer moves those files ahead within their assigned shard, retaining Vitest's
-order within each group. It enables Vitest's native bail in that shard so a test failure stops
-queued work and returns a failing status. The other worker may complete ordinary files while an
-affected file is running. A normal Nightly single-parent main commit, ambiguous provenance,
-mixed changes, uncollected targets, and shards without affected specs take the normal full
-dispatch. A passing shard runs every assigned specification once and produces its full Istanbul
-report. Static import edges alone cannot justify dropping green-run specs that read files, expand
-globs, or invoke tools. Narrowing successful runs would require proven dependency evidence for
-those inputs and an independent full coverage check.
+On a two-parent integration checkout, a clean delta consisting entirely of modified collected
+unit specs is admitted when the lint plan confirms the clean two-parent delta is exactly those
+modified specs. Selection and sharding are unchanged, and every assigned specification still
+runs once. The sequencer moves the affected specs ahead within their assigned shard, retaining
+Vitest's order within each group. It enables Vitest's native bail in that shard so a test failure
+stops queued work and returns a failing status. The other worker may complete ordinary files
+while an affected file is running. A normal Nightly single-parent main commit, ambiguous
+provenance, mixed changes, uncollected targets, and shards without affected specs take the
+normal full dispatch. A passing shard produces its full Istanbul report. Static import edges
+alone cannot justify dropping green-run specs that read files, expand globs, or invoke tools.
+Narrowing successful runs would require proven dependency evidence for those inputs and an
+independent full coverage check.
 
 ### Refresh measured spec durations
 

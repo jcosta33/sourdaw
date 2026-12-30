@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, fireEvent, within, createEvent } from '@t
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import {
@@ -73,6 +74,7 @@ beforeEach(() => {
 });
 
 registerDeviceEnginePorts();
+fillCommittedLoopSlotsPort();
 
 // Mock external dependencies
 vi.mock('../../../useCases/removeTrack', () => ({

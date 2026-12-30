@@ -25,6 +25,7 @@ import { PianoRollNoteNavigator } from '../PianoRollNoteNavigator';
 import { PianoRollToolbar } from '../PianoRollToolbar';
 
 import { PianoRollKeyRail } from './PianoRollKeyRail';
+import { PianoRollPlayhead } from './PianoRollPlayhead';
 import { type PianoRollExpressionLaneName, type PianoRollViewSurface } from './usePianoRollViewSurface';
 
 type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
@@ -304,7 +305,9 @@ function PianoRollCanvasRegion({ surface }: { surface: PianoRollViewSurface }): 
                         models.handleKeyDown(event);
                     }}
                     onContextMenu={models.handleContextMenu}
-                />
+                >
+                    <PianoRollPlayhead clipId={props.clipId} beatWidth={surface.beatWidth} />
+                </PianoRollCanvas>
             </Row>
         </Row>
     );

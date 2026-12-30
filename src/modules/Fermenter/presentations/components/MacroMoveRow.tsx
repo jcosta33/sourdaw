@@ -168,7 +168,7 @@ export const MacroMoveRow = ({
                 // Forced colours drop the ring and draw an outline, which the display would clip outside the row.
                 className="absolute inset-0 focus-visible:ring-inset forced-colors:focus-visible:-outline-offset-2"
             />
-            <div className="pointer-events-none relative grid h-full grid-cols-[minmax(0,1fr)_minmax(0,72px)_80px] items-center px-2.5 text-xs @min-[20rem]/moves:grid-cols-[minmax(0,1fr)_96px_92px]">
+            <div className="pointer-events-none relative grid h-full grid-cols-[minmax(0,1fr)_minmax(0,72px)_80px] items-center px-2.5 text-xs leading-[1.3] @min-[20rem]/moves:grid-cols-[minmax(0,1fr)_96px_92px]">
                 <TargetNameCell
                     paramId={paramId}
                     number={number}
