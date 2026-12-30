@@ -68,7 +68,12 @@ const DEVICE_EDITORS = {
         deviceColor: 'var(--color-device-toaster)',
         render: (id: string) => <ToasterPanel deviceId={id} />,
     },
-    levain: { label: 'Levain', accent: DEVICE_ACCENTS.amber, render: (id: string) => <LevainPanel deviceId={id} /> },
+    levain: {
+        label: 'Levain',
+        accent: DEVICE_ACCENTS.amber,
+        deviceColor: 'var(--color-device-levain)',
+        render: (id: string) => <LevainPanel deviceId={id} />,
+    },
     proofChamber: {
         label: 'Dutch Oven',
         accent: DEVICE_ACCENTS.cyan,

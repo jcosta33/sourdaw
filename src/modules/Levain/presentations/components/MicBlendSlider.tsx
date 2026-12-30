@@ -45,14 +45,13 @@ const MicNameControl = ({ name, selected, onSelect }: MicNameControlProps): Reac
             aria-label={`Select ${name} mic`}
             tone="amber"
             size="sm"
+            caps={false}
             onClick={onSelect}
         >
             {name}
         </DawPluginChip>
     ) : (
-        <span className="text-nano text-muted-foreground/60 uppercase tracking-wider leading-tight text-center">
-            {name}
-        </span>
+        <span className="text-nano text-muted-foreground/60 leading-tight text-center">{name}</span>
     );
 
 /** Full mic mixer: one Fader/toggle/pan strip per loaded mic position. */
@@ -64,7 +63,6 @@ const FullMicMixer = ({
     onSelectMic,
 }: Omit<MicBlendSliderProps, 'showFull'>): ReactElement => (
     <Stack gap={3} className="max-w-[400px]">
-        <DawPluginSectionHeader title="Mic Positions" titleClassName="text-muted-foreground" />
         <Row align="end" gap={3}>
             {micPositions.map(
                 (mic, i) =>

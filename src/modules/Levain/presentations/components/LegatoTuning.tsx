@@ -6,7 +6,6 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
@@ -110,6 +109,31 @@ const LegatoDiagram = ({ slowMs, fastMs }: { slowMs: number; fastMs: number }): 
     );
 };
 
+const LegatoSwitches = ({ config, onChange }: LegatoTuningProps): ReactElement => (
+    <Row gap={1} wrap>
+        <DawPluginToggle
+            pressed={config.enabled}
+            tone="mint"
+            size="xs"
+            caps={false}
+            className="whitespace-nowrap"
+            onClick={() => onChange({ enabled: !config.enabled })}
+        >
+            Legato {config.enabled ? 'On' : 'Off'}
+        </DawPluginToggle>
+        <DawPluginToggle
+            pressed={config.adaptiveSpeed}
+            tone="amber"
+            size="xs"
+            caps={false}
+            className="whitespace-nowrap"
+            onClick={() => onChange({ adaptiveSpeed: !config.adaptiveSpeed })}
+        >
+            Adaptive {config.adaptiveSpeed ? 'On' : 'Off'}
+        </DawPluginToggle>
+    </Row>
+);
+
 export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElement => {
     const update = (partial: Partial<LegatoConfig>): void => {
         onChange(partial);
@@ -117,23 +141,7 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
 
     return (
         <Stack gap={3} className="max-w-[340px]">
-            {/* Header */}
-            <DawPluginSectionHeader
-                title="Legato"
-                titleClassName="text-muted-foreground"
-                className="gap-3"
-                actions={
-                    <DawPluginToggle
-                        pressed={config.adaptiveSpeed}
-                        tone="amber"
-                        size="xs"
-                        caps={false}
-                        onClick={() => update({ adaptiveSpeed: !config.adaptiveSpeed })}
-                    >
-                        Adaptive {config.adaptiveSpeed ? 'On' : 'Off'}
-                    </DawPluginToggle>
-                }
-            />
+            <LegatoSwitches config={config} onChange={onChange} />
 
             {/* Hero: legato timing diagram */}
             <LegatoDiagram slowMs={config.slowThresholdMs} fastMs={config.fastThresholdMs} />
@@ -152,7 +160,7 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         size="lg"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Slow</span>
+                    <span className="text-nano text-muted-foreground/60">Slow</span>
                     <span className="text-[6px] text-muted-foreground/40 tabular-nums">{config.slowThresholdMs}ms</span>
                 </Stack>
 
@@ -168,7 +176,7 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         size="lg"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Fast</span>
+                    <span className="text-nano text-muted-foreground/60">Fast</span>
                     <span className="text-[6px] text-muted-foreground/40 tabular-nums">{config.fastThresholdMs}ms</span>
                 </Stack>
 
@@ -184,7 +192,7 @@ export const LegatoTuning = ({ config, onChange }: LegatoTuningProps): ReactElem
                         size="md"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Porto Vel</span>
+                    <span className="text-nano text-muted-foreground/60">Porto Vel</span>
                     <span className="text-[6px] text-muted-foreground/40 tabular-nums">
                         {config.portamentoVelocityThreshold}
                     </span>

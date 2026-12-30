@@ -6,7 +6,6 @@
  */
 import { type ReactElement } from 'react';
 
-import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
 
@@ -20,11 +19,8 @@ type HumanizePanelProps = {
 export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactElement => {
     return (
         <Stack gap={4} className="max-w-[340px]">
-            {/* Header */}
-            <DawPluginSectionHeader title="Humanization" titleClassName="text-muted-foreground" />
-
-            {/* Hero: large humanize knob centered */}
-            <Stack align="center" gap={1} className="py-2">
+            {/* Hero: large humanize knob */}
+            <Stack align="center" gap={1} className="w-fit py-2">
                 <RotaryKnob
                     aria-label="Humanize amount"
                     value={config.amount}
@@ -36,14 +32,14 @@ export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactEl
                     size="xl"
                     tone="amber"
                 />
-                <span className="text-caption text-muted-foreground uppercase tracking-wider">Humanize</span>
+                <span className="text-caption text-muted-foreground">Humanize</span>
                 <span className="text-nano text-muted-foreground/40 tabular-nums">
                     {Math.round(config.amount * 100)}%
                 </span>
             </Stack>
 
             {/* Detail knobs row */}
-            <Row align="end" justify="center" gap={2}>
+            <Row align="end" gap={2}>
                 <Stack align="center">
                     <RotaryKnob
                         aria-label="Humanize timing"
@@ -56,7 +52,7 @@ export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactEl
                         size="md"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Timing</span>
+                    <span className="text-nano text-muted-foreground/60">Timing</span>
                     <span className="text-[6px] text-muted-foreground/40 tabular-nums">
                         ±{config.timingMaxMs.toFixed(0)}ms
                     </span>
@@ -74,7 +70,7 @@ export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactEl
                         size="md"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Tuning</span>
+                    <span className="text-nano text-muted-foreground/60">Tuning</span>
                     <span className="text-[6px] text-muted-foreground/40 tabular-nums">
                         ±{config.tuningMaxCents.toFixed(0)}ct
                     </span>
@@ -92,7 +88,7 @@ export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactEl
                         size="md"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Dynamic</span>
+                    <span className="text-nano text-muted-foreground/60">Dynamic</span>
                     <span className="text-[6px] text-muted-foreground/40 tabular-nums">
                         ±{(config.dynamicMax * 100).toFixed(0)}%
                     </span>
@@ -110,7 +106,7 @@ export const HumanizePanel = ({ config, onChange }: HumanizePanelProps): ReactEl
                         size="md"
                         tone="amber"
                     />
-                    <span className="text-nano text-muted-foreground/60 uppercase tracking-wider">Vib Var</span>
+                    <span className="text-nano text-muted-foreground/60">Vib Var</span>
                     <span className="text-[6px] text-muted-foreground/40 tabular-nums">
                         ±{(config.vibratoVarMax * 100).toFixed(0)}%
                     </span>
