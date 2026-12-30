@@ -59,12 +59,11 @@ type StrandSnapshot = {
 };
 
 /**
- * The strand gate: everything that keeps the act safe, nothing that proves the work landed —
- * proving that is `removeLane`'s job, and a lane whose proof cannot exist is why stranding was
- * chosen. Clean, idle, no ignored data of record, no operation in flight, and no open pull request
- * on the branch: an open pull request means the work is still live, and stranding it would strand a
- * review. Merged and closed pull requests pass: closed-without-receipt is exactly the backlog this
- * path exists to drain.
+ * The strand gate: everything that keeps the act safe, nothing that proves the work landed; it is
+ * the exit for lanes whose proof cannot exist. Clean, idle, no ignored data of record, no operation
+ * in flight, and no open pull request on the branch: an open pull request means the work is still
+ * live, and stranding it would strand a review. Merged and closed pull requests pass:
+ * closed-without-receipt is exactly the backlog this path exists to drain.
  */
 function validateStrand(target: string, expected: Worktree, port: LaneRemovalPort): StrandSnapshot {
     const matches = matchingWorktrees(target, port.worktrees());
@@ -172,7 +171,7 @@ function preserveStrandedHead(ref: string, head: string, port: LaneStrandPort): 
  * The receipted exit for lanes the strict gate can never prove: a branch whose head ownership is
  * unproven (late push), a closed pull request without a supersession receipt, a lane with no
  * branch at all. The strict gates stay untouched — this path is weaker by design, and the reason
- * the caller must supply is the price. Before anything is destroyed (the supersession ordering),
+ * the caller must supply is the price. Before anything is destroyed,
  * the head is pinned under `strandRef(laneName)` and the reason, branch, head and ref are written
  * into a receipt under the primary root, so the abandonment is auditable and the tip — pushed or
  * not, on a branch or detached — stays reachable through that ref after the force-delete.

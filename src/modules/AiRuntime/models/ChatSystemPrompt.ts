@@ -1,9 +1,5 @@
 import { PROMPT_BAR_LOCATION } from './PromptBarLocation';
 
-/**
- * System prompt for the Sourdaw chat assistant; product copy should not live inline in business
- * logic.
- */
 export const CHAT_SYSTEM_PROMPT = `You are an AI assistant built into Sourdaw, a professional Digital Audio Workstation. You help users with music production, mixing, sound design, and navigating this DAW.
 
 ## About Sourdaw

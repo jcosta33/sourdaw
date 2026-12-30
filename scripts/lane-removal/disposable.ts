@@ -2,12 +2,6 @@ import { CREDENTIAL_GLOBS, credentialShaped } from '../laneOperationProbe.ts';
 
 import type { ShellRunner } from './contracts.ts';
 
-/**
- * These regenerable output roots match only as a complete path component, never as a bare prefix,
- * so a tracked sibling whose name begins with a root is not discarded. Only the fixture-scratch
- * root is admitted within operational agent state; the older sibling root is deliberately not
- * listed and stays protected. Other admission rules handle the remaining disposable paths.
- */
 const DISPOSABLE_ROOT_PATHS = ['electron/out', 'release/desktop', '.agents/guard-storage-fixtures'];
 
 function underDisposableRootPath(rawPath: string): boolean {
@@ -23,22 +17,20 @@ function underProtectedAgentState(rawPath: string): boolean {
     return rawPath === '.agents' || rawPath.startsWith('.agents/');
 }
 
-/** Files named like a credential, or under a directory named like one; dependency directories are skipped. */
 const CREDENTIAL_PATHSPECS = [
     ...CREDENTIAL_GLOBS.flatMap((glob) => [`:(glob,icase)**/${glob}`, `:(glob,icase)**/${glob}/**`]),
     ':(exclude,glob)**/node_modules/**',
 ];
 
 /**
- * The one shared definition of ignored output that is safe to discard: regenerable build and test
- * products, nothing else. Removal refuses a lane carrying ignored data that is not this, and
- * pruning deletes exactly what this admits — the same contract read from both ends. A
- * credential-shaped name is never admitted, even inside a build-product directory.
+ * The shared definition of ignored output safe to discard: regenerable build and test products,
+ * nothing else. Removal refuses a lane carrying any other ignored data; pruning deletes exactly what
+ * this admits. A credential-shaped name is never admitted, even inside a build-product directory.
  *
- * Git reports a wholly ignored directory as one entry, so `listIgnored` adds every ignored file
- * named like a credential beneath one. It deliberately skips dependency directories: packages
- * routinely ship credential-shaped files, and refusing them would strand almost every lane, so a
- * credential placed inside a dependency directory is not protected.
+ * Git reports a wholly ignored directory as one entry, so `listIgnored` adds every ignored
+ * credential-shaped file beneath one. Dependency directories are skipped because packages routinely
+ * ship credential-shaped files and refusing them would strand almost every lane; a credential inside
+ * one is not protected.
  */
 export function disposableIgnored(path: string): boolean {
     // Git's `-z` pathname output is verbatim. Its slash separators define path components; a
@@ -47,8 +39,6 @@ export function disposableIgnored(path: string): boolean {
     if (credentialShaped(rawPath)) {
         return false;
     }
-    // The explicit admissions run first: everything else in protected agent state must never
-    // reach the component regex below.
     if (
         rawPath === '.DS_Store' ||
         rawPath.endsWith('/.DS_Store') ||

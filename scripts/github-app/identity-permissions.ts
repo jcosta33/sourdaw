@@ -5,11 +5,10 @@ export const REVIEWER_BOT_NODE_ID = 'BOT_kgDOEv74EA';
 export const ORCHESTRATOR_USER_NODE_ID = 'MDQ6VXNlcjg5NzgyNzA=';
 
 /**
- * The author bot's git commit identity, as the lane opener stamps it into lane worktrees. GitHub
- * attributes `users.noreply.github.com` commits by the numeric database id before the `+`, so a
- * login rename keeps every commit attributed to this App while only the display name drifts until
- * this constant is updated. The lane opener runs offline by design, so the login here is a
- * constant, not an API read.
+ * GitHub attributes `users.noreply.github.com` commits by the numeric database id before the `+`, so
+ * a login rename keeps every commit attributed to this App while only the display name drifts until
+ * this constant is updated. The commit identity is fixed rather than read from the API so it is
+ * available without network access.
  */
 export const AUTHOR_BOT_DATABASE_ID = 318698904;
 export const AUTHOR_BOT_COMMIT_LOGIN = 'hplovecraft208';
@@ -36,11 +35,7 @@ export function isAuthorBotNodeId(nodeId: string | undefined | null): boolean {
     return nodeId === AUTHOR_BOT_NODE_ID;
 }
 export const REQUIRED_REPOSITORY = 'jcosta33/sourdaw';
-/**
- * The branch delivery merges into and the base a standalone pull request opens against. A stacked
- * pull request targets its verified parent branch; any other base for a standalone pull request is
- * a retarget the delivery flow did not make.
- */
+/** The branch delivery merges into and the base for a standalone pull request. */
 export const REQUIRED_BASE_BRANCH = 'main';
 export const GITHUB_HTTPS_REMOTE = `https://github.com/${REQUIRED_REPOSITORY}.git`;
 export function githubAuthenticatedRemote(token: string): string {

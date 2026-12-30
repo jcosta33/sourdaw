@@ -87,14 +87,11 @@ export function ddspModelsReleaseInventoryContract(root: string): Partial<Releas
         throw new Error('DDSP release admission must remain false while checkpoint weights lack a verified license');
     }
     const protocolSource = readFileSync(resolve(root, 'electron/protocol.ts'), 'utf8');
-    // Check code literals rather than prose: comments explain why GCS is absent.
+    const checkpointHosts = ['storage.googleapis.com', 'magentadata'];
     const referencesCheckpointHost = (source: string): boolean =>
-        source.includes('storage.googleapis.com') || source.includes('magentadata');
-    if (
-        stringLiterals(protocolSource).some(
-            (literal) => literal.includes('storage.googleapis.com') || literal.includes('magentadata')
-        )
-    ) {
+        checkpointHosts.some((host) => source.includes(host));
+    const protocolCodeLiterals = stringLiterals(protocolSource);
+    if (protocolCodeLiterals.some(referencesCheckpointHost)) {
         throw new Error(
             'electron/protocol.ts must not reference Magenta or Google Cloud Storage checkpoint origins while DDSP is withheld'
         );

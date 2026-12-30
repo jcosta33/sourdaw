@@ -38,16 +38,9 @@ function normalizedReviewCommentField(value: string): string {
 }
 
 /**
- * A sentence count measures shape, not content: it passes three sentences of hedge and rejects one
- * precise sentence that actually says something. Three separate fields require each part — the
- * defect, its consequence, and what done looks like — to actually be present, and a byte ceiling
- * replaces the old floor: nothing here rewards padding, and nothing demands a minimum length. Each
- * field is typed as `string` because the parsing boundary that turns unknown JSON into this shape
- * is the one place a "not a string" guard is genuinely reachable; repeating that check here would
- * be dead code the type checker cannot tell from the real thing, which is exactly what let it rot
- * into decoration once already. `context` lets a caller parsing a larger document fold that
- * document's own location into the failure, without this function knowing anything about
- * documents.
+ * The JSON parsing boundary already validates each field as a string, so repeating that check here
+ * would be dead code. `context` lets a caller parsing a larger document fold that document's
+ * location into a failure without this function knowing anything about documents.
  */
 export function composeReviewCommentBody(content: ReviewCommentContent, context = 'review comment'): string {
     for (const field of REVIEW_COMMENT_FIELDS) {
