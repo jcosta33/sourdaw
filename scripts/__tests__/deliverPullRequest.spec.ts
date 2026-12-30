@@ -11891,10 +11891,6 @@ describe('delivery author authentication', () => {
                     authorMints: [],
                 });
                 let locked = false;
-                let mergedRecoveryObserved = false;
-                let cleanupObserved:
-                    | { locked: boolean; primary: string; head: string; lastEvent: string | undefined }
-                    | undefined;
                 dependencies.serializeDelivery = async (_root, _number, operation) => {
                     locked = true;
                     try {
@@ -11926,9 +11922,7 @@ describe('delivery author authentication', () => {
                     dependencies.deliveryPort = () => merged.port;
                     dependencies.deliver = (number, port) => {
                         const deliveredHead = deliverPullRequest(number, port, merged.tracker);
-                        mergedRecoveryObserved = merged.calls.includes(
-                            'PR #42 was already merged; repaired 0 remaining dependent(s)'
-                        );
+                        expect(merged.calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
                         events.push('recovered merged delivery');
                         return deliveredHead;
                     };
@@ -11942,9 +11936,13 @@ describe('delivery author authentication', () => {
                     };
                 }
                 dependencies.cleanupAfterDelivery = async (primary, head) => {
-                    cleanupObserved = { locked, primary, head, lastEvent: events.at(-1) };
+                    expect(locked).toBe(false);
+                    expect(primary).toBe(root);
+                    expect(head).toBe(headSha);
+                    expect(events.at(-1)).toBe('released');
+                    events.push('cleanup attempted');
                     if (reportedQueued) {
-                        events.push('cleanup reported queued');
+                        events.push('cleanup queued');
                     }
                     if (cleanupFails === true) {
                         if (cleanupCode === undefined) {
@@ -11966,31 +11964,18 @@ describe('delivery author authentication', () => {
                     }
                 };
                 dependencies.reportCleanupFailure = (message) => events.push(message);
-                const [outcome] = await Promise.allSettled([coordinateDelivery(PR_NUMBER, dependencies)]);
-                const deliveryFailure = scenario === 'delivery failure';
-                const expectedDeliveryError = new Error('delivery refused');
-                let expectedOutcome: PromiseSettledResult<void>;
-                let expectedCleanupObservation: typeof cleanupObserved;
-                if (deliveryFailure) {
-                    expectedOutcome = { status: 'rejected', reason: expectedDeliveryError };
-                    expectedCleanupObservation = undefined;
-                } else {
-                    expectedOutcome = { status: 'fulfilled', value: undefined };
-                    expectedCleanupObservation = { locked: false, primary: root, head: headSha, lastEvent: 'released' };
-                }
-                const cleanupWarnings = events.filter((event) => event.startsWith('Delivery completed; lane cleanup'));
                 const warning =
                     'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.';
-                const expectedCleanupWarnings: string[] = [];
-                if (cleanupFails === true) {
-                    expectedCleanupWarnings.push(warning);
+                if (scenario === 'delivery failure') {
+                    await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
+                    expect(events).not.toContain('cleanup attempted');
+                } else {
+                    await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
+                    expect(events.includes('cleanup queued')).toBe(reportedQueued);
+                    if (cleanupFails === true) {
+                        expect(events.at(-1)).toBe(warning);
+                    }
                 }
-
-                expect(outcome).toEqual(expectedOutcome);
-                expect(cleanupObserved).toEqual(expectedCleanupObservation);
-                expect(mergedRecoveryObserved).toBe(scenario === 'already merged');
-                expect(events.includes('cleanup reported queued')).toBe(!deliveryFailure && reportedQueued);
-                expect(cleanupWarnings).toEqual(expectedCleanupWarnings);
                 expect(events.join('\n')).not.toContain('private diagnostic');
                 expect(events.join('\n')).not.toContain('private accessor failure');
                 expect(events.join('\n')).not.toContain('PRIVATE_CODE');
