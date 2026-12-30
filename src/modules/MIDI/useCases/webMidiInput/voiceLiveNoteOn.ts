@@ -88,23 +88,22 @@ function voiceWorkletReceiver(input: LiveNoteOnInput, receiver: LiveNoteReceiver
     if (liveNoteControls === null) {
         return false;
     }
-    if (liveNoteControls.controlsKey === 'fermenterControls') {
-        voiceFermenterKey(input, device, liveNoteControls.scaleVelocity);
-        return true;
+    switch (liveNoteControls.controlsKey) {
+        case 'fermenterControls':
+            voiceFermenterKey(input, device, liveNoteControls.scaleVelocity);
+            return true;
+        case 'grandBouleControls':
+            voiceGrandBouleKey(input, device, liveNoteControls.scaleVelocity);
+            return true;
+        case 'levainControls':
+            voiceLevainKey(input, device, liveNoteControls.scaleVelocity);
+            return true;
+        case 'crumbsControls':
+            voiceCrumbsKey(input, device, liveNoteControls.scaleVelocity);
+            return true;
+        default:
+            return false;
     }
-    if (liveNoteControls.controlsKey === 'grandBouleControls') {
-        voiceGrandBouleKey(input, device, liveNoteControls.scaleVelocity);
-        return true;
-    }
-    if (liveNoteControls.controlsKey === 'levainControls') {
-        voiceLevainKey(input, device, liveNoteControls.scaleVelocity);
-        return true;
-    }
-    if (liveNoteControls.controlsKey === 'crumbsControls') {
-        voiceCrumbsKey(input, device, liveNoteControls.scaleVelocity);
-        return true;
-    }
-    return false;
 }
 
 function voiceOtherReceiver(input: LiveNoteOnInput, receiver: LiveNoteReceiver): boolean {

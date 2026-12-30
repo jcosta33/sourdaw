@@ -300,7 +300,7 @@ function captureStartedYeastVoice(input: LiveYeastNoteOnInput, capture: Captured
     });
 }
 
-function unregisterOwnedNote(input: LiveYeastNoteOnInput, noteKey: string): void {
+function unregisterOwnedNote(input: LiveYeastNoteOnInput, noteKey: ReturnType<typeof createWebMidiNoteKey>): void {
     if (activeNotes.get(noteKey) !== input.noteData) {
         return;
     }
