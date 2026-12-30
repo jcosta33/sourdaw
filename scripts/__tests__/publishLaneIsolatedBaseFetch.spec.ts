@@ -1,12 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import {
-    chmodSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,12 +19,7 @@ import {
     type PublishLanePort,
 } from '../publishLane.ts';
 
-import {
-    DEFAULT_SUMMARY,
-    TEST_INSTRUCTIONS,
-    fixtureGit,
-    fixtureGitEnv,
-} from './helpers/publishLaneFixtures.ts';
+import { DEFAULT_SUMMARY, TEST_INSTRUCTIONS, fixtureGit, fixtureGitEnv } from './helpers/publishLaneFixtures.ts';
 
 describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeout: 20_000 }, () => {
     const BRANCH = 'agent/12/concurrent';

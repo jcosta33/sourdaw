@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { composePublishBody } from '../prContract.ts';
 import { PRODUCT_SCOPE_PREFIXES, isProductScopeChange, publishLane } from '../publishLane.ts';
-import type { ReviewChangedPath } from '../reviewDiffSummary.ts';
 
 import {
     COMMAND_ONLY_TEST,
@@ -12,6 +11,8 @@ import {
     PRODUCT_SCOPE_PREFIXES_UNDER_TEST,
     fakePort,
 } from './helpers/publishLaneFixtures.ts';
+
+import type { ReviewChangedPath } from '../reviewDiffSummary.ts';
 
 describe('lane publish', () => {
     it('publishes a product-scope change when --test contains command-like prose', () => {

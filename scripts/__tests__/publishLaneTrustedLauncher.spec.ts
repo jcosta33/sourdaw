@@ -469,3 +469,4 @@ describe('lane publish', () => {
         },
         BOUNDARY_LAUNCHER_CALL_COUNT * TRUSTED_LAUNCHER_CALL_TIMEOUT_MS + LAUNCHER_FIXTURE_HEADROOM_MS
     );
+});
