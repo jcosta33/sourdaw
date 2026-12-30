@@ -400,9 +400,7 @@ test('stopped Gain bypass and re-enable change delivered stereo WAV without tran
         expectBins(bypassBins, 1, 'bypassed');
         expectBins(restoredBins, GAIN, 're-enabled');
         for (const channel of [0, 1] as const) {
-            expect(Math.abs(activeBins[channel].subject / bypassBins[channel].subject / GAIN - 1)).toBeLessThan(
-                0.005
-            );
+            expect(Math.abs(activeBins[channel].subject / bypassBins[channel].subject / GAIN - 1)).toBeLessThan(0.005);
             expect(Math.abs(restoredBins[channel].subject / bypassBins[channel].subject / GAIN - 1)).toBeLessThan(
                 0.005
             );
