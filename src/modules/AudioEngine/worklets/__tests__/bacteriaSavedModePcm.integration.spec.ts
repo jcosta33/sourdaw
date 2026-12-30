@@ -5,18 +5,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
+import { configureDeviceRuntimeSink } from '#/app/configureDeviceRuntimeSink';
 import { configureOfflineRenderProjections } from '#/app/configureOfflineRenderProjections';
-import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerCommandPorts } from '#/app/registerCommandPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
-import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createOfflineWorkletRenderHarness } from '#/helpers/__tests__/offlineWorkletRenderHarness';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { getAddedDeviceParameterValues, normalizeTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { registerCrdtStorageRuntime } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import {
     applyImportedProjectData,
@@ -140,6 +142,7 @@ describe('Bacteria saved crossover audio', () => {
         }
         vi.stubGlobal('AudioWorkletNode', LiveWorkletNode);
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        registerCrdtStorageRuntime();
         registerKernelPorts();
         registerDeviceEnginePorts();
         registerProjectLifecycle();
@@ -147,6 +150,7 @@ describe('Bacteria saved crossover audio', () => {
         registerSupportingServicePorts();
         configureOfflineRenderProjections();
         registerCommandPorts();
+        configureDeviceRuntimeSink();
         fillAudioEngineToken();
         configureAudioEngineRuntime();
         projectStore.set({ ...defaultProjectStoreState, loading: false, initialized: true });
