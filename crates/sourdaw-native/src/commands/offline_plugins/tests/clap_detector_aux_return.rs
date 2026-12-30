@@ -81,7 +81,10 @@ fn native_clap_detector_survives_rolling_auxiliary_a_removal() {
         fx.instrument_resolution(Format::Clap, CLAP_AUX_INSTRUMENT_PLUGIN_ID),
         DeviceKind::Generator,
     );
-    for (id, runtime) in [(ENGINE_PLUGIN_ID, instrument), (DETECTOR_ENGINE_ID, detector)] {
+    for (id, runtime) in [
+        (ENGINE_PLUGIN_ID, instrument),
+        (DETECTOR_ENGINE_ID, detector),
+    ] {
         engine
             .add_hosted_plugin(id, Box::new(HostedPluginSlot::new(runtime)))
             .expect("register distinct hosted instances");
