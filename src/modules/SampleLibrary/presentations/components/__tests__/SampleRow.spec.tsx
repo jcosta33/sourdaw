@@ -80,12 +80,13 @@ describe('SampleRow — fit with the song', () => {
     });
 
     it.each([
-        { tempoFits: true, keyFits: false },
-        { tempoFits: false, keyFits: true },
-    ])('neither ticks nor names a fit when only part of it holds: %o', (songFit) => {
-        render(<SampleRow sample={analysed} isPlaying={false} {...baseProps} songFit={songFit} />);
+        { tempoFits: true, keyFits: false, name: "Sample a, 132 BPM, G sharp minor, fits the song's tempo" },
+        { tempoFits: false, keyFits: true, name: "Sample a, 132 BPM, G sharp minor, fits the song's key" },
+        { tempoFits: false, keyFits: false, name: 'Sample a, 132 BPM, G sharp minor' },
+    ])('draws no tick and names only the part that fits: %o', ({ tempoFits, keyFits, name }) => {
+        render(<SampleRow sample={analysed} isPlaying={false} {...baseProps} songFit={{ tempoFits, keyFits }} />);
         expect(screen.queryByRole('img', { name: tickName })).toBeNull();
-        expect(screen.getByRole('option', { name: 'Sample a, 132 BPM, G sharp minor' })).toBeTruthy();
+        expect(screen.getByRole('option', { name })).toBeTruthy();
     });
 
     it.each([

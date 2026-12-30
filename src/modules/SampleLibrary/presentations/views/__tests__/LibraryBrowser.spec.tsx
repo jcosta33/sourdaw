@@ -398,7 +398,7 @@ describe('LibraryBrowser', () => {
         mocks.getCachedAudioBuffer.mockReturnValue(buffer);
         render(<LibraryBrowser preview={mocks.preview} />);
         fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
-        const known = screen.getByRole('option', { name: 'Sample A known, 120 BPM' });
+        const known = screen.getByRole('option', { name: "Sample A known, 120 BPM, fits the song's tempo" });
         act(() => known.focus());
         fireEvent.keyDown(known, { key: 'Enter' });
         expect(mocks.preview.prepareSync).toHaveBeenLastCalledWith(120);

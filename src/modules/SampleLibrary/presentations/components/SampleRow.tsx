@@ -187,7 +187,7 @@ const SampleRowMetadata = ({
                 {bpm ? <span className={tempoClassName}>{Math.round(bpm)}</span> : null}
                 {storedKey ? <span className={keyClassName}>{sampleKeyLabel(storedKey).symbol}</span> : null}
             </span>
-            <span className="flex h-3.5 items-center gap-1 text-text-tertiary">
+            <span className="flex h-3.5 items-center gap-1.5 text-text-tertiary">
                 <SampleRowFavoriteButton
                     displayName={sample.displayName}
                     favorite={sample.favorite}
@@ -296,6 +296,19 @@ function sampleRowTooltip(sample: SampleRecord): string {
     return details ? `${sample.relativePath}\n${details}` : sample.relativePath;
 }
 
+function songFitPhrase(songFit: SampleSongFit): string | undefined {
+    if (fitsSong(songFit)) {
+        return "fits the song's tempo and key";
+    }
+    if (songFit.tempoFits) {
+        return "fits the song's tempo";
+    }
+    if (songFit.keyFits) {
+        return "fits the song's key";
+    }
+    return undefined;
+}
+
 /** The row's accessible name. An option hides its content from screen readers, so the marks are named here. */
 function sampleRowName(sample: SampleRecord, songFit: SampleSongFit): string {
     const bpm = sample.analysis?.bpm;
@@ -304,7 +317,7 @@ function sampleRowName(sample: SampleRecord, songFit: SampleSongFit): string {
         `Sample ${sample.displayName}`,
         bpm ? `${Math.round(bpm)} BPM` : undefined,
         storedKey ? sampleKeyLabel(storedKey).spoken : undefined,
-        fitsSong(songFit) ? "fits the song's tempo and key" : undefined,
+        songFitPhrase(songFit),
         sample.favorite ? 'favorite' : undefined,
     ];
     return parts.filter(Boolean).join(', ');
@@ -365,7 +378,7 @@ export const SampleRow = ({
                 onStop={onStop}
             />
 
-            <span className="min-w-0 flex-1 text-xs text-foreground truncate">{sample.displayName}</span>
+            <span className="mr-1 min-w-0 flex-1 text-xs text-foreground truncate">{sample.displayName}</span>
 
             {showBrowserDecodeWarnings && isBrowserDecodeRisky(sample.ext) ? (
                 <SampleRowDecodeWarning ext={sample.ext} />

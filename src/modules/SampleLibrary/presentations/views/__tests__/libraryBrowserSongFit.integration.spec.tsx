@@ -36,6 +36,10 @@ function inkClassesOf(text: string): string[] {
     return screen.getByText(text).className.split(/\s+/);
 }
 
+function setMajorSongKey(keyRoot: number): void {
+    projectStore.set({ ...structuredClone(defaultProjectStoreState), keyRoot, scaleName: 'major' });
+}
+
 describe('Library rows follow the song', () => {
     beforeEach(() => {
         projectStore.set(structuredClone(defaultProjectStoreState));
@@ -80,6 +84,18 @@ describe('Library rows follow the song', () => {
         projectStore.set(structuredClone(defaultProjectStoreState));
         transportStore.set(structuredClone(defaultTransportState));
         tempoMapStore.set({ changes: [] });
+    });
+
+    it('moves the key mark when only the project key root changes', async () => {
+        setMajorSongKey(0);
+        render(<LibraryBrowser preview={preview} />, { wrapper: LibrarySourceBpmDraftsProvider });
+        expect(inkClassesOf('Am')).toContain('text-foreground');
+
+        act(() => setMajorSongKey(2));
+        await waitFor(() => expect(inkClassesOf('Am')).toContain('text-text-tertiary'));
+
+        act(() => setMajorSongKey(0));
+        await waitFor(() => expect(inkClassesOf('Am')).toContain('text-foreground'));
     });
 
     it('re-marks a row when the song tempo, key or tempo map changes', async () => {
