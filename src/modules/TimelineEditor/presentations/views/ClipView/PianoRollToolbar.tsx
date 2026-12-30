@@ -30,7 +30,13 @@ const UNMEASURED_WIDTH = 1280;
 
 type PianoRollToolbarProps = Omit<
     PianoRollOptionsProps,
-    'triggerRef' | 'slidersInOptions' | 'constrainInOptions' | 'foldInOptions' | 'scaleInOptions' | 'snapInOptions'
+    | 'triggerRef'
+    | 'slidersInOptions'
+    | 'constrainInOptions'
+    | 'foldInOptions'
+    | 'scaleInOptions'
+    | 'snapInOptions'
+    | 'optionsAsIcon'
 > & {
     clipSlot: ReactNode;
     optionsRef: PianoRollOptionsProps['triggerRef'];

@@ -26,7 +26,11 @@ const takenWidth = (fit: PianoRollToolbarFit, showsChordType: boolean): number =
     if (fit.toolsFolded) {
         tools = parts.toolMenuKey;
     }
-    const groups = [parts.slotMin, tools, parts.options];
+    let options: number = parts.options;
+    if (fit.optionsAsIcon) {
+        options = parts.optionsIcon;
+    }
+    const groups = [parts.slotMin, tools, options];
     if (!fit.snapInOptions) {
         groups.push(parts.snap);
     }
@@ -41,58 +45,70 @@ const takenWidth = (fit: PianoRollToolbarFit, showsChordType: boolean): number =
 
 describe('fitPianoRollToolbar', () => {
     it.each([
-        [819, []],
-        [818, ['sliders']],
-        [665, ['sliders']],
-        [664, ['sliders', 'constrain']],
-        [577, ['sliders', 'constrain']],
+        [875, []],
+        [874, ['sliders']],
+        [721, ['sliders']],
+        [720, ['sliders', 'constrain']],
+        [633, ['sliders', 'constrain']],
+        [632, ['sliders', 'constrain', 'fold']],
         [576, ['sliders', 'constrain', 'fold']],
-        [520, ['sliders', 'constrain', 'fold']],
-        [519, ['sliders', 'constrain', 'fold', 'scale']],
-        [412, ['sliders', 'constrain', 'fold', 'scale']],
-        [411, ['sliders', 'constrain', 'fold', 'scale', 'snap']],
+        [575, ['sliders', 'constrain', 'fold', 'scale']],
+        [468, ['sliders', 'constrain', 'fold', 'scale']],
+        [467, ['sliders', 'constrain', 'fold', 'scale', 'snap']],
     ])('lists in Options at %d px: %j', (width, parts) => {
         expect(listed(row(width))).toEqual(parts);
     });
 
     it('makes room for the chord type the Chord key shows', () => {
-        expect(row(879, { showsChordType: true }).slidersInOptions).toBe(false);
-        expect(row(878, { showsChordType: true }).slidersInOptions).toBe(true);
+        expect(row(935, { showsChordType: true }).slidersInOptions).toBe(false);
+        expect(row(934, { showsChordType: true }).slidersInOptions).toBe(true);
         expect(row(450, { showsChordType: true }).snapInOptions).toBe(true);
     });
 
-    it('keeps a key that is on in the row, down to where it would push Options out', () => {
+    it('keeps a key that is on in the row while there is room for it', () => {
         const constrain = { constrainOn: true };
-        expect(row(404, constrain)).toMatchObject({ constrainInOptions: true, constrainInRow: true });
-        expect(row(403, constrain)).toMatchObject({ constrainInOptions: true, constrainInRow: false });
+        expect(row(460, constrain)).toMatchObject({ constrainInOptions: true, constrainInRow: true });
+        expect(row(459, constrain)).toMatchObject({ constrainInOptions: true, constrainInRow: false });
 
         const fold = { foldOn: true };
-        expect(row(373, fold)).toMatchObject({ foldInOptions: true, foldInRow: true });
-        expect(row(372, fold)).toMatchObject({ foldInOptions: true, foldInRow: false });
+        expect(row(429, fold)).toMatchObject({ foldInOptions: true, foldInRow: true });
+        expect(row(428, fold)).toMatchObject({ foldInOptions: true, foldInRow: false });
     });
 
     it('gives up Constrain before Fold when both are on', () => {
         const both = { constrainOn: true, foldOn: true };
-        expect(row(461, both)).toMatchObject({ constrainInRow: true, foldInRow: true });
-        expect(row(460, both)).toMatchObject({ constrainInRow: false, foldInRow: true });
-        expect(row(372, both)).toMatchObject({ constrainInRow: false, foldInRow: false });
+        expect(row(517, both)).toMatchObject({ constrainInRow: true, foldInRow: true });
+        expect(row(516, both)).toMatchObject({ constrainInRow: false, foldInRow: true });
+        expect(row(428, both)).toMatchObject({ constrainInRow: false, foldInRow: false });
     });
 
     it('folds the tools into one key only below the row that holds all five', () => {
-        expect(row(308).toolsFolded).toBe(false);
-        expect(row(307).toolsFolded).toBe(true);
-        expect(row(368, { showsChordType: true }).toolsFolded).toBe(false);
-        expect(row(367, { showsChordType: true }).toolsFolded).toBe(true);
+        expect(row(364).toolsFolded).toBe(false);
+        expect(row(363).toolsFolded).toBe(true);
+        expect(row(424, { showsChordType: true }).toolsFolded).toBe(false);
+        expect(row(423, { showsChordType: true }).toolsFolded).toBe(true);
+    });
+
+    it('takes the word off Options only when the folded row is still too short, and keeps the slot its width', () => {
+        expect(row(265).optionsAsIcon).toBe(false);
+        expect(row(264).optionsAsIcon).toBe(true);
+        expect(row(240, { foldOn: true, constrainOn: true })).toMatchObject({
+            optionsAsIcon: true,
+            foldInRow: false,
+            constrainInRow: false,
+        });
+        expect(TOOL_ROW_PART_WIDTH.slotMin).toBe(100);
+        expect(takenWidth(row(218), false)).toBe(213);
     });
 
     it('puts keys that are on back once the folded tools leave them room', () => {
-        expect(row(297, { foldOn: true })).toMatchObject({ toolsFolded: true, foldInRow: true });
-        expect(row(359, { showsChordType: true, foldOn: true, constrainOn: true })).toMatchObject({
+        expect(row(353, { foldOn: true })).toMatchObject({ toolsFolded: true, foldInRow: true });
+        expect(row(415, { showsChordType: true, foldOn: true, constrainOn: true })).toMatchObject({
             toolsFolded: true,
             foldInRow: true,
             constrainInRow: false,
         });
-        expect(row(305, { constrainOn: true })).toMatchObject({ toolsFolded: true, constrainInRow: true });
+        expect(row(361, { constrainOn: true })).toMatchObject({ toolsFolded: true, constrainInRow: true });
     });
 
     it.each([
@@ -118,8 +134,8 @@ describe('fitPianoRollToolbar', () => {
     });
 
     it('asks for the width of the Scale group that stands in the row', () => {
-        expect(row(819).scaleGroupWidth).toBe(241);
-        expect(row(520).scaleGroupWidth).toBe(96);
-        expect(row(411).scaleGroupWidth).toBe(0);
+        expect(row(875).scaleGroupWidth).toBe(241);
+        expect(row(576).scaleGroupWidth).toBe(96);
+        expect(row(467).scaleGroupWidth).toBe(0);
     });
 });

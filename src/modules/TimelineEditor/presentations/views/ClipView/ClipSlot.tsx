@@ -200,7 +200,7 @@ export const ClipSlot = ({
                     variant="bare"
                     size="bare"
                     className={shown.otherOpenCount > 0 ? COUNTING_SLOT_CLASS_NAME : SLOT_CLASS_NAME}
-                    style={{ minWidth: TOOL_ROW_PART_WIDTH.slotMin }}
+                    style={{ minWidth: TOOL_ROW_PART_WIDTH.slotFloor }}
                 >
                     <span className="min-w-0 flex-1 truncate text-left text-[12.5px] leading-4" title={shown.name}>
                         {shown.name}

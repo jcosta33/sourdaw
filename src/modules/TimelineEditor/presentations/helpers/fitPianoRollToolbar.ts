@@ -1,6 +1,9 @@
 /** The widths, in px, of the tool row's parts that their own elements are given. */
 export const TOOL_ROW_PART_WIDTH = {
-    slotMin: 44,
+    /** What the row keeps for the clip slot, so that its name stays readable. */
+    slotMin: 100,
+    /** The slot's own minimum, the last floor in a row narrower than the parts need. */
+    slotFloor: 44,
     slot: 128,
     slotMax: 180,
     toolKey: 28,
@@ -13,6 +16,8 @@ export const TOOL_ROW_PART_WIDTH = {
     fold: 53,
     constrain: 84,
     options: 80,
+    /** Options as an ellipsis alone. */
+    optionsIcon: 28,
 } as const;
 
 /** The row the parts are drawn for. The clip slot and the Scale slot grow only in a row wider than this. */
@@ -36,6 +41,7 @@ export type PianoRollToolbarFit = {
     constrainInRow: boolean;
     foldInRow: boolean;
     toolsFolded: boolean;
+    optionsAsIcon: boolean;
     /** The narrowest Scale, Fold and Constrain can stand together; 0 when none of them is in the row. */
     scaleGroupWidth: number;
     slotMaxWidth: number;
@@ -56,6 +62,7 @@ type RowParts = {
     scale: boolean;
     fold: boolean;
     constrain: boolean;
+    optionsWord: boolean;
 };
 
 function scaleGroupWidth(inRow: RowParts): number {
@@ -87,11 +94,12 @@ function toolsWidth(inRow: RowParts, showsChordType: boolean): number {
     return TOOLS_WIDTH;
 }
 
-/** The narrowest row that holds these parts, with the clip slot at its smallest. */
+/** The narrowest row that holds these parts and the width kept for the clip slot. */
 function neededWidth(inRow: RowParts, showsChordType: boolean): number {
-    const { slotMin, snap, options } = TOOL_ROW_PART_WIDTH;
+    const { slotMin, snap, options, optionsIcon } = TOOL_ROW_PART_WIDTH;
     const tools = toolsWidth(inRow, showsChordType);
-    let width = ROW_PADDING + slotMin + GROUP_GAP + tools + GROUP_GAP + options;
+    const optionsWidth = inRow.optionsWord ? options : optionsIcon;
+    let width = ROW_PADDING + slotMin + GROUP_GAP + tools + GROUP_GAP + optionsWidth;
     if (inRow.snap) {
         width += GROUP_GAP + snap;
     }
@@ -107,8 +115,8 @@ function neededWidth(inRow: RowParts, showsChordType: boolean): number {
 
 /**
  * Which controls the Options list takes over at this row width, one step at a time: the sliders, Constrain,
- * Fold, Scale, then Snap. A key that is on stays in the row until it would push Options out of it. Last, the
- * five tool keys fold into one, which makes room for keys that are on again.
+ * Fold, Scale, then Snap. A key that is on stays in the row while there is room for it. Then the five tool
+ * keys fold into one, which makes room for keys that are on again. Last, Options loses its word.
  */
 export function fitPianoRollToolbar({ rowWidth, showsChordType, constrainOn, foldOn }: FitInput): PianoRollToolbarFit {
     const inRow: RowParts = {
@@ -118,6 +126,7 @@ export function fitPianoRollToolbar({ rowWidth, showsChordType, constrainOn, fol
         scale: true,
         fold: true,
         constrain: true,
+        optionsWord: true,
     };
     const isShort = (): boolean => neededWidth(inRow, showsChordType) > rowWidth;
     const dropOnKeysThatDoNotFit = (): void => {
@@ -148,6 +157,8 @@ export function fitPianoRollToolbar({ rowWidth, showsChordType, constrainOn, fol
         inRow.constrain = constrainOn;
         dropOnKeysThatDoNotFit();
     }
+    const optionsAsIcon = isShort();
+    inRow.optionsWord = !optionsAsIcon;
 
     const { slot, slotMax, scale, scaleMax } = TOOL_ROW_PART_WIDTH;
     const beyondDrawn = Math.max(0, rowWidth - DRAWN_ROW_WIDTH);
@@ -160,6 +171,7 @@ export function fitPianoRollToolbar({ rowWidth, showsChordType, constrainOn, fol
         constrainInRow: inRow.constrain,
         foldInRow: inRow.fold,
         toolsFolded,
+        optionsAsIcon,
         scaleGroupWidth: scaleGroupWidth(inRow),
         slotMaxWidth: Math.min(slotMax, slot + beyondDrawn),
         scaleMaxWidth: Math.min(scaleMax, scale + beyondDrawn),

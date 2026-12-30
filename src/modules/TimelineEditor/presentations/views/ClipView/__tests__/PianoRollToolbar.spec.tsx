@@ -244,7 +244,7 @@ describe('PianoRollToolbar', () => {
         ['Ghost notes', 'true', handlers.onToggleGhostNotes],
         ['Preview on hover', 'false', handlers.onToggleNotePreview],
         [/^First lane\s*Velocity$/, 'true', handlers.onToggleFirstLane],
-        [/^Second lane\s*Velocity$/, 'false', handlers.onToggleExpressionView],
+        [/^Second lane$/, 'false', handlers.onToggleExpressionView],
     ])('toggles %s from its Options row', (name, checked, handler) => {
         renderToolbar();
         const row = within(openOptions()).getByRole('checkbox', { name });
@@ -253,6 +253,21 @@ describe('PianoRollToolbar', () => {
         fireEvent.click(row);
 
         expect(handler).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        { shown: true, first: /^First lane\s*Velocity$/, second: /^Second lane\s*Velocity$/ },
+        { shown: false, first: /^First lane$/, second: /^Second lane$/ },
+    ])('says what a lane shows only while the lane is shown: $shown', ({ shown, first, second }) => {
+        renderToolbar({
+            firstLane: { shown, name: 'Velocity', onToggle: handlers.onToggleFirstLane },
+            showExpressionView: shown,
+        });
+
+        const options = openOptions();
+
+        expect(within(options).getByRole('checkbox', { name: first })).toHaveAttribute('aria-checked', String(shown));
+        expect(within(options).getByRole('checkbox', { name: second })).toHaveAttribute('aria-checked', String(shown));
     });
 
     it('opens the note navigator from its Options row and leaves Options', () => {
@@ -306,7 +321,7 @@ describe('PianoRollToolbar in a narrow row', () => {
         { width: 1280, sliders: 2, constrain: true, fold: true, scale: true, snap: true },
         { width: 800, sliders: 0, constrain: true, fold: true, scale: true, snap: true },
         { width: 640, sliders: 0, constrain: false, fold: true, scale: true, snap: true },
-        { width: 540, sliders: 0, constrain: false, fold: false, scale: true, snap: true },
+        { width: 600, sliders: 0, constrain: false, fold: false, scale: true, snap: true },
         { width: 500, sliders: 0, constrain: false, fold: false, scale: false, snap: true },
         { width: 390, sliders: 0, constrain: false, fold: false, scale: false, snap: false },
     ])('keeps what fits at $width px', ({ width, sliders, constrain, fold, scale, snap }) => {
@@ -334,7 +349,7 @@ describe('PianoRollToolbar in a narrow row', () => {
     });
 
     it('takes a key that is on out of the row where five tool keys leave it no room, on in Options', () => {
-        measured.width = 350;
+        measured.width = 400;
 
         renderToolbar({ isFolded: true, constrainToScale: true });
 
@@ -384,6 +399,22 @@ describe('PianoRollToolbar in a narrow row', () => {
         toolbar.rerender(<Toolbar />);
 
         expect(screen.getByRole('button', { name: 'Options' })).toHaveFocus();
+    });
+
+    it('draws Options as an ellipsis alone in the narrowest row, by the same name, and takes the focus back', async () => {
+        measured.width = 218;
+        renderToolbar();
+        const key = screen.getByRole('button', { name: 'Options' });
+        const word = key.textContent;
+        act(() => key.focus());
+
+        fireEvent.click(key);
+        fireEvent.keyDown(screen.getByRole('dialog', { name: 'Options' }), { key: 'Escape' });
+
+        expect(word).toBe('');
+        expect(key).toHaveAttribute('data-testid', 'toolbar-options');
+        expect(screen.queryByRole('dialog', { name: 'Options' })).not.toBeInTheDocument();
+        await waitFor(() => expect(key).toHaveFocus());
     });
 
     const toolMenuKey = (name: string) => screen.getByRole('button', { name: `Tool: ${name}` });

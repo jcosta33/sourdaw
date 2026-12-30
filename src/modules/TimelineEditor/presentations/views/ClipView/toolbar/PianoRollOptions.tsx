@@ -1,11 +1,12 @@
 import { type ReactElement, type RefObject, useRef, useState } from 'react';
 
-import { Check, ChevronDown, Circle } from 'lucide-react';
+import { Check, ChevronDown, Circle, Ellipsis } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 
 import { DawMenuButton, DawMenuControlRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
 import { TOOL_ROW_PART_WIDTH } from '../../../helpers/fitPianoRollToolbar';
 import { MPE_EXPRESSION_LANES, type MpeExpressionLane } from '../../../helpers/mpeAvailability';
@@ -58,6 +59,7 @@ export type PianoRollOptionsProps = MovableControlProps & {
     foldInOptions: boolean;
     scaleInOptions: boolean;
     snapInOptions: boolean;
+    optionsAsIcon: boolean;
     constrainToScale: boolean;
     onToggleConstrainToScale: () => void;
     isFolded: boolean;
@@ -190,7 +192,7 @@ function LaneRows(props: PianoRollOptionsProps): ReactElement {
                 label="First lane"
                 checked={props.firstLane.shown}
                 onToggle={props.firstLane.onToggle}
-                detail={props.firstLane.name}
+                detail={props.firstLane.shown ? props.firstLane.name : undefined}
                 testId="toggle-automation-tray-button"
             />
             <TickRow
@@ -198,7 +200,7 @@ function LaneRows(props: PianoRollOptionsProps): ReactElement {
                 label="Second lane"
                 checked={props.showExpressionView}
                 onToggle={props.onToggleExpressionView}
-                detail={SECOND_LANE_LABELS[props.activeExpressionLane]}
+                detail={props.showExpressionView ? SECOND_LANE_LABELS[props.activeExpressionLane] : undefined}
                 testId="toolbar-expression"
             />
             {offersSecondLaneChoice ? (
@@ -208,26 +210,54 @@ function LaneRows(props: PianoRollOptionsProps): ReactElement {
     );
 }
 
+type OptionsKeyProps = {
+    asIcon: boolean;
+    triggerRef: RefObject<HTMLButtonElement | null>;
+};
+
+/** The word, or an ellipsis in a narrow row. It is one button either way, so it keeps the focus it has. */
+function OptionsKey({ asIcon, triggerRef }: OptionsKeyProps): ReactElement {
+    let content = (
+        <>
+            Options
+            <ChevronDown aria-hidden="true" className="size-3 text-text-tertiary" />
+        </>
+    );
+    if (asIcon) {
+        content = <Ellipsis aria-hidden="true" className="size-3.5" />;
+    }
+
+    return (
+        <Tooltip>
+            <PopoverTrigger asChild>
+                <TooltipTrigger asChild>
+                    <Button
+                        ref={triggerRef}
+                        type="button"
+                        variant={asIcon ? 'ghost' : undefined}
+                        size={asIcon ? 'icon-sm' : 'bar'}
+                        lamp={false}
+                        className="ml-auto shrink-0 gap-1.5"
+                        style={{ width: asIcon ? TOOL_ROW_PART_WIDTH.optionsIcon : TOOL_ROW_PART_WIDTH.options }}
+                        aria-label={asIcon ? 'Options' : undefined}
+                        data-testid="toolbar-options"
+                    >
+                        {content}
+                    </Button>
+                </TooltipTrigger>
+            </PopoverTrigger>
+            {asIcon ? <TooltipContent>Options</TooltipContent> : null}
+        </Tooltip>
+    );
+}
+
 export function PianoRollOptions(props: PianoRollOptionsProps): ReactElement {
     const [open, setOpen] = useState(false);
     const openingNavigatorRef = useRef(false);
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
-                <Button
-                    ref={props.triggerRef}
-                    type="button"
-                    size="bar"
-                    lamp={false}
-                    className="ml-auto shrink-0 gap-1.5"
-                    style={{ width: TOOL_ROW_PART_WIDTH.options }}
-                    data-testid="toolbar-options"
-                >
-                    Options
-                    <ChevronDown aria-hidden="true" className="size-3 text-text-tertiary" />
-                </Button>
-            </PopoverTrigger>
+            <OptionsKey asIcon={props.optionsAsIcon} triggerRef={props.triggerRef} />
             <PopoverContent
                 align="end"
                 aria-label="Options"
