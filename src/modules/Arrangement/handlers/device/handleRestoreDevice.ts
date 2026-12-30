@@ -127,10 +127,22 @@ export const handleRestoreDevice = createHandler<'restoreDevice'>({
                 context.actions
                     .slice(0, context.actionIndex)
                     .some((prior) => prior.type === 'restoreTrack' && prior.payload.trackId === target.trackId);
+            const retiresOccupant =
+                context?.replaysRecordedHistory === true &&
+                context.actions
+                    .slice(0, context.actionIndex)
+                    .some(
+                        (prior) =>
+                            prior.type === 'removeDevice' &&
+                            prior.payload.deviceId === target.deviceId &&
+                            prior.payload.expectedTrackId === target.trackId
+                    );
             const sidechainGuard =
                 context?.executionMode === 'isolated-preview' ? undefined : captureDeviceSidechainHistory(target);
             commitValidation = sidechainGuard?.(
-                removedOwner && rebind ? { previous: removedOwner, rebind, restoresMissingTrack } : undefined
+                removedOwner && rebind
+                    ? { previous: removedOwner, rebind, restoresMissingTrack, retiresOccupant }
+                    : undefined
             );
             if (commitValidation === null) {
                 return { status: 'conflict' };

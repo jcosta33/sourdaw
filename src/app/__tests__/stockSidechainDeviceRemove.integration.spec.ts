@@ -298,6 +298,34 @@ describe('stock sidechain target device removal', () => {
         expectState(retainedDevices, retainedRoutes);
     });
 
+    it('replays a group replacing the stock compressor with an ordinary gain under the same id', async () => {
+        const originalDevices = await seedStockRoutes();
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeDevice', payload: { deviceId: removedDeviceId } },
+                {
+                    type: 'addDevice',
+                    payload: { trackId: targetTrackId, deviceId: removedDeviceId, deviceType: 'builtin-gain' },
+                },
+            ],
+            { groupId: 'replace-stock-compressor-with-gain' }
+        );
+        expect(result.status).toBe('committed');
+        const replacementDevices = structuredClone(targetDevices(root()));
+        expect(replacementDevices.map(({ id, type }) => ({ id, type }))).toEqual([
+            { id: retainedDeviceId, type: 'builtin-sidechain-compressor' },
+            { id: removedDeviceId, type: 'builtin-gain' },
+        ]);
+        const retainedRoutes = routes.filter((route) => route.targetDeviceId === retainedDeviceId);
+        expectState(replacementDevices, retainedRoutes);
+
+        await undo();
+        expectState(originalDevices, routes);
+
+        await redo();
+        expectState(replacementDevices, retainedRoutes);
+    });
+
     it.each([false, true])('preserves peer route edits when Redo captured an empty roster: %s', async (empty) => {
         const originalDevices = await seedStockRoutes();
         const removedRoute = routes[0]!;

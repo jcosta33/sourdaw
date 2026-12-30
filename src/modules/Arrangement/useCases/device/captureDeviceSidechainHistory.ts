@@ -19,6 +19,7 @@ type Restoration = {
     previous: DeviceOwnerIncarnation;
     rebind: (owner: HandlerDeviceOwnerChange) => void;
     restoresMissingTrack: boolean;
+    retiresOccupant: boolean;
 };
 
 function readRouteSlot(document: Readonly<Record<string, unknown>>) {
@@ -77,12 +78,15 @@ function readStagedCandidate(target: Target) {
     };
 }
 
-export function captureDeviceSidechainHistory(target: Target) {
+export function captureDeviceSidechainHistory(target: Target, isHistoryCurrent?: () => boolean) {
     const root = getCrdtDoc('root');
     const identity = captureProjectRootIdentity();
     const source = root ? readRawAuthority(root, target) : null;
 
     function validateSource(document: Readonly<Record<string, unknown>>): string | null {
+        if (isHistoryCurrent && !isHistoryCurrent()) {
+            return 'The recorded sidechain removal changed before publication';
+        }
         if (captureProjectRootIdentity() !== identity || !valuesEqual(source, readRawAuthority(document, target))) {
             return 'The device or sidechain routes changed before publication';
         }
@@ -100,7 +104,8 @@ export function captureDeviceSidechainHistory(target: Target) {
         if (restoration) {
             const owner = readRawDevicePatchOwner(root, target);
             if (
-                owner?.deviceObjectId ||
+                readStagedCandidate(target).devices.length !== 0 ||
+                (owner?.deviceObjectId && !restoration.retiresOccupant) ||
                 (owner && owner.trackObjectId !== restoration.previous.trackObjectId) ||
                 (!owner && !restoration.restoresMissingTrack)
             ) {
