@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('#/utils/UI/resolveToken', () => ({
     resolveToken: vi.fn(() => '#d97706'),
@@ -27,6 +27,25 @@ describe('CompressorCurve — canvas structure', () => {
         const canvas = container.querySelector('canvas')!;
         expect(canvas.getAttribute('width')).toBe('120');
         expect(canvas.getAttribute('height')).toBe('120');
+    });
+});
+
+describe('CompressorCurve — text positions', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('writes the ratio bottom right and the drag hint top left, away from the curve and threshold', () => {
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const written: [string, CanvasTextAlign, number, number][] = [];
+        vi.spyOn(ctx, 'fillText').mockImplementation((text, x, y) => {
+            written.push([text, ctx.textAlign, x, y]);
+        });
+        const proto: { getContext: (contextId: '2d') => CanvasRenderingContext2D | null } = HTMLCanvasElement.prototype;
+        vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
+
+        render(<CompressorCurve threshold={-20} ratio={4} knee={6} makeup={0} onParamChange={vi.fn()} />);
+
+        expect(written).toContainEqual(['4.0:1', 'right', 116, 114]);
+        expect(written).toContainEqual(['drag to adjust', 'left', 4, 14]);
     });
 });
 

@@ -1,6 +1,9 @@
+import { subscribeToFontLoads } from '#/utils/UI/canvasFont';
+
 import { type TimelineRenderer } from '../../models/RendererBackend';
 import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
+import { clearFittedLabels } from './clipLabel';
 import { createWebGpuTimelinePipelines } from './createWebGpuTimelinePipelines';
 import { BYTES_PER_QUAD, createQuadBatch } from './webGpuQuadBatch';
 import { renderWebGpuTimelineFrame, type WebGpuTimelineFrameSurface } from './webGpuTimelineFrame';
@@ -91,11 +94,14 @@ function createWebGpuRendererLifecycle(input: WebGpuRendererLifecycleInput): Tim
     };
     void watchDeviceLoss();
 
+    let lastModel: TimelineRenderModel | null = null;
+
     // ─── Per-frame render ─────────────────────────────────────────────
     function render(model: TimelineRenderModel): void {
         if (disposed || lost) {
             return;
         }
+        lastModel = model;
         renderWebGpuTimelineFrame(surface, model);
     }
 
@@ -118,11 +124,23 @@ function createWebGpuRendererLifecycle(input: WebGpuRendererLifecycleInput): Tim
         gpuContext.configure({ device, format, alphaMode: 'premultiplied' });
     }
 
+    // A face that loads late keeps the font shorthand, so nothing stored under it is stale by key.
+    // One may also have loaded while no renderer was listening.
+    clearFittedLabels();
+    const unsubscribeFontLoads = subscribeToFontLoads(() => {
+        clearFittedLabels();
+        surface.labelCache.clear();
+        if (lastModel) {
+            render(lastModel);
+        }
+    });
+
     function dispose(): void {
         if (disposed) {
             return;
         }
         disposed = true;
+        unsubscribeFontLoads();
         surface.labelCache.dispose();
         surface.textGpuBuf.destroy();
         surface.gpuBuffer.current.destroy();
