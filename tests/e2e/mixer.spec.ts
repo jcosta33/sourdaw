@@ -26,7 +26,7 @@ test.describe('Mixer & Routing', () => {
 
     test('keeps Master at the right edge when the channels do not fill the mixer', async ({ page }) => {
         const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
-        const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+        const grid = mixer.getByRole('grid', { name: /^Mixer channels, \d+ channels$/ });
         const master = grid.getByRole('row', { name: 'Master channel', exact: true });
         const channel = grid.getByRole('row', { name: /Audio 1 channel/i });
         const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
@@ -37,7 +37,7 @@ test.describe('Mixer & Routing', () => {
 
         const readGeometry = () =>
             viewport.evaluate((element) => {
-                const row = element.querySelector('[role="grid"][aria-label="Mixer channels"]');
+                const row = element.querySelector('[role="grid"][aria-label^="Mixer channels"]');
                 const masterRow = element.querySelector('[data-testid="channel-master"]');
                 if (!row || !masterRow) {
                     throw new Error('Mixer geometry is unavailable');
@@ -89,7 +89,9 @@ test.describe('Mixer & Routing', () => {
         const channelStrip = page.getByRole('row', { name: /Audio 1 channel/i });
         await expect(channelStrip).toBeVisible();
 
-        await page.getByRole('button', { name: 'Show inputs and outputs' }).click();
+        await page.getByRole('button', { name: 'Mixer options' }).click();
+        await page.getByRole('menuitemcheckbox', { name: 'Inputs and Outputs' }).click();
+        await page.keyboard.press('Escape');
 
         // The IO section has a button for Output routing. It displays 'Master' by default.
         const outputButton = channelStrip.getByRole('button', { name: /Master/i }).first();
@@ -121,8 +123,10 @@ test.describe('Mixer default window capacity', () => {
 
         const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
         await expect(mixer).toBeVisible();
-        await expect(page.getByTestId('mixer-channel-width')).toHaveAccessibleName('Channel width: normal');
-        const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+        await page.getByRole('button', { name: 'Mixer options' }).click();
+        await expect(page.getByRole('menuitemradio', { name: 'Normal', exact: true })).toBeChecked();
+        await page.keyboard.press('Escape');
+        const grid = mixer.getByRole('grid', { name: /^Mixer channels, \d+ channels$/ });
         await expect(grid).toBeVisible();
         const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
         await expect(viewport).toBeVisible();
@@ -162,11 +166,12 @@ test.describe('Mixer default window capacity', () => {
 
         const mixer = page.getByRole('region', { name: 'Mixer panel', exact: true });
         await expect(mixer).toBeVisible();
-        const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+        const grid = mixer.getByRole('grid', { name: /^Mixer channels, \d+ channels$/ });
         await expect(grid).toBeVisible();
 
         const vcaRows = grid.locator('[role="row"][aria-label$="VCA channel"]');
         for (let count = 1; count <= 9; count += 1) {
+            await page.getByRole('button', { name: 'Mixer options' }).click();
             await page.getByTestId('mixer-add-vca').click();
             await expect(vcaRows).toHaveCount(count);
         }

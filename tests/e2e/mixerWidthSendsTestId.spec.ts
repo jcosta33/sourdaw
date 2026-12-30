@@ -8,6 +8,12 @@ async function openMixer(page: Page): Promise<void> {
     await expect(page.getByRole('region', { name: 'Mixer panel', exact: true })).toBeVisible();
 }
 
+async function showSends(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Mixer options', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Sends', exact: true }).click();
+    await page.keyboard.press('Escape');
+}
+
 test.describe('Mixer channel width and sends', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -16,15 +22,16 @@ test.describe('Mixer channel width and sends', () => {
         await openMixer(page);
     });
 
-    test('channel width cycles from normal to wide', async ({ page }) => {
-        const width = page.getByRole('button', { name: 'Channel width: normal', exact: true });
-        await expect(width).toBeVisible();
-        await width.click();
-        await expect(page.getByRole('button', { name: 'Channel width: wide', exact: true })).toBeVisible();
+    test('channel width moves from normal to wide', async ({ page }) => {
+        await page.getByRole('button', { name: 'Mixer options', exact: true }).click();
+        await expect(page.getByRole('menuitemradio', { name: 'Normal', exact: true })).toBeChecked();
+        const wide = page.getByRole('menuitemradio', { name: 'Wide', exact: true });
+        await wide.click();
+        await expect(wide).toBeChecked();
     });
 
     test('Clap send to Reverb Plate starts at the template level and steps up', async ({ page }) => {
-        await page.getByRole('button', { name: 'Show sends', exact: true }).click();
+        await showSends(page);
         const clap = page.getByRole('row', { name: 'Clap channel', exact: true });
         const send = clap.getByRole('slider', { name: 'Send to Reverb Plate', exact: true });
         await send.scrollIntoViewIfNeeded();
@@ -35,7 +42,7 @@ test.describe('Mixer channel width and sends', () => {
     });
 
     test('Clap Reverb Plate send starts post-fader and latches to pre', async ({ page }) => {
-        await page.getByRole('button', { name: 'Show sends', exact: true }).click();
+        await showSends(page);
         const clap = page.getByRole('row', { name: 'Clap channel', exact: true });
         const toggle = clap.getByRole('button', { name: 'Toggle send to Reverb Plate pre-fader', exact: true });
         await toggle.scrollIntoViewIfNeeded();
