@@ -4,8 +4,8 @@
  * Each toggle/setter lives in its own per-use-case file beside this barrel
  * (the form callers import directly). This index re-exports the functions it
  * lists below so importing from this barrel resolves the same symbols as
- * importing directly from them. There is exactly one body per function — this
- * file declares none.
+ * importing directly from their per-use-case files. There is exactly one body
+ * per function — this file declares none.
  *
  * The functions split into three structural groups:
  *
