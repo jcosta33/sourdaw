@@ -1,7 +1,7 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
 import { getPluginById } from '#/modules/Arrangement/useCases';
 import { AUDIO_EXPORT_LABELS } from '#/modules/AudioRendering/useCases';
-import { SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
+import { AUDIO_PROCESSING_PROFILE_GUIDANCE, SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
 
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
@@ -339,7 +339,14 @@ export function preparePromptPlanning(
     const readonly = input.profile === 'readonly-answer';
     const scopes = preparePromptScopes(input, readonly);
     const catalogs = preparePromptCatalogs(input, readonly);
-    const getPlanningSystemPrompt = createPlanningSystemPromptGetter(input, readonly);
+
+    const basePlanningSystemPrompt = createPlanningSystemPromptGetter(input, readonly);
+    let getPlanningSystemPrompt = basePlanningSystemPrompt;
+    if (readonly) {
+        getPlanningSystemPrompt = () =>
+            `${basePlanningSystemPrompt()}\nIn the browser, use Preferences → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.section} → ${AUDIO_PROCESSING_PROFILE_GUIDANCE.field}. ${AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}`;
+    }
+
     const buildPlanningContext = createPlanningContextBuilder({
         input,
         readonly,

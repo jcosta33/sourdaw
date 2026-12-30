@@ -1,7 +1,5 @@
 import { type FocusEvent, type ReactElement, type RefObject } from 'react';
 
-import { DawGridHeaderCell } from '#/components/daw/DawGridHeaderCell';
-import { DawSideRail } from '#/components/daw/DawSideRail';
 import { Row, Stack } from '#/components/layout';
 import { logger } from '#/infra/logger/appLogger';
 import {
@@ -14,12 +12,11 @@ import {
 } from '#/modules/MIDI/useCases';
 import { setProjectKeyRoot, setProjectScaleName } from '#/modules/Project/useCases';
 import { DEFAULT_NOTE_VELOCITY, HIGH_RESOLUTION_MAX, MAX_MIDI_DATA_7BIT, PITCH_BEND_CENTER } from '#/utils/midiData';
-import { getScalePattern, KEY_NAMES } from '#/utils/Music/MusicalScale';
 import { cn } from '#/utils/Styles/cn';
 
 import { type MidiNote } from '../../../../models/MidiNoteViewTypes';
 import { editPianoRollTakeNote } from '../../../helpers/editPianoRollTakeNote';
-import { PITCH_RAIL_WIDTH, RULER_HEIGHT, getPianoRollRowTop } from '../../../helpers/pianoRollConstants';
+import { PITCH_RAIL_WIDTH } from '../../../helpers/pianoRollConstants';
 import { NotePropertyLane } from '../../AutomationLane/NotePropertyLane';
 import { type NotePropertyWriter } from '../../AutomationLane/notePropertyLane/notePropertyLaneModel';
 import { PianoRollCanvas } from '../PianoRollCanvas';
@@ -27,56 +24,10 @@ import { PianoRollContextMenu } from '../PianoRollContextMenu';
 import { PianoRollNoteNavigator } from '../PianoRollNoteNavigator';
 import { PianoRollToolbar } from '../PianoRollToolbar';
 
+import { PianoRollKeyRail } from './PianoRollKeyRail';
 import { type PianoRollExpressionLaneName, type PianoRollViewSurface } from './usePianoRollViewSurface';
 
 type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
-
-type PianoRollKeyRailProps = {
-    visiblePitches: number[];
-    rowHeight: number;
-    contentHeight: number;
-    scaleName: string;
-    scaleRoot: number;
-};
-
-function PianoRollKeyRail({
-    visiblePitches,
-    rowHeight,
-    contentHeight,
-    scaleName,
-    scaleRoot,
-}: PianoRollKeyRailProps): ReactElement {
-    return (
-        <DawSideRail className="sticky left-0 z-10" style={{ width: PITCH_RAIL_WIDTH, height: contentHeight }}>
-            <div className="absolute inset-x-0 top-0" style={{ height: RULER_HEIGHT }}>
-                <DawGridHeaderCell height={RULER_HEIGHT} />
-            </div>
-            {visiblePitches.map((pitch, row) => {
-                const noteIndex = pitch % 12;
-                const isBlack = [1, 3, 6, 8, 10].includes(noteIndex);
-                const scalePattern = getScalePattern(scaleName);
-                const isInScale = scalePattern?.includes((noteIndex - scaleRoot + 12) % 12);
-                // A scale of all twelve pitches, the default, leaves nothing to tell apart.
-                const marksScale = isInScale && scalePattern !== undefined && scalePattern.length < 12;
-                return (
-                    <div
-                        key={pitch}
-                        className={cn(
-                            'absolute inset-x-0 flex items-center justify-end overflow-hidden pr-1 text-[10px] leading-none',
-                            isBlack ? 'bg-surface-base text-muted-foreground/40' : 'text-muted-foreground/60',
-                            isInScale && 'text-inherit',
-                            marksScale && 'shadow-[inset_2px_0_0_var(--color-lit)] forced-colors:underline'
-                        )}
-                        style={{ top: getPianoRollRowTop(row, rowHeight), height: rowHeight }}
-                    >
-                        {KEY_NAMES[noteIndex]}
-                        {Math.floor(pitch / 12) - 1}
-                    </div>
-                );
-            })}
-        </DawSideRail>
-    );
-}
 
 type PianoRollExpressionLaneProps = {
     activeExpressionLane: PianoRollExpressionLaneName;
@@ -189,7 +140,8 @@ function PianoRollExpressionLane({
                 align="center"
                 justify="center"
                 shrink={false}
-                className="w-10 border-r border-border/10 py-1 overflow-hidden"
+                className="border-r border-border/10 py-1 overflow-hidden"
+                style={{ width: PITCH_RAIL_WIDTH }}
             >
                 <span
                     className="block whitespace-nowrap text-[8px] leading-none text-muted-foreground uppercase rotate-180"
@@ -292,52 +244,68 @@ function PianoRollCanvasRegion({ surface }: { surface: PianoRollViewSurface }): 
     const { openingScroll } = opening;
     const { expressionScrollRef, scrollRef, canvasRef } = refs;
     return (
+        // The canvas's focus line is drawn here: one around the canvas itself is covered on every side.
         <Row
             align="stretch"
             grow
-            className="min-h-[70px] overflow-auto"
-            ref={scrollRef}
-            onScroll={(event) => {
-                if (!openingScroll.isOpeningScroll(event.currentTarget)) {
-                    openingScroll.settle();
-                }
-                const sl = event.currentTarget.scrollLeft;
-                props.onScrollChange?.(sl);
-                if (expressionScrollRef.current) {
-                    expressionScrollRef.current.scrollLeft = sl;
-                }
-            }}
+            className={cn(
+                'relative min-h-[70px]',
+                'after:pointer-events-none after:absolute after:inset-0 after:z-20',
+                'has-[canvas:focus-visible]:after:outline-1 has-[canvas:focus-visible]:after:-outline-offset-1',
+                'has-[canvas:focus-visible]:after:outline-border-focus'
+            )}
         >
-            {/* Piano keys sidebar */}
-            <PianoRollKeyRail
-                visiblePitches={opening.visiblePitches}
-                rowHeight={viewport.rowHeight}
-                contentHeight={opening.contentHeight}
-                scaleName={project.scaleName}
-                scaleRoot={project.keyRoot}
-            />
+            <Row
+                align="stretch"
+                grow
+                className="overflow-auto"
+                ref={scrollRef}
+                onScroll={(event) => {
+                    if (!openingScroll.isOpeningScroll(event.currentTarget)) {
+                        openingScroll.settle();
+                    }
+                    // What lay under a resting pointer has moved on; its next move points again.
+                    surface.pointed.set(null);
+                    const sl = event.currentTarget.scrollLeft;
+                    props.onScrollChange?.(sl);
+                    if (expressionScrollRef.current) {
+                        expressionScrollRef.current.scrollLeft = sl;
+                    }
+                }}
+            >
+                {/* Piano keys sidebar */}
+                <PianoRollKeyRail
+                    visiblePitches={opening.visiblePitches}
+                    rowHeight={viewport.rowHeight}
+                    contentHeight={opening.contentHeight}
+                    scaleName={project.scaleName}
+                    scaleRoot={project.keyRoot}
+                    pointed={surface.pointed}
+                />
 
-            <PianoRollCanvas
-                canvasRef={canvasRef}
-                contentWidth={projection.contentWidth}
-                contentHeight={opening.contentHeight}
-                cursor={models.hoverCursor}
-                onMouseDown={(event) => {
-                    openingScroll.settle();
-                    models.handleMouseDown(event);
-                }}
-                onMouseMove={models.handleMouseMove}
-                onMouseUp={models.handleMouseUp}
-                onMouseLeave={models.handleMouseLeave}
-                onPointerCancel={models.cancelLasso}
-                onBlur={models.cancelLasso}
-                onDoubleClick={models.handleDoubleClick}
-                onKeyDown={(event) => {
-                    openingScroll.settle();
-                    models.handleKeyDown(event);
-                }}
-                onContextMenu={models.handleContextMenu}
-            />
+                <PianoRollCanvas
+                    canvasRef={canvasRef}
+                    rulerRef={refs.rulerRef}
+                    contentWidth={projection.contentWidth}
+                    contentHeight={opening.contentHeight}
+                    cursor={models.hoverCursor}
+                    onMouseDown={(event) => {
+                        openingScroll.settle();
+                        models.handleMouseDown(event);
+                    }}
+                    onMouseMove={models.handleMouseMove}
+                    onMouseUp={models.handleMouseUp}
+                    onMouseLeave={models.handleMouseLeave}
+                    onPointerCancel={models.cancelLasso}
+                    onBlur={models.cancelLasso}
+                    onDoubleClick={models.handleDoubleClick}
+                    onKeyDown={(event) => {
+                        openingScroll.settle();
+                        models.handleKeyDown(event);
+                    }}
+                    onContextMenu={models.handleContextMenu}
+                />
+            </Row>
         </Row>
     );
 }

@@ -118,11 +118,11 @@ async function exportWav(page: Page, path: string) {
         await page.keyboard.press(`${modifier}+Shift+E`);
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
-        await dialog.getByRole('button', { name: '44.1k', exact: true }).click();
-        await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: '44.1k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         await dialog.getByLabel('Auto-detect').setChecked(false);
         await dialog.getByLabel('Tail seconds').fill('0');
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();

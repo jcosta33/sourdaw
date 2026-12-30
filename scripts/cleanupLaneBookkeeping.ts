@@ -32,6 +32,7 @@ import { clearGuardFailureReceiptIfUnchanged } from './resourceGuard.ts';
 import type { CleanupOutcome, CleanupPort, CleanupRecord } from './cleanupLanes.ts';
 
 export type GuardReceiptFingerprint = { hash: string; dev: number; ino: number; birthtimeMs: number };
+export const REPLACED_IDENTITY_REASON = 'queued worktree identity was replaced; old bookkeeping authority retired';
 
 type CleanupFile = { bytes: Buffer; stat: Stats };
 
@@ -176,7 +177,7 @@ export function ownedGuardReceipt(primaryRoot: string, identity: LaneIdentity): 
     return matchesIdentity ? fingerprint(file) : null;
 }
 
-function removedWorktreeAbsent(record: CleanupRecord, port: CleanupPort): boolean {
+export function removedWorktreeAbsent(record: CleanupRecord, port: CleanupPort): boolean {
     const path = record.identity.path;
     let safe: boolean;
     if (record.identity.customLaneId === undefined) {
@@ -322,6 +323,10 @@ function queueCleanupCandidates(
         const reused = records.some(
             (item) => item.identity.path === lane.path && !sameLaneIdentity(item.identity, identity)
         );
+        if (record?.status === 'reconciled') {
+            outcomes.push({ lane: record.identity.path, status: record.status, reason: record.reason });
+            continue;
+        }
         const current: CleanupRecord = record ?? {
             version: 1,
             repository: REQUIRED_REPOSITORY,
@@ -354,7 +359,7 @@ function retireReplacedRecord(
 ): CleanupOutcome {
     delete record.removal;
     record.status = 'protected';
-    record.reason = 'queued worktree identity was replaced; old bookkeeping authority retired';
+    record.reason = REPLACED_IDENTITY_REASON;
     if (detail !== undefined) {
         record.reason += `: ${detail}`;
     }
@@ -373,6 +378,7 @@ function queueUnregisteredRecords(
     for (const record of records) {
         if (
             record.status === 'removed' ||
+            record.status === 'reconciled' ||
             (onlyHead !== undefined && record.identity.head !== onlyHead) ||
             candidates.some((current) => sameLaneIdentity(current.identity, record.identity))
         ) {
@@ -398,7 +404,7 @@ function selectQueuedRecords(
     const candidates: CleanupRecord[] = [];
     const outcomes: CleanupOutcome[] = [];
     for (const record of records) {
-        if (record.status === 'removed') {
+        if (record.status === 'removed' || record.status === 'reconciled') {
             continue;
         }
         const lane = registered.find((entry) => entry.path === record.identity.path);

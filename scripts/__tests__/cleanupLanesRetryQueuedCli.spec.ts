@@ -68,8 +68,8 @@ function fixture() {
     };
     const records = () =>
         readdirSync(join(root, '.agents', 'lane-cleanup')).filter((name) => /^[a-f0-9]{64}\.json$/.test(name));
-    const run = () =>
-        spawnSync(process.execPath, [cli, '--retry-queued'], {
+    const run = (args: string[] = ['--retry-queued']) =>
+        spawnSync(process.execPath, [cli, ...args], {
             cwd: root,
             encoding: 'utf8',
             env: { PATH: process.env.PATH, LC_ALL: 'C', TZ: 'UTC' },
@@ -101,6 +101,81 @@ function queuedRecord(root: string, identity: CleanupRecord['identity'], nextAtt
 }
 
 describe('lane:cleanup --retry-queued', () => {
+    it('reconciles one protected replacement by exact record key', () => {
+        const f = fixture();
+        try {
+            const queued = f.addLane('queued');
+            const identity = f.identity(queued);
+            const record = {
+                ...queuedRecord(f.root, identity, 0),
+                status: 'protected' as const,
+                reason: 'queued worktree identity was replaced; old bookkeeping authority retired',
+            };
+            const recordPath = f.seed(record);
+            const key = recordPath
+                .split('/')
+                .pop()
+                ?.replace(/\.json$/, '');
+            if (key === undefined) {
+                throw new Error('record key missing');
+            }
+            f.git(['worktree', 'unlock', queued]);
+            f.git(['worktree', 'remove', queued]);
+
+            const result = f.run(['--reconcile', key]);
+
+            expect(result.error).toBeUndefined();
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stdout).toContain('reconciled');
+            expect(JSON.parse(readFileSync(recordPath, 'utf8'))).toMatchObject({ status: 'reconciled' });
+            const status = f.run(['--status']);
+            expect(status.status, status.stderr).toBe(0);
+            expect(status.stdout).toContain('terminal reconciliation retained');
+        } finally {
+            f.dispose();
+        }
+    }, 60_000);
+
+    it.each(['live', 'reused'] as const)(
+        'preserves the exact record bytes for a %s path',
+        (state) => {
+            const f = fixture();
+            try {
+                const queued = f.addLane('queued');
+                const record = {
+                    ...queuedRecord(f.root, f.identity(queued), 0),
+                    status: 'protected' as const,
+                    reason: 'queued worktree identity was replaced; old bookkeeping authority retired',
+                };
+                const recordPath = f.seed(record);
+                if (state === 'reused') {
+                    f.git(['worktree', 'unlock', queued]);
+                    f.git(['worktree', 'remove', queued]);
+                    f.git(['worktree', 'add', '-b', 'fix/reused', queued]);
+                }
+                const before = readFileSync(recordPath);
+                const key = recordPath
+                    .split('/')
+                    .pop()
+                    ?.replace(/\.json$/, '');
+                if (key === undefined) {
+                    throw new Error('record key missing');
+                }
+
+                const result = f.run(['--reconcile', key]);
+
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                expect(result.stdout).toContain('protected');
+                expect(result.stdout).toContain('custody preserved');
+                expect(readFileSync(recordPath)).toEqual(before);
+            } finally {
+                f.dispose();
+            }
+        },
+        60_000
+    );
+
     it('leaves a future retry unchanged without discovering an unqueued worktree', () => {
         const f = fixture();
         try {

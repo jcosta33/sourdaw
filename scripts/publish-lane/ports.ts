@@ -3,6 +3,11 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+    formattingGrowthWarnings,
+    isFormattingAdvisoryRow,
+} from '../formattingSizeAdvisory.ts';
+import {
     AUTHOR_BOT_NODE_ID,
     GITHUB_HTTPS_REMOTE,
     REQUIRED_BASE_BRANCH,
@@ -249,6 +254,17 @@ function createGitWritePort(
                     console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
                     console.log('Consider splitting independent changes.');
                 }
+                const formattingRows = result.rows;
+                const candidateRows = formattingRows.filter(isFormattingAdvisoryRow);
+                const objectCandidates = candidateRows.flatMap((row) => [row.old?.oid, row.next?.oid]);
+                const objects = objectCandidates.filter((oid): oid is string => oid !== undefined);
+                const sizes = readBlobSizes(lane, objects, shell.executables.git);
+                const warnings = formattingGrowthWarnings(formattingRows, sizes);
+                if (warnings.length > 0) {
+                    console.log(
+                        `Formatting diagnostic advisory: ${warnings.join(', ')} exceed the ${FORMAT_DIAGNOSTIC_BYTE_LIMIT} byte suggestion limit.`
+                    );
+                }
             } catch {
                 console.log('PR size advisory unavailable. Publication will continue.');
             }
@@ -280,6 +296,34 @@ function createGitWritePort(
             return result.status === 1 ? conflictingPathsFromMergeTree(result.stdout) : [];
         },
     };
+}
+
+function readBlobSizes(cwd: string, objects: string[], git: string): Map<string, number | undefined> {
+    const sizes = new Map<string, number | undefined>();
+    const uniqueObjects = [...new Set(objects)];
+    if (uniqueObjects.length === 0) {
+        return sizes;
+    }
+    for (let index = 0; index < uniqueObjects.length; index += 256) {
+        const batch = uniqueObjects.slice(index, index + 256);
+        const result = spawnSync(git, ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'], {
+            cwd,
+            env: tokenFreeGitEnv(process.env),
+            encoding: 'utf8',
+            input: `${batch.join('\n')}\n`,
+        });
+        if (result.status !== 0) {
+            continue;
+        }
+        for (const line of result.stdout.trim().split(/\r?\n/u)) {
+            const [oid, type, rawSize] = line.split(/\s+/u);
+            if (oid && type === 'blob') {
+                const size = Number(rawSize);
+                sizes.set(oid, Number.isSafeInteger(size) && size >= 0 ? size : undefined);
+            }
+        }
+    }
+    return sizes;
 }
 
 function createGitHubReadPort(
