@@ -11,11 +11,7 @@ import {
     grinderNeuralLibraryStore,
     grinderStore,
 } from '#/modules/Grinder/stores';
-import {
-    GRINDER_PRESETS,
-    importGrinderNeuralModels,
-    loadGrinderPatchWithAudio,
-} from '#/modules/Grinder/useCases';
+import { GRINDER_PRESETS, importGrinderNeuralModels, loadGrinderPatchWithAudio } from '#/modules/Grinder/useCases';
 
 import { importWorkletProcessor } from '../testing/importWorkletProcessor';
 import {
@@ -24,7 +20,12 @@ import {
 } from '../useCases/offlineRender/__tests__/nullTestRenderHarness';
 import { GrinderInstance, initSync } from '../wasm/daw_dsp.js';
 
-const mocks = vi.hoisted(() => ({ pickFiles: vi.fn(), persist: vi.fn(), resolveContext: vi.fn(), scheduleClips: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    pickFiles: vi.fn(),
+    persist: vi.fn(),
+    resolveContext: vi.fn(),
+    scheduleClips: vi.fn(),
+}));
 
 vi.mock('../useCases/offlineRender/resolveRenderContext', () => ({ resolveRenderContext: mocks.resolveContext }));
 vi.mock('../useCases/offlineRender/scheduleTrackClips', () => ({ scheduleTrackClips: mocks.scheduleClips }));
@@ -51,7 +52,7 @@ const WARMUP_BLOCKS = 32;
 const SIGNAL_BLOCKS = 64;
 
 function captureFile(name: string, swap: boolean): File {
-    const weights = Array.from({ length: 50 }, (_, index) => ((index * 7) % 17 - 8) / 32);
+    const weights = Array.from({ length: 50 }, (_, index) => (((index * 7) % 17) - 8) / 32);
     if (swap) {
         const second = weights[2]!;
         weights[2] = weights[4]!;
