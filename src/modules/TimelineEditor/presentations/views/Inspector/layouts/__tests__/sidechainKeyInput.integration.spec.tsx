@@ -133,7 +133,7 @@ function Inspector() {
     );
 }
 
-async function holdRootSnapshot(replaceRoot: boolean) {
+async function holdRootSnapshot(replaceRoot: boolean, removedTrackId?: string) {
     let release!: () => void;
     let markStarted!: () => void;
     const started = new Promise<void>((resolve) => {
@@ -146,6 +146,20 @@ async function holdRootSnapshot(replaceRoot: boolean) {
         mutateCrdtDoc({ id: 'root', changeFn: () => {}, snapshotTransaction });
         markStarted();
         await held;
+        if (removedTrackId !== undefined) {
+            mutateCrdtDoc<RawDocument>({
+                id: 'root',
+                changeFn: (doc) => {
+                    const index = doc.tracks.tracks.findIndex((track) => track.id === removedTrackId);
+                    if (index === -1) {
+                        throw new Error('Expected snapshot predecessor to remove an existing track');
+                    }
+                    doc.tracks.tracks.splice(index, 1);
+                },
+                snapshotTransaction,
+            });
+            trackStore.hydrate({ keepLocalRuntimeState: true });
+        }
         if (replaceRoot) {
             const root = getCrdtDoc('root');
             if (!root) {
@@ -345,6 +359,147 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(undoStore.value?.past).toEqual([]);
         expect(actionHistoryStore.value?.entries).toEqual([]);
         expect(engine.wireSidechainRoute).not.toHaveBeenCalled();
+    });
+
+    it('preserves the exact existing key when its queued replacement source disappears before batch admission', async () => {
+        const routeA: SidechainRoute = {
+            id: 'queued-route-a',
+            sourceTrackId: 'drums',
+            targetTrackId: 'bass',
+            targetDeviceId: 'sc-1',
+            targetParameterId: 'threshold',
+            gain: 0.37,
+        };
+        sidechainStore.set({ routes: [routeA] });
+        settlePendingProjectWritesAndCaptureRevision();
+        render(<Inspector />);
+        const select = screen.getByLabelText('Key Input');
+        expect(select).toHaveValue('drums');
+        expect(screen.getByRole('option', { name: 'Percussion' })).toBeEnabled();
+        const identity = captureProjectIdentity();
+        const { release, transaction } = await holdRootSnapshot(false, 'perc');
+        const batch = vi.spyOn(command, 'executeUserAppActionBatch');
+
+        try {
+            fireEvent.change(select, { target: { value: 'perc' } });
+            expect(batch).toHaveBeenCalledExactlyOnceWith(
+                [
+                    { type: 'removeSidechainRoute', payload: expect.objectContaining({ routeId: routeA.id }) },
+                    {
+                        type: 'addSidechainRoute',
+                        payload: { sourceTrackId: 'perc', targetTrackId: 'bass', targetDeviceId: 'sc-1' },
+                    },
+                ],
+                expect.objectContaining({ groupLabel: 'Change sidechain key input' })
+            );
+            expect(rawRoutes()).toEqual([routeA]);
+            expect(projectedRoutes()).toEqual([routeA]);
+            expect(undoStore.value?.past).toEqual([]);
+            expect(actionHistoryStore.value?.entries).toEqual([]);
+            expect(engine.wireSidechainRoute).not.toHaveBeenCalled();
+            expect(engine.unwireSidechainRoute).not.toHaveBeenCalled();
+        } finally {
+            await act(async () => {
+                release();
+                await transaction;
+                await batch.mock.results[0]?.value;
+            });
+        }
+
+        expect(captureProjectIdentity()).toBe(identity);
+        expect(getCrdtDoc<RawDocument>('root')?.tracks.tracks.map((track) => track.id)).toEqual(['bass', 'drums']);
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual(['bass', 'drums']);
+        expect(screen.queryByRole('option', { name: 'Percussion' })).not.toBeInTheDocument();
+        expect(rawRoutes()).toEqual([routeA]);
+        expect(projectedRoutes()).toEqual([routeA]);
+        expect(select).toHaveValue('drums');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (post-fader)');
+        expect(undoStore.value?.past).toEqual([]);
+        expect(undoStore.value?.future).toEqual([]);
+        expect(actionHistoryStore.value?.entries).toEqual([]);
+        expect(engine.wireSidechainRoute).not.toHaveBeenCalled();
+        expect(engine.unwireSidechainRoute).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith(expect.any(String), 'warning');
+    });
+
+    it('commits a valid queued key switch as one undo group with exact routes on undo and redo', async () => {
+        const routeA: SidechainRoute = {
+            id: 'queued-valid-route-a',
+            sourceTrackId: 'drums',
+            targetTrackId: 'bass',
+            targetDeviceId: 'sc-1',
+            targetParameterId: 'threshold',
+            gain: 0.61,
+        };
+        sidechainStore.set({ routes: [routeA] });
+        settlePendingProjectWritesAndCaptureRevision();
+        render(<Inspector />);
+        const select = screen.getByLabelText('Key Input');
+        expect(select).toHaveValue('drums');
+        expect(screen.getByRole('option', { name: 'Percussion' })).toBeEnabled();
+        const { release, transaction } = await holdRootSnapshot(false);
+        const batch = vi.spyOn(command, 'executeUserAppActionBatch');
+
+        try {
+            fireEvent.change(select, { target: { value: 'perc' } });
+            expect(batch).toHaveBeenCalledOnce();
+            expect(rawRoutes()).toEqual([routeA]);
+            expect(projectedRoutes()).toEqual([routeA]);
+            expect(undoStore.value?.past).toEqual([]);
+            expect(engine.wireSidechainRoute).not.toHaveBeenCalled();
+            expect(engine.unwireSidechainRoute).not.toHaveBeenCalled();
+        } finally {
+            await act(async () => {
+                release();
+                await transaction;
+                await batch.mock.results[0]?.value;
+            });
+        }
+
+        expect(trackStore.value?.tracks.some((track) => track.id === 'perc')).toBe(true);
+        const routeB = rawRoutes()[0]!;
+        expect(routeB).toMatchObject({
+            id: expect.any(String),
+            sourceTrackId: 'perc',
+            targetTrackId: 'bass',
+            targetDeviceId: 'sc-1',
+            targetParameterId: 'threshold',
+            gain: 1,
+        });
+        expect(routeB.id).not.toBe(routeA.id);
+        expect(rawRoutes()).toEqual([routeB]);
+        expect(projectedRoutes()).toEqual([routeB]);
+        expect(select).toHaveValue('perc');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Percussion (post-fader)');
+        expect(undoStore.value?.past).toHaveLength(2);
+        const entries = actionHistoryStore.value?.entries ?? [];
+        expect(entries).toHaveLength(2);
+        const groupId = entries[0]?.groupId;
+        expect(groupId).toEqual(expect.any(String));
+        expect(entries.map((entry) => entry.groupId)).toEqual([groupId, groupId]);
+        expect(entries.map((entry) => entry.groupLabel)).toEqual([
+            'Change sidechain key input',
+            'Change sidechain key input',
+        ]);
+        expect(engine.unwireSidechainRoute).toHaveBeenCalledWith('drums', 'sc-1');
+        expect(engine.wireSidechainRoute).toHaveBeenCalledWith('perc', 'bass', 'sc-1');
+
+        await act(() => command.undo());
+        expect(rawRoutes()).toEqual([routeA]);
+        expect(projectedRoutes()).toEqual([routeA]);
+        expect(select).toHaveValue('drums');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (post-fader)');
+        expect(undoStore.value?.past).toEqual([]);
+        expect(undoStore.value?.future).toHaveLength(2);
+
+        await act(() => command.redo());
+        expect(rawRoutes()).toEqual([routeB]);
+        expect(projectedRoutes()).toEqual([routeB]);
+        expect(select).toHaveValue('perc');
+        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Percussion (post-fader)');
+        expect(undoStore.value?.past).toHaveLength(2);
+        expect(undoStore.value?.future).toEqual([]);
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 
     it('keeps the existing route when target track is frozen and allows clearing to None', async () => {
