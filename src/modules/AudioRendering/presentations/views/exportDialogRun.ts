@@ -22,7 +22,7 @@ import { renderToClip } from '../../useCases/renderToClip';
 
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
 import { type TailDetectionSnapshot, resolveEffectiveTailSeconds, resolveExportRange } from './exportDialogDraft';
-import { describeLoudnessReports, resolveExportMime } from './exportDialogText';
+import { describeLoudnessReports, padDecimal, resolveExportMime, withMinusSign } from './exportDialogText';
 
 import type {
     ActiveExport,
@@ -293,12 +293,15 @@ const serializeExportAudio = async (
             const encoded = (input.index + (pass + fraction) / passes.length) / input.total;
             run.input.setters.setProgress(run.encodingStartsAt + encoded * (100 - run.encodingStartsAt));
         }),
-        onLimited: (target) =>
+        onLimited: (target) => {
+            const ceiling = `${withMinusSign(padDecimal(target.ceilingDbTp))} dBTP`;
+            const loudness = `${withMinusSign(target.targetLufs)} LUFS`;
             notifyUser(
-                `${input.name} — ${target.name} needed more gain than the ${target.ceilingDbTp} dBTP ceiling allows, ` +
-                    `so it was normalized to the ceiling rather than to ${target.targetLufs} LUFS.`,
+                `${input.name} — ${target.name} needed more gain than the ${ceiling} ceiling allows, ` +
+                    `so it was normalized to the ceiling rather than to ${loudness}.`,
                 'warning'
-            ),
+            );
+        },
     });
     run.loweredRun.add(written.lowered, passes.length);
 };
@@ -493,9 +496,7 @@ export const handleExportRunError = (run: ExportRunContext, error: unknown): voi
     const msg = error instanceof Error ? error.message : 'Unknown export error';
     logger.error(new Error('Export failed', { cause: error }));
     const { setters } = run.input;
-    setters.setErrorText(
-        run.input.draft.includeWavLoudnessReports && run.exportMode === 'stems' ? `Export incomplete: ${msg}` : msg
-    );
+    setters.setErrorText(run.input.draft.includeWavLoudnessReports ? `Export incomplete: ${msg}` : msg);
     setters.setStatusText('Export failed.');
     setters.setProgress(0);
 };

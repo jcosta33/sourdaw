@@ -5,6 +5,10 @@ import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
+import { WAV_LOUDNESS_REPORT_REFUSAL } from '../../useCases/audioExport/validateWavLoudnessReportPlan';
+
+import { readExportAudioContext } from './exportDialogDraft';
+import { allowsWavLoudnessReports } from './exportDialogTargets';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
 
 type DeliveryProps = {
@@ -55,7 +59,19 @@ const DeliveryTargetRow = ({
 
 const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElement => {
     const helpId = useId();
-    const help = 'Stems, WAV only: a .loudness.json beside each stem measures the exact file written.';
+    const allowed = allowsWavLoudnessReports({
+        selectedTargetIds: draft.selectedTargetIds,
+        customDraft: draft.customDraft,
+        targetDrafts: draft.targetDrafts,
+        podcastMetadata: draft.podcastMetadata,
+        deliveryPresets: draft.deliveryPresets,
+        sourceSampleRate: readExportAudioContext()?.sampleRate,
+    });
+    // A tick the chosen formats no longer fit stays operable, so that it can be cleared.
+    const locked = exporting || (!allowed && !draft.includeWavLoudnessReports);
+    const help = allowed
+        ? 'Stems, WAV only: a .loudness.json beside each stem measures the exact file written.'
+        : WAV_LOUDNESS_REPORT_REFUSAL;
     return (
         <div className="relative mt-2.5 px-2" title={help}>
             <Row as="label" gap={2} className="h-[26px] text-xs text-foreground">
@@ -63,17 +79,19 @@ const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElemen
                     aria-label="WAV loudness reports"
                     aria-describedby={helpId}
                     checked={draft.includeWavLoudnessReports}
-                    disabled={exporting}
+                    disabled={locked}
                     onChange={(event) => draft.setIncludeWavLoudnessReports(event.target.checked)}
                 />
-                <span className={cn(exporting && 'text-label-unavailable')}>WAV loudness reports</span>
+                <span className={cn(locked && 'text-label-unavailable')}>WAV loudness reports</span>
             </Row>
-            <p className="pl-[22px] text-caption leading-[15px] text-text-tertiary">
-                {draft.mode === 'stems' ? 'A .loudness.json beside each WAV stem.' : 'Stems, WAV only.'}
+            <p id={allowed ? undefined : helpId} className="pl-[22px] text-caption leading-[15px] text-text-tertiary">
+                {allowed ? 'A .loudness.json beside each WAV stem.' : WAV_LOUDNESS_REPORT_REFUSAL}
             </p>
-            <span id={helpId} className="sr-only">
-                {help}
-            </span>
+            {allowed ? (
+                <span id={helpId} className="sr-only">
+                    {help}
+                </span>
+            ) : null}
         </div>
     );
 };
@@ -107,7 +125,7 @@ export const DeliveryTargetsSection = ({ draft, exporting }: DeliveryProps): Rea
                     />
                 ))}
             </ul>
-            <LoudnessReportsChoice draft={draft} exporting={exporting} />
+            {draft.mode === 'stems' ? <LoudnessReportsChoice draft={draft} exporting={exporting} /> : null}
         </section>
     );
 };

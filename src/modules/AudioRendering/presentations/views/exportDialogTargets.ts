@@ -1,5 +1,8 @@
 import { type DeliveryPreset } from '../../models/DeliveryTarget';
-import { validateWavLoudnessReportPlan } from '../../useCases/audioExport/validateWavLoudnessReportPlan';
+import {
+    WAV_LOUDNESS_REPORT_REFUSAL,
+    validateWavLoudnessReportPlan,
+} from '../../useCases/audioExport/validateWavLoudnessReportPlan';
 import { resolveDeliveryTargets } from '../../useCases/resolveDeliveryTargets';
 
 import { type DeliveryDraft, type PodcastMetadata } from './exportDialogDraft';
@@ -58,4 +61,16 @@ export const resolveExportDialogTargetPlan = (input: ExportDialogTargetPlanInput
         targets: targetPlan,
     });
     return targetPlan;
+};
+
+/** Whether the chosen targets could carry loudness reports. A plan that fails for another reason does not say no. */
+export const allowsWavLoudnessReports = (
+    input: Omit<ExportDialogTargetPlanInput, 'includeWavLoudnessReports' | 'exportMode'>
+): boolean => {
+    try {
+        resolveExportDialogTargetPlan({ ...input, includeWavLoudnessReports: true, exportMode: 'stems' });
+        return true;
+    } catch (error) {
+        return !(error instanceof Error) || error.message !== WAV_LOUDNESS_REPORT_REFUSAL;
+    }
 };

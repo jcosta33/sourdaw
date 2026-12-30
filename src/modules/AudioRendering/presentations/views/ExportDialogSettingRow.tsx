@@ -28,6 +28,29 @@ export const ExportSettingRow = ({
     </div>
 );
 
+/** A field with its unit standing inside it at the right. The field leaves room for it with right padding. */
+export const ExportFieldUnit = ({
+    unit,
+    unitId,
+    className,
+    children,
+}: {
+    unit: string;
+    unitId?: string;
+    className?: string;
+    children: ReactNode;
+}): ReactElement => (
+    <div className={cn('relative', className)}>
+        {children}
+        <span
+            id={unitId}
+            className="pointer-events-none absolute inset-y-0 right-[9px] flex items-center text-dense text-muted-foreground"
+        >
+            {unit}
+        </span>
+    </div>
+);
+
 type ExportSegment<Value> = {
     value: Value;
     label: string;
@@ -40,7 +63,7 @@ type ExportSegmentsProps<Value> = {
     value: Value | undefined;
     segments: readonly ExportSegment<Value>[];
     disabled: boolean;
-    /** Give every segment the same share of the row. */
+    /** Give every segment the same share of the row, instead of its own width and a share of the rest. */
     fill: boolean;
     describedBy?: string;
     title?: string;
@@ -59,6 +82,8 @@ export const ExportSegments = <Value extends string | number>({
     onChoose,
 }: ExportSegmentsProps<Value>): ReactElement => {
     const helpId = useId();
+    // Keys of their own widths share out what is left of the row, so every group still spans its column.
+    const layout = fill ? ({ fullWidth: true } as const) : ({ size: 'panel' } as const);
     return (
         <>
             <RadioGroup.Root
@@ -68,13 +93,14 @@ export const ExportSegments = <Value extends string | number>({
                 value={String(value ?? '')}
                 disabled={disabled}
             >
-                <DawKeySlot fullWidth={fill} title={title}>
+                <DawKeySlot {...layout} title={title}>
                     {segments.map((segment) => (
                         <RadioGroup.Item key={segment.value} value={String(segment.value)} asChild>
                             {/* On click, not on change: choosing the shown value again still writes it. */}
                             <Button
                                 variant="segment"
                                 size="xs"
+                                className={fill ? undefined : 'h-6'}
                                 title={segment.help}
                                 aria-describedby={segment.help ? `${helpId}-${segment.value}` : undefined}
                                 onClick={() => onChoose(segment.value)}

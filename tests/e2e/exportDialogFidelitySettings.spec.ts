@@ -16,7 +16,7 @@ const DISABLE_MOTION = '*, *::before, *::after { transition: none !important; an
 const AS_MIXED_COPY =
     'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.';
 const R128_COPY =
-    'Measures programme loudness and inter-sample peaks, then applies one gain to reach -14 LUFS without exceeding -1 dBTP.';
+    'Measures programme loudness and inter-sample peaks, then applies one gain to reach −14 LUFS without exceeding −1.0 dBTP.';
 const AS_MIXED_ROW_ORDER = ['Sample rate', 'Channels', 'Bit depth', 'Loudness', 'Dither', 'True peak ceiling'];
 const R128_ROW_ORDER = [
     'Sample rate',
@@ -72,7 +72,7 @@ type FieldMeasurement = {
     labels: LabelMeasurement[];
     unit: LabelMeasurement | null;
     unitSharesFieldRow: boolean;
-    unitRightOfInput: boolean;
+    unitInsideFieldAtRight: boolean;
     rect: Rectangle;
     rowTitle: string | null;
     partsInsideRow: boolean;
@@ -353,11 +353,12 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 })),
                 unit,
                 unitSharesFieldRow: unitElement !== null && unitElement.parentElement === input.parentElement,
-                unitRightOfInput:
+                unitInsideFieldAtRight:
                     unitRect !== null &&
-                    unitRect.left >= inputRect.right - tolerance &&
-                    unitRect.top < inputRect.bottom &&
-                    unitRect.bottom > inputRect.top,
+                    unitRect.left >= (inputRect.left + inputRect.right) / 2 &&
+                    unitRect.right <= inputRect.right + tolerance &&
+                    unitRect.top >= inputRect.top - tolerance &&
+                    unitRect.bottom <= inputRect.bottom + tolerance,
                 rect: inputRect,
                 rowTitle: ownRow ? titleOf(ownRow) : null,
                 partsInsideRow,
@@ -611,7 +612,7 @@ function assertFieldParts(field: FieldMeasurement, context: string, unit: string
     expect.soft(field.unit?.text, `${context}: has an adjacent ${unit} unit`).toBe(unit);
     expect.soft(field.unit?.visible, `${context}: the ${unit} unit is visible`).toBe(true);
     expect.soft(field.unitSharesFieldRow, `${context}: the ${unit} unit shares the field row`).toBe(true);
-    expect.soft(field.unitRightOfInput, `${context}: the ${unit} unit sits beside the field`).toBe(true);
+    expect.soft(field.unitInsideFieldAtRight, `${context}: the ${unit} unit stands inside the field`).toBe(true);
     expect.soft(field.type, `${context}: is a number input`).toBe('number');
     expect.soft(field.rowTitle, `${context}: lives in its own named row`).toBe(context);
     expect.soft(field.partsInsideRow, `${context}: field, label and unit stay inside the row`).toBe(true);
@@ -654,7 +655,7 @@ async function assertAsMixedState(dialog: Locator, measurement: FidelityMeasurem
     expect.soft(ceiling.min, 'True peak ceiling min').toBe('-20');
     expect.soft(ceiling.max, 'True peak ceiling max').toBe('0');
     expect.soft(ceiling.step, 'True peak ceiling step').toBe('0.1');
-    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1');
+    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1.0');
 }
 
 async function assertR128State(dialog: Locator, measurement: FidelityMeasurement): Promise<void> {
@@ -685,8 +686,8 @@ async function assertR128State(dialog: Locator, measurement: FidelityMeasurement
     expect.soft(target.min, 'Target loudness min').toBe('-70');
     expect.soft(target.max, 'Target loudness max').toBe('-1');
     expect.soft(target.step, 'Target loudness step').toBe('0.1');
-    expect.soft(target.value, 'Target loudness default').toBe('-14');
-    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1');
+    expect.soft(target.value, 'Target loudness default').toBe('-14.0');
+    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1.0');
 }
 
 for (const theme of THEMES) {
@@ -719,7 +720,7 @@ for (const theme of THEMES) {
             await page.setViewportSize({ width: viewport.width, height: SCROLLING_VIEWPORT_HEIGHT });
             await scrollBodyTo(dialog, 'top');
             const ceiling = dialog.getByRole('spinbutton', { name: 'True peak ceiling', exact: true });
-            const lufsButton = dialog.getByRole('radio', { name: '-14 LUFS', exact: true });
+            const lufsButton = dialog.getByRole('radio', { name: '−14 LUFS', exact: true });
             const ditherChoice = dialog
                 .getByRole('radiogroup', { name: 'Dither', exact: true })
                 .getByRole('radio', { checked: true });

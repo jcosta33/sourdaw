@@ -71,7 +71,7 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.getByRole('radio', { name: /^As mixed$/ })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('radio', { name: /^Repeatable$/ }));
-        fireEvent.click(screen.getByRole('radio', { name: /^-14 LUFS$/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^−14 LUFS$/ }));
         expect(screen.getByLabelText('Target loudness')).toHaveValue(-14);
         expect(screen.getByLabelText('True peak ceiling')).toHaveValue(-1);
         expect(start).toBeDisabled();

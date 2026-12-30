@@ -74,10 +74,20 @@ const planExportTargets = (
     }
 };
 
+/** Only stems carry loudness reports, so a tick left from there must not reach another kind of export. */
+const withStemsOnlyReports = (input: ExportDialogSessionInput): ExportDialogSessionInput => ({
+    ...input,
+    draft: {
+        ...input.draft,
+        includeWavLoudnessReports: input.draft.mode === 'stems' && input.draft.includeWavLoudnessReports,
+    },
+});
+
 const runExportDialogSession = async (
-    input: ExportDialogSessionInput,
+    dialogInput: ExportDialogSessionInput,
     control: ExportDialogSessionControl
 ): Promise<void> => {
+    const input = withStemsOnlyReports(dialogInput);
     const { refs, setters } = input;
     const session = refs.openSessionRef.current;
     if (refs.activeExportRef.current?.session === session) {
