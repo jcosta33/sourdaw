@@ -184,15 +184,20 @@ fn rolling_hosted_bus_reroutes_only_the_selected_feeder() {
                 })]), &state, &crumbs)).expect("reroute B");
                 assert_eq!(edit["application"], "applied", "{edit}");
                 let fence = edit["admittedBatch"].as_u64().expect("reroute fence");
+                assert!(fence > before.batches_applied);
                 assert_eq!(snapshot().batches_applied, before.batches_applied);
                 Some(fence)
             } else { None };
             output.service_owner_commands();
             let pcm = output.render_pcm(BLOCK).expect("native stereo callback PCM");
+            assert_eq!(pcm.len(), 2 * BLOCK);
             for (offset, actual) in pcm.as_chunks::<2>().0.iter().enumerate() {
                 let frame = block * BLOCK + offset;
                 assert_eq!(*actual, [expected[0][frame] + direct[frame][0], expected[1][frame] + direct[frame][1]],
                     "{format:?} frame {frame}");
+            }
+            if block == 0 {
+                assert_eq!(snapshot().batches_applied, setup["admittedBatch"].as_u64().unwrap());
             }
             if let Some(fence) = fence {
                 let after = snapshot();
