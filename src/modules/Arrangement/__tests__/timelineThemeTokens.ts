@@ -54,12 +54,10 @@ function declarationsOf(source: string, selector: string): [string, string][] {
     while (start !== -1) {
         const block = source.slice(start, source.indexOf('\n}', start));
         declarations.push(
-            ...Array.from(block.matchAll(/(--[\w-]+):\s*([^;]+);/g)).map(
-                (match): [string, string] => [
-                    match[1]!,
-                    match[2]!.trim(),
-                ]
-            )
+            ...Array.from(block.matchAll(/(--[\w-]+):\s*([^;]+);/g)).map((match): [string, string] => [
+                match[1]!,
+                match[2]!.trim(),
+            ])
         );
         start = source.indexOf(`${selector} {`, start + 1);
     }
