@@ -5,6 +5,10 @@ const NOTE_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
+// The TypeScript tuning utilities define `STANDARD_A4_HZ = 440`,
+// `A4_MIDI_NOTE = 69`, and `SEMITONES_PER_OCTAVE = 12`; keep these copies
+// equal. Project tuning repeats the A4 anchor as MIDI note
+// `STANDARD_A4_ROOT_NOTE = 69` and frequency `STANDARD_A4_ROOT_FREQ = 440` Hz.
 /// Concert-A reference frequency the 12-TET grid is anchored to. The tuner's
 /// `a4_hz` control starts here and the user may retune it (400–490 Hz).
 pub(crate) const STANDARD_A4_HZ: f32 = 440.0;

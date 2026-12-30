@@ -886,8 +886,6 @@ mod tests {
 
     #[test]
     fn the_neutral_curve_is_bit_exactly_transparent() {
-        // The claim the render-surface digests and the algorithm-switch
-        // digests rest on.
         for gain in [0.999_f32, 0.9, 0.5, 0.1, 0.01] {
             let mut eq = DecayRateEq::new(48_000.0, gain);
             assert!(eq.is_neutral());

@@ -35,8 +35,6 @@ impl ProofChamber {
         // never wrote `gravity` renders bit-identically to what it rendered before
         // the parameter did anything — the same neutral-at-default constraint
         // `density` was built to (`-0.70 * d`, neutral at its own default of 1.0).
-        // A render-surface guard asserts that identity rather than trusting this
-        // comment.
         //
         // Keeping the neutral point exact matters because the default is what an
         // untouched project stores; any drift changes existing songs.

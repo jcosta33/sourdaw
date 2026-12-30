@@ -307,12 +307,6 @@ impl ProofChamber {
             // 0.0 to 0.9999999. Neither literal is "the paper's bypass". The split
             // above rests on topology and on which of the two contradicts something
             // the product says, and it does not need the paper's help.
-            //
-            // A guard measures this filter's coefficient on the *running* engine —
-            // after a render, and after every advertised parameter has been driven
-            // across its range — and reds if it ever acquires enough authority for
-            // the reasoning above to stop holding. The guard reads the current
-            // engine rather than the source text.
             bandwidth_filter: OnePole::new(1.0 - 0.9995), // bandwidth=0.9995
             // Seeded at the `set_param` diffusion formula's output at the
             // declared default 0.75 (`0.750 * 0.75` and `0.625 * 0.75`), not
