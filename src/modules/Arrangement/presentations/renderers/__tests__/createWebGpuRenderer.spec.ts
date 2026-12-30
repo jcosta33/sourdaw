@@ -5089,8 +5089,7 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
 
             const luminance = (ink: Rgba) => {
                 const [red, green, blue] = clampRgba(ink);
-                const linear = (value: number) =>
-                    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
                 return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
             };
             const labelInk = parseCssColor(labelInks[0]!);
