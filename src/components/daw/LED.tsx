@@ -7,7 +7,7 @@ type LEDVariant = 'cyan' | 'mint' | 'amber' | 'red';
 type LEDProps = {
     on: boolean;
     variant?: LEDVariant;
-    /** `xs` is the lamp of a list row: colour alone, with no edge and no recess. */
+    /** `xs` is the lamp of a list row, with no border: off it is flat, lit it keeps the socket of a lit lamp. */
     size?: 'xs' | 'sm' | 'md' | 'lg';
     className?: string;
 };

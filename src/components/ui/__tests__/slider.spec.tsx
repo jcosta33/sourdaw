@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 
 import { fireEvent, render, screen, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -176,7 +176,7 @@ describe('Slider', () => {
             return root;
         };
 
-        it('is a named slider with no cap, on a 24px target', () => {
+        it('is a named slider with no cap, on a thumb 24px high and 16px wide', () => {
             render(<Slider look="bar" defaultValue={[50]} aria-label="Send" />);
             const thumb = screen.getByRole('slider', { name: 'Send' });
 
@@ -328,10 +328,13 @@ describe('Slider', () => {
         });
 
         it.each([
-            { value: 0, left: '0px' },
-            { value: 100, left: '-32px' },
-        ])('keeps the typed-value box inside the row at $value', ({ value, left }) => {
-            render(<Slider look="bar" value={[value]} aria-label="Send" />);
+            { value: 0, min: 0, max: 100, left: '0px' },
+            { value: 100, min: 0, max: 100, left: '-32px' },
+            { value: 150, min: 0, max: 100, left: '-32px' },
+            { value: -20, min: 0, max: 100, left: '0px' },
+            { value: 5, min: 5, max: 5, left: '0px' },
+        ])('keeps the typed-value box inside the row at $value of $min to $max', ({ value, min, max, left }) => {
+            render(<Slider look="bar" value={[value]} min={min} max={max} aria-label="Send" />);
             fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
             const box = screen.getByRole('textbox');
 
@@ -339,6 +342,40 @@ describe('Slider', () => {
             expect(box).toHaveClass('top-1/2', '-translate-y-1/2');
             expect(box).not.toHaveClass('-top-6');
         });
+
+        it('opens typing on the value an uncontrolled bar was last dragged to', () => {
+            const { container } = render(<Slider look="bar" defaultValue={[20]} aria-label="Send" />);
+            const root = layOut(container);
+
+            fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 75, clientY: 2 });
+            fireEvent.pointerUp(root, { pointerId: 1 });
+            fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+            const box = screen.getByRole('textbox');
+
+            expect(box).toHaveValue('75');
+            expect(box.style.left).toBe('-24px');
+        });
+
+        it('refuses an inverted bar in its types', () => {
+            // @ts-expect-error a bar is filled and its box placed from the left end alone
+            const inverted: ComponentProps<typeof Slider> = { look: 'bar', inverted: true };
+
+            expect(inverted.look).toBe('bar');
+        });
+    });
+
+    it.each(['cap', 'bar'] as const)('keeps a press in the typed-value box of a %s slider to itself', (look) => {
+        render(<Slider look={look} defaultValue={[20]} aria-label="Send" />);
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Send' }));
+        const box = screen.getByRole('textbox');
+        // The slider captures the pointer of any press that reaches it, then follows that pointer.
+        const capture = vi.fn();
+        Object.defineProperty(box, 'setPointerCapture', { configurable: true, value: capture });
+
+        fireEvent.pointerDown(box, { pointerId: 1, button: 0 });
+
+        expect(capture).not.toHaveBeenCalled();
+        expect(screen.getByRole('textbox')).toBe(box);
     });
 
     describe('gesture completion', () => {

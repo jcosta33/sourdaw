@@ -27,7 +27,6 @@ import {
     lampGround,
     litKeyRule,
     litKeySurface,
-    ownValue,
     recordGlyphColors,
     shortfalls,
     textColor,
@@ -645,18 +644,14 @@ const rowGrounds = (theme: Theme): Painted[] => [
 
 describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
     // Dark reads the lamp itself against the row; light reads its dark socket, and the lamp inside that.
-    it.each(['mint', 'amber', 'red'] as const)('keeps the lit %s row lamp at 3:1 or better', (variant) => {
+    it.each(['mint', 'amber', 'red', 'cyan'] as const)('keeps the lit %s row lamp at 3:1 or better', (variant) => {
         const { container } = render(createElement(LED, { on: true, variant, size: 'xs' }));
         const element = container.firstElementChild;
         if (element === null) {
             throw new Error('LED draws nothing');
         }
-        const token = /^var\((--[\w-]+)\)$/u.exec(ownValue(element, '--lamp') ?? '')?.[1];
-        if (token === undefined) {
-            throw new Error(`The ${variant} row lamp names no lamp token`);
-        }
-        const lamp = tokenColor(theme, token);
-        const socket = tokenColor(theme, theme === 'dark' ? token : '--color-lamp-seat');
+        const lamp = lampColor(theme, element);
+        const socket = theme === 'dark' ? lamp : tokenColor(theme, '--color-lamp-seat');
         const failures = shortfalls(theme, socket, rowGrounds(theme), 3);
         if (theme === 'light') {
             failures.push(...shortfalls(theme, lamp, [socket], 3));

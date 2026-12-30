@@ -16,6 +16,7 @@ type SliderLookProps =
           /** Quiets the fill of a level that doesn't apply now, which can still be read and set. */
           off?: boolean;
           orientation?: 'horizontal';
+          inverted?: never;
       };
 
 const CAP_ROOT_CLASS_NAME =
@@ -50,6 +51,14 @@ function fillClassName({ bar, off, disabled }: { bar: boolean; off?: boolean; di
 
 type EditBoxInput = { bar: boolean; value: number; min: number; max: number };
 
+/** How far along the slider the value lies, from 0 to 1, whatever the value or the bounds. */
+function shareOfRange({ value, min, max }: Omit<EditBoxInput, 'bar'>): number {
+    if (max === min) {
+        return 0;
+    }
+    return Math.min(1, Math.max(0, (value - min) / (max - min)));
+}
+
 /**
  * Where the typed-value box sits on the thumb. A bar covers itself with it: the 16px thumb stops half its width
  * short of each end, so a 48px box shifted left by up to 32px stays inside the row.
@@ -58,7 +67,7 @@ function editBoxPlacement({ bar, value, min, max }: EditBoxInput): { className: 
     if (!bar) {
         return { className: '-top-6 left-1/2 -translate-x-1/2' };
     }
-    const share = (value - min) / (max - min);
+    const share = shareOfRange({ value, min, max });
     return { className: 'top-1/2 -translate-y-1/2', style: { left: `${share * -32}px` } };
 }
 
@@ -203,8 +212,10 @@ function SliderThumbNode({
     ariaLabelledBy?: string;
 }) {
     const [isEditing, setIsEditing] = useState(false);
-    const [editVal, setEditVal] = useState(String(values[index] ?? 0));
-    const editBox = editBoxPlacement({ bar, value: values[index] ?? 0, min, max });
+    const [editVal, setEditVal] = useState('');
+    // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
+    const [openedAt, setOpenedAt] = useState(0);
+    const editBox = editBoxPlacement({ bar, value: openedAt, min, max });
 
     return (
         <SliderPrimitive.Thumb
@@ -227,11 +238,13 @@ function SliderThumbNode({
                     }
                 }
             }}
-            onDoubleClick={() => {
+            onDoubleClick={(event) => {
                 if (locked) {
                     return;
                 }
-                setEditVal(String(values[index] ?? 0));
+                const live = Number(event.currentTarget.getAttribute('aria-valuenow'));
+                setEditVal(String(live));
+                setOpenedAt(live);
                 setIsEditing(true);
             }}
         >
@@ -262,6 +275,8 @@ function SliderThumbNode({
                     style={editBox.style}
                     value={editVal}
                     onChange={(changeEvent) => setEditVal(changeEvent.target.value)}
+                    // A press that places the caret must not reach the thumb or the slider.
+                    onPointerDown={(pointerEvent) => pointerEvent.stopPropagation()}
                     onBlur={() => setIsEditing(false)}
                     onKeyDown={(keyEvent) => {
                         if (keyEvent.nativeEvent.isComposing) {
