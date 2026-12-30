@@ -10,7 +10,7 @@ import { GlutenPanel } from '../GlutenPanel';
 
 const DEVICE_ID = 'gluten-project-device';
 
-function glutenTrack(parameterValues: Record<string, number>): Track {
+function glutenTrack(parameterValues: Record<string, number>, presetName?: string): Track {
     return {
         ...createTrack({ id: 'track-1', name: 'Drum bus', kind: 'audio' }),
         devices: [
@@ -20,7 +20,7 @@ function glutenTrack(parameterValues: Record<string, number>): Track {
                 type: 'gluten',
                 bypassed: false,
                 parameterValues,
-                deviceState: { version: 1, data: { disclosureTier: 'lab' } },
+                deviceState: { version: 1, data: { disclosureTier: 'lab', ...(presetName ? { presetName } : {}) } },
             },
         ],
     };
@@ -86,7 +86,7 @@ describe('GlutenPanel project hydration', () => {
 
     it('restores removed project fields while preserving an unrelated preview and the preset name', async () => {
         trackStore.set({
-            tracks: [glutenTrack({ blendAmount: 1, autoMakeup: 1, topology: 2, mix: 0.6 })],
+            tracks: [glutenTrack({ blendAmount: 1, autoMakeup: 1, topology: 2, mix: 0.6 }, 'Drum Glue')],
             selectedTrackId: 'track-1',
             ghostClips: [],
         });
@@ -96,7 +96,7 @@ describe('GlutenPanel project hydration', () => {
             setGlutenParam(DEVICE_ID, 'name', 'Drum Glue');
             setGlutenParam(DEVICE_ID, 'attack', 30);
             trackStore.set({
-                tracks: [glutenTrack({ mix: 0.6 })],
+                tracks: [glutenTrack({ mix: 0.6 }, 'Drum Glue')],
                 selectedTrackId: 'track-1',
                 ghostClips: [],
             });
@@ -113,7 +113,7 @@ describe('GlutenPanel project hydration', () => {
 
         act(() => {
             trackStore.set({
-                tracks: [glutenTrack({ blendAmount: 1, autoMakeup: 1, topology: 2, mix: 0.6 })],
+                tracks: [glutenTrack({ blendAmount: 1, autoMakeup: 1, topology: 2, mix: 0.6 }, 'Drum Glue')],
                 selectedTrackId: 'track-1',
                 ghostClips: [],
             });
