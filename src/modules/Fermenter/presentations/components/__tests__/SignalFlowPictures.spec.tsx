@@ -9,7 +9,11 @@ import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DEFAULT_PATCH, type FermenterPatch } from '../../../models/FermenterPatch';
 import { fermenterWaveLines } from '../../../models/FermenterWaveLines';
-import { drawEffectPicture, type EffectPictureShapes } from '../../renderers/drawEffectPicture';
+import {
+    drawEffectPicture,
+    type EffectPictureContext,
+    type EffectPictureShapes,
+} from '../../renderers/drawEffectPicture';
 import { drawFilterCurve } from '../../renderers/drawFilterCurve';
 import { drawOscillatorLines } from '../../renderers/drawOscillatorLines';
 import { SignalFlowView } from '../SignalFlowView';
@@ -81,21 +85,26 @@ beforeEach(() => {
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(170);
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(90);
     // The suite's stand-in context is one object for every canvas. A copy for each tells which cell was drawn.
+    const shared = document.createElement('canvas').getContext('2d');
+    if (!shared) {
+        throw new Error('Expected the test canvas to provide a 2D context');
+    }
     const contexts = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
-    const createContext = HTMLCanvasElement.prototype.getContext;
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+    function ownContext(this: HTMLCanvasElement, contextId: string): CanvasRenderingContext2D | null {
+        if (contextId !== '2d') {
+            return null;
+        }
         const known = contexts.get(this);
         if (known) {
             return known;
         }
-        const shared = createContext.call(this, '2d');
-        if (!shared) {
-            return null;
-        }
         const own = Object.assign({}, shared);
         contexts.set(this, own);
         return own;
-    });
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+        ownContext as typeof HTMLCanvasElement.prototype.getContext
+    );
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
     vi.stubGlobal('IntersectionObserver', IntersectionObserverStub);
     vi.stubGlobal('matchMedia', (query: string) => ({
@@ -246,7 +255,7 @@ describe('Signal Flow pictures', () => {
         const effects = await vi.importActual<typeof import('../../renderers/drawEffectPicture')>(
             '../../renderers/drawEffectPicture'
         );
-        const strokes = new Map<EventTarget | null, string[]>();
+        const strokes = new Map<EffectPictureContext | null, string[]>();
         vi.mocked(drawEffectPicture).mockImplementation((context, shapes, frame) => {
             const seen: string[] = [];
             strokes.set(context, seen);

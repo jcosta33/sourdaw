@@ -59,6 +59,7 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
         filterD: 0.15,
         filterS: 0.4,
         filterR: 0.25,
+        readPatchValue: () => 0,
         onAmpChange: vi.fn(),
         onFilterChange: vi.fn(),
         ...overrides,

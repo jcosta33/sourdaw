@@ -36,7 +36,11 @@ import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } f
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
-import { readFermenterPatchFromProjectDevice, toFermenterDeviceState } from '../../../models/FermenterPatchState';
+import {
+    fromFermenterDeviceState,
+    readFermenterPatchFromProjectDevice,
+    toFermenterDeviceState,
+} from '../../../models/FermenterPatchState';
 import { fermenterStore, getFermenterState } from '../../../stores/fermenterStore';
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
@@ -252,7 +256,11 @@ describe('Fermenter filter picture drag', () => {
         fireEvent.click(screen.getByRole('tab', { name: 'Envelopes' }));
 
         // The knob settles as it goes away.
-        expect(queued.mock.lastCall?.[1].patch.filterCutoff).toBe(held);
+        const queuedWrite = queued.mock.lastCall?.[1];
+        if (!queuedWrite) {
+            throw new Error('Expected the knob to settle with a queued write');
+        }
+        expect(fromFermenterDeviceState(queuedWrite.action().payload.after)?.filterCutoff).toBe(held);
         await expectValues(held, 3);
     });
 

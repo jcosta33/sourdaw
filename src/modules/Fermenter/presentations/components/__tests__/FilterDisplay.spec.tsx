@@ -162,7 +162,7 @@ describe('FilterDisplay in the three states', () => {
         renderDisplay({ model: 2, cutoff: 15_000 });
 
         expect(lastPicture().levels).toBeNull();
-        expect(lastPicture().dot.level).toBe(0);
+        expect(lastPicture().dot!.level).toBe(0);
         expect(screen.getByText('Self-oscillating')).toBeInTheDocument();
         expect(screen.getByRole('img')).toHaveAccessibleName(/, Self-oscillating$/u);
     });
@@ -171,8 +171,8 @@ describe('FilterDisplay in the three states', () => {
         renderDisplay({ resonance: 4 });
 
         // A state variable low pass is as loud at its cutoff as its resonance says: 20 log10(4) dB.
-        expect(lastPicture().dot.level).toBeCloseTo(12.04, 1);
-        expect(lastPicture().dot.share).toBeCloseTo(Math.log(50) / Math.log(1000), 6);
+        expect(lastPicture().dot!.level).toBeCloseTo(12.04, 1);
+        expect(lastPicture().dot!.share).toBeCloseTo(Math.log(50) / Math.log(1000), 6);
     });
 
     it('keeps the drawing 1px free of the display’s edge', () => {

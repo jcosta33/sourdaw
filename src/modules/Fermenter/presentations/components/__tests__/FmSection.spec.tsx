@@ -62,7 +62,7 @@ describe('FmSection', () => {
             const onParam = vi.fn();
             render(<FmSection {...defaultProps({ algorithm: 2, onParam })} />);
             const select = screen.getByRole('combobox');
-            expect(select.value).toBe('2');
+            expect(select).toHaveValue('2');
             fireEvent.change(select, { target: { value: '5' } });
             expect(onParam).toHaveBeenCalledWith('fmAlgorithm', 5);
         });

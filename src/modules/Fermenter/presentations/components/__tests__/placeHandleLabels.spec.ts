@@ -100,8 +100,8 @@ describe('placeHandleLabels', () => {
         ['three on one point at the top edge', [140, 0], [140, 0], [140, 0]],
         ['three on one point at the foot', [140, 72], [140, 72], [140, 72]],
         ['three close together', [130, 36], [142, 36], [154, 36]],
-    ])('keeps names by their dots, covering none, with %s on the lines', (_case, ...points) => {
-        const dots = points.map((point) => ({ x: point[0]!, y: point[1]! }));
+    ] as const)('keeps names by their dots, covering none, with %s on the lines', (_case, ...points) => {
+        const dots = points.map(([x, y]) => ({ x, y }));
 
         expect(labelFaults(dots, placeHandleLabels(dots, BOX, ruled), BOX)).toEqual([]);
     });
@@ -113,8 +113,8 @@ describe('placeHandleLabels', () => {
         ['close together across', [100, 36], [112, 36], [124, 36]],
         ['close together up and down', [100, 20], [100, 34], [100, 48]],
         ['two on the right edge', [276, 36], [276, 36], [200, 36]],
-    ])('covers neither a name nor a dot with the dots %s', (_case, ...points) => {
-        const dots = points.map((point) => ({ x: point[0]!, y: point[1]! }));
+    ] as const)('covers neither a name nor a dot with the dots %s', (_case, ...points) => {
+        const dots = points.map(([x, y]) => ({ x, y }));
 
         expect(faults(dots)).toEqual([]);
     });

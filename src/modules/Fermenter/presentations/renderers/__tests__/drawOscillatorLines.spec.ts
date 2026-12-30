@@ -109,28 +109,28 @@ describe('drawOscillatorLines', () => {
         const { strokes } = draw(lines(0));
 
         expect(strokes).toHaveLength(15);
-        expect(strokes[0].path[0]).toEqual([118, 66]);
-        expect(strokes[0].path.at(-1)).toEqual([642, 66]);
-        expect(strokes[14].path[0]).toEqual([30, 164]);
-        expect(strokes[14].path.at(-1)).toEqual([730, 164]);
+        expect(strokes[0]!.path[0]).toEqual([118, 66]);
+        expect(strokes[0]!.path.at(-1)).toEqual([642, 66]);
+        expect(strokes[14]!.path[0]).toEqual([30, 164]);
+        expect(strokes[14]!.path.at(-1)).toEqual([730, 164]);
     });
 
     it('raises a full sample by the height of its line, and fades it in over a fourteenth at each end', () => {
         const { strokes } = draw(lines(1));
-        const front = strokes[14].path;
+        const front = strokes[14]!.path;
 
-        expect(front[0][1]).toBeCloseTo(164, 5);
-        expect(front[1][1]).toBeCloseTo(110, 5);
-        expect(front[13][1]).toBeCloseTo(110, 5);
-        expect(front[14][1]).toBeCloseTo(164, 5);
-        expect(strokes[0].path[7][1]).toBeCloseTo(66 - 25.2, 5);
+        expect(front[0]![1]).toBeCloseTo(164, 5);
+        expect(front[1]![1]).toBeCloseTo(110, 5);
+        expect(front[13]![1]).toBeCloseTo(110, 5);
+        expect(front[14]![1]).toBeCloseTo(164, 5);
+        expect(strokes[0]!.path[7]![1]).toBeCloseTo(66 - 25.2, 5);
     });
 
     it('stretches the lines to the picture and keeps their width', () => {
         const { strokes } = draw(lines(0), { width: 380, height: 440 });
 
-        expect(strokes[14].path[0]).toEqual([15, 328]);
-        expect(strokes[14].lineWidth).toBe(1.4);
+        expect(strokes[14]!.path[0]).toEqual([15, 328]);
+        expect(strokes[14]!.lineWidth).toBe(1.4);
     });
 
     it('draws at the pixel ratio of the screen', () => {
@@ -158,9 +158,9 @@ describe('drawOscillatorLines', () => {
     it('fades the lines further back, down to the faintest at the back', () => {
         const { strokes } = draw(lines(0));
 
-        expect(strokes[0].alpha).toBeCloseTo(0.16, 5);
-        expect(strokes[7].alpha).toBeCloseTo(0.16 + 0.5 ** 1.6 * 0.84, 5);
-        expect(strokes[14].alpha).toBeCloseTo(1, 5);
+        expect(strokes[0]!.alpha).toBeCloseTo(0.16, 5);
+        expect(strokes[7]!.alpha).toBeCloseTo(0.16 + 0.5 ** 1.6 * 0.84, 5);
+        expect(strokes[14]!.alpha).toBeCloseTo(1, 5);
     });
 
     it('draws every line at full strength where fading is off', () => {

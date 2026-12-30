@@ -25,9 +25,9 @@ describe('the calculated shapes against the sound engine', () => {
         }
 
         const warped = warpShape(shape.samples, shape.warpPhases, settings.warpMode, settings.warpAmount);
-        const expected = fixture.signals[signal];
+        const expected = fixture.signals[signal]!;
         const worst = fixture.indices.reduce(
-            (largest, sample, point) => Math.max(largest, Math.abs(warped[sample] - expected[point])),
+            (largest, sample, point) => Math.max(largest, Math.abs(warped[sample]! - expected[point]!)),
             0
         );
 

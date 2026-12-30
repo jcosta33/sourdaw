@@ -610,7 +610,7 @@ describe('OscillatorDisplay words and keys', () => {
                 expect(key.querySelector('svg')).toHaveClass('opacity-45');
                 expect(key).toBeEnabled();
             }
-            fireEvent.click(keys()[3]);
+            fireEvent.click(keys()[3]!);
 
             expect(onParam).toHaveBeenCalledExactlyOnceWith('oscWaveform', 3);
         }

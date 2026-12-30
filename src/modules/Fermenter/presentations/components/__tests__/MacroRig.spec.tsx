@@ -903,7 +903,7 @@ describe('a typed value hidden by an outside change', () => {
 });
 
 describe('which row an action reaches', () => {
-    const targetsOf = (...params: string[]): FermenterMacroMapping[] => [
+    const targetsOf = (...params: FermenterMacroTarget['target'][]): FermenterMacroMapping[] => [
         { targets: params.map((target) => ({ ...OSC_LEVEL_TARGET, target })) },
     ];
 

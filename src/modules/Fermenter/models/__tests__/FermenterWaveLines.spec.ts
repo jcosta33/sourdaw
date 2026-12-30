@@ -36,7 +36,7 @@ function linesOf(overrides: Partial<FermenterPatch>): readonly Float32Array[] {
 
 function largestDifference(left: ArrayLike<number>, right: ArrayLike<number>): number {
     expect(left.length).toBe(right.length);
-    return Math.max(...Array.from(left, (value, index) => Math.abs(value - right[index])));
+    return Math.max(...Array.from(left, (value, index) => Math.abs(value - right[index]!)));
 }
 
 function peakOf(line: Float32Array): number {
@@ -56,7 +56,7 @@ describe('fermenterWaveLines', () => {
     });
 
     it('reads the wavetable sine from one step past note start', () => {
-        const [back] = linesOf({ oscEngine: WAVETABLE, oscWaveform: 0 });
+        const back = linesOf({ oscEngine: WAVETABLE, oscWaveform: 0 })[0]!;
         const expected = Array.from({ length: back.length }, (_, index) => Math.sin(2 * Math.PI * (index + 1) * STEP));
         const mean = expected.reduce((sum, value) => sum + value, 0) / expected.length;
 
@@ -70,31 +70,31 @@ describe('fermenterWaveLines', () => {
     });
 
     it('draws the analog saw and square away from their corrected edges', () => {
-        const [saw] = linesOf({ oscEngine: ANALOG, oscWaveform: 1 });
-        const [square] = linesOf({ oscEngine: ANALOG, oscWaveform: 2, pulseWidth: 0.5 });
+        const saw = linesOf({ oscEngine: ANALOG, oscWaveform: 1 })[0]!;
+        const square = linesOf({ oscEngine: ANALOG, oscWaveform: 2, pulseWidth: 0.5 })[0]!;
 
         // Both samples are inside one straight ramp, so the mean cancels out of their difference.
-        expect(saw[300] - saw[200]).toBeCloseTo(100 * 2 * STEP, 5);
+        expect(saw[300]! - saw[200]!).toBeCloseTo(100 * 2 * STEP, 5);
         // The square's own mean lifts one side past 1, so the common scale trims the step a little.
-        expect(square[100] - square[300]).toBeCloseTo(2, 2);
+        expect(square[100]! - square[300]!).toBeCloseTo(2, 2);
     });
 
     it('plays the wavetable shape, without pulse width, for Analog with unison', () => {
         const analog = linesOf({ oscEngine: ANALOG, oscWaveform: 2, pulseWidth: 0.1, unisonVoices: 3 });
         const wavetable = linesOf({ oscEngine: WAVETABLE, oscWaveform: 2 });
 
-        expect(largestDifference(analog[0], wavetable[0])).toBe(0);
+        expect(largestDifference(analog[0]!, wavetable[0]!)).toBe(0);
     });
 
     it('keeps the analog shape while the stored unison count truncates to one voice', () => {
         const fractional = linesOf({ oscEngine: ANALOG, oscWaveform: 2, pulseWidth: 0.1, unisonVoices: 1.9 });
         const single = linesOf({ oscEngine: ANALOG, oscWaveform: 2, pulseWidth: 0.1, unisonVoices: 1 });
 
-        expect(largestDifference(fractional[0], single[0])).toBe(0);
+        expect(largestDifference(fractional[0]!, single[0]!)).toBe(0);
     });
 
     it('reads an FM operator before it advances', () => {
-        const [back] = linesOf(SINGLE_SINE_FM);
+        const back = linesOf(SINGLE_SINE_FM)[0]!;
         const expected = Array.from({ length: back.length }, (_, index) => 0.4 * Math.sin(2 * Math.PI * index * STEP));
         const mean = expected.reduce((sum, value) => sum + value, 0) / expected.length;
 
@@ -107,16 +107,16 @@ describe('fermenterWaveLines', () => {
     });
 
     it('draws one additive partial as a sine', () => {
-        const [back] = linesOf({ oscEngine: ADDITIVE, additivePartials: 1 });
+        const back = linesOf({ oscEngine: ADDITIVE, additivePartials: 1 })[0]!;
 
-        expect(back[109] - back[0]).toBeCloseTo(Math.sin(2 * Math.PI * 109 * STEP), 4);
+        expect(back[109]! - back[0]!).toBeCloseTo(Math.sin(2 * Math.PI * 109 * STEP), 4);
     });
 
     it('draws every line alike while the warp is off', () => {
         const lines = linesOf({ oscEngine: WAVETABLE, warpMode: 0, warpAmount: 0.8 });
 
         for (const line of lines) {
-            expect(largestDifference(line, lines[0])).toBe(0);
+            expect(largestDifference(line, lines[0]!)).toBe(0);
         }
     });
 
@@ -132,8 +132,8 @@ describe('fermenterWaveLines', () => {
 
         expect(
             largestDifference(
-                lines[14],
-                lines[0].map((value) => value * (1 - 0.42))
+                lines[14]!,
+                lines[0]!.map((value) => value * (1 - 0.42))
             )
         ).toBeLessThan(1e-5);
     });
@@ -147,7 +147,7 @@ describe('fermenterWaveLines', () => {
             expect(
                 largestDifference(
                     line,
-                    lines[0].map((value) => value * gain)
+                    lines[0]!.map((value) => value * gain)
                 )
             ).toBeLessThan(1e-5);
         }
@@ -175,12 +175,12 @@ describe('fermenterWaveLines', () => {
             warpAmount: 1,
         });
 
-        expect(peakOf(lines[14])).toBeCloseTo(1, 5);
-        expect(peakOf(lines[0])).toBeCloseTo(1 / 1.5, 3);
+        expect(peakOf(lines[14]!)).toBeCloseTo(1, 5);
+        expect(peakOf(lines[0]!)).toBeCloseTo(1 / 1.5, 3);
     });
 
     it('leaves a quiet shape small', () => {
-        const [back] = linesOf(SINGLE_SINE_FM);
+        const back = linesOf(SINGLE_SINE_FM)[0]!;
 
         expect(peakOf(back)).toBeCloseTo(0.4, 2);
     });

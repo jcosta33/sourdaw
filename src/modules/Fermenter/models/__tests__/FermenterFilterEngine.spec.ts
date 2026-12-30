@@ -41,10 +41,10 @@ function calculated(setting: FermenterFilterSetting, frequencies: readonly numbe
 function furthest(levels: Float32Array, engine: readonly number[]): number {
     return engine.reduce((worst, expected, point) => {
         if (expected < NOISE_DB) {
-            return Math.max(worst, levels[point] < NOISE_DB + 1 ? 0 : Infinity);
+            return Math.max(worst, levels[point]! < NOISE_DB + 1 ? 0 : Infinity);
         }
         const tolerance = expected > -60 ? TOLERANCE_DB : QUIET_TOLERANCE_DB;
-        return Math.max(worst, Math.abs(levels[point] - expected) / tolerance);
+        return Math.max(worst, Math.abs(levels[point]! - expected) / tolerance);
     }, 0);
 }
 
@@ -91,12 +91,12 @@ describe('the calculated ladder states against the sound engine', () => {
 
             let peak = 0;
             for (const [at, level] of response.levels.entries()) {
-                if (level > response.levels[peak]) {
+                if (level > response.levels[peak]!) {
                     peak = at;
                 }
             }
 
-            expect(Math.abs(PEAK_GRID[peak] / frequency - 1)).toBeLessThan(PEAK_TOLERANCE);
+            expect(Math.abs(PEAK_GRID[peak]! / frequency - 1)).toBeLessThan(PEAK_TOLERANCE);
         }
     );
 });

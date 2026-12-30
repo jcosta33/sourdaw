@@ -27,6 +27,7 @@ function renderBrowser(search = ''): void {
                 search,
                 category: 'all',
                 selectedTag: 'warm',
+                pressedTag: null,
                 setSearch: vi.fn(),
                 chooseCategory: vi.fn(),
                 toggleTag: vi.fn(),
