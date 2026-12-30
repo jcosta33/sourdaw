@@ -101,6 +101,7 @@ import {
     reviewRoundFreezeFlag,
 } from '../reviewRoundEscalation.ts';
 
+import type { GateProvenanceFacts } from '../healthGateProvenance.ts';
 import type { PublicReview, PublicReviewComment } from '../reconstructReviewRounds.ts';
 import type { LiveReviewComparison } from '../reviewApprovalContext.ts';
 import type { ReviewDraw } from '../reviewDocumentParser.ts';
@@ -126,6 +127,46 @@ function approvalEvidence(headSha = 'headsha') {
                 observable: 'Missing evidence prevents posting',
                 verification: 'pnpm test:run scripts/__tests__/publishReview.spec.ts',
                 observed: 'Missing evidence: no POST and no journal',
+            },
+        ],
+    };
+}
+
+function successfulApprovalHealth(head: string): GateProvenanceFacts {
+    return {
+        commitStatusContexts: [],
+        gateCheckRuns: [
+            {
+                id: 2,
+                status: 'completed',
+                conclusion: 'success',
+                appNodeId: 'MDM6QXBwMTUzNjg=',
+                checkSuiteId: 1,
+            },
+        ],
+        workflowRuns: [
+            {
+                id: 1,
+                path: '.github/workflows/health-gates.yml',
+                headSha: head,
+                checkSuiteId: 1,
+                runAttempt: 1,
+                status: 'completed',
+                conclusion: 'success',
+                attempts: [
+                    {
+                        attempt: 1,
+                        conclusion: 'success',
+                        jobs: [
+                            {
+                                id: 2,
+                                name: 'Gate',
+                                conclusion: 'success',
+                                completedAt: '2026-12-28T01:01:00Z',
+                            },
+                        ],
+                    },
+                ],
             },
         ],
     };
@@ -2681,7 +2722,9 @@ describe('shellPort postReview state verification', () => {
         });
         // The field list is the acquisition path itself: dropping `labels` from it silently
         // disables reviewer-model admission and its advisory while every fake-port test stays green.
-        expect(requests).toEqual([`pr view 42 --repo jcosta33/sourdaw --json state,headRefOid,labels,createdAt`]);
+        expect(requests).toEqual([
+            `pr view 42 --repo jcosta33/sourdaw --json state,headRefOid,mergeable,labels,createdAt`,
+        ]);
     });
 
     it('retains the exact shared owner when the production review POST becomes indeterminate', async () => {
@@ -3279,6 +3322,7 @@ describe('shellPort postReview state verification', () => {
                 liveReviewMergeBase: () => base,
                 liveReviewBaseRefName: () => 'main',
                 generalReviewPolicy: () => isGeneral,
+                approvalHealth: (_number, publishedHead) => successfulApprovalHealth(publishedHead),
                 liveReviewComparison: () => ({
                     mergeBase: base,
                     patch: targetDiff,
@@ -6192,6 +6236,7 @@ describe('fresh reviewer dossier publication', () => {
         const posted: { review?: Parameters<PublishReviewPort['postReview']>[0] } = {};
         const port: PublishReviewPort = {
             primaryRoot: () => root,
+            approvalHealth: (_number, publishedHead) => successfulApprovalHealth(publishedHead),
             assertApprovalContext: (publishedNumber, publishedHead) => {
                 calls.push('approvalContext');
                 // The production port reads the bundle manifest here, so a case that wants to observe

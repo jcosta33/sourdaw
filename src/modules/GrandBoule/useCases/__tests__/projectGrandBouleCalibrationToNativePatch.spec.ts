@@ -1,11 +1,10 @@
 /**
  * A calibrated store as the numeric record a freshly built native Grand
- * Boule body needs (#4302).
+ * Boule body needs.
  *
- * `resolveGrandBouleEngine.spec.ts` covers the live mirror; this covers the
- * build-time half — a native body constructed after a calibration was set
- * (a device splice rebuilds it at every Play) must start on the calibrated
- * half-pedal edge rather than the DSP's own default.
+ * This covers the build-time half — a native body constructed after a
+ * calibration was set (a device splice rebuilds it at every Play) must start
+ * on the calibrated half-pedal edge rather than the DSP's own default.
  */
 
 import { readFileSync } from 'node:fs';
@@ -39,11 +38,11 @@ describe('projectGrandBouleCalibrationToNativePatch', () => {
     it('answers null for a device with no store, and never creates one', () => {
         const deviceId = 'grand-boule-no-store';
         // A peek→create swap would still fail the return-value assertion below,
-        // but only after line 43; nothing there observes whether a store was
-        // stood up in passing. `createGrandBouleStore` notifies every listener
-        // on creation, so a listener that never fires for this id is the direct
-        // observation that `peekGrandBouleStore` — not `createGrandBouleStore`
-        // — is what this projection calls.
+        // but nothing there observes whether a store was stood up in passing.
+        // `createGrandBouleStore` notifies every listener on creation, so a
+        // listener that never fires for this id is the direct observation that
+        // `peekGrandBouleStore` — not `createGrandBouleStore` — is what this
+        // projection calls.
         const created: string[] = [];
         const unsubscribe = subscribeToGrandBouleStoreCreation((createdDeviceId) => created.push(createdDeviceId));
 
@@ -57,8 +56,7 @@ describe('projectGrandBouleCalibrationToNativePatch', () => {
 
     it('projects the store defaults for a store that exists but was never calibrated, e.g. hydration', () => {
         // Distinguishes "no store" (null, above) from "a store exists at its
-        // untouched defaults" (projected, not null) — the distinction the
-        // projection's own doc comment used to get backwards (#4310).
+        // untouched defaults" (projected, not null).
         const deviceId = 'grand-boule-hydrated-uncalibrated';
         createGrandBouleStore(deviceId);
 
@@ -82,9 +80,8 @@ describe('projectGrandBouleCalibrationToNativePatch', () => {
     });
 
     // Welds the constant this projection and the live engine handle share
-    // against the Rust arms themselves, the same pattern
-    // `declaredRangeVsKnobTravel.spec.ts` uses: a hand-copied name can drift
-    // from the DSP's own vocabulary without either side noticing.
+    // against the Rust arms themselves: a hand-copied name can drift from the
+    // DSP's own vocabulary without either side noticing.
     it('emits keys the DSP actually matches on', () => {
         const source = stripComments(
             readFileSync(resolve(REPO_ROOT, 'crates/daw-dsp/src/grand_boule/engine.rs'), 'utf8')

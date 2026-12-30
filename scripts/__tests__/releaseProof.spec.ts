@@ -72,6 +72,7 @@ vi.mock('fflate', async (importOriginal) => {
 
 import { readReleaseInventory, type ReleaseInventory } from '../checkReleaseInventory';
 import { ELECTRON_RUNTIME_CONTRACT, type ElectronRuntimeContract } from '../electronRuntimeContract';
+import { STAGED_ELECTRON_FFMPEG_PATH } from '../patentFreeElectronFfmpeg';
 import {
     ELECTRON_FFMPEG_BUILD_INPUTS,
     RELEASE_PROOF_ARCHIVE_LIMITS,
@@ -372,10 +373,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
                 : packagedFfmpegBytes
         );
     }
-    const runtimeFfmpeg = join(
-        fixture.root,
-        'node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib'
-    );
+    const runtimeFfmpeg = join(fixture.root, STAGED_ELECTRON_FFMPEG_PATH);
     if (options.runtimeFfmpeg !== 'missing') {
         write(
             runtimeFfmpeg,
@@ -694,7 +692,7 @@ function refreshSourceArchiveHash(fixture: Fixture): string {
 }
 
 function embeddedPythonHelper(name: string): string {
-    const source = readFileSync(join(workspaceRoot, 'scripts/releaseProof.ts'), 'utf8');
+    const source = readFileSync(join(workspaceRoot, 'scripts/release-proof/publication-scripts.ts'), 'utf8');
     const delimiter = String.fromCharCode(96);
     const opening = `const ${name} = String.raw${delimiter}`;
     const start = source.indexOf(opening);
@@ -1000,13 +998,30 @@ describe('Windows and Linux corresponding source proof', { timeout: 30_000 }, ()
 
     it('admits the source-only candidate through check-source and refuses it through check', async () => {
         const { candidate, root, runtimeContract, expectedRevision } = await createCorrespondingSourceFixture();
-
         await expect(
             runReleaseProofCli(['check-source', '--candidate', candidate], root, runtimeContract)
         ).resolves.toBe(`corresponding source proof valid: ${expectedRevision}\n`);
-        await expect(runReleaseProofCli(['check', '--candidate', candidate], root, runtimeContract)).rejects.toThrow(
-            'release-proof.json: file is missing or unsafe'
-        );
+        const stagedBytes = Buffer.from('staged non-proprietary dylib fixture');
+        write(join(root, STAGED_ELECTRON_FFMPEG_PATH), stagedBytes);
+        const checkContract: ElectronRuntimeContract = {
+            ...runtimeContract,
+            targets: runtimeContract.targets.map((target) => {
+                if (target.platform !== 'darwin' || target.arch !== 'arm64') {
+                    return target;
+                }
+                return { ...target, ffmpegSha256: createHash('sha256').update(stagedBytes).digest('hex') };
+            }),
+        };
+        let networkCalls = 0;
+        const offlineFetcher: typeof fetch = () => {
+            networkCalls += 1;
+            throw new Error('unexpected FFmpeg network fetch during staged cache hit');
+        };
+
+        await expect(
+            runReleaseProofCli(['check', '--candidate', candidate], root, checkContract, { fetcher: offlineFetcher })
+        ).rejects.toThrow('release-proof.json: file is missing or unsafe');
+        expect(networkCalls).toBe(0);
     });
 
     it('rejects an Electron archive from another commit tree even when the candidate refreshes its digests', async () => {

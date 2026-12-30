@@ -17,16 +17,16 @@ import { fail } from './prContract.ts';
 
 /**
  * When a pull request crosses a lint ledger and no measurement admits it, delivery creates the pair's
- * `ledger-measurement/<head>/<main>` branch, which needs contents write, and dispatches
- * `ledger-measurement.yml` on it, which needs actions write. Only that dispatch path mints this set,
- * in a token of its own, so an ordinary delivery's token never carries actions write.
+ * measurement branch, which needs contents write, and dispatches the measurement workflow on it,
+ * which needs actions write. Only that dispatch path mints this set, in a token of its own, so an
+ * ordinary delivery's token never carries actions write.
  */
 export const DELIVER_LEDGER_DISPATCH_MINT_PERMISSIONS = {
     actions: 'write',
     contents: 'write',
 } as const satisfies MintPermissions;
 
-/** One `ledger-measurement.yml` run as GitHub's REST API lists it; `displayTitle` is its run-name. */
+/** One measurement workflow run as GitHub's REST API lists it; `displayTitle` is its run-name. */
 export type LedgerMeasurementRun = {
     id: number;
     runNumber: number;
@@ -101,7 +101,7 @@ export type LedgerCrossingPort = LedgerMeasurementReadPort & {
  * The ruleset is non-strict, so `Gate` measured the head merged into an older `main`. Lint ledgers
  * bind exact per-file figures, and a file both sides changed since the merge base can combine two
  * green measurements into a red `main`. A crossing is admitted only on a successful
- * `ledger-measurement.yml` run that merged this exact head into `main` or into an ancestor of it
+ * measurement run that merged this exact head into `main` or into an ancestor of it
  * that `main` has not crossed since. Otherwise deliver refuses, and when no measurement of the
  * exact pair is pending or final it throws `LedgerMeasurementDispatchRequired` so the coordinator
  * dispatches one under a token of its own.
@@ -396,7 +396,7 @@ export async function dispatchRequiredLedgerMeasurement<Authentication extends L
     }
 }
 
-/** Best-effort like lane cleanup: a failed sweep leaves branches `branch:prune` removes later. */
+/** Best-effort like lane cleanup: a failed sweep leaves branches that later pruning removes. */
 export function sweepLedgerMeasurementRefsAfterDelivery<Authentication>(
     head: string,
     repository: string,

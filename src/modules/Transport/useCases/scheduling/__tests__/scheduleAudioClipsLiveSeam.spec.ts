@@ -16,18 +16,16 @@ import { disposeAudioClipScheduling } from '../disposeAudioClipScheduling';
 import { scheduleAudioClips } from '../scheduleAudioClips';
 
 /**
- * Review probe (#5198, live-two-segment-seam stance), folded: a pass's
- * segments must place their starts on one clock read — the pass head's — so
- * the wrap segment lands exactly where the tail ends. Chromium advances
+ * A pass's segments must place their starts on one clock read — the pass
+ * head's — so the wrap segment lands exactly where the tail ends. Chromium advances
  * `AudioContext.currentTime` once per 128-sample render quantum, so a fresh
  * `getCurrentTime()` taken after the tail's source was built, connected and
  * started read one quantum late whenever a quantum boundary crossed between
  * the reads: a ~2.67 ms live-only gap at the seam, once per affected pass.
  *
- * The offline twin of each golden read is the pure beat→seconds walk pinned
- * in AudioEngine's `projectOfflineAudioClipPlaybacksLoopOrigin.spec.ts`;
- * a Transport spec cannot import it (cross-module imports are barrel-only),
- * so the offline reads appear here as golden triples.
+ * The offline twin of each golden read is the pure beat→seconds walk; a
+ * Transport spec cannot import it (cross-module imports are barrel-only), so
+ * the offline reads appear here as golden triples.
  *
  * Flat 120 BPM (0.5 s/beat) throughout; buffer 4 s (8 beats).
  */

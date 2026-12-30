@@ -25,12 +25,12 @@ import { sessionRuntimePrimitives } from '../sessionManagement';
  * `sessionRuntimePrimitives` orchestrates three real subsystems (WebRTC peer
  * connections, Automerge sync, asset transfer) plus the CRDT document
  * boundary. Mock all of them at the module boundary so these specs exercise
- * sessionManagement's own wiring and decision logic — message routing,
+ * session management's own wiring and decision logic — message routing,
  * presence sanitization, peer bookkeeping, and the host-authoritative branch
  * gate — without opening a real peer connection or CRDT document.
  *
  * There is no permission subsystem: an invite grants unconditional write
- * access (ADR 0016 ruling 4).
+ * access.
  */
 type CapturedCallbacks = {
     onMessage: (input: { peerId: PeerId; message: PeerMessage }) => void;
@@ -428,19 +428,6 @@ describe('sessionRuntimePrimitives', () => {
         it('returns a whole UUID rather than a truncated prefix of one', () => {
             const id = sessionRuntimePrimitives.generateSessionId();
             expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-        });
-    });
-
-    describe('generateSessionSecret', () => {
-        it('returns 128 bits of base64url with no padding', () => {
-            const secret = sessionRuntimePrimitives.generateSessionSecret();
-            expect(secret).toMatch(/^[A-Za-z0-9_-]{22}$/);
-        });
-
-        it('does not repeat a secret across sessions', () => {
-            const first = sessionRuntimePrimitives.generateSessionSecret();
-            const second = sessionRuntimePrimitives.generateSessionSecret();
-            expect(first).not.toBe(second);
         });
     });
 
@@ -1177,7 +1164,6 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
                     sessionId: 'old-session',
                     sdp: 'offer-sdp',
                     pendingPeerId: 'old-joiner',
-                    sessionSecret: 'old-secret',
                 })
             );
 
@@ -1205,17 +1191,6 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(sessionRuntimePrimitives.state.peerManager).toBeNull();
             expect(sessionRuntimePrimitives.state.automergeSync).toBeNull();
             expect(sessionRuntimePrimitives.state.assetTransfer).toBeNull();
-        });
-
-        // The secret authorises relay room membership, so a session that has
-        // been torn down must not leave one behind for the next join to reuse.
-        it('clears the room secret so a torn-down session cannot authorise a join', async () => {
-            await sessionRuntimePrimitives.initialize('project-owner-1');
-            sessionRuntimePrimitives.state.sessionSecret = 'room-secret-1';
-
-            sessionRuntimePrimitives.cleanup();
-
-            expect(sessionRuntimePrimitives.state.sessionSecret).toBeNull();
         });
 
         // Dropping the reference alone leaves in-flight transfers holding

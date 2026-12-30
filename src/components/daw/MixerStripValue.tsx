@@ -11,8 +11,8 @@ export const MixerStripValue = ({ size = 'md', children, ...props }: MixerStripV
     <span
         {...props}
         className={cn(
-            'mt-1 font-mono text-[11px] text-text-secondary',
-            size === 'md' ? 'leading-[15px]' : 'leading-[13.5px]'
+            'font-mono text-[11px] text-text-secondary',
+            size === 'md' ? 'leading-[14px]' : 'mt-1 leading-[13.5px]'
         )}
     >
         {children}

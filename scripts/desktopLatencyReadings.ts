@@ -1,19 +1,19 @@
 /**
- * The pure half of `scripts/measureDesktopLatency.ts`: reading the packaged
+ * The pure half of the packaged-app latency harness: reading the packaged
  * app's own status-bar text back into numbers, and judging the run from them.
  *
  * Separate from the driver because these are the only parts a unit test can
  * reach. The driver launches a packaged Electron app and speaks the Chrome
  * DevTools Protocol to it; importing it into Vitest would drag Playwright in to
  * test string parsing. Everything here is a total function of its argument, so
- * the spec beside it can pin each readout the product actually writes.
+ * unit tests can pin each readout the product actually writes.
  *
  * Every parser refuses text it does not recognise rather than returning a
  * plausible number. A harness that answers `0` for a readout it could not read
  * publishes a measurement of nothing.
  */
 
-/** `electron-builder.yml` output for this machine's only packaged target. */
+/** Packaged build output for this machine's only packaged target. */
 export const DEFAULT_APP_PATH = 'release/desktop/mac-arm64/Sourdaw.app';
 const DEFAULT_SECONDS = 20;
 
@@ -79,7 +79,7 @@ export type StatusBarReading = {
  * notice: the output level is the second of exactly two sibling spans whose first
  * one is its label, and the unlabelled rate and latency figures carry test ids.
  *
- * `desktopLatencyConnect.ts`'s `readStatusBar` hands this exact function to
+ * The connection driver's `readStatusBar` hands this exact function to
  * `page.evaluate`, which serialises it by its own source text
  * (`Function.prototype.toString()`) and runs that text inside the page — a
  * realm carrying none of this module's imports, module-level constants, or
@@ -165,7 +165,7 @@ export function findAppPageTarget(list: unknown, urlPrefix: string): AppPageTarg
     return null;
 }
 
-/** `useStatusBarMetrics.ts`'s `describeOutputLatency` tick writes `${ms.toFixed(1)} ms`. Shared with `isAudibleLatencyReading`. */
+/** The status-bar metrics' `describeOutputLatency` tick writes `${ms.toFixed(1)} ms`. Shared with `isAudibleLatencyReading`. */
 const LATENCY_MS_PATTERN = /^(-?\d+(?:\.\d+)?) ms$/;
 
 export function parseLatencyMs(text: string): number {
@@ -185,7 +185,7 @@ export type EngineTitleReading = {
 };
 
 /**
- * `useStatusBarMetrics.ts:59-67,262` composes the engine dot's title.
+ * The status-bar metrics compose the engine dot's title.
  *
  * `unavailable` deadlines are absent, never zero: the app prints that word when
  * there is no live `AudioContext.playbackStats` to sample, and reading it as
@@ -215,8 +215,7 @@ export function parseEngineTitle(title: string): EngineTitleReading {
  * audible. A running native carrier can still carry an
  * `· native output stream fault: …` segment — running but degraded, which is
  * not a meter to measure against — and `stopped` and `(no reading yet)` say
- * so in their own text. The pre-#3706 single `Engine: running` prefix no
- * longer exists on any build this harness can face.
+ * so in their own text.
  */
 export const isRunningEngineTitle = (title: string): boolean =>
     (title.startsWith('Engine: native running') || title.startsWith('Engine: Web Audio running')) &&
@@ -227,7 +226,7 @@ export const isRunningEngineTitle = (title: string): boolean =>
  * sample — not merely present, but describing the engine that is actually
  * audible.
  *
- * `useStatusBarMetrics.ts`'s `describeOutputLatency` follows the audible
+ * The status-bar metrics' `describeOutputLatency` follows the audible
  * carrier: while the native engine is audible it reports `n/a` until the
  * native session has published its own figure, refusing to substitute Web
  * Audio's context latency for a path nobody hears; once published, its
@@ -237,7 +236,7 @@ export const isRunningEngineTitle = (title: string): boolean =>
  * outright. Under a native engine, a `<n>ms` reading is accepted only when
  * its title carries that "native engine buffer" marker — a Web Audio figure
  * describes the wrong engine even though it parses as a number, and sampling
- * it is exactly the #4275 defect this predicate exists to close. Under a Web
+ * it is the defect this predicate exists to close. Under a Web
  * Audio engine, `describeOutputLatency`'s other branch is the only source of
  * a `<n>ms` reading, so any such reading is accepted.
  */
@@ -275,17 +274,17 @@ export function parseMasterLevelDb(text: string): number | null {
 }
 
 /**
- * `useStatusBarMetrics.ts:125,129` writes both segments into the same engine
+ * The status-bar metrics write both segments into the same engine
  * dot title the "wait for a running meter" gate already reads. That gate
  * alone cannot tell an empty project from one carrying the loaded plugin — a
  * master meter worklet exists regardless — so this checks the exact
  * fresh-project baseline plus harness plugin census: two audio track strips
  * and one ready device instance.
  *
- * A fresh project now projects its Master strip live immediately (#8234), and
- * that strip is an audio track strip: after the harness loads its one plugin
- * track, the engine reports exactly two audio track strips with one ready
- * device instance. The old one-strip count described the pre-#8234 baseline.
+ * A fresh project projects its Master strip live immediately, and that strip
+ * is an audio track strip: after the harness loads its one plugin track, the
+ * engine reports exactly two audio track strips with one ready device
+ * instance.
  *
  * Matched with a trailing `(?!\d)` rather than a plain substring: "ready
  * device instances: 1" is itself a substring of "ready device instances: 10",
@@ -300,17 +299,14 @@ export type EngineCounters = Readonly<Record<string, number>>;
 
 /**
  * Every one of `engine_rt_diagnostics`'s cumulative-since-engine-start
- * counters this harness differences across a leg. Confirmed against
- * `EngineRtDiagnostics` in
- * `crates/sourdaw-native/src/commands/engine_diagnostics.rs` and its TS
- * mirror `src/modules/AudioEngine/models/EngineRtDiagnostics.ts` at this
- * head — every numeric field except the gauges named in `GAUGE_NAMES`,
+ * counters this harness differences across a leg. Confirmed against the
+ * native `EngineRtDiagnostics` and its TypeScript mirror at this head —
+ * every numeric field except the gauges named in `GAUGE_NAMES`,
  * which are deliberately excluded: each is a snapshot of current state —
  * fixed at open (`sampleRate`) or free to move with the device or capture
  * path between callbacks — never a running total, so differencing one would
  * read like a counter increment when it is really two unrelated snapshots.
- * `desktopLatencyReadings.spec.ts`'s
- * `MONOTONIC_COUNTER_NAMES ∪ GAUGE_NAMES` spec asserts this set against
+ * A spec asserts `MONOTONIC_COUNTER_NAMES ∪ GAUGE_NAMES` against
  * `notRunningEngineRtDiagnostics`'s own numeric keys, so a field added to
  * either side later cannot fall through uncovered.
  */
@@ -386,7 +382,7 @@ export type QuarantinedEntry = { path: string; reason: string };
 /**
  * The quarantine block keys each entry by the scanner's own candidate path,
  * never a display name, so the harness plugin is matched by the same absolute
- * path `installHarnessPlugin.ts` already computes for the install check.
+ * path the install check already computes.
  */
 export function findQuarantineReason(entries: readonly QuarantinedEntry[], targetPath: string): string | null {
     return entries.find((entry) => entry.path === targetPath)?.reason ?? null;

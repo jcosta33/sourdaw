@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { choose_view_entry, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 test.describe('Session view — clip launcher', () => {
     test.beforeEach(async ({ page }) => {
@@ -12,8 +12,7 @@ test.describe('Session view — clip launcher', () => {
     });
 
     test('enabling Session + Arrangement dual view shows session grid', async ({ page }) => {
-        const dualView = page.getByTestId('toggle-dual-view');
-        await dualView.click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         // Scene launch buttons should appear.
@@ -22,7 +21,7 @@ test.describe('Session view — clip launcher', () => {
     });
 
     test('session view shows 8 scene launch buttons', async ({ page }) => {
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         for (let i = 1; i <= 8; i += 1) {
@@ -32,7 +31,7 @@ test.describe('Session view — clip launcher', () => {
     });
 
     test('clicking a scene launch button does not crash', async ({ page }) => {
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         const scene1 = page.getByRole('button', { name: 'Launch scene 1' });
@@ -44,15 +43,14 @@ test.describe('Session view — clip launcher', () => {
     });
 
     test('disabling dual view hides session grid', async ({ page }) => {
-        const dualView = page.getByTestId('toggle-dual-view');
-        await dualView.click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         // Scene buttons visible.
         await expect(page.getByRole('button', { name: 'Launch scene 1' })).toBeVisible();
 
         // Disable.
-        await dualView.click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         // Scene buttons should be gone.
@@ -60,7 +58,7 @@ test.describe('Session view — clip launcher', () => {
     });
 
     test('session view coexists with transport controls', async ({ page }) => {
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         await expect(page.getByRole('button', { name: 'Launch scene 1' })).toBeVisible();

@@ -1,7 +1,7 @@
 /**
  * The constant processing delay a built-in Faust module imposes, in ms.
  *
- * A Faust module is compiled from a fixed `.dsp` source, so any delay line in
+ * A Faust module is compiled from a fixed DSP source, so any delay line in
  * its signal path is a property of that source and not of the runtime. What is
  * declared here is the delay the module imposes *for every setting of every
  * control* — the engine reports it once, at create, and the value stays true
@@ -15,16 +15,14 @@
  * the AudioParam directly), and would strand any already-frozen track, whose
  * compensation `freezeTrack` bakes in at freeze time. A module that wants a
  * variable look-ahead therefore spends it on its detector and keeps its own
- * output delay pinned at the maximum — see `dsp/brick-wall-limiter.dsp`.
+ * output delay pinned at the maximum.
  *
  * A module absent from this table imposes no delay of its own, which is the
  * case for every built-in that carries no delay line ahead of its output.
  */
 const FAUST_MODULE_LATENCY_MS: Readonly<Record<string, number>> = {
-    // `MAX_LOOKAHEAD_S = 0.01` in dsp/brick-wall-limiter.dsp. The DSP delays
-    // its output by that whole amount at every `lookahead` setting.
-    // `faustLookaheadLatency.spec.ts` reads the DSP source and holds the two
-    // numbers together, so moving one without the other reds.
+    // The brick-wall limiter pins its output delay at its maximum lookahead
+    // (0.01 s) for every `lookahead` setting, so this is its constant delay.
     'faust-brick-wall-limiter': 10,
 };
 

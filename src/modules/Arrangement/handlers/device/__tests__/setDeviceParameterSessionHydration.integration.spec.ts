@@ -265,7 +265,7 @@ describe('setDeviceParameter session hydration', () => {
     });
 
     it('rejects inconsistent absent-restore and wrong expectedValue during hydration', async () => {
-        // Stored compressor without comp-auto-makeup projects it as 1 (ADR 0064), so setting 0 is a real edit.
+        // Stored compressor without comp-auto-makeup projects it as 1, so setting 0 is a real edit.
         await commit({
             type: 'setDeviceParameter',
             payload: { deviceId: DEVICE_ID, paramId: 'comp-auto-makeup', value: 0 },

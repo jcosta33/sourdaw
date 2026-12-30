@@ -9,7 +9,7 @@ import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
 
 import { buildTouchReturnPoint } from './buildTouchReturnPoint';
 import { captureLaneBaseline } from './captureLaneBaseline';
-import { findLaneId } from './findLaneId';
+import { findRecordingLaneId } from './findRecordingLaneId';
 import {
     type GesturePointProvenance,
     type RecordingSession,
@@ -17,6 +17,7 @@ import {
     pendingOwners,
     pendingPoints,
 } from './recordingSessionState';
+import { retireRecordingSession } from './retireRecordingSession';
 import { wouldDisturbSmoothNeighbour } from './touchReturnSmoothGuard';
 
 function segmentCeiling(lane: AutomationLane, firstValue: number, secondValue: number): number {
@@ -654,8 +655,11 @@ export function flushPendingPoints(key: string, returnToCurve = false): void {
         return;
     }
 
-    const laneId = findLaneId(session.trackId, session.parameterId);
+    const laneId = findRecordingLaneId(session);
     if (!laneId) {
+        if (session.lanePin) {
+            retireRecordingSession(key);
+        }
         return;
     }
 

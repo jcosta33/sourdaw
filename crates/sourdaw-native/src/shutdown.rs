@@ -42,8 +42,7 @@
 //! retirement vec's reclamation terminal: a runtime the scheduler releases
 //! during step 6's wait window would otherwise be past its only sweep. That is
 //! why this lives in the crate rather than in each shell: a shell that
-//! reimplements the cascade can silently drop a step, and the second shell has
-//! no `RunEvent::Exit` to hang it off.
+//! reimplements the cascade can silently drop a step.
 
 use std::sync::{Arc, Weak};
 use std::thread;
@@ -91,7 +90,7 @@ const SCHEDULER_RELEASE_POLL: Duration = Duration::from_millis(2);
 pub(crate) const OFFLINE_RENDER_STOP_BUDGET: Duration = Duration::from_millis(500);
 
 /// The deadline the shell gives this whole cascade before it stops waiting and
-/// exits the process anyway (`SHUTDOWN_DEADLINE_MS` in `electron/shutdown.ts`).
+/// exits the process anyway (`SHUTDOWN_DEADLINE_MS`).
 ///
 /// Mirrored here as a bound, not as a schedule: nothing in the cascade may
 /// approach it, because reaching it means the graceful path was abandoned and
@@ -210,7 +209,7 @@ fn shutdown_with_wait(
 /// of the budget: the budget is checked between drains, never inside one. The
 /// shell's force-exit deadline backs it. Only releases run here — a posted
 /// construction stays queued, and reads the render's cancel when it does run
-/// (`offline_plugins::build_offline_instances`), so it opens no plugin.
+/// (`build_offline_instances`), so it opens no plugin.
 pub(crate) fn stop_offline_renders<Ui: UiThread + ?Sized>(
     app_state: &AppState,
     ui: &Ui,
@@ -254,8 +253,8 @@ pub(crate) fn stop_offline_renders<Ui: UiThread + ?Sized>(
 /// in-flight `load_plugin` — the tens to hundreds of milliseconds a plugin takes
 /// to instantiate and activate — not an instant, and its cost is that one plugin
 /// missing the teardown this pass exists to give it. The shell closes plugin
-/// IPC admission before calling this cascade (#2977); anything already past
-/// that gate when quit began is the only residual window.
+/// IPC admission before calling this cascade; anything already past that gate
+/// when quit began is the only residual window.
 ///
 /// It also takes no store the shell's UI thread would have to wait for. The
 /// close pass ahead of it already refuses a busy store rather than parking, and

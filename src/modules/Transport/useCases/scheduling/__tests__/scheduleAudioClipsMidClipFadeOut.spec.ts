@@ -57,9 +57,8 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     })),
     getCompensationDelay: vi.fn(() => 0),
 }));
-// `projectClipLoopExpansion` is deliberately not stubbed: it is a pure leaf in
-// `#/utils/clipLoopProjection` with its own spec, and these assertions are meant to run against the
-// real loop projection.
+// `projectClipLoopExpansion` is deliberately not stubbed: it is a pure leaf,
+// and these assertions are meant to run against the real loop projection.
 vi.mock('#/modules/Arrangement/useCases', () => ({
     resolveClipsWithComping: vi.fn(() => []),
     collaborationAssetTransfer: {
@@ -72,9 +71,9 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 vi.mock('../scheduleFrozenTrack', () => ({
     scheduleFrozenTrack: vi.fn(() => false),
 }));
-// `TempoMap` is deliberately NOT stubbed: it is a pure leaf with its own spec,
-// and the timing these tests pin is exactly the question of which conversion the
-// scheduler asks it for. With an empty map every query falls back to
+// `TempoMap` is deliberately NOT stubbed: it is a pure leaf, and the timing
+// these tests pin is exactly the question of which conversion the scheduler
+// asks it for. With an empty map every query falls back to
 // `defaultTransportState.tempo` (120), so the timeline runs at 2 beats/s.
 
 const mockResolveClips = vi.mocked(resolveClipsWithComping);
@@ -127,7 +126,7 @@ type StartFn = (when: number, offset: number, duration: number) => void;
  * `duration` has no negative span of audio to play. A fake that only checked
  * `offset` would stay green on a scheduler that computes a negative
  * `playDuration` and hands it straight to `start()` — exactly the defect the
- * `playDuration <= 0` guard in `scheduleAudioClips.ts` exists to prevent.
+ * `playDuration <= 0` guard in the scheduler exists to prevent.
  */
 function makeFakeSource(): { start: ReturnType<typeof vi.fn<StartFn>>; [k: string]: unknown } {
     return {
@@ -143,10 +142,10 @@ function makeFakeSource(): { start: ReturnType<typeof vi.fn<StartFn>>; [k: strin
     };
 }
 
-// Audit #4591 — starting playback in the middle of a clip starts its source at
-// `now` with the elapsed offset, so the source ends at `soundStartTime +
-// playDuration`. The anti-click micro fade-out must land on that end, not
-// `playDuration` after `now`, or the clip is cut off abruptly.
+// Starting playback in the middle of a clip starts its source at `now` with the
+// elapsed offset, so the source ends at `soundStartTime + playDuration`. The
+// anti-click micro fade-out must land on that end, not `playDuration` after
+// `now`, or the clip is cut off abruptly.
 describe('scheduleAudioClips — micro fade-out after a mid-clip start', () => {
     beforeEach(() => {
         vi.clearAllMocks();

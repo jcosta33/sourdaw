@@ -19,12 +19,10 @@ import { projectCrdtToStores } from '../projectProjection';
 
 type TrackStoreSubscribe = (typeof import('#/modules/Arrangement/stores'))['trackStore']['subscribe'];
 
-// Reproduction for the CRDT half of survey item #3, the same defect shape as
-// `projectModulationSlot.spec.ts`. A file open restores VCA masters and clip
-// gain envelopes (`buildProjectData` / `hydrateModuleStoresFromProjectData`),
-// but a tab reload restores from the CRDT document — and neither store was
-// document-backed, so a group faded to −6 dB returned at unity, 6 dB hot, live
-// and in the bounce.
+// Reproduction for a CRDT projection gap: a file open restores VCA masters and
+// clip gain envelopes, but a tab reload restores from the CRDT document. If
+// neither store is document-backed, a group faded to −6 dB returns at unity,
+// 6 dB hot, live and in the bounce.
 //
 // Two directions, both required:
 //   1. a live mix edit reaches the document slot (otherwise nothing is saved);
@@ -168,7 +166,6 @@ function flushPendingFrame(): Promise<void> {
     });
 }
 
-/** −6 dB, the fade the survey report names. */
 const MINUS_SIX_DB = 0.5011872336272722;
 
 const vcaState: VcaGroupState = {
@@ -237,8 +234,8 @@ describe('projectCrdtToStores — mix state slot survival', () => {
 
     it('recovers a persisted VCA group fade on projection rebuild', () => {
         // Tab reload: the store cache is empty while the document already holds
-        // the mix. Projection must bridge the two — before the fix it never
-        // does, so the −6 dB submix returns at unity.
+        // the mix. Projection must bridge the two, or the −6 dB submix returns
+        // at unity.
         expect(vcaGroupStore.value).toEqual({ groups: [] });
         fakeDoc.vcaGroups = vcaState;
 

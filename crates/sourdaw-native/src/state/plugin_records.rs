@@ -27,7 +27,7 @@ use std::time::Duration;
 /// attached instance. No audio thread ever reaches this owner; only its gate
 /// and lifecycle are in use.
 ///
-/// The engine attach (`commands::plugins::attach_dormant_plugins`) unwraps the
+/// The engine attach (`attach_dormant_plugins`) unwraps the
 /// owner back to the concrete `HostedRuntime` and registers that, which it can
 /// only do once no dormant call still holds a clone: an instance some call is
 /// still inside stays dormant for the next batch, so the attach can never hand
@@ -157,9 +157,8 @@ pub struct EnginePluginInstanceData {
     /// How this instance splices into a strip chain — read once off the
     /// registry entry the load resolved (`PluginRegistryEntry::chain_kind`)
     /// and registered under exactly that, the same way `name` is: frozen at
-    /// load, and no rescan updates it. `map_device` (`commands/graph.rs`)
-    /// reads it back at splice time so an instrument replaces nothing and a
-    /// plain effect still does.
+    /// load, and no rescan updates it. `map_device` reads it back at splice
+    /// time so an instrument replaces nothing and a plain effect still does.
     pub chain_kind: DeviceKind,
     /// The queue this plugin writes its own parameter edits into.
     ///
@@ -172,8 +171,8 @@ pub struct EnginePluginInstanceData {
     /// The registry entry the load opened and the fingerprint it vetted,
     /// recorded at load the way `chain_kind` is. An offline render rebuilds
     /// this instance from exactly that file, re-vetted against exactly that
-    /// fingerprint (`commands::offline_plugins`), and never resolves the plugin
-    /// by name again: a rescan since the load may have moved the name to a
+    /// fingerprint on the offline render path, and never resolves the plugin by
+    /// name again: a rescan since the load may have moved the name to a
     /// different file.
     pub(crate) load_resolution: VettedRegistryEntry,
 }
@@ -362,7 +361,7 @@ pub struct PluginRegistryEntry {
     pub capability_metadata_reason: Option<String>,
     /// How this plugin splices into a native strip chain — [`DeviceKind::Generator`]
     /// for an instrument, [`DeviceKind::Effect`] for everything else. Read once
-    /// at load (`commands::plugins::load_plugin`) and carried onto the
+    /// at load (`load_plugin`) and carried onto the
     /// instance record so a chain splice never has to re-read the registry.
     pub chain_kind: DeviceKind,
     /// The fingerprint of `path`'s file when this entry was last checked
@@ -370,7 +369,7 @@ pub struct PluginRegistryEntry {
     /// admitted it, or around the targeted rescan that refreshed it.
     ///
     /// A load compares the file against this before it opens anything
-    /// (`commands::plugins::resolve_registry_entry`), so `None` — an entry
+    /// (`resolve_registry_entry`), so `None` — an entry
     /// nobody fingerprinted — is a mismatch, never a pass.
     pub(crate) scanned_fingerprint: Option<FileFingerprint>,
 }
@@ -415,9 +414,8 @@ impl PluginRegistryEntry {
 /// this kind. Both read the same scan answer so they cannot disagree about
 /// what one plugin is. `"instrument"` is the one category the scanner emits
 /// for CLAP's `instrument`/`synthesizer`/`sampler` features and VST3's
-/// `Instrument` sub-categories (`scanner.rs`, `vst3_scanner.rs`); every other
-/// category — including a note effect or an unqueried default — replaces the
-/// chain signal rather than joining it.
+/// `Instrument` sub-categories; every other category — including a note effect
+/// or an unqueried default — replaces the chain signal rather than joining it.
 pub(super) fn chain_kind_for_category(category: &str) -> DeviceKind {
     if category == "instrument" {
         DeviceKind::Generator

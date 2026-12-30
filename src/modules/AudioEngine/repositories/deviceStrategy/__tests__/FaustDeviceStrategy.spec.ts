@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
+import {
+    clampDeviceParameterValue,
+    isDeviceParameterAutomatable,
+    quantiseDeviceParameterValue,
+} from '#/modules/Arrangement/useCases';
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type Device } from '../../../models/TrackViewTypes';
@@ -214,6 +219,53 @@ function make_lane(overrides: Partial<AutomationLane>): AutomationLane {
 }
 
 describe('FaustDeviceStrategy.resolveOfflineAutomation', () => {
+    it.each([
+        ['faust-gain-utility', 'invert_phase', '/Gain_Utility/invert_phase'],
+        ['faust-de-esser', 'listen', '/De-esser/listen'],
+    ] as const)('schedules binary %s/%s values on the Faust AudioParam', (deviceType, paramId, address) => {
+        const { strategy, params } = make_faust_strategy([address]);
+        const param = params.get(address);
+        if (!param) {
+            throw new Error('Missing Faust parameter');
+        }
+
+        scheduleTrackAutomationFixture({
+            lanes: [
+                make_lane({
+                    parameterId: `faust-1:${paramId}`,
+                    maxValue: 1,
+                    points: [0.49, 0.5, 0.99, 1].map((value, beat) => ({
+                        beat,
+                        value,
+                        curve: 'step' as const,
+                        tension: 0,
+                    })),
+                }),
+            ],
+            trackId: 'track-1',
+            trackGainNode: { gain: make_faust_param() } as unknown as GainNode,
+            trackPanNode: { pan: make_faust_param() } as unknown as StereoPannerNode,
+            deviceEntries: [{ deviceId: 'faust-1', deviceType, strategy }],
+            deviceParameterLaw: {
+                acceptsAutomation: ({ deviceType, parameterId }) =>
+                    isDeviceParameterAutomatable({ deviceType, paramId: parameterId }),
+                clampValue: clampDeviceParameterValue,
+                quantiseValue: quantiseDeviceParameterValue,
+            },
+            durationSeconds: 3,
+            defaultTempo: 120,
+            changes: [],
+        });
+
+        expect(param.setValueAtTime).toHaveBeenCalledWith(0, 0);
+        const values = [
+            ...param.setValueAtTime.mock.calls.map(([value]) => value),
+            ...param.linearRampToValueAtTime.mock.calls.map(([value]) => value),
+            ...param.setTargetAtTime.mock.calls.map(([value]) => value),
+        ];
+        expect(new Set(values)).toEqual(new Set([0, 1]));
+    });
+
     it('resolves a bare parameter id to the full-path Faust AudioParam', () => {
         const { strategy, params } = make_faust_strategy(['/reverb/cutoff']);
 

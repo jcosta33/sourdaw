@@ -51,6 +51,8 @@ export type BuildAgentContextInput = {
     receipts?: Array<{ id: string; summary: string }>;
     capabilitySchemas?: Array<{ name: string; schemaVersion: number }>;
     capabilityData?: LlmActionCapabilityData;
+    crustUsage?: { name: string; usage: string };
+    crumbsBrowserAvailability?: { name: string; browserAvailability: 'unavailable' };
     validationFailures?: Array<{ code: string }>;
     /** Bounded diagnostic for the rejection a correction attempt must repair. */
     rejectionEvidence?: PlanningRejectionEvidence;
@@ -254,6 +256,12 @@ function buildLeadingSections(details: {
         `run_authority:\n${stableJson({ grants: details.evidence.grants, budgets: details.evidence.budgets })}`,
         `user_request:\n${stableJson({ trust: 'untrusted_user_string', ...boundedString(details.input.prompt) })}`,
     ];
+    if (details.input.crustUsage !== undefined) {
+        sections.push(`built_in_device_usage:\n${stableJson(details.input.crustUsage)}`);
+    }
+    if (details.input.crumbsBrowserAvailability !== undefined) {
+        sections.push(`built_in_device_browser_availability:\n${stableJson(details.input.crumbsBrowserAvailability)}`);
+    }
     if (details.thread !== null) {
         sections.push(details.thread.section);
     }

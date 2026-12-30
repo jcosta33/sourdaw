@@ -24,14 +24,10 @@ import { YEAST_DESCRIPTOR } from './PluginDescriptors/YeastDescriptor';
 /**
  * Built-in plugin catalog and aggregation helpers.
  *
- * Type definitions live in `./DeviceParameterTypes.ts`; descriptor data is
- * split by family in `./PluginDescriptors/`. This file only owns the
- * variant builders, the aggregated `BUILTIN_PLUGINS` array, and the
- * platform/availability helpers. It re-exports the shared types so existing
- * in-module callers do not need to update their import paths.
+ * This module owns the variant builders, the aggregated `BUILTIN_PLUGINS`
+ * array, and the platform/availability helpers. It re-exports the shared types
+ * so existing in-module callers do not need to update their import paths.
  */
-
-// ── Descriptor sub-modules ─────────────────────────────────────────────────
 
 export type {
     DeviceParameterType,
@@ -46,24 +42,18 @@ export type {
     PluginDescriptorGuidance,
 } from './DeviceParameterTypes';
 
-// ── Synth variants (generated from builtin-synth base) ─────────────────────
 function createSynthVariant(id: string, name: string, overrides: Record<string, number>): PluginDescriptor {
     const base = BUILTIN_INSTRUMENT_DESCRIPTORS.find((param) => param.id === 'builtin-synth');
     if (!base) {
-        // A bare `.find(...)!` here used to fail as a generic
-        // `Cannot read properties of undefined` deep inside the spread below,
-        // the moment this module loaded — taking down every module that
-        // transitively imports the plugin catalog rather than naming the
-        // missing descriptor.
+        // Name the missing descriptor rather than crashing on a property
+        // access later.
         throw new Error(
             "createSynthVariant: base descriptor 'builtin-synth' not found in BUILTIN_INSTRUMENT_DESCRIPTORS"
         );
     }
-    // Spread the base rather than re-listing its fields. Re-listing silently
-    // dropped every capability the base declared but the literal did not name:
-    // the variants lost `tail`, so all four exported with a tail of zero while
-    // "Analog Strings" was setting `release: 1.2`. A field added to
-    // `PluginDescriptor` now reaches the variants without touching this function.
+    // Spread the base rather than re-listing its fields: re-listing silently
+    // drops capabilities the base declares, and a field added to
+    // `PluginDescriptor` must reach the variants without touching this function.
     return {
         ...base,
         id,
@@ -115,12 +105,11 @@ const SYNTH_VARIANTS: PluginDescriptor[] = [
     }),
 ];
 
-// ── Drum variants (generated from builtin-drum-kit base) ──────────────────
 function createDrumVariant(id: string, name: string, kitIndex: number): PluginDescriptor {
     const base = BUILTIN_INSTRUMENT_DESCRIPTORS.find((param) => param.id === 'builtin-drum-kit');
     if (!base) {
-        // Same rule as `createSynthVariant`: name the missing descriptor
-        // instead of crashing on a property access several lines away.
+        // Name the missing descriptor rather than crashing on a property
+        // access later.
         throw new Error(
             "createDrumVariant: base descriptor 'builtin-drum-kit' not found in BUILTIN_INSTRUMENT_DESCRIPTORS"
         );
@@ -161,8 +150,6 @@ const DRUM_VARIANTS: PluginDescriptor[] = [
     createDrumVariant('builtin-drum-machine-acoustic', 'Acoustic Drum Kit', 3),
 ];
 
-// ── Aggregated registry ────────────────────────────────────────────────────
-
 export const BUILTIN_PLUGINS: PluginDescriptor[] = [
     ...BUILTIN_EFFECT_DESCRIPTORS,
     ...BUILTIN_INSTRUMENT_DESCRIPTORS,
@@ -185,8 +172,6 @@ export const BUILTIN_PLUGINS: PluginDescriptor[] = [
     KNEAD_DESCRIPTOR,
     TRANSIENT_SHAPER_DESCRIPTOR,
 ];
-
-// ── Utility functions ──────────────────────────────────────────────────────
 
 export function getPluginById(pluginId: string): PluginDescriptor | undefined {
     if (pluginId === 'drum-kit') {
@@ -216,6 +201,6 @@ export function isDeviceSupportedOnCurrentPlatform(deviceType: string): boolean 
     const isNativeRuntime = isDesktopRuntime();
     if (isNativeRuntime) {
         return true;
-    } // native can run both web and native plugins
-    return platform === 'web'; // web can only run web plugins
+    }
+    return platform === 'web';
 }

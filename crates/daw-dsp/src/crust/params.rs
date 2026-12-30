@@ -1,9 +1,8 @@
 //! Crust's discrete parameter spaces and per-algorithm voicing.
 //!
 //! The indices here are the wire format the TypeScript param bridge encodes
-//! into (`src/modules/Crust/useCases/crustParamBridge/helpers.ts`); the two
-//! tables have to agree or the panel selects a different algorithm than the one
-//! it draws as active.
+//! into; the two tables have to agree or the panel selects a different
+//! algorithm than the one it draws as active.
 
 /// Limiting algorithms the panel's SHAPE level offers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

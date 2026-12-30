@@ -6,9 +6,9 @@ import { getAutomationLaneCeiling } from '../getAutomationLaneCeiling';
 
 /**
  * The stored `maxValue` is durable CRDT state and is deliberately never
- * rewritten — see the note on `automationStore`'s `sanitize`. This derivation
- * is the whole of how a legacy gain lane reaches the fader's real ceiling, so
- * it is what makes the two lanes in one project share a Y scale.
+ * rewritten. This derivation is the whole of how a legacy gain lane reaches
+ * the fader's real ceiling, so it is what makes the two lanes in one project
+ * share a Y scale.
  */
 describe('getAutomationLaneCeiling', () => {
     it('reads a legacy gain lane up to the fader ceiling', () => {
@@ -33,11 +33,11 @@ describe('getAutomationLaneCeiling', () => {
     });
 
     /**
-     * A gain lane with `minValue < 0` is a **decibel** lane —
-     * `automationScheduling.ts` reads exactly that predicate and writes
-     * `dbToGain(value)`. Its `maxValue: 1` means `+1 dB`, so widening it to the
-     * linear fader ceiling would report `+1.995 dB`: right number, wrong unit,
-     * and about a 26x error once the exponent is applied.
+     * A gain lane with `minValue < 0` is a **decibel** lane — the scheduler
+     * reads exactly that predicate and applies `dbToGain(value)`. Its
+     * `maxValue: 1` means `+1 dB`, so widening it to the linear fader ceiling
+     * would report `+1.995 dB`: right number, wrong unit, and about a 26x error
+     * once the exponent is applied.
      */
     it('never widens a decibel gain lane, whose unity means +1 dB', () => {
         expect(getAutomationLaneCeiling({ parameterId: 'gain', maxValue: 1, minValue: -60 })).toBe(1);

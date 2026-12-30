@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 /**
- * download-levain-samples-direct.mjs
- *
  * Downloads VSCO-2-CE samples as pinned Git blobs
  * WITHOUT using the GitHub API (no rate limiting).
  *
@@ -9,10 +7,6 @@
  * License: CC0 (public domain — no attribution required)
  *
  * Requires Git.
- *
- * Usage:
- *   node scripts/download-levain-samples-direct.ts --print-asset-policy
- *   SOURDAW_ALLOW_PUBLIC_SAMPLE_DOWNLOAD=1 node scripts/download-levain-samples-direct.ts
  */
 
 import { mkdir } from 'node:fs/promises';
@@ -127,7 +121,7 @@ function parseFilename(filename: string) {
         rrPos = parseInt(last.replace(/^r{1,2}/i, ''), 10) - 1;
         parts.pop();
     } else if (last?.match(/^\d+$/)) {
-        // Handle files like "ViolaEns_susvib_A3_v1_1.wav"
+        // A trailing numeric part is a round-robin index.
         rrPos = parseInt(last, 10) - 1;
         parts.pop();
     }
@@ -135,7 +129,7 @@ function parseFilename(filename: string) {
     const velPart = parts[parts.length - 1];
     let dynamic;
     if (velPart?.match(/^(v\d+|loud|soft|medium)$/i)) {
-        dynamic = velPart.toLowerCase(); // v1, v2, v3...
+        dynamic = velPart.toLowerCase();
         parts.pop();
     } else if (velPart && ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'].includes(velPart)) {
         dynamic = velPart;
@@ -226,7 +220,6 @@ export async function processArt({
         return null;
     }
 
-    // Group by midi note
     const byNote = new Map<number, typeof parsed>();
     for (const p of parsed) {
         const samples = byNote.get(p.midi) ?? [];
@@ -306,8 +299,8 @@ export async function processArt({
 }
 
 async function fetchFileList(vscoPath: string) {
-    // SFZ-free approach: scrape the directory listing HTML from github directly.
-    // This avoids the restrictive 60 req/hr API limit from api.github.com.
+    // Scrape the directory listing HTML from GitHub directly, avoiding the
+    // restrictive 60 req/hr API limit.
     const url = `https://github.com/sgossner/VSCO-2-CE/tree/${VSCO_REVISION}/${vscoPath.split('/').map(encodeURIComponent).join('/')}`;
     const res = await fetch(url);
     if (!res.ok) {

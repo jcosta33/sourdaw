@@ -37,6 +37,12 @@ type YeastRackSlotMutation = {
     processors: readonly YeastProcessorInfo[];
 };
 
+type YeastRackSlotRemoval = {
+    doc: MutableRecord;
+    key: string;
+    deviceIds: readonly string[];
+};
+
 type YeastRackSlotWriterInput = {
     mirror: YeastRackSlotMirror;
     resolveFirstYeastDeviceId: () => string | null;
@@ -71,6 +77,12 @@ type WriteRackSlotMutationInput = {
     mirror: YeastRackSlotMirror;
     reconcileSlotConflicts: ReconcileSlotConflicts;
     resolveFirstYeastDeviceId: () => string | null;
+};
+
+type RemoveDeviceRacksInput = {
+    mutation: YeastRackSlotRemoval;
+    mirror: YeastRackSlotMirror;
+    reconcileSlotConflicts: ReconcileSlotConflicts;
 };
 
 /**
@@ -134,7 +146,17 @@ export function createYeastRackSlotWriter(input: YeastRackSlotWriterInput) {
         });
     }
 
-    return { reconcileSlotConflicts, hydratedProcessorsFromDoc, mutateRackSlot };
+    /**
+     * Drop the racks stored under `deviceIds` from the slot. A legacy single-rack slot keys no rack
+     * by device, so it has nothing to retire; a v2 slot is mutated in place so every surviving rack
+     * keeps its causal identity, and a conflict-collapsed slot is written back as the settled value
+     * the same way a rack write settles it.
+     */
+    function removeDeviceRacks(mutation: YeastRackSlotRemoval): void {
+        removeDeviceRacksFromSlot({ mutation, mirror, reconcileSlotConflicts });
+    }
+
+    return { reconcileSlotConflicts, hydratedProcessorsFromDoc, mutateRackSlot, removeDeviceRacks };
 }
 
 function resolveDocSlot(input: ResolveDocSlotInput): YeastSlotCrdtState | null {
@@ -262,4 +284,41 @@ function writeRackSlotMutation(input: WriteRackSlotMutationInput): void {
         processors,
         adoptedParkedRack,
     });
+}
+
+function removeDeviceRacksFromSlot(input: RemoveDeviceRacksInput): void {
+    const { mutation, mirror, reconcileSlotConflicts } = input;
+    const { doc, key, deviceIds } = mutation;
+    const current = doc[key];
+    assertSupportedSlotSchema(current);
+
+    const reconciled = resolveDocSlot({
+        doc,
+        key,
+        reconciledSlotState: mirror.reconciledSlotState,
+        reconcile: reconcileSlotConflicts,
+    });
+    const slot = reconciled ?? (isSlotCrdtState(current) ? current : null);
+    if (slot === null) {
+        return;
+    }
+
+    let removed = false;
+    for (const deviceId of deviceIds) {
+        if (Object.hasOwn(slot.racks, deviceId)) {
+            delete slot.racks[deviceId];
+            removed = true;
+        }
+    }
+    if (!removed) {
+        return;
+    }
+    if (reconciled !== null) {
+        doc[key] = slot;
+    }
+    mirror.reconciledSlotState = null;
+    mirror.decodedRacks = new Map(mirror.decodedRacks);
+    for (const deviceId of deviceIds) {
+        mirror.decodedRacks.delete(deviceId);
+    }
 }
