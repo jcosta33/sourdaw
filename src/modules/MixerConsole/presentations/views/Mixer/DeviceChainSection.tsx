@@ -55,11 +55,7 @@ function deviceDragProps(
 }
 
 /** A step up or down, which the end of the chain has none of. */
-function moveAction(
-    id: 'move-up' | 'move-down',
-    row: DeviceRowProps,
-    targetId: string | undefined
-): InsertRowAction {
+function moveAction(id: 'move-up' | 'move-down', row: DeviceRowProps, targetId: string | undefined): InsertRowAction {
     return {
         id,
         label: id === 'move-up' ? 'Move Up' : 'Move Down',

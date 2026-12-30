@@ -1314,22 +1314,21 @@ describe('mixer strip writes reach the project through the recorded path', () =>
     describe('insert rows', () => {
         beforeEach(() => {
             setNotificationEventBus({ emit: async () => undefined, on: () => () => undefined });
+            const devices = ['Delay', 'Chorus'].map((name) => ({
+                id: `insert-${name}`,
+                name,
+                type: `builtin-${name.toLowerCase()}`,
+                bypassed: false,
+                parameterValues: {},
+            }));
             trackStore.set({
                 ...trackStore.value!,
-                tracks: trackStore.value!.tracks.map((track) =>
-                    track.id === TRACK_ID
-                        ? {
-                              ...track,
-                              devices: ['Delay', 'Chorus'].map((name) => ({
-                                  id: `insert-${name}`,
-                                  name,
-                                  type: `builtin-${name.toLowerCase()}`,
-                                  bypassed: false,
-                                  parameterValues: {},
-                              })),
-                          }
-                        : track
-                ),
+                tracks: trackStore.value!.tracks.map((track) => {
+                    if (track.id !== TRACK_ID) {
+                        return track;
+                    }
+                    return { ...track, devices };
+                }),
             });
             workspaceStore.set({ ...defaultWorkspaceState, mixerInsertsShown: true });
         });
