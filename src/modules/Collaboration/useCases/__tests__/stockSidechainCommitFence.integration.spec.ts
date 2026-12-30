@@ -129,7 +129,11 @@ describe('stock sidechain commit authority during peer device removal', () => {
             if (!target) {
                 throw new Error('Expected the peer target track');
             }
-            target.devices = target.devices.filter((device) => device.id !== TARGET_DEVICE_ID);
+            const deviceIndex = target.devices.findIndex((device) => device.id === TARGET_DEVICE_ID);
+            if (deviceIndex < 0) {
+                throw new Error('Expected the peer target device');
+            }
+            target.devices.splice(deviceIndex, 1);
         });
         const preparationEntered = Promise.withResolvers<void>();
         const releasePreparation = Promise.withResolvers<undefined>();
