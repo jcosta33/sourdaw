@@ -1959,6 +1959,48 @@ describe('WaveformEditor', () => {
             expect(context.fillText).toHaveBeenCalledWith('3.1', expect.any(Number), expect.any(Number));
         });
 
+        const renderLoopWithMarker = () => {
+            const context = stubCanvasContext();
+            const markerLineXs: number[] = [];
+            context.fillRect.mockImplementation((x: number, _y: number, width: number, height: number) => {
+                if (width === 1 && height === 154 && context.fillStyle.startsWith('rgb(')) {
+                    markerLineXs.push(x);
+                }
+            });
+            sizeElements(400, 219);
+            showClipsInStore([audioClip({ endBeat: 8, loopEnabled: true, loopLength: 4 })]);
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
+            warpedWith([{ id: 'm1', originalBeat: 1, warpedBeat: 1 }]);
+            render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            canvas.setPointerCapture = vi.fn();
+            return { canvas, markerLineXs };
+        };
+
+        it('draws a marker of a looped clip in both passes and adds one at the sound of the second', () => {
+            const { canvas, markerLineXs } = renderLoopWithMarker();
+
+            fireEvent.doubleClick(canvas, { clientX: 240, clientY: 60 });
+
+            expect(markerLineXs.slice(-2)).toEqual([40, 200]);
+            expect(vi.mocked(addManualWarpMarker)).toHaveBeenCalledWith({ clipId: 'clip-1', beat: 2 });
+        });
+
+        it('drags a marker in the second loop pass under the pointer', () => {
+            const { canvas, markerLineXs } = renderLoopWithMarker();
+
+            fireEvent.pointerDown(canvas, { clientX: 200, clientY: 60, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 240, clientY: 60, pointerId: 7 });
+
+            expect(markerLineXs).toContain(240);
+            fireEvent.pointerUp(canvas, { pointerId: 7 });
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenCalledWith({
+                clipId: 'clip-1',
+                markerId: 'm1',
+                warpedBeat: 2,
+            });
+        });
+
         it('reads a press in a scrolled view from the canvas left edge', () => {
             warpedWith([{ id: 'm1', originalBeat: 2, warpedBeat: 3 }]);
             render(<WaveformEditor {...defaultProps} />);
@@ -1996,6 +2038,8 @@ describe('WaveformEditor', () => {
             canvas.setPointerCapture = vi.fn();
 
             fireEvent.pointerDown(canvas, { clientX: 240, clientY: 60, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 260, clientY: 60, pointerId: 7 });
+            expect(markerLineXs.at(-1)).toBe(260);
             markerLineXs.length = 0;
             fireEvent.pointerMove(canvas, { clientX: 280, clientY: 60, pointerId: 7 });
 

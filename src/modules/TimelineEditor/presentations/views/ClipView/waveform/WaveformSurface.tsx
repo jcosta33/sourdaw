@@ -62,7 +62,8 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
         markerDrag: preview,
         warpState,
         timeline,
-        readOriginBeat: (moved) => buildWaveformTimeline({ ...timelineInput, warpState: moved }).fileOriginBeat,
+        readOriginBeat: (moved, passId) =>
+            buildWaveformTimeline({ ...timelineInput, warpState: moved }).originBeatOfPass(passId),
         beatWidth,
     });
     const viewport = useWaveformEditorRenderer({

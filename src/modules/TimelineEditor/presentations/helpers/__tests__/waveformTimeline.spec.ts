@@ -17,6 +17,7 @@ const WARPED: WarpStateLike = {
     ],
 };
 const AT_120: TempoSourceClock = { tempo: 120, changes: [] };
+const FIRST_PASS = { iteration: 0, segment: 0 };
 
 const audioClip = (overrides: Partial<Clip> = {}): Clip => ({
     id: 'clip-1',
@@ -54,7 +55,7 @@ describe('buildWaveformTimeline', () => {
     it('places a trimmed recording so its head sits on the clip start', () => {
         const timeline = timelineOf(audioClip({ audioOffsetSeconds: 1 }));
 
-        expect(timeline.fileOriginBeat).toBeCloseTo(2);
+        expect(timeline.originBeatOfPass(FIRST_PASS)).toBeCloseTo(2);
         expect(timeline.heardSourceSecondsAt(4)).toBeCloseTo(1);
         expect(timeline.heardSourceSecondsAt(5)).toBeCloseTo(1.5);
         expect(timeline.heardSourceSecondsAt(3)).toBeNull();
@@ -74,7 +75,7 @@ describe('buildWaveformTimeline', () => {
         const clock: TempoSourceClock = { tempo: 120, changes: [{ id: 't', beat: 4, tempo: 60, curve: 'instant' }] };
         const timeline = timelineOf(audioClip({ startBeat: 8, endBeat: 12, audioOffsetBeats: 1 }), UNWARPED, clock);
 
-        expect(timeline.fileOriginBeat).toBeCloseTo(7);
+        expect(timeline.originBeatOfPass(FIRST_PASS)).toBeCloseTo(7);
         expect(timeline.heardSourceSecondsAt(9)).toBeCloseTo(2);
     });
 
@@ -113,7 +114,46 @@ describe('buildWaveformTimeline', () => {
         const timeline = timelineOf(clip, WARPED);
 
         expect(timeline.heardSourceSecondsAt(3)).toBeCloseTo(1);
-        expect(timeline.songBeatOfFileBeat(3)).toBeCloseTo(3);
+        expect(timeline.originBeatOfPass(FIRST_PASS)).toBeCloseTo(0);
+    });
+
+    it('places the markers of a warped and trimmed clip where their sound is heard', () => {
+        const timeline = timelineOf(audioClip({ audioOffsetSeconds: 1 }), WARPED);
+
+        const placed = timeline.placeMarkers(WARPED.markers, 0, 20);
+
+        // The head is one second in, warped beat 3, so file beat 0 sits at song beat 1; recorded, at beat 2.
+        expect(placed.map(({ beat }) => beat)).toEqual([1, 4, 5]);
+        expect(placed.map(({ originalBeat }) => originalBeat)).toEqual([2, 4, 6]);
+        expect(timeline.fileBeatAt(5)).toBeCloseTo(4);
+    });
+
+    it('places a marker once in every loop pass that hears it', () => {
+        const markers = [{ originalBeat: 1, warpedBeat: 1 }];
+        const warpState: WarpStateLike = { enabled: true, originalTempo: 120, markers };
+        const timeline = timelineOf(audioClip({ startBeat: 0, loopEnabled: true, loopLength: 4 }), warpState);
+
+        expect(timeline.placeMarkers(markers, 0, 8).map(({ beat }) => beat)).toEqual([1, 5]);
+        expect(timeline.originBeatOfPass({ iteration: 1, segment: 0 })).toBeCloseTo(4);
+        expect(timeline.fileBeatAt(6)).toBeCloseTo(2);
+        expect([timeline.fileBeatAt(-1), timeline.fileBeatAt(9)]).toEqual([null, null]);
+    });
+
+    it('counts a file beat on past the ends of the recording', () => {
+        const trimmed = timelineOf(audioClip({ audioOffsetSeconds: 1 }));
+        const fromZero = timelineOf(audioClip({ startBeat: 0 }));
+
+        expect(trimmed.fileBeatAt(1)).toBe(0);
+        expect(fromZero.fileBeatAt(20)).toBeCloseTo(20);
+    });
+
+    it('reads a file beat through a stretch or a tempo change', () => {
+        const stretched = timelineOf(audioClip({ startBeat: 0, stretchMode: 'repitch', stretchRatio: 2 }));
+        const clock: TempoSourceClock = { tempo: 120, changes: [{ id: 't', beat: 6, tempo: 60, curve: 'instant' }] };
+        const slowed = timelineOf(audioClip(), UNWARPED, clock);
+
+        expect(stretched.fileBeatAt(2)).toBeCloseTo(4);
+        expect(slowed.fileBeatAt(7)).toBeCloseTo(4);
     });
 
     it('carries the recording before beat 0 at the tempo of beat 0', () => {
@@ -129,7 +169,8 @@ describe('buildWaveformTimeline', () => {
     ])('returns a song beat to itself through its file beat, %s', (_name, warpState) => {
         const timeline = timelineOf(audioClip({ audioOffsetSeconds: 1 }), warpState);
 
-        const returned = [3, 5, 9].map((beat) => timeline.songBeatOfFileBeat(timeline.fileBeatAt(beat)));
+        const origin = timeline.originBeatOfPass(FIRST_PASS);
+        const returned = [3, 5, 9].map((beat) => origin + (timeline.fileBeatAt(beat) ?? Number.NaN));
 
         expect(returned[0]).toBeCloseTo(3);
         expect(returned[1]).toBeCloseTo(5);

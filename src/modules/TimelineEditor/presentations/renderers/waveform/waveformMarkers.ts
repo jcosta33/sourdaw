@@ -2,13 +2,15 @@ import { canvasFont } from '#/utils/UI/canvasFont';
 
 import { type WaveformLayout } from './waveformLayout';
 import { type WaveformPalette } from './waveformPalette';
-import { type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
+import { beatAtX, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
 
 const FLAG_HALF_WIDTH = 4.5;
 const FLAG_HEIGHT = 6.5;
 const LABEL_INSET = 5;
 const LABEL_BASELINE_GAP = 5;
 const LABEL_GAP = 4;
+/** How far left of the view a marker can stand and still reach into it with its label. */
+const LABEL_REACH = 120;
 const SAME_BEAT = 1e-6;
 
 type DrawMarkersInput = {
@@ -29,12 +31,14 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
     ctx.textAlign = 'left';
 
+    const placed = timeline.placeMarkers(
+        warpState.markers,
+        beatAtX(frame, -LABEL_REACH),
+        beatAtX(frame, frame.width + FLAG_HALF_WIDTH)
+    );
     let labelEnd = -Infinity;
-    for (const marker of warpState.markers.toSorted((left, right) => left.warpedBeat - right.warpedBeat)) {
-        const x = xAtBeat(frame, timeline.songBeatOfFileBeat(marker.warpedBeat));
-        if (x > frame.width + FLAG_HALF_WIDTH) {
-            continue;
-        }
+    for (const { beat, originalBeat } of placed.toSorted((left, right) => left.beat - right.beat)) {
+        const x = xAtBeat(frame, beat);
 
         ctx.fillStyle = palette.markerLine;
         ctx.fillRect(Math.round(x), layout.waveTop, 1, layout.waveHeight);
@@ -50,9 +54,9 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
         if (labelX < labelEnd) {
             continue;
         }
-        let text = formatPosition(timeline.songBeatOfFileBeat(marker.originalBeat));
-        if (Math.abs(marker.warpedBeat - marker.originalBeat) > SAME_BEAT) {
-            text = `was ${text}`;
+        let text = formatPosition(beat);
+        if (Math.abs(beat - originalBeat) > SAME_BEAT) {
+            text = `was ${formatPosition(originalBeat)}`;
         }
         ctx.fillStyle = palette.label;
         ctx.fillText(text, labelX, waveBottom - LABEL_BASELINE_GAP);
