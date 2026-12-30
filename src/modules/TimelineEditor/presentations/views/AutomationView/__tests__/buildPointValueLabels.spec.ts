@@ -116,28 +116,58 @@ describe('buildPointValueLabels', () => {
 
     it('asks about the curve a bounded number of times when 2000 crowded points find no place', () => {
         const curveSpan = vi.fn(() => ({ top: 0, bottom: 100 }));
+        const formatValue = vi.fn(() => '1.4 kHz');
 
         const labels = buildPointValueLabels({
             points: Array.from({ length: 2000 }, (_, index) => point(index, index * 0.4, 50)),
             width: 800,
             height: 100,
-            formatValue: () => '1.4 kHz',
+            formatValue,
             omittedKey: null,
             keepClear: [],
             curveSpan,
         });
 
+        // Three points tried in each 12px of the width, and five places at most for each.
+        const mostTries = 3 * Math.ceil(800 / 12);
         expect(labels).toEqual([]);
         expect(curveSpan.mock.calls.length).toBeGreaterThan(0);
-        expect(curveSpan.mock.calls.length).toBeLessThanOrEqual(5 * Math.ceil(800 / 12));
+        expect(formatValue.mock.calls.length).toBeLessThanOrEqual(mostTries);
+        expect(curveSpan.mock.calls.length).toBeLessThanOrEqual(5 * mostTries);
     });
 
-    it('does not format a value closer than 12px to the last point tried', () => {
-        const formatValue = vi.fn(() => '1');
+    it('tries three points that find no place, then none until 12px after the first of them', () => {
+        const formatValue = vi.fn(() => 'wider than the lane '.repeat(5));
 
-        build([point(0, 100, 50), point(1, 108, 50), point(2, 112, 50)], { formatValue });
+        build(
+            [point(0, 100, 50), point(1, 103, 50), point(2, 106, 50), point(3, 109, 50), point(4, 112, 50)],
+            { formatValue }
+        );
 
-        expect(formatValue.mock.calls).toEqual([[0], [2]]);
+        expect(formatValue.mock.calls).toEqual([[0], [1], [2], [4]]);
+    });
+
+    it('tries no point within 12px of a placed label', () => {
+        const formatValue = vi.fn((value: number) => (value === 0 ? 'wider than the lane '.repeat(5) : '1'));
+
+        const labels = build([point(0, 100, 50), point(1, 108, 50), point(2, 112, 50), point(3, 120, 50)], {
+            formatValue,
+        });
+
+        expect(formatValue.mock.calls).toEqual([[0], [1], [3]]);
+        expect(labels.map((label) => label.beat)).toEqual([1, 3]);
+    });
+
+    it('labels a point within 12px of one that found no place', () => {
+        const labels = buildUnderIcons([point(0, 360, 9), point(1, 370, 50)]);
+
+        expect(labels.map((label) => label.beat)).toEqual([1]);
+    });
+
+    it('labels the second value of a jump on one beat when the first has no place', () => {
+        const labels = buildUnderIcons([point(30, 360, 9), { ...point(30, 360, 60), key: '30:1' }]);
+
+        expect(labels.map(({ key, y }) => ({ key, y }))).toEqual([{ key: '30:1', y: 77 }]);
     });
 
     it('labels two points 14px apart when one label stands above and the other below', () => {

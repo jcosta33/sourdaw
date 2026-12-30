@@ -18,7 +18,7 @@ const cutoffLane: AutomationLane = {
     collapsed: false,
 };
 
-const headingRight = (currentValue: number): number | undefined =>
+const headingRight = (currentValue: number | null): number =>
     buildLaneOverlayAreas({
         width: 800,
         lane: cutoffLane,
@@ -28,11 +28,12 @@ const headingRight = (currentValue: number): number | undefined =>
         isDrawMode: false,
         isCollapsible: false,
         selectedCount: 0,
-    })[0]?.right;
+    })[0]!.right;
 
 describe('buildLaneOverlayAreas', () => {
     it('keeps the same room for the heading whatever value it is showing', () => {
         // "20 Hz" now, and playback can write "999.9 Hz" into the heading without a render.
         expect(headingRight(20)).toBe(headingRight(999.9));
+        expect(headingRight(20) - headingRight(null)).toBeGreaterThanOrEqual('999.9 Hz'.length * 6.2);
     });
 });

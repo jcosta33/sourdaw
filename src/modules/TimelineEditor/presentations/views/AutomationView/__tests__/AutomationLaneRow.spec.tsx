@@ -639,6 +639,17 @@ describe('AutomationLaneRow', () => {
         expect(row).toHaveClass('opacity-50');
     });
 
+    it('keeps the curve of a disabled lane dashed', () => {
+        const points: AutomationPoint[] = [
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+        ];
+        const lane: AutomationLane = { ...defaultProps.lane, points, enabled: false };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} />);
+
+        expect(container.querySelector('[data-curve-segment]')).toHaveAttribute('stroke-dasharray', '4 4');
+    });
+
     it.each([
         { side: 'above', viewMinValue: 0, viewMaxValue: 0.3, ringY: '9' },
         { side: 'below', viewMinValue: 0.95, viewMaxValue: 1, ringY: '111' },
@@ -671,6 +682,22 @@ describe('AutomationLaneRow', () => {
         fireEvent.mouseDown(container.querySelector('[data-auto-point] circle')!, { button: 0 });
 
         expect(container.querySelector('[data-point-value-label="lifted"]')).toHaveStyle({ left: '789px' });
+    });
+
+    it('keeps the lifted label in view when a point is dragged past the left edge', () => {
+        vi.mocked(onPointMouseDown).mockImplementationOnce((beat, _event, _lane, setDragPointBeat) => {
+            setDragPointBeat(beat);
+            return () => undefined;
+        });
+        const lane: AutomationLane = {
+            ...defaultProps.lane,
+            points: [{ beat: 0, value: 0.5, curve: 'linear', tension: 0 }],
+        };
+        const { container } = render(<AutomationLaneRow {...defaultProps} lane={lane} scrollX={12} />);
+
+        fireEvent.mouseDown(container.querySelector('[data-auto-point] circle')!, { button: 0 });
+
+        expect(container.querySelector('[data-point-value-label="lifted"]')).toHaveStyle({ left: '11px' });
     });
 
     it('puts the lifted label on the right of a point near the left edge', () => {

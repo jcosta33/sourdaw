@@ -13,8 +13,8 @@ export const LaneLiftedLabel = ({ x, y, text, laneWidth }: LaneLiftedLabelProps)
     if (y < 0 || y > LANE_HEIGHT) {
         return null;
     }
-    // A point dragged past the right edge keeps its label inside, so the lane never scrolls sideways.
-    const anchorX = Math.min(x, laneWidth);
+    // A point dragged past either edge keeps its label in view, and the lane never scrolls sideways.
+    const anchorX = Math.min(Math.max(x, 0), laneWidth);
     const estimatedWidth = text.length * 6.2 + 14;
     const fitsLeft = anchorX - POINT_GAP - estimatedWidth >= 0;
     let left = anchorX - POINT_GAP;

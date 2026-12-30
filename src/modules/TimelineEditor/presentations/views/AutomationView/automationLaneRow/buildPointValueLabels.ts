@@ -35,6 +35,8 @@ const CHARACTER_WIDTH = 6.2;
 /** Clear room kept between two labels. */
 const LABEL_ROOM = 6;
 const MIN_LABEL_SPACING = 12;
+/** Points tried within one such span before the rest of it is passed over. */
+const MAX_TRIES_PER_SPAN = 3;
 const TEXT_ASCENT = 9;
 const TEXT_DESCENT = 3;
 const ABOVE_OFFSET = 8;
@@ -116,6 +118,21 @@ const isFree = (box: LabelBox, baseline: number, { width, height, keepClear, pla
     return !isCrossedByCurve(box, baseline, curveSpan);
 };
 
+type Spacing = { placedX: number; spanStartX: number; tries: number };
+
+/** Whether the point at `x` is to be tried, counting it. This bounds the work by the width, not the point count. */
+const takeTry = (spacing: Spacing, x: number): boolean => {
+    if (x - spacing.placedX < MIN_LABEL_SPACING) {
+        return false;
+    }
+    if (x - spacing.spanStartX >= MIN_LABEL_SPACING) {
+        spacing.spanStartX = x;
+        spacing.tries = 0;
+    }
+    spacing.tries += 1;
+    return spacing.tries <= MAX_TRIES_PER_SPAN;
+};
+
 export const buildPointValueLabels = ({
     points,
     width,
@@ -128,14 +145,12 @@ export const buildPointValueLabels = ({
     const labels: PointValueLabel[] = [];
     const placed: LabelBox[] = [];
     const room: Room = { width, height, keepClear, curveSpan, placed };
-    // Advanced by every point tried, placed or not: that bounds the work by the width, not the point count.
-    let lastTriedX = Number.NEGATIVE_INFINITY;
+    const spacing: Spacing = { placedX: Number.NEGATIVE_INFINITY, spanStartX: Number.NEGATIVE_INFINITY, tries: 0 };
     for (const [index, point] of points.entries()) {
         const isOutsideLane = point.cx < 0 || point.cx > width || point.cy < 0 || point.cy > height;
-        if (isOutsideLane || point.key === omittedKey || point.cx - lastTriedX < MIN_LABEL_SPACING) {
+        if (isOutsideLane || point.key === omittedKey || !takeTry(spacing, point.cx)) {
             continue;
         }
-        lastTriedX = point.cx;
         const isPeak = isHigher(point, points[index - 1]) && isHigher(point, points[index + 1]);
         const text = formatValue(point.value);
         const place = orderPlaces(point, { isPeak, height }).find((candidate) =>
@@ -146,6 +161,7 @@ export const buildPointValueLabels = ({
         }
         labels.push({ key: point.key, beat: point.beat, text, ...place });
         placed.push(labelBox(text, place));
+        spacing.placedX = point.cx;
     }
     return labels;
 };
