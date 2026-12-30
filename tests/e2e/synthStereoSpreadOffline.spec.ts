@@ -4,9 +4,7 @@ import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
-test('built-in synth stereo spread survives project reopen and measures offline PCM', async ({
-    page,
-}, info) => {
+test('built-in synth stereo spread survives project reopen and measures offline PCM', async ({ page }, info) => {
     test.setTimeout(240_000);
     await setupWorkspace(page);
     await launch_new_project(page);
@@ -44,9 +42,11 @@ test('built-in synth stereo spread survives project reopen and measures offline 
                 type: 'setDeviceParameter',
                 payload: { deviceId, paramId, value, automationRecordingPolicy: 'suppressed' },
             });
-            if (trackStore.value?.tracks.find((track) => track.id === trackId)?.devices.find(
-                (device) => device.id === deviceId
-            )?.parameterValues[paramId] !== value) {
+            if (
+                trackStore.value?.tracks
+                    .find((track) => track.id === trackId)
+                    ?.devices.find((device) => device.id === deviceId)?.parameterValues[paramId] !== value
+            ) {
                 throw new Error(`The project did not retain ${paramId}=${value}`);
             }
         }
@@ -93,7 +93,7 @@ test('built-in synth stereo spread survives project reopen and measures offline 
             if (!lanes) {
                 throw new Error('Automation state is unavailable');
             }
-            return { parameters: { ...device.parameterValues }, automationMode: track.automationMode, lanes };
+            return { parameters: structuredClone(device.parameterValues), automationMode: track.automationMode, lanes };
         }
 
         type ExpectedLane = {
@@ -103,19 +103,25 @@ test('built-in synth stereo spread survives project reopen and measures offline 
         };
         function assertInputs(spread: number, mix: number, expectedLane?: ExpectedLane) {
             const actual = snapshot();
-            if (actual.parameters.stereoSpread !== spread || actual.parameters.osc2Mix !== mix ||
-                actual.automationMode !== 'read') {
+            if (
+                actual.parameters.stereoSpread !== spread ||
+                actual.parameters.osc2Mix !== mix ||
+                actual.automationMode !== 'read'
+            ) {
                 throw new Error(`Unexpected stored synth inputs: ${JSON.stringify(actual)}`);
             }
             if (!expectedLane) {
-                if (actual.lanes.length !== 0) {
+                if (actual.lanes.length > 0) {
                     throw new Error('Unexpected stereo spread lane');
                 }
                 return;
             }
-            if (actual.lanes.length !== 1 || actual.lanes[0].id !== expectedLane.id ||
+            if (
+                actual.lanes.length !== 1 ||
+                actual.lanes[0].id !== expectedLane.id ||
                 actual.lanes[0].enabled !== expectedLane.enabled ||
-                JSON.stringify(actual.lanes[0].points) !== JSON.stringify(expectedLane.points)) {
+                JSON.stringify(actual.lanes[0].points) !== JSON.stringify(expectedLane.points)
+            ) {
                 throw new Error(`Unexpected stereo spread lane: ${JSON.stringify(actual.lanes)}`);
             }
         }
@@ -130,7 +136,10 @@ test('built-in synth stereo spread survives project reopen and measures offline 
             if (!recent) {
                 throw new Error('The saved project is missing from Recent');
             }
-            const loaded = await project.loadRecentProject(recent.key, { outgoingProject: 'discard', requireDurable: true });
+            const loaded = await project.loadRecentProject(recent.key, {
+                outgoingProject: 'discard',
+                requireDurable: true,
+            });
             if (loaded !== 'committed') {
                 throw new Error(`Recent reopen did not commit: ${loaded}`);
             }
@@ -149,8 +158,12 @@ test('built-in synth stereo spread survives project reopen and measures offline 
                 tailSeconds: 0,
                 onWarning: (warning) => warnings.push(warning),
             });
-            if (warnings.length || buffer.numberOfChannels !== 2 || buffer.sampleRate !== sampleRate ||
-                buffer.length !== 72_000) {
+            if (
+                warnings.length > 0 ||
+                buffer.numberOfChannels !== 2 ||
+                buffer.sampleRate !== sampleRate ||
+                buffer.length !== 72_000
+            ) {
                 throw new Error(`Unexpected offline render: ${warnings.join('; ')}`);
             }
             return Array.from({ length: 2 }, (_, channel) => {
@@ -185,7 +198,9 @@ test('built-in synth stereo spread survives project reopen and measures offline 
                 }
                 const count = end - start;
                 return {
-                    name, start, end,
+                    name,
+                    start,
+                    end,
                     leftRms: Math.sqrt(left / count),
                     rightRms: Math.sqrt(right / count),
                     midRms: Math.sqrt(mid / count),
@@ -260,13 +275,15 @@ test('built-in synth stereo spread survives project reopen and measures offline 
         const flatPoints = [{ beat: 0, value: 0, curve: 'linear' as const, tension: 0 }];
         await insertAutomationLanePoints(lane, { kind: 'stroke', points: flatPoints });
         await command.executeAppAction({
-            type: 'setAutomationLaneEnabled', payload: { laneId, enabled: false },
+            type: 'setAutomationLaneEnabled',
+            payload: { laneId, enabled: false },
         });
         const flatLane = { id: laneId, enabled: false, points: flatPoints };
         await reopen(0.5, 0.5, flatLane);
         await observe('disabled-flat-zero-stored-wide');
         await command.executeAppAction({
-            type: 'setAutomationLaneEnabled', payload: { laneId, enabled: true },
+            type: 'setAutomationLaneEnabled',
+            payload: { laneId, enabled: true },
         });
         await reopen(0.5, 0.5, { ...flatLane, enabled: true });
         await observe('enabled-flat-zero');
@@ -318,7 +335,10 @@ test('built-in synth stereo spread survives project reopen and measures offline 
     for (const { name, base64 } of pcm) {
         const bytes = Buffer.from(base64, 'base64');
         expect(bytes.byteLength).toBe(
-            summary.pcmLayout.renders * summary.pcmLayout.channels * summary.pcmLayout.frames * Float32Array.BYTES_PER_ELEMENT
+            summary.pcmLayout.renders *
+                summary.pcmLayout.channels *
+                summary.pcmLayout.frames *
+                Float32Array.BYTES_PER_ELEMENT
         );
         await info.attach(`synth-stereo-spread-${name}-pcm`, {
             body: bytes,
