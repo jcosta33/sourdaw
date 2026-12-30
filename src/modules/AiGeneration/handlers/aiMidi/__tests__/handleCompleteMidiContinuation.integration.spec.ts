@@ -404,8 +404,9 @@ describe('forward MIDI completion extends the playable phrase (#3763)', () => {
         const inferenceStarted = new Promise<void>((resolve) => {
             startInference = resolve;
         });
-        let finishInference: (notes: { pitch: number; startBeat: number; duration: number; velocity: number }[]) => void =
-            () => undefined;
+        let finishInference: (
+            notes: { pitch: number; startBeat: number; duration: number; velocity: number }[]
+        ) => void = () => undefined;
         const generatedNotes = new Promise<{ pitch: number; startBeat: number; duration: number; velocity: number }[]>(
             (resolve) => {
                 finishInference = resolve;
