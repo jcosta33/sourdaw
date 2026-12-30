@@ -24,7 +24,7 @@ function sourceCode(voice: Voice, frame: number, channel: number): number {
     const code = (frame - start) % 4;
     const left = voice === 'strong' ? [24_000, -23_000, 17_000, -19_000] : [4_000, -3_000, 2_000, -3_500];
     const right = voice === 'strong' ? [-21_000, 22_000, -16_000, 18_000] : [-2_500, 3_500, -4_000, 1_500];
-    return (channel === 0 ? left : right)[code]!;
+    return (channel === 0 ? left : right)[code];
 }
 
 function fixture(voice: Voice): Buffer {
@@ -162,7 +162,7 @@ function assertBalance(archive: Uint8Array, reference: Wav, strongGain: number):
     const entries = unzipSync(archive);
     const names = ['Audio 1.wav', 'Audio 2.wav', 'Bus 1.wav'];
     expect(Object.keys(entries).sort()).toEqual([...names].sort());
-    const stems = names.map((name) => decode(entries[name]!, 24));
+    const stems = names.map((name) => decode(entries[name], 24));
     const peak = (24_000 / 32_768) * strongGain;
     const commonGain = 1 / Math.max(1, peak);
     const maxErrors = [0, 0, 0];
@@ -177,13 +177,13 @@ function assertBalance(archive: Uint8Array, reference: Wav, strongGain: number):
             const expected = [strong, quiet, quiet];
             let sum = 0;
             for (let stem = 0; stem < stems.length; stem += 1) {
-                const sample = stems[stem]!.samples[index]!;
-                maxErrors[stem] = Math.max(maxErrors[stem]!, Math.abs(sample - expected[stem]! * commonGain));
+                const sample = stems[stem].samples[index];
+                maxErrors[stem] = Math.max(maxErrors[stem], Math.abs(sample - expected[stem] * commonGain));
                 sum += sample;
             }
-            actualStrongPeak = Math.max(actualStrongPeak, Math.abs(stems[0]!.samples[index]!));
-            referenceError = Math.max(referenceError, Math.abs(reference.samples[index]! - strong - quiet * 2));
-            sumError = Math.max(sumError, Math.abs(sum - reference.samples[index]! * commonGain));
+            actualStrongPeak = Math.max(actualStrongPeak, Math.abs(stems[0].samples[index]));
+            referenceError = Math.max(referenceError, Math.abs(reference.samples[index] - strong - quiet * 2));
+            sumError = Math.max(sumError, Math.abs(sum - reference.samples[index] * commonGain));
         }
     }
     expect(referenceError, 'float mixdown agrees with the independent stereo source and send model').toBeLessThan(
