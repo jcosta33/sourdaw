@@ -16,6 +16,7 @@ import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stor
 import {
     captureUndoHistory,
     clearUndoHistory,
+    executeUserAppAction,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
 } from '#/modules/Command/useCases';
@@ -48,7 +49,6 @@ import {
 } from '../../../stores/crustStore';
 import { paramBatcher } from '../../../useCases/crustParamBridge/helpers';
 import { crustParameterPersistencePort } from '../../../useCases/crustParameterPersistencePort';
-import { setCrustPanelUiLevel } from '../../../useCases/setCrustPanelUiLevel';
 import { CrustPanel } from '../CrustPanel';
 
 beforeEach(() => {
@@ -191,7 +191,15 @@ describe('Crust rendered project controls', () => {
             [1, 'play'],
         ] as const;
         for (const [level, tier] of legacyChoices) {
-            await act(() => setCrustPanelUiLevel('crust-a', level));
+            await act(async () => {
+                await executeUserAppAction({
+                    type: 'setDeviceState',
+                    payload: {
+                        deviceId: 'crust-a',
+                        state: { version: 1, data: { ...original?.deviceState?.data, disclosureTier: tier } },
+                    },
+                });
+            });
             expect(getCrustState('crust-a').patch.uiLevel).toBe(level);
             expect(rawDevice('crust-a')?.deviceState).toEqual({
                 version: 1,
@@ -204,7 +212,12 @@ describe('Crust rendered project controls', () => {
             expect(screen.getByRole('switch', { name: 'Saturation' })).toBeVisible();
         }
 
-        await act(() => setCrustPanelUiLevel('crust-b', 2));
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'crust-b', state: { version: 1, data: { unrelated: 'preserve-b', disclosureTier: 'shape' } } },
+            });
+        });
         expect(rawDevice('crust-b')?.deviceState).toEqual({
             version: 1,
             data: { unrelated: 'preserve-b', disclosureTier: 'shape' },

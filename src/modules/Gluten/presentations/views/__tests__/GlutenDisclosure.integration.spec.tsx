@@ -45,7 +45,6 @@ import {
 
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
 import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
-import { setGlutenPanelUiLevel } from '../../../useCases/setGlutenPanelUiLevel';
 import { GlutenPanel } from '../GlutenPanel';
 
 const updateDeviceParam = vi.hoisted(() =>
@@ -260,7 +259,12 @@ describe('Gluten complete editor through the real project action', () => {
         await act(() =>
             executeUserAppAction({ type: 'setDeviceState', payload: { deviceId: 'a', state: deviceState } })
         );
-        await act(() => setGlutenPanelUiLevel('a', 2));
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'a', state: { version: 1, data: { ...deviceState.data, disclosureTier: 'shape' } } },
+            });
+        });
         const deviceStateWithDisclosure = { version: 1, data: { ...deviceState.data, disclosureTier: 'shape' } };
         await act(() => executeUserAppAction({ type: 'renameTrack', payload: { trackId: 'track', name: 'Drums' } }));
         const before = structuredClone(rawTrack());
@@ -596,8 +600,16 @@ describe('Gluten complete editor through the real project action', () => {
 
     it('restores distinct saved tiers after session loss and admits the same controls', async () => {
         const before = structuredClone(rawTrack().devices.map((device) => device.parameterValues));
-        await setGlutenPanelUiLevel('a', 5);
-        await setGlutenPanelUiLevel('b', 2);
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'a', state: { version: 1, data: { disclosureTier: 'lab' } } },
+            });
+            await executeUserAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'b', state: { version: 1, data: { disclosureTier: 'shape' } } },
+            });
+        });
         expect(rawTrack().devices.map((device) => device.deviceState)).toEqual([
             { version: 1, data: { disclosureTier: 'lab' } },
             { version: 1, data: { disclosureTier: 'shape' } },

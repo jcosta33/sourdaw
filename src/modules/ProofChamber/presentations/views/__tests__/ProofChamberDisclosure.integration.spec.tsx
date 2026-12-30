@@ -23,7 +23,6 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { chamberStore } from '../../../stores/chamberStore';
-import { setChamberPanelUiLevel } from '../../../useCases/proofChamber/setChamberPanelUiLevel';
 import { ProofChamberPanel } from '../ProofChamberPanel';
 
 function deviceState(id: string) {
@@ -133,7 +132,10 @@ describe('Dutch Oven complete editor and legacy disclosure metadata', () => {
             trackStore.value?.tracks[0]?.devices.map((device) => device.parameterValues)
         );
         await act(async () => {
-            await setChamberPanelUiLevel('a', 5);
+            await executeAppAction({
+                type: 'setDeviceState',
+                payload: { deviceId: 'a', state: { version: 1, data: { disclosureTier: 'lab' } } },
+            });
             await executeAppAction({
                 type: 'setDeviceState',
                 payload: { deviceId: 'b', state: { version: 1, data: { uiLevel: 2 } } },
