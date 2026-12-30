@@ -485,7 +485,8 @@ function takeNameGrounds(stacks: ClipStacks, sources: TakeSources): Grounds {
 function takeGrounds(stacks: ClipStacks, sources: TakeSources): TakeGrounds {
     const underName = takeNameGrounds(stacks, sources);
     if (stacks.some((stack) => stack.length > EXACT_STACK_DEPTH)) {
-        const parts = stacks.filter((stack) => stack.length > 0).map((stack) => {
+        const present = stacks.filter((stack) => stack.length > 0);
+        const parts = present.map((stack) => {
             let bodies = boundsOfPoints([sources.tokens.lane.rgba]);
             let all = boundsOfPoints([sources.tokens.lane.rgba]);
             for (const [index, color] of stack.entries()) {

@@ -783,7 +783,10 @@ function expectDeepTakeNamesAndOutlines(
     const other = palette.takeInk(trackColor, [stack], false);
     const chosen = palette.takeInk(trackColor, [stack], true);
 
-    for (const { isChosen, take } of [{ isChosen: false, take: other }, { isChosen: true, take: chosen }]) {
+    for (const { isChosen, take } of [
+        { isChosen: false, take: other },
+        { isChosen: true, take: chosen },
+    ]) {
         let lineGrounds: GroundBox;
         if (isChosen) {
             lineGrounds = mergeGroundBoxes(
