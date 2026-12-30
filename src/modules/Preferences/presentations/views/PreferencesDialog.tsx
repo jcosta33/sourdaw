@@ -15,8 +15,8 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type PreferencesSection } from '../../events/PreferencesEvents';
 import { defaultPreferences, type Preferences } from '../../models/Preferences';
-import { AUDIO_PROCESSING_PROFILE_GUIDANCE } from '../../useCases/audioProcessingProfileGuidance';
 import { preferencesStore } from '../../stores/preferencesStore';
+import { AUDIO_PROCESSING_PROFILE_GUIDANCE } from '../../useCases/audioProcessingProfileGuidance';
 import { resetPreferences } from '../../useCases/resetPreferences';
 import { SHORTCUT_PREFERENCES_LABELS } from '../../useCases/shortcutPreferencesLabels';
 import { updatePreferences } from '../../useCases/updatePreferences';

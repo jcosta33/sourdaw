@@ -1,8 +1,6 @@
-import { AUDIO_PROCESSING_PROFILE_GUIDANCE } from '#/modules/Preferences/useCases';
-
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
 import { getPluginById } from '#/modules/Arrangement/useCases';
-import { SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
+import { AUDIO_PROCESSING_PROFILE_GUIDANCE, SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
 
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
