@@ -11,7 +11,7 @@ import {
 } from '#/utils/payloadValidationPrimitives';
 import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { isString, isNonEmptyString, isOptional } = payloadValidationSupport;
@@ -185,4 +185,4 @@ export const trackPayloadValidators = {
         isNonEmptyString(param.trackId) &&
         typeof param.folded === 'boolean',
     clearSolos: hasNoPayload,
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

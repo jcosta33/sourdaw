@@ -9,7 +9,7 @@ import {
 
 import { isYeastProcessorType, isYeastSavedProcessor } from '../../validators/validateYeastProcessorSnapshot';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { isString, isNonEmptyString, isNonEmptyStringArray } = payloadValidationSupport;
@@ -173,4 +173,4 @@ export const yeastPayloadValidators = {
         isNonEmptyString(param.processorId) &&
         isNonNegativeNumber(param.toIndex) &&
         Number.isInteger(param.toIndex),
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

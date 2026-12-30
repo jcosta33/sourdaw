@@ -10,7 +10,7 @@ import {
 
 import { normalizeSafeProjectName } from '../../validators/normalizeSafeProjectName';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { isNonEmptyString } = payloadValidationSupport;
@@ -86,4 +86,4 @@ export const timelinePayloadValidators = {
         isNonNegativeNumber(param.startBeat) &&
         isNumber(param.endBeat) &&
         param.endBeat > param.startBeat,
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

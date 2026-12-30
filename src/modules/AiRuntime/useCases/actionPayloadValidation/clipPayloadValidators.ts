@@ -13,7 +13,7 @@ import {
 
 import { normalizeSafeProjectName } from '../../validators/normalizeSafeProjectName';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { hasClipId, isString, isNonEmptyString, isOptional, isUniqueNonEmptyStringArray } = payloadValidationSupport;
@@ -198,4 +198,4 @@ export const clipPayloadValidators = {
         isNonEmptyString(param.clipId) &&
         isOptionalOwn(param, 'threshold', (value): value is number => isInRange(value, -96, 0)) &&
         isOptionalOwn(param, 'minDuration', (value): value is number => isPositiveNumber(value) && value <= 16),
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

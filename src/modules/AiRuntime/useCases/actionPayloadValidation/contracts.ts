@@ -1,3 +1,5 @@
+import { type transportTimelinePayloadValidators } from '#/modules/Transport/useCases';
+
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
 
 export type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
@@ -10,4 +12,12 @@ export type PayloadValidator<ActionType extends RuntimeActionType> = (
 
 export type PayloadValidatorPool = {
     [ActionType in RuntimeActionType]?: PayloadValidator<ActionType> | 'unchecked';
+};
+
+type TransportContributedActionType = keyof typeof transportTimelinePayloadValidators & RuntimeActionType;
+
+export type OwnedPayloadValidatorPool = {
+    [ActionType in Exclude<RuntimeActionType, TransportContributedActionType>]?:
+        | PayloadValidator<ActionType>
+        | 'unchecked';
 };

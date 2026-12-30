@@ -9,7 +9,7 @@ import {
 
 import { normalizeSafeProjectName } from '../../validators/normalizeSafeProjectName';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { isNonEmptyString, isOptional } = payloadValidationSupport;
@@ -96,4 +96,4 @@ export const mixPayloadValidators = {
         hasExactKeys(param, ['trackId', 'vcaTrackId']) &&
         isNonEmptyString(param.trackId) &&
         (param.vcaTrackId === null || isNonEmptyString(param.vcaTrackId)),
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

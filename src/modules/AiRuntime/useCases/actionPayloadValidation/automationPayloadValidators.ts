@@ -11,7 +11,7 @@ import {
     isPositiveNumber,
 } from '#/utils/payloadValidationPrimitives';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { isNonEmptyString, isOptional, isUniqueNonEmptyStringArray } = payloadValidationSupport;
@@ -215,4 +215,4 @@ export const automationPayloadValidators = {
         hasExactKeys(param, ['laneId', 'gridSize']) &&
         isNonEmptyString(param.laneId) &&
         isInRange(param.gridSize, Number.MIN_VALUE, 64),
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

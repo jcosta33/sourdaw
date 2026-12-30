@@ -11,7 +11,7 @@ import {
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 import { MAX_TRANSPORT_BARS, MIN_TRANSPORT_BARS } from '#/utils/transportBarsLimits';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { hasClipId, isNonEmptyString } = payloadValidationSupport;
@@ -111,4 +111,4 @@ export const workspacePayloadValidators = {
         isOptionalOwn(param, 'startBeat', isNumber) &&
         isOptionalOwn(param, 'endBeat', isNumber) &&
         (!isNumber(param.startBeat) || !isNumber(param.endBeat) || param.endBeat > param.startBeat),
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

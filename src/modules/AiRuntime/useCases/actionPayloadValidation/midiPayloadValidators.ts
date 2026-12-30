@@ -12,7 +12,7 @@ import {
 
 import { isMidiNoteEditProposal } from '../../transformers/isMidiNoteEditProposal';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { isString, isNonEmptyString, isNonEmptyStringArray, isOptional } = payloadValidationSupport;
@@ -206,4 +206,4 @@ export const midiPayloadValidators = {
     clearChordTrack: hasNoPayload,
     toggleChordTrack: (param): param is PayloadOf<'toggleChordTrack'> =>
         isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

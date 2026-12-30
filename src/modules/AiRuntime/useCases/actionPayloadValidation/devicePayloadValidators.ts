@@ -6,7 +6,7 @@ import {
     isObj,
 } from '#/utils/payloadValidationPrimitives';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { isNonEmptyString, isNonEmptyStringArray, isOptional, isUniqueNonEmptyStringArray } = payloadValidationSupport;
@@ -58,4 +58,4 @@ export const devicePayloadValidators = {
         hasExactKeys(param, ['deviceId', 'bypassed']) &&
         isNonEmptyString(param.deviceId) &&
         typeof param.bypassed === 'boolean',
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

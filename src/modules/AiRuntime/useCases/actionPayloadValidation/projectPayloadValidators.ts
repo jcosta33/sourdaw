@@ -5,7 +5,7 @@ import {
     isObj,
 } from '#/utils/payloadValidationPrimitives';
 
-import { type PayloadOf, type PayloadValidatorPool } from './contracts';
+import { type OwnedPayloadValidatorPool, type PayloadOf } from './contracts';
 import { payloadValidationSupport } from './payloadValidationSupport';
 
 const { isString, isOptional } = payloadValidationSupport;
@@ -75,4 +75,4 @@ export const projectPayloadValidators = {
 
     // Node view
     toggleNodeView: 'unchecked',
-} as const satisfies PayloadValidatorPool;
+} as const satisfies OwnedPayloadValidatorPool;

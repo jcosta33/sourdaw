@@ -5,6 +5,8 @@ import {
     getPendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { diffProposalCommands } from '../../transformers/diffProposalCommands';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
+import { readConfirmationAdoptedRecipes } from '../readConfirmationAdoptedRecipes';
 import { describeRecipeValueSource } from '../vibeRun/describeRecipeValueSource';
 
 import {
@@ -22,8 +24,6 @@ import {
     type SemanticDiff,
     type SemanticIntentGroup,
 } from './contracts';
-import { proposalCommandShape } from './proposalShape/proposalCommandShape';
-import { readConfirmationAdoptedRecipes } from './readConfirmationAdoptedRecipes';
 
 const NO_SEMANTIC_PREVIEW_REASON = 'No semantic preview is available for this proposal.';
 
