@@ -1,7 +1,7 @@
 {
     "electron/applicationMenu.ts": 600,
     "electron/bridge.ts": 600,
-    "electron/main.ts": 1041,
+    "electron/main.ts": 600,
     "electron/pluginGui.ts": 600,
     "electron/rendererSessionQuiescer.ts": 600,
     "electron/windowCloseCoordinator.ts": 600,
