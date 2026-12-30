@@ -66,9 +66,10 @@ function readHostedSlot(device: Device, host: DeviceHostState): HostedSlot {
 
     const gui = host.editors[instanceId];
     const access = resolveExternalPluginEditorAccess(device, host.supportedPlugins, host.activations);
+    const isOpen = gui?.isOpen === true;
 
     return {
-        editor: access === 'openable' ? { instanceId, isOpen: gui?.isOpen === true } : null,
+        editor: access === 'openable' ? { instanceId, isOpen } : null,
         editorFailure: gui?.error,
         canReplaceState: hasUnresolvedExternalPluginRestoreFailure(instanceId),
     };

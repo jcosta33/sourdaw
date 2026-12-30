@@ -16,11 +16,7 @@ import {
 import { RECESSED_SURFACE_CLASS_NAME } from '#/components/daw/recessedSurface';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import {
-    compileReorderDevicesAction,
-    getPluginById,
-    projectTrackToLiveStrip,
-} from '#/modules/Arrangement/useCases';
+import { compileReorderDevicesAction, getPluginById, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { closePluginGui, openPluginGui } from '#/modules/PluginHost/useCases';
 import { showDevicePanelForType } from '#/modules/WorkspaceShell/useCases';
@@ -112,6 +108,7 @@ function toggleEditor(editor: DeviceEditor): void {
 
 const DevicePowerKey = ({ device, unavailable }: { device: Device; unavailable: boolean }): ReactElement => {
     const lit = !device.bypassed && !unavailable;
+    const switchLabel = `${device.bypassed ? 'Enable' : 'Bypass'} ${device.name}`;
 
     return (
         <Button
@@ -119,9 +116,7 @@ const DevicePowerKey = ({ device, unavailable }: { device: Device; unavailable: 
             size="bare"
             // The drawn key is 20px wide; the pseudo element keeps 24px to hit.
             className="relative h-[26px] w-5 rounded-micro disabled:opacity-100 after:absolute after:-inset-x-0.5 after:inset-y-0 after:content-['']"
-            aria-label={
-                unavailable ? `${device.name} unavailable` : `${device.bypassed ? 'Enable' : 'Bypass'} ${device.name}`
-            }
+            aria-label={unavailable ? `${device.name} unavailable` : switchLabel}
             aria-pressed={device.bypassed}
             disabled={unavailable}
             data-testid={`device-bypass-${device.id}`}

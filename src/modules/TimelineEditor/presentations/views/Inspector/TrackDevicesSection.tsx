@@ -169,21 +169,18 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                 <h2 className="min-w-0 truncate text-xs leading-4 text-text-secondary">Devices</h2>
                 <AddDeviceMenu trackId={track.id} />
             </div>
-            {track.devices.length > 0 ? (
-                track.devices.map((device) => (
-                    <DeviceCard
-                        key={device.id}
-                        trackId={track.id}
-                        device={device}
-                        slot={deriveDeviceSlot(device, hostState)}
-                        onSelectDevice={onSelectDevice}
-                        onReplaceState={requestReplacement}
-                        onRemove={removeDevice}
-                    />
-                ))
-            ) : (
-                <EmptyDeviceRack />
-            )}
+            {track.devices.length === 0 ? <EmptyDeviceRack /> : null}
+            {track.devices.map((device) => (
+                <DeviceCard
+                    key={device.id}
+                    trackId={track.id}
+                    device={device}
+                    slot={deriveDeviceSlot(device, hostState)}
+                    onSelectDevice={onSelectDevice}
+                    onReplaceState={requestReplacement}
+                    onRemove={removeDevice}
+                />
+            ))}
         </div>
     );
 };

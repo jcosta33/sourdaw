@@ -1140,8 +1140,9 @@ describe('TrackDevicesSection', () => {
 
         fireEvent.click(head, { detail });
 
+        const card = screen.getByTestId('device-card-device-1');
         expect(focusedAtOpening).toHaveLength(1);
-        expect(focusedAtOpening[0]).toBe(keepsFocus ? head : screen.getByTestId('device-card-device-1'));
+        expect(focusedAtOpening[0]).toBe(keepsFocus ? head : card);
     });
 
     it('does not restore the first opener when a pointer replaces an open panel', () => {
