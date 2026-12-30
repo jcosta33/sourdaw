@@ -331,43 +331,47 @@ afterEach(async () => {
 });
 
 describe('Explain reaches the shared answer kernel', () => {
-    it.each(['explain', 'plan'] as const)(
-        'supplies desktop stereo WAV export guidance only to Explain in %s mode',
-        async (mode) => {
-            await selectHostedFixture();
-            const reply = 'Use the export dialog to configure the project mix.';
-            script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
-            const verifyProject = observeProject();
-            try {
-                await sendChatMessage('Where do I export a stereo project mix as WAV on desktop?', { mode });
-            } finally {
-                verifyProject();
-            }
+    const stereoExportGuidance =
+        'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown (Whole loaf), set Output channels to Stereo, and choose WAV.';
 
-            expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
-            expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
-            expect(boundary.cloud).toHaveBeenCalledTimes(1);
-            const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
-            expect(systemPrompt).toEqual(expect.any(String));
-            const guidance =
-                'In the desktop app, open Command Palette and choose Export Audio. For a stereo project mix, select Mixdown (Whole loaf), set Output channels to Stereo, and choose WAV.';
-            expect(systemPrompt?.includes(guidance)).toBe(mode === 'explain');
-
-            const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
-            const expectedTools =
-                mode === 'explain'
-                    ? [
-                          'agent.command-index.search',
-                          'analysis.measure',
-                          'answer.respond',
-                          'command.batch.decline',
-                          'project.query',
-                          'recipe.discover',
-                      ]
-                    : expect.arrayContaining(['command.batch.propose']);
-            expect(tools.map((tool) => tool.function.name).sort()).toEqual(expectedTools);
+    async function requestStereoExportGuidance(mode: 'explain' | 'plan') {
+        await selectHostedFixture();
+        const reply = 'Use the export dialog to configure the project mix.';
+        script([[{ ...answer, arguments: { answer: reply, receiptIds: [] } }]]);
+        const verifyProject = observeProject();
+        try {
+            await sendChatMessage('Where do I export a stereo project mix as WAV on desktop?', { mode });
+        } finally {
+            verifyProject();
         }
-    );
+
+        expect(agentRunStore.value?.runs[0]).toMatchObject({ mode, phase: 'completed' });
+        expect(chatStore.value?.messages.at(-1)?.content).toBe(reply);
+        expect(boundary.cloud).toHaveBeenCalledTimes(1);
+        const systemPrompt = boundary.cloud.mock.calls[0]?.[0];
+        expect(systemPrompt).toEqual(expect.any(String));
+        const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
+        return { systemPrompt, toolNames: tools.map((tool) => tool.function.name).sort() };
+    }
+
+    it('supplies desktop stereo WAV export guidance to Explain with only read-only tools', async () => {
+        const { systemPrompt, toolNames } = await requestStereoExportGuidance('explain');
+        expect(systemPrompt).toContain(stereoExportGuidance);
+        expect(toolNames).toEqual([
+            'agent.command-index.search',
+            'analysis.measure',
+            'answer.respond',
+            'command.batch.decline',
+            'project.query',
+            'recipe.discover',
+        ]);
+    });
+
+    it('omits stereo WAV export guidance from Plan and preserves its proposal tool', async () => {
+        const { systemPrompt, toolNames } = await requestStereoExportGuidance('plan');
+        expect(systemPrompt).not.toContain(stereoExportGuidance);
+        expect(toolNames).toContain('command.batch.propose');
+    });
 
     it('carries conditional fader undo guidance through read-only command search receipts', async () => {
         clearHandlerRegistry();
