@@ -33,12 +33,11 @@ import { drawMidiNotePreview, drawWaveformHint, drawWaveformPeaks } from './clip
 import { drawClipLoopMarkers, drawFadeCurves, drawSideCuts } from './clipDrawingMarks';
 import { type ClipCanvas, type ClipRow, type DrawnCanvasClip } from './clipDrawingTypes';
 import {
-    CLIP_LABEL_FONT,
     CLIP_LABEL_INSET_CSS_PX,
     type ClipLabelLayout,
     computeClipLabelLayout,
     fitClipLabel,
-    GENERATING_LABEL_FONT,
+    getClipLabelFont,
     measureFittedLabel,
 } from './clipLabel';
 import { type ClipInk, readTimelinePalette } from './timelinePalette';
@@ -149,16 +148,11 @@ const nameLayout = ({ x, nameRoom, trackY }: DrawnCanvasClip): ClipLabelLayout =
     computeClipLabelLayout({ clipXCssPx: x, clipWidthCssPx: nameRoom, trackYCssPx: trackY });
 
 /** The name as it fits the layout, or null when there is no room. Leaves the context in its font. */
-const fitClipName = (
-    ctx: CanvasRenderingContext2D,
-    name: string,
-    layout: ClipLabelLayout,
-    font: string = CLIP_LABEL_FONT
-): string | null => {
+const fitClipName = (ctx: CanvasRenderingContext2D, name: string, layout: ClipLabelLayout): string | null => {
     if (!layout.visible) {
         return null;
     }
-    ctx.font = font;
+    ctx.font = getClipLabelFont();
     return fitClipLabel(ctx, name, layout.maxWidthCssPx) || null;
 };
 
@@ -265,7 +259,7 @@ function drawGeneratingClip(drawn: DrawnCanvasClip, now: number): void {
 
     // Never faded, on a muted clip either: a faded name cannot be read across the pulse.
     const layout = nameLayout(drawn);
-    const label = fitClipName(ctx, 'Generating...', layout, GENERATING_LABEL_FONT);
+    const label = fitClipName(ctx, 'Generating...', layout);
     drawClipName(ctx, label, layout, palette.clipName.css);
     if (selected) {
         drawSelectionMark(drawn);
