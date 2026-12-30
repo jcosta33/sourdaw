@@ -187,7 +187,11 @@ describe('NotificationToast beside the open history', () => {
     ])('brings a notice back when its action $outcome after the list closed', async ({ settle, feedback }) => {
         const result = Promise.withResolvers<boolean>();
         render(<ToastAndHistory />);
-        notify('Too long to detect', 'warning', { label: 'Bounce', isValid: () => true, execute: () => result.promise });
+        notify('Too long to detect', 'warning', {
+            label: 'Bounce',
+            isValid: () => true,
+            execute: () => result.promise,
+        });
         const dialog = openHistory();
         fireEvent.click(within(dialog).getByRole('button', { name: 'Bounce' }));
         closeHistory();
@@ -204,7 +208,11 @@ describe('NotificationToast beside the open history', () => {
     it('leaves a notice gone when its action succeeds after the list closed', async () => {
         const result = Promise.withResolvers<boolean>();
         render(<ToastAndHistory />);
-        notify('Too long to detect', 'warning', { label: 'Bounce', isValid: () => true, execute: () => result.promise });
+        notify('Too long to detect', 'warning', {
+            label: 'Bounce',
+            isValid: () => true,
+            execute: () => result.promise,
+        });
         const dialog = openHistory();
         fireEvent.click(within(dialog).getByRole('button', { name: 'Bounce' }));
         closeHistory();
