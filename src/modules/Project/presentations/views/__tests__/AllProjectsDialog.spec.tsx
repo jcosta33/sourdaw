@@ -84,6 +84,23 @@ describe('AllProjectsDialog', () => {
         expect(screen.getByRole('button', { name: /Older Song/ })).not.toHaveAttribute('aria-current');
     });
 
+    it('lets a long project name wrap instead of cutting it off', async () => {
+        const name = 'Northern_Lights_suite_second_movement_rough_mix_take_07';
+        const label = 'unreadable_backup_from_the_old_studio_machine_before_the_move';
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(0, { name }),
+            { status: 'unreadable', key: 'sourdaw:project:999', label },
+        ]);
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+
+        // Nothing is laid out here, so the classes that decide wrapping are what can be read.
+        expect(await screen.findByText(name)).toHaveClass('min-w-0', 'break-words');
+        expect(screen.getByText(name)).not.toHaveClass('truncate');
+        expect(screen.getByText(label)).toHaveClass('min-w-0', 'break-words');
+        expect(screen.getByText(label)).not.toHaveClass('truncate');
+    });
+
     it.each([
         ['the browser', false, 'Stored in this browser.'],
         ['the desktop app', true, 'Stored on this computer.'],

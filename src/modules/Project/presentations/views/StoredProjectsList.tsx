@@ -59,11 +59,11 @@ const isActiveEntry = (
 };
 
 const UnreadableStoredProjectRow = ({ entry }: { entry: UnreadableStoredProjectEntry }): ReactElement => (
-    <li className="flex items-center gap-4 px-2">
-        <span className="min-w-0 flex-1 truncate text-[13px] leading-8 text-text-secondary" title={entry.label}>
+    <li className="flex items-start gap-4 px-2">
+        <span className="min-w-0 flex-1 py-[7px] text-[13px] leading-[18px] break-words text-text-secondary">
             {entry.label}
         </span>
-        <Row as="span" gap={1.5} shrink={false} className="text-caption text-state-warning">
+        <Row as="span" gap={1.5} shrink={false} className="h-8 text-caption text-state-warning">
             <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
             Unreadable
         </Row>
@@ -105,17 +105,21 @@ const ReadableStoredProjectRow = ({
                 aria-current={isOpen ? 'true' : undefined}
                 onClick={handleClick}
             >
-                <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                    <span className="truncate text-[13px] leading-7" title={entry.name}>
-                        {entry.name}
+                {/* The mark, the spinner and the time stay on the first line of a name that wraps. */}
+                <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                    <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                        <span className="min-w-0 py-[5px] text-[13px] leading-[18px] break-words">{entry.name}</span>
+                        {isOpen ? <span className="shrink-0 text-caption">Open</span> : null}
                     </span>
-                    {isOpen ? <span className="shrink-0 text-caption">Open</span> : null}
-                </span>
-                {isOpening ? (
-                    <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                ) : null}
-                <span className="shrink-0 text-caption whitespace-nowrap text-text-tertiary">
-                    {formatRelativeTime(entry.updatedAt)}
+                    {isOpening ? (
+                        <Loader2
+                            className="mt-[7px] size-3.5 shrink-0 animate-spin self-start motion-reduce:animate-none"
+                            aria-hidden="true"
+                        />
+                    ) : null}
+                    <span className="shrink-0 text-caption whitespace-nowrap text-text-tertiary">
+                        {formatRelativeTime(entry.updatedAt)}
+                    </span>
                 </span>
             </Button>
         </li>
