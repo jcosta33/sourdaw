@@ -75,7 +75,7 @@ import {
     type MintPermissions,
 } from '../githubAppIdentity.ts';
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
-import { summarizeGateWorkflow } from '../trustedGithubWriteBootstrap.ts';
+import { summarizeGateWorkflow } from '../trusted-github/gate-workflow.ts';
 
 import type { CrossingSinceMeasuredMain, LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 
@@ -132,7 +132,7 @@ async function gateWorkflowSummary(
     calledSources: Record<string, string> = {}
 ): Promise<string> {
     return JSON.stringify(
-        await summarizeGateWorkflow(workflowSource, (usesPath) => {
+        await summarizeGateWorkflow(workflowSource, parse, (usesPath) => {
             const source = calledSources[usesPath];
             if (source === undefined) {
                 throw new Error(`no called-workflow fixture for ${usesPath}`);
@@ -10976,7 +10976,7 @@ describe('gating check names', () => {
     it('derives the gating set from the workflow summary the launcher passed', async () => {
         const names = readGateRequiredCheckNames({
             SOURDAW_TRUSTED_GATE_WORKFLOW: JSON.stringify(
-                await summarizeGateWorkflow(workflow(decide, boundaries, dependencyReview, nightly, gate))
+                await summarizeGateWorkflow(workflow(decide, boundaries, dependencyReview, nightly, gate), parse)
             ),
         });
 
@@ -14251,7 +14251,8 @@ describe('delivery shell boundary', () => {
                         '  gate:',
                         '    name: Gate',
                         '    needs: dependency-review',
-                    ].join('\n')
+                    ].join('\n'),
+                    parse
                 )
             )
         );
