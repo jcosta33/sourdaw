@@ -73,6 +73,35 @@ function retainUnavailablePass(input: Input, pin: Pin | undefined, passId: strin
     return 'retained';
 }
 
+function uncoveredPassRanges(
+    passes: AutomationWritePassComp['passes'],
+    startBeat: number,
+    endBeat: number
+): Array<Pick<Input, 'startBeat' | 'endBeat'>> {
+    const ranges: Array<Pick<Input, 'startBeat' | 'endBeat'>> = [];
+    const ordered = [...passes].sort((left, right) => left.startBeat - right.startBeat);
+    let cursor = startBeat;
+    for (const pass of ordered) {
+        if (pass.endBeat <= cursor) {
+            continue;
+        }
+        if (pass.startBeat >= endBeat) {
+            break;
+        }
+        if (pass.startBeat > cursor) {
+            ranges.push({ startBeat: cursor, endBeat: pass.startBeat });
+        }
+        cursor = Math.max(cursor, pass.endBeat);
+        if (cursor >= endBeat) {
+            break;
+        }
+    }
+    if (cursor < endBeat) {
+        ranges.push({ startBeat: cursor, endBeat });
+    }
+    return ranges;
+}
+
 function prepareGainPass(lane: AutomationLane, input: Input, passId: string) {
     const { points, startBeat, endBeat } = input;
     const thinned = simplifyGesturePoints(points).map((point, index) => ({
@@ -89,14 +118,15 @@ function prepareGainPass(lane: AutomationLane, input: Input, passId: string) {
     }
     const existingPasses = lane.writePassComp?.passes ?? [];
     const passes: AutomationWritePassComp['passes'] = [...existingPasses];
-    if (lane.writePassComp === undefined && lane.points.length > 0) {
-        passes.push({
-            id: crypto.randomUUID(),
-            kind: 'original',
-            startBeat,
-            endBeat,
-            points: structuredClone(lane.points),
-        });
+    if (lane.points.length > 0) {
+        for (const range of uncoveredPassRanges(existingPasses, startBeat, endBeat)) {
+            passes.push({
+                id: crypto.randomUUID(),
+                kind: 'original',
+                ...range,
+                points: structuredClone(lane.points),
+            });
+        }
     }
     const precedingIndex = merged.findLastIndex((point) => point.beat < startBeat);
     const followingIndex = merged.findIndex((point) => point.beat > endBeat);
