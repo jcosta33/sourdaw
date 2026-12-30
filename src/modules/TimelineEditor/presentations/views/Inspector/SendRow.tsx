@@ -33,7 +33,12 @@ function formatSendLevel(level: number): string {
 
 /** Typed decibels as the row reads them, `-inf` or `-∞` being silence; `null` for anything else. */
 function parseSendDb(text: string): number | null {
-    const figure = text.trim().replace(/\s*db$/i, '');
+    // A decimal comma and a typographic minus say the same figure.
+    const figure = text
+        .trim()
+        .replace(/\s*db$/i, '')
+        .replace(',', '.')
+        .replace(/^\u2212/, '-');
     if (/^-\s*(?:∞|inf)$/i.test(figure)) {
         return Number.NEGATIVE_INFINITY;
     }

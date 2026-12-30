@@ -297,6 +297,8 @@ describe('SendsEditor focus and presses', () => {
         { typed: '-inf', level: 0 },
         { typed: '-70', level: 0 },
         { typed: '+6', level: 1 },
+        { typed: '-6,5', level: dbToGain(-6.5) },
+        { typed: '\u22126', level: dbToGain(-6) },
     ])('reads a typed $typed as decibels and writes it once', async ({ typed, level }) => {
         writeProject([{ ...silentSend, level: 0.5 }]);
         render(<InspectedSends />);
