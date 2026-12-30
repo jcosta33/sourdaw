@@ -43,6 +43,8 @@ const prefixesWithoutMerging = [
 // Tailwind builds no utility from it.
 const tokensWithoutMerging = [
     '--screen-dim-alpha',
+    '--virtual-key-held-min-lightness',
+    '--virtual-key-held-max-lightness',
     '--inset-tint-top',
     '--inset-tint-bottom',
     '--timeline-section-line-mix',
@@ -84,6 +86,10 @@ const tokensWithoutMerging = [
     '--pad-step-chroma-rise',
     '--pad-step-ink-flip',
     '--pad-step-shadow-now',
+    '--piano-roll-note-edge-share',
+    '--piano-roll-ghost-share',
+    '--piano-roll-fine-line-width',
+    '--piano-roll-silent-share',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
