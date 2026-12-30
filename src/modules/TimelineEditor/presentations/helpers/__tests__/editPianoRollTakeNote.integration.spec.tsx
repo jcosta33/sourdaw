@@ -1647,9 +1647,13 @@ describe('selected piano roll Command callbacks', () => {
         expect(takeAfter?.startBeat).toBe(0);
         expect(baseAfter?.startBeat).toBe(0);
         expect(baseAfter!.velocity).toBeGreaterThan(takeAfter!.velocity);
-        expect(undoStore.value!.past.length).toBe(historyLength + 1);
+        const entries = undoStore.value!.past.slice(historyLength);
+        expect(entries).toHaveLength(2);
+        expect(entries.map((entry) => entry.kind)).toEqual(['action', 'action']);
+        expect(entries[0]?.groupId).toBeDefined();
+        expect(entries[1]?.groupId).toBe(entries[0]?.groupId);
 
-        await undo();
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
         expect(rows()).toEqual(beforeTakes);
         expect(midiStore.value?.notesByClipId.clip).toEqual(beforeBase);
     });
@@ -1694,9 +1698,13 @@ describe('selected piano roll Command callbacks', () => {
         expect(baseAfter!.velocity).toBeGreaterThan(takeAfter!.velocity);
         expect(Math.abs(takeAfter!.startBeat - 9.4)).toBeLessThanOrEqual(0.125);
         expect(Math.abs(baseAfter!.startBeat - baseGapRow.startBeat)).toBeLessThanOrEqual(0.125);
-        expect(undoStore.value!.past.length).toBe(historyLength + 1);
+        const entries = undoStore.value!.past.slice(historyLength);
+        expect(entries).toHaveLength(2);
+        expect(entries.map((entry) => entry.kind)).toEqual(['action', 'action']);
+        expect(entries[0]?.groupId).toBeDefined();
+        expect(entries[1]?.groupId).toBe(entries[0]?.groupId);
 
-        await undo();
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
         expect(rows()).toEqual(takeBefore);
         expect(midiStore.value?.notesByClipId.clip).toEqual(baseBefore);
     });

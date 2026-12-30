@@ -21,7 +21,14 @@ export type MidiNoteMenuTransform =
     | { kind: 'scale-velocity'; factor: number }
     | { kind: 'set-velocity'; velocity: number }
     | { kind: 'snap-scale' }
-    | { kind: 'humanize'; timingAmount: number; seed: number; velocityAmount?: number; selected?: boolean }
+    | {
+          kind: 'humanize';
+          timingAmount: number;
+          seed: number;
+          velocityAmount?: number;
+          selected?: boolean;
+          contourOnsets?: ReadonlyMap<MidiNote, number>;
+      }
     | { kind: 'strum'; direction: 'up' | 'down'; amount: number; soundingEndBeats: readonly number[] };
 
 function projectHumanizeMenuNotes(
@@ -34,7 +41,8 @@ function projectHumanizeMenuNotes(
         velocityAmount: transform.velocityAmount ?? transform.timingAmount,
         seed: transform.seed,
         noteIds: transform.selected ? notes.map((note) => note.id) : undefined,
-        clampStart: false,
+        clampStart: transform.selected ? undefined : false,
+        contourOnsets: transform.contourOnsets,
     });
 }
 

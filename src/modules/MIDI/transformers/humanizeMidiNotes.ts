@@ -11,6 +11,7 @@ export function humanizeMidiNotes({
     seed,
     noteIds,
     clampStart,
+    contourOnsets,
 }: {
     notes: readonly MidiNote[];
     timingAmount: number;
@@ -18,6 +19,7 @@ export function humanizeMidiNotes({
     seed: number;
     noteIds?: readonly string[];
     clampStart?: boolean;
+    contourOnsets?: ReadonlyMap<MidiNote, number>;
 }): MidiNote[] {
     const rng = createSeededRandom(seed);
     if (noteIds !== undefined) {
@@ -29,13 +31,14 @@ export function humanizeMidiNotes({
         }
         let minPitch = first.pitch;
         let maxPitch = minPitch;
-        let minStart = first.startBeat;
+        let minStart = contourOnsets?.get(first) ?? first.startBeat;
         let maxStart = minStart;
         for (const note of selected) {
             minPitch = Math.min(minPitch, note.pitch);
             maxPitch = Math.max(maxPitch, note.pitch);
-            minStart = Math.min(minStart, note.startBeat);
-            maxStart = Math.max(maxStart, note.startBeat);
+            const onset = contourOnsets?.get(note) ?? note.startBeat;
+            minStart = Math.min(minStart, onset);
+            maxStart = Math.max(maxStart, onset);
         }
         const pitchRange = maxPitch - minPitch;
         const startRange = maxStart - minStart;
@@ -48,7 +51,8 @@ export function humanizeMidiNotes({
             if (pitchRange > 0) {
                 contour = ((note.pitch - minPitch) / pitchRange) * 2 - 1;
             } else if (startRange > 0) {
-                contour = Math.cos(((note.startBeat - minStart) / startRange) * Math.PI) * 0.5;
+                const onset = contourOnsets?.get(note) ?? note.startBeat;
+                contour = Math.cos(((onset - minStart) / startRange) * Math.PI) * 0.5;
             }
             return {
                 ...note,

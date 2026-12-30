@@ -198,16 +198,16 @@ function humanizeSelectedTakeNotes(
             action: (replacement: MidiNote) => baseRowAction(clipId, owner.row, replacement),
         })),
     ];
-    const displayed = views.map(({ owner }) => ({ ...owner.row, startBeat: owner.displayedStartBeat }));
-    const transformed = projectMidiNoteMenuTransform(displayed, transform);
+    const sourceRows = views.map(({ owner }) => owner.row);
+    const contourOnsets = new Map(views.map(({ owner }) => [owner.row, owner.displayedStartBeat]));
+    const transformed = projectMidiNoteMenuTransform(sourceRows, { ...transform, contourOnsets });
     const actions: (RowAction | BaseRowAction)[] = [];
-    for (const [index, { owner, action }] of views.entries()) {
+    for (const [index, { action }] of views.entries()) {
         const output = transformed[index];
         if (!output) {
             return null;
         }
-        const delta = output.startBeat - owner.displayedStartBeat;
-        actions.push(action({ ...owner.row, startBeat: owner.row.startBeat + delta, velocity: output.velocity }));
+        actions.push(action(output));
     }
     return actions;
 }
