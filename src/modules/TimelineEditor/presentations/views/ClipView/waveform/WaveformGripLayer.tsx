@@ -1,6 +1,5 @@
 import { type MouseEvent, type ReactElement } from 'react';
 
-import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { type Clip } from '#/modules/Arrangement/stores';
 import { cn } from '#/utils/Styles/cn';
 
@@ -38,12 +37,15 @@ type WaveformGripLayerProps = {
     onContextMenu: (event: MouseEvent<HTMLElement>) => void;
 };
 
-/** The clip with the dragged edge where the pointer has it, for placing that edge's grip. */
-const placedClip = (clip: Clip, drag: GripDrag | null): Clip => {
-    if (drag?.kind === 'start') {
+/** Where one grip is placed from: only a dragged edge's own grip leaves the clip before release. */
+const placedClip = (kind: GripKind, clip: Clip, drag: GripDrag | null): Clip => {
+    if (drag?.kind !== kind) {
+        return clip;
+    }
+    if (drag.kind === 'start') {
         return { ...clip, startBeat: drag.value };
     }
-    if (drag?.kind === 'end') {
+    if (drag.kind === 'end') {
         return { ...clip, endBeat: drag.value };
     }
     return clip;
@@ -60,7 +62,7 @@ type GripProps = WaveformGripLayerProps & { kind: GripKind; layout: WaveformLayo
 
 const Grip = (props: GripProps): ReactElement => {
     const { kind, clip, grips, beatWidth, layout, formatPosition, onContextMenu } = props;
-    const shown = placedClip(clip, grips.drag);
+    const shown = placedClip(kind, clip, grips.drag);
     const rect = gripRect(kind, { clip: shown, beatWidth, layout });
     const range = readGripRange(kind, clip);
     const value = gripValue(kind, shown);
@@ -76,11 +78,7 @@ const Grip = (props: GripProps): ReactElement => {
             aria-valuemax={range.max}
             aria-valuenow={value}
             aria-valuetext={describeValue(kind, value, formatPosition)}
-            className={cn(
-                'pointer-events-auto absolute cursor-ew-resize touch-none rounded-[2px]',
-                FOCUS_ROW_CLASS_NAME,
-                'outline-hidden focus-visible:outline-solid'
-            )}
+            className="group pointer-events-auto absolute cursor-ew-resize touch-none outline-none"
             style={{
                 left: rect.left - GRIP_REACH,
                 top: rect.top - GRIP_REACH,
@@ -98,20 +96,31 @@ const Grip = (props: GripProps): ReactElement => {
         >
             <div
                 aria-hidden="true"
-                className="absolute bg-[var(--color-piano-roll-ink)] outline-1 outline-[var(--color-piano-roll-row)] forced-colors:bg-[CanvasText]"
+                className={cn(
+                    'absolute bg-[var(--color-piano-roll-ink)] outline-1 outline-[var(--color-piano-roll-row)]',
+                    'group-focus-visible:outline-offset-1 group-focus-visible:outline-ring',
+                    'forced-colors:bg-[CanvasText] forced-colors:outline-none',
+                    'forced-colors:group-focus-visible:outline-solid'
+                )}
                 style={{ left: GRIP_REACH, top: GRIP_REACH, width: rect.width, height: rect.height }}
             />
         </div>
     );
 };
 
-const DragReadout = (props: WaveformGripLayerProps & { layout: WaveformLayout }): ReactElement | null => {
-    const { clip, grips, beatWidth, height, layout, formatPosition } = props;
+type DragReadoutProps = WaveformGripLayerProps & {
+    layout: WaveformLayout;
+    labelled: readonly GripKind[];
+};
+
+const DragReadout = (props: DragReadoutProps): ReactElement | null => {
+    const { clip, grips, beatWidth, height, layout, formatPosition, labelled } = props;
     const drag = grips.drag;
-    if (!drag?.moved) {
+    // A fade's label already says what its tip would.
+    if (!drag?.moved || labelled.includes(drag.kind)) {
         return null;
     }
-    const rect = gripRect(drag.kind, { clip: placedClip(clip, drag), beatWidth, layout });
+    const rect = gripRect(drag.kind, { clip: placedClip(drag.kind, clip, drag), beatWidth, layout });
     let tipTop = rect.top + rect.height + TIP_GAP;
     let text = formatBeats(drag.value);
     if (!isFadeGrip(drag.kind)) {
@@ -173,7 +182,7 @@ export const WaveformGripLayer = (input: WaveformGripLayerInput): ReactElement |
             {GRIP_KINDS.map((kind) => (
                 <Grip key={kind} {...props} kind={kind} layout={layout} />
             ))}
-            <DragReadout {...props} layout={layout} />
+            <DragReadout {...props} layout={layout} labelled={labels.map((label) => label.kind)} />
         </>
     );
 };

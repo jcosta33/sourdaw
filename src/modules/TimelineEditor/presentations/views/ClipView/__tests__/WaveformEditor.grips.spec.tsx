@@ -148,7 +148,7 @@ describe('WaveformEditor grips', () => {
         renderClip();
 
         const element = dragTo('Fade in length', 5 * BEAT + 3, 6 * BEAT + 3, FADE_Y);
-        expect(screen.getByTestId('waveform-grip-tip')).toHaveTextContent('2 beats');
+        expect(screen.getByText('Fade in 2 beats')).toBeInTheDocument();
         expect(executeUserAppAction).not.toHaveBeenCalled();
         release(element);
 
@@ -208,6 +208,41 @@ describe('WaveformEditor grips', () => {
             type: 'trimClipStart',
             payload: { clipId: 'clip-a', newStartBeat: 6 },
         });
+    });
+
+    it.each([
+        { edge: 'Clip start', fade: 'Fade in length', fromX: 4 * BEAT, toX: 6 * BEAT },
+        { edge: 'Clip end', fade: 'Fade out length', fromX: 20 * BEAT, toX: 18 * BEAT },
+    ])('leaves the fades and their labels in place while $edge is dragged', ({ edge, fade, fromX, toX }) => {
+        renderClip({ endBeat: 20, fadeOutBeats: 3 });
+        const edgeLeft = grip(edge).style.left;
+        const fadeLeft = grip(fade).style.left;
+        const fadeValue = grip(fade).getAttribute('aria-valuenow');
+        const labelLefts = (): string[] => screen.getAllByText(/^Fade (in|out) /).map((label) => label.style.left);
+        const before = labelLefts();
+
+        dragTo(edge, fromX, toX, EDGE_Y);
+
+        expect(grip(edge).style.left).not.toBe(edgeLeft);
+        expect(grip(fade).style.left).toBe(fadeLeft);
+        expect(grip(fade)).toHaveAttribute('aria-valuenow', fadeValue);
+        expect(before).toHaveLength(2);
+        expect(labelLefts()).toEqual(before);
+    });
+
+    it('shows a fade tip only while the dragged fade has no label', () => {
+        const clip = renderClip();
+        const labelled = dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+        expect(screen.queryByTestId('waveform-grip-tip')).not.toBeInTheDocument();
+
+        fireEvent.pointerMove(labelled, { clientX: 4 * BEAT, clientY: FADE_Y, pointerId: POINTER });
+        expect(screen.getByTestId('waveform-grip-tip')).toHaveTextContent('0 beats');
+        fireEvent.pointerCancel(labelled, { pointerId: POINTER });
+
+        // Two beats long: the two labels would touch, so neither is drawn.
+        storeClip({ ...clip, endBeat: 6, fadeInBeats: 0.25, fadeOutBeats: 1 });
+        dragTo('Fade in length', 4.25 * BEAT, 5 * BEAT, FADE_Y);
+        expect(screen.getByTestId('waveform-grip-tip')).toHaveTextContent('1 beat');
     });
 
     it.each([
