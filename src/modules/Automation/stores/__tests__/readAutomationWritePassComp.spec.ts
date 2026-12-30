@@ -1,7 +1,8 @@
-import { change, clone, from, getConflicts, load, merge, save } from '@automerge/automerge';
+import { change, clone, from, getConflicts, getObjectId, load, merge, save } from '@automerge/automerge';
 import { describe, expect, it } from 'vitest';
 
 import { reconcileCrdtSlot } from '#/infra/store/storage/reconcileCrdtSlot';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 
 import {
     type AutomationLane,
@@ -100,13 +101,19 @@ describe('recorded automation source conflicts', () => {
         const original = lane();
         const captured = comp('capture', 0.4);
         const after = { ...original, points: captured.editPoints, writePassComp: captured };
+        const base = from({ automation: { lanes: [original] } });
+        const pin = {
+            laneId: original.id,
+            rootIdentity: captureProjectRootIdentity(),
+            laneObjectId: getObjectId(base.automation.lanes[0]!),
+        };
         let metadata: ReturnType<typeof metadataHooks.capture> = null;
-        configured.withRecordingWrite(original, after, () => {
+        configured.withRecordingWrite({ before: original, after, pin }, () => {
             metadata = metadataHooks.capture({ operation: 'set' });
         });
         expect(metadata).not.toBeNull();
         expect(metadataHooks.capture({ operation: 'set' })).toBeNull();
-        const base = from({ automation: { lanes: [original] } });
+        expect(() => validate({ doc: base, key: 'automation', metadata })).not.toThrow();
         const peer = change(base, (document) => {
             document.automation.lanes[0]!.points[0]!.value = 0.9;
         });

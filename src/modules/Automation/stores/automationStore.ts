@@ -8,6 +8,7 @@ import {
     type AutomationPoint,
     type ClipAutomationMode,
 } from '../models/Automation';
+import { type GainRecordingLaneIdentity } from '../models/AutomationRecordingHistory';
 import { isAutomationWritePassComp } from '../services/isAutomationWritePassComp';
 
 import { createAutomationWritePassStorageHooks } from './createAutomationWritePassStorageHooks';
@@ -503,8 +504,12 @@ export function flushAutomationRecordingWrite(): void {
     automationStorage.flushPendingUnscopedWrite();
 }
 
-export function stageAutomationRecordedLane(before: AutomationLane, after: AutomationLane): void {
-    writePassStorage.withRecordingWrite(before, after, () => {
+export function stageAutomationRecordedLane(
+    before: AutomationLane,
+    after: AutomationLane,
+    pin: GainRecordingLaneIdentity
+): void {
+    writePassStorage.withRecordingWrite({ before, after, pin }, () => {
         const state = automationStore.value;
         if (!state) {
             throw new Error('Automation recording has no current projection.');

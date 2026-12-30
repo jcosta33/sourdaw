@@ -1,9 +1,13 @@
+import { getObjectId } from '@automerge/automerge';
+
 import { detachAutomergeJsonValue } from '#/infra/store/storage/automergeStorageJsonValue';
 import { type AutomergeStorageOptions } from '#/infra/store/storage/automergeStorageTypes';
 import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/createAutomergeStorage';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type AutomationPoint } from '../models/Automation';
+import { type GainRecordingLaneIdentity } from '../models/AutomationRecordingHistory';
 
 import { type AutomationStoreState } from './automationStore';
 import { readAutomationWritePassComp } from './readAutomationWritePassComp';
@@ -12,7 +16,12 @@ type LaneCapture = {
     points: AutomationPoint[];
     comp: AutomationStoreState['lanes'][number]['writePassComp'] | null;
 };
-type CompoundWrite = { laneId: string; before: LaneCapture | null; after: LaneCapture | null };
+type CompoundWrite = { pin: GainRecordingLaneIdentity; before: LaneCapture | null; after: LaneCapture | null };
+type RecordingWrite = {
+    before: AutomationStoreState['lanes'][number];
+    after: AutomationStoreState['lanes'][number];
+    pin: GainRecordingLaneIdentity;
+};
 type Hooks = Pick<
     AutomergeStorageOptions<AutomationStoreState, CompoundWrite[]>,
     'readRawCrdtValues' | 'mutateCrdtWithMetadata' | 'writeMetadata' | 'validateBeforeMutation'
@@ -45,15 +54,24 @@ function withoutComp(state: Partial<AutomationStoreState> | null): Partial<Autom
 }
 
 function combineRecordingWrites(current: CompoundWrite[] | null, captured: CompoundWrite[]): CompoundWrite[] {
-    const combined = new Map((current ?? []).map((write) => [write.laneId, write]));
+    const combined = new Map((current ?? []).map((write) => [write.pin.laneId, write]));
     for (const write of captured) {
-        const previous = combined.get(write.laneId);
-        if (previous && !valuesEqual(previous.after, write.before)) {
+        const previous = combined.get(write.pin.laneId);
+        if (previous && (!valuesEqual(previous.after, write.before) || !valuesEqual(previous.pin, write.pin))) {
             throw new AutomergeStorageWriteConflictError('Recorded automation changed between compound writes.');
         }
-        combined.set(write.laneId, { ...write, before: previous === undefined ? write.before : previous.before });
+        combined.set(write.pin.laneId, { ...write, before: previous === undefined ? write.before : previous.before });
     }
     return [...combined.values()];
+}
+
+function hasRecordingAuthority(lane: unknown, pin: GainRecordingLaneIdentity): lane is Record<string, unknown> {
+    return (
+        isRecord(lane) &&
+        typeof pin.laneObjectId === 'string' &&
+        pin.rootIdentity === captureProjectRootIdentity() &&
+        getObjectId(lane) === pin.laneObjectId
+    );
 }
 
 function validateRecordingWrites({ doc, key, metadata }: ValidationInput, isPoint: PointParser): void {
@@ -63,16 +81,16 @@ function validateRecordingWrites({ doc, key, metadata }: ValidationInput, isPoin
     const raw = doc[key];
     const lanes: unknown[] = isRecord(raw) && Array.isArray(raw.lanes) ? raw.lanes : [];
     for (const write of metadata) {
-        const matches = lanes.filter((lane) => isRecord(lane) && lane.id === write.laneId);
+        const matches = lanes.filter((lane) => isRecord(lane) && lane.id === write.pin.laneId);
         const lane = matches[0];
-        let actual: { points: unknown; comp: LaneCapture['comp'] } | null = null;
-        if (isRecord(lane)) {
-            actual = {
-                points: detachAutomergeJsonValue(lane.points),
-                comp: readAutomationWritePassComp(lane, isPoint) ?? null,
-            };
+        if (matches.length !== 1 || !hasRecordingAuthority(lane, write.pin)) {
+            throw new AutomergeStorageWriteConflictError('The recorded automation owner changed before publication.');
         }
-        if (matches.length > 1 || !valuesEqual(actual, write.before)) {
+        const actual = {
+            points: detachAutomergeJsonValue(lane.points),
+            comp: readAutomationWritePassComp(lane, isPoint) ?? null,
+        };
+        if (!valuesEqual(actual, write.before)) {
             throw new AutomergeStorageWriteConflictError('The recorded automation lane changed before publication.');
         }
     }
@@ -164,13 +182,12 @@ export function createAutomationWritePassStorageHooks(isPoint: PointParser) {
     };
     return {
         options,
-        withRecordingWrite(
-            before: AutomationStoreState['lanes'][number],
-            after: AutomationStoreState['lanes'][number],
-            write: () => void
-        ): void {
+        withRecordingWrite({ before, after, pin }: RecordingWrite, write: () => void): void {
+            if (before.id !== pin.laneId || after.id !== pin.laneId) {
+                throw new AutomergeStorageWriteConflictError('The recorded automation owner does not match its lane.');
+            }
             const previous = recordingIntent;
-            recordingIntent = [{ laneId: before.id, before: captureLane(before), after: captureLane(after) }];
+            recordingIntent = [{ pin: structuredClone(pin), before: captureLane(before), after: captureLane(after) }];
             try {
                 write();
             } finally {
