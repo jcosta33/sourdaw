@@ -12,14 +12,14 @@ describe('elastic editor actions', () => {
         fillCommandRegisteredPorts();
         clearHandlerRegistry();
         clearUndoHistory();
-        elasticAudioStore.set({ ...defaultElasticAudioState });
+        elasticAudioStore.set(defaultElasticAudioState);
         registerHandlerMap(getElasticAudioHandlers());
     });
 
     afterEach(() => {
         clearHandlerRegistry();
         clearUndoHistory();
-        elasticAudioStore.set({ ...defaultElasticAudioState });
+        elasticAudioStore.set(defaultElasticAudioState);
     });
 
     it('opens, changes tools and closes the editor through public actions', async () => {
