@@ -24,13 +24,6 @@ const STOP_PATH = 'M1.5 1.5h7v7h-7z';
 const FIT_TEXT_CLASS_NAME = 'text-foreground';
 const NO_FIT_TEXT_CLASS_NAME = 'text-text-tertiary';
 
-/** The preview glyphs: a play triangle and a stop square on the same 10-unit box. */
-const PLAY_PATH = 'M2 .8V9.2L9 5z';
-const STOP_PATH = 'M1.5 1.5h7v7h-7z';
-
-const FIT_TEXT_CLASS_NAME = 'text-foreground';
-const NO_FIT_TEXT_CLASS_NAME = 'text-text-tertiary';
-
 type SampleRowProps = {
     sample: SampleRecord;
     /** How this sample's tempo and key compare with the song. */
