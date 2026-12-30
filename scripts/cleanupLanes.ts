@@ -285,21 +285,6 @@ export function reconcileCleanupRecord(port: CleanupPort, key: string): CleanupO
                 reason: `terminal reconciliation refused: ${cleanupFailureReason(error)}`,
             };
         }
-        try {
-            if (!removedWorktreeAbsent(record, port)) {
-                return {
-                    ...reconciliationOutcome(record),
-                    status: 'protected',
-                    reason: 'path is live or registered; custody preserved',
-                };
-            }
-        } catch (error) {
-            return {
-                ...reconciliationOutcome(record),
-                status: 'protected',
-                reason: `terminal reconciliation refused: ${cleanupFailureReason(error)}`,
-            };
-        }
         record.status = 'reconciled';
         record.reason =
             `${record.reason}; terminal reconciliation confirmed the exact path is absent and unregistered; ` +
