@@ -99,10 +99,10 @@ function buildSyncAcceptanceHooks(
             if (senderIsHost) {
                 return true;
             }
-            // §fix-7 — Branch metadata is host-authoritative. A non-host sender
-            // may never rewrite every joiner's branch list. This is a
-            // structural single-writer rule for one document, not a
-            // per-peer permission: every other document stays open to write.
+            // Branch metadata is host-authoritative. A non-host sender may never
+            // rewrite every joiner's branch list. This is a structural
+            // single-writer rule for one document, not a per-peer permission:
+            // every other document stays open to write.
             if (docId === DOC_BRANCHES) {
                 return false;
             }
@@ -127,15 +127,14 @@ function buildSyncAcceptanceHooks(
  * host-authoritative and (2) surface persistence failures.
  *
  * There is deliberately no per-peer permission check here. An invite string
- * grants unconditional write access to the project: any peer that completes
- * the WebRTC handshake may mutate the root document and any branch content
- * document, with no role, capability or approval step in between. See
- * `generateInvite` and ADR 0016 (ruling 4) — a role scaffold with `viewer`
- * and `transport-controller` tiers used to sit at this call site, was never
- * reachable (`editor` was the only state ever granted), and was deleted
- * rather than left implying an enforcement that did not exist. Restricting
- * what a peer may do requires building and enforcing a real permission
- * model, not re-reading a role off the sync path.
+ * (`generateInvite`) grants unconditional write access to the project: any
+ * peer that completes the WebRTC handshake may mutate the root document and
+ * any branch content document, with no role, capability or approval step in
+ * between. A role scaffold with `viewer` and `transport-controller` tiers used
+ * to sit at this call site, was never reachable (`editor` was the only state
+ * ever granted), and was deleted rather than left implying an enforcement that
+ * did not exist. Restricting what a peer may do requires building and
+ * enforcing a real permission model, not re-reading a role off the sync path.
  */
 function buildAutomergeSyncHooks(
     owner: InstalledSessionOwner,

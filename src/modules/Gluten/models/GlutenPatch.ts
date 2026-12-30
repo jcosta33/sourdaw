@@ -28,12 +28,10 @@ export const SC_LPF_FREQ_RANGE = { min: 1000, max: 20_000 } as const;
  * the [1, 4] range first.
  *
  * This is the panel's copy of the law the Arrangement descriptor now declares
- * for every other surface (`GlutenDescriptor.ts` `legalSet`, resolution
- * `floor`) and that `ConfigurableOversample::set_rate` mirrors in Rust. The
- * three used to disagree: this floored 3 to 2, the descriptor declared 3 legal,
- * and the engine sent it up to 4x. `GlutenPatch.spec.ts` holds this and the
- * descriptor together; `DeviceLegalParameterValues.json` holds the descriptor
- * and the engine together.
+ * for every other surface (`legalSet`, resolution `floor`) and that
+ * `ConfigurableOversample::set_rate` mirrors in Rust. The three used to
+ * disagree: this floored 3 to 2, the descriptor declared 3 legal, and the
+ * engine sent it up to 4x.
  */
 export function clampOversampling(value: number): OversamplingFactor {
     if (value <= 1) {
@@ -191,8 +189,8 @@ export const DEFAULT_PATCH: GlutenPatch = {
     // an oversampled path that does not run, with the click back to 1× refused —
     // and engaging a FET or Diode Stage two would have made a 2× nobody chose
     // real. The seven FET and Diode presets state `oversampling: 2` themselves
-    // so none of them changes what it renders. `GlutenDescriptor`'s declared
-    // default moves with this.
+    // so none of them changes what it renders. The Arrangement descriptor's
+    // declared default moves with this.
     oversampling: 1,
     lookahead: 0,
     scLpfFreq: 20000,
