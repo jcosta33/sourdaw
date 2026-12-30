@@ -82,7 +82,7 @@ describe('Sidebar route focus across browser tabs', () => {
 
         fireEvent.click(screen.getByRole('tab', { name: 'Instruments' }));
         expect(screen.getByRole('button', { name: /^My Presets/ })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /, back$/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /back$/i })).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
         expect(screen.getByRole('button', { name: 'EQ & Filter, back' })).toBeInTheDocument();
@@ -108,7 +108,7 @@ describe('Sidebar route focus across browser tabs', () => {
 
         fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
         expect(screen.getByRole('button', { name: 'EQ & Filter' })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /, back$/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /back$/i })).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Instruments' }));
         expect(screen.getByRole('button', { name: 'My Presets, back' })).toBeInTheDocument();

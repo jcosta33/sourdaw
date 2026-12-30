@@ -301,7 +301,7 @@ describe('Sidebar', () => {
         const panel = screen.getByRole('tabpanel', { name: 'Effects' });
         expect(within(panel).getByTestId('effects-tab')).toBeInTheDocument();
         expect(screen.queryByTestId('macros-panel')).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /, back$/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /back$/i })).not.toBeInTheDocument();
         expect(screen.getByRole('tab', { name: 'Effects' })).toHaveFocus();
     });
 
@@ -330,7 +330,7 @@ describe('Sidebar', () => {
         const panel = screen.getByRole('tabpanel', { name: tab.name });
         expect(within(panel).getByTestId(tab.contentTestId)).toBeInTheDocument();
         expect(screen.queryByTestId('macros-panel')).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /, back$/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /back$/i })).not.toBeInTheDocument();
     });
 
     it('should expose the sections as tabs that control a panel labelled by the selected tab', () => {
