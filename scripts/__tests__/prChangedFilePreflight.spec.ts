@@ -142,6 +142,25 @@ it(
 );
 
 it(
+    'reports when hosted formatting suggestions are omitted for oversized input',
+    () => {
+        const f = fixture();
+        const source = `export const value = 1;${' '.repeat(65 * 1024)}\n`;
+        f.write('src/oversized.ts', source);
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stdout + result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('[warn] src/oversized.ts');
+        expect(output).toContain(
+            'Prettier suggestion omitted for "src/oversized.ts": file exceeds the 64 KiB diagnostic input limit.'
+        );
+        expect(readFileSync(join(f.root, 'src/oversized.ts'), 'utf8')).toBe(source);
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
     'keeps formatting diagnostics unchanged outside GitHub Actions',
     () => {
         const f = fixture();
