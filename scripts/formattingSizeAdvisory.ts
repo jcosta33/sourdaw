@@ -40,9 +40,13 @@ export function shouldWarnFormattingGrowth(
 
 export function formattingGrowthWarnings(rows: readonly FormattingSizeRow[], sizes: ReadonlyMap<string, number | undefined>): string[] {
     return rows
-        .filter((row) => row.category === 'test' && isFormattingTarget(row.path))
+        .filter(isFormattingAdvisoryRow)
         .filter((row) =>
             shouldWarnFormattingGrowth(row.old?.oid, row.next?.oid, (objects) => new Map(objects.map((object) => [object, sizes.get(object)])))
         )
         .map((row) => row.path);
+}
+
+export function isFormattingAdvisoryRow(row: FormattingSizeRow): boolean {
+    return row.category === 'test' && isFormattingTarget(row.path);
 }

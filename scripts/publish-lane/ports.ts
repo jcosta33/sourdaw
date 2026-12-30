@@ -33,7 +33,7 @@ import {
 } from '../pullRequestReadiness.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite, sharedConfigWriteEnv } from '../sharedGitConfig.ts';
-import { formattingGrowthWarnings } from '../formattingSizeAdvisory.ts';
+import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, formattingGrowthWarnings, isFormattingAdvisoryRow } from '../formattingSizeAdvisory.ts';
 import {
     assertStackAcyclic,
     parseStackParents,
@@ -251,11 +251,16 @@ function createGitWritePort(
                     console.log('Consider splitting independent changes.');
                 }
                 const formattingRows = result.rows;
-                const objects = formattingRows.flatMap((row) => [row.old?.oid, row.next?.oid]).filter((oid): oid is string => oid !== undefined);
+                const objects = formattingRows
+                    .filter(isFormattingAdvisoryRow)
+                    .flatMap((row) => [row.old?.oid, row.next?.oid])
+                    .filter((oid): oid is string => oid !== undefined);
                 const sizes = readBlobSizes(lane, objects, shell.executables.git);
                 const warnings = formattingGrowthWarnings(formattingRows, sizes);
                 if (warnings.length > 0) {
-                    console.log(`Formatting diagnostic advisory: ${warnings.join(', ')} exceed the 64 KiB suggestion limit.`);
+                    console.log(
+                        `Formatting diagnostic advisory: ${warnings.join(', ')} exceed the ${FORMAT_DIAGNOSTIC_BYTE_LIMIT} byte suggestion limit.`
+                    );
                 }
             } catch {
                 console.log('PR size advisory unavailable. Publication will continue.');
