@@ -1,8 +1,4 @@
-import {
-    MANUAL_TEST_REPORT_PROMPT,
-    parseManualTestReport,
-    type ManualTestReport,
-} from './deliveryReceipt.ts';
+import { MANUAL_TEST_REPORT_PROMPT, parseManualTestReport, type ManualTestReport } from './deliveryReceipt.ts';
 import { fail } from './prContract.ts';
 
 export const DELIVER_USAGE = [

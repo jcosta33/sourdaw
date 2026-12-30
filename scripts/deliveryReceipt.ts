@@ -318,9 +318,7 @@ export function assertManualTestReportForHead(
     head: string
 ): asserts report is ManualTestReport {
     if (report === undefined) {
-        fail(
-            `open delivery requires --manual-test-report with the reviewed head. ${MANUAL_TEST_REPORT_PROMPT}`
-        );
+        fail(`open delivery requires --manual-test-report with the reviewed head. ${MANUAL_TEST_REPORT_PROMPT}`);
     }
     if (report.head !== head) {
         fail('manual test report is for a different head than the live pull request');
