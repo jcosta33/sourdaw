@@ -14,16 +14,14 @@ use crate::timeline::BuiltinParamName;
 /// different rates would not be the pair the guard means to run.
 const PROOF_GUARD_RATE: f32 = 48_000.0;
 
-/// `MasteringEq`'s `LowShelf` band type
-/// (`crates/daw-dsp/src/proof/eq.rs`), the shape whose whole boost
+/// `MasteringEq`'s `LowShelf` band type, the shape whose whole boost
 /// lands on the burst's fundamental rather than on one partial of it.
 const PROOF_LOW_SHELF: f32 = 1.0;
 
 /// Engine-spelled Proof names in the carrier a patch and a `SetParam`
 /// both travel in.
 ///
-/// Built here, outside every guard, for the reason
-/// [`bacteria_guard_writes`] gives: [`BuiltinParamName::parse`] is a
+/// Built here, outside every guard: [`BuiltinParamName::parse`] is a
 /// copy into a fixed buffer and the `Vec` that holds the results is
 /// not, so a name parsed inside a guard would be the allocation the
 /// guard exists to catch rather than anything the body did.
@@ -107,7 +105,7 @@ fn a_proof_body_processes_a_callback_without_allocating() {
     let material = proof_guard_material(RENDERED);
     // Built and patched outside the guard, where the chain's stages,
     // FIR workspaces, look-ahead rings and loudness histories are
-    // legitimately allocated (ADR 0020).
+    // legitimately allocated.
     let mut body = ProofBody::new(PROOF_GUARD_RATE);
     body.load_patch(&patch);
     let mut left = material.clone();
