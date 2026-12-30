@@ -233,8 +233,18 @@ test.describe('All device panels — open, verify, close', () => {
             });
             expect(hit, name).toBe(true);
         }
+        // A pointer reaches them.
+        const shapes = dialog.getByRole('tab', { name: 'Shapes', exact: true });
+        await shapes.click();
+        await expect(shapes).toHaveAttribute('aria-selected', 'true');
+        await motion.click();
+        await expect(motion).toHaveAttribute('aria-selected', 'true');
+        // And so does the keyboard.
+        await motion.focus();
+        await page.keyboard.press('ArrowLeft');
         const signal = dialog.getByRole('tab', { name: 'Signal', exact: true });
-        await signal.click();
+        await expect(signal).toBeFocused();
+        await page.keyboard.press('Enter');
         await expect(signal).toHaveAttribute('aria-selected', 'true');
         await expect.poll(() => controls.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
         await closePanel(page, 'Bacteria');
