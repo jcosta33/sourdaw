@@ -24,11 +24,12 @@ function parseLevel(text: string): number | null {
 }
 
 function formatPan(pan: number): { text: string } {
-    if (pan === 0) {
+    const amount = Math.round(Math.abs(pan));
+    if (amount === 0) {
         return { text: 'C' };
     }
     const side = pan < 0 ? 'L' : 'R';
-    return { text: `${side}${Math.round(Math.abs(pan))}` };
+    return { text: `${side}${amount}` };
 }
 
 function parsePan(text: string): number | null {

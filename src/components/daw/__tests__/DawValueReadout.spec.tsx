@@ -618,6 +618,29 @@ describe('DawValueReadout', () => {
             expect(onChange).not.toHaveBeenCalled();
         });
 
+        it('runs passed pointer interrupt handlers and still cancels the drag', () => {
+            const onPointerCancel = vi.fn();
+            const onLostPointerCapture = vi.fn();
+            const { control, onChange, onPreviewCancel } = readoutHarness({ onPointerCancel, onLostPointerCapture });
+
+            press(control);
+            moveTo(control, 90);
+            fireEvent.pointerCancel(control, { pointerId: 1 });
+            lift(control);
+
+            expect(onPointerCancel).toHaveBeenCalledTimes(1);
+            expect(onPreviewCancel).toHaveBeenCalledTimes(1);
+
+            press(control);
+            moveTo(control, 90);
+            fireEvent.lostPointerCapture(control, { pointerId: 1 });
+            lift(control);
+
+            expect(onLostPointerCapture).toHaveBeenCalledTimes(1);
+            expect(onPreviewCancel).toHaveBeenCalledTimes(2);
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
         it('runs a passed click handler first, and leaves a reset it claimed', () => {
             onPlatform('MacIntel');
             const onClick = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
