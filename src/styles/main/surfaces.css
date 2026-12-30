@@ -87,6 +87,55 @@
     }
 }
 
+/* A stored colour that doesn't parse falls back to the initial value instead of voiding every mix. */
+@property --pad {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: #808080;
+}
+
+/* The colours a pad is drawn in, from the `--pad` its element sets. */
+@utility pad-tint {
+    --pad-line: color-mix(in oklab, var(--pad) var(--pad-line-share), var(--pad-line-ink));
+    --pad-edge: color-mix(in oklab, var(--pad-line) var(--pad-edge-share), var(--pad-face-bottom));
+    /* The line colour as text: taken further toward the ink where the line itself is under 4.5:1. */
+    --pad-text: color-mix(in oklab, var(--pad-line) var(--pad-text-share), var(--pad-line-ink));
+    /* The colour the pad gives off, far stronger than the line. Only for light, never for text or edges. */
+    --pad-light: oklch(from var(--pad) var(--pad-light-lightness) var(--pad-light-chroma) h);
+}
+
+/* The colour of a family of kits: its `--pad`, as strong as the pattern draws that pad's hardest hit. */
+@utility toaster-kit-tint {
+    --kit-tint: oklch(
+        from var(--pad) calc(var(--pad-step-top-l) + var(--pad-step-top-l-rise))
+            calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise)) h
+    );
+}
+
+/* A pad's element: lines 1px high every 7px over a soft glow, in the colours of the layer that draws it. */
+@utility toaster-pad-element {
+    background:
+        repeating-linear-gradient(180deg, var(--element-line) 0 1px, transparent 1px 7px) 0 43px / 100% 29px no-repeat,
+        radial-gradient(ellipse 80% 42% at 50% 60%, var(--element-glow), transparent 80%);
+
+    @media (forced-colors: active) {
+        display: none;
+    }
+}
+
+/* The hit light. Its opacity is how hot the element is. */
+@utility toaster-pad-light {
+    --element-line: var(--pad-light);
+    --element-glow: color-mix(in srgb, var(--pad-light) var(--pad-glow-share), transparent);
+    will-change: opacity;
+}
+
+/* The still light under it, its strength set per theme, so every hit lands on top of it. */
+@utility toaster-pad-rest {
+    --element-line: color-mix(in srgb, var(--pad-light) var(--pad-rest-line-share), transparent);
+    --element-glow: color-mix(in srgb, var(--pad-light) var(--pad-rest-glow-share), transparent);
+}
+
 @utility daw-seam {
     background: var(--color-border-soft);
 }

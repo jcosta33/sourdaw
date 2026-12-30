@@ -32,10 +32,10 @@ const CLIP_REFERENCE_CAPABILITIES: readonly AgentReferenceCapability[] = [
 ];
 
 export function getAgentReferenceCapabilityKind(capability: string): AgentReferenceCapabilityKind {
-    if (TRACK_REFERENCE_CAPABILITIES.some((candidate) => candidate === capability)) {
+    if ((TRACK_REFERENCE_CAPABILITIES as readonly string[]).includes(capability)) {
         return 'track';
     }
-    if (CLIP_REFERENCE_CAPABILITIES.some((candidate) => candidate === capability)) {
+    if ((CLIP_REFERENCE_CAPABILITIES as readonly string[]).includes(capability)) {
         return 'clip';
     }
     return 'other';

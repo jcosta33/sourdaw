@@ -193,6 +193,18 @@ function reportFormattingRegions(target: string, source: string, formatted: stri
     }
 }
 
+function reportOversizedFormattingSuggestion(target: string, budget: SuggestionBudget): void {
+    const message =
+        `Prettier suggestion omitted for ${diagnosticText(target)}: ` +
+        'file exceeds the 64 KiB diagnostic input limit.';
+    const bytes = Buffer.byteLength(message) + 1;
+    if (bytes > budget.bytes) {
+        return;
+    }
+    console.error(message);
+    budget.bytes -= bytes;
+}
+
 async function formattingSuggestion(root: string, target: string, budget: SuggestionBudget): Promise<void> {
     let path = root;
     const parts = target.split('/');
@@ -206,12 +218,16 @@ async function formattingSuggestion(root: string, target: string, budget: Sugges
             if (!stat.isDirectory()) {
                 return;
             }
-        } else if (!stat.isFile() || stat.size > 64 * 1024) {
+        } else if (!stat.isFile()) {
+            return;
+        } else if (stat.size > 64 * 1024) {
+            reportOversizedFormattingSuggestion(target, budget);
             return;
         }
     }
     const source = readFileSync(path, 'utf8');
     if (Buffer.byteLength(source) > 64 * 1024) {
+        reportOversizedFormattingSuggestion(target, budget);
         return;
     }
     const require = createRequire(import.meta.url);

@@ -49,9 +49,18 @@ export function removeTimelineTestTokens(): void {
 const applied = new Set<string>();
 
 function declarationsOf(source: string, selector: string): [string, string][] {
-    const start = source.indexOf(`${selector} {`);
-    const block = source.slice(start, source.indexOf('\n}', start));
-    return Array.from(block.matchAll(/(--[\w-]+):\s*([^;]+);/g)).map((match) => [match[1]!, match[2]!.trim()]);
+    const declarations: [string, string][] = [];
+    let start = source.indexOf(`${selector} {`);
+    while (start !== -1) {
+        const block = source.slice(start, source.indexOf('\n}', start));
+        declarations.push(
+            ...Array.from(block.matchAll(/(--[\w-]+):\s*([^;]+);/g)).map(
+                (match): [string, string] => [match[1]!, match[2]!.trim()]
+            )
+        );
+        start = source.indexOf(`${selector} {`, start + 1);
+    }
+    return declarations;
 }
 
 /** The app's own tokens of one theme, read from the stylesheet. */

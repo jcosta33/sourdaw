@@ -1,5 +1,7 @@
 @import './tokens/theme.css';
 
+@import './tokens/theme-mappings.css';
+
 @import './tokens/color-schemes.css';
 
 @import './tokens/dark-surfaces.css';

@@ -44,7 +44,7 @@ function finite(value: unknown): value is number {
 }
 
 function transformUnit(value: unknown): value is DeclarativeTransformUnit {
-    return typeof value === 'string' && DECLARATIVE_TRANSFORM_UNITS.some((unit) => unit === value);
+    return typeof value === 'string' && (DECLARATIVE_TRANSFORM_UNITS as readonly string[]).includes(value);
 }
 
 /** Refuse oversized and cyclic provider objects before any recursive grammar walk. */
@@ -182,7 +182,7 @@ function logicalCondition(value: Record<string, unknown>, depth: number): Transf
             return null;
         }
         const parsed = members.map((member) => condition(member, depth + 1));
-        if (parsed.some((member) => member === null)) {
+        if (parsed.includes(null)) {
             return null;
         }
         const conditions = parsed.filter((member): member is TransformCondition => member !== null);
@@ -232,7 +232,7 @@ function eachStep(value: Record<string, unknown>, depth: number, id: string): Tr
         Array.isArray(value.body)
     ) {
         const body = value.body.map((member) => step(member, depth + 1));
-        if (body.some((member) => member === null)) {
+        if (body.includes(null)) {
             return null;
         }
         return {
@@ -250,7 +250,7 @@ function whenStep(value: Record<string, unknown>, depth: number, id: string): Tr
     if (value.kind === 'when' && keys(value, ['id', 'kind', 'condition', 'then']) && Array.isArray(value.then)) {
         const parsedCondition = condition(value.condition);
         const then = value.then.map((member) => step(member, depth + 1));
-        if (parsedCondition === null || then.some((member) => member === null)) {
+        if (parsedCondition === null || then.includes(null)) {
             return null;
         }
         return {
@@ -438,7 +438,7 @@ export function parseDeclarativeTransformDocument(value: unknown): ParseResult {
         selectors[name] = parsed;
     }
     const steps = value.steps.map((source) => step(source));
-    if (steps.some((entry) => entry === null)) {
+    if (steps.includes(null)) {
         return { status: 'rejected', reason: 'Invalid transform step or depth.' };
     }
     const assertions = value.assertions.map((source) => {
@@ -448,7 +448,7 @@ export function parseDeclarativeTransformDocument(value: unknown): ParseResult {
         const parsed = condition(source.condition);
         return parsed === null ? null : { condition: parsed, message: source.message };
     });
-    if (assertions.some((entry) => entry === null)) {
+    if (assertions.includes(null)) {
         return { status: 'rejected', reason: 'Invalid transform assertion.' };
     }
     return {

@@ -30,7 +30,7 @@ const KEY_DECLARATION = /(?<![\w-])--key-(?:label-tone|light-strength|light)\s*:
 // The helpers read the tone and the strength from the two theme blocks, and the light from the
 // element's class. A declaration anywhere else would change what is painted unread.
 const tokensOutsideThemes = readStyleSource('tokens.css')
-    .replace(/^@theme\s*\{[^}]*\}/mu, '')
+    .replace(/^@theme\s*\{[^}]*\}/gmu, '')
     .replace(/^:root\.light\s*\{[^}]*\}/mu, '');
 if (KEY_DECLARATION.test(mainStylesheet) || KEY_DECLARATION.test(tokensOutsideThemes)) {
     throw new Error('A rule declares a --key-* value where these helpers do not read it');

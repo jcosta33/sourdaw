@@ -255,6 +255,39 @@
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
+    --pad-line-ink: #2a1a0e;
+    --pad-edge-share: 93%;
+    --pad-text-share: 75%;
+    --pad-face-top: #d3cec7;
+    --pad-face-bottom: #e4dfd8;
+    --pad-light-lightness: 0.55;
+    --pad-light-chroma: 0.18;
+    --pad-glow-share: 18%;
+    --pad-rest-line-share: 13%;
+    --pad-rest-glow-share: 4%;
+    --pad-shadow-chosen: 0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --pad-shadow-struck:
+        inset 0 3px 7px rgba(58, 44, 30, 0.35), inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35),
+        0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --pad-struck-ring: var(--pad-face-bottom);
+    --color-pad-step-empty: #d3c9bd;
+    --color-pad-step-empty-chosen: #ccc1b4;
+    --color-pad-step-empty-hover: #cabfb2;
+    --pad-step-shadow: inset 0 1px 2px rgba(70, 55, 40, 0.22), 0 1px 0 rgba(255, 253, 249, 0.48);
+    --pad-step-shadow-hit: 0 1px 0 rgba(255, 253, 249, 0.48);
+    /* Light steps go deeper as they are hit harder, so both rises are negative. */
+    --pad-step-top-l: 0.525;
+    --pad-step-top-l-rise: -0.1;
+    --pad-step-bottom-l: 0.485;
+    --pad-step-bottom-l-rise: -0.11;
+    --pad-step-chroma: 0.045;
+    --pad-step-chroma-rise: 0.07;
+    --color-pad-step-hit-line: transparent;
+    --color-pad-step-focus-gap: #fdf8f0;
+    --color-pad-step-now-edge: rgba(138, 72, 16, 0.6);
+    --color-pad-step-now-top: #f7a64a;
+    --color-pad-step-now-bottom: #dd7a1c;
+    --pad-step-shadow-now: inset 0 0 0 1px #6b3209;
 
     --track-row-light: inset 0 0.5px rgba(255, 254, 250, 0.5);
     --track-wash-weight: 13%;

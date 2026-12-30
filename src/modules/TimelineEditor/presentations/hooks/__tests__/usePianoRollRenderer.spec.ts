@@ -66,21 +66,22 @@ const tokenSource = readStylesheet('src/styles/tokens.css');
 const uncommentedTokenSource = tokenSource.replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
 const readTokenDeclarations = (blockPattern: RegExp): Record<string, string> => {
-    const block = blockPattern.exec(uncommentedTokenSource)?.[1] ?? '';
     const declarations: Record<string, string> = {};
-    for (const match of block.matchAll(/^\s*(--[\w-]+)\s*:\s*([^;]+);/gm)) {
-        const name = match[1];
-        const value = match[2];
-        if (name === undefined || value === undefined) {
-            throw new Error('Expected a complete design token declaration');
+    for (const block of uncommentedTokenSource.matchAll(blockPattern)) {
+        for (const match of (block[1] ?? '').matchAll(/^\s*(--[\w-]+)\s*:\s*([^;]+);/gm)) {
+            const name = match[1];
+            const value = match[2];
+            if (name === undefined || value === undefined) {
+                throw new Error('Expected a complete design token declaration');
+            }
+            declarations[name] = value.trim();
         }
-        declarations[name] = value.trim();
     }
     return declarations;
 };
 
-const darkTokenDeclarations = readTokenDeclarations(/^@theme\s*\{([^}]*)\}/mu);
-const lightTokenDeclarations = readTokenDeclarations(/^:root\.light\s*\{([^}]*)\}/mu);
+const darkTokenDeclarations = readTokenDeclarations(/^@theme\s*\{([^}]*)\}/gmu);
+const lightTokenDeclarations = readTokenDeclarations(/^:root\.light\s*\{([^}]*)\}/gmu);
 
 const resolveDeclaredToken = (declarations: Record<string, string>, name: string): string => {
     let value = declarations[name] ?? darkTokenDeclarations[name];

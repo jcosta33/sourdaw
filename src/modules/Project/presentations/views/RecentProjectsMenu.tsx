@@ -164,7 +164,7 @@ export const RecentProjectsMenu = ({
                         data-testid="project-name"
                         aria-label={`Project menu: ${name}`}
                         aria-describedby={describedBy}
-                        className="h-[30px] min-w-0 shrink gap-1.5 rounded-sm px-1.5 text-sm font-normal text-text-primary hover:bg-accent aria-expanded:bg-accent"
+                        className="h-[26px] min-w-0 shrink gap-1.5 rounded-sm px-1.5 text-sm font-normal text-text-primary hover:bg-accent aria-expanded:bg-accent"
                     >
                         <span className="transport-bar__project-title min-w-8 truncate" title={name}>
                             {name}

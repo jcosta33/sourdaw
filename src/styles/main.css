@@ -12,7 +12,11 @@
 
 @import './main/surfaces.css';
 
-@import './main/controls.css';
+@import './main/controls-inputs.css';
+
+@import './main/toaster.css';
+
+@import './main/controls-keys.css';
 
 @import './main/sliders.css';
 

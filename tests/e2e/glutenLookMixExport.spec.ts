@@ -166,13 +166,13 @@ async function installLiveMonitor(page: Page, trackId: string, deviceId: string)
             };
             monitor.onprocessorerror = () => capture.resolve({ ok: false, message: 'Gluten monitor failed' });
             strip.gainNode.connect(monitor, 0, 0);
-            device.outputNode.connect(monitor, 0, 1);
+            strip.panNode.connect(monitor, 0, 1);
             monitor.connect(context.destination);
             monitorWindow.glutenLiveCapture = capture.promise;
             monitorWindow.glutenLiveCleanup = () => {
                 window.clearTimeout(timeout);
                 strip.gainNode.disconnect(monitor);
-                device.outputNode.disconnect(monitor);
+                strip.panNode.disconnect(monitor);
                 monitor.disconnect();
                 monitor.port.close();
                 delete monitorWindow.glutenLiveCapture;
@@ -216,9 +216,8 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
 
     const { deviceId, trackId } = await page.evaluate(
         async ({ entry, rate }) => {
-            const { arrangement, audio, command, crdt }: typeof import('./persistedHydrationEntry') = await import(
-                entry
-            );
+            const { arrangement, audio, command, crdt, transport }: typeof import('./persistedHydrationEntry') =
+                await import(entry);
             const trackId = crypto.randomUUID();
             const deviceId = crypto.randomUUID();
             await command.executeAppAction({
@@ -277,6 +276,14 @@ test('Gluten dry, parallel and wet WAVs retain the compensated timeline at 10 ms
             }
             await command.executeAppAction({ type: 'bypassDevice', payload: { deviceId, bypassed: true } });
             crdt.settlePendingProjectWritesAndCaptureRevision();
+            const appliedTrack = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+            if (
+                appliedTrack?.gain !== 1 ||
+                appliedTrack.pan !== 0 ||
+                transport.transportStore.value?.masterGain !== 100
+            ) {
+                throw new Error('Expected unity track and master gain with center pan for the live/export comparison');
+            }
             return { deviceId, trackId };
         },
         { entry: ENTRY, rate: SAMPLE_RATE }

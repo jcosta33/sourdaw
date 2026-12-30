@@ -91,7 +91,7 @@ function parseOwner(value: unknown, token: string): StorageOwner | undefined {
         owner === undefined ||
         (value.child !== undefined && child === undefined) ||
         (value.phase === 'running' && child === undefined) ||
-        tracked.some((identity) => identity === undefined)
+        tracked.includes(undefined)
     ) {
         return undefined;
     }

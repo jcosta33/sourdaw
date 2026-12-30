@@ -51,10 +51,24 @@ async function prepareHit(page: Page, routed: boolean) {
                 sendReverb: 0,
                 sendDelay: 0,
             };
+            let witnessDeviceId = device.id;
+            let trackId = children[0].id;
+            if (!routed) {
+                trackId = crypto.randomUUID();
+                witnessDeviceId = crypto.randomUUID();
+                await command.executeAppAction({
+                    type: 'addTrack',
+                    payload: { id: trackId, name: 'Direct Toaster', kind: 'midi', withoutDefaultDevice: true },
+                });
+                await command.executeAppAction({
+                    type: 'addDevice',
+                    payload: { trackId, deviceId: witnessDeviceId, deviceType: 'toaster' },
+                });
+            }
             await command.executeAppAction({
                 type: 'setDeviceState',
                 payload: {
-                    deviceId: device.id,
+                    deviceId: witnessDeviceId,
                     state: { ...state, data: { ...state.data, kit: { ...kit, pads, reverbMix: 0, delayMix: 0 } } },
                 },
             });
@@ -63,9 +77,9 @@ async function prepareHit(page: Page, routed: boolean) {
                 for (const child of children) {
                     await command.executeAppAction({ type: 'removeTrack', payload: { trackId: child.id } });
                 }
+                await command.executeAppAction({ type: 'removeTrack', payload: { trackId: host.id } });
             }
             const firstChild = children[0];
-            const trackId = routed ? firstChild.id : host.id;
             if (routed) {
                 await command.executeAppAction({
                     type: 'setTrackGain',

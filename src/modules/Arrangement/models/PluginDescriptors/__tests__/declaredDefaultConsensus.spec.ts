@@ -610,8 +610,8 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
         noPatchReason:
             'Toaster has no device-level default declaration. Its four descriptor parameters (masterGain, ' +
             'reverbMix, delayMix, swing) are kit-level and live in the store the kit loader seeds; ' +
-            '`models/ToasterKit.ts` exports pad identity (`DEFAULT_PAD_NAMES`, `DEFAULT_ENGINE_TYPES`, ' +
-            '`PAD_COLORS`) and no parameter values at all.',
+            '`models/ToasterKit.ts` exports pad identity (`DEFAULT_PAD_NAMES`, `DEFAULT_ENGINE_TYPES`) and no ' +
+            'parameter values at all; the shared `PAD_COLORS` palette lives in `utils/UI/padColors.ts`.',
         noPanelReason: '',
     },
     levain: {
@@ -1248,8 +1248,8 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx', declared: 17, readable: 17 },
     { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Toaster/presentations/views/toaster/panelControls.tsx', readable: 0 },
-    { file: 'src/modules/Toaster/presentations/views/toaster/performanceSection.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/kitKnobs.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/padKnobs.tsx', readable: 0 },
     { file: 'src/modules/Tuner/presentations/views/TunerPanelSections.tsx', readable: 0 },
 ];
 
