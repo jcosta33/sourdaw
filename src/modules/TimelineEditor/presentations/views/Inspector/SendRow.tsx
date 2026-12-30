@@ -4,7 +4,7 @@ import { DawHitArea } from '#/components/daw/DawHitArea';
 import { Slider } from '#/components/ui/slider';
 import { commitSendEdit, commitSendLevel, compileSendPreFaderAction } from '#/modules/Arrangement/useCases';
 import { setSend as previewSend } from '#/modules/Routing/useCases';
-import { gainToDb, levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
+import { dbToGain, formatGainDb, levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
@@ -28,10 +28,35 @@ type SendRowProps = {
  * -6 dB, not half as loud.
  */
 function formatSendLevel(level: number): string {
-    if (level <= 0) {
-        return '-∞ dB';
+    return `${formatGainDb(level)} dB`;
+}
+
+/** Typed decibels as the row reads them, `-inf` or `-∞` being silence; `null` for anything else. */
+function parseSendDb(text: string): number | null {
+    const figure = text.trim().replace(/\s*db$/i, '');
+    if (/^-\s*(?:∞|inf)$/i.test(figure)) {
+        return Number.NEGATIVE_INFINITY;
     }
-    return `${gainToDb(level).toFixed(1)} dB`;
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(figure)) {
+        return null;
+    }
+    return Number(figure);
+}
+
+/** The slider counts in control travel, so its typed-value box is read and written in decibels here. */
+function sendTypedText(level: number) {
+    const shown = formatGainDb(level);
+    return {
+        print: (): string => shown,
+        read: (text: string): number | null => {
+            // The readout is rounded, so text left as it opened must not rewrite the level.
+            if (text === shown) {
+                return null;
+            }
+            const db = parseSendDb(text);
+            return db === null ? null : levelToSendPosition(dbToGain(db));
+        },
+    };
 }
 
 /**
@@ -123,6 +148,7 @@ const SendSlider = ({ busName, level, onPreview, onCommit }: SendSliderProps): R
             max={100}
             step={1}
             aria-label={`Send to ${busName}`}
+            typedText={sendTypedText(level)}
             className="w-full"
         />
     </div>

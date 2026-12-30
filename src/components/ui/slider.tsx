@@ -97,6 +97,20 @@ function computeValues({ value, defaultValue, min, max }: SliderValues): number[
     return [Math.round((min + max) / 2)];
 }
 
+/** How the typed-value box shows a value and reads it back; `read` returns null for text that writes nothing. */
+type SliderTypedText = {
+    print: (value: number) => string;
+    read: (text: string) => number | null;
+};
+
+const PLAIN_NUMBER_TEXT: SliderTypedText = {
+    print: String,
+    read: (text) => {
+        const num = Number(text);
+        return isNaN(num) ? null : num;
+    },
+};
+
 function Slider({
     className,
     trackClassName,
@@ -118,11 +132,14 @@ function Slider({
     'aria-labelledby': ariaLabelledBy,
     look = 'cap',
     off,
+    typedText = PLAIN_NUMBER_TEXT,
     ...props
 }: ComponentProps<typeof SliderPrimitive.Root> & {
     trackClassName?: string;
     rangeClassName?: string;
     thumbClassName?: string;
+    /** For a slider whose value is not the figure a person would type. */
+    typedText?: SliderTypedText;
 } & SliderLookProps) {
     const canEdit = onValueChange !== undefined;
     const _values = computeValues({ value, defaultValue, min, max });
@@ -181,6 +198,7 @@ function Slider({
                     vertical={props.orientation === 'vertical'}
                     ariaLabel={ariaLabel}
                     ariaLabelledBy={ariaLabelledBy}
+                    typedText={typedText}
                 />
             ))}
         </SliderPrimitive.Root>
@@ -231,6 +249,7 @@ type SliderThumbNodeProps = {
     vertical: boolean;
     ariaLabel?: string;
     ariaLabelledBy?: string;
+    typedText: SliderTypedText;
 };
 
 function SliderThumbNode({
@@ -247,6 +266,7 @@ function SliderThumbNode({
     vertical,
     ariaLabel,
     ariaLabelledBy,
+    typedText,
 }: SliderThumbNodeProps) {
     const thumbRef = useRef<HTMLSpanElement>(null);
     // An uncontrolled slider's `values` stay at their default, so the thumb is asked when typing opens.
@@ -260,6 +280,12 @@ function SliderThumbNode({
         const newVals = [...values];
         newVals[index] = Math.max(min, Math.min(max, typed));
         commitValue(newVals);
+    };
+
+    // A key that ends typing removes the box, so focus goes back to the value it was typing.
+    const endTypingByKey = (): void => {
+        setOpening(null);
+        thumbRef.current?.focus();
     };
 
     return (
@@ -285,7 +311,7 @@ function SliderThumbNode({
                     return;
                 }
                 const live = Number(event.currentTarget.getAttribute('aria-valuenow'));
-                setOpening({ value: live, text: String(live) });
+                setOpening({ value: live, text: typedText.print(live) });
             }}
         >
             {look === 'cap' ? <SliderCap vertical={vertical} /> : null}
@@ -293,8 +319,10 @@ function SliderThumbNode({
                 <SliderValueEntry
                     opening={opening}
                     place={{ bar: look === 'bar', value: controlledValue ?? opening.value, min, max }}
+                    read={typedText.read}
                     onAccept={acceptTyped}
                     onClose={() => setOpening(null)}
+                    onEndByKey={endTypingByKey}
                 />
             )}
         </SliderPrimitive.Thumb>

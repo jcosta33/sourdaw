@@ -1,6 +1,6 @@
 import { type ComponentProps, useState } from 'react';
 
-import { fireEvent, render, screen, type RenderResult } from '@testing-library/react';
+import { act, fireEvent, render, screen, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { utilityBody } from '#/styles/testing/controlSurfaces';
@@ -506,6 +506,53 @@ describe('Slider', () => {
 
         expect(moved).not.toHaveBeenCalled();
         expect(released).not.toHaveBeenCalled();
+    });
+
+    it('opens typing on the text its caller prints and commits the value its caller reads', () => {
+        const onValueCommit = vi.fn();
+        render(
+            <Slider
+                value={[40]}
+                onValueChange={vi.fn()}
+                onValueCommit={onValueCommit}
+                typedText={{ print: (value) => `${value / 10} st`, read: (text) => Number.parseFloat(text) * 10 }}
+                aria-label="Tune"
+            />
+        );
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Tune' }));
+        expect(screen.getByRole('textbox')).toHaveValue('4 st');
+
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '7 st' } });
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(onValueCommit.mock.calls).toEqual([[[70]]]);
+    });
+
+    it.each(['Enter', 'Escape'])('hands focus back to the thumb when %s ends typing', (key) => {
+        render(<Slider defaultValue={[20]} onValueChange={vi.fn()} aria-label="Level" />);
+        const thumb = screen.getByRole('slider', { name: 'Level' });
+        fireEvent.doubleClick(thumb);
+        expect(screen.getByRole('textbox')).toHaveFocus();
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(thumb).toHaveFocus();
+    });
+
+    it('leaves focus where it went when typing is left for another control', () => {
+        render(
+            <>
+                <button type="button">Elsewhere</button>
+                <Slider defaultValue={[20]} onValueChange={vi.fn()} aria-label="Level" />
+            </>
+        );
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
+
+        act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus());
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
     });
 
     describe('gesture completion', () => {

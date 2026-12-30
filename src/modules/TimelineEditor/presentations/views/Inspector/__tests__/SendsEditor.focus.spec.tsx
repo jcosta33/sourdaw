@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
+import { dbToGain } from '#/utils/audioLevelLaw';
 
 import { useTracks } from '../../../hooks/useTracks';
 import { SendsEditor } from '../SendsEditor';
@@ -253,9 +254,9 @@ describe('SendsEditor focus and presses', () => {
         );
         act(() => sendSlider().focus());
         fireEvent.doubleClick(sendSlider());
-        const field = screen.getByDisplayValue('0');
+        const field = screen.getByDisplayValue('-∞');
         expect(field).toHaveFocus();
-        fireEvent.change(field, { target: { value: '60' } });
+        fireEvent.change(field, { target: { value: '-6' } });
         await act(async () => {
             fireEvent.keyDown(field, { key: 'Enter' });
         });
@@ -267,6 +268,56 @@ describe('SendsEditor focus and presses', () => {
 
         expect(screen.queryByRole('slider')).not.toBeInTheDocument();
         expect(elsewhere).toHaveFocus();
+    });
+
+    const typeLevel = async (text: string): Promise<void> => {
+        fireEvent.doubleClick(sendSlider());
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+        await act(async () => {
+            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+        });
+    };
+
+    it.each([
+        { typed: '-6', level: dbToGain(-6) },
+        { typed: '-12.5 dB', level: dbToGain(-12.5) },
+        { typed: '-inf', level: 0 },
+        { typed: '-70', level: 0 },
+        { typed: '+6', level: 1 },
+    ])('reads a typed $typed as decibels and writes it once', async ({ typed, level }) => {
+        writeProject([{ ...silentSend, level: 0.5 }]);
+        render(<InspectedSends />);
+
+        await typeLevel(typed);
+
+        expect(mockExecuteAppAction.mock.calls).toEqual([
+            [
+                {
+                    type: 'setSend',
+                    payload: {
+                        trackId: 'track-1',
+                        busId: 'bus-1',
+                        level: expect.closeTo(level, 8),
+                        expectedLevel: 0.5,
+                        expectedPreFader: false,
+                    },
+                },
+            ],
+        ]);
+        expect(sendSlider()).toHaveFocus();
+    });
+
+    it.each(['', 'loud', '-6 dBFS', '1e3', '-6.0'])('writes nothing for %j over a -6.0 dB send', async (typed) => {
+        writeProject([{ ...silentSend, level: 0.5 }]);
+        render(<InspectedSends />);
+        fireEvent.doubleClick(sendSlider());
+        expect(screen.getByRole('textbox')).toHaveValue('-6.0');
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+
+        await typeLevel(typed);
+
+        expect(mockExecuteAppAction).not.toHaveBeenCalled();
+        expect(mockPreviewSend).not.toHaveBeenCalled();
     });
 
     it('does not move the level on a Ctrl-click on a Mac, and still does on a plain press', () => {
