@@ -11,14 +11,39 @@ import { readAutomationWritePassComp } from '../../stores/readAutomationWritePas
 import { captureGainRecordingHistoryBoundary } from '../../useCases/automationRecording/captureGainRecordingHistoryBoundary';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
+import { projectLaneForTransform } from './automationTransformUndo';
+
 type FinishEdit = (points: readonly AutomationPointSnapshot[]) => HandlerCommitValidation | undefined;
+
+function readLaneObjectId(laneId: string) {
+    const root = getCrdtDoc('root');
+    const lane = root && findRawAutomationLane(root, laneId);
+    return lane && getObjectId(lane);
+}
+
+function projectRemovalGroup(laneId: string, context: HandlerValidationContext) {
+    const pointIds = new Set<string>();
+    for (const action of context.actions) {
+        if (
+            action.type !== 'removeAutomationPoint' ||
+            action.payload.laneId !== laneId ||
+            action.payload.pointId === undefined ||
+            pointIds.has(action.payload.pointId)
+        ) {
+            return undefined;
+        }
+        pointIds.add(action.payload.pointId);
+    }
+    const projected = projectLaneForTransform(laneId, { ...context, actionIndex: context.actions.length });
+    return projected.projectable ? projected.lane?.points : undefined;
+}
 
 export function captureRecordingLaneEditValidation(
     laneId: string,
     context: HandlerValidationContext | undefined,
     conflict: string
 ): FinishEdit | undefined {
-    if (context === undefined || context.actions.length !== 1 || context.executionMode === 'isolated-preview') {
+    if (context === undefined || context.executionMode === 'isolated-preview') {
         return undefined;
     }
     if (context.recordedRedo !== undefined || context.replaysRecordedHistory === true) {
@@ -32,13 +57,18 @@ export function captureRecordingLaneEditValidation(
     if (completeRecording === undefined) {
         return undefined;
     }
+    let groupedPoints: readonly AutomationPointSnapshot[] | undefined;
+    if (context.actions.length > 1) {
+        groupedPoints = projectRemovalGroup(laneId, context);
+        if (groupedPoints === undefined) {
+            return undefined;
+        }
+    }
     const before = structuredClone(lane.points);
     const comp = structuredClone(lane.writePassComp ?? null);
     const linkedLaneId = lane.linkedLaneId;
     const rootIdentity = captureProjectRootIdentity();
-    const root = getCrdtDoc('root');
-    const raw = root && findRawAutomationLane(root, laneId);
-    const laneObjectId = raw && getObjectId(raw);
+    const laneObjectId = readLaneObjectId(laneId);
     function check(document: Readonly<Record<string, unknown>>, points: readonly AutomationPointSnapshot[]) {
         const current = findRawAutomationLane(document, laneId);
         if (
@@ -55,10 +85,11 @@ export function captureRecordingLaneEditValidation(
         return null;
     }
     return (points) => {
-        if (valuesEqual(before, points)) {
+        const afterPoints = groupedPoints ?? points;
+        if (valuesEqual(before, afterPoints)) {
             return undefined;
         }
-        const after = structuredClone(points);
+        const after = structuredClone(afterPoints);
         return {
             documentId: 'root',
             beforeCommit: () => {
