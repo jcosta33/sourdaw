@@ -99,7 +99,9 @@ function baselineMatches(owner: ParameterOwner, current: ParameterOwner | undefi
         current !== undefined &&
         sameOwner(owner, current) &&
         owner.baseline.present === current.baseline.present &&
-        Object.is(owner.baseline.value, current.baseline.value)
+        Object.is(owner.baseline.value, current.baseline.value) &&
+        // With no saved value, what plays in its place is the value the gesture started from.
+        (current.baseline.present || Object.is(owner.absentValue, current.absentValue))
     );
 }
 

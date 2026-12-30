@@ -14,6 +14,8 @@ import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioE
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppAction,
+    executeAppActionBatch,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -449,6 +451,56 @@ describe('Bacteria chosen module', () => {
         expect(drive).toHaveAttribute('aria-valuenow', '60');
         expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 60);
         expect(savedValues()).toEqual({ drive: 60 });
+        expect(undoDepth()).toBe(0);
+    });
+
+    it('records the device-wide Drive as the value a batch write undoes to', async () => {
+        seed({ drive: 60 });
+
+        await executeAppActionBatch([
+            { type: 'setDeviceParameter', payload: { deviceId: DEVICE_ID, paramId: 'band0_drive', value: 40 } },
+        ]);
+
+        expect(undoStore.value?.past.at(-1)).toMatchObject({
+            inverseAction: { payload: { paramId: 'band0_drive', value: 60, deleteParameter: true } },
+        });
+
+        await act(undo);
+
+        expect(savedValues()).toEqual({ drive: 60 });
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 60);
+    });
+
+    it('gives the engine the device-wide Drive of now when a band edit is undone', async () => {
+        seed({ drive: 60 });
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'band0_drive', value: 40 },
+        });
+        act(() => seed({ drive: 80, band0_drive: 40 }));
+
+        await act(undo);
+
+        expect(savedValues()).toEqual({ drive: 80 });
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 80);
+    });
+
+    it('cancels a drag when the device-wide Drive it started from changes', () => {
+        seed({ drive: 60 });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const drive = moduleKnob('Band 1 Drive', 'Drive');
+        startDrag(drive);
+
+        act(() => seed({ drive: 80 }));
+        expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 80);
+
+        engineWrites.mockClear();
+        fireEvent.pointerMove(drive, { pointerId: 1, clientY: 100 });
+        fireEvent.pointerUp(drive, { pointerId: 1 });
+
+        expect(engineWrites).not.toHaveBeenCalledWith('band0_drive', 60);
+        expect(drive).toHaveAttribute('aria-valuenow', '80');
+        expect(savedValues()).toEqual({ drive: 80 });
         expect(undoDepth()).toBe(0);
     });
 
