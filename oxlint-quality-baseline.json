@@ -11829,11 +11829,6 @@
             "count": 1
         }
     },
-    "src/modules/Metering/presentations/views/__tests__/LevelMeter.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 4
-        }
-    },
     "src/modules/Metering/presentations/views/__tests__/SpectrogramFrequencyAxis.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
