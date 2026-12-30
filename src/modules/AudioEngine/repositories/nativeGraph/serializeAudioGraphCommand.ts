@@ -43,6 +43,7 @@ import {
     type AudioGraphClipWindow,
     type AudioGraphClearClipsCommand,
     type AudioGraphCommand,
+    type AudioGraphHostedParameterTouchCommand,
     type AudioGraphCorrelation,
     type AudioGraphDevice,
     type AudioGraphDeviceParameterTarget,
@@ -148,10 +149,13 @@ export type NativeGraphWireMidiChannelEvent = AudioGraphMidiChannelEvent;
 type NativeClapDetectorTarget = Readonly<{
     deviceId: string;
     instanceId: string;
-    enginePluginId: number;
     engineIncarnation: string;
     portId: number;
-}>;
+}> &
+    (
+        | Readonly<{ enginePluginId: number }>
+        | Readonly<{ projectEndpoint: Readonly<{ trackId: string; descriptorId: string; stoppedFence: number }> }>
+    );
 
 /**
  * `GraphCommandPayload` in `graph.rs`. Everything the contract already states
@@ -160,6 +164,7 @@ type NativeClapDetectorTarget = Readonly<{
  * to the native wire contract alone.
  */
 export type NativeGraphWireCommand =
+    | AudioGraphHostedParameterTouchCommand
     | Readonly<{
           kind: 'create-track-strip';
           trackId: string;
@@ -549,6 +554,7 @@ function serializeDeviceWrite(
     command:
         | AudioGraphWriteParameterCommand
         | AudioGraphWriteDeviceParameterCommand
+        | AudioGraphHostedParameterTouchCommand
         | AudioGraphSetDeviceParametersCommand
         | AudioGraphSetGrinderModelCommand
         | AudioGraphSetDeviceBypassCommand
@@ -557,6 +563,16 @@ function serializeDeviceWrite(
     switch (command.kind) {
         case 'write-parameter':
             return { kind: 'write-parameter', target: { ...command.target }, write: { ...command.write } };
+        case 'hosted-parameter-touch':
+            return {
+                ...command,
+                target: {
+                    kind: command.target.kind,
+                    trackId: command.target.trackId,
+                    deviceId: command.target.deviceId,
+                    parameterId: command.target.parameterId,
+                },
+            };
         case 'write-device-parameter':
             return { kind: 'write-device-parameter', target: { ...command.target }, write: { ...command.write } };
         case 'set-grinder-model':
@@ -591,6 +607,7 @@ function serializeDeviceWrite(
 type AudioGraphDeviceWriteCommand =
     | AudioGraphWriteParameterCommand
     | AudioGraphWriteDeviceParameterCommand
+    | AudioGraphHostedParameterTouchCommand
     | AudioGraphSetDeviceParametersCommand
     | AudioGraphSetGrinderModelCommand
     | AudioGraphSetDeviceBypassCommand
@@ -599,6 +616,7 @@ type AudioGraphDeviceWriteCommand =
 const DEVICE_WRITE_COMMAND_KINDS: ReadonlySet<AudioGraphDeviceWriteCommand['kind']> = new Set([
     'write-parameter',
     'write-device-parameter',
+    'hosted-parameter-touch',
     'set-device-parameters',
     'set-grinder-model',
     'set-device-bypass',

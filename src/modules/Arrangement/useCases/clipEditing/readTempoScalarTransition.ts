@@ -168,6 +168,7 @@ const tempoScalarTransitionByActionType: {
     removeShortMidiOverlaps: notATempoAction,
     createDrumPreviewBranches: notATempoAction,
     deleteDrumPreviewBranches: notATempoAction,
+    pruneUnreachableYeastRacks: notATempoAction,
     copyMidiArticulations: notATempoAction,
     restoreMidiClipNotes: notATempoAction,
     quantizeNoteLengths: notATempoAction,
@@ -244,6 +245,7 @@ const tempoScalarTransitionByActionType: {
     thinAutomation: notATempoAction,
     quantizeAutomation: notATempoAction,
     restoreAutomationLanePoints: notATempoAction,
+    recordHostedParameterTouch: notATempoAction,
     restoreAutomationPointPresence: notATempoAction,
     loadPreset: notATempoAction,
     restorePresetDeviceChain: notATempoAction,
@@ -421,6 +423,10 @@ const tempoScalarTransitionByActionType: {
     discardRecording: notATempoAction,
     restoreRecording: notATempoAction,
     appendOverdubControllers: notATempoAction,
+    addMidiFx: notATempoAction,
+    removeMidiFx: notATempoAction,
+    bypassMidiFx: notATempoAction,
+    updateMidiFxParam: notATempoAction,
     removeOverdubControllers: notATempoAction,
 };
 

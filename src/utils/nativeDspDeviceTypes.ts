@@ -2,26 +2,22 @@ import { type BuiltinDeviceType } from './builtinDeviceTypes';
 
 /**
  * The canonical set of native-DSP device types, and the union derived from it:
- * the native subset of the built-in vocabulary in `builtinDeviceTypes.ts`.
+ * the native subset of the built-in vocabulary.
  *
  * Device types are domain-free persisted wire ids, which is why this vocabulary
- * lives in `src/utils` (ADR 0063); what each device does lives in the module that
- * owns that behaviour. Two places read this list and must agree on it exactly:
- * the offline factory list
- * (`AudioEngine/repositories/deviceStrategy/nativeDspDeviceFactories.ts`) decides
- * which types can be *built*; the composition root decides which types must be
- * *hydrated*.
+ * lives in utils; what each device does lives in the module that owns that
+ * behaviour. Two places read this list and must agree on it exactly: the offline
+ * factory list decides which types can be *built*; the composition root decides
+ * which types must be *hydrated*.
  *
- * Keeping them welded is the point. The two sides have drifted before: a
- * `grand-boule` branch existed in the strategy factory while the matcher list
- * omitted it, so no factory claimed the type, `createDevice` threw, and a frozen
- * or bounced GrandBoule track rendered silence while live playback was fine.
+ * Keeping them welded is the point. A strategy-factory branch whose matcher list
+ * omits its type leaves no factory claiming the type, so `createDevice` throws
+ * and a frozen or bounced track renders silence while live playback is fine.
  *
- * Adding a native device means adding it here, which makes the hydration table in
- * `src/app/prepareOfflineDeviceSetup.ts` fail to compile until someone decides
- * whether that device needs hydration. That compile failure is the whole purpose
- * of this file: it converts "a device renders wrong and someone eventually hears
- * it" into "the build stops".
+ * Adding a native device means adding it here, which makes the hydration table
+ * fail to compile until someone decides whether that device needs hydration.
+ * That compile failure is the whole point: it converts "a device renders wrong
+ * and someone eventually hears it" into "the build stops".
  */
 export const NATIVE_DSP_DEVICE_TYPES = [
     'fermenter',
@@ -53,10 +49,9 @@ export type NativeDspDeviceType = (typeof NATIVE_DSP_DEVICE_TYPES)[number];
  * comparison site can spell. `Device.type` is an open `string`, so the raw
  * literals that compare against it have no type system keeping them honest —
  * a typo'd `'grand-boule'` compiles and silently never matches. Sites that
- * read `DEVICE_TYPE_IDS.grandBoule` cannot drift from the union the
- * factories and the hydration table share; `nativeDspDeviceTypes.spec.ts`
- * pins that every type in {@link NATIVE_DSP_DEVICE_TYPES} has exactly one
- * entry here, since the symbolic keys put that out of the type system's reach.
+ * read `DEVICE_TYPE_IDS.grandBoule` cannot drift from the union the factories
+ * and the hydration table share; the symbolic keys put completeness out of the
+ * type system's reach, so keep every type represented here.
  */
 export const DEVICE_TYPE_IDS = {
     fermenter: 'fermenter',
@@ -79,10 +74,9 @@ export const DEVICE_TYPE_IDS = {
  * Resolve a project's raw device-type string to its canonical native-DSP type,
  * or `null` when no native factory claims it.
  *
- * This mirrors the factory matchers rather than reimplementing them, and
- * `nativeDspDeviceFactories.spec.ts` pins the two together: every factory's
- * declared type must be one its own `matches` accepts, and this resolver must
- * agree with `isNativeDspDevice` on every canonical type.
+ * This mirrors the factory matchers rather than reimplementing them: every
+ * factory's declared type must be one its own `matches` accepts, and this
+ * resolver must agree with `isNativeDspDevice` on every canonical type.
  *
  * **The `knead` arm is not a typo.** `isKneadDevice` is the only matcher in the
  * set that case-folds (`deviceType.toLowerCase() === 'knead'`); the other ten are

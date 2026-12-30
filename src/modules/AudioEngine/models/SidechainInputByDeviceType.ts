@@ -11,7 +11,7 @@ const THRESHOLD_KEY: SidechainTargetCapability = { targetParameterId: 'threshold
 /**
  * The sidechain key input of every built-in device type, or null for a device
  * with no key input. Exhaustive over the vocabulary, so a new built-in id fails
- * to compile here until its row is decided (ADR 0063).
+ * to compile here until its row is decided.
  */
 const SIDECHAIN_INPUT_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: SidechainTargetCapability | null } = {
     'builtin-eq': null,

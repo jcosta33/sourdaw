@@ -174,6 +174,24 @@
     --color-device-gluten: #b5a9cf;
     --color-device-fermenter: #9dbb9d;
     --color-device-toaster: #d1a87f;
+    --color-device-levain: #e58a7f;
+    --color-device-crumbs: #cfb568;
+    --color-device-grand-boule: #cfc4b6;
+    --color-device-dutch-oven: #cfb568;
+    --color-device-grinder: #eda654;
+    --color-device-bacteria: #88c4ab;
+    --color-device-crust: #cf9c9c;
+    --color-device-proof: #8ac2ce;
+    --color-device-yeast: #e09aa6;
+    --color-device-scoring: #a9b8ec;
+
+    /* Browser device cards: floor and how far the device colour tints it. */
+    --color-card-floor: #070606;
+    --color-card-floor-hover: #090808;
+    --card-tint: 22%;
+    --card-tint-hover: 34%;
+    /* A kind word's share of its device colour, the rest being black: all of it in dark. */
+    --card-kind-share: 100%;
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
@@ -187,19 +205,20 @@
     --color-text-disabled: #5f5a55;
 
     /* Recess and lift constants: the lip under a recess, the line round it, its inner shadow and the drop
-       shadow of floating surfaces. */
+       shadow of floating surfaces. Menus take their edge from --color-edge-menu, which is the sheet edge here
+       and transparent in light, where the menu's shadow ring draws the line instead. */
     --color-light-edge: rgba(255, 238, 214, 0.055);
     --color-shadow-edge: rgba(0, 0, 0, 0.75);
     --color-edge-sheet: rgba(255, 238, 214, 0.055);
+    --color-edge-menu: var(--color-edge-sheet);
     --color-recess-cut: #000000;
     /* A groove cut into a sheet: the dark line, and the faint light it catches beside it. */
     --color-groove-cut: #000000;
     --color-groove-light: rgba(255, 238, 214, 0.05);
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
-    /* Drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
-    --shadow-sheet-menu:
-        0 4.63px 3.61px 0.78px rgba(0, 0, 0, 0.72), 0 5.2px 2.34px 0.26px rgba(0, 0, 0, 0.379),
-        0 0.67px 9.79px 0.52px rgba(0, 0, 0, 0.242);
+    /* Drop shadows of menus, dialogs and tooltips. A menu is a 1px ring and a 3px offset, so it reads as a
+       flat sheet; dialogs and tooltips keep the fitted blur. */
+    --shadow-sheet-menu: 0 0 0 1px #000, 0 3px 0 #000;
     --shadow-sheet-dialog:
         0 8.68px 11.22px 0.22px rgba(0, 0, 0, 0.51), 0 12.17px 3.99px 0.24px rgba(0, 0, 0, 0.571),
         0 3.77px 11.34px -1px rgba(0, 0, 0, 0.447);
@@ -383,6 +402,7 @@
     /* == Layer 8: Base Layout Spacing == */
     --spacing-track-height: 4rem;
     --spacing-transport-height: 72px;
+    --spacing-dock-tab-row: 34px;
     --spacing-sidebar-width: 280px;
     --spacing-inspector-width: 240px;
 
@@ -514,10 +534,27 @@
     --color-track-wash-base: #121110;
     --color-track-wash-end: var(--color-surface-overlay);
     --color-track-strip-mix: #131211;
+
+    /* Mixer strips: the hairline between them, the light edge beside it, the selected strip's wash, and
+       what the pan ring and name line mix the track colour with. */
+    --color-mixer-strip-line: #000000;
+    --mixer-strip-light: inset 1px 0 rgba(255, 238, 214, 0.045);
+    --mixer-strip-wash-weight: 15%;
+    --color-mixer-strip-wash-base: #161514;
+    --color-mixer-strip-wash-end: #131211;
+    --color-mixer-track-mark-mix: #fff0d6;
+    --color-meter-clip-mark: #ff5b45;
     --color-track-focus: #4e8586;
 
     /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
     --color-meter-unlit: rgba(6, 5, 5, 0.88);
+
+    /* Browser rows: the category glyph, its lit state, the row's hover fill, and the Play Dough heading. */
+    --color-browser-row-glyph: #cbb594;
+    --color-browser-row-glyph-hover: #f0d7ae;
+    --color-browser-row-hover: #171513;
+    --color-browser-row-meta: #a39e98;
+    --color-browser-heading-play-dough: #dc9558;
 
     /* Instrument screens: dark bed in Dark, light well in Light; each theme meets the screen contrast limits */
     --color-screen: #040303;
@@ -559,6 +596,12 @@
     --color-bg-scrim: rgba(40, 31, 24, 0.38);
     --color-accent: #e6dfd4;
 
+    --color-browser-row-glyph: #5b4a33;
+    --color-browser-row-glyph-hover: #26221f;
+    --color-browser-row-hover: #d1cdc7;
+    --color-browser-row-meta: #4d4640;
+    --color-browser-heading-play-dough: #733d18;
+
     --color-text-primary: #292521;
     --color-text-secondary: #4c4540;
     --color-text-tertiary: #5f5750;
@@ -571,14 +614,13 @@
     --color-light-edge: rgba(255, 255, 255, 0.65);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
     --color-edge-sheet: rgba(61, 50, 42, 0.14);
+    --color-edge-menu: transparent;
     --color-recess-cut: rgba(70, 55, 40, 0.34);
     /* One line in light: a light side would read as a second line. */
     --color-groove-cut: var(--color-border-soft);
     --color-groove-light: transparent;
     --color-cast-shadow: rgba(70, 55, 40, 0.28);
-    --shadow-sheet-menu:
-        0 4.63px 3.61px 0.78px rgba(58, 44, 30, 0.104), 0 5.2px 2.34px 0.26px rgba(58, 44, 30, 0.029),
-        0 0.67px 9.79px 0.52px rgba(58, 44, 30, 0.034);
+    --shadow-sheet-menu: 0 0 0 1px rgb(70 55 40 / 0.34), 0 3px 0 rgb(70 55 40 / 0.3);
     --shadow-sheet-dialog:
         0 8.68px 11.22px 0.22px rgba(58, 44, 30, 0.007), 0 12.17px 3.99px 0.24px rgba(58, 44, 30, 0.078),
         0 3.77px 11.34px -1px rgba(58, 44, 30, 0.1);
@@ -637,9 +679,26 @@
     --color-accent-rose: #72303f;
     --color-accent-indigo: #36437b;
 
+    /* A device's own colour, as its window marks it. */
     --color-device-gluten: #55486e;
     --color-device-fermenter: #355436;
     --color-device-toaster: #6e4514;
+    --color-device-levain: #8c2d27;
+    --color-device-crumbs: #604c00;
+    --color-device-grand-boule: #574d3f;
+    --color-device-dutch-oven: #6d4529;
+    --color-device-grinder: #813a02;
+    --color-device-bacteria: #07583f;
+    --color-device-crust: #713f41;
+    --color-device-proof: #1e546c;
+    --color-device-yeast: #72303f;
+    --color-device-scoring: #36437b;
+
+    --color-card-floor: #c9c4bd;
+    --color-card-floor-hover: #cdc8c2;
+    --card-tint: 11%;
+    --card-tint-hover: 18%;
+    --card-kind-share: 90%;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;
@@ -778,6 +837,13 @@
     --color-track-wash-base: var(--color-surface-panel);
     --color-track-wash-end: var(--color-surface-panel);
     --color-track-strip-mix: #2a1a0e;
+    --color-mixer-strip-line: rgba(58, 46, 34, 0.3);
+    --mixer-strip-light: inset 0.5px 0 rgba(255, 254, 250, 0.5);
+    --mixer-strip-wash-weight: 11%;
+    --color-mixer-strip-wash-base: #d8d4ce;
+    --color-mixer-strip-wash-end: #d7d3cd;
+    --color-mixer-track-mark-mix: #2a1a0e;
+    --color-meter-clip-mark: #a02c2c;
     --color-track-focus: var(--color-border-focus);
     --track-strip-weight: 62%;
     --track-strip-min-lightness: 0;

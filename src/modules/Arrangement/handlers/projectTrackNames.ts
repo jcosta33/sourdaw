@@ -218,6 +218,7 @@ export const trackNameProjectionByActionType: {
     removeShortMidiOverlaps: keepTrackNames,
     createDrumPreviewBranches: keepTrackNames,
     deleteDrumPreviewBranches: keepTrackNames,
+    pruneUnreachableYeastRacks: keepTrackNames,
     copyMidiArticulations: keepTrackNames,
     restoreMidiClipNotes: keepTrackNames,
     quantizeNoteLengths: keepTrackNames,
@@ -294,6 +295,7 @@ export const trackNameProjectionByActionType: {
     thinAutomation: keepTrackNames,
     quantizeAutomation: keepTrackNames,
     restoreAutomationLanePoints: keepTrackNames,
+    recordHostedParameterTouch: keepTrackNames,
     restoreAutomationPointPresence: keepTrackNames,
     loadPreset: keepTrackNames,
     restorePresetDeviceChain: keepTrackNames,
@@ -471,6 +473,10 @@ export const trackNameProjectionByActionType: {
     discardRecording: keepTrackNames,
     restoreRecording: keepTrackNames,
     appendOverdubControllers: keepTrackNames,
+    addMidiFx: keepTrackNames,
+    removeMidiFx: keepTrackNames,
+    bypassMidiFx: keepTrackNames,
+    updateMidiFxParam: keepTrackNames,
     removeOverdubControllers: keepTrackNames,
 };
 

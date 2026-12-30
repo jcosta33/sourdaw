@@ -342,13 +342,13 @@ test.describe('Panel layout persistence', () => {
         await expect(inspector).toBeVisible();
     });
 
-    test('Bottom dock opens and closes via its toggle and close button', async ({ page }) => {
+    test('Bottom dock opens and closes via its toggle', async ({ page }) => {
         const dock_toggle = page.getByRole('button', { name: 'Toggle bottom dock' });
         const panel = page.locator('#bottom-dock-tabpanel');
 
         await dock_toggle.click();
         await expect(panel).toBeVisible();
-        await page.getByRole('button', { name: 'Close bottom dock' }).click();
+        await dock_toggle.click();
         await expect(panel).toHaveCount(0);
     });
 });

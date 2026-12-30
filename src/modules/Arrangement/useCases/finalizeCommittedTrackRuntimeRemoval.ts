@@ -6,7 +6,8 @@ import {
     subscribeToCrdtChanges,
 } from '#/modules/CrdtDocument/useCases';
 
-import { sanitizeTrackSnapshot, trackStore } from '../stores/trackStore';
+import { sanitizeTrackSnapshot } from '../stores/trackSnapshotDecode';
+import { trackStore } from '../stores/trackStore';
 
 /**
  * Direct removals share Command's committed-absence fence without changing their history route.

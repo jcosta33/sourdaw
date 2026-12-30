@@ -167,6 +167,7 @@ export const plannedOwnerProjectorByActionType: {
     removeShortMidiOverlaps: projectEveryOwner,
     createDrumPreviewBranches: projectEveryOwner,
     deleteDrumPreviewBranches: projectEveryOwner,
+    pruneUnreachableYeastRacks: projectEveryOwner,
     copyMidiArticulations: projectEveryOwner,
     restoreMidiClipNotes: projectEveryOwner,
     quantizeNoteLengths: projectEveryOwner,
@@ -243,6 +244,7 @@ export const plannedOwnerProjectorByActionType: {
     thinAutomation: projectEveryOwner,
     quantizeAutomation: projectEveryOwner,
     restoreAutomationLanePoints: projectEveryOwner,
+    recordHostedParameterTouch: projectEveryOwner,
     restoreAutomationPointPresence: projectEveryOwner,
     loadPreset: projectEveryOwner,
     restorePresetDeviceChain: projectEveryOwner,
@@ -420,6 +422,10 @@ export const plannedOwnerProjectorByActionType: {
     discardRecording: projectEveryOwner,
     restoreRecording: projectEveryOwner,
     appendOverdubControllers: projectEveryOwner,
+    addMidiFx: projectEveryOwner,
+    removeMidiFx: projectEveryOwner,
+    bypassMidiFx: projectEveryOwner,
+    updateMidiFxParam: projectEveryOwner,
     removeOverdubControllers: projectEveryOwner,
 };
 

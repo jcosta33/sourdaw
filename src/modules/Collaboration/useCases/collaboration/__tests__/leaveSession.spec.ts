@@ -4,6 +4,7 @@ import { type CollaborationState } from '../../../models/CollaborationTypes';
 import { type PeerConnectionManager } from '../../../repositories/peerConnection';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { leaveSession } from '../leaveSession';
+import { leaveSessionForProjectSwitch } from '../leaveSessionForProjectSwitch';
 
 /**
  * `leaveSession` orchestrates against the WebRTC/signaling boundary exposed
@@ -20,9 +21,13 @@ const mockRuntime = vi.hoisted(() => ({
     closeTransport: vi.fn<(owner: object | null) => void>(),
     settleRetainedTeardown: vi.fn<() => Promise<void>>(),
     runLifecycle: vi.fn(<T>(operation: () => Promise<T>) => operation()),
+    state: { openedSharedProject: null as { ownProjectSaved: boolean } | null },
 }));
+const notifyUserMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../sessionManagement', () => ({ sessionRuntimePrimitives: mockRuntime }));
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: notifyUserMock }));
+vi.mock('#/modules/Project/stores', () => ({ projectStore: { value: { name: 'Night Drive' } } }));
 
 const baseState: CollaborationState = {
     isEnabled: true,
@@ -56,11 +61,38 @@ describe('leaveSession', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         owner = {};
+        mockRuntime.state.openedSharedProject = null;
         mockRuntime.captureOwner.mockReturnValue(owner);
         mockRuntime.canWrite.mockReturnValue(true);
         mockRuntime.cleanup.mockReturnValue(true);
         mockRuntime.settleRetainedTeardown.mockResolvedValue(undefined);
         collaborationStore.set({ ...baseState });
+    });
+
+    it('says where both projects are after leaving a session whose join opened the shared one', async () => {
+        mockRuntime.state.openedSharedProject = { ownProjectSaved: true };
+
+        await leaveSession();
+
+        expect(notifyUserMock).toHaveBeenCalledExactlyOnceWith(
+            'You left the session. "Night Drive" is still open here. Your own project is in Recent.',
+            'info'
+        );
+    });
+
+    it('says nothing after leaving a session that replaced no project', async () => {
+        await leaveSession();
+
+        expect(notifyUserMock).not.toHaveBeenCalled();
+    });
+
+    it('says nothing when opening another project ends the session', async () => {
+        mockRuntime.state.openedSharedProject = { ownProjectSaved: true };
+
+        await leaveSessionForProjectSwitch();
+
+        expect(collaborationStore.value).toEqual(resetStoreShape);
+        expect(notifyUserMock).not.toHaveBeenCalled();
     });
 
     it('tears down runtime and resets the store even without an active peer manager', async () => {

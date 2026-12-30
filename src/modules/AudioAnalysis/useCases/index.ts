@@ -1,6 +1,3 @@
-// AudioAnalysis/useCases — public contract surface for cross-module use-case access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
-
 export { getAnalysisHandlers } from './getAnalysisHandlers';
 export { setMixAnalysisDisplayLifecycle } from './setMixAnalysisDisplayLifecycle';
 

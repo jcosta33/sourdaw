@@ -23,6 +23,7 @@ import { addToRecentProjects } from '../../recentProjects/addToRecentProjects';
 import { getRecentProjects } from '../../recentProjects/helpers';
 import { type buildProjectData } from '../fileIO/buildProjectData';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
+import { staleJoinIdentityCleanup } from '../helpers/clearStaleJoinIdentity';
 import { collectProjectFreezeOnlyBufferIds } from '../helpers/collectProjectFreezeOnlyBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
@@ -388,7 +389,7 @@ async function commitProjectDirectory({
  * publishes a fresh `updatedAt` into the project before it builds its
  * snapshot, so a second save overlapping the first (the 30 s autosave firing
  * during a Save the user asked for) moved the first one's revision and the
- * first save refused itself (#5984).
+ * first save refused itself.
  */
 export type SaveProjectOptions = {
     /**
@@ -486,6 +487,29 @@ function captureSaveOwnership(outgoing: OutgoingSave | undefined): () => boolean
     };
 }
 
+async function settlePendingJoinIdentityCleanupForSave(
+    recentKey: string,
+    projectId: string | undefined,
+    isCurrent: () => boolean
+): Promise<boolean> {
+    const staleIdentityCleared = await staleJoinIdentityCleanup.retry({ key: recentKey, projectId });
+    if (!staleIdentityCleared) {
+        throw new Error('[saveProject] The saved version from before joining could not be cleared');
+    }
+    return isCurrent();
+}
+
+function assertSavedProjectCurrent(
+    project: ProjectStoreState,
+    isCurrent: () => boolean
+): { project: ProjectStoreState; projectId: string } {
+    const current = projectStore.value;
+    if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
+        throw new Error('[saveProject] Active project changed before persistence');
+    }
+    return { project: current, projectId: current.projectId };
+}
+
 async function persistProjectSnapshot(
     selectedRoot: Promise<FileSystemDirectoryHandle> | null,
     outgoing: OutgoingSave | undefined,
@@ -534,6 +558,9 @@ async function persistProjectSnapshot(
     }
 
     try {
+        if (!(await settlePendingJoinIdentityCleanupForSave(recentKey, project.projectId, isCurrent))) {
+            return false;
+        }
         assertRecentKeyOwnedByProject(recentKey, project.projectId);
 
         await migrateActiveProjectIdentity();
@@ -543,19 +570,16 @@ async function persistProjectSnapshot(
 
         // Capture each loaded native plugin's live state chunk into project truth
         // before serialization, so a reopened project restores editor-driven state
-        // (presets, oversampling, internal routing) instead of plugin defaults
-        // (PH-3). A capture failure must not abort the save — the rest of the
+        // (presets, oversampling, internal routing) instead of plugin defaults.
+        // A capture failure must not abort the save — the rest of the
         // project still persists. A plugin whose state could not be read, a
         // rejected capture, or a failed capture leaves a live edit out of project
         // truth, so this save must not read as a clean success for it. Neither
-        // may a plugin edit reported after its state was read (#5989).
+        // may a plugin edit reported after its state was read.
         const pluginEditsAtCapture = pluginStateEditCount.read();
         const everyPluginCaptured = await captureEveryPluginState(() => shouldNotifyOutgoingSaveFailure(outgoing));
 
-        const current = projectStore.value;
-        if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
-            throw new Error('[saveProject] Active project changed before persistence');
-        }
+        const { project: current, projectId: currentProjectId } = assertSavedProjectCurrent(project, isCurrent);
         const persistedProject = current;
         assertRecentKeyOwnedByProject(recentKey, persistedProject.projectId);
 
@@ -567,8 +591,8 @@ async function persistProjectSnapshot(
         // they can't drift from the shape
         // hydrateModuleStoresFromProjectData expects.
         //
-        // The snapshot references audio by buffer id and embeds no PCM
-        // (ADR 0013 decision 2). The audio of record is the runtime cache's
+        // The snapshot references audio by buffer id and embeds no PCM.
+        // The audio of record is the runtime cache's
         // own IndexedDB store, which already holds the same samples as raw
         // Float32Array; base64 in this snapshot was a second copy of it,
         // paid for at ~430 ms of main thread per minute of stereo and 1.333x
@@ -576,7 +600,7 @@ async function persistProjectSnapshot(
         // exactly as the boot restore path already does.
         //
         const { built, settledTakesAtSnapshot } = await buildPreparedProjectSaveData({
-            projectId: current.projectId,
+            projectId: currentProjectId,
             createdAt: current.createdAt,
             isCurrent,
         });

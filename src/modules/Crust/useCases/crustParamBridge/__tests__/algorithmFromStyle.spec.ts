@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { algorithmFromStyle } from '../algorithmFromStyle';
 
 describe('algorithmFromStyle', () => {
-    // Same three pairs as Algorithm::from_style_index in crates/daw-dsp/src/crust/params.rs.
+    // Same three pairs as the DSP's `Algorithm::from_style_index`.
     it.each([
         ['transparent', 'transparent'],
         ['punchy', 'punchy'],

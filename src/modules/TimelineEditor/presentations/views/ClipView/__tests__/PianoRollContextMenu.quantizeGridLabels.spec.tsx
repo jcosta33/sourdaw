@@ -168,13 +168,23 @@ vi.mock('#/modules/AiGeneration/useCases', () => ({
     handleAiDenoiseClip: vi.fn(),
 }));
 
-vi.mock('#/modules/AiRuntime/useCases', () => ({
-    runAiActionWithToast: vi.fn((action: () => unknown) => {
-        void action();
-        return Promise.resolve();
-    }),
-    injectPromptDraft: vi.fn(),
-}));
+vi.mock('#/modules/AiRuntime/useCases', () => {
+    const emptyPreviewSource = Object.freeze({
+        value: null,
+        getSnapshot: () => null,
+        subscribe: () => () => undefined,
+        subscribeReact: () => () => undefined,
+    });
+    return {
+        runAiActionWithToast: vi.fn((action: () => unknown) => {
+            void action();
+            return Promise.resolve();
+        }),
+        injectPromptDraft: vi.fn(),
+        getPendingMidiClipPreviewSource: () => emptyPreviewSource,
+        getPendingGainAutomationPreviewSource: () => emptyPreviewSource,
+    };
+});
 
 // Real stores (imported through the Arrangement contract barrels), fed a
 // sanitized fixture so the clip menu renders its MIDI actions.

@@ -1,5 +1,4 @@
-// Transport/useCases — public contract surface for cross-module use-case access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Re-exports only from files within this folder.
 
 export { ensureTrackStrips } from './ensureTrackStrips';
 export { reconcileRuntimeStripsFromProject } from './reconcileRuntimeStripsFromProject';
@@ -99,6 +98,7 @@ export { getBarStartBeat } from './transportQueries/getBarStartBeat';
 export { getBarAtBeat } from './transportQueries/getBarAtBeat';
 export { getTimelineRulerGrid } from './transportQueries/getTimelineRulerGrid';
 export { updateTransportState } from './transportQueries/updateTransportState';
+export { formatBarBeatTick } from './transportQueries/formatBarBeatTick';
 export { formatMusicalPosition } from './transportQueries/formatMusicalPosition';
 export { getBarNumberAtBeat } from './transportQueries/getBarNumberAtBeat';
 export { getMeterAtBeat } from './transportQueries/getMeterAtBeat';

@@ -1,14 +1,13 @@
 /**
  * The one-second poll that finds an engine which has stopped rendering,
  * abandons the session it finds one under, and parks an already-abandoned
- * engine once it renders again (#3635).
+ * engine once it renders again.
  *
- * `refreshEngineRtDiagnostics` is doubled at the use case, per its own module's
- * doc: a second real reader here would split its drain of the engine's event
- * ring with whatever else calls it. What the watch does with a stalled reading
- * is proven against the real `abandonNativeLiveGraphSession` and
- * `parkOrphanedNativeEngine`; only its own leaves are doubled, mirroring
- * `nativeLiveGraphSession.spec.ts`.
+ * `refreshEngineRtDiagnostics` is doubled at the use case: a second real
+ * reader here would split its drain of the engine's event ring with whatever
+ * else calls it. What the watch does with a stalled reading is proven against
+ * the real `abandonNativeLiveGraphSession` and `parkOrphanedNativeEngine`;
+ * only its own leaves are doubled.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +36,7 @@ vi.mock('../../../repositories/engineLifecycle/retireNativeEngine', () => ({
     retireNativeEngine: () => mocks.retireNativeEngine(),
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     forgetRetiredPluginInstances: (instanceIds: readonly string[]) => mocks.forgetRetiredPluginInstances(instanceIds),
     readExternalPluginStatesBeforeEngineRetire: () => Promise.resolve({ commit: () => undefined }),
 }));
@@ -120,8 +120,7 @@ describe('startNativeEngineLivenessWatch / stopNativeEngineLivenessWatch', () =>
         const [message] = mocks.notifyUser.mock.calls[0] as [string, string];
         expect(message).toContain('deviceChanged');
         // The abandon left the watch running: there is still an orphan for it
-        // to park, so it must not have stopped itself the way it used to when
-        // an abandon dropped the handle outright.
+        // to park.
         expect(nativeLiveGraphSession.livenessWatch).not.toBeNull();
 
         backend.apply.mockResolvedValue({
@@ -177,7 +176,6 @@ describe('startNativeEngineLivenessWatch / stopNativeEngineLivenessWatch', () =>
         expect(nativeLiveGraphSession.orphanedBackend).toBe(backend);
         expect(backend.apply).toHaveBeenCalledTimes(1);
 
-        // A later reading that still says the engine renders retries the park.
         await vi.advanceTimersByTimeAsync(NATIVE_ENGINE_LIVENESS_POLL_MS);
         await nativeLiveGraphSession.pending;
 
@@ -268,7 +266,6 @@ describe('startNativeEngineLivenessWatch / stopNativeEngineLivenessWatch', () =>
 
         await vi.advanceTimersByTimeAsync(NATIVE_ENGINE_LIVENESS_POLL_MS);
 
-        // Still the same session when the reading settles.
         resolveRead({ ...notRunningEngineRtDiagnostics, running: false, outputStreamFault: 'deviceChanged' });
         await vi.advanceTimersByTimeAsync(0);
         await nativeLiveGraphSession.pending;
@@ -329,7 +326,6 @@ describe('startNativeEngineLivenessWatch / stopNativeEngineLivenessWatch', () =>
         );
         startNativeEngineLivenessWatch();
 
-        // The first tick's read is still pending when the second tick fires.
         await vi.advanceTimersByTimeAsync(NATIVE_ENGINE_LIVENESS_POLL_MS * 2);
 
         expect(mocks.refreshEngineRtDiagnostics).toHaveBeenCalledTimes(1);

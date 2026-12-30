@@ -263,6 +263,7 @@ const lowerByActionType: {
     removeShortMidiOverlaps: cloneForReplay,
     createDrumPreviewBranches: cloneForReplay,
     deleteDrumPreviewBranches: cloneForReplay,
+    pruneUnreachableYeastRacks: cloneForReplay,
     copyMidiArticulations: cloneForReplay,
     restoreMidiClipNotes: cloneForReplay,
     quantizeNoteLengths: cloneForReplay,
@@ -339,6 +340,7 @@ const lowerByActionType: {
     thinAutomation: cloneForReplay,
     quantizeAutomation: cloneForReplay,
     restoreAutomationLanePoints: cloneForReplay,
+    recordHostedParameterTouch: cloneForReplay,
     restoreAutomationPointPresence: cloneForReplay,
     loadPreset: cloneForReplay,
     restorePresetDeviceChain: cloneForReplay,
@@ -516,6 +518,10 @@ const lowerByActionType: {
     discardRecording: cloneForReplay,
     restoreRecording: cloneForReplay,
     appendOverdubControllers: cloneForReplay,
+    addMidiFx: cloneForReplay,
+    removeMidiFx: cloneForReplay,
+    bypassMidiFx: cloneForReplay,
+    updateMidiFxParam: cloneForReplay,
     removeOverdubControllers: cloneForReplay,
 };
 

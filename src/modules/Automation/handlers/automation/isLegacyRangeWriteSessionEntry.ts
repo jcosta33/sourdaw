@@ -175,6 +175,7 @@ export const legacyRangeRemovalByActionType: {
     removeShortMidiOverlaps: notLegacyRangeWrite,
     createDrumPreviewBranches: notLegacyRangeWrite,
     deleteDrumPreviewBranches: notLegacyRangeWrite,
+    pruneUnreachableYeastRacks: notLegacyRangeWrite,
     copyMidiArticulations: notLegacyRangeWrite,
     restoreMidiClipNotes: notLegacyRangeWrite,
     quantizeNoteLengths: notLegacyRangeWrite,
@@ -251,6 +252,7 @@ export const legacyRangeRemovalByActionType: {
     thinAutomation: notLegacyRangeWrite,
     quantizeAutomation: notLegacyRangeWrite,
     restoreAutomationLanePoints: notLegacyRangeWrite,
+    recordHostedParameterTouch: notLegacyRangeWrite,
     restoreAutomationPointPresence: notLegacyRangeWrite,
     loadPreset: notLegacyRangeWrite,
     restorePresetDeviceChain: notLegacyRangeWrite,
@@ -428,6 +430,10 @@ export const legacyRangeRemovalByActionType: {
     discardRecording: notLegacyRangeWrite,
     restoreRecording: notLegacyRangeWrite,
     appendOverdubControllers: notLegacyRangeWrite,
+    addMidiFx: notLegacyRangeWrite,
+    removeMidiFx: notLegacyRangeWrite,
+    bypassMidiFx: notLegacyRangeWrite,
+    updateMidiFxParam: notLegacyRangeWrite,
     removeOverdubControllers: notLegacyRangeWrite,
 };
 
