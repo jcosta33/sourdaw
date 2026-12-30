@@ -1,0 +1,204 @@
+import { act } from '@testing-library/react';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { cacheAudioBuffer, getCachedAudioBuffer, renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases';
+import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
+import { getAutomationValueAtBeat, insertAutomationLanePoints } from '#/modules/Automation/useCases';
+import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
+import { getCrdtDoc, inspectCurrentAgentProjectRepairState } from '#/modules/CrdtDocument/useCases';
+
+import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
+import { registerSupportingServicePorts } from '../registerSupportingServicePorts';
+
+import {
+    gainLane,
+    rawGainLane,
+    recordFader,
+    resetHistory,
+    setupGainWritePassFixture,
+    swipeFirstPass,
+    teardownGainWritePassFixture,
+} from './gainWritePassCompFixture';
+
+vi.mock('#/modules/AudioEngine/useCases', async (original) => {
+    const actual = await original<typeof import('#/modules/AudioEngine/useCases')>();
+    return { ...actual, renderTrackSubgraphOffline: vi.fn(actual.renderTrackSubgraphOffline) };
+});
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
+type Lane = ReturnType<typeof gainLane>;
+
+function curve(points: Lane['points']) {
+    return points.map(({ id: _id, ...point }) => point);
+}
+
+function pointIds(lane: Lane): Set<string> {
+    const evidence = lane.writePassComp?.editPoints ?? [];
+    const sources = lane.writePassComp?.passes.flatMap((pass) => pass.points) ?? [];
+    const ids = [...lane.points, ...evidence, ...sources].map((point) => point.id);
+    return new Set(ids.filter((id) => id !== undefined));
+}
+
+function copiedLane(trackId: string): Lane {
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.trackId === trackId);
+    if (!lane) {
+        throw new Error('Expected the bounced Gain lane.');
+    }
+    return lane;
+}
+
+function rawCopiedLane(trackId: string) {
+    return getCrdtDoc<{ automation: AutomationStoreState }>('root')?.automation.lanes.find(
+        (lane) => lane.trackId === trackId
+    );
+}
+
+function expectValidProjectIdentity(): void {
+    const document = getCrdtDoc('root');
+    if (!document) {
+        throw new Error('Expected the full Bounce project.');
+    }
+    expect(inspectCurrentAgentProjectRepairState()).toBeNull();
+    expect(captureAgentProjectInspectionState({ projectDocument: document, targetIds: [] })).toMatchObject({
+        projectInvariantsValid: true,
+        audioGraphValid: true,
+    });
+}
+
+describe('recorded Gain comp copied by the production keep-live Bounce action', () => {
+    beforeEach(() => {
+        vi.stubGlobal('indexedDB', new IDBFactory());
+        vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+        setupGainWritePassFixture();
+        registerSupportingServicePorts();
+        vi.stubGlobal('AudioBuffer', MockAudioBuffer);
+    });
+    afterEach(teardownGainWritePassFixture);
+
+    it('keeps independent copied sources and live identities through comp choice and Bounce undo/redo', async () => {
+        await recordFader(0.4);
+        await recordFader(0.7);
+        await swipeFirstPass();
+        const pcm = MockAudioBuffer.create(1, 144_000, 48_000);
+        pcm.getChannelData(0).fill(0.25);
+        cacheAudioBuffer({ buffer: pcm, bufferId: 'gain-bounce-source' });
+        await act(async () => {
+            await executeAppAction({ type: 'createBus', payload: { name: 'Gain return', busId: 'gain-return' } });
+            await executeAppAction({
+                type: 'addSend',
+                payload: { trackId: 'track', busId: 'gain-return', level: 0.5, preFader: true },
+            });
+            await executeAppAction({
+                type: 'addClip',
+                payload: {
+                    id: 'gain-source-clip',
+                    trackId: 'track',
+                    startBeat: 2,
+                    endBeat: 8,
+                    name: 'Synthetic unit signal',
+                    type: 'audio',
+                    audioBufferId: 'gain-bounce-source',
+                },
+            });
+        });
+        flushAutomergeStorageWrites();
+        const source = structuredClone(gainLane());
+        const sourceComp = source.writePassComp;
+        if (!sourceComp) {
+            throw new Error('Expected retained Gain sources before Bounce.');
+        }
+        expectValidProjectIdentity();
+        resetHistory();
+        vi.mocked(renderTrackSubgraphOffline).mockResolvedValueOnce(pcm);
+
+        await act(async () => {
+            await executeAppAction({ type: 'bounceToNewTrack', payload: { trackId: 'track' } });
+        });
+        flushAutomergeStorageWrites();
+        expect(renderTrackSubgraphOffline).toHaveBeenCalledWith(
+            expect.objectContaining({ targetTrackId: 'track', targetMixer: 'keepLive', includeSends: false })
+        );
+        const bounced = trackStore.value?.tracks.find((track) => track.name === 'Gain Comp (bounce)');
+        if (!bounced) {
+            throw new Error('Expected the real Bounce action to publish the new track.');
+        }
+        const copy = structuredClone(copiedLane(bounced.id));
+        const copyComp = copy.writePassComp;
+        if (!copyComp) {
+            throw new Error('Expected the copied Gain sources.');
+        }
+        expectValidProjectIdentity();
+        expect(gainLane()).toEqual(source);
+        expect(rawGainLane()).toEqual(source);
+        expect(rawCopiedLane(bounced.id)).toEqual(copy);
+        expect(curve(copy.points)).toEqual(curve(source.points));
+        const sourceIds = pointIds(source);
+        const copyIds = pointIds(copy);
+        expect(copyIds.size).toBe(sourceIds.size);
+        expect([...copyIds].every((id) => !sourceIds.has(id))).toBe(true);
+        expect(copy.points.every((point) => point.id !== undefined)).toBe(true);
+        expect(copyComp.editId).not.toBe(sourceComp.editId);
+        const passIds = new Map(sourceComp.passes.map((pass, index) => [pass.id, copyComp.passes[index]?.id]));
+        expect(copyComp.passes).toHaveLength(sourceComp.passes.length);
+        const hasFreshPassIds = copyComp.passes.every(
+            (pass) => !sourceComp.passes.some((original) => original.id === pass.id)
+        );
+        expect(hasFreshPassIds).toBe(true);
+        expect(copyComp.selection).toEqual(
+            sourceComp.selection.map((region) => ({ ...region, passId: passIds.get(region.passId) }))
+        );
+        expect(curve(copyComp.editPoints)).toEqual(curve(sourceComp.editPoints));
+        expect(copy.points).toEqual(expect.arrayContaining(copyComp.editPoints));
+        expect(copyComp.passes.map((pass) => ({ ...pass, id: '', points: curve(pass.points) }))).toEqual(
+            sourceComp.passes.map((pass) => ({ ...pass, id: '', points: curve(pass.points) }))
+        );
+        expect([3, 5, 7].map((beat) => getAutomationValueAtBeat(copy.id, beat))).toEqual(
+            [3, 5, 7].map((beat) => getAutomationValueAtBeat(source.id, beat))
+        );
+        const bouncedBuffer = getCachedAudioBuffer({ bufferId: bounced.clips[0]!.audioBufferId! });
+        expect(bouncedBuffer?.getChannelData(0)[48_000]).toBe(0.25);
+        const latest = copyComp.passes.findLast((pass) => pass.kind === 'recorded');
+        if (!latest) {
+            throw new Error('Expected the latest copied recording.');
+        }
+        await act(async () => {
+            await insertAutomationLanePoints(copiedLane(bounced.id), {
+                kind: 'recorded-pass-region',
+                passId: latest.id,
+                startBeat: latest.startBeat,
+                endBeat: latest.endBeat,
+            });
+        });
+        expect(getAutomationValueAtBeat(copy.id, 5)).toBeCloseTo(0.7, 8);
+        expect(getAutomationValueAtBeat(source.id, 5)).toBeCloseTo(0.4, 8);
+        expect(gainLane()).toEqual(source);
+        await act(async () => {
+            expect((await undo()).headConsumed).toBe(true);
+        });
+        expect(copiedLane(bounced.id)).toEqual(copy);
+        expect(rawCopiedLane(bounced.id)).toEqual(copy);
+        await act(async () => {
+            expect((await undo()).headConsumed).toBe(true);
+        });
+        expect(rawCopiedLane(bounced.id)).toBeUndefined();
+        expect(automationStore.value?.lanes.some((lane) => lane.trackId === bounced.id)).toBe(false);
+        expect(gainLane()).toEqual(source);
+        expectValidProjectIdentity();
+        await act(async () => {
+            await redo();
+        });
+        expect(copiedLane(bounced.id)).toEqual(copy);
+        expect(rawCopiedLane(bounced.id)).toEqual(copy);
+        await act(async () => {
+            await redo();
+        });
+        expect(rawCopiedLane(bounced.id)).toEqual(copiedLane(bounced.id));
+        expect(getAutomationValueAtBeat(copy.id, 5)).toBeCloseTo(0.7, 8);
+        expect(gainLane()).toEqual(source);
+        expectValidProjectIdentity();
+    });
+});
