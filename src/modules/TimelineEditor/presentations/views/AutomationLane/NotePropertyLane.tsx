@@ -51,6 +51,7 @@ import {
     buildLaneNotes,
     buildRampHandleGeometry,
     colorForClipInTracks,
+    lanePadForHeight,
     selectLaneSelection,
 } from './notePropertyLane/notePropertyLaneModel';
 import { NotePropertyLaneRampOverlay } from './notePropertyLane/NotePropertyLaneRampOverlay';
@@ -127,7 +128,7 @@ export const NotePropertyLane = ({
     const { selectedEntries, sortedSelected } = selectLaneSelection(laneNotes, selectedNoteIds);
     const colorForClip = (ownerClipId: string): string => colorForClipInTracks(trackState, ownerClipId);
 
-    const { canvasRef, containerRef } = useNotePropertyLaneRenderer({
+    const { canvasRef, containerRef, height } = useNotePropertyLaneRenderer({
         scrollRef,
         laneNotes,
         selectedNoteIds,
@@ -181,7 +182,9 @@ export const NotePropertyLane = ({
                 style={{ touchAction: 'none' }}
                 onPointerDown={handleCanvasPointerDown}
             />
-            {ramp !== null ? <NotePropertyLaneRampOverlay ramp={ramp} onRampDrag={handleRampDrag} /> : null}
+            {ramp !== null ? (
+                <NotePropertyLaneRampOverlay ramp={ramp} pad={lanePadForHeight(height)} onRampDrag={handleRampDrag} />
+            ) : null}
         </div>
     );
 };

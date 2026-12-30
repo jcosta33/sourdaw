@@ -9,11 +9,15 @@ const SANS_LIST = "'Made Up Sans', sans-serif";
 
 const note: MidiNote = { id: 'note-a', pitch: 60, startBeat: 0, duration: 4, velocity: 100 };
 
-const drawLane = (laneNotes: { note: MidiNote; clipId: string }[], ctx: CanvasRenderingContext2D): void => {
+const drawLane = (
+    laneNotes: { note: MidiNote; clipId: string }[],
+    ctx: CanvasRenderingContext2D,
+    { height = 72, value = 100 }: { height?: number; value?: number } = {}
+): void => {
     const canvas = document.createElement('canvas');
     Object.defineProperty(canvas, 'getContext', { value: () => ctx });
     const container = document.createElement('div');
-    container.getBoundingClientRect = () => ({ height: 40 }) as DOMRect;
+    container.getBoundingClientRect = () => new DOMRect(0, 0, 200, height);
     const scrollElement = document.createElement('div');
     Object.defineProperty(scrollElement, 'clientWidth', { value: 200 });
 
@@ -25,7 +29,7 @@ const drawLane = (laneNotes: { note: MidiNote; clipId: string }[], ctx: CanvasRe
         selectedNoteIds: new Set(),
         beatWidth: 40,
         label: 'Velocity',
-        getValue: () => 100,
+        getValue: () => value,
         colorForClip: () => '#ffffff',
     });
 };
@@ -52,7 +56,25 @@ describe('drawNotePropertyLane fonts', () => {
 
         drawLane([{ note, clipId: 'clip' }], ctx);
 
-        expect(ctx.font).toBe(`500 7px ${SANS_LIST}`);
+        expect(ctx.font).toBe(`500 11px ${SANS_LIST}`);
+    });
+
+    it('rounds a fractional value before showing it', () => {
+        const ctx = canvasContext();
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        drawLane([{ note, clipId: 'clip' }], ctx, { value: 63.6 });
+
+        expect(fillText.mock.calls.map(([text]) => text)).toEqual(['6', '4']);
+    });
+
+    it('shows no number on a lane under 60px', () => {
+        const ctx = canvasContext();
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        drawLane([{ note, clipId: 'clip' }], ctx, { height: 47 });
+
+        expect(fillText).not.toHaveBeenCalled();
     });
 
     it('draws the bar value digit by digit so its digits are tabular', () => {
@@ -72,6 +94,6 @@ describe('drawNotePropertyLane fonts', () => {
 
         drawLane([], ctx);
 
-        expect(ctx.font).toBe(`500 10px ${SANS_LIST}`);
+        expect(ctx.font).toBe(`500 11px ${SANS_LIST}`);
     });
 });

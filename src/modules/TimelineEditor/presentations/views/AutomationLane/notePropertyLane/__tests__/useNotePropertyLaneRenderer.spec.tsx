@@ -1,6 +1,6 @@
 import { type ReactElement, useRef } from 'react';
 
-import { act, render } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
@@ -78,5 +78,28 @@ describe('useNotePropertyLaneRenderer fonts', () => {
         });
 
         expect(ctx.font).toContain('Later Sans');
+    });
+
+    it('repaints its ground in the new lane colour when the theme changes', async () => {
+        const root = document.documentElement.style;
+        root.setProperty('--color-piano-roll-lane', '#010203');
+        resetResolvedTokenCache();
+        const ctx = document.createElement('canvas').getContext('2d');
+        if (!ctx) {
+            throw new Error('expected the 2d canvas stub');
+        }
+        const fills: string[] = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation(() => {
+            fills.push(String(ctx.fillStyle));
+        });
+        const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
+        vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
+        render(<LaneHost />);
+        expect(fills).toContain('#010203');
+
+        root.setProperty('--color-piano-roll-lane', '#040506');
+
+        await waitFor(() => expect(fills).toContain('#040506'));
+        root.removeProperty('--color-piano-roll-lane');
     });
 });

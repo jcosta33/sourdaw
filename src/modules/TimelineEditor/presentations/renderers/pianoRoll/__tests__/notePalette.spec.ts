@@ -122,6 +122,24 @@ describe.each(THEMES)('%s piano roll note palette', (theme) => {
         }
     });
 
+    it('tops every stock clip colour bar at 3:1 on the lane', () => {
+        useTheme();
+        const lane = readThemeToken(theme, '--color-piano-roll-lane');
+
+        for (const color of STOCK_CLIP_COLORS) {
+            const cap = toHex(getNotePalette(color).barCap);
+            expect(contrastRatio(cap, lane), color).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it('writes lane numbers and the empty-lane sentence at 4.5:1 on the lane', () => {
+        const lane = readThemeToken(theme, '--color-piano-roll-lane');
+
+        for (const ink of ['--color-piano-roll-beat-number', '--color-piano-roll-bar-number']) {
+            expect(contrastRatio(readThemeToken(theme, ink), lane), ink).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
     it('mixes the edge again when a row colour changes', () => {
         useTheme();
         const before = getNotePalette(DEFAULT_CLIP_COLOR).edge;

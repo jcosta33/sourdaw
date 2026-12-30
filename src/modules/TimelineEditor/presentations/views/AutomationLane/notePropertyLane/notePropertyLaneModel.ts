@@ -2,6 +2,8 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { type projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
 
+import { getPaintedNoteLeft, getPaintedNoteWidth } from '../../../helpers/pianoRollConstants';
+
 export type MidiNote = NonNullable<typeof midiStore.value>['notesByClipId'][string][number];
 export type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
 
@@ -75,15 +77,26 @@ export const selectLaneSelection = (
     return { selectedEntries, sortedSelected };
 };
 
-/**
- * Lane-local y → a 0–127 property value, clamped to the drawable band (the bars
- * keep 2px of padding at the top and bottom of the lane).
- */
-export const valueFromLaneY = (y: number, height: number): number =>
-    Math.round((1 - Math.max(0, Math.min(1, (y - 2) / (height - 4)))) * 127);
+/** A lane this tall has room for the numbers above its bars. */
+export const LANE_NUMBERS_MIN_HEIGHT = 60;
 
-/** Lane-local y of the top of a bar showing `value` (0–127). */
-export const laneYForValue = (value: number, height: number): number => height - (value / 127) * (height - 4) - 2;
+/** The free strip above the value scale; the scale's bottom is the lane's edge. */
+export const lanePadForHeight = (height: number): number => (height >= LANE_NUMBERS_MIN_HEIGHT ? 17 : 6);
+
+/** Lane-local y of a value from 0 to 127: the one scale that painting, hit testing and dragging share. */
+export const laneYForValue = (value: number, height: number): number => {
+    const pad = lanePadForHeight(height);
+    return pad + (1 - value / 127) * (height - pad);
+};
+
+/** The inverse of `laneYForValue`, unrounded and clamped to 0–127. */
+export const laneScaleAtY = (y: number, height: number): number => {
+    const pad = lanePadForHeight(height);
+    return (1 - Math.max(0, Math.min(1, (y - pad) / (height - pad)))) * 127;
+};
+
+/** Lane-local y → a whole 0–127 property value. */
+export const valueFromLaneY = (y: number, height: number): number => Math.round(laneScaleAtY(y, height));
 
 /**
  * Opened clips the selection reaches into. Only those join the lane's scope
@@ -329,13 +342,11 @@ export const buildRampHandleGeometry = (
     if (firstSelected === undefined || lastSelected === undefined) {
         return null;
     }
-    const leftX =
-        firstSelected.note.startBeat * beatWidth + Math.max(3, firstSelected.note.duration * beatWidth - 2) / 2;
-    const rightX =
-        lastSelected.note.startBeat * beatWidth + Math.max(3, lastSelected.note.duration * beatWidth - 2) / 2;
+    const barCentre = (note: MidiNote): number =>
+        getPaintedNoteLeft(note.startBeat, beatWidth) + getPaintedNoteWidth(note.duration * beatWidth) / 2;
     return {
-        leftX,
-        rightX,
+        leftX: barCentre(firstSelected.note),
+        rightX: barCentre(lastSelected.note),
         leftVal: getValue(firstSelected.note),
         rightVal: getValue(lastSelected.note),
     };

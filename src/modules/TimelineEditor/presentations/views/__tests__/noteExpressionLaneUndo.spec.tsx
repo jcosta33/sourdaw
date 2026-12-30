@@ -135,8 +135,8 @@ const redoStep = async (): Promise<void> => {
     });
 };
 
-// Lane geometry: 131px tall, so a pointer at clientY writes the value 129 - clientY.
-const yForValue = (value: number): number => 129 - value;
+// Lane geometry: 144px tall with 17px free on top, so a pointer at clientY writes the value 144 - clientY.
+const yForValue = (value: number): number => 144 - value;
 /** Middle of the bar of a note starting on `beat`, at 40px per beat. */
 const xForBeat = (beat: number): number => beat * 40 + 10;
 
@@ -233,7 +233,7 @@ describe('note expression lane undo', () => {
         clearUndoHistory();
         takeLaneStore.set({ lanes: [] });
         toolbarPropsRef.current = null;
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 131));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 144));
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(300);
     });
 
@@ -468,7 +468,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
         clearUndoHistory();
         takeLaneStore.set({ lanes: [] });
         toolbarPropsRef.current = null;
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 131));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 144));
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(300);
     });
 

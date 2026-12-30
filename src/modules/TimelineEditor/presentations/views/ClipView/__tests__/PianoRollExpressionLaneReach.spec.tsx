@@ -316,7 +316,7 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         };
         // The draw runs inside the act that toggles the panel in, so the spy
         // has to be seated before the toggle fires.
-        const roundRect = vi.spyOn(ctx2d, 'roundRect');
+        const fillRect = vi.spyOn(ctx2d, 'fillRect');
 
         render(
             <PianoRoll {...defaultProps} openedClipIds={['clip-1', 'clip-2']} selectedNoteIds={new Set(['n1', 'n2'])} />
@@ -326,8 +326,8 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
         });
 
         // The selection reaches into clip-2, so its note is a bar in this lane
-        // — at its own beat, in the timeline's shared beat space: x = 2*40+1.
-        expect(roundRect).toHaveBeenCalledWith(81, expect.any(Number), 38, 80, [2, 2, 0, 0]);
+        // — at its own beat, in the timeline's shared beat space: x = 2*40+0.5.
+        expect(fillRect).toHaveBeenCalledWith(80.5, expect.any(Number), 39, expect.any(Number));
 
         const laneCanvas = screen.getByLabelText('velocity lane').querySelector('canvas');
         if (!laneCanvas) {
