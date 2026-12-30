@@ -191,7 +191,8 @@ async function partialChunk(page: Page, ownerId: string) {
                         const metadata = transaction.objectStore('transfers').get([ownerId, hash]);
                         const chunks = transaction.objectStore('chunks').getAll();
                         transaction.onerror = () => reject(transaction.error ?? new Error('Partial asset read failed'));
-                        transaction.onabort = () => reject(transaction.error ?? new Error('Partial asset read aborted'));
+                        transaction.onabort = () =>
+                            reject(transaction.error ?? new Error('Partial asset read aborted'));
                         transaction.oncomplete = () => {
                             const entry = metadata.result;
                             if (!entry) {
