@@ -326,28 +326,36 @@ describe('portableProjectRoundTrip integration', () => {
         });
         flushAutomergeStorageWrites();
 
-        let reached!: () => void;
-        let release!: () => void;
-        const reading = new Promise<void>((resolve) => { reached = resolve; });
-        const resume = new Promise<void>((resolve) => { release = resolve; });
+        const reading = Promise.withResolvers<void>();
+        const resume = Promise.withResolvers<void>();
         readPause.wait = () => {
-            reached();
-            return resume;
+            reading.resolve();
+            return resume.promise;
         };
 
         const exporting = exportProjectFile();
         try {
-            await reading;
+            const first = await Promise.race([
+                reading.promise.then(() => ({ kind: 'reading' as const })),
+                exporting.then((outcome) => ({ kind: 'finished' as const, outcome })),
+            ]);
+            if (first.kind === 'finished') {
+                throw new Error(`Export ${first.outcome} before reading audio`);
+            }
             expect(capturedFile.blob).toBeNull();
             await executeAppAction({
                 type: 'addMarker',
                 payload: { markerId: 'marker-after', beat: 8, name: 'After', color: '#0000aa' },
             });
             const root = getCrdtDoc<{ markers: MarkerStoreState }>('root');
-            expect(root?.markers.markers.map((marker) => marker.id)).toEqual(['marker-before', 'marker-after']);
+            expect(root?.markers.markers).toEqual([
+                expect.objectContaining({ id: 'marker-before', beat: 4, name: 'Before', color: '#aa0000' }),
+                expect.objectContaining({ id: 'marker-after', beat: 8, name: 'After', color: '#0000aa' }),
+            ]);
         } finally {
-            release();
+            resume.resolve();
             readPause.wait = null;
+            await exporting;
         }
         await expect(exporting).resolves.toBe('written');
         expect(capturedFile.blob).not.toBeNull();
@@ -357,11 +365,13 @@ describe('portableProjectRoundTrip integration', () => {
         projectStore.set(null);
         await expect(pickAndImportProjectFile()).resolves.toBe(true);
 
-        const clip = trackStore.value?.tracks.find((track) => track.id === 'track-snapshot')
-            ?.clips.find((item) => item.id === 'clip-snapshot');
+        const track = trackStore.value?.tracks.find((item) => item.id === 'track-snapshot');
+        const clip = track?.clips.find((item) => item.id === 'clip-snapshot');
         expect(clip?.audioBufferId).toBe('buf-snapshot');
         const restoredRoot = getCrdtDoc<{ markers: MarkerStoreState }>('root');
-        expect(restoredRoot?.markers.markers.map((marker) => marker.id)).toEqual(['marker-before']);
+        expect(restoredRoot?.markers.markers).toEqual([
+            expect.objectContaining({ id: 'marker-before', beat: 4, name: 'Before', color: '#aa0000' }),
+        ]);
         const restored = getCachedAudioBuffer({ bufferId: 'buf-snapshot' });
         expect(Array.from(restored?.getChannelData(0) ?? [])).toEqual(Array.from(samples));
     });
