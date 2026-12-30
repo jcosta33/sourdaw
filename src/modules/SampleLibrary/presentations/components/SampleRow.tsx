@@ -171,6 +171,11 @@ const SampleRowMetadata = ({
     const storedKey = sample.analysis?.key;
     const tempoClassName = songFit.tempoFits ? FIT_TEXT_CLASS_NAME : NO_FIT_TEXT_CLASS_NAME;
     const keyClassName = songFit.keyFits ? FIT_TEXT_CLASS_NAME : NO_FIT_TEXT_CLASS_NAME;
+    const { durationSec } = sample.format;
+    let lengthText: string | undefined;
+    if (durationSec) {
+        lengthText = formatSampleLength(durationSec);
+    }
     return (
         <span className="flex w-[58px] shrink-0 flex-col items-end gap-[3px] text-[11px] leading-[14px] tabular-nums">
             <span className="flex h-3.5 items-center gap-[3px] whitespace-nowrap group-hover:invisible group-has-[button:focus-visible]:invisible group-has-[[data-sample-row-action]:focus]:invisible">
@@ -193,7 +198,7 @@ const SampleRowMetadata = ({
                     actionTabIndex={actionTabIndex}
                     onToggleFavorite={onToggleFavorite}
                 />
-                {sample.format.durationSec ? <span>{formatSampleLength(sample.format.durationSec)}</span> : null}
+                {lengthText ? <span>{lengthText}</span> : null}
             </span>
         </span>
     );
