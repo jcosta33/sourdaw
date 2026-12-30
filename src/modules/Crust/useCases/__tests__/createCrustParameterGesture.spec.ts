@@ -241,7 +241,8 @@ describe('Crust numeric controller with real Command and CRDT', () => {
                     id: 'root',
                     snapshotTransaction,
                     changeFn: (doc) => {
-                        const values = doc.tracks.tracks.find((track) => track.id === TRACK)!.devices[0]!.parameterValues;
+                        const values = doc.tracks.tracks.find((track) => track.id === TRACK)!.devices[0]!
+                            .parameterValues;
                         if (remove) {
                             delete values.style;
                             delete values.algorithm;
@@ -260,13 +261,19 @@ describe('Crust numeric controller with real Command and CRDT', () => {
         await changePeerChoices(false);
         controller();
         expect(getCrustState(DEVICE).patch).toMatchObject({
-            style: 'loud', algorithm: 'wall', satAlgorithm: 'tape', attackAuto: false,
+            style: 'loud',
+            algorithm: 'wall',
+            satAlgorithm: 'tape',
+            attackAuto: false,
         });
 
         await changePeerChoices(true);
         expect(Object.hasOwn(rawDevice().parameterValues, 'style')).toBe(false);
         expect(getCrustState(DEVICE).patch).toMatchObject({
-            style: 'transparent', algorithm: 'transparent', satAlgorithm: 'soft', attackAuto: true,
+            style: 'transparent',
+            algorithm: 'transparent',
+            satAlgorithm: 'soft',
+            attackAuto: true,
         });
 
         setCrustParamWithAudio(DEVICE, 'style', 'loud');

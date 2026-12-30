@@ -122,7 +122,6 @@ describe('hydrateCrustPatchFromProject disclosure', () => {
         });
     });
 
-
     it('preserves an explicitly owned sparse preview while hydrating other defaults', () => {
         setCrustParam('a', 'ceiling', -9);
         hydrateCrustPatchFromProject('a', new Map([['gain', 6]]));
