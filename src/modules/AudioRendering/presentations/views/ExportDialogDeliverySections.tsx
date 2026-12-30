@@ -32,7 +32,7 @@ const DeliveryTargetRow = ({
 }): ReactElement => (
     <li
         className={cn(
-            'flex h-[26px] items-center gap-2 rounded-sm px-2',
+            'flex min-h-[26px] items-center gap-2 rounded-sm pr-1 pl-2',
             edited
                 ? 'bg-choice-fill text-choice forced-colors:outline forced-colors:outline-1'
                 : 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice'
@@ -43,13 +43,12 @@ const DeliveryTargetRow = ({
             type="button"
             variant="bare"
             size="bare"
-            className="h-full min-w-0 flex-1 justify-start text-xs disabled:opacity-100"
+            className="min-h-[26px] min-w-0 flex-1 justify-start text-left text-xs whitespace-normal disabled:opacity-100"
             aria-current={edited ? 'true' : undefined}
-            title={name}
             disabled={exporting}
             onClick={onEdit}
         >
-            <span className={cn('truncate leading-4', exporting && 'text-label-unavailable')}>{name}</span>
+            <span className={cn('leading-4', exporting && 'text-label-unavailable')}>{name}</span>
         </Button>
     </li>
 );

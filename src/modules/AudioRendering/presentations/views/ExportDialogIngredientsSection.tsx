@@ -21,7 +21,7 @@ type IngredientsProps = {
 const FormatChoices = ({ draft, exporting }: IngredientsProps): ReactElement => {
     const idPrefix = useId();
     return (
-        <div role="group" aria-label="Formats" className="flex flex-wrap justify-between gap-x-2 gap-y-2">
+        <div role="group" aria-label="Formats" className="flex flex-wrap justify-between gap-y-2">
             {FORMAT_OPTIONS.map((format) => {
                 const active = draft.formats.has(format.value);
                 const boxId = `${idPrefix}-${format.value}`;
