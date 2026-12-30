@@ -10,6 +10,7 @@ import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { Fader } from '#/components/daw/Fader';
 import { LatchButton } from '#/components/daw/LatchButton';
+import { LED } from '#/components/daw/LED';
 import { MechanicalSwitch } from '#/components/daw/MechanicalSwitch';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
@@ -30,6 +31,7 @@ import {
     shortfalls,
     textColor,
     tokenColor,
+    utilityBody,
     type Painted,
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
@@ -555,9 +557,54 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
 
         const lamp = lampColor(theme, key);
 
-        expect(shortfalls(theme, lamp, [lampGround(theme)], 3)).toEqual([]);
+        expect(shortfalls(theme, lamp, [lampGround(theme, key)], 3)).toEqual([]);
         // Lit must not read as the unlit dot.
         expect(colorDistance(lamp.color, readThemeToken(theme, '--color-lamp-off'))).toBeGreaterThanOrEqual(12);
+    });
+
+    it.each([
+        {
+            name: 'lit latch',
+            element: () => createElement(LatchButton, { active: true, size: 'icon-sm' }, 'On'),
+        },
+        ...(['solo', 'mute', 'record', 'play'] as const).map((variant) => ({
+            name: `${variant} latch`,
+            element: () => createElement(LatchButton, { active: true, variant, size: 'icon-sm' }, 'On'),
+        })),
+        ...(['default', 'destructive', 'ghost'] as const).map((variant) => ({
+            name: `${variant} Button`,
+            element: () => createElement(Button, { variant, size: 'icon-sm', 'aria-pressed': true }, 'On'),
+        })),
+    ])('keeps the bare line of the pressed $name at 3:1 or better on its key', ({ element }) => {
+        render(element());
+        const key = screen.getByRole('button', { name: 'On' });
+        // Every case is one the line is drawn on, not the dot.
+        expect(key.className).toContain('daw-lamp-line');
+
+        expect(shortfalls(theme, lampColor(theme, key), [litKeySurface(theme)], 3)).toEqual([]);
+    });
+
+    it('keeps the mute and record lines apart', () => {
+        const mute = readThemeToken(theme, '--color-lamp-line-mute');
+        const record = readThemeToken(theme, '--color-lamp-line-record');
+
+        expect(colorDistance(mute, record)).toBeGreaterThanOrEqual(8);
+    });
+
+    it.each(['', '-record', '-mute', '-solo', '-play'])("gives the dark line%s its lamp's colour", (meaning) => {
+        expect(readThemeToken('dark', `--color-lamp-line${meaning}`)).toBe(
+            readThemeToken('dark', `--color-lamp${meaning}`)
+        );
+    });
+
+    // The unavailable colour and a key's tone both arrive through `--lamp`, which the line must leave to them.
+    it('takes the unavailable colour on the line of a latch that cannot be used', () => {
+        render(createElement(LatchButton, { active: true, variant: 'solo', size: 'icon-sm', disabled: true }, 'On'));
+        const key = screen.getByRole('button', { name: 'On' });
+
+        expect(key).toHaveClass('daw-lamp-line', 'disabled:unavailable-lamp');
+        expect(utilityBody('unavailable-lamp')).toContain('--lamp: var(--color-label-unavailable);');
+        expect(utilityBody('daw-lamp-line')).not.toMatch(/(?<![\w-])--lamp:/u);
     });
 
     it.each(['default'] as const)(
@@ -631,5 +678,52 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         const { line, surfaces } = faderCapLine(theme, face);
 
         expect(shortfalls(theme, line, surfaces, 3)).toEqual([]);
+    });
+});
+
+/** Where a list row lies: a panel, a popover or dialog sheet, or a raised header. */
+const rowGrounds = (theme: Theme): Painted[] => [
+    ...gradientSurfaces(theme, 'daw-panel-surface'),
+    ...gradientSurfaces(theme, 'daw-floating-surface'),
+    tokenColor(theme, '--surface-raised'),
+];
+
+describe.each(THEMES)('list row lamp contrast in %s', (theme) => {
+    // Dark reads the lamp itself against the row; light reads its dark socket, and the lamp inside that.
+    it.each(['mint', 'amber', 'red', 'cyan'] as const)('keeps the lit %s row lamp at 3:1 or better', (variant) => {
+        const { container } = render(createElement(LED, { on: true, variant, size: 'xs' }));
+        const element = container.firstElementChild;
+        if (element === null) {
+            throw new Error('LED draws nothing');
+        }
+        const lamp = lampColor(theme, element);
+        const socket = theme === 'dark' ? lamp : tokenColor(theme, '--color-lamp-seat');
+        const failures = shortfalls(theme, socket, rowGrounds(theme), 3);
+        if (theme === 'light') {
+            failures.push(...shortfalls(theme, lamp, [socket], 3));
+        }
+
+        expect(failures).toEqual([]);
+    });
+});
+
+describe.each(THEMES)('list row level bar contrast in %s', (theme) => {
+    // The row's ground, not the slot, is what both fills are held to: light's slot is a mid tone near the fills.
+    it.each([
+        { name: 'on', off: false },
+        { name: 'off', off: true },
+    ])('keeps the fill of a bar that is $name at 3:1 or better on the row', ({ off }) => {
+        const { container } = render(createElement(Slider, { look: 'bar', off, value: [50], 'aria-label': 'Send' }));
+        const fill = container.querySelector('[data-slot="slider-range"]');
+        if (fill === null) {
+            throw new Error('The Slider draws no fill');
+        }
+        const name = Array.from(fill.classList).find((className) => className.startsWith('bg-'));
+        if (name === undefined) {
+            throw new Error(`No fill among: ${fill.className}`);
+        }
+        const color = tokenColor(theme, `--color-${name.slice('bg-'.length)}`);
+
+        expect(shortfalls(theme, color, rowGrounds(theme), 3)).toEqual([]);
     });
 });

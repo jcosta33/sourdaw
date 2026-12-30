@@ -59,6 +59,7 @@ const DEVICE_EDITORS = {
     fermenter: {
         label: 'Fermenter',
         accent: DEVICE_ACCENTS.lavender,
+        deviceColor: 'var(--color-device-fermenter)',
         render: (id: string) => <FermenterPanel deviceId={id} />,
     },
     toaster: {
@@ -82,6 +83,7 @@ const DEVICE_EDITORS = {
     bacteria: {
         label: 'Bacteria',
         accent: DEVICE_ACCENTS.rose,
+        deviceColor: 'var(--color-device-bacteria)',
         render: (id: string) => <BacteriaPanel deviceId={id} />,
     },
     grinder: {

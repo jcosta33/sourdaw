@@ -3,11 +3,16 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
+import { OFFERED_MODULATOR_KINDS } from '#/modules/Automation/presentations/views';
 
 import { defaultOnboardingState, onboardingStore } from '../../stores/onboardingStore';
 import { advanceOnboardingStep } from '../../useCases/advanceOnboardingStep';
 import { dismissOnboardingTour } from '../../useCases/dismissOnboardingTour';
 import { regressOnboardingStep } from '../../useCases/regressOnboardingStep';
+
+const modulatorKindNames = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(
+    OFFERED_MODULATOR_KINDS.map(({ label }) => label)
+);
 
 type OnboardingAnchor =
     | 'transport-play'
@@ -32,7 +37,7 @@ const TOUR_STEPS: OnboardingStep[] = [
         anchor: 'transport-play',
         title: 'Transport',
         description:
-            "This is the transport. Press space to play/pause. Your projects come pre-wired, so hit play immediately to hear what you've got.",
+            'This is the transport. Press space to play/pause. Tracks with recorded or imported material play back from here.',
     },
     {
         anchor: 'track-list',
@@ -74,8 +79,7 @@ const TOUR_STEPS: OnboardingStep[] = [
     {
         anchor: 'modulation-tab',
         title: 'Modulation Matrix',
-        description:
-            'Add LFOs, envelopes, and step modulators then route them to any device parameter. Assign once, automate forever — modulation travels with the source.',
+        description: `Add ${modulatorKindNames} modulators, then route them to any device parameter. Assign once, automate forever — modulation travels with the source.`,
     },
     {
         anchor: 'track-ai-section',

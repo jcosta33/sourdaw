@@ -262,6 +262,18 @@ export async function choose_view_entry(root: Page | Frame | FrameLocator, testI
     await root.getByTestId(testId).click();
 }
 
+/** Macros is a view of the browser panel, asked for from the View menu, which also opens the panel. */
+export async function open_browser_macros(page: Page): Promise<void> {
+    const menu = await open_view_menu(page);
+    await menu.getByRole('menuitem', { name: 'Macros…' }).click();
+}
+
+/** Project Settings is a view of the browser panel, asked for from the menu on the project's name. */
+export async function open_browser_project_settings(page: Page): Promise<void> {
+    await page.getByRole('button', { name: /^Project menu: / }).click();
+    await page.getByRole('menuitem', { name: 'Project Settings…' }).click();
+}
+
 /**
  * The status bar keeps the engine figures and the project links in the card behind its audio key.
  * Opens the card when it is closed and returns it.
@@ -374,4 +386,20 @@ export async function open_playback_options(page: Page): Promise<{ close: () => 
             await expect(options).toHaveCount(0);
         },
     };
+}
+
+/**
+ * Moves a device window to the top of its room with the title row's arrow keys. A window opens centred, so
+ * until it is moved a resize from its foot stops short of the room's full height. In a 900px-tall viewport
+ * that room is 756px, so a 760px window also needs a taller viewport.
+ */
+export async function raise_device_window(page: Page, device: string): Promise<void> {
+    const move = page
+        .getByRole('dialog', { name: device, exact: true })
+        .getByRole('button', { name: `Move ${device} panel`, exact: true });
+
+    // Ten pixels a press, stopping at the top: more presses than a 900px high page leaves room above a window.
+    for (let press = 0; press < 30; press += 1) {
+        await move.press('ArrowUp');
+    }
 }

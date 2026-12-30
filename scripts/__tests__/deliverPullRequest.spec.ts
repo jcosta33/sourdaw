@@ -61,7 +61,12 @@ import {
     run,
 } from '../deliverPullRequest';
 import { refreshCommitGraph } from '../deliveryGit.ts';
-import { composeDeliveryReceipt, parseDeliveryReceipt, type ManualTestReport } from '../deliveryReceipt.ts';
+import {
+    MANUAL_TEST_REPORT_PROMPT,
+    composeDeliveryReceipt,
+    parseDeliveryReceipt,
+    type ManualTestReport,
+} from '../deliveryReceipt.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     AUTHOR_MINT_PERMISSIONS,
@@ -1147,7 +1152,9 @@ function manualReportFixture(head: string): ManualTestReport {
         tested: [
             { action: 'Replay a saved clip', observed: 'The clip played once at the loop seam', outcome: 'passed' },
         ],
-        untested: [{ behavior: 'Record physical input', reason: 'This machine has no input device' }],
+        untested: [
+            { behavior: 'Record physical input', reason: 'Did not test because this machine has no input device' },
+        ],
     };
 }
 
@@ -6996,7 +7003,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'complete:2372')).toHaveLength(1);
     });
 
-    it('reuses a stable current v3 receipt when proof shows the historical authority is complete and current', () => {
+    it('reuses a stable current report-bearing receipt when proof shows the historical authority is complete and current', () => {
         const closes = relationshipBody('Closes #2372');
         const currentReceipt = {
             id: 'IC_current_visible_v2',
@@ -7579,7 +7586,7 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('PR #42 was already merged; repaired 0 remaining dependent(s)');
     });
 
-    it('posts and persists a current-body v3 receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
+    it('posts and persists a current-body report-bearing receipt instead of reusing a stale body-digest receipt on the same head and issue', () => {
         const staleBody = relationshipBody('Closes #2372\nOld note.');
         const currentBody = relationshipBody('Closes #2372\nCurrent note.');
         const staleDigestReceipt = {
@@ -11146,7 +11153,7 @@ describe('manual delivery evidence', () => {
         }
     );
 
-    it('writes the tested and unavailable behavior before merging, reuses it on retry, and refuses changed evidence', () => {
+    it('writes the report before merging, reuses it on retry, and refuses changed evidence', () => {
         const snapshot = pullRequest({ headRefOid: head });
         const { port, calls, receipts, tracker } = fakePort({ primary: Array.from({ length: 5 }, () => snapshot) });
         const merge = port.merge;
@@ -11160,8 +11167,13 @@ describe('manual delivery evidence', () => {
         expect(receipts).toHaveLength(1);
         const originalBody = receipts[0]?.body ?? '';
         expect(originalBody).toContain('### Manual test report');
-        expect(originalBody).toContain('Tested Replay a saved clip — Observed The clip played once at the loop seam');
-        expect(originalBody).toContain('Untested Record physical input — This machine has no input device');
+        expect(originalBody).toContain('- Replay a saved clip — The clip played once at the loop seam');
+        expect(originalBody).toContain(
+            '- Record physical input — Did not test because this machine has no input device'
+        );
+        expect(originalBody).not.toContain('- Tested Replay a saved clip');
+        expect(originalBody).not.toContain('- Untested Record physical input');
+        expect(parseDeliveryReceipt(originalBody)?.schemaVersion).toBe(4);
         expect(parseDeliveryReceipt(originalBody)?.manualTestReport).toEqual(report);
 
         const changed = {
@@ -11270,6 +11282,8 @@ describe('delivery CLI', () => {
                 '  pnpm deliver <pr-number> --manual-test-report <json>',
                 '  pnpm deliver <pr-number> (already-merged recovery)',
                 '  pnpm deliver --recover-lock <pr-number> --owner <owner-oid>',
+                '',
+                MANUAL_TEST_REPORT_PROMPT,
             ].join('\n')
         );
     });
@@ -15994,9 +16008,12 @@ describe('historical delivery receipts', () => {
             closingIssue: 2372,
             ciAdmissionMode: 'advisory',
             observedCiState: 'successful',
+            schemaVersion: 3,
             manualTestReport: report,
         });
 
+        expect(body).toContain('- Tested Replay a saved clip — Observed The clip played once');
+        expect(body).toContain('- Untested Record physical input — This machine has no input device');
         expect(parseDeliveryReceipt(body)).toMatchObject({
             schemaVersion: 3,
             head,

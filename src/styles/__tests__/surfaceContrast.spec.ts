@@ -24,7 +24,7 @@ const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-t
 // A scrollbar thumb carries no text, a groove is a 2px divider, the lamp line is a 10px mark under a label,
 // and a switch's bulb is a 4px dot with no label on it. controlContrast.spec measures the lamp and the bulb.
 // The fader's cap carries only its line, which the same spec measures, and its marks are 1px rules beside
-// the slot. A select's chevron is a 8x4px arrow drawn over the select's recess floor, not a backdrop for text.
+// the slot. A select's chevron is a thin 5x2.5px line drawn over the select's recess floor, not a backdrop for text.
 const gradientsWithoutText = [
     'daw-scrollbar-thumb',
     'daw-select-chevron',

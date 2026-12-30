@@ -51,14 +51,18 @@ describe('mainStylesheetRules', () => {
         expect(registration).toContain('initial-value: #808080;');
     });
 
-    it('draws the select chevron as a solid token-coloured triangle, and gives forced colours back the browser arrow', () => {
+    it('draws the select chevron as a thin token line, and gives forced colours back the browser arrow', () => {
         const chevron = /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
 
         // No `!important`: a caller's surface is no longer put on a select, so nothing has to beat the arrow.
         expect(chevron).toContain('appearance: none');
-        expect(chevron).toContain('linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0)');
-        expect(chevron).toContain('linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0);');
-        expect(chevron).toContain('background-size: 4px 4px;');
+        expect(chevron).toMatch(/linear-gradient\(\s*45deg,\s*transparent calc\(/u);
+        expect(chevron).toMatch(/linear-gradient\(\s*-45deg,\s*transparent calc\(/u);
+        expect(chevron).toContain('var(--color-choice-idle)');
+        // Each half is a band, clear on both sides; a clear-to-colour hard stop would fill a solid triangle.
+        expect(chevron.match(/transparent calc\(/gu)).toHaveLength(4);
+        expect(chevron).not.toContain('transparent 50%');
+        expect(chevron).toContain('background-size: 3px 4px;');
         expect(chevron).not.toContain('!important');
         // The select's own fill is a background-color, which the arrow must leave alone.
         expect(chevron).not.toMatch(/^\s*background:/mu);

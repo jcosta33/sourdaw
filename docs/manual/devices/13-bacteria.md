@@ -4,8 +4,9 @@ Bacteria is a multi-band mangler: distortion, filter, chorus, phaser, granular, 
 frequency shift, lo-fi, and a body stage, split across up to six bands. Add it when a track needs
 texture, not a single dedicated compressor or reverb.
 
-The header title is **Bacteria**. Open **Search cultures** to show **Cultures** and the
-**Preset drawer**. The panel opens on **Morph**.
+The window's title row reads **Bacteria** and holds the preset name with previous and next
+arrows, **Presets**, **Bypass**, and the tabs **Signal**, **Motion**, and **Shapes**. The panel
+opens on **Signal**.
 
 **Type** Audio effect · **Category** Creative FX · **Load from** Sidebar → Effects → Bacteria
 
@@ -13,45 +14,45 @@ The Effects card reads **Multi-band mangler · Distortion · Granular · Spectra
 
 ## At a glance
 
-- Five tasks: **Morph**, **Bands**, **Split**, **Route**, **Mod**.
-- Band chips and **Input**, **Output**, and **Mix** stay available across tasks.
-- **Bands** edits the selected band's modules. **Split** holds crossover settings and the source dock.
+- Three tabs: **Signal**, **Motion**, **Shapes**.
+- **Signal** holds the band chips, **Input**, **Output**, **Mix**, the selected band's modules,
+  the crossover, the routing, and the meters.
+- **Motion** holds the morph pad, the modulation settings, and the source dock.
 - Up to six bands, with serial, parallel, and mid-side routing.
 
 ## First moves
 
 1. Add Bacteria to a track and play material through it.
-2. Open **Search cultures** and select a culture in **Preset drawer**, or stay on **Init**.
-3. If starting from **Init**, open **Bands** → **Drive** → **Enabled**, then turn **Drive**.
-4. Open **Split** to choose more bands, then select the routing in **Route**.
+2. Open **Presets** and select a preset, step with the arrows, or stay on **Init**.
+3. If starting from **Init**, on **Signal** choose **Drive** → **Enabled**, then turn **Drive**.
+4. In **Crossover controls**, choose more bands, then select the routing under **Routing mode**.
 
 A new device is one band, serial, with the Mix knob at 1 and Input and Output at 0 dB.
 Modules start off.
-**Live** / **Bypassed** is stored with the project. Bypassed passes the source through.
+**Bypass** is stored with the project. While it is on, the source passes through.
 
-## Tasks
+## Tabs
 
-| Task      | What you get                                                                         |
-| --------- | ------------------------------------------------------------------------------------ |
-| **Morph** | Morph field, snapshots, current broth, performance cluster and crosshair offsets     |
-| **Bands** | Selected band's module controls and Fast movers                                      |
-| **Split** | Crossover tray, band cards, crossover controls and source dock                       |
-| **Route** | Signal petri, routing mode and lane overrides                                        |
-| **Mod**   | Shaper bench, Bezier drift, Sequencer, Spectral gate, motion core and bench controls |
+| Tab        | What you get                                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Signal** | Band chips, gain staging, module controls, Fast movers, crossover, band cards, signal petri, routing, meters            |
+| **Motion** | Morph field, snapshots, current broth, performance cluster, crosshair offsets, motion core, bench controls, source dock |
+| **Shapes** | Shaper bench, Bezier drift, Sequencer, Spectral gate                                                                    |
 
 The band chips select which band the module controls edit. Selection stays with the session.
 The LED beside the chips names the active module.
 
-## Cultures
+## Presets list
 
-**Search cultures** opens **Cultures**. Use search and category chips to filter the
-**Preset drawer**. Selecting a row replaces the whole patch, including band count, routing
-and enabled modules. The header shows the current patch name.
+**Presets** in the title row opens the factory presets. **Search presets** filters by name or
+category, and the category chips narrow the list. Selecting a row replaces the whole patch,
+including band count, routing and enabled modules, and leaves the list open. The title row shows
+the current preset name. The arrows beside the name load the previous or next preset.
 
-Category chips include **All**, **Saturation**, **Destruction**, **Filter**, **Granular**,
-**Lo-Fi**, **Creative**, **Spectral**, and **Performance**.
+Category chips are **All**, **Saturation**, **Destruction**, **Filter**, **Granular**,
+**Spectral**, **Lo-Fi**, **Creative**, and **Performance**.
 
-## Morph
+## Motion
 
 ### Morph field
 
@@ -76,11 +77,64 @@ Heading **Current broth**. Spectrum and crossover map for the live band count. C
 map to select it. Drag a split to move that corner. The badge is the global routing word, with the
 hyphen dropped (`serial`, `parallel`, `mid side`).
 
-### Gain staging
+### Performance cluster
 
-The global **Input**, **Output**, and **Mix** controls sit above every task. The dry tap is taken
-before **Input**. At an effective Mix of 0, neither trim changes the original dry signal, which
-is delay-aligned. A Master Mix modulation route can offset the knob value.
+Heading **Performance cluster**, badge **8 slots**.
+
+| Control           | Range  | Default | What it does      |
+| ----------------- | ------ | ------- | ----------------- |
+| **Macro 1**–**8** | 0 to 1 | 0.5     | Performance knobs |
+
+**Macro 1**–**4** can be selected as sources in **Source dock**, further down this tab.
+**Macro 5**–**8** are not offered in the dock. A macro can affect a target through a route.
+The audible result depends on the target and its settings.
+
+### Motion core
+
+Heading **Motion core**.
+
+| Control                                     | Range         | Default | What it does        |
+| ------------------------------------------- | ------------- | ------- | ------------------- |
+| **LFO 1**                                   | 0.01 to 40 Hz | 2 Hz    | Same as Fast movers |
+| **Amt 1**                                   | 0 to 1        | 0.5     | LFO 1 amount        |
+| **LFO 2**                                   | 0.01 to 40 Hz | 0.5 Hz  | LFO 2 rate          |
+| **Amt 2**                                   | 0 to 1        | 0.5     | LFO 2 amount        |
+| **LFO1 Sin** **Tri** **Saw** **Sq** **S&H** | those five    | **Sin** | LFO 1 shape         |
+| **LFO2 Sin** **Tri** **Saw** **Sq** **S&H** | those five    | **Tri** | LFO 2 shape         |
+
+### Bench controls
+
+Heading **Bench controls**.
+
+| Control     | Range         | Default | What it does          |
+| ----------- | ------------- | ------- | --------------------- |
+| **Env Atk** | 0.1 to 100 ms | 5 ms    | Same envelope attack  |
+| **Env Rel** | 1 to 2000 ms  | 200 ms  | Same envelope release |
+| **Steps**   | 1 to 32       | 16      | Step-seq length       |
+| **Step Hz** | 0.5 to 32 Hz  | 4 Hz    | Step-seq rate         |
+| **Sigma**   | 1 to 30       | 10      | Lorenz sigma          |
+| **Rho**     | 1 to 50       | 28      | Lorenz rho            |
+| **Beta**    | 0.1 to 10     | 2.667   | Lorenz beta           |
+| **Speed**   | 0.01 to 10    | 1       | Lorenz speed          |
+
+**Motion core** and **Bench controls** set source values. Route a source in **Source dock** to
+apply it to a target. The audible result depends on the target and its settings.
+
+### Source dock
+
+Heading **Source dock**. Pills: **LFO 1**, **LFO 2**, **Env Follow**, **Lorenz**, **Step Seq**,
+**Macro 1**–**4**.
+
+Choose **Modulation source** and **Modulation target**, set the depth from −100% to +100%,
+and click **Add**. Targets include **Master Mix** and each active band's **Drive** and
+**Cutoff**. Click **×** on an active assignment row to remove it. Source activity alone does
+not establish an audible change. Check the target and listen to the result.
+
+## Signal: gain staging
+
+The global **Input**, **Output**, and **Mix** controls sit under the band chips on **Signal**. The
+dry tap is taken before **Input**. At an effective Mix of 0, neither trim changes the original dry
+signal, which is delay-aligned. A Master Mix modulation route can offset the knob value.
 
 | Control    | Range         | Default | What it does                                        |
 | ---------- | ------------- | ------- | --------------------------------------------------- |
@@ -90,19 +144,7 @@ is delay-aligned. A Master Mix modulation route can offset the knob value.
 
 **Band energy** in the footer shows per-band level, **B1** … with a dB readout.
 
-### Performance cluster
-
-Heading **Performance cluster**, badge **8 slots**.
-
-| Control           | Range  | Default | What it does      |
-| ----------------- | ------ | ------- | ----------------- |
-| **Macro 1**–**8** | 0 to 1 | 0.5     | Performance knobs |
-
-**Macro 1**–**4** can be selected as sources in **Split** → **Source dock**.
-**Macro 5**–**8** are not offered in the dock. A macro can affect a target through a route.
-The audible result depends on the target and its settings.
-
-## Bands
+## Signal: bands
 
 Choose a band chip, then a module. Modules include **Drive**, **Filter**, **Chorus**, **Phaser**,
 **Granular**, **Spectral**, **Shift**, **Lo-Fi**, and **Body**. Each has **Enabled**.
@@ -236,9 +278,10 @@ Heading **Fast movers**. These are global, not per-band.
 | **Env Rel** | 1 to 2000 ms  | 200 ms  | Envelope-follower rel |
 
 **LFO 1**, **LFO Amt**, **Env Atk**, and **Env Rel** set source values. To apply a source to a
-target, route it in **Split** → **Source dock**. The result depends on the target and its settings.
+target, route it in **Motion** → **Source dock**. The result depends on the target and its
+settings.
 
-## Split
+## Signal: crossover
 
 ### Crossover tray
 
@@ -264,7 +307,7 @@ Heading **Crossover controls**.
 | **12 dB** **24 dB** **36 dB** **48 dB** | those four | **24 dB** | Crossover slope         |
 | **LR4** / **Linear**                    | those two  | **LR4**   | Crossover flavour       |
 
-To use the crossover, select **Parallel** in **Route** → **Routing mode** and choose at least two
+To use the crossover, select **Parallel** under **Routing mode** and choose at least two
 bands here. The slope chips select a setting of 12, 24, 36, or 48 dB per octave. **LR4** selects
 a minimum-phase crossover. **Linear** selects a linear-phase crossover. In Parallel, Linear adds
 63 samples of crossover delay for each split. Its short filters can give weak separation at low
@@ -274,17 +317,7 @@ content can land predominantly in the higher band.
 Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 000 Hz. Each is 20 Hz to
 20 000 Hz.
 
-### Source dock
-
-Heading **Source dock**. Pills: **LFO 1**, **LFO 2**, **Env Follow**, **Lorenz**, **Step Seq**,
-**Macro 1**–**4**.
-
-Choose **Modulation source** and **Modulation target**, set the depth from −100% to +100%,
-and click **Add**. Targets include **Master Mix** and each active band's **Drive** and
-**Cutoff**. Click **×** on an active assignment row to remove it. Source activity alone does
-not establish an audible change. Check the target and listen to the result.
-
-## Route
+## Signal: routing
 
 ### Signal petri
 
@@ -312,7 +345,7 @@ Heading **Lane overrides**, marked **Stored only**. One row per configured band:
 > bands.
 > [#2401](https://github.com/jcosta33/sourdaw/issues/2401)
 
-## Mod
+## Shapes
 
 ### Shaper bench, Bezier drift, Sequencer, Spectral gate
 
@@ -326,38 +359,6 @@ Headings **Shaper bench**, **Bezier drift**, **Sequencer** (badge **N steps**), 
 A fresh instance has zero-valued **Step Seq** steps. Adding an assignment alone will not create
 a modulation pattern. The current **Sequencer** grid cannot write step values.
 
-### Motion core
-
-Heading **Motion core**.
-
-| Control                                     | Range         | Default | What it does  |
-| ------------------------------------------- | ------------- | ------- | ------------- |
-| **LFO 1**                                   | 0.01 to 40 Hz | 2 Hz    | Same as Bands |
-| **Amt 1**                                   | 0 to 1        | 0.5     | LFO 1 amount  |
-| **LFO 2**                                   | 0.01 to 40 Hz | 0.5 Hz  | LFO 2 rate    |
-| **Amt 2**                                   | 0 to 1        | 0.5     | LFO 2 amount  |
-| **LFO1 Sin** **Tri** **Saw** **Sq** **S&H** | those five    | **Sin** | LFO 1 shape   |
-| **LFO2 Sin** **Tri** **Saw** **Sq** **S&H** | those five    | **Tri** | LFO 2 shape   |
-
-### Bench controls
-
-Heading **Bench controls**.
-
-| Control     | Range         | Default | What it does          |
-| ----------- | ------------- | ------- | --------------------- |
-| **Env Atk** | 0.1 to 100 ms | 5 ms    | Same envelope attack  |
-| **Env Rel** | 1 to 2000 ms  | 200 ms  | Same envelope release |
-| **Steps**   | 1 to 32       | 16      | Step-seq length       |
-| **Step Hz** | 0.5 to 32 Hz  | 4 Hz    | Step-seq rate         |
-| **Sigma**   | 1 to 30       | 10      | Lorenz sigma          |
-| **Rho**     | 1 to 50       | 28      | Lorenz rho            |
-| **Beta**    | 0.1 to 10     | 2.667   | Lorenz beta           |
-| **Speed**   | 0.01 to 10    | 1       | Lorenz speed          |
-
-**Motion core** and **Bench controls** set source values. Route a source in
-**Split** → **Source dock** to apply it to a target. The audible result depends on the target
-and its settings.
-
 ## Meters and readouts
 
 Footer tiles:
@@ -370,15 +371,15 @@ Footer tiles:
 | **Active band** | `B1` … for the selected band |
 | **Band energy** | Per-band meters              |
 
-The band-chip row names the active module.
+The band-chip row names the active module. The tiles and band meters sit at the foot of
+**Signal**.
 
 ## Presets
 
-Factory cultures live under **Cultures**. Loading one replaces the whole patch, including band
-count, routing, and which modules are on.
+Factory presets are under **Presets** in the title row. Loading one replaces the whole patch,
+including band count, routing, and which modules are on.
 
-**Morph** / **Bands** / **Split** / **Route** / **Mod**, the module chip, and the selected band
-stay with this session. Changing tasks closes the culture picker and clears its search.
+The selected tab, the module chip, and the selected band are not saved with the project.
 
 ## Automation and control
 
@@ -397,7 +398,7 @@ Rate, LFO 2 Shape, LFO 2 Amt, Env Atk, Env Rel, Band Gain.
 The list has one Drive, Cutoff, and so on — not one per band. Drawing a lane moves every live
 band's copy of that control.
 
-**Live** / **Bypassed** saves with the project and is not an automation lane.
+**Bypass** saves with the project and is not an automation lane.
 
 **Morph X** and **Morph Y** are panel controls and are not listed as automation lanes. Macro
 lanes need a routed target to affect the sound.

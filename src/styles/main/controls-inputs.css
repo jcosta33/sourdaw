@@ -77,19 +77,33 @@
     }
 }
 
-/* A select's own arrow: a small solid triangle pointing down, two 4px gradient halves side by side. The
-   halves sit at --select-chevron-inset from the right edge (10px by default, 6px on micro), and the
-   component keeps the lane free. Forced colours keep the browser's arrow, which they can draw. */
+/* A select's own arrow: the thin line chevron of the icons, as two mirrored 45 degree bands that meet in a V.
+   It fills a 10px box whose right edge is --select-chevron-inset from the select's (10px by default, 6px on
+   micro), and the component keeps the lane free. Each half is 3px by 4px, so the V is 5px wide and 2.5px
+   high between its ends; the 0.18px puts a band on that line, and each edge fades over half a pixel.
+   Forced colours keep the browser's arrow, which they can draw. */
 @utility daw-select-chevron {
     appearance: none;
     background-image:
-        linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0),
-        linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0);
+        linear-gradient(
+            45deg,
+            transparent calc(50% - 0.07px - var(--icon-stroke-width) / 2),
+            var(--color-choice-idle) calc(50% + 0.43px - var(--icon-stroke-width) / 2),
+            var(--color-choice-idle) calc(50% - 0.07px + var(--icon-stroke-width) / 2),
+            transparent calc(50% + 0.43px + var(--icon-stroke-width) / 2)
+        ),
+        linear-gradient(
+            -45deg,
+            transparent calc(50% - 0.07px - var(--icon-stroke-width) / 2),
+            var(--color-choice-idle) calc(50% + 0.43px - var(--icon-stroke-width) / 2),
+            var(--color-choice-idle) calc(50% - 0.07px + var(--icon-stroke-width) / 2),
+            transparent calc(50% + 0.43px + var(--icon-stroke-width) / 2)
+        );
     background-repeat: no-repeat;
-    background-size: 4px 4px;
+    background-size: 3px 4px;
     background-position:
-        right calc(var(--select-chevron-inset, 10px) + 4px) center,
-        right var(--select-chevron-inset, 10px) center;
+        right calc(var(--select-chevron-inset, 10px) + 5px) center,
+        right calc(var(--select-chevron-inset, 10px) + 2px) center;
 
     @media (forced-colors: active) {
         appearance: auto;
