@@ -7,7 +7,6 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Clip, type Track } from '../../models/Track';
 import { updateTrack } from '../../repositories/track/updateTrack';
-import { updateTracks } from '../../repositories/track/updateTracks';
 import { isSilentAudioBuffer } from '../../services/isSilentAudioBuffer';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { trackStore } from '../../stores/trackStore';
@@ -209,10 +208,15 @@ export function flattenTrack(trackId: string): boolean {
         clearedRoutes.map((patch) => patch.trackId).filter((trackId) => trackId !== target.trackId)
     );
     if (otherClearedTrackIds.size > 0) {
-        updateTracks(
-            (candidate) => otherClearedTrackIds.has(candidate.id),
-            (candidate) => ({ ...candidate, midiOutputTrackId: null })
-        );
+        const current = trackStore.value;
+        if (current) {
+            trackStore.set({
+                ...current,
+                tracks: current.tracks.map((candidate) =>
+                    otherClearedTrackIds.has(candidate.id) ? { ...candidate, midiOutputTrackId: null } : candidate
+                ),
+            });
+        }
     }
     return true;
 }
