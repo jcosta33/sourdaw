@@ -3,7 +3,7 @@ import { type ArrangementStoreState } from './arrangementStore';
 export function hasLiveTrackReference(
     trackId: string,
     tracks: readonly { id: string }[] | undefined,
-    state: ArrangementStoreState | undefined
+    state: ArrangementStoreState | null | undefined
 ): boolean {
     if (tracks?.some((track) => track.id === trackId)) {
         return true;
