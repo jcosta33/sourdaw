@@ -223,3 +223,113 @@ for (const theme of ['light', 'dark']) {
         }
     });
 }
+
+for (const theme of ['light', 'dark']) {
+    for (const forcedColors of ['none', 'active'] as const) {
+        test(`selected Audio and VCA strip keyboard focus is painted in ${theme}, forced colours ${forcedColors}`, async ({
+            page,
+        }, testInfo) => {
+            test.setTimeout(120_000);
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await page.emulateMedia({ forcedColors });
+            await page.addInitScript(
+                ({ preferencesKey, theme }) => {
+                    window.localStorage.setItem(preferencesKey, JSON.stringify({ json: { theme, uiScale: 1 } }));
+                    window.localStorage.setItem('wd:onboarding-completed', '1');
+                    window.localStorage.setItem('sourdaw-alpha-notice-dismissed', '{"json":true}');
+                    window.localStorage.setItem('wd:first-load-hint-shown', '1');
+                },
+                { preferencesKey: PREFERENCES_STORAGE_KEY, theme }
+            );
+            await page.goto('/');
+            const app = page.frameLocator('iframe[title="Sourdaw"]');
+            const launch = app.getByLabel('Sourdaw — start a project');
+            await expect(launch).toBeVisible({ timeout: 45_000 });
+            await app.locator('#launch-new-project').click();
+            await expect(launch).toHaveCount(0, { timeout: 30_000 });
+            await expect(app.locator('html')).toHaveClass(new RegExp(`(?:^|\\s)${theme}(?:\\s|$)`));
+            expect(await app.locator('html').evaluate(() => matchMedia('(forced-colors: active)').matches)).toBe(
+                forcedColors === 'active'
+            );
+
+            const addAudio = app.getByRole('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record' });
+            await addAudio.click();
+            await expect(addAudio).toBeHidden();
+            await app.getByTestId('toggle-bottom-dock').click();
+            const mixer = app.getByRole('region', { name: 'Mixer panel', exact: true });
+            await expect(mixer).toBeVisible();
+            await app.getByRole('button', { name: 'Mixer options' }).click();
+            await app.getByTestId('mixer-add-vca').click();
+
+            const strips = [
+                mixer.getByRole('row', { name: 'Audio 1 channel', exact: true }),
+                mixer.getByRole('row', { name: /VCA channel$/ }),
+            ];
+            for (const [index, strip] of strips.entries()) {
+                await expect(strip).toBeVisible();
+                await strip.click({ position: { x: 5, y: 5 } });
+                await expect(strip).toHaveAttribute('aria-selected', 'true');
+                await expect.poll(() => strip.evaluate((element) => element.matches(':focus-visible'))).toBe(false);
+
+                const box = await strip.boundingBox();
+                if (!box) {
+                    throw new Error('Selected strip has no rendered geometry');
+                }
+                const clip = {
+                    x: Math.round(box.x),
+                    y: Math.ceil(box.y + box.height * 0.3),
+                    width: 6,
+                    height: Math.floor(box.height * 0.4),
+                };
+                const screenshot = { clip, animations: 'disabled' as const, style: HIDE_TOOLTIP };
+                const selected = await page.screenshot(screenshot);
+                const selectedStrip = await strip.screenshot({ animations: 'disabled', style: HIDE_TOOLTIP });
+
+                await page.keyboard.press('Tab');
+                await expect(strip).not.toBeFocused();
+                await page.keyboard.press('Shift+Tab');
+                await expect(strip).toBeFocused();
+                await expect.poll(() => strip.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+                await expect(strip).toHaveAttribute('aria-selected', 'true');
+
+                const focused = await page.screenshot(screenshot);
+                const focusedStrip = await strip.screenshot({ animations: 'disabled', style: HIDE_TOOLTIP });
+                const before = await readScreenshot(strip, selected);
+                const after = await readScreenshot(strip, focused);
+                const focusColumns = forcedColors === 'active' ? [2, 3] : [0];
+                let contrastingRows = 0;
+                let minimumContrast = Infinity;
+                for (let y = 0; y < clip.height; y += 1) {
+                    let rowContrast = 1;
+                    for (const x of focusColumns) {
+                        const offset = (y * after.width + x) * 4;
+                        const background = luminance(
+                            before.pixels[offset],
+                            before.pixels[offset + 1],
+                            before.pixels[offset + 2]
+                        );
+                        const ink = luminance(after.pixels[offset], after.pixels[offset + 1], after.pixels[offset + 2]);
+                        rowContrast = Math.max(rowContrast, contrast(background, ink));
+                    }
+                    if (rowContrast >= 3) {
+                        contrastingRows += 1;
+                        minimumContrast = Math.min(minimumContrast, rowContrast);
+                    }
+                }
+
+                const coverage = contrastingRows / clip.height;
+                const name = index === 0 ? 'audio' : 'vca';
+                await testInfo.attach(`${name}-selected`, { body: selectedStrip, contentType: 'image/png' });
+                await testInfo.attach(`${name}-selected-keyboard`, { body: focusedStrip, contentType: 'image/png' });
+                await testInfo.attach(`${name}-focus-measurement`, {
+                    body: JSON.stringify({ clip, focusColumns, contrastingRows, coverage, minimumContrast }),
+                    contentType: 'application/json',
+                });
+                expect(coverage, `${name} painted focus edge coverage`).toBeGreaterThanOrEqual(
+                    forcedColors === 'active' ? 0.3 : 0.8
+                );
+                expect(minimumContrast, `${name} painted focus edge contrast`).toBeGreaterThanOrEqual(3);
+            }
+        });
+    }
+}
