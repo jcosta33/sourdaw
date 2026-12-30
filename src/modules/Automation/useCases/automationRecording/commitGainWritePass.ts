@@ -31,6 +31,16 @@ type Pin = NonNullable<RecordingSession['gainWriteIdentity']>;
 type Result = 'unhandled' | 'handled' | 'retained';
 type PreparedPass = { merged: AutomationPoint[]; writePassComp: AutomationWritePassComp | undefined };
 
+function classifyCapturedSpan({ points, startBeat, endBeat }: Input): 'unusable' | 'point' | 'range' {
+    if (points.length === 0 || !Number.isFinite(startBeat) || !Number.isFinite(endBeat) || endBeat < startBeat) {
+        return 'unusable';
+    }
+    if (endBeat === startBeat) {
+        return 'point';
+    }
+    return 'range';
+}
+
 function eligibleLane(lane: AutomationLane | undefined): lane is AutomationLane {
     return (
         lane !== undefined &&
@@ -55,13 +65,7 @@ function writableGainLane({ laneId, trackId, retained, identity }: Input): Autom
 
 function retainUnavailablePass(input: Input, pin: Pin | undefined, passId: string): Result {
     const { laneId, trackId, points, startBeat, endBeat, retained } = input;
-    if (
-        pin === undefined ||
-        points.length === 0 ||
-        !Number.isFinite(startBeat) ||
-        !Number.isFinite(endBeat) ||
-        endBeat < startBeat
-    ) {
+    if (pin === undefined || classifyCapturedSpan(input) === 'unusable') {
         return 'unhandled';
     }
     retainedGainWritePasses.set(gainWriteIdentityKey(pin), {
@@ -172,12 +176,7 @@ function recordingBaseline(lane: AutomationLane, previous: ReturnType<typeof wri
     };
 }
 
-function publishPreparedPass(
-    input: Input,
-    lane: AutomationLane,
-    passId: string,
-    prepared: PreparedPass
-): Result {
+function publishPreparedPass(input: Input, lane: AutomationLane, passId: string, prepared: PreparedPass): Result {
     const { laneId, points, startBeat, endBeat, identity, retained } = input;
     const { merged, writePassComp } = prepared;
     const previous = retained?.segment ?? writePassCompBaselines.get(laneId);
@@ -237,20 +236,21 @@ function publishRetainedPoint(input: Input, lane: AutomationLane, passId: string
 }
 
 export function commitGainWritePass(input: Input): Result {
-    const { laneId, points, startBeat, endBeat, identity, retained } = input;
+    const { laneId, identity, retained } = input;
     const lane = writableGainLane(input);
     const passId = retained?.passId ?? crypto.randomUUID();
     const pin = retained?.pin ?? identity;
     if (!lane || (pin !== undefined && !valuesEqual(pin, captureGainWriteIdentity(input.trackId)))) {
         return retainUnavailablePass(input, pin, passId);
     }
-    if (points.length === 0 || !Number.isFinite(startBeat) || !Number.isFinite(endBeat) || endBeat < startBeat) {
+    const span = classifyCapturedSpan(input);
+    if (span === 'unusable') {
         return 'unhandled';
     }
-    if (retained !== undefined && endBeat === startBeat) {
+    if (span === 'point' && retained !== undefined) {
         return publishRetainedPoint(input, lane, passId);
     }
-    if (endBeat === startBeat) {
+    if (span === 'point') {
         return 'unhandled';
     }
     captureLaneBaseline(laneId);
