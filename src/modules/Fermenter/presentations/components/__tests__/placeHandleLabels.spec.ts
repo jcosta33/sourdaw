@@ -95,25 +95,25 @@ describe('placeHandleLabels', () => {
     });
 
     it.each([
-        ['two on one point', [140, 36], [140, 36]],
-        ['three on one point', [140, 36], [140, 36], [140, 36]],
-        ['three on one point at the top edge', [140, 0], [140, 0], [140, 0]],
-        ['three on one point at the foot', [140, 72], [140, 72], [140, 72]],
-        ['three close together', [130, 36], [142, 36], [154, 36]],
-    ] as const)('keeps names by their dots, covering none, with %s on the lines', (_case, ...points) => {
+        { name: 'two on one point', points: [[140, 36], [140, 36]] },
+        { name: 'three on one point', points: [[140, 36], [140, 36], [140, 36]] },
+        { name: 'three on one point at the top edge', points: [[140, 0], [140, 0], [140, 0]] },
+        { name: 'three on one point at the foot', points: [[140, 72], [140, 72], [140, 72]] },
+        { name: 'three close together', points: [[130, 36], [142, 36], [154, 36]] },
+    ] as const)('keeps names by their dots, covering none, with $name on the lines', ({ points }) => {
         const dots = points.map(([x, y]) => ({ x, y }));
 
         expect(labelFaults(dots, placeHandleLabels(dots, BOX, ruled), BOX)).toEqual([]);
     });
 
     it.each([
-        ['on one point', [140, 36], [140, 36], [140, 36]],
-        ['on one point in the top left corner', [4, 0], [4, 0], [4, 0]],
-        ['on one point in the bottom right corner', [276, 72], [276, 72], [276, 72]],
-        ['close together across', [100, 36], [112, 36], [124, 36]],
-        ['close together up and down', [100, 20], [100, 34], [100, 48]],
-        ['two on the right edge', [276, 36], [276, 36], [200, 36]],
-    ] as const)('covers neither a name nor a dot with the dots %s', (_case, ...points) => {
+        { name: 'on one point', points: [[140, 36], [140, 36], [140, 36]] },
+        { name: 'on one point in the top left corner', points: [[4, 0], [4, 0], [4, 0]] },
+        { name: 'on one point in the bottom right corner', points: [[276, 72], [276, 72], [276, 72]] },
+        { name: 'close together across', points: [[100, 36], [112, 36], [124, 36]] },
+        { name: 'close together up and down', points: [[100, 20], [100, 34], [100, 48]] },
+        { name: 'two on the right edge', points: [[276, 36], [276, 36], [200, 36]] },
+    ] as const)('covers neither a name nor a dot with the dots $name', ({ points }) => {
         const dots = points.map(([x, y]) => ({ x, y }));
 
         expect(faults(dots)).toEqual([]);
