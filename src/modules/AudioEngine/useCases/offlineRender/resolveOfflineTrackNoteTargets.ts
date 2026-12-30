@@ -69,8 +69,14 @@ export type OfflineTrackNoteTargets = {
     voice: BuiltinSynthVoice;
     drumKitGain: number;
     route: OfflineTrackNoteTargetRoute;
+    hasYeastTransform: boolean;
     followSynthNote: ReturnType<typeof createOfflineSynthAutomation>;
-    projectPitch: (input: { pitch: number; referenceBeat: number; targetBeat: number }) => number;
+    projectPitch: (input: {
+        pitch: number;
+        referenceBeat: number;
+        targetBeat: number;
+        followChordTrack?: boolean;
+    }) => number;
     getScheduledArticulationId: (articulation: string | undefined) => number | undefined;
     dispatchControl: DeviceNodeEntry['strategy']['controlChange'];
     dispatchExpression: DeviceNodeEntry['strategy']['noteExpression'];
@@ -132,12 +138,14 @@ function createOfflineTargetPitchProjector({
         pitch,
         referenceBeat,
         targetBeat,
+        followChordTrack,
     }: {
         pitch: number;
         referenceBeat: number;
         targetBeat: number;
+        followChordTrack?: boolean;
     }): number {
-        if (!track.followChordTrack || drumKit || kitDef || isToaster) {
+        if (!(followChordTrack ?? track.followChordTrack) || drumKit || kitDef || isToaster) {
             return pitch;
         }
         return projectChordPitch({ pitch, referenceBeat, targetBeat });
@@ -310,6 +318,7 @@ export function resolveOfflineTrackNoteTargets(input: ResolveOfflineTrackNoteTar
         voice,
         drumKitGain: drumKitVoice.gain,
         route,
+        hasYeastTransform: track.devices.some((device) => isMidiTransformDevice(device.type)),
         followSynthNote,
         projectPitch,
         getScheduledArticulationId,

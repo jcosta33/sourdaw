@@ -95,8 +95,10 @@ export type MidiNoteRoute =
 
 export type MidiTrackPlaybackFacts = {
     playbackReceiverId: string | undefined;
+    instrumentTrackId: string;
     frozenBufferId: string | undefined;
     hasYeastTransform: boolean;
+    yeastDevice: SchedulerTrackDevice | undefined;
     drumKitDef: DrumKitDef | null;
     drumKit: FactoryDrumKit | null;
     drumKitGain: number;
@@ -105,6 +107,7 @@ export type MidiTrackPlaybackFacts = {
 
 export type MidiTrackPlaybackInput = {
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     tracks: readonly SchedulerTrack[];
     voice: BuiltinSynthVoicePort;
     automationLanes: readonly SchedulerLane[];
@@ -202,22 +205,26 @@ function resolveToasterTarget(
 }
 
 function readTrackPlaybackFacts(input: MidiTrackPlaybackInput): MidiTrackPlaybackFacts {
-    const { track, tracks, voice } = input;
-    const receivesOnDrumKit = findReceiverOfKind(track.devices, 'drum') !== undefined;
+    const { track, instrumentTrack, tracks, voice } = input;
+    const routed = instrumentTrack.id !== track.id;
+    const yeastDevice = findMidiTransformDevice(track.devices) ?? findMidiTransformDevice(instrumentTrack.devices);
+    const receivesOnDrumKit = findReceiverOfKind(instrumentTrack.devices, 'drum') !== undefined;
     const drumKitVoice = resolveDrumKitVoice({
-        devices: track.devices,
+        devices: instrumentTrack.devices,
         receivesOnDrumKit,
         getDrumKitDefByIndex: voice.getDrumKitDefByIndex,
         resolveFactoryKit: resolveDrumKit,
     });
     return {
-        playbackReceiverId: resolvePlaybackReceiverId(track.devices),
-        frozenBufferId: frozenBufferIdOf(track),
-        hasYeastTransform: findMidiTransformDevice(track.devices) !== undefined,
+        playbackReceiverId: resolvePlaybackReceiverId(instrumentTrack.devices),
+        instrumentTrackId: instrumentTrack.id,
+        frozenBufferId: routed ? undefined : frozenBufferIdOf(track),
+        hasYeastTransform: yeastDevice !== undefined,
+        yeastDevice,
         drumKitDef: drumKitVoice.kitDef,
         drumKit: drumKitVoice.drumKit,
         drumKitGain: drumKitVoice.gain,
-        withheldNoteVoicingDevice: findWithheldNoteVoicingDevice(track, tracks),
+        withheldNoteVoicingDevice: findWithheldNoteVoicingDevice(instrumentTrack, tracks),
     };
 }
 
@@ -230,12 +237,12 @@ function readTrackPlaybackFacts(input: MidiTrackPlaybackInput): MidiTrackPlaybac
  * sends its notes elsewhere and its controllers nowhere.
  */
 function resolveStoredControllerTarget({
-    track,
+    instrumentTrack,
     tracks,
     strip,
     hasYeastTransform,
 }: {
-    track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     tracks: readonly SchedulerTrack[];
     strip: SchedulerTrackStrip;
     hasYeastTransform: boolean;
@@ -243,10 +250,10 @@ function resolveStoredControllerTarget({
     if (hasYeastTransform) {
         return null;
     }
-    if (resolveToasterTarget(track, tracks, strip)) {
+    if (resolveToasterTarget(instrumentTrack, tracks, strip)) {
         return null;
     }
-    const device = findReceiverOfKind(track.devices, 'worklet-synth');
+    const device = findReceiverOfKind(instrumentTrack.devices, 'worklet-synth');
     if (!device || !hostsStoredControllers(device.type)) {
         return null;
     }
@@ -393,11 +400,11 @@ function toWorkletRoute(worklet: WorkletLookup | null): WorkletSynthRoute | null
     return { device: worklet.device, entry: worklet.entry, node: worklet.node, controls: worklet.controls };
 }
 
-function readSynthParams(facts: MidiTrackPlaybackFacts, track: SchedulerTrack): SynthParams | null {
+function readSynthParams(facts: MidiTrackPlaybackFacts): SynthParams | null {
     if (facts.drumKit || facts.drumKitDef || facts.withheldNoteVoicingDevice) {
         return null;
     }
-    return getSynthParamsForTrack(track.id);
+    return getSynthParamsForTrack(facts.instrumentTrackId);
 }
 
 function selectRouteFamily({
@@ -420,10 +427,10 @@ function selectRouteFamily({
     faustVoicesNote: boolean;
 }): MidiNoteRoute {
     if (receiverCannotVoice) {
-        return { ...base, family: 'silent', synthParams: readSynthParams(facts, input.track) };
+        return { ...base, family: 'silent', synthParams: readSynthParams(facts) };
     }
     if (toasterRoute) {
-        return { ...base, family: 'toaster', toaster: toasterRoute, synthParams: readSynthParams(facts, input.track) };
+        return { ...base, family: 'toaster', toaster: toasterRoute, synthParams: readSynthParams(facts) };
     }
     if (facts.drumKitDef) {
         return { ...base, family: 'drumKitDef', kitDef: facts.drumKitDef, synthParams: null };
@@ -437,7 +444,7 @@ function selectRouteFamily({
             ...base,
             family: 'workletSynth',
             worklet: workletRoute,
-            synthParams: readSynthParams(facts, input.track),
+            synthParams: readSynthParams(facts),
         };
     }
     if (faustDevice) {
@@ -446,11 +453,11 @@ function selectRouteFamily({
             family: 'faust',
             faustDevice,
             faustVoicesNote,
-            synthParams: readSynthParams(facts, input.track),
+            synthParams: readSynthParams(facts),
         };
     }
     if (shouldUseBuiltinSynthFallback(faustDevice, facts.withheldNoteVoicingDevice)) {
-        return { ...base, family: 'builtin', synthParams: getSynthParamsForTrack(input.track.id) };
+        return { ...base, family: 'builtin', synthParams: getSynthParamsForTrack(input.instrumentTrack.id) };
     }
     return { ...base, family: 'withheld', synthParams: null };
 }
@@ -461,16 +468,16 @@ function resolveRoute(
     strip: SchedulerTrackStrip
 ): MidiNoteRoute {
     const storedControllerTarget = resolveStoredControllerTarget({
-        track: input.track,
+        instrumentTrack: input.instrumentTrack,
         tracks: input.tracks,
         strip,
         hasYeastTransform: facts.hasYeastTransform,
     });
-    const toasterTarget = resolveToasterTarget(input.track, input.tracks, strip);
+    const toasterTarget = resolveToasterTarget(input.instrumentTrack, input.tracks, strip);
     const toasterRoute = buildToasterRoute(input, toasterTarget);
-    const receiverBypassed = isReceiverBypassedForTrack(input.track, toasterTarget);
-    const worklet = readWorkletLookup(input.track, strip, toasterRoute);
-    const faustDevice = resolveFaustDevice(input.track, toasterRoute, facts, worklet);
+    const receiverBypassed = isReceiverBypassedForTrack(input.instrumentTrack, toasterTarget);
+    const worklet = readWorkletLookup(input.instrumentTrack, strip, toasterRoute);
+    const faustDevice = resolveFaustDevice(input.instrumentTrack, toasterRoute, facts, worklet);
     const receiverCannotVoice = receiverCannotVoiceNote(
         receiverBypassed,
         worklet?.controls ?? null,
@@ -508,7 +515,7 @@ export function createMidiTrackPlayback(input: MidiTrackPlaybackInput): MidiTrac
         ...facts,
         resolveStoredControllerTarget(strip) {
             return resolveStoredControllerTarget({
-                track: input.track,
+                instrumentTrack: input.instrumentTrack,
                 tracks: input.tracks,
                 strip,
                 hasYeastTransform: facts.hasYeastTransform,
