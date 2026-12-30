@@ -4,7 +4,7 @@ import { type SampleFitText } from '../../models/SamplePlayerText';
 
 import { SamplePlayerControls } from './SamplePlayerControls';
 import { SamplePlayerScreen } from './SamplePlayerScreen';
-import { SOURCE_BPM_RANGE_LINE } from './sourceBpmStatus';
+import { SOURCE_BPM_SHORT_PROMPT } from './sourceBpmStatus';
 
 type FitLineProps = {
     fit: SampleFitText;
@@ -14,7 +14,7 @@ type FitLineProps = {
 
 function FitLine({ fit, sourceBpmProblem }: FitLineProps): ReactElement {
     if (sourceBpmProblem !== undefined) {
-        return <span aria-hidden="true">{SOURCE_BPM_RANGE_LINE}</span>;
+        return <span aria-hidden="true">{SOURCE_BPM_SHORT_PROMPT}</span>;
     }
     return (
         <>

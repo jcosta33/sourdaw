@@ -64,7 +64,7 @@ vi.mock('../SpatialMapRenderer', () => ({
 
 const SYNC_NAME = 'Sync to project tempo';
 const PROMPT = 'Enter a source BPM, 20 to 400';
-const RANGE_LINE = 'BPM must be 20 to 400';
+const SHORT_PROMPT = 'Enter a BPM, 20 to 400';
 const STEREO_REASON = 'Cue needs an output with at least four channels.';
 const NATIVE_REASON = 'Cue is unavailable while native playback owns the output.';
 
@@ -260,7 +260,7 @@ describe('Library sample player', () => {
 
         fireEvent.click(screen.getByRole('button', { name: SYNC_NAME }));
         expect(screen.getByText('Needs a source BPM')).toBeInTheDocument();
-        expect(within(fitLine()!).getByText(RANGE_LINE)).toHaveAttribute('aria-hidden', 'true');
+        expect(within(fitLine()!).getByText(SHORT_PROMPT)).toHaveAttribute('aria-hidden', 'true');
         expect(fitLine()).toHaveTextContent('Source BPM is unknown.');
 
         enterSourceBpm('401', 'Enter');
@@ -300,7 +300,7 @@ describe('Library sample player', () => {
 
         enterSourceBpm('401', 'Enter');
 
-        expect(within(fitLine()!).getByText(RANGE_LINE)).toHaveAttribute('aria-hidden', 'true');
+        expect(within(fitLine()!).getByText(SHORT_PROMPT)).toHaveAttribute('aria-hidden', 'true');
         expect(within(fitLine()!).getByText(PROMPT)).toHaveClass('sr-only');
         expect(fitLine()).not.toHaveTextContent('turn off Sync');
         expect(sourceBpmFigure()).toHaveAccessibleDescription(PROMPT);
