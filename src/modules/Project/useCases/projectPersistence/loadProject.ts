@@ -72,6 +72,23 @@ type LoadProjectInput = {
 type PreparedBuffers =
     PreparedDirectoryAudio | NonNullable<Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>>;
 
+async function restoreIncomingAudioGraph(stillOwnsProject: () => boolean): Promise<void> {
+    try {
+        await ensureAudioEngineInitialized();
+        if (!stillOwnsProject() || !isTransportIdle()) {
+            return;
+        }
+        const result = ensureTrackStrips();
+        if (result.status === 'failed') {
+            logger.warn('[loadProject] Incoming audio graph restoration failed:', result.reason);
+        }
+    } catch (error) {
+        if (stillOwnsProject()) {
+            logger.warn('[loadProject] Incoming audio graph restoration failed:', error);
+        }
+    }
+}
+
 function publishPostSwitchFailure(directory: PreparedProjectDirectoryRead | undefined, loadingSet: boolean): void {
     if (!directory && !loadingSet && !projectStore.value?.loading) {
         return;
@@ -448,22 +465,7 @@ export async function loadProject({
         if (directory && explicit && !directory.audioArrivesFromSession) {
             const stillOwnsProject = () =>
                 isTransactionCurrent() && captureProjectRootIdentity() === incomingRootIdentity;
-            void Promise.resolve()
-                .then(() => ensureAudioEngineInitialized())
-                .then(() => {
-                    if (!stillOwnsProject() || !isTransportIdle()) {
-                        return;
-                    }
-                    const result = ensureTrackStrips();
-                    if (result.status === 'failed') {
-                        logger.warn('[loadProject] Incoming audio graph restoration failed:', result.reason);
-                    }
-                })
-                .catch((error: unknown) => {
-                    if (stillOwnsProject()) {
-                        logger.warn('[loadProject] Incoming audio graph restoration failed:', error);
-                    }
-                });
+            void restoreIncomingAudioGraph(stillOwnsProject);
         }
 
         return true;
