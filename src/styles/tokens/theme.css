@@ -38,7 +38,7 @@
     --color-bg-slot: var(--surface-deep);
     --color-bg-overlay: var(--surface-overlay);
     --color-bg-dialog: var(--surface-dialog);
-    --color-bg-scrim: rgba(0, 0, 0, 0.85);
+    --color-bg-scrim: rgba(0, 0, 0, 0.6);
 
     /* Expanded Semantic Aliases */
     --color-surface-app: var(--surface-deep);

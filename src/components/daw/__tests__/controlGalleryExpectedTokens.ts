@@ -49,7 +49,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-bg-slot', darkValue: 'var(--surface-deep)', lightValue: null },
     { name: '--color-bg-overlay', darkValue: 'var(--surface-overlay)', lightValue: null },
     { name: '--color-bg-dialog', darkValue: 'var(--surface-dialog)', lightValue: null },
-    { name: '--color-bg-scrim', darkValue: 'rgba(0, 0, 0, 0.85)', lightValue: 'rgba(40, 31, 24, 0.38)' },
+    { name: '--color-bg-scrim', darkValue: 'rgba(0, 0, 0, 0.6)', lightValue: 'rgba(58, 46, 34, 0.45)' },
     { name: '--color-surface-app', darkValue: 'var(--surface-deep)', lightValue: null },
     { name: '--color-surface-base', darkValue: 'var(--surface-base)', lightValue: null },
     { name: '--color-surface-tray', darkValue: 'var(--surface-base)', lightValue: null },
