@@ -233,6 +233,46 @@ describe('isRestoreTrackSessionPayload', () => {
         expect(isRestoreTrackSessionPayload({ ...base, trackIndex: -1 })).toBe(false);
     });
 
+    it('accepts legacy and MIDI-bearing routing patch state and rejects malformed MIDI routes', () => {
+        const legacy = makeRestorePayload({
+            routingPatches: [
+                {
+                    trackId: 'track-2',
+                    expected: { outputId: 'master', sends: [] },
+                    replacement: { outputId: 'track-1', sends: [] },
+                },
+            ],
+        });
+        expect(isRestoreTrackSessionPayload(legacy)).toBe(true);
+
+        const midi = makeRestorePayload({
+            routingPatches: [
+                {
+                    trackId: 'track-2',
+                    expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                    replacement: { outputId: 'master', sends: [], midiOutputTrackId: 'track-1' },
+                },
+            ],
+        });
+        expect(isRestoreTrackSessionPayload(midi)).toBe(true);
+
+        const base = makeRestorePayload();
+        for (const midiOutputTrackId of [42, true, {}, ['track-1']]) {
+            expect(
+                isRestoreTrackSessionPayload({
+                    ...base,
+                    routingPatches: [
+                        {
+                            trackId: 'track-2',
+                            expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                            replacement: { outputId: 'master', sends: [], midiOutputTrackId },
+                        },
+                    ],
+                })
+            ).toBe(false);
+        }
+    });
+
     it('rejects invalid routing patches, foreign MIDI/satellites, and empty satellites', () => {
         expect(
             isRestoreTrackSessionPayload(

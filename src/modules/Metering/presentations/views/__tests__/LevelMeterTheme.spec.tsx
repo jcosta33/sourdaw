@@ -34,7 +34,7 @@ const toHex = (color: Rgba): string =>
         )
         .join('')}`;
 
-/** The two ends of a selected strip's wash for one track colour, as `main.css` mixes it. */
+/** The two ends of a selected strip's wash for one track colour, as the shipped stylesheet mixes it. */
 function selectedGrounds(theme: Theme, trackColor: string): string[] {
     const shown = limitChroma(parse(trackColor), Number.parseFloat(readThemeToken(theme, '--track-color-max-chroma')));
     const washStart = mixOklab(

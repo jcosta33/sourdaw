@@ -158,6 +158,34 @@ describe('isRemoveTrackSessionEntry', () => {
         expect(isRemoveTrackSessionEntry(entry)).toBe(true);
     });
 
+    it('accepts a routing patch whose only restored reference is the removed MIDI destination', () => {
+        const restore = makeTrackRestore('track-1', {
+            routingPatches: [
+                {
+                    trackId: 'track-2',
+                    expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                    replacement: { outputId: 'master', sends: [], midiOutputTrackId: 'track-1' },
+                },
+            ],
+        });
+        const entry: HandlerSessionActionEntry = {
+            action: {
+                type: 'removeTrack',
+                payload: {
+                    trackId: 'track-1',
+                    expectedKind: 'midi',
+                    expectedMuted: false,
+                    expectedClipIds: ['clip-track-1'],
+                    expectedAlternativeClipIds: ['clip-track-1'],
+                    expectedVcaGroupId: null,
+                },
+            },
+            inverseAction: { type: 'restoreTrack', payload: restore },
+        };
+
+        expect(isRemoveTrackSessionEntry(entry)).toBe(true);
+    });
+
     it('rejects mismatched guards, master expectedKind, extra keys, and inverted routing patches', () => {
         const restore = makeTrackRestore('track-1', {
             routingPatches: [

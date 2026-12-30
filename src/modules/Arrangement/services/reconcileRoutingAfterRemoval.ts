@@ -78,7 +78,7 @@ type ReconcileRoutingAfterRemovalOutput = {
  * fallback, so those tracks silently reappeared on master at full level, with
  * the deleted bus's trim and processing gone.
  *
- * The two references get deliberately different semantics:
+ * The routing references get deliberately different semantics:
  *
  * - **An output edge is repointed to the removed track's own destination.**
  *   If `Kick → BusA → BusB`, deleting BusA leaves `Kick → BusB` — exactly where
@@ -95,6 +95,11 @@ type ReconcileRoutingAfterRemovalOutput = {
  *   into a bus the track usually already reaches — an audible level change the
  *   user never asked for. The effect path is gone because the effect bus is
  *   gone; dropping it is what preserves intent.
+ * - **A MIDI output route to the removed track is cleared.** It names the
+ *   instrument that voices a source track's notes rather than an audio path
+ *   whose destination survives the removal. Leaving the dead id would make the
+ *   source resolve nowhere and fall silent; clearing returns its notes to its
+ *   own instrument.
  */
 export function reconcileRoutingAfterRemoval({
     removedTrackId,
@@ -122,7 +127,15 @@ export function reconcileRoutingAfterRemoval({
         return { ...track, sends: track.sends.filter((send) => send.busId !== removedTrackId) };
     });
 
-    // Pass 2 — repoint outputs one at a time, each validated against the graph
+    // Pass 2 — drop MIDI routes to the removed track. A MIDI output is not an
+    // audio edge through which a surviving destination is inherited.
+    for (const [index, track] of tracks.entries()) {
+        if (track.midiOutputTrackId === removedTrackId) {
+            tracks[index] = { ...track, midiOutputTrackId: null };
+        }
+    }
+
+    // Pass 3 — repoint outputs one at a time, each validated against the graph
     // as it actually stands at that moment (including edges pass 2 has already
     // written), so no reconciled edge can close a loop.
     const repointedOutputs: { trackId: string; outputId: string }[] = [];
