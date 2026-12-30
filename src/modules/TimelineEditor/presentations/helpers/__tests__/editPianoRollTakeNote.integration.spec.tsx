@@ -20,7 +20,7 @@ import {
     resolveClipsWithComping,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     redo,
@@ -1632,7 +1632,7 @@ describe('selected piano roll Command callbacks', () => {
         }
         const beforeTakes = structuredClone(rows());
         const beforeBase = structuredClone(midiStore.value?.notesByClipId.clip);
-        const historyLength = undoStore.value!.past.length;
+        const historyLength = undoHistoryStore.value!.past.length;
         expect(
             await transformPianoRollTakeNotes(
                 projection,
@@ -1647,7 +1647,7 @@ describe('selected piano roll Command callbacks', () => {
         expect(takeAfter?.startBeat).toBe(0);
         expect(baseAfter?.startBeat).toBe(0);
         expect(baseAfter!.velocity).toBeGreaterThan(takeAfter!.velocity);
-        const entries = undoStore.value!.past.slice(historyLength);
+        const entries = undoHistoryStore.value!.past.slice(historyLength);
         expect(entries).toHaveLength(2);
         expect(entries.map((entry) => entry.kind)).toEqual(['action', 'action']);
         expect(entries[0]?.groupId).toBeDefined();
@@ -1680,7 +1680,7 @@ describe('selected piano roll Command callbacks', () => {
         expect(baseView.startBeat).toBeLessThan(takeView.startBeat);
         const takeBefore = structuredClone(rows());
         const baseBefore = structuredClone(midiStore.value?.notesByClipId.clip);
-        const historyLength = undoStore.value!.past.length;
+        const historyLength = undoHistoryStore.value!.past.length;
 
         expect(
             await transformPianoRollTakeNotes(
@@ -1698,7 +1698,7 @@ describe('selected piano roll Command callbacks', () => {
         expect(baseAfter!.velocity).toBeGreaterThan(takeAfter!.velocity);
         expect(Math.abs(takeAfter!.startBeat - 9.4)).toBeLessThanOrEqual(0.125);
         expect(Math.abs(baseAfter!.startBeat - baseGapRow.startBeat)).toBeLessThanOrEqual(0.125);
-        const entries = undoStore.value!.past.slice(historyLength);
+        const entries = undoHistoryStore.value!.past.slice(historyLength);
         expect(entries).toHaveLength(2);
         expect(entries.map((entry) => entry.kind)).toEqual(['action', 'action']);
         expect(entries[0]?.groupId).toBeDefined();
