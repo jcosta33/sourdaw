@@ -163,7 +163,10 @@ function installLock(root: string, owner: unknown): string {
     return oid;
 }
 
-function seedProtectedReplacement(f: ReturnType<typeof fixture>) {
+function seedProtectedReplacement(
+    f: ReturnType<typeof fixture>,
+    options: { reason?: string; removal?: CleanupRecord['removal'] } = {}
+) {
     const lane = f.port.removal.worktrees().find((entry) => entry.path === f.lane);
     if (lane === undefined) {
         throw new Error('fixture lane missing');
@@ -177,7 +180,8 @@ function seedProtectedReplacement(f: ReturnType<typeof fixture>) {
         status: 'protected',
         attempts: 0,
         nextAttemptAt: 0,
-        reason: 'queued worktree identity was replaced; old bookkeeping authority retired',
+        reason: options.reason ?? 'queued worktree identity was replaced; old bookkeeping authority retired',
+        removal: options.removal,
     };
     const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
     const directory = cleanupDirectory(f.root);
@@ -228,6 +232,46 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
             expect(reconcileCleanupRecord(f.port, seeded.key)).toMatchObject({ status: 'protected' });
             expect(readFileSync(seeded.path)).toEqual(before);
             expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(true);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('rejects a protected record with an arbitrary replacement reason', () => {
+        const f = fixture();
+        try {
+            const seeded = seedProtectedReplacement(f, {
+                reason: 'queued worktree identity was replaced; old bookkeeping authority retired without proof',
+            });
+            const before = readFileSync(seeded.path);
+
+            const outcome = reconcileCleanupRecord(f.port, seeded.key);
+
+            expect(outcome).toMatchObject({
+                status: 'protected',
+                reason: 'record is not an eligible replaced identity',
+            });
+            expect(readFileSync(seeded.path)).toEqual(before);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('rejects terminal reconciliation while a removal checkpoint remains', () => {
+        const f = fixture();
+        try {
+            const seeded = seedProtectedReplacement(f, { removal: { guardFailure: null } });
+            f.git(['worktree', 'unlock', f.lane]);
+            f.git(['worktree', 'remove', f.lane]);
+            const before = readFileSync(seeded.path);
+
+            const outcome = reconcileCleanupRecord(f.port, seeded.key);
+
+            expect(outcome).toMatchObject({
+                status: 'protected',
+                reason: 'record retains a removal checkpoint; custody preserved',
+            });
+            expect(readFileSync(seeded.path)).toEqual(before);
         } finally {
             f.dispose();
         }

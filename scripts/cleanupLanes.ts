@@ -226,7 +226,10 @@ function writeRecord(directory: string, record: CleanupRecord): void {
 }
 
 function protectedReplacedIdentity(record: CleanupRecord): boolean {
-    return record.status === 'protected' && record.reason.startsWith(REPLACED_IDENTITY_REASON);
+    return (
+        record.status === 'protected' &&
+        (record.reason === REPLACED_IDENTITY_REASON || record.reason.startsWith(`${REPLACED_IDENTITY_REASON}: `))
+    );
 }
 
 function reconciliationOutcome(record: CleanupRecord): CleanupOutcome {

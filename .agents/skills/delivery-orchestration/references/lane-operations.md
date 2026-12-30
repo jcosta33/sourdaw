@@ -45,9 +45,6 @@ pending. The deterministic `pnpm lane:cleanup` worker also discovers missed deli
 legacy detached lanes under `.agents/review-worktrees/`; it never creates review worktrees.
 The explicit `pnpm lane:cleanup --retry-queued` retries only existing nonterminal records, respecting
 record and shared inspection deadlines without discovering new lanes.
-The explicit `pnpm lane:cleanup --reconcile <record-key>` records terminal reconciliation only for
-an exact protected replaced identity whose path and registration are freshly absent; it preserves
-the record and all guard, branch, index, archive, and lock custody and performs no removal.
 It reuses `lane:remove` with fresh exact-head merge or native supersession proof, a directory identity
 fence, clean/untracked/ignored-data checks, no active Git operation, and a complete open-file/process
 inspection. Unknown activity, unavailable GitHub inspection, foreign locks and changed identities
@@ -57,6 +54,9 @@ An old queued identity never authorizes a replacement
 lane; discovery gives the replacement its own record and fresh proof after a delay.
 Cleanup also retires registered lanes whose folders are gone by binding them to their surviving
 administration directory identity, without ever treating a recreated folder as the same lane.
+The explicit `pnpm lane:cleanup --reconcile <record-key>` records terminal reconciliation only for
+an exact protected replaced identity whose path and registration are freshly absent; it preserves
+the record and all guard, branch, index, archive, and lock custody and performs no removal.
 
 Install or refresh the macOS user job with `pnpm lane:cleanup:install` from an approved current
 checkout. It runs at login and periodically, using a verified `origin/main` runtime under the primary
