@@ -71,6 +71,7 @@
     /* Semantic aliases re-declared so var() re-evaluates inside this dark scope. */
     --color-background: var(--surface-deep);
     --color-foreground: var(--color-text-primary);
+    --color-name-idle: var(--color-text-secondary);
     --color-card: var(--surface-default);
     --color-card-foreground: var(--color-text-primary);
     --color-popover: var(--surface-overlay);

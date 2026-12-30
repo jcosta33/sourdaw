@@ -984,6 +984,19 @@ describe('LaunchScreen', () => {
         expect(within(list).getAllByText('just now')[0]).toHaveClass('shrink-0');
     });
 
+    it('writes a recent project name in the resting tone, and in full when pointed at or focused', () => {
+        mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
+
+        render(<LaunchScreen exiting={false} />);
+
+        const row = screen.getByRole('button', { name: 'Open recent project Recent Mix' });
+        const name = within(row).getByText('Recent Mix');
+        expect(row).toHaveClass('group');
+        expect(name).toHaveClass('text-name-idle', 'group-hover:text-foreground', 'group-focus-visible:text-foreground');
+        expect(name).not.toHaveClass('text-foreground');
+        expect(name).not.toHaveClass('text-text-primary');
+    });
+
     it('shows All projects… in the Recent Projects header when recent projects exist', () => {
         mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
         render(<LaunchScreen exiting={false} />);

@@ -159,6 +159,23 @@ describe('TemplateGallery', () => {
         expect(screen.getByText(/Drones, plucks/)).toHaveClass('line-clamp-2');
     });
 
+    it.each(['Pop Song', 'Nebula Drift'])(
+        'writes the %s card name in the resting tone, and in full when pointed at or focused',
+        (title) => {
+            render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
+
+            const name = within(card(title)).getByText(title);
+            expect(card(title)).toHaveClass('group');
+            expect(name).toHaveClass(
+                'text-name-idle',
+                'group-enabled:group-hover:text-foreground',
+                'group-focus-visible:text-foreground'
+            );
+            expect(name).not.toHaveClass('text-foreground');
+            expect(name).not.toHaveClass('text-text-primary');
+        }
+    );
+
     it('names a card by its template and describes it with the long description', () => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 
