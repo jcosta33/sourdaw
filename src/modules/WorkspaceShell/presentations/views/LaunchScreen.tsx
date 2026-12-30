@@ -14,7 +14,12 @@ export type LaunchScreenProps = {
 };
 
 const acceptDrop = (event: DragEvent<HTMLDivElement>, flow: LaunchFlow): void => {
+    // Cancelled for every drag, so that a dragged link never opens in the app's place.
     event.preventDefault();
+    if (!event.dataTransfer.types.includes('Files')) {
+        event.dataTransfer.dropEffect = 'none';
+        return;
+    }
     event.dataTransfer.dropEffect = 'copy';
     flow.setIsDragOver(true);
 };

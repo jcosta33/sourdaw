@@ -783,7 +783,7 @@ describe('LaunchScreen', () => {
         const dropHint = screen.getByText('Drop audio or MIDI to start instantly');
         const dropField = screen.getByTestId('launch-drop-field');
 
-        fireEvent.dragOver(dialog, { dataTransfer: { dropEffect: 'none' } });
+        fireEvent.dragOver(dialog, { dataTransfer: { dropEffect: 'none', types: ['Files'] } });
         expect(dropField).toHaveAttribute('data-holding', 'true');
         expect(dropField).toHaveClass('outline-border-focus');
 
@@ -799,11 +799,26 @@ describe('LaunchScreen', () => {
         const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
         const dropField = screen.getByTestId('launch-drop-field');
 
-        fireEvent.dragOver(dialog, { dataTransfer: { dropEffect: 'none' } });
+        fireEvent.dragOver(dialog, { dataTransfer: { dropEffect: 'none', types: ['Files'] } });
         expect(dropField).toHaveAttribute('data-holding', 'true');
 
         fireEvent(dialog, new MouseEvent('dragleave', { bubbles: true, relatedTarget }));
         expect(dropField).toHaveAttribute('data-holding', 'false');
+    });
+
+    it('neither lights the field nor shows an import for a drag that carries no files', () => {
+        render(<LaunchScreen exiting={false} />);
+        const dialog = screen.getByRole('dialog', { name: /Sourdaw — start a project/ });
+        const dataTransfer = { dropEffect: 'copy', types: ['text/plain', 'text/uri-list'] };
+
+        const leftToTheBrowser = fireEvent.dragOver(dialog, { dataTransfer });
+
+        // Cancelled, and refused: the browser neither drops it here nor opens the link.
+        expect(leftToTheBrowser).toBe(false);
+        expect(dataTransfer.dropEffect).toBe('none');
+        expect(screen.getByTestId('launch-drop-field')).toHaveAttribute('data-holding', 'false');
+        expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
+        expect(mocks.importDroppedLaunchFiles).not.toHaveBeenCalled();
     });
 
     it('clears the drop highlight when the drag leaves the dialog for a window', () => {
@@ -819,7 +834,7 @@ describe('LaunchScreen', () => {
         const relatedTarget = container.querySelector('iframe')?.contentWindow;
         expect(relatedTarget).toBeTruthy();
 
-        fireEvent.dragOver(dialog, { dataTransfer: { dropEffect: 'none' } });
+        fireEvent.dragOver(dialog, { dataTransfer: { dropEffect: 'none', types: ['Files'] } });
         expect(dropField).toHaveAttribute('data-holding', 'true');
 
         fireEvent(dialog, new MouseEvent('dragleave', { bubbles: true, relatedTarget }));
