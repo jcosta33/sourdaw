@@ -50,7 +50,7 @@ describe('ChordTrackControls', () => {
         render(controls(0, enabled));
         openOptions(enabled);
 
-        expect(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' })).toHaveAttribute(
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' })).toHaveAttribute(
             'aria-checked',
             String(enabled)
         );
@@ -103,7 +103,7 @@ describe('ChordTrackControls', () => {
         render(controls(0, false, onToggleEnabled));
         openOptions();
 
-        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' }));
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic Following' }));
 
         expect(onToggleEnabled).toHaveBeenCalledOnce();
     });
