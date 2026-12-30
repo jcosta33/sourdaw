@@ -27,9 +27,9 @@ async function readPlayingMeters(page: Page): Promise<PlayingMeters> {
         const { transport }: typeof import('./persistedHydrationEntry') = await import(entry);
         const controls = document.querySelector('[aria-label="Bacteria controls"]');
         const readMetric = (label: string): number => {
-            const span = Array.from(controls?.querySelectorAll('span') ?? [])
-                .filter((element) => element.textContent?.trim() === label)
-                .at(-1);
+            const span = Array.from(controls?.querySelectorAll('span') ?? []).findLast(
+                (element) => element.textContent?.trim() === label
+            );
             return Number.parseFloat(span?.parentElement?.lastElementChild?.textContent ?? '');
         };
         return {
