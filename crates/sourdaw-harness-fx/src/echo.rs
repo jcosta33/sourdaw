@@ -15,7 +15,7 @@ pub const GAIN_DEFAULT: f64 = 0.5;
 pub(crate) const CHANNELS: usize = 2;
 
 const ECHO_LEVEL: f32 = 0.5;
-pub(crate) const MAX_LATENCY_FRAMES: usize = 128;
+const MAX_LATENCY_FRAMES: usize = 128;
 /// One frame more than the oldest one read, so the frame written this sample
 /// never overwrites `x[n - L - E]` before it is read.
 const HISTORY_FRAMES: usize = MAX_LATENCY_FRAMES + ECHO_FRAMES + 1;

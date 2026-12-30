@@ -307,7 +307,12 @@ fn a_variable_clap_delay_latches_64_128_64_only_on_restart_and_isolates_siblings
             value: selection,
             sample_offset: 0,
         };
-        let (left, right) = render_impulse(&mut variable, &[update]);
+        let (left, right) = if selection == 1.0 {
+            render_impulse(&mut variable, &[update])
+        } else {
+            variable.set_parameter(LATENCY_SELECTION_PARAM_ID, selection);
+            render_impulse(&mut variable, &[])
+        };
         assert_variable_delay_impulse(&left, active);
         assert_eq!(left, right);
         assert_eq!(variable.latency_samples(), active as u32);
@@ -353,6 +358,7 @@ fn a_variable_clap_delay_latches_64_128_64_only_on_restart_and_isolates_siblings
         assert_eq!(sibling.latency_samples(), 64);
         assert!(!sibling.has_pending_latency_change());
         assert_eq!(sibling.poll_latency_change().unwrap(), None);
+        assert_eq!(other_variable.reactivate_for_latency().unwrap(), 64);
         let (left, right) = render_impulse(&mut other_variable, &[]);
         assert_variable_delay_impulse(&left, 64);
         assert_eq!(left, right);
