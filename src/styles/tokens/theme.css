@@ -38,7 +38,7 @@
     --color-bg-slot: var(--surface-deep);
     --color-bg-overlay: var(--surface-overlay);
     --color-bg-dialog: var(--surface-dialog);
-    --color-bg-scrim: rgba(0, 0, 0, 0.85);
+    --color-bg-scrim: rgba(0, 0, 0, 0.6);
 
     /* Expanded Semantic Aliases */
     --color-surface-app: var(--surface-deep);
@@ -345,6 +345,26 @@
     --color-slider-cap-face: #7a4b30;
     --color-slider-cap-foot: #3a2113;
     --shadow-slider-cap: 0 1.5px 1.5px -0.5px #000000;
+
+    /* The on-screen keyboard: the near ivories are the keys the computer keyboard reaches, the far ones the
+       rest; each ivory has a darker front edge, and the black keys a lighter one. A held key mixes the
+       track's colour with `held-mix` and keeps its lightness inside these bounds. */
+    --color-virtual-key-near-top: #a99f91;
+    --color-virtual-key-near-bottom: #c9bfb1;
+    --color-virtual-key-near-front: #8d8375;
+    --color-virtual-key-far-top: #6f675d;
+    --color-virtual-key-far-bottom: #90877b;
+    --color-virtual-key-far-front: #5a5349;
+    --color-virtual-key-gap: #15100d;
+    --color-virtual-key-black: #141211;
+    --color-virtual-key-black-front: #2a2724;
+    --color-virtual-key-ink: #1d1611;
+    --color-virtual-key-black-ink: #c4bfb9;
+    --color-virtual-key-held-ink: #0f0600;
+    --color-virtual-key-held-mix: #fff0d6;
+    --virtual-key-held-min-lightness: 0.62;
+    --virtual-key-held-max-lightness: 1;
+    --color-virtual-key-velocity-fill: var(--color-control-fill-patina);
 
     /* Controls: a key is cut into the panel, brass fills the primary action and a cap is brushed metal that
        stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */
