@@ -81,12 +81,16 @@ describe('MasterChannelStrip track controls', () => {
         vi.clearAllMocks();
     });
 
-    it.each([true, false])('draws mute as a latch key lit by its meaning (on: %s)', (on) => {
-        renderStrip({ track: createMasterTrack({ muted: on }) });
-
-        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }))).toEqual(
-            expectedLatchKey({ light: 'mute', on })
+    it('shows the lit mute key only while the master is muted', () => {
+        const { unmount } = renderStrip({ track: createMasterTrack({ muted: true }) });
+        expect(latchKeyPaint(screen.getByRole('button', { name: 'Unmute' }))).toEqual(
+            expectedLatchKey({ light: 'mute', on: true })
         );
+        unmount();
+
+        renderStrip({ track: createMasterTrack() });
+
+        expect(screen.queryByRole('button', { name: /mute/i })).not.toBeInTheDocument();
     });
 
     it('marks the strip as selected only while the master is the selected track', () => {
@@ -116,27 +120,53 @@ describe('MasterChannelStrip track controls', () => {
         expect(mocks.selectTrack).toHaveBeenCalledExactlyOnceWith('master');
     });
 
-    it('mutes the master through the channel mute action without selecting it', () => {
+    it('mutes the master from its right-click menu without selecting it', () => {
         renderStrip({ track: createMasterTrack() });
 
-        fireEvent.click(screen.getByTestId('channel-mute-master'));
+        fireEvent.contextMenu(screen.getByRole('row', { name: 'Master channel' }));
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Mute' });
+        expect(item).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(item);
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
             { type: 'muteTrack', payload: { trackId: 'master', muted: true, expectedMuted: false } },
             { skipUndo: true }
         );
+        expect(screen.queryByRole('menu', { name: 'Master channel actions' })).not.toBeInTheDocument();
         expect(mocks.selectTrack).not.toHaveBeenCalled();
     });
 
-    it('offers unmute while the master is muted', () => {
-        renderStrip({ track: createMasterTrack({ muted: true }) });
+    it.each([{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }])(
+        'opens the mute menu from %o on the focused strip and returns focus on Escape',
+        (press) => {
+            renderStrip({ track: createMasterTrack({ muted: true }) });
+            const strip = screen.getByRole('row', { name: 'Master channel' });
+            strip.focus();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+            fireEvent.keyDown(strip, press);
+
+            const item = screen.getByRole('menuitemcheckbox', { name: /Mute/ });
+            expect(item).toHaveFocus();
+            expect(item).toHaveAttribute('aria-checked', 'true');
+            fireEvent.keyDown(item, { key: 'Escape' });
+            expect(screen.queryByRole('menu', { name: 'Master channel actions' })).not.toBeInTheDocument();
+            expect(strip).toHaveFocus();
+        }
+    );
+
+    it('unmutes from the key and leaves the focus on the strip', () => {
+        renderStrip({ track: createMasterTrack({ muted: true }) });
+        const key = screen.getByTestId('channel-mute-master');
+        key.focus();
+
+        fireEvent.click(key);
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
             { type: 'muteTrack', payload: { trackId: 'master', muted: false, expectedMuted: true } },
             { skipUndo: true }
         );
+        expect(screen.getByRole('row', { name: 'Master channel' })).toHaveFocus();
+        expect(mocks.selectTrack).not.toHaveBeenCalled();
     });
 
     it('has no solo control', () => {
@@ -150,6 +180,8 @@ describe('MasterChannelStrip track controls', () => {
 
         expect(screen.getByTestId('master-gain-control')).toBeInTheDocument();
         expect(screen.queryByTestId('channel-mute-master')).not.toBeInTheDocument();
+        fireEvent.contextMenu(screen.getByRole('row', { name: 'Master channel' }));
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('row', { name: 'Master channel' }));
         expect(mocks.selectTrack).not.toHaveBeenCalled();
     });

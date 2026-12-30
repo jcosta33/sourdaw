@@ -149,6 +149,7 @@ export { resetAudioGraph } from './engineAccess/resetAudioGraph';
 export { getMasterAnalyser } from './engineAccess/getMasterAnalyser';
 export { getMasterSpectrumAnalyser } from './engineAccess/getMasterSpectrumAnalyser';
 export { getMasterStereoAnalysers } from './engineAccess/getMasterStereoAnalysers';
+export { getMasterStereoPeak } from './engineAccess/getMasterStereoPeak';
 export { getMasterPeakLevel } from './engineAccess/getMasterPeakLevel';
 export { setMasterGainValue } from './engineAccess/setMasterGainValue';
 export { setMasterComparisonTrimDb } from './engineAccess/setMasterComparisonTrimDb';

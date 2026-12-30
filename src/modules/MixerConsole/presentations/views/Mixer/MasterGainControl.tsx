@@ -141,6 +141,11 @@ const MasterGainMenu = ({
             y={position.y}
             onClose={onClose}
             onClick={(event) => event.stopPropagation()}
+            // The strip behind has a menu of its own, which must not open over this one.
+            onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+            }}
             onKeyDown={handleNavigationKeyDown}
         >
             <DawMenuButton role="menuitem" onClick={onReset}>

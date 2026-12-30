@@ -6,6 +6,7 @@ import { LevelMeter } from '../LevelMeter';
 const mocks = vi.hoisted(() => ({
     getMasterPeakLevel: vi.fn<(frameTime?: number) => number | null>(() => 0),
     getTrackPeakLevel: vi.fn(() => 0),
+    getMasterStereoPeak: vi.fn<(frameTime?: number) => { left: number; right: number } | null>(() => null),
     register: vi.fn(),
     unregister: vi.fn(),
     scheduledTick: null as ((currentTime: DOMHighResTimeStamp, deltaMs: number) => void) | null,
@@ -20,6 +21,7 @@ vi.mock('#/modules/AudioEngine/useCases', async () => {
         ...actual,
         getMasterPeakLevel: mocks.getMasterPeakLevel,
         getTrackPeakLevel: mocks.getTrackPeakLevel,
+        getMasterStereoPeak: mocks.getMasterStereoPeak,
     };
 });
 
@@ -299,5 +301,41 @@ describe('LevelMeter', () => {
             expect(mocks.getTrackPeakLevel).toHaveBeenCalledExactlyOnceWith(trackId, 123.456);
             expect(mocks.getMasterPeakLevel).not.toHaveBeenCalled();
         }
+    });
+
+    it('draws one side of the master bus per meter, and no bar while nothing is measured', () => {
+        const sides = (['left', 'right'] as const).map((side) => {
+            const { container } = render(<LevelMeter side={side} />);
+            const meter = container.querySelector<HTMLElement>('[role="meter"]')!;
+            const bar = container.querySelector<HTMLElement>('[data-role="meter-bar"]')!;
+            const vu = container.querySelector<HTMLElement>('[data-role="meter-vu"]')!;
+            const hold = container.querySelector<HTMLElement>('[data-role="meter-peak-hold"]')!;
+            return { meter, bar, vu, hold, tick: mocks.scheduledTick! };
+        });
+        const tickBoth = (time: number): void => {
+            for (const side of sides) {
+                side.tick(time, 16);
+            }
+        };
+        const [left, right] = sides;
+        expect(left!.meter).toHaveAccessibleName('Level meter, left');
+        expect(right!.meter).toHaveAccessibleName('Level meter, right');
+
+        mocks.getMasterStereoPeak.mockReturnValue({ left: 0.5, right: 0 });
+        tickBoth(0);
+        expect(covered(left!.meter)).toBe('10.0%');
+        expect(covered(right!.meter)).toBe('100.0%');
+        expect(mocks.getMasterStereoPeak).toHaveBeenCalledWith(0);
+        expect(coveredPercent(left!.vu)).toBeLessThan(100);
+        expect(covered(right!.vu)).toBe('100.0%');
+        expect(left!.hold).toBeVisible();
+        expect(Number.parseFloat(left!.hold.style.top)).toBe(10);
+        expect(right!.hold).not.toBeVisible();
+
+        mocks.getMasterStereoPeak.mockReturnValue(null);
+        tickBoth(16);
+        expect(left!.bar).not.toBeVisible();
+        expect(right!.bar).not.toBeVisible();
+        expect(right!.meter).toHaveAttribute('aria-valuetext', 'unavailable');
     });
 });

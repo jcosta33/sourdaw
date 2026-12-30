@@ -1,12 +1,11 @@
 import { type CSSProperties, type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 
-import { getTrackPeakLevel, getMasterPeakLevel, VUMeter } from '#/modules/AudioEngine/useCases';
+import { getTrackPeakLevel, getMasterPeakLevel, getMasterStereoPeak, VUMeter } from '#/modules/AudioEngine/useCases';
 import { METER_CLIP_DB, METER_FLOOR_DB, METER_HOT_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
-type LevelMeterProps = {
-    trackId: string | null;
-};
+/** A track's level, or the master bus for `null`; or one side of the master bus. */
+type LevelMeterProps = { trackId: string | null; side?: never } | { trackId?: never; side: 'left' | 'right' };
 
 const MIN_DB = METER_FLOOR_DB;
 const PEAK_HOLD_DURATION_MS = 1500;
@@ -34,6 +33,17 @@ const METER_FILL_CLASS_NAME =
 const METER_FILL_STYLE: CSSProperties = { clipPath: 'inset(var(--meter-covered, 100%) 0 0 0)' };
 const METER_GAPS_CLASS_NAME =
     'absolute inset-0 [background:repeating-linear-gradient(0deg,transparent_0_2px,var(--color-bg-well)_2px_3px)] forced-colors:hidden';
+
+const readPeak = (
+    trackId: LevelMeterProps['trackId'],
+    side: LevelMeterProps['side'],
+    frameTime: DOMHighResTimeStamp
+): number | null => {
+    if (side) {
+        return getMasterStereoPeak(frameTime)?.[side] ?? null;
+    }
+    return trackId ? getTrackPeakLevel(trackId, frameTime) : getMasterPeakLevel(frameTime);
+};
 
 type MeterRefs = {
     meter: RefObject<HTMLDivElement | null>;
@@ -126,7 +136,12 @@ function createMeterPainters({ meter: meterRef, bar: barRef, vu: vuRef, hold: ho
     return { announceMeterValue, paintBar, paintVu, paintHold };
 }
 
-function useMeterFrame(trackId: string | null, schedulerId: string, refs: MeterRefs): void {
+function useMeterFrame(
+    trackId: LevelMeterProps['trackId'],
+    side: LevelMeterProps['side'],
+    schedulerId: string,
+    refs: MeterRefs
+): void {
     const { meter, bar, vu, hold } = refs;
 
     useEffect(() => {
@@ -137,7 +152,7 @@ function useMeterFrame(trackId: string | null, schedulerId: string, refs: MeterR
         const { announceMeterValue, paintBar, paintVu, paintHold } = createMeterPainters({ meter, bar, vu, hold });
 
         const tick = (currentTime: DOMHighResTimeStamp, deltaMs: number) => {
-            const rawPeak = trackId ? getTrackPeakLevel(trackId, currentTime) : getMasterPeakLevel(currentTime);
+            const rawPeak = readPeak(trackId, side, currentTime);
             if (rawPeak === null) {
                 // Master bus with no meter tap wired. A fully covered bar is the picture of
                 // a genuinely silent mix, so draw no bar at all.
@@ -177,10 +192,10 @@ function useMeterFrame(trackId: string | null, schedulerId: string, refs: MeterR
         return () => {
             animationScheduler.unregister(schedulerId);
         };
-    }, [schedulerId, trackId, meter, bar, vu, hold]);
+    }, [schedulerId, trackId, side, meter, bar, vu, hold]);
 }
 
-export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
+export const LevelMeter = ({ trackId, side }: LevelMeterProps): ReactElement => {
     const [schedulerId] = useState(() => `meter-${crypto.randomUUID()}`);
     /** The `role="meter"` element, updated imperatively by the tick. */
     const meterRef = useRef<HTMLDivElement>(null);
@@ -191,7 +206,7 @@ export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
     /** The peak-hold line; its top position is the held level. */
     const holdRef = useRef<HTMLDivElement>(null);
 
-    useMeterFrame(trackId, schedulerId, { meter: meterRef, bar: barRef, vu: vuRef, hold: holdRef });
+    useMeterFrame(trackId, side, schedulerId, { meter: meterRef, bar: barRef, vu: vuRef, hold: holdRef });
 
     return (
         <div
@@ -199,7 +214,7 @@ export const LevelMeter = ({ trackId }: LevelMeterProps): ReactElement => {
             className="relative h-full w-[5px] forced-colors:outline-1 forced-colors:outline-[CanvasText]"
             style={COLOUR_STEPS}
             role="meter"
-            aria-label="Level meter"
+            aria-label={side ? `Level meter, ${side}` : 'Level meter'}
             aria-valuemin={MIN_DB}
             aria-valuemax={0}
             // Pre-tick state: nothing has been measured, so the announced value is

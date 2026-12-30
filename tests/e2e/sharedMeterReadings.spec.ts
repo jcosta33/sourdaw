@@ -58,7 +58,7 @@ async function observePlayback(page: Page, endBeat: number) {
             const data = new Float32Array(analyser.fftSize);
             const master = document.querySelector('[data-testid="channel-master"]');
             const hold = master?.querySelector('[title^="Peak "]');
-            const meter = master?.querySelector('[role="meter"][aria-label="Level meter"]');
+            const meter = master?.querySelector('[role="meter"][aria-label="Level meter, left"]');
             const playhead = document.querySelector('[data-testid="transport-playhead"]');
             const play = document.querySelector('[data-testid="transport-play"]');
             const outputMeters = document.querySelectorAll('[role="group"][aria-label="Output peak level"]');
@@ -227,7 +227,7 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     await expect(mixer).toBeVisible();
     const master = mixer.getByTestId('channel-master');
     const hold = master.getByTitle(/^Peak /);
-    const meter = master.getByRole('meter', { name: 'Level meter', exact: true });
+    const meter = master.getByRole('meter', { name: 'Level meter, left', exact: true });
     await expect(hold).toBeVisible();
     await expect(meter).toBeAttached();
     await expect(page.getByTestId('transport-playhead')).toHaveText(/^\d+\.\d+\.\d{3}$/);

@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
@@ -17,7 +17,9 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
 
 import { MuteToggle } from './expandedChannelStrip/ChannelStripToggles';
+import { useStripMenu } from './expandedChannelStrip/useStripMenu';
 import { MasterGainControl } from './MasterGainControl';
+import { MasterStripMenu } from './MasterStripMenu';
 import { MixerLevelReadout } from './MixerLevelReadout';
 
 type MasterChannelStripProps = {
@@ -418,7 +420,7 @@ function createMasterGainClipboardActions(
 
 const MasterMuteButton = ({ track }: { track: Track }): ReactElement => {
     const actions = useChannelStripActions(track);
-    return <MuteToggle track={track} actions={actions} />;
+    return <MuteToggle track={track} actions={actions} leavesOnUnmute />;
 };
 
 const MasterChannelSurface = ({
@@ -432,43 +434,64 @@ const MasterChannelSurface = ({
     onCopyValue,
     onPasteValue,
     onInvalidatePendingValue,
-}: MasterChannelSurfaceProps): ReactElement => (
-    <div
-        className="mixer-strip mixer-strip-ground mixer-strip-master flex w-24 shrink-0 cursor-pointer flex-col items-center gap-2 px-1.5 pt-2.5 pb-[7px]"
-        role="row"
-        tabIndex={isTabStop ? 0 : -1}
-        aria-selected={isSelected}
-        aria-label="Master channel"
-        data-testid="channel-master"
-        data-selected={isSelected || undefined}
-        onClick={track ? () => selectTrack(track.id) : undefined}
-        onKeyDown={
-            track ? (event) => handleRovingRowKeyDown(event, 'horizontal', () => selectTrack(track.id)) : undefined
+}: MasterChannelSurfaceProps): ReactElement => {
+    const stripMenu = useStripMenu();
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>, masterTrackId: string): void => {
+        if (stripMenu.openFromKey(event)) {
+            return;
         }
-    >
-        <span className="grid h-7 shrink-0 place-items-center text-[11px] text-text-secondary">Stereo out</span>
-        <MixerLevelReadout
-            trackId={null}
-            channelName="Master"
-            control={
-                <MasterGainControl
-                    value={displayGain}
-                    onChange={onChange}
-                    onEnterValue={onEnterValue}
-                    onResetToDefault={onResetToDefault}
-                    onCopyValue={onCopyValue}
-                    onPasteValue={onPasteValue}
-                    onInvalidatePendingValue={onInvalidatePendingValue}
+        handleRovingRowKeyDown(event, 'horizontal', () => selectTrack(masterTrackId));
+    };
+
+    return (
+        <div
+            className="mixer-strip mixer-strip-ground mixer-strip-master flex w-24 shrink-0 cursor-pointer flex-col items-center gap-2 px-1.5 pt-2.5 pb-[7px]"
+            role="row"
+            tabIndex={isTabStop ? 0 : -1}
+            aria-selected={isSelected}
+            aria-label="Master channel"
+            data-testid="channel-master"
+            data-selected={isSelected || undefined}
+            onClick={track ? () => selectTrack(track.id) : undefined}
+            onKeyDown={track ? (event) => handleKeyDown(event, track.id) : undefined}
+            onContextMenu={track ? stripMenu.openAtPointer : undefined}
+        >
+            <span className="grid h-7 shrink-0 place-items-center text-[11px] text-text-secondary">Stereo out</span>
+            <MixerLevelReadout
+                trackId={null}
+                channelName="Master"
+                control={
+                    <MasterGainControl
+                        value={displayGain}
+                        onChange={onChange}
+                        onEnterValue={onEnterValue}
+                        onResetToDefault={onResetToDefault}
+                        onCopyValue={onCopyValue}
+                        onPasteValue={onPasteValue}
+                        onInvalidatePendingValue={onInvalidatePendingValue}
+                    />
+                }
+                value={formatGainDb(displayGain)}
+            />
+            {/* As high as M, S and the name of another strip, so the fader does not move when the key shows. */}
+            <div className="flex h-[55px] w-full shrink-0 flex-col items-center gap-2">
+                {track?.muted ? <MasterMuteButton track={track} /> : null}
+                <span className="mixer-strip-name grid w-full flex-1 place-items-center pt-[3px] text-xs text-text-primary">
+                    Master
+                </span>
+            </div>
+            {track && stripMenu.position ? (
+                <MasterStripMenu
+                    track={track}
+                    position={stripMenu.position}
+                    menuRef={stripMenu.menuRef}
+                    onClose={stripMenu.close}
                 />
-            }
-            value={formatGainDb(displayGain)}
-        />
-        {track ? <MasterMuteButton track={track} /> : null}
-        <span className="mixer-strip-name grid h-[29px] w-full shrink-0 place-items-center pt-[3px] text-xs text-text-primary">
-            Master
-        </span>
-    </div>
-);
+            ) : null}
+        </div>
+    );
+};
 
 export const MasterChannelStrip = ({ track, isSelected, isTabStop }: MasterChannelStripProps): ReactElement => {
     const masterGain = useStore(transportStore, defaultTransportState).masterGain;
