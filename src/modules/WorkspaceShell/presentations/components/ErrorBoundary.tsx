@@ -60,7 +60,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
     private renderPageFailure(message: string): ReactNode {
         return (
-            <div style={{ height: FALLBACK_HEIGHT.page }}>
+            <div className="fixed inset-0 z-50" style={{ height: FALLBACK_HEIGHT.page }}>
                 <DawFailureScreen
                     title={TITLE}
                     titleId="app-failure-title"
