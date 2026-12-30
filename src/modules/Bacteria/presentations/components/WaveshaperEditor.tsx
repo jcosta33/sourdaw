@@ -6,7 +6,7 @@
  */
 import { type PointerEvent, type ReactElement, useRef, useState } from 'react';
 
-import { readScreenPointer } from '../helpers/readScreenPointer';
+import { POINT_INSET_PX, readScreenPointer } from '../helpers/readScreenPointer';
 import {
     ANCHOR_CLASS_NAME,
     GRID_CLASS_NAME,
@@ -15,6 +15,7 @@ import {
     REFERENCE_CLASS_NAME,
 } from '../helpers/shapePaint';
 
+import { PointPlot } from './PointPlot';
 import { ShapeEditorFrame } from './ShapeEditorFrame';
 
 type Point = { x: number; y: number };
@@ -43,7 +44,8 @@ const DEFAULT_SEGMENTS: BezierSegment[] = [
 ];
 
 const GRAB_DISTANCE_PX = 10;
-const GRID_PATH = 'M25 0V100M50 0V100M75 0V100M0 25H100M0 50H100M0 75H100';
+// The lines start and end outside the plot, so they reach the screen's own edges.
+const GRID_PATH = 'M25 -100V200M50 -100V200M75 -100V200M-100 25H200M-100 50H200M-100 75H200';
 
 /** A point's place on the screen, in percent from its top left. */
 function toScreen(point: Point): Point {
@@ -69,7 +71,7 @@ function useControlPointDrag({ segments: initialSegments, onSegmentsChange }: Wa
     const dragRef = useRef<{ segIdx: number; pointKey: ControlKey } | null>(null);
 
     const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-        const pointer = readScreenPointer(event);
+        const pointer = readScreenPointer(event, POINT_INSET_PX);
         if (!pointer) {
             return;
         }
@@ -96,7 +98,7 @@ function useControlPointDrag({ segments: initialSegments, onSegmentsChange }: Wa
         if (!drag) {
             return;
         }
-        const pointer = readScreenPointer(event);
+        const pointer = readScreenPointer(event, POINT_INSET_PX);
         if (!pointer) {
             return;
         }
@@ -167,28 +169,38 @@ export const WaveshaperEditor = (props: WaveshaperEditorProps): ReactElement => 
 
     return (
         <ShapeEditorFrame title="Drive curve" pointer={pointer}>
-            <svg role="img" aria-label="Drive transfer curve" className="absolute inset-0 size-full">
-                <svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%">
-                    <path d={GRID_PATH} fill="none" vectorEffect="non-scaling-stroke" className={GRID_CLASS_NAME} />
-                    <path
-                        d="M0 100L100 0"
-                        fill="none"
-                        vectorEffect="non-scaling-stroke"
-                        strokeDasharray="2 5"
-                        className={REFERENCE_CLASS_NAME}
-                    />
-                    <path
-                        data-slot="shape-curve"
-                        d={curvePath(segments)}
-                        fill="none"
-                        vectorEffect="non-scaling-stroke"
-                        strokeWidth={2.2}
-                        strokeLinejoin="round"
-                        className={LINE_CLASS_NAME}
-                    />
+            <PointPlot>
+                <svg role="img" aria-label="Drive transfer curve" className="size-full overflow-visible">
+                    <svg
+                        viewBox="0 0 100 100"
+                        preserveAspectRatio="none"
+                        width="100%"
+                        height="100%"
+                        className="overflow-visible"
+                    >
+                        <path d={GRID_PATH} fill="none" vectorEffect="non-scaling-stroke" className={GRID_CLASS_NAME} />
+                        <path
+                            d="M0 100L100 0"
+                            fill="none"
+                            vectorEffect="non-scaling-stroke"
+                            strokeDasharray="2 5"
+                            className={REFERENCE_CLASS_NAME}
+                        />
+                        <path
+                            data-slot="shape-curve"
+                            d={curvePath(segments)}
+                            fill="none"
+                            vectorEffect="non-scaling-stroke"
+                            strokeWidth={2.2}
+                            strokeLinejoin="round"
+                            className={LINE_CLASS_NAME}
+                        />
+                    </svg>
+                    {Array.from(segments.entries(), ([slot, segment]) => (
+                        <ControlPoints key={slot} segment={segment} />
+                    ))}
                 </svg>
-                {Array.from(segments.entries(), ([slot, segment]) => <ControlPoints key={slot} segment={segment} />)}
-            </svg>
+            </PointPlot>
         </ShapeEditorFrame>
     );
 };

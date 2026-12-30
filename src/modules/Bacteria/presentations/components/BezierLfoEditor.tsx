@@ -6,7 +6,7 @@
  */
 import { type PointerEvent, type ReactElement, useRef, useState } from 'react';
 
-import { readScreenPointer } from '../helpers/readScreenPointer';
+import { POINT_INSET_PX, readScreenPointer } from '../helpers/readScreenPointer';
 import {
     ANCHOR_CLASS_NAME,
     GRID_CLASS_NAME,
@@ -15,6 +15,7 @@ import {
     REFERENCE_CLASS_NAME,
 } from '../helpers/shapePaint';
 
+import { PointPlot } from './PointPlot';
 import { ShapeEditorFrame } from './ShapeEditorFrame';
 
 type Point = { x: number; y: number };
@@ -92,9 +93,10 @@ function curvePath(points: LfoPoint[]): string {
 function gridPath(gridDivisions: number): string {
     const columns = Array.from({ length: gridDivisions - 1 }, (_, index) => {
         const x = ((index + 1) * 100) / gridDivisions;
-        return `M${x} 0V100`;
+        return `M${x} -100V200`;
     });
-    return `${columns.join('')}M0 25H100M0 75H100`;
+    // The lines start and end outside the plot, so they reach the screen's own edges.
+    return `${columns.join('')}M-100 25H200M-100 75H200`;
 }
 
 function usePointDrag({ points: initialPoints, onPointsChange, gridDivisions = 8 }: BezierLfoEditorProps) {
@@ -102,7 +104,7 @@ function usePointDrag({ points: initialPoints, onPointsChange, gridDivisions = 8
     const dragRef = useRef<{ pointIdx: number; part: keyof LfoPoint } | null>(null);
 
     const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-        const pointer = readScreenPointer(event);
+        const pointer = readScreenPointer(event, POINT_INSET_PX);
         if (!pointer) {
             return;
         }
@@ -128,7 +130,7 @@ function usePointDrag({ points: initialPoints, onPointsChange, gridDivisions = 8
         if (!drag) {
             return;
         }
-        const pointer = readScreenPointer(event);
+        const pointer = readScreenPointer(event, POINT_INSET_PX);
         if (!pointer) {
             return;
         }
@@ -192,7 +194,7 @@ const LfoCurve = ({ points, gridDivisions }: { points: LfoPoint[]; gridDivisions
     const line = curvePath(points);
 
     return (
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" className="overflow-visible">
             <path
                 d={gridPath(gridDivisions)}
                 fill="none"
@@ -200,7 +202,7 @@ const LfoCurve = ({ points, gridDivisions }: { points: LfoPoint[]; gridDivisions
                 className={GRID_CLASS_NAME}
             />
             <path
-                d="M0 50H100"
+                d="M-100 50H200"
                 fill="none"
                 vectorEffect="non-scaling-stroke"
                 strokeDasharray="2 5"
@@ -209,7 +211,7 @@ const LfoCurve = ({ points, gridDivisions }: { points: LfoPoint[]; gridDivisions
             {line === '' ? null : (
                 <>
                     <path
-                        d={`${line}L100 100L0 100Z`}
+                        d={`${line}L100 100V200H0V100Z`}
                         fillOpacity={0.1}
                         className="fill-device-bacteria forced-colors:fill-none"
                     />
@@ -234,10 +236,12 @@ export const BezierLfoEditor = (props: BezierLfoEditorProps): ReactElement => {
 
     return (
         <ShapeEditorFrame title="Drawn LFO" pointer={pointer}>
-            <svg role="img" aria-label="Drawn LFO shape" className="absolute inset-0 size-full">
-                <LfoCurve points={points} gridDivisions={gridDivisions} />
-                {Array.from(points.entries(), ([slot, point]) => <LfoHandles key={slot} point={point} />)}
-            </svg>
+            <PointPlot>
+                <svg role="img" aria-label="Drawn LFO shape" className="size-full overflow-visible">
+                    <LfoCurve points={points} gridDivisions={gridDivisions} />
+                    {Array.from(points.entries(), ([slot, point]) => <LfoHandles key={slot} point={point} />)}
+                </svg>
+            </PointPlot>
         </ShapeEditorFrame>
     );
 };

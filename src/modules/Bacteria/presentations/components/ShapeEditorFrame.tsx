@@ -39,6 +39,7 @@ export const ShapeEditorFrame = ({ title, detail, pointer, children }: ShapeEdit
                 )}
             </div>
             <div
+                data-slot="shape-screen"
                 className={cn(
                     'daw-screen relative min-h-0 flex-1 cursor-crosshair select-none overflow-hidden rounded-[3px]',
                     FORCED_EDGE_CLASS_NAME

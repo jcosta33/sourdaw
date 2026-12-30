@@ -7,11 +7,19 @@ type ScreenPointer = {
     height: number;
 };
 
-/** The pointer and the size of the element it is over, in CSS pixels. Null while the element covers no area. */
-export function readScreenPointer(event: PointerEvent<Element>): ScreenPointer | null {
+/** The margin around a plot of points: the radius of the largest point and its edge. */
+export const POINT_INSET_PX = 5;
+
+/**
+ * The pointer's place in, and the size of, the element it is over less `inset` on every side, in CSS pixels.
+ * Null while that covers no area.
+ */
+export function readScreenPointer(event: PointerEvent<Element>, inset = 0): ScreenPointer | null {
     const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
+    const width = rect.width - inset * 2;
+    const height = rect.height - inset * 2;
+    if (width <= 0 || height <= 0) {
         return null;
     }
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top, width: rect.width, height: rect.height };
+    return { x: event.clientX - rect.left - inset, y: event.clientY - rect.top - inset, width, height };
 }

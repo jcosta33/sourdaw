@@ -3,9 +3,11 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { BezierLfoEditor, DEFAULT_POINTS } from '../BezierLfoEditor';
 
-/** The screen that takes the pointer, given a size. */
+/** The screen that takes the pointer, given a size. Its points are plotted 5px inside it. */
 function mockScreen(width: number, height: number): HTMLElement {
-    const element = screen.getByRole('img', { name: 'Drawn LFO shape' }).parentElement;
+    const element = screen
+        .getByRole('img', { name: 'Drawn LFO shape' })
+        .closest<HTMLElement>('[data-slot="shape-screen"]');
     if (!element) {
         throw new TypeError('expected the drawing to stand on a screen');
     }
@@ -39,11 +41,11 @@ describe('BezierLfoEditor', () => {
     it('clears the active drag on pointercancel so later moves are ignored', () => {
         const onPointsChange = vi.fn();
         render(<BezierLfoEditor points={testPoints} onPointsChange={onPointsChange} />);
-        const surface = mockScreen(100, 100);
+        const surface = mockScreen(110, 110);
 
-        fireEvent.pointerDown(surface, { clientX: 0, clientY: 50, pointerId: 1 });
+        fireEvent.pointerDown(surface, { clientX: 5, clientY: 55, pointerId: 1 });
         fireEvent.pointerCancel(surface, { pointerId: 1 });
-        fireEvent.pointerMove(surface, { clientX: 50, clientY: 10, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 55, clientY: 15, pointerId: 1 });
         fireEvent.pointerUp(surface, { pointerId: 1 });
 
         expect(onPointsChange).not.toHaveBeenCalled();
@@ -54,38 +56,69 @@ describe('BezierLfoEditor — drag interaction', () => {
     it('commits points via onPointsChange when a drag completes', () => {
         const onPointsChange = vi.fn();
         render(<BezierLfoEditor points={testPoints} onPointsChange={onPointsChange} />);
-        const surface = mockScreen(100, 100);
+        const surface = mockScreen(110, 110);
 
-        // First point at (0, 0.5) → screen (0, 50). Drag to (50, 25).
-        fireEvent.pointerDown(surface, { clientX: 0, clientY: 50, pointerId: 1 });
-        fireEvent.pointerMove(surface, { clientX: 50, clientY: 25, pointerId: 1 });
+        // First point at (0, 0.5) → screen (5, 55). Drag to (55, 30).
+        fireEvent.pointerDown(surface, { clientX: 5, clientY: 55, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 55, clientY: 30, pointerId: 1 });
         fireEvent.pointerUp(surface, { pointerId: 1 });
 
         expect(onPointsChange).toHaveBeenCalledTimes(1);
         expect(onPointsChange.mock.calls[0]?.[0][0].pos).toEqual({ x: 0.5, y: 0.75 });
+        const anchor = surface.querySelector('circle[r="4"]');
+        expect(anchor).toHaveAttribute('cx', '50%');
+        expect(anchor).toHaveAttribute('cy', '25%');
     });
 
     it('commits the same values from a screen of another size', () => {
         const onPointsChange = vi.fn();
         render(<BezierLfoEditor points={testPoints} onPointsChange={onPointsChange} />);
-        const surface = mockScreen(600, 250);
+        const surface = mockScreen(610, 260);
 
         // 7px from the first point still grabs it.
-        fireEvent.pointerDown(surface, { clientX: 7, clientY: 125, pointerId: 1 });
-        fireEvent.pointerMove(surface, { clientX: 300, clientY: 62.5, pointerId: 1 });
+        fireEvent.pointerDown(surface, { clientX: 12, clientY: 130, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 305, clientY: 67.5, pointerId: 1 });
         fireEvent.pointerUp(surface, { pointerId: 1 });
 
         expect(onPointsChange.mock.calls[0]?.[0][0].pos).toEqual({ x: 0.5, y: 0.75 });
     });
 
-    it('commits no NaN from a screen that covers no area', () => {
+    it('stands a point at the edge of its range inside the screen, where a press takes it', () => {
         const onPointsChange = vi.fn();
         render(<BezierLfoEditor points={testPoints} onPointsChange={onPointsChange} />);
-        const surface = mockScreen(100, 100);
-        fireEvent.pointerDown(surface, { clientX: 0, clientY: 50, pointerId: 1 });
+        const surface = mockScreen(110, 110);
+        const anchor = surface.querySelector('circle[r="4"]');
 
-        mockScreen(0, 100);
-        fireEvent.pointerMove(surface, { clientX: 0, clientY: 50, pointerId: 1 });
+        // Drag the first point well past the top right corner.
+        fireEvent.pointerDown(surface, { clientX: 5, clientY: 55, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 500, clientY: -500, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+        expect(onPointsChange.mock.calls[0]?.[0][0].pos).toEqual({ x: 1, y: 1 });
+
+        // It stands at the plot's corner, 5px inside the screen. Press there and drag past the other corner.
+        expect(surface.querySelector<HTMLElement>('[data-slot="point-plot"]')?.style.inset).toBe('5px');
+        expect(anchor).toHaveAttribute('cx', '100%');
+        expect(anchor).toHaveAttribute('cy', '0%');
+        fireEvent.pointerDown(surface, { clientX: 105, clientY: 5, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: -500, clientY: 500, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+
+        expect(onPointsChange.mock.calls[1]?.[0][0].pos).toEqual({ x: 0, y: 0 });
+        expect(anchor).toHaveAttribute('cx', '0%');
+        expect(anchor).toHaveAttribute('cy', '100%');
+    });
+
+    it.each([
+        [0, 100],
+        [10, 110],
+    ])('commits no NaN from a screen %i wide and %i high', (width, height) => {
+        const onPointsChange = vi.fn();
+        render(<BezierLfoEditor points={testPoints} onPointsChange={onPointsChange} />);
+        const surface = mockScreen(110, 110);
+        fireEvent.pointerDown(surface, { clientX: 5, clientY: 55, pointerId: 1 });
+
+        mockScreen(width, height);
+        fireEvent.pointerMove(surface, { clientX: 5, clientY: 55, pointerId: 1 });
         fireEvent.pointerUp(surface, { pointerId: 1 });
 
         expect(onPointsChange).toHaveBeenCalledWith(testPoints);
@@ -94,7 +127,7 @@ describe('BezierLfoEditor — drag interaction', () => {
     it('does not commit when pointer up without a preceding drag', () => {
         const onPointsChange = vi.fn();
         render(<BezierLfoEditor points={testPoints} onPointsChange={onPointsChange} />);
-        const surface = mockScreen(100, 100);
+        const surface = mockScreen(110, 110);
 
         fireEvent.pointerUp(surface, { pointerId: 1 });
 
