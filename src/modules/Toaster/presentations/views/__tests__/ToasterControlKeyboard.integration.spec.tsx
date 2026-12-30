@@ -185,6 +185,21 @@ describe('Toaster real controls', () => {
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
+    it('holds fill from the pattern panel and releases it on the same device', () => {
+        render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: /^Pattern$/ }));
+
+        const fill = screen.getByRole('button', { name: 'Hold Fill' });
+        fireEvent.keyDown(fill, { key: ' ' });
+        expect(fill).toHaveAttribute('aria-pressed', 'true');
+        expect(engine.getToasterDeviceControls).toHaveBeenCalledWith(DEVICE);
+        expect(controls.setFillActive).toHaveBeenLastCalledWith(true);
+
+        fireEvent.keyUp(fill, { key: ' ' });
+        expect(fill).toHaveAttribute('aria-pressed', 'false');
+        expect(controls.setFillActive).toHaveBeenLastCalledWith(false);
+    });
+
     it.each([
         ['Swing', 'swing', 0, 0.01, 'ArrowUp', 'swing', []],
         ['Space', 'reverbMix', 0.15, 0.16, 'ArrowUp', 'reverb_mix', []],
