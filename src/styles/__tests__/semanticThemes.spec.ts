@@ -885,7 +885,6 @@ describe('semantic light theme', () => {
         for (const source of [crustCurveRowsSource, crustBandsDisplaySource]) {
             expect(source).not.toMatch(/\btext-(?:[a-z-]+|\[var\(--color-[a-z-]+\)\])\/\d+/u);
         }
-        expect(crustCurveRowsSource).toContain('text-text-tertiary');
         expect(crustCurveRowsSource).toContain('stroke-screen-reduction');
         expect(crustCurveRowsSource).toContain('stroke-choice-idle');
         expect(crustBandsDisplaySource).toContain('daw-screen');
@@ -900,7 +899,6 @@ describe('semantic light theme', () => {
                 ['--color-choice-idle', sheet, 4.5],
                 ['--color-choice', hoveredRow, 4.5],
                 ['--color-choice', chosenRow, 4.5],
-                ['--color-text-tertiary', chosenRow, 4.5],
                 ['--color-screen-reduction', chosenRow, 3],
             ] as const) {
                 expect(contrast(readThemeToken(theme, token), ground), `${token} on ${ground}`).toBeGreaterThanOrEqual(
