@@ -27,6 +27,7 @@
  * transient AI lifecycle events. The line is "would a malformed payload
  * cause data loss, persistent corruption, or an exploit".
  */
+import { trackPanPayloadValidators } from '#/modules/Arrangement/useCases';
 import { transportTimelinePayloadValidators } from '#/modules/Transport/useCases';
 
 import { type RuntimeActionType } from '../models/RuntimeAction';
@@ -52,6 +53,7 @@ const transportContribution = transportTimelinePayloadValidators satisfies {
 
 const validators = {
     ...transportContribution,
+    ...trackPanPayloadValidators,
     ...trackPayloadValidators,
     ...clipPayloadValidators,
     ...devicePayloadValidators,

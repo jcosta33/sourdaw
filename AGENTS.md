@@ -90,10 +90,12 @@ Comply with existing gates without undertaking unrelated remediation solely for 
 
 Use `type`, named exports, explicit control flow, real types and meaningful assertions.
 Prefer small pure functions, immutable data, composition and early returns. Extract blocks
-that need explanation. Comment only for non-obvious reasons, invariants, safety constraints
-or necessary interface documentation; keep comments minimal and never name another file,
-path, skill, spec or decision record. Choose clear, conventional constructs over clever
-shortcuts. React Compiler owns memoization.
+that need explanation. Comments are for the rare cases where code genuinely cannot explain
+itself and cannot be improved to do so; otherwise use names, types, structure and tests.
+Reserve them for non-obvious reasons, invariants, safety constraints or necessary interface
+documentation, keep them minimal, and never name another file, path, skill, spec or decision
+record. Choose clear, conventional constructs over clever shortcuts.
+React Compiler owns memoization.
 Do not add `useMemo`, `useCallback`, `React.memo` or `forwardRef`.
 
 A port, migration or automated rewrite of audio, timing or project-format behavior preserves

@@ -75,6 +75,10 @@ function isAutomatableTarget({ trackId, parameterId }: AddAutomationLaneAction['
 }
 
 function findUnavailableReason({ trackId, parameterId }: AddAutomationLaneAction['payload']): string | null {
+    if (getSendAutomationBusId(parameterId) !== null) {
+        return null;
+    }
+
     return automationParameterUnavailableReasonPort.read()({ trackId, parameterTargetId: parameterId });
 }
 

@@ -4,7 +4,6 @@ import {
     hasExactKeys,
     hasNoPayload,
     hasOnlyKeys,
-    isInRange,
     isNonNegativeNumber,
     isObj,
     isOptionalOwn,
@@ -144,11 +143,6 @@ export const trackPayloadValidators = {
         hasOnlyKeys(param, ['trackId', 'gain', 'gainDb', 'deltaDb']) &&
         isNonEmptyString(param.trackId) &&
         hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setTrackGain),
-    setTrackPan: (param): param is PayloadOf<'setTrackPan'> =>
-        isObj(param) &&
-        hasExactKeys(param, ['trackId', 'pan']) &&
-        isNonEmptyString(param.trackId) &&
-        isInRange(param.pan, -50, 50),
     setTrackColor: (param): param is PayloadOf<'setTrackColor'> =>
         isObj(param) &&
         hasExactKeys(param, ['trackId', 'color']) &&

@@ -1,3 +1,4 @@
+import { type trackPanPayloadValidators } from '#/modules/Arrangement/useCases';
 import { type transportTimelinePayloadValidators } from '#/modules/Transport/useCases';
 
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
@@ -10,9 +11,12 @@ export type PayloadValidator<ActionType extends RuntimeActionType> = (
     payload: unknown
 ) => payload is PayloadOf<ActionType>;
 
-type TransportContributedActionType = keyof typeof transportTimelinePayloadValidators & RuntimeActionType;
+type ContributedActionType = (
+    keyof typeof transportTimelinePayloadValidators | keyof typeof trackPanPayloadValidators
+) &
+    RuntimeActionType;
 
 export type OwnedPayloadValidatorPool = {
-    [ActionType in Exclude<RuntimeActionType, TransportContributedActionType>]?:
+    [ActionType in Exclude<RuntimeActionType, ContributedActionType>]?:
         PayloadValidator<ActionType> | 'unchecked';
 };
