@@ -27,6 +27,11 @@ describe('InspectorTitleRow', () => {
         expect(screen.getByRole('button')).toHaveAccessibleName('Rename track: Bass');
     });
 
+    it('gives a title that is plain text the medium weight a title control has', () => {
+        render(<InspectorTitleRow title="Concrete Hall" />);
+        expect(screen.getByRole('heading')).toHaveClass('font-medium');
+    });
+
     it('writes nothing beside a title with no kind', () => {
         render(<InspectorTitleRow title="Lead Vocal" />);
         expect(screen.getByRole('heading').nextElementSibling).toBeNull();

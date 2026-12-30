@@ -237,7 +237,7 @@ describe('TrackHeaderSection', () => {
 
     it('shows no kind beside an audio track name', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        expect(screen.queryByText('Audio')).not.toBeInTheDocument();
+        expect(screen.queryByText(/^audio$/i)).not.toBeInTheDocument();
     });
 
     it('should render freeze button', () => {
@@ -259,7 +259,7 @@ describe('TrackHeaderSection', () => {
 
     it('shows no kind beside a MIDI track name', () => {
         render(<TrackHeaderSection track={{ ...mockTrack, kind: 'midi' }} />);
-        expect(screen.queryByText('MIDI')).not.toBeInTheDocument();
+        expect(screen.queryByText(/^midi$/i)).not.toBeInTheDocument();
     });
 
     it.each([

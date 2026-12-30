@@ -34,7 +34,7 @@ export const InspectorTitleRow = ({
         <span aria-hidden="true" className="track-row-strip h-4.5 w-0.75 shrink-0" style={stripColorStyle(color)} />
         <h2
             aria-label={headingName}
-            className="min-w-0 flex-1 text-base leading-5 tracking-[-0.01em] text-text-primary"
+            className="min-w-0 flex-1 text-base font-medium leading-5 tracking-[-0.01em] text-text-primary"
         >
             {title}
         </h2>
