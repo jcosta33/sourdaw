@@ -109,6 +109,22 @@ describe('BipolarSlider', () => {
         expect(onValueCommit.mock.calls).toEqual([[0]]);
     });
 
+    it.each(['metaKey', 'ctrlKey'])('leaves a %s press inside the typed-value box to the box', (modifier) => {
+        const onValueChange = vi.fn();
+        const onValueCommit = vi.fn();
+        render(
+            <BipolarSlider value={0.5} onValueChange={onValueChange} onValueCommit={onValueCommit} min={-1} max={1} />
+        );
+        fireEvent.doubleClick(screen.getByRole('slider', { name: 'Bipolar value' }));
+        const box = screen.getByRole('textbox');
+
+        fireEvent.pointerDown(box, { pointerId: 1, [modifier]: true });
+
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(onValueCommit).not.toHaveBeenCalled();
+        expect(screen.getByRole('textbox')).toBe(box);
+    });
+
     it('previews the End callback value before settling a held pointer edit', () => {
         const calls: [string, number][] = [];
         const view = render(
