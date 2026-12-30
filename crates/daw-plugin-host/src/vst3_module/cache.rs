@@ -46,7 +46,7 @@ fn file_identity(_metadata: &fs::Metadata) -> Option<(u64, u64)> {
 }
 
 /// A cached module and the fingerprint its file had when it was loaded.
-struct CachedModule<Module, Fingerprint> {
+pub(super) struct CachedModule<Module, Fingerprint> {
     module: Weak<Module>,
     fingerprint: Fingerprint,
     /// Held strongly only for a module whose image can never be unloaded. That
