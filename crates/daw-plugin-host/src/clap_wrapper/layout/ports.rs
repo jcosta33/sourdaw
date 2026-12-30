@@ -151,8 +151,8 @@ impl ClapWrapper {
         AudioBusLayout::build(
             &input_widths,
             &output_widths,
-            describe_audio_ports(AudioPortDirection::Input, &inputs).collect(),
-            describe_audio_ports(AudioPortDirection::Output, &outputs).collect(),
+            super::describe_audio_ports(AudioPortDirection::Input, &inputs).collect(),
+            super::describe_audio_ports(AudioPortDirection::Output, &outputs).collect(),
         )
     }
 

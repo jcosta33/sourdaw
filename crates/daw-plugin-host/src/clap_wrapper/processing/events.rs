@@ -194,7 +194,7 @@ impl ClapWrapper {
         for update in block_writes {
             self.parameter_scratch.push(host_parameter_event(update));
         }
-        merge_event_order(
+        super::merge_event_order(
             &mut self.event_order_scratch,
             &self.parameter_scratch,
             &self.midi_scratch,

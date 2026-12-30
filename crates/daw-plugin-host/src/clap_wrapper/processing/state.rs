@@ -34,7 +34,7 @@ impl ClapWrapper {
     /// Refills the preallocated transport event in place, so this is safe to
     /// call from the audio thread immediately before `process`.
     pub fn set_transport(&mut self, transport: HostTransport) {
-        fill_transport_event(&mut self.transport_scratch, transport);
+        super::fill_transport_event(&mut self.transport_scratch, transport);
         self.has_transport = true;
     }
 
