@@ -207,7 +207,9 @@ test('Yeast Notes previews scheduled transposition and bypass replay', async ({ 
     await expectStoppedAtStart(page);
     await expect(canvas).toHaveAccessibleName('0 upcoming events');
     await info.attach('yeast-scheduled-preview-pitch-evidence', {
-        body: Buffer.from(JSON.stringify({ fixture, processorId, transposedSummary, bypassedSummary, authored }, null, 2)),
+        body: Buffer.from(
+            JSON.stringify({ fixture, processorId, transposedSummary, bypassedSummary, authored }, null, 2)
+        ),
         contentType: 'application/json',
     });
 });
