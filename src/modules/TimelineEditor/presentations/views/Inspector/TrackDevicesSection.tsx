@@ -17,6 +17,7 @@ import {
     defaultExternalPluginRestoreFailureState,
 } from '#/modules/PluginHost/stores';
 import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
+import { getDevicePanelFocusFallback } from '#/modules/WorkspaceShell/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
@@ -105,7 +106,10 @@ function useDeviceRemoval(track: Track) {
         removalRef.current = null;
 
         const rack = rackRef.current;
-        if (!rack || removal.trackId !== track.id || document.activeElement !== document.body) {
+        // A panel showing the removed device closes with it, and sends the focus that fell on to its fallback.
+        const focused = document.activeElement;
+        const hasFallen = focused === document.body || focused === getDevicePanelFocusFallback();
+        if (!rack || removal.trackId !== track.id || !hasFallen) {
             return;
         }
         const heads = rack.querySelectorAll<HTMLElement>('[data-device-head]');
