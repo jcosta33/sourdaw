@@ -114,7 +114,7 @@ function ModeSlot({
                 value={executionMode}
                 onChange={(event) => onExecutionModeChange(event.target.value as AgentExecutionMode)}
                 disabled={isGenerating}
-                className={`daw-select-chevron [--select-chevron-inset:8px] h-full min-w-0 flex-1 cursor-pointer truncate rounded-sm bg-transparent pr-[20px] text-xs text-text-primary outline-none ${FORCED_EDGE_CLASS_NAME} focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:text-text-secondary`}
+                className={`daw-select-chevron [--select-chevron-inset:8px] h-full min-w-0 flex-1 cursor-pointer truncate rounded-sm bg-transparent pr-[20px] text-xs text-text-primary outline-none ${FORCED_EDGE_CLASS_NAME} forced-colors:pr-0 focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:text-text-secondary`}
             >
                 {executionModes.map((mode) => (
                     <option key={mode} value={mode}>
@@ -141,7 +141,8 @@ function ModelSlot({
     }
     return (
         <div className="daw-recess flex h-[26px] min-w-0 flex-auto items-center gap-1.5 rounded-sm px-[9px]">
-            <span className="text-xs text-text-tertiary">Model</span>
+            {/* "Checking…" only fits a narrow panel without the visible word. */}
+            <span className={isCheckingLlmAvailability ? 'sr-only' : 'text-xs text-text-tertiary'}>Model</span>
             <span className="truncate text-xs text-text-primary">
                 {isCheckingLlmAvailability ? 'Checking…' : 'None'}
             </span>
