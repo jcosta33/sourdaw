@@ -46,6 +46,36 @@ type LiveYeastNoteOnInput = {
     deps: LiveYeastNoteOnDependencies;
 };
 
+type YeastVoicing = {
+    earliestDispatchFrame: number;
+    receiver: ReturnType<typeof resolveLiveInputNoteReceiver<Device>>;
+};
+
+type CapturedYeastVoice = {
+    pitch: number;
+    voiceChannel: number;
+    generatedId: string | undefined;
+    sampleFrame: number;
+    start: () => void;
+    release: (sampleFrame?: number, releaseVelocity?: number) => void;
+};
+
+type YeastNoteOnEvent = RealtimeMidiEvent & {
+    kind: Extract<RealtimeMidiEvent['kind'], { type: 'noteOn' }>;
+};
+
+type YeastNoteOffEvent = RealtimeMidiEvent & {
+    kind: Extract<RealtimeMidiEvent['kind'], { type: 'noteOff' }>;
+};
+
+function isYeastNoteOnEvent(event: RealtimeMidiEvent): event is YeastNoteOnEvent {
+    return event.kind.type === 'noteOn';
+}
+
+function isYeastNoteOffEvent(event: RealtimeMidiEvent): event is YeastNoteOffEvent {
+    return event.kind.type === 'noteOff';
+}
+
 export async function voiceLiveYeastNoteOn(input: LiveYeastNoteOnInput): Promise<void> {
     const {
         noteData,
@@ -53,7 +83,6 @@ export async function voiceLiveYeastNoteOn(input: LiveYeastNoteOnInput): Promise
         instrumentTrackId,
         toasterChildPad,
         yeastDevice,
-        yeastOwnerTrackId,
         targetTrackId,
         generation,
         channel,
@@ -61,7 +90,6 @@ export async function voiceLiveYeastNoteOn(input: LiveYeastNoteOnInput): Promise
         velocity,
         dispatchFrame,
         engine,
-        strip,
         deps,
     } = input;
     const noteKey = createWebMidiNoteKey(channel, note);
@@ -70,6 +98,8 @@ export async function voiceLiveYeastNoteOn(input: LiveYeastNoteOnInput): Promise
     noteData.yeastDeviceId = yeastDevice.id;
     const sampleTime = dispatchFrame;
     let processedEvents;
+    // A drain can arrive before the continuation that sets the voicing.
+    let voicing: YeastVoicing | undefined;
     try {
         processedEvents = await deps.processRealtimeMidiInput({
             context: engine.context,
@@ -84,179 +114,206 @@ export async function voiceLiveYeastNoteOn(input: LiveYeastNoteOnInput): Promise
             sampleRate: engine.context.sampleRate,
             noteInstanceId,
             onDrainedEvents: (drainedEvents) => {
-                // A reset ended the input session that owns this
-                // note's voices; the pump retires with it (#4870).
-                if (generation !== memberExpressionGeneration.current) {
-                    return false;
+                if (voicing === undefined) {
+                    throw new ReferenceError('The Yeast input session ended before its drain could be voiced');
                 }
-                if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
-                    noteData.yeastSessionEnded = true;
-                    return false;
-                }
-                // The Yeast left the chain: its rack is still
-                // generating, but the notes are no longer the
-                // musician's to hear (#5222).
-                if (
-                    retireDrainOfRemovedYeast({
-                        noteData,
-                        yeastDeviceId: yeastDevice.id,
-                        chainDevices: deps
-                            .getTrackStoreState()
-                            ?.tracks.find((track) => track.id === yeastOwnerTrackId)?.devices,
-                        sampleFrame: Math.round(engine.context.currentTime * engine.context.sampleRate),
-                    })
-                ) {
-                    return false;
-                }
-                voiceYeastEvents(drainedEvents);
-                return undefined;
+                return drainYeastEvents(input, voicing, drainedEvents);
             },
         });
     } catch (error: unknown) {
         // The note was registered before this awaited step; un-register it so a
         // rejected note-on leaves no phantom active note behind.
         // After a reset, the same key can belong to a new note.
-        if (activeNotes.get(noteKey) === noteData) {
-            activeNotes.delete(noteKey);
-            if (channelToNote.get(channel) === noteKey) {
-                channelToNote.delete(channel);
-            }
-        }
+        unregisterOwnedNote(input, noteKey);
         throw error;
     }
     // Reset released the registered note while the worker was
     // processing. Never voice its late result in the new session.
     if (generation !== memberExpressionGeneration.current || activeNotes.get(noteKey) !== noteData) {
-        if (activeNotes.get(noteKey) === noteData) {
-            activeNotes.delete(noteKey);
-            if (channelToNote.get(channel) === noteKey) {
-                channelToNote.delete(channel);
-            }
-        }
+        unregisterOwnedNote(input, noteKey);
         return;
     }
     if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
         noteData.yeastSessionEnded = true;
         return;
     }
-    const earliestDispatchFrame = Math.round(engine.context.currentTime * engine.context.sampleRate);
-    const startCapturedVoice = (
-        pitch: number,
-        voiceChannel: number,
-        generatedId: string | undefined,
-        sampleFrame: number,
-        start: () => void,
-        release: (sampleFrame?: number, releaseVelocity?: number) => void
-    ): void => {
-        pendingYeastRelease.retire(
-            `${instrumentTrackId}:${yeastDevice.id}`,
-            voiceChannel,
-            pitch,
-            sampleFrame
-        );
-        if (generatedId === undefined) {
-            noteData.yeastVoiceReleases?.get(pitch)?.(sampleFrame, 0);
-            start();
-            (noteData.yeastVoiceReleases ??= new Map()).set(pitch, release);
-        } else {
-            start();
-            // The voice registers in the shared route-keyed
-            // registry at start, not in this note's map (#4870):
-            // the drain that supersedes this session's pump must
-            // be able to release a voice this session started.
-            pendingYeastRelease.registerVoice(
-                `${instrumentTrackId}:${yeastDevice.id}`,
-                instrumentTrackId,
-                generatedId,
-                pitch,
-                voiceChannel,
-                release
-            );
-            // Recorded on the note as well, so its key-up can still
-            // release the voice when the chain no longer holds the
-            // Yeast that would send the note-off.
-            (noteData.yeastGeneratedVoices ??= []).push({
-                channel: voiceChannel,
-                noteInstanceId: generatedId,
-                pitch,
-            });
-        }
+    voicing = {
+        earliestDispatchFrame: Math.round(engine.context.currentTime * engine.context.sampleRate),
+        receiver: resolveLiveInputNoteReceiver(instrumentTrack.devices, toasterChildPad !== null),
     };
-    // Generated notes reach the receiving instrument the key itself
-    // would reach without Yeast.
-    const yeastReceiver = resolveLiveInputNoteReceiver(instrumentTrack.devices, toasterChildPad !== null);
-    // One voicing path for the ingress batch and for every drained
-    // idle-pump batch, so generated voices are owned identically
-    // however they arrive (#4870).
-    const voiceYeastEvents = (events: readonly RealtimeMidiEvent[]): void => {
-        for (const event of events) {
-            const eventSampleFrame = Math.max(earliestDispatchFrame, Math.round(event.timeSamples));
-            if (event.kind.type === 'noteOn') {
-                const eventNote = event.kind.note;
-                const eventChannel = event.kind.channel;
-                voiceYeastNoteOn({
-                    note: eventNote,
-                    velocity: event.kind.velocity,
-                    channel: eventChannel,
-                    sampleFrame: eventSampleFrame,
-                    // A generated note carries its own held lifetime;
-                    // only a source event without one falls back to a
-                    // fixed length (#4870).
-                    durationSamples: event.durationSamples,
-                    receiver: yeastReceiver,
-                    instrumentTrackId,
-                    trackDevices: instrumentTrack.devices,
-                    toasterChildPad,
-                    voiceId: noteData.voiceId,
-                    strip,
-                    engine,
-                    context: engine.context,
-                    resolveDestination: () => strip.gainNode,
-                    deps,
-                    capture: (start, release) =>
-                        startCapturedVoice(
-                            eventNote,
-                            eventChannel,
-                            event.noteInstanceId,
-                            eventSampleFrame,
-                            start,
-                            release
-                        ),
-                });
-            } else if (event.kind.type === 'noteOff') {
-                const eventNote = event.kind.note;
-                if (
-                    pendingYeastRelease.releaseEvent({
-                        routeId: `${instrumentTrackId}:${yeastDevice.id}`,
-                        trackId: event.trackId,
-                        noteInstanceId: event.noteInstanceId,
-                        channel: event.kind.channel,
-                        pitch: eventNote,
-                        sampleFrame: eventSampleFrame,
-                    })
-                ) {
-                    continue;
-                }
-                if (event.trackId !== undefined && event.trackId !== instrumentTrackId) {
-                    continue;
-                }
-                if (event.noteInstanceId !== undefined) {
-                    // Instance-keyed voices release through the
-                    // shared registry's releaseEvent above, from
-                    // any session's drain (#4870). A note-off
-                    // that did not resolve there is a repeat and
-                    // must not fall through to the source-pitch
-                    // release below.
-                    continue;
-                }
-                if (event.kind.channel !== channel) {
-                    continue;
-                }
-                noteData.yeastVoiceReleases?.get(eventNote)?.(eventSampleFrame);
-                noteData.yeastVoiceReleases?.delete(eventNote);
-            }
+    voiceYeastEvents(input, voicing, processedEvents);
+}
+
+function drainYeastEvents(
+    input: LiveYeastNoteOnInput,
+    voicing: YeastVoicing,
+    drainedEvents: readonly RealtimeMidiEvent[]
+): false | undefined {
+    const { noteData, yeastDevice, yeastOwnerTrackId, targetTrackId, generation, deps, engine } = input;
+    // A reset ended the input session that owns this
+    // note's voices; the pump retires with it (#4870).
+    if (generation !== memberExpressionGeneration.current) {
+        return false;
+    }
+    if (isRoutedLiveInputWithheld(deps.getTrackStoreState(), targetTrackId)) {
+        noteData.yeastSessionEnded = true;
+        return false;
+    }
+    // The Yeast left the chain: its rack is still
+    // generating, but the notes are no longer the
+    // musician's to hear (#5222).
+    if (
+        retireDrainOfRemovedYeast({
+            noteData,
+            yeastDeviceId: yeastDevice.id,
+            chainDevices: deps
+                .getTrackStoreState()
+                ?.tracks.find((track) => track.id === yeastOwnerTrackId)?.devices,
+            sampleFrame: Math.round(engine.context.currentTime * engine.context.sampleRate),
+        })
+    ) {
+        return false;
+    }
+    voiceYeastEvents(input, voicing, drainedEvents);
+    return undefined;
+}
+
+function voiceYeastEvents(
+    input: LiveYeastNoteOnInput,
+    voicing: YeastVoicing,
+    events: readonly RealtimeMidiEvent[]
+): void {
+    for (const event of events) {
+        if (isYeastNoteOnEvent(event)) {
+            voiceGeneratedYeastNoteOn(input, voicing, event);
+        } else if (isYeastNoteOffEvent(event)) {
+            voiceGeneratedYeastNoteOff(input, voicing, event);
         }
-    };
-    voiceYeastEvents(processedEvents);
-    return;
+    }
+}
+
+function voiceGeneratedYeastNoteOn(
+    input: LiveYeastNoteOnInput,
+    voicing: YeastVoicing,
+    event: YeastNoteOnEvent
+): void {
+    const { noteData, instrumentTrack, instrumentTrackId, toasterChildPad, engine, strip, deps } = input;
+    const eventNote = event.kind.note;
+    const eventChannel = event.kind.channel;
+    const eventSampleFrame = Math.max(voicing.earliestDispatchFrame, Math.round(event.timeSamples));
+    voiceYeastNoteOn({
+        note: eventNote,
+        velocity: event.kind.velocity,
+        channel: eventChannel,
+        sampleFrame: eventSampleFrame,
+        // A generated note carries its own held lifetime;
+        // only a source event without one falls back to a
+        // fixed length (#4870).
+        durationSamples: event.durationSamples,
+        receiver: voicing.receiver,
+        instrumentTrackId,
+        trackDevices: instrumentTrack.devices,
+        toasterChildPad,
+        voiceId: noteData.voiceId,
+        strip,
+        engine,
+        context: engine.context,
+        resolveDestination: () => strip.gainNode,
+        deps,
+        capture: (start, release) =>
+            captureStartedYeastVoice(input, {
+                pitch: eventNote,
+                voiceChannel: eventChannel,
+                generatedId: event.noteInstanceId,
+                sampleFrame: eventSampleFrame,
+                start,
+                release,
+            }),
+    });
+}
+
+function voiceGeneratedYeastNoteOff(
+    input: LiveYeastNoteOnInput,
+    voicing: YeastVoicing,
+    event: YeastNoteOffEvent
+): void {
+    const { noteData, instrumentTrackId, yeastDevice, channel } = input;
+    const eventNote = event.kind.note;
+    const eventSampleFrame = Math.max(voicing.earliestDispatchFrame, Math.round(event.timeSamples));
+    if (
+        pendingYeastRelease.releaseEvent({
+            routeId: `${instrumentTrackId}:${yeastDevice.id}`,
+            trackId: event.trackId,
+            noteInstanceId: event.noteInstanceId,
+            channel: event.kind.channel,
+            pitch: eventNote,
+            sampleFrame: eventSampleFrame,
+        })
+    ) {
+        return;
+    }
+    if (event.trackId !== undefined && event.trackId !== instrumentTrackId) {
+        return;
+    }
+    if (event.noteInstanceId !== undefined) {
+        // Instance-keyed voices release through the
+        // shared registry's releaseEvent above, from
+        // any session's drain (#4870). A note-off
+        // that did not resolve there is a repeat and
+        // must not fall through to the source-pitch
+        // release below.
+        return;
+    }
+    if (event.kind.channel !== channel) {
+        return;
+    }
+    noteData.yeastVoiceReleases?.get(eventNote)?.(eventSampleFrame);
+    noteData.yeastVoiceReleases?.delete(eventNote);
+}
+
+function captureStartedYeastVoice(input: LiveYeastNoteOnInput, capture: CapturedYeastVoice): void {
+    const { noteData, instrumentTrackId, yeastDevice } = input;
+    pendingYeastRelease.retire(
+        `${instrumentTrackId}:${yeastDevice.id}`,
+        capture.voiceChannel,
+        capture.pitch,
+        capture.sampleFrame
+    );
+    if (capture.generatedId === undefined) {
+        noteData.yeastVoiceReleases?.get(capture.pitch)?.(capture.sampleFrame, 0);
+        capture.start();
+        (noteData.yeastVoiceReleases ??= new Map()).set(capture.pitch, capture.release);
+        return;
+    }
+    capture.start();
+    // The voice registers in the shared route-keyed
+    // registry at start, not in this note's map (#4870):
+    // the drain that supersedes this session's pump must
+    // be able to release a voice this session started.
+    pendingYeastRelease.registerVoice(
+        `${instrumentTrackId}:${yeastDevice.id}`,
+        instrumentTrackId,
+        capture.generatedId,
+        capture.pitch,
+        capture.voiceChannel,
+        capture.release
+    );
+    // Recorded on the note as well, so its key-up can still
+    // release the voice when the chain no longer holds the
+    // Yeast that would send the note-off.
+    (noteData.yeastGeneratedVoices ??= []).push({
+        channel: capture.voiceChannel,
+        noteInstanceId: capture.generatedId,
+        pitch: capture.pitch,
+    });
+}
+
+function unregisterOwnedNote(input: LiveYeastNoteOnInput, noteKey: string): void {
+    if (activeNotes.get(noteKey) !== input.noteData) {
+        return;
+    }
+    activeNotes.delete(noteKey);
+    if (channelToNote.get(input.channel) === noteKey) {
+        channelToNote.delete(input.channel);
+    }
 }
