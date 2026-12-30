@@ -66,6 +66,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 vi.mock('#/modules/Transport/useCases', () => ({
     formatBarBeatTick: () => '1.1',
     beatAtSecondsFromAnchor: () => 0,
+    projectAudioClipFadeSchedule: () => ({ initialGain: 1, events: [] }),
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({

@@ -79,6 +79,42 @@ describe('buildWaveformTimeline', () => {
         expect(timeline.heardSourceSecondsAt(9)).toBeCloseTo(2);
     });
 
+    it('limits a fade to half the clip', () => {
+        const fadedIn = timelineOf(audioClip({ startBeat: 0, endBeat: 8, fadeInBeats: 6 }));
+        const fadedBoth = timelineOf(audioClip({ startBeat: 0, endBeat: 8, fadeInBeats: 8, fadeOutBeats: 8 }));
+
+        expect(fadedIn.heardFadeGainAt(2)).toBeCloseTo(0.5);
+        expect(fadedIn.heardFadeGainAt(4)).toBeCloseTo(1);
+        expect(fadedBoth.heardFadeGainAt(4)).toBeCloseTo(1);
+    });
+
+    it('fades a looped clip out over its last pass only', () => {
+        const timeline = timelineOf(
+            audioClip({ startBeat: 0, endBeat: 8, fadeOutBeats: 4, loopEnabled: true, loopLength: 2 })
+        );
+
+        expect(timeline.heardFadeGainAt(5)).toBeCloseTo(1);
+        expect(timeline.heardFadeGainAt(6.5)).toBeCloseTo(1);
+        expect(timeline.heardFadeGainAt(7.5)).toBeCloseTo(0.5);
+    });
+
+    it('holds a partial end gain after the fade and scales it by the clip gain', () => {
+        const timeline = timelineOf(
+            audioClip({ startBeat: 0, endBeat: 8, gain: 0.8, fadeInBeats: 2, fadeInEndGain: 0.5 })
+        );
+
+        expect(timeline.heardFadeGainAt(1)).toBeCloseTo(0.2);
+        expect(timeline.heardFadeGainAt(5)).toBeCloseTo(0.4);
+    });
+
+    it('starts a fade out no earlier than half way through what sounds', () => {
+        // Eight seconds of source are sixteen beats, so the sound of this 32 beat clip stops at beat 16.
+        const timeline = timelineOf(audioClip({ startBeat: 0, endBeat: 32, fadeOutBeats: 32 }));
+
+        expect(timeline.heardFadeGainAt(8)).toBeCloseTo(1);
+        expect(timeline.heardFadeGainAt(12)).toBeCloseTo(5 / 6);
+    });
+
     it('reads faster by the stretch ratio only while a stretch mode is on', () => {
         const stretched = timelineOf(audioClip({ stretchMode: 'repitch', stretchRatio: 2 }));
         const unstretched = timelineOf(audioClip({ stretchMode: 'off', stretchRatio: 2 }));

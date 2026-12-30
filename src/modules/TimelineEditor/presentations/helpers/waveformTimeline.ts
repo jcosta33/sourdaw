@@ -17,6 +17,8 @@ import {
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
+import { createHeardFadeGain } from './waveformFades';
+
 const LEAD_BEATS = 4;
 const EMPTY_CONTENT_BEATS = 16;
 
@@ -50,6 +52,8 @@ export type WaveformTimeline = {
     openingBeat: number;
     stretchRatio: number;
     heardSourceSecondsAt: (beat: number) => number | null;
+    /** The clip gain and fades heard at a beat inside the clip. */
+    heardFadeGainAt: (beat: number) => number;
     recordedSourceSecondsAt: (beat: number) => number | null;
     /** Every place between the two beats where a marker's sound is heard. */
     placeMarkers: <Marker extends BeatPair>(
@@ -127,6 +131,7 @@ const EMPTY_TIMELINE: WaveformTimeline = {
     openingBeat: 0,
     stretchRatio: 1,
     heardSourceSecondsAt: () => null,
+    heardFadeGainAt: () => 1,
     recordedSourceSecondsAt: () => null,
     placeMarkers: (markers, fromBeat, toBeat) =>
         placeOnPasses(markers, [{ ...WHOLE_AXIS, originBeat: 0, originalOriginBeat: 0 }], fromBeat, toBeat),
@@ -370,6 +375,7 @@ export function buildWaveformTimeline(input: WaveformTimelineInput): WaveformTim
         openingBeat: Math.max(contentStartBeat, startBeat - LEAD_BEATS),
         stretchRatio: read.rate,
         heardSourceSecondsAt,
+        heardFadeGainAt: createHeardFadeGain({ ...read, ...walk }),
         recordedSourceSecondsAt,
         ...createMarkerAxis({ read, walk, fileTempo, headSeconds }),
         fileBeatAt: (songBeat) => {
