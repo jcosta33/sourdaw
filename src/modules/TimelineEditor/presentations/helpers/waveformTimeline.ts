@@ -102,6 +102,8 @@ type MarkerPass = {
 
 type AnchorOrigins = Pick<MarkerPass, 'originBeat' | 'originalOriginBeat'>;
 
+type BeatSpan = { fromBeat: number; toBeat: number };
+
 const WHOLE_AXIS = { id: { iteration: 0, segment: 0 }, startBeat: -Infinity, endBeat: Infinity };
 
 function placeOnPasses<Marker extends BeatPair>(
@@ -246,20 +248,14 @@ function originsAt(read: SourceRead, fileTempo: number, anchorBeat: number, anch
     };
 }
 
-function loopPasses(
-    read: SourceRead,
-    walk: LoopWalk,
-    fileTempo: number,
-    fromBeat: number,
-    toBeat: number
-): MarkerPass[] {
+function loopPasses(read: SourceRead, walk: LoopWalk, fileTempo: number, span: BeatSpan): MarkerPass[] {
     const { startBeat, endBeat } = read.clip;
     const iterationAt = (beat: number): number =>
         Math.floor((Math.max(startBeat, Math.min(endBeat, beat)) - startBeat) / walk.loopLengthBeats);
-    const last = Math.min(walk.iterationCount - 1, iterationAt(toBeat));
+    const last = Math.min(walk.iterationCount - 1, iterationAt(span.toBeat));
 
     const passes: MarkerPass[] = [];
-    for (let iteration = Math.min(last, iterationAt(fromBeat)); iteration <= last; iteration++) {
+    for (let iteration = Math.min(last, iterationAt(span.fromBeat)); iteration <= last; iteration++) {
         const iterationStart = walk.iterationStartBeat(iteration);
         for (const [segment, part] of walk.segmentsOf(iteration).entries()) {
             passes.push({
@@ -318,7 +314,7 @@ function createMarkerAxis(input: MarkerAxisInput): Pick<WaveformTimeline, 'place
         placeMarkers: (markers, fromBeat, toBeat) => {
             let passes = [headPass];
             if (looped) {
-                passes = loopPasses(read, walk, fileTempo, fromBeat, toBeat);
+                passes = loopPasses(read, walk, fileTempo, { fromBeat, toBeat });
             }
             return placeOnPasses(markers, passes, fromBeat, toBeat);
         },

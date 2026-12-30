@@ -1388,6 +1388,24 @@ describe('WaveformEditor', () => {
         expect(vi.mocked(decodeAudioFile)).toHaveBeenCalledWith(audioFile);
     });
 
+    it('reads the recording again once a dropped file has replaced it in the cache', async () => {
+        const replacement = audioBufferOfSeconds(2);
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
+        vi.mocked(decodeAudioFile).mockResolvedValue({ id: 'audio-dropped', buffer: decodedAudioBuffer() });
+        vi.mocked(relinkClipAudioSource).mockImplementationOnce(() => {
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(replacement);
+            return Promise.resolve({ status: 'relinked', relinkedClipIds: ['clip-1'] });
+        });
+        render(<WaveformEditor {...defaultProps} />);
+        const dropZone = screen.getByLabelText('Waveform editor').parentElement as HTMLElement;
+        expect(screen.getByText('Drop an audio file here')).toBeInTheDocument();
+
+        fireEvent.drop(dropZone, { dataTransfer: { files: [new File(['data'], 'found.wav', { type: 'audio/wav' })] } });
+
+        // Nothing else changes here: only the replacement count can render the surface again.
+        await waitFor(() => expect(screen.queryByText('Drop an audio file here')).not.toBeInTheDocument());
+    });
+
     it('waits for the relink outcome before rescanning or discarding the decoded asset', async () => {
         const relink = Promise.withResolvers<Awaited<ReturnType<typeof relinkClipAudioSource>>>();
         vi.mocked(relinkClipAudioSource).mockReturnValueOnce(relink.promise);
@@ -1935,9 +1953,11 @@ describe('WaveformEditor', () => {
             const context = stubCanvasContext();
             sizeElements(400, 219);
             showClipsInStore([audioClip({ startBeat: 64, endBeat: 68 })]);
+            // The cache hands out one object for a recording, and the reader depends on that.
+            const recording = audioBufferOfSeconds(2);
             vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) => {
                 if (bufferId === 'audio-uuid') {
-                    return audioBufferOfSeconds(2);
+                    return recording;
                 }
                 return null;
             });
