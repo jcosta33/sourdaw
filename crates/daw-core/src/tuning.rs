@@ -40,8 +40,9 @@ impl Default for TuningTable {
 
 /// Why a tuning table could not be computed from a scale.
 ///
-/// `Display` is the message the frontend receives; the Scala parity fixtures
-/// match its text, so rewording a variant needs the matching TypeScript change.
+/// `Display` is the message the frontend receives; its text is part of the
+/// cross-language contract, so rewording a variant needs a matching TypeScript
+/// change.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TuningTableError {
     /// The root frequency is non-finite, zero, or negative.
@@ -95,7 +96,6 @@ impl TuningTable {
             return Ok(Self::default());
         }
 
-        // Calculate cents for each degree
         let mut degree_cents = Vec::with_capacity(count);
         for tone in tones {
             match tone {

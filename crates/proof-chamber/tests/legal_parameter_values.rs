@@ -1,16 +1,10 @@
 //! The `proof-chamber` half of the legal-value weld, for `dutch-oven/algorithm`.
 //!
-//! `src/modules/Arrangement/models/DeviceLegalParameterValues.json` states which
-//! engine each wire value selects. The host asserts its delivery law and its
-//! declared set against that column
-//! (`src/modules/Arrangement/models/__tests__/DeviceLegalParameterValues.spec.ts`);
-//! this asserts the dispatch does.
-//!
-//! `algorithm_wire_contract.rs` already pins *which* engine each selectable
-//! value builds, and that the reserved 4 and 5 fall back. What it does not pin
-//! is that the host agrees — the descriptor declared `0..6` with no way to say
-//! that two of those seven select nothing, and nothing compared the two files.
-//! This is that comparison.
+//! The host declaration states which engine each wire value selects, and the
+//! host asserts its own delivery law against that column. This asserts the
+//! dispatch agrees: the descriptor declared `0..6` with no way to say that two
+//! of those seven select nothing, so nothing otherwise compared the declaration
+//! with what the engine actually runs.
 //!
 //! The observable is the rendered signal, not a name. Two wire values agree
 //! when they render identically, which is the claim a listener can check.
@@ -43,7 +37,6 @@ struct FixtureParameter {
     resolved: Vec<ResolvedValue>,
 }
 
-/// One wire value and the setting the host declaration delivers for it.
 #[derive(Deserialize)]
 struct ResolvedValue {
     raw: i64,
@@ -64,7 +57,6 @@ fn resolved_algorithms() -> Vec<ResolvedValue> {
         .resolved
 }
 
-/// Render a burst through one wire value at the engine's own default mix.
 fn render_wire_value(algorithm: f32) -> Vec<f32> {
     let mut instance = ProofChamberInstance::new(SAMPLE_RATE);
     instance.set_param("algorithm", algorithm);

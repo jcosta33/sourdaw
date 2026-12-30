@@ -1,7 +1,8 @@
 //! The editor class's `clap.gui`: an embedded editor with no pixels, which
-//! records every call the host makes into it and, when commanded, does what a
-//! plugin's own editor does unprompted — reports itself closed, changes its
-//! resize constraints, asks for its window to be hidden or shown.
+//! records the host's create, show, hide and destroy calls and, when
+//! commanded, does what a plugin's own editor does unprompted — reports
+//! itself closed, changes its resize constraints, asks for its window to be
+//! hidden or shown.
 //!
 //! Commands arrive as writes to the `Command` parameter, delivered in a
 //! process call, so a host test drives them through the ordinary block path.
@@ -78,8 +79,8 @@ impl GuiCommand {
 struct HostHandle(*const clap_host);
 
 // SAFETY: the pointer is the `clap_host` the host passed `create_plugin`, valid
-// for the instance's whole life; it is only dereferenced to make the callbacks
-// gui.h marks `[thread-safe]`.
+// for the instance's whole life; across threads it is only dereferenced to
+// make the callbacks the CLAP GUI extension marks `[thread-safe]`.
 unsafe impl Send for HostHandle {}
 
 impl HostHandle {
@@ -88,9 +89,9 @@ impl HostHandle {
     }
 }
 
-/// The editor class's per-instance editor state. Every field is atomic: the
-/// host calls `clap.gui` on its main thread while commands run on the audio
-/// thread.
+/// The editor class's per-instance editor state. Shared mutable state is
+/// atomic: the host calls `clap.gui` on its main thread while commands run on
+/// the audio thread.
 pub(crate) struct GuiFixture {
     host: HostHandle,
     host_gui: AtomicPtr<clap_host_gui>,
@@ -146,8 +147,8 @@ impl GuiFixture {
         RunLoopRecord::default()
     }
 
-    /// Ask the host for its `clap.gui`. From `plugin.init`, where gui.h
-    /// expects a plugin to query host extensions.
+    /// Ask the host for its `clap.gui`. From `plugin.init`, where the CLAP
+    /// lifecycle expects a plugin to query host extensions.
     fn bind_host_gui(&self) {
         let host = self.host.get();
         if host.is_null() {
@@ -195,7 +196,6 @@ impl GuiFixture {
         );
     }
 
-    /// Carry out one `Command` write.
     pub(crate) fn run_command(&self, value: f64) {
         let Some(command) = GuiCommand::from_value(value) else {
             return;
@@ -264,8 +264,6 @@ impl GuiFixture {
         });
     }
 }
-
-// ── clap.gui ────────────────────────────────────────────────────────────
 
 pub(crate) static GUI: clap_plugin_gui = clap_plugin_gui {
     is_api_supported: Some(gui_is_api_supported),
