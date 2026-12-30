@@ -76,19 +76,28 @@ function focusChosenRow(menu: HTMLDivElement | null): (() => void) | undefined {
     return () => observer.disconnect();
 }
 
-const ClipCount = ({ count, trackName }: { count: number; trackName: string }): ReactElement => (
-    <span className="sr-only" data-testid="selected-track-clip-count" aria-label={`${count} clips on ${trackName}`}>
-        {count} clip{count === 1 ? '' : 's'}
-    </span>
-);
+const ClipCount = ({ count, trackName }: { count: number; trackName: string }): ReactElement => {
+    const counted = `${count} clip${count === 1 ? '' : 's'}`;
+    return (
+        <span className="sr-only" data-testid="selected-track-clip-count" aria-label={`${counted} on ${trackName}`}>
+            {counted}
+        </span>
+    );
+};
+
+/** Name, start and note count; every row takes its columns from the list, so they read down like a table. */
+const CLIP_COLUMNS_CLASS_NAME = 'grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3';
+const CLIP_FIGURE_CLASS_NAME = cn(DETAIL_CLASS_NAME, 'text-right tabular-nums');
 
 const ClipRow = ({ clip }: { clip: ClipSlotClip }): ReactElement => (
-    <DropdownMenuRadioItem value={clip.id} className="gap-3">
-        <span className="min-w-0 flex-1 truncate leading-4" title={clip.name}>
+    <DropdownMenuRadioItem value={clip.id} className="col-span-full grid grid-cols-subgrid">
+        <span className="min-w-0 truncate leading-4" title={clip.name}>
             {clip.name}
         </span>{' '}
-        <span className={DETAIL_CLASS_NAME}>{barLabel(clip.startPosition)}</span>{' '}
-        {clip.noteCount === null ? null : <span className={DETAIL_CLASS_NAME}>{noteCountLabel(clip.noteCount)}</span>}
+        <span className={CLIP_FIGURE_CLASS_NAME}>{barLabel(clip.startPosition)}</span>{' '}
+        {clip.noteCount === null ? null : (
+            <span className={CLIP_FIGURE_CLASS_NAME}>{noteCountLabel(clip.noteCount)}</span>
+        )}
     </DropdownMenuRadioItem>
 );
 
@@ -211,7 +220,12 @@ export const ClipSlot = ({
                 <DropdownMenuLabel className="truncate leading-4" title={trackName}>
                     {trackName}
                 </DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={chosen.id} onValueChange={onSelectClip} aria-label={trackName}>
+                <DropdownMenuRadioGroup
+                    value={chosen.id}
+                    onValueChange={onSelectClip}
+                    aria-label={trackName}
+                    className={CLIP_COLUMNS_CLASS_NAME}
+                >
                     {clips.map((clip) => (
                         <ClipRow key={clip.id} clip={clip} />
                     ))}

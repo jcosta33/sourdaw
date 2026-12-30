@@ -421,7 +421,7 @@ describe('ClipView', () => {
         expect(pianoRoll).toHaveAttribute('data-track-id', 'track-1');
         expect(screen.queryByTestId('waveform-editor')).not.toBeInTheDocument();
         expect(screen.queryByTestId('knead-editor')).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /^Midi Clip .*1 clips on Track track-1/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Midi Clip .*1 clip on Track track-1/ })).toBeInTheDocument();
         // The note-count readout mirrors the MIDI store's notes for the
         // selected clip (live content, not clip bookkeeping).
         const noteCount = screen.getByTestId('selected-clip-note-count');

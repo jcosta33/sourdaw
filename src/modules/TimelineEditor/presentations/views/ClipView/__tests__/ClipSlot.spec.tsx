@@ -118,6 +118,21 @@ describe('ClipSlot', () => {
         );
     });
 
+    it('hands every row the list’s columns, with starts and note counts right-aligned in tabular figures', () => {
+        renderSlot();
+        openWithKeyboard();
+
+        const rows = screen.getAllByRole('menuitemradio');
+        const figures = ['bar 9', '192 notes', 'bar 17.3.1', '1 note'].map((text) => screen.getByText(text));
+
+        expect(screen.getByRole('group', { name: 'Rolling Bass' })).toHaveClass(
+            'grid',
+            'grid-cols-[minmax(0,1fr)_auto_auto]'
+        );
+        expect(rows.every((row) => row.classList.contains('grid-cols-subgrid'))).toBe(true);
+        expect(figures.every((figure) => figure.matches('.text-right.tabular-nums'))).toBe(true);
+    });
+
     it('opens by keyboard and checks the chosen clip alone', () => {
         renderSlot(vi.fn(), 'a');
         openWithKeyboard();
@@ -180,7 +195,7 @@ describe('ClipSlot', () => {
             />
         );
         const slot = screen.getByRole('button', { name: /^Take / });
-        expect(slot).toHaveAccessibleName('Take Selected clip starts at bar 1.1.1 1 clips on Vocals');
+        expect(slot).toHaveAccessibleName('Take Selected clip starts at bar 1.1.1 1 clip on Vocals');
         expect(screen.queryByTestId('selected-clip-note-count')).not.toBeInTheDocument();
 
         slot.focus();
