@@ -7,9 +7,9 @@ and final ESLint passes retain the previous ESLint targets and ignore set, with
 `scripts/lint/sourdaw.mjs` explicitly added to their full targets. The final ESLint pass also
 names `releasingTypeScriptParser.mjs` and `reportPeakHeap.mjs` from that directory. The native pass
 excludes some JavaScript tooling and existing TypeScript debt that still needs these checks.
-The native phase permits an unmatched selection so an intentionally ignored focused
-target can reach those enforcing passes. The plugin phase still rejects an empty
-selection, and ESLint still rejects missing target paths.
+All three Oxlint passes tolerate an unmatched or all-ignored focused selection, so
+an intentionally ignored focused target still reaches the passes that enforce it.
+ESLint still rejects missing target paths.
 
 The plugin config spells out the effective preset settings, promotions, and scoped
 exceptions. Preserve those settings when upgrading plugins; loading a package does not
