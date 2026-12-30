@@ -50,7 +50,7 @@ export async function readSamplePeaks(
     return peaks;
 }
 
-export function readBufferChannels(buffer: AudioBuffer): Float32Array[] {
+export function readBufferChannels(buffer: AudioBuffer): Float32Array<ArrayBuffer>[] {
     return Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index));
 }
 

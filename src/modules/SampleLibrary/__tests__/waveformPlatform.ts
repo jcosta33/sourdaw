@@ -12,12 +12,20 @@ export function createSound(level: number): DecodedSound {
     return { numberOfChannels: 1, getChannelData: () => samples };
 }
 
+const handedOver: Transferable[] = [];
+
+/** Every buffer given up to a worker since the platform was installed, which a real one takes from its owner. */
+export function readHandedOverBuffers(): readonly Transferable[] {
+    return handedOver;
+}
+
 class PeaksWorkerDouble {
     onmessage: ((event: { data: (number[] | null)[] }) => void) | null = null;
     onerror: (() => void) | null = null;
     onmessageerror: (() => void) | null = null;
 
-    postMessage({ sounds, count }: PeaksWorkerRequest): void {
+    postMessage({ sounds, count }: PeaksWorkerRequest, transfer: readonly Transferable[]): void {
+        handedOver.push(...transfer);
         const { signal } = new AbortController();
         const reading = Promise.all(sounds.map((channels) => readSamplePeaks(() => channels, count, signal)));
         void reading.then((data) => this.onmessage?.({ data }));
@@ -28,6 +36,7 @@ class PeaksWorkerDouble {
 
 /** The browser pieces jsdom lacks: an empty database, the peaks worker and the given decoder. */
 export function installPeaksPlatform(decode: (bytes: ArrayBuffer) => Promise<DecodedSound>): void {
+    handedOver.length = 0;
     vi.stubGlobal('indexedDB', new IDBFactory());
     vi.stubGlobal('Worker', PeaksWorkerDouble);
     vi.stubGlobal(

@@ -10,6 +10,7 @@ let packPeaks: Promise<ReadonlyMap<string, number[] | undefined>> | undefined;
 
 async function takePackPeaks(): Promise<ReadonlyMap<string, number[] | undefined>> {
     const samples = await renderFactorySamples(getAudioContext());
+    // Rendered for this call alone, so the audio is handed to the worker as it is.
     const sounds = samples.map((sample) => readBufferChannels(sample.buffer));
     const peaks = await reduceSamplePeaks({ sounds, count: ROW_PEAK_COUNT });
     return new Map(samples.map((sample, index) => [sample.id, peaks[index]]));
@@ -22,7 +23,9 @@ async function takePackPeaks(): Promise<ReadonlyMap<string, number[] | undefined
 export async function readFactorySamplePeaks(sampleId: string): Promise<number[] | undefined> {
     const resident = getCachedAudioBuffer({ bufferId: sampleId });
     if (resident) {
-        const [peaks] = await reduceSamplePeaks({ sounds: [readBufferChannels(resident)], count: ROW_PEAK_COUNT });
+        // The resident buffer stays whole for whoever plays it.
+        const copies = readBufferChannels(resident).map((channel) => channel.slice());
+        const [peaks] = await reduceSamplePeaks({ sounds: [copies], count: ROW_PEAK_COUNT });
         return peaks;
     }
     packPeaks ??= takePackPeaks();

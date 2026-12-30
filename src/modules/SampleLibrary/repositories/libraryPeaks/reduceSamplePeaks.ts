@@ -12,8 +12,11 @@ function isPeaksReply(value: unknown, request: PeaksWorkerRequest): value is num
     );
 }
 
-/** Takes the peaks in a worker that lives for this call. The channels are copied, so the caller keeps its own. */
-export function reduceSamplePeaks({ sounds, count }: PeaksWorkerRequest): Promise<number[][]> {
+/**
+ * Takes the peaks in a worker that lives for this call. The channels are handed over to it and are empty
+ * afterwards, so a caller that keeps its audio passes a copy.
+ */
+export function reduceSamplePeaks(request: PeaksWorkerRequest): Promise<number[][]> {
     return new Promise((resolve, reject) => {
         const worker = new Worker(new URL('../../workers/peaksWorker.ts', import.meta.url), { type: 'module' });
         const fail = (): void => {
@@ -22,8 +25,6 @@ export function reduceSamplePeaks({ sounds, count }: PeaksWorkerRequest): Promis
             reject(new Error('Waveform worker failed'));
         };
         const timer = setTimeout(fail, TIMEOUT_MS);
-        const copies = sounds.map((channels) => channels.map((channel) => channel.slice()));
-        const request: PeaksWorkerRequest = { sounds: copies, count };
         worker.onmessage = (event: MessageEvent<unknown>): void => {
             if (!isPeaksReply(event.data, request)) {
                 fail();
@@ -35,6 +36,9 @@ export function reduceSamplePeaks({ sounds, count }: PeaksWorkerRequest): Promis
         };
         worker.onerror = fail;
         worker.onmessageerror = fail;
-        worker.postMessage(request, copies.flatMap((channels) => channels.map((channel) => channel.buffer)));
+        worker.postMessage(
+            request,
+            request.sounds.flatMap((channels) => channels.map((channel) => channel.buffer))
+        );
     });
 }

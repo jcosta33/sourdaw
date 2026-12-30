@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 
 import { type SampleRecord, isRootReady } from '../../models/LibraryTypes';
 import { readSampleFileVersion } from '../../models/SamplePeaks';
@@ -7,37 +8,50 @@ import { writeStoredPeaks } from '../../repositories/libraryPeaks/writeStoredPea
 import { libraryStore } from '../../stores/libraryStore';
 import { type SampleWaveform, setSampleWaveform, waveformStore } from '../../stores/waveformStore';
 
-import { openPeaksSource } from './openPeaksSource';
+import { readFactorySamplePeaks } from './readFactorySamplePeaks';
 import { runInPeaksQueue } from './runInPeaksQueue';
+import { takeFileSamplePeaks } from './takeFileSamplePeaks';
 
-async function drawWaveform(sample: SampleRecord, claim: SampleWaveform): Promise<void> {
-    // A disconnect or a rescan takes the claim away while this waits or reads.
-    const isWanted = (): boolean => waveformStore.value?.bySampleId.get(sample.id) === claim;
-    if (!isWanted()) {
-        return;
+/** A disconnect or a rescan takes a claim away while its job waits or reads. */
+function isClaimed(sampleId: string, claim: SampleWaveform): boolean {
+    return waveformStore.value?.bySampleId.get(sampleId) === claim;
+}
+
+function drawClaim(sampleId: string, claim: SampleWaveform, peaks: readonly number[] | undefined): void {
+    if (peaks && isClaimed(sampleId, claim)) {
+        setSampleWaveform(sampleId, { ...claim, peaks });
     }
-    const source = await openPeaksSource(sample);
-    if (!source) {
-        return;
-    }
+}
+
+async function drawFileWaveform(sample: SampleRecord, claim: SampleWaveform): Promise<void> {
+    // The record's own version decides, so a stored waveform costs no file read.
     const stored = await readStoredPeaks(sample.id);
-    if (stored?.fingerprint === source.fingerprint) {
-        if (isWanted()) {
-            setSampleWaveform(sample.id, { ...claim, peaks: stored.peaks });
-        }
+    if (stored?.fingerprint === claim.version) {
+        drawClaim(sample.id, claim, stored.peaks);
         return;
     }
-    const peaks = await source.takePeaks();
-    if (!peaks || !isWanted()) {
+    const peaks = await takeFileSamplePeaks(sample);
+    if (!peaks || !isClaimed(sample.id, claim)) {
         return;
     }
-    setSampleWaveform(sample.id, { ...claim, peaks });
+    drawClaim(sample.id, claim, peaks);
     await writeStoredPeaks({
         sampleId: sample.id,
         libraryRootId: sample.libraryRootId,
-        fingerprint: source.fingerprint,
+        fingerprint: claim.version,
         peaks,
     });
+}
+
+async function drawWaveform(sample: SampleRecord, claim: SampleWaveform): Promise<void> {
+    if (!isClaimed(sample.id, claim)) {
+        return;
+    }
+    if (sample.libraryRootId === FACTORY_LIBRARY_ROOT_ID) {
+        drawClaim(sample.id, claim, await readFactorySamplePeaks(sample.id));
+        return;
+    }
+    await drawFileWaveform(sample, claim);
 }
 
 /**

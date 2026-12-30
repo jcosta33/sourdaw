@@ -8,6 +8,7 @@ import {
     createSound,
     type DecodedSound,
     installPeaksPlatform,
+    readHandedOverBuffers,
 } from '../../../__tests__/waveformPlatform';
 import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
 import { ROW_PEAK_COUNT } from '../../../models/SamplePeaks';
@@ -106,18 +107,53 @@ describe('requestSampleWaveform', () => {
         expect(peaksOf('one')).toEqual(Array.from({ length: ROW_PEAK_COUNT }, () => 0.5));
     });
 
-    it('draws stored peaks after a reload without decoding, until the file behind them changes', async () => {
+    it('draws stored peaks after a reload without opening the file, until the record says it changed', async () => {
         await requestSampleWaveform(createSample('one'));
         reload();
+        const opened = vi.spyOn(folder, 'getFileHandle');
 
         await requestSampleWaveform(createSample('one'));
+        expect(opened).not.toHaveBeenCalled();
         expect(decode).toHaveBeenCalledTimes(1);
         expect(peaksOf('one')).toHaveLength(ROW_PEAK_COUNT);
 
         reload();
-        files.set('one.wav', createFile(400, 1));
-        await requestSampleWaveform(createSample('one'));
+        await requestSampleWaveform(createSample('one', 'root-a', 2));
+        expect(opened).toHaveBeenCalledTimes(1);
         expect(decode).toHaveBeenCalledTimes(2);
+    });
+
+    it('decodes no file over the size limit for its format', async () => {
+        files.set('one.wav', createFile(32 * 1024 * 1024 + 1, 1));
+
+        await requestSampleWaveform(createSample('one'));
+
+        expect(decode).not.toHaveBeenCalled();
+        expect(peaksOf('one')).toBeUndefined();
+    });
+
+    it('hands decoded channels to the worker as they are and keeps a resident buffer whole', async () => {
+        const decoded = createSound(0.5);
+        decode.mockResolvedValue(decoded);
+        await requestSampleWaveform(createSample('one'));
+        expect(readHandedOverBuffers()).toEqual([decoded.getChannelData(0).buffer]);
+        expect(readHandedOverBuffers()[0]).toBe(decoded.getChannelData(0).buffer);
+
+        const resident = createSound(0.75);
+        engine.getCachedAudioBuffer.mockReturnValue(resident);
+        connect([createRoot(FACTORY_LIBRARY_ROOT_ID)]);
+        await requestSampleWaveform(createSample('resident', FACTORY_LIBRARY_ROOT_ID));
+
+        expect(readHandedOverBuffers()).toHaveLength(2);
+        expect(readHandedOverBuffers()[1]).not.toBe(resident.getChannelData(0).buffer);
+    });
+
+    it('draws a sample when the peaks database can be neither read nor written', async () => {
+        vi.stubGlobal('indexedDB', undefined);
+
+        await requestSampleWaveform(createSample('one'));
+
+        expect(peaksOf('one')).toEqual(Array.from({ length: ROW_PEAK_COUNT }, () => 0.5));
     });
 
     it('takes the peaks again in the same session when a rescan finds a newer file', async () => {
