@@ -62,4 +62,18 @@ describe('Crust release curve', () => {
 
         expect(sampled(curve)).toEqual(decibels([0, -6, -6, -6, -6, -5.996, -4.604, -2.38, -1.547, -0.69]));
     });
+
+    it('starts the manual attack ramp before the hit, 25 samples into the look-ahead', () => {
+        const curve = crustReleaseCurve({
+            ...DEFAULT_CRUST_PATCH,
+            algorithm: 'bus',
+            attackAuto: false,
+            attack: 5,
+            lookahead: 8,
+            truePeak: false,
+        });
+
+        // Point 13 is sample 1560. The ramp starts at sample 1536 and falls 1/240 per sample: 1 - 25/240 = 43/48, about -0.9554 dB.
+        expect(curve[13]).toBeCloseTo(-0.9554, 3);
+    });
 });

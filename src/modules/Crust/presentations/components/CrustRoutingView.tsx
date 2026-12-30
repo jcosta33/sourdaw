@@ -9,11 +9,13 @@ import { keepFocusInDeviceWindow } from '#/utils/UI/keepFocusInDeviceWindow';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import {
+    type CrustAlgorithm,
     type CrustDither,
     type CrustPatch,
     effectiveCrustOutputBitDepth,
     impliedCrustDitherBitDepth,
 } from '../../models/CrustPatch';
+import { algorithmFromStyle } from '../../useCases/crustParamBridge/algorithmFromStyle';
 import { crustReleaseCurve } from '../helpers/crustReleaseCurve';
 
 import { CrustBandsDisplay } from './CrustBandsDisplay';
@@ -23,12 +25,21 @@ type Setter = <TKey extends keyof CrustPatch>(key: TKey, value: CrustPatch[TKey]
 
 type ViewProps = { patch: CrustPatch; setParam: Setter };
 
-/** Each style with the algorithm the engine runs for it. */
 const STYLE_OPTIONS = [
-    { value: 'transparent', label: 'Transparent', description: 'Preserves dynamics', algorithm: 'transparent' },
-    { value: 'punchy', label: 'Punchy', description: 'Snap for rhythmic mixes', algorithm: 'punchy' },
-    { value: 'loud', label: 'Loud', description: 'Maximum loudness', algorithm: 'wall' },
+    { value: 'transparent', label: 'Transparent', description: 'Preserves dynamics' },
+    { value: 'punchy', label: 'Punchy', description: 'Snap for rhythmic mixes' },
+    { value: 'loud', label: 'Loud', description: 'Maximum loudness' },
 ] as const;
+
+/** The algorithm a style runs. Every style option is a known style, so a missing mapping is a broken table. */
+const algorithmOfStyle = (style: string): CrustAlgorithm => {
+    const algorithm = algorithmFromStyle(style);
+    if (algorithm === null) {
+        throw new Error(`No limiter algorithm for style ${style}`);
+    }
+
+    return algorithm;
+};
 
 const BAND_OPTIONS = [
     { value: 'wideband', label: 'Wideband' },
@@ -128,20 +139,28 @@ const BitDepthKeys = ({ patch, setParam }: ViewProps): ReactElement => {
 const SECTION_CLASS_NAME = 'flex flex-col gap-2 @[720px]:contents';
 
 const StyleSection = ({ patch, setParam }: ViewProps): ReactElement => {
-    const rows = STYLE_OPTIONS.map((option) => ({
-        value: option.value,
-        label: option.label,
-        description: option.description,
-        gainsDb: crustReleaseCurve({
-            algorithm: option.algorithm,
-            lookahead: patch.lookahead,
-            attack: patch.attack,
-            attackAuto: patch.attackAuto,
-            release: patch.release,
-            releaseAuto: patch.releaseAuto,
-            truePeak: patch.truePeak,
-        }),
-    }));
+    const rows = STYLE_OPTIONS.map((option) => {
+        const algorithm = algorithmOfStyle(option.value);
+
+        return {
+            value: option.value,
+            label: option.label,
+            description: option.description,
+            algorithm,
+            gainsDb: crustReleaseCurve({
+                algorithm,
+                lookahead: patch.lookahead,
+                attack: patch.attack,
+                attackAuto: patch.attackAuto,
+                release: patch.release,
+                releaseAuto: patch.releaseAuto,
+                truePeak: patch.truePeak,
+            }),
+        };
+    });
+
+    // The engine runs the algorithm, so the row that is lit is the one whose algorithm the patch runs.
+    const chosen = rows.find((row) => row.algorithm === patch.algorithm)?.value ?? null;
 
     return (
         <div className={SECTION_CLASS_NAME}>
@@ -150,7 +169,7 @@ const StyleSection = ({ patch, setParam }: ViewProps): ReactElement => {
                 <CrustCurveRows
                     name="Limiter style"
                     rows={rows}
-                    chosen={patch.style}
+                    chosen={chosen}
                     onChoose={(value) => setParam(CRUST_PARAM_IDS.style, value)}
                 />
             </div>

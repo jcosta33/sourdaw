@@ -40,7 +40,7 @@ function curveHeight(style: string, point: number): number {
 
 describe('Crust Routing view', () => {
     it('marks the chosen style and writes the style alone', () => {
-        const { setParam } = renderRouting({ style: 'punchy' });
+        const { setParam } = renderRouting({ style: 'punchy', algorithm: 'punchy' });
 
         expect(choice('Limiter style', 'Punchy')).toHaveAttribute('aria-pressed', 'true');
         expect(choice('Limiter style', 'Transparent')).toHaveAttribute('aria-pressed', 'false');
@@ -49,6 +49,22 @@ describe('Crust Routing view', () => {
 
         // The engine write picks the algorithm that goes with a style, so a second write here would repeat it.
         expect(setParam).toHaveBeenCalledExactlyOnceWith('style', 'loud');
+    });
+
+    it('presses the style whose algorithm the patch runs, not the style field', () => {
+        renderRouting({ style: 'transparent', algorithm: 'wall' });
+
+        expect(choice('Limiter style', 'Loud')).toHaveAttribute('aria-pressed', 'true');
+        expect(choice('Limiter style', 'Transparent')).toHaveAttribute('aria-pressed', 'false');
+        expect(choice('Limiter style', 'Punchy')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('presses no style when the patch runs an algorithm no style picks', () => {
+        renderRouting({ style: 'loud', algorithm: 'aggressive' });
+
+        expect(choice('Limiter style', 'Transparent')).toHaveAttribute('aria-pressed', 'false');
+        expect(choice('Limiter style', 'Punchy')).toHaveAttribute('aria-pressed', 'false');
+        expect(choice('Limiter style', 'Loud')).toHaveAttribute('aria-pressed', 'false');
     });
 
     it.each([

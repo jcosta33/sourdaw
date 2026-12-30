@@ -68,7 +68,7 @@ export const CrustCurveRows = <Value extends string>({
 }: {
     name: string;
     rows: readonly CrustCurveRow<Value>[];
-    chosen: Value;
+    chosen: Value | null;
     onChoose: (value: Value) => void;
 }): ReactElement => {
     const baseId = useId();
