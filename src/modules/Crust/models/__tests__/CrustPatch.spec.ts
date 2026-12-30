@@ -6,12 +6,10 @@ import { asCrustOversampleFactor, CRUST_OVERSAMPLE_FACTORS, DEFAULT_CRUST_PATCH 
 
 describe('CRUST_OVERSAMPLE_FACTORS', () => {
     it('is the same set the Arrangement descriptor declares legal', () => {
-        // The set is declared twice on purpose — models do not cross module
-        // boundaries, so `PluginDescriptors/CrustDescriptor.ts` inlines its own
-        // copy for the generic Device Inspector while the panel reads this one.
-        // Deliberate duplication still drifts: the panel's copy and this type
-        // were both missing 2x while the Rust cascade built a stage for it.
-        // This is the join that makes a one-sided edit fail.
+        // The set is declared twice on purpose: models do not cross module
+        // boundaries, so the Arrangement descriptor inlines its own copy for the
+        // generic device inspector while the panel reads this one. Deliberate
+        // duplication can drift, and this join makes a one-sided edit fail.
         const declared = getPluginById('crust')?.parameters.find((parameter) => parameter.id === 'oversampling');
         expect(declared?.legalSet?.resolution, 'crust/oversampling declares no legal set').toBe('floor');
         expect([...(declared?.legalSet?.values ?? [])]).toEqual([...CRUST_OVERSAMPLE_FACTORS]);
@@ -29,16 +27,14 @@ describe('asCrustOversampleFactor', () => {
     it('narrows a declared factor and refuses everything else', () => {
         expect(asCrustOversampleFactor(2)).toBe(2);
         expect(asCrustOversampleFactor(32)).toBe(32);
-        // 20 and 30 are both reachable in stored data — the pre-declaration
-        // Inspector knob stepped by 1 over 1..32 — and neither is a factor.
+        // 20 and 30 may be present in stored data because the pre-declaration
+        // inspector knob stepped by 1 over 1..32; neither is a factor.
         expect(asCrustOversampleFactor(20)).toBeNull();
         expect(asCrustOversampleFactor(30)).toBeNull();
         expect(asCrustOversampleFactor(0)).toBeNull();
     });
 
     it('never refuses what the delivery law hands it, anywhere in the declared range', () => {
-        // This proves the descriptor's legal set and the patch model's allowed
-        // factors stay aligned across the full range emitted by the descriptor.
         const declared = getPluginById('crust')?.parameters.find((parameter) => parameter.id === 'oversampling');
         expect(declared, 'crust/oversampling is not in the plugin registry').toBeDefined();
 

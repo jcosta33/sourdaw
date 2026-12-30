@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 // ---------------------------------------------------------------------------
 // AudioEngine device pickers — Preferences → Audio.
@@ -59,7 +59,7 @@ test.describe('AudioEngine pickers', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
         await dialog.waitFor({ state: 'visible', timeout: 5000 });
         await dialog.getByRole('button', { name: 'Audio', exact: true }).click();

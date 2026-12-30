@@ -1,11 +1,7 @@
 /**
- * The shape `pnpm desktop:measure` records, its machine provenance, and how it
- * is printed and written.
- *
- * Split from the driver in `scripts/measureDesktopLatency.ts` so that what a
- * baseline record *contains* can be read without reading how the packaged app
- * is launched and driven. A record outlives the run that produced it, and a
- * later cutover comparison reads this file to know what it is comparing.
+ * The shape a desktop latency measurement records, its machine provenance, and
+ * how it is printed and written. A record outlives the run that produced it,
+ * and a later cutover comparison reads it to know what it is comparing.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -99,10 +95,10 @@ export type DesktopLatencyRecord = {
         path: string;
         bundleVersion: string;
         /**
-         * SHA-256 folding together `app.asar`, the native addon, and the
+         * SHA-256 folding together the packed app archive, the native addon, and the
          * plugin-scan helper — the measured artefact's own identity, not the
-         * checkout's. See {@link readPayloadIdentity} for why `app.asar` alone
-         * cannot serve this purpose.
+         * checkout's. See {@link readPayloadIdentity} for why the packed app archive
+         * alone cannot serve this purpose.
          */
         payloadSha256: string;
         /** The newest mtime among `payloadFiles`, ISO 8601 — read alongside `payloadSha256` so a rebuilt-but-identical payload is still visible as a different one. */
@@ -121,11 +117,9 @@ export type DesktopLatencyRecord = {
     reason: string;
     /**
      * How long after the play gesture the native engine first reported
-     * `playing`, and what it reported at that instant — see
-     * `desktopLatencyPlayStart.ts`. This measures only the native roll: Web
-     * Audio's own scheduler is anchored at the gesture itself
-     * (`src/modules/Transport/useCases/transportControls/startPlayback.ts`),
-     * so it has no equivalent lag to record here.
+     * `playing`, and what it reported at that instant. This measures only the
+     * native roll: Web Audio's own scheduler is anchored at the gesture
+     * itself, so it has no equivalent lag to record here.
      */
     playStart: PlayStartRecord;
 };
@@ -172,7 +166,7 @@ export type PayloadIdentity = { sha256: string; mtime: string; files: string[] }
  * result.
  *
  * Pure: takes every byte as an argument rather than reading any file itself,
- * which is what lets a spec exercise it without a packaged app on disk.
+ * so tests can exercise it without a packaged app on disk.
  */
 export function digestPayloadComponents(components: readonly PayloadComponent[]): string {
     const hash = createHash('sha256');
@@ -187,11 +181,9 @@ export function digestPayloadComponents(components: readonly PayloadComponent[])
 
 /**
  * The native addon's and plugin-scan helper's packaged file names — the same
- * convention `resolveNativeAddonPath`/`resolveScanHelperPath` in
- * `electron/native.ts` resolve to when `isPackaged`, reimplemented here
- * rather than imported so this script does not compile through the Electron
- * shell's own tsconfig (see `scripts/buildNativeAddon.ts`, which reimplements
- * the same file names for the same reason).
+ * convention the Electron shell resolves to when packaged, reimplemented here
+ * rather than imported so this script does not compile with the Electron
+ * shell.
  */
 const NATIVE_ADDON_FILE = 'sourdaw-native.node';
 const SCAN_HELPER_FILE = (platform: NodeJS.Platform): string =>
@@ -199,11 +191,10 @@ const SCAN_HELPER_FILE = (platform: NodeJS.Platform): string =>
 
 /**
  * The files a run actually loads and can sound through, relative to the app
- * bundle, in the fixed sorted order `readPayloadIdentity` hashes them in.
- * `electron-builder.yml`'s `extraResources` filter carries the native addon
- * and the plugin-scan helper unpacked into `Resources` beside `app.asar`; a
- * native-only rebuild — exactly what the #3070 cutover is — packs a
- * byte-identical `app.asar`, so these two are what actually changes.
+ * bundle, in the fixed sorted order `readPayloadIdentity` hashes them in. The
+ * packaging carries the native addon and the plugin-scan helper unpacked
+ * beside the app archive; a native-only rebuild — the cutover this measures —
+ * packs a byte-identical app archive, so these two are what actually changes.
  */
 export function payloadRelativePaths(platform: NodeJS.Platform): string[] {
     return [
@@ -215,13 +206,13 @@ export function payloadRelativePaths(platform: NodeJS.Platform): string[] {
 
 /**
  * The measured artefact's own identity: a digest folding in every file the
- * run loads, not just the renderer bundle inside `app.asar`. `MachineRecord.
- * checkoutGitSha` cannot serve that purpose because nothing ties a
- * checkout's HEAD to whatever binary actually sits at `--app`; hashing
- * `app.asar` alone cannot either, because a native-only rebuild packs a
- * byte-identical `app.asar` while the addon and the scan helper it ships
- * beside it change — either would silently make two different builds report
- * the same identity.
+ * run loads, not just the renderer bundle inside the app archive.
+ * `MachineRecord.checkoutGitSha` cannot serve that purpose because nothing
+ * ties a checkout's HEAD to whatever binary actually sits at the app path;
+ * hashing the app archive alone cannot either, because a native-only rebuild
+ * packs a byte-identical app archive while the addon and the scan helper it
+ * ships beside it change — either would silently make two different builds
+ * report the same identity.
  */
 export function readPayloadIdentity(appPath: string, platform: NodeJS.Platform): PayloadIdentity {
     const relativePaths = payloadRelativePaths(platform);

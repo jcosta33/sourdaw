@@ -12,8 +12,8 @@ use super::recovery::{RecoveryInterleaving, RecoveryStep, TeardownWitness};
 use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::ui_thread::{UiThread, UiThreadError};
 use daw_plugin_host::{
-    signal_pending_process_refusal, HostedPluginRuntime, HostedRuntime, PluginError,
-    PluginParameter, ProcessingGate,
+    signal_pending_process_refusal, HostParameterOrigin, HostedPluginRuntime, HostedRuntime,
+    PluginError, PluginParameter, ProcessingGate,
 };
 use std::cell::UnsafeCell;
 use std::collections::HashSet;
@@ -164,6 +164,7 @@ pub struct LatencyChange {
 /// Generic over the backend, defaulted to `HostedRuntime` — see the module note
 /// for why this is a type parameter and not a trait object.
 pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
+    parameter_event_generation: u64,
     pub(super) name: String,
     wrapper: UnsafeCell<Runtime>,
     /// Runtime-only provenance, shared with the replacement owner when a
@@ -248,6 +249,9 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         let activated = wrapper.is_activated();
         let accepts_midi = wrapper.accepts_midi();
         let processing = wrapper.processing_gate();
+        let parameter_event_generation = wrapper
+            .parameter_event_queue()
+            .map_or(0, |queue| queue.generation());
         Self {
             name,
             wrapper: UnsafeCell::new(wrapper),
@@ -261,6 +265,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             activated,
             accepts_midi,
             processing,
+            parameter_event_generation,
             pending_parameters: PendingParameterQueue::new(),
             editor_parameter_writes: PendingParameterQueue::new(),
             dropped_note_events: AtomicU64::new(0),
@@ -369,6 +374,10 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         self.accepts_midi
     }
 
+    pub fn parameter_event_generation(&self) -> u64 {
+        self.parameter_event_generation
+    }
+
     /// Queue one parameter write for this plugin's next process call, from the
     /// audio thread.
     ///
@@ -427,7 +436,12 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         }
 
         self.pending_parameters
-            .enqueue(param_id, value, sample_offset)
+            .enqueue_with_origin(
+                param_id,
+                value,
+                sample_offset,
+                HostParameterOrigin::Scheduled,
+            )
             .is_ok()
     }
 

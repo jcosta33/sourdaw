@@ -15,7 +15,13 @@ vi.mock('#/modules/TimelineEditor/presentations/views', async (importOriginal) =
     ClipView: () => null,
 }));
 
-const Docks = (): ReactElement => {
+vi.mock('#/modules/MixerConsole/presentations/views', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/MixerConsole/presentations/views')>()),
+    MixerPanel: () => null,
+    MixerDockActions: () => <button type="button">Mixer options</button>,
+}));
+
+const Docks = ({ tab = 'editor' }: { tab?: 'editor' | 'mixer' }): ReactElement => {
     const workspaceState = useWorkspaceState();
     const separatorRef = useRef<HTMLDivElement>(null);
     const columnRef = useRef<HTMLDivElement>(null);
@@ -26,8 +32,8 @@ const Docks = (): ReactElement => {
         keyboardSeparatorRef,
     });
     const bottomTabs = {
-        activeBottomTab: 'editor' as const,
-        visibleBottomTabs: [{ id: 'editor' as const, label: 'Editor' }],
+        activeBottomTab: tab,
+        visibleBottomTabs: [{ id: tab, label: 'Tab' }],
         setBottomTab: () => undefined,
         requestedAgentRun: null,
         reviewAgentRun: () => undefined,
@@ -59,6 +65,19 @@ const renderDocks = (): void => {
 afterEach(() => {
     cleanup();
     workspaceStore.set(defaultWorkspaceState);
+});
+
+describe('bottom dock tab row', () => {
+    it.each([
+        { tab: 'mixer', shown: true },
+        { tab: 'editor', shown: false },
+    ] as const)('carries the mixer controls only on the Mixer tab: $tab', ({ tab, shown }) => {
+        workspaceStore.set({ ...defaultWorkspaceState, mixerOpen: true });
+
+        render(<Docks tab={tab} />);
+
+        expect(screen.queryByRole('button', { name: 'Mixer options' }) !== null).toBe(shown);
+    });
 });
 
 describe('bottom dock resize handles', () => {

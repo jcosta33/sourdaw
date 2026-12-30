@@ -53,6 +53,7 @@ export const generators: Readonly<Record<string, string>> = {
     'proof-chamber': 'scripts/gen-proof-chamber-worklet.ts',
     'daw-dsp': 'scripts/gen-daw-dsp-worklet.ts',
 };
+
 type Command = (command: string, args: string[]) => void;
 type Capture = (command: string, args: string[]) => string;
 type BuildIdentity = {

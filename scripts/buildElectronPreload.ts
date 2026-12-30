@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Bundles the Electron preload into one CommonJS file at `electron/out/preload.cjs`.
+ * Bundles the Electron preload into one CommonJS file.
  *
  * The window runs with `sandbox: true`. Electron gives a sandboxed preload a
  * polyfilled `require` that resolves only `electron`. A relative specifier is
  * not resolvable there at all. So the preload
- * cannot be `tsc`'s per-file output — importing `./bridge.js` would throw
+ * cannot be `tsc`'s per-file output — importing another module would throw
  * "module not found" inside the sandbox and leave `window.sourdaw` undefined,
  * with the renderer reporting nothing beyond a missing global.
  *
@@ -14,12 +14,12 @@
  *
  * `electron` stays external — it is the one specifier the polyfill does resolve,
  * and bundling it would pull the whole module in. Everything else the preload
- * touches lives in `electron/` and is inlined, which is what makes the bridge's
+ * touches is inlined, which is what makes the bridge's
  * command list and channel names one definition shared with the main process
  * rather than a second copy that drifts.
  *
- * Runs after `tsc -p electron/tsconfig.json` in `pnpm desktop:dev`, writing into
- * the same gitignored `electron/out/`.
+ * Runs after `tsc` in desktop development, writing into the same gitignored
+ * output directory.
  */
 
 import { resolve } from 'node:path';
@@ -41,7 +41,7 @@ await build({
         // not ours to remove either.
         emptyOutDir: false,
         // Tracks the Node bundled by the pinned Electron major, not the repo's
-        // own Node floor — do not bump this alongside `.node-version`.
+        // own Node floor — do not bump this alongside the Node floor.
         target: 'node22',
         // A preload is read by a person debugging a renderer that has no
         // devtools sourcemap for it; the file is small and never shipped hot.

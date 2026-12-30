@@ -21,19 +21,15 @@ import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteracti
 import { useTimelineInteractions } from '../useTimelineInteractions';
 
 /**
- * Regression specs for the selection/drag commit core. Unlike
- * `useTimelineInteractions.spec.tsx`, these specs run the REAL selection,
- * move, and duplicate use cases against the REAL track/selection stores —
- * geometry (hit testing, snapping, render model), useTimelineFileDrop,
- * removeClipSatelliteData, and other side-effect sinks are mocked. The
- * mocked-out sibling spec cannot see selection collapse or per-clip undo
- * behavior at all.
- *
- * Since slice three the gesture ends in a registered-action dispatch, so each
- * commit test captures the dispatched action and applies it through the REAL
- * registered handler — describe, execute, inverse — mirroring the two kernel
- * calls the dispatch pipeline would make. Undo/redo round trips therefore
- * prove the handler pair, not a gesture-internal callback.
+ * Regression specs for the selection/drag commit core. These specs run the
+ * real selection, move, and duplicate use cases against the real
+ * track/selection stores — geometry (hit testing, snapping, render model),
+ * useTimelineFileDrop, removeClipSatelliteData, and other side-effect sinks
+ * are mocked. A mocked-out suite cannot see selection collapse or per-clip
+ * undo behavior at all. Each commit test captures the dispatched action and
+ * applies it through the real registered handler — describe, execute, inverse —
+ * mirroring the two kernel calls the dispatch pipeline would make. Undo/redo
+ * round trips therefore prove the handler pair, not a gesture-internal callback.
  */
 
 const mocks = vi.hoisted(() => {
@@ -83,7 +79,7 @@ const mocks = vi.hoisted(() => {
         duplicateClipNotes: vi.fn(),
         removeMidiClipData: vi.fn(),
         // These exports are reachable through imported project services, but
-        // this gesture spec does not exercise those services.
+        // this gesture test does not exercise those services.
         unrelatedService: vi.fn(() => {
             throw new Error('Unexpected project service call in selection drag spec');
         }),
@@ -118,7 +114,7 @@ vi.mock('#/modules/WorkspaceShell/stores', async (importOriginal) => ({
         },
     },
 }));
-// One fixture carries both the active tool (workspace) and the ripple and
+// One mock value carries both the active tool (workspace) and the ripple and
 // automation-visibility fields (timeline editing), so each case seeds both.
 vi.mock('../../../stores/timelineEditingStore', () => ({
     timelineEditingStore: {
@@ -158,7 +154,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 vi.mock('#/modules/Automation/useCases', () => ({
     shiftClipAutomation: mocks.shiftClipAutomation,
     duplicateClipAutomation: mocks.duplicateClipAutomation,
-    // The single-clip move and its inverse: the fixtures carry no lanes.
+    // The single-clip move and its inverse: these cases carry no lanes.
     getClipAutomationMoveState: vi.fn(() => ({ previous: [], next: [] })),
     clipAutomationMoveStateMatches: vi.fn(() => true),
     restoreClipAutomationMoveState: vi.fn(() => true),
@@ -169,10 +165,9 @@ vi.mock('#/modules/Automation/useCases', () => ({
     buildOfflineModulatorPlans: vi.fn(() => []),
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
-    // Full factory, not importOriginal: the spec never exercises the inline
-    // note paths, and loading the real barrel would drag in MIDI's whole
-    // Project/CrdtDocument graph for the side-effect sinks and the discard
-    // inverse's session guard.
+    // Full factory, not importOriginal: this test never exercises the inline
+    // note paths, and loading the real barrel would drag in its whole project
+    // graph for the side-effect sinks and the discard inverse's session guard.
     duplicateClipNotes: mocks.duplicateClipNotes,
     getNotesForClip: vi.fn(() => []),
     projectMidiNotesByClipIdThroughRestores: mocks.projectMidiNotesByClipIdThroughRestores,
@@ -289,7 +284,7 @@ const clipOnTrack = (trackId: string, clipId: string): Clip | undefined =>
     trackStore.value?.tracks.find((track) => track.id === trackId)?.clips.find((clip) => clip.id === clipId);
 
 // The registered handlers these dispatch round trips run — a local map
-// rather than the full clipHandlers registry, so this spec's import graph (and
+// rather than the full clipHandlers registry, so this test's import graph (and
 // its barrel-mock surface) stays limited to what the tests exercise.
 const dispatchedHandlers = {
     moveClip: handleMoveClip,
@@ -546,14 +541,12 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
         it('keeps each clip’s track offset when the selection is dragged across tracks', () => {
             setupThreeTracks();
-            // Drag c1 down one track (t1 → t2), same beat.
             mocks.getTrackAtY.mockReturnValue({ index: 1, id: 't2' });
             const { result } = renderInteractions();
 
             mouseDown(result, 0, 20);
             mouseMove(result, 0, 120);
 
-            // Preview: c1 lands on t2, c2 follows with its +1 offset onto t3.
             expect(clipDragPreviewRef.current?.positions.get('c1')?.trackId).toBe('t2');
             expect(clipDragPreviewRef.current?.positions.get('c2')?.trackId).toBe('t3');
 
@@ -635,11 +628,9 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 applyCapturedAction(action!);
             });
 
-            // Original untouched on the source track.
             expect(clipOnTrack('t1', 'c1')?.startBeat).toBe(0);
             expect(trackStore.value?.tracks.find((track) => track.id === 't1')?.clips).toHaveLength(1);
 
-            // Copy on the DESTINATION track at the drop beat.
             const t2Clips = trackStore.value?.tracks.find((track) => track.id === 't2')?.clips ?? [];
             expect(t2Clips).toHaveLength(1);
             expect(t2Clips[0]).toMatchObject({ trackId: 't2', startBeat: 8, endBeat: 12, name: 'c1 (copy)' });
@@ -666,7 +657,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(clipOnTrack('t2', 'c9')).toBeDefined();
 
             act(() => commit!.undo());
-            // The innocent destination-track clip survives; only the copy goes.
             expect(clipOnTrack('t2', 'c9')).toBeDefined();
             expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(1);
             expect(clipOnTrack('t1', 'c1')).toBeDefined();
@@ -787,7 +777,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 applyCapturedAction(action!);
             });
 
-            // The locked clip never left its track; the unlocked one moved.
             expect(clipOnTrack('t1', 'c1')?.startBeat).toBe(0);
             expect(clipOnTrack('t2', 'c2')?.startBeat).toBe(4);
             expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringMatching(/[Ll]ock/), 'warning');
@@ -865,8 +854,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 offsetBeat: 0,
                 mode: 'move',
             });
-            // Drag the group down one track: c1 (audio) onto t2 (midi) is
-            // rejected; c2 (midi) continues to t3 (midi).
             mocks.getTrackAtY.mockReturnValue({ index: 1, id: 't2' });
             mocks.buildTimelineRenderModel.mockReturnValue({ tracks: modelTracks(tracks), tempo: 120 });
             const { result } = renderInteractions();
@@ -1009,7 +996,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(clipOnTrack('t1', 'c3')?.startBeat).toBe(9);
             expect(clipOnTrack('t1', 'c4')?.startBeat).toBe(13);
 
-            // Both moved clips AND both ripple-shifted neighbors return.
             act(() => commit!.undo());
             expect(clipOnTrack('t1', 'c1')?.startBeat).toBe(0);
             expect(clipOnTrack('t1', 'c2')?.startBeat).toBe(4);
@@ -1099,7 +1085,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 commit = applyCapturedAction(action!);
             });
 
-            // Sequential application: c3 shifts 8 → 10 → 12.
             expect(clipOnTrack('t1', 'c1')?.startBeat).toBe(2);
             expect(clipOnTrack('t1', 'c2')?.startBeat).toBe(6);
             expect(clipOnTrack('t1', 'c3')?.startBeat).toBe(12);
@@ -1167,7 +1152,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 offsetBeat: 0,
                 mode,
             }));
-            // Same-track drop, +2 beats: copies at c1→2 (t1) and c2→4 (t2).
             mocks.getTrackAtY.mockReturnValue({ index: 0, id: 't1' });
             mocks.buildTimelineRenderModel.mockReturnValue({ tracks: modelTracks(tracks), tempo: 120 });
             const { result } = renderInteractions();
@@ -1178,7 +1162,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
             expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
 
-            // One fresh group id shared by the per-clip dispatches (#3622 shape).
+            // One fresh group id shared by the per-clip dispatches.
             const actions = dispatchedActions();
             expect(actions).toHaveLength(2);
             const groupIds = mocks.executeUserAppAction.mock.calls.map(
@@ -1199,7 +1183,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                     commit.undo();
                 }
             });
-            // Exactly the two copies go; both originals survive.
             expect(trackStore.value?.tracks.find((track) => track.id === 't1')?.clips).toHaveLength(1);
             expect(trackStore.value?.tracks.find((track) => track.id === 't2')?.clips).toHaveLength(1);
             expect(clipOnTrack('t1', 'c1')).toBeDefined();
@@ -1375,8 +1358,6 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             mouseDown(result, 0, 20);
             mouseUp(result, 0, 20);
 
-            // Press 2: a plain click on an unrelated single clip, released
-            // without movement.
             mocks.hitTestClip.mockReturnValueOnce({ clipId: 'c3', trackId: 't2' });
             mocks.beginClipDrag.mockReturnValueOnce({
                 clipId: 'c3',
@@ -1419,12 +1400,10 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
             mouseDown(result, 0, 20);
 
-            // First move lands over t2: the locked clip is rejected there.
             mocks.getTrackAtY.mockReturnValue({ index: 1, id: 't2' });
             mouseMove(result, 200, 120);
             expect(canvas.style.cursor).toBe('not-allowed');
 
-            // Second move leaves every track row (below the last one).
             mocks.getTrackAtY.mockReturnValue(null);
             mouseMove(result, 200, 900);
 

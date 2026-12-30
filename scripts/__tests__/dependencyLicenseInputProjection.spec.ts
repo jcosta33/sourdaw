@@ -560,7 +560,7 @@ serde = "1"
         ['Cargo.toml', 'cargo-manifest-licence-graph'],
         ['crates/sourdaw-native/Cargo.toml', 'cargo-manifest-licence-graph'],
         ['package.json', 'package-json-packaging'],
-        ['server/package.json', 'whole-file'],
+        ['packages/other/package.json', 'whole-file'],
         ['electron-builder.yml', 'whole-file'],
         ['rust-toolchain.toml', 'whole-file'],
         ['.cargo/config.toml', 'whole-file'],

@@ -221,8 +221,8 @@ pub const DEFAULT_EDITOR_CONTENT_SCALE: f64 = 1.0;
 ///
 /// Lockstep restatement of `daw_engine::midi_fx::MIDI_EVENT_BUFFER_CAPACITY`,
 /// the engine's per-block event buffer: this crate has no edge to the engine, so
-/// the figure is restated here and `sourdaw-native`'s `host/native_bridge.rs`
-/// welds the pair with a compile-time equality assert, where both are visible.
+/// the figure is restated here and the embedding host welds the pair with a
+/// compile-time equality assert, where both are visible.
 /// Every backend sizes its plugin-facing event list from this one number. A
 /// list sized under it drops the tail of a full block — the latest notes, the
 /// note-offs among them — after the slot has already counted them delivered.
@@ -255,6 +255,14 @@ pub struct HostParameterUpdate {
     pub param_id: u32,
     pub value: f64,
     pub sample_offset: u32,
+}
+
+/// The producer of a parameter value, preserved while a processor defers it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HostParameterOrigin {
+    #[default]
+    Live,
+    Scheduled,
 }
 
 /// One MIDI note event handed to a plugin with a block.
@@ -912,6 +920,12 @@ pub trait HostedPluginRuntime: AudioPlugin {
         }
     }
 
+    /// Whether live Touch writes can be served now, read under exclusive audio access.
+    /// Must not allocate, lock, or change the processing state.
+    fn accepts_live_parameter_touch(&self) -> bool {
+        self.is_activated()
+    }
+
     /// The processing-state gate shared with the runtime owner.
     fn processing_gate(&self) -> Arc<ProcessingGate>;
 
@@ -920,6 +934,15 @@ pub trait HostedPluginRuntime: AudioPlugin {
 
     /// Stage the transport handed to the plugin with the next block.
     fn set_transport(&mut self, transport: HostTransport);
+
+    /// Origins aligned with the next process call's parameter slice. RT-safe.
+    fn set_parameter_update_origins(&mut self, _origins: &[HostParameterOrigin]) {}
+
+    /// Refuse without mutation, or remove only this parameter's deferred scheduled
+    /// values. Called under exclusive audio access before a Touch acquisition.
+    fn acquire_parameter_on_audio_thread(&mut self, _param_id: u32) -> bool {
+        false
+    }
 
     /// Process a block with pending host-side parameter writes applied.
     fn process_with_parameter_updates(
@@ -1027,8 +1050,8 @@ pub trait HostedPluginRuntime: AudioPlugin {
     ///
     /// One method rather than a take and a call, because the ask and the call
     /// belong together: the plugin raised the request precisely so this call
-    /// would happen, and a flag drained without the call is the no-op #3746
-    /// describes wearing a flag's clothes. The default is empty because a
+    /// would happen, and a flag drained without the call would drop a request
+    /// the plugin is waiting on. The default is empty because a
     /// format with no such ask has nothing pending, which is an answer rather
     /// than a gap.
     fn service_main_thread_callback(&mut self) {}

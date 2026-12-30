@@ -163,11 +163,9 @@ describe('CrustPanel', () => {
     });
 
     it('does not inject a -60 magic number when a meter field is absent', () => {
-        // The dead `state?.inputDb ?? -60` ladder only ever diverged from a
-        // direct read when the field was nullish — the one input that
-        // distinguishes the buggy fallback from a faithful pass-through. With
-        // the fallback present the renderer saw -60; after the fix it sees the
-        // store value as-is and never the stray magic number.
+        // A nullish meter field is what distinguishes a faithful pass-through
+        // from a magic-number fallback: the renderer must not receive a
+        // fabricated default.
         useCaseMocks.useCrustMeters.mockReturnValue({
             ...INITIAL_METERS,
             inputDb: undefined as unknown as number,
@@ -206,8 +204,7 @@ describe('CrustPanel', () => {
 
     it('renders its own device’s patch, never another instance’s (#3672)', () => {
         // Crust A pushed its ceiling to -1.5; B's own saved value is the
-        // default -0.3. Opening B must read B — the singleton projection the
-        // issue fixes rendered A's -1.5 on B's panel.
+        // default -0.3. Opening B must read B's own patch.
         crustInstancesForTest = {
             'crust-a': instanceWith({ ceiling: -1.5 }),
             'crust-b': instanceWith({ ceiling: DEFAULT_CRUST_PATCH.ceiling }),
@@ -238,8 +235,7 @@ describe('CrustPanel', () => {
     });
 
     it('hydrates the visible patch from the project before first paint of the effect run', () => {
-        // The hydration effect runs on mount with the panel's own device id —
-        // the inbound projection the bridge specs never covered (#3673).
+        // The hydration effect runs on mount with the panel's own device id.
         crustInstancesForTest = { 'crust-1': instanceWith({}) };
         render(<CrustPanel deviceId="crust-1" />);
 
@@ -297,9 +293,8 @@ describe('CrustPanel', () => {
     });
 
     it('offers a chip for every oversampling factor the engine builds a stage for', () => {
-        // Enumerated from the model's list, not retyped here — the retyped copy
-        // this replaces is how 2x went missing from the panel while the cascade
-        // in `crates/daw-dsp/src/crust/oversample.rs` had a stage for it.
+        // Enumerated from the model's list rather than retyped, so a factor the
+        // panel fails to render fails here.
         render(<CrustPanel deviceId="crust-1" />);
 
         for (const factor of CRUST_OVERSAMPLE_FACTORS) {
@@ -332,11 +327,10 @@ describe('CrustPanel', () => {
     it('claims no contentinfo landmark for its control strip', () => {
         render(<CrustPanel deviceId="crust-1" />);
 
-        // A device panel is not page footer content. As a <footer> with only <div>
-        // ancestors this strip mapped to `contentinfo` and collided with the app
-        // status bar, giving the page two of a landmark that must be unique.
+        // A device panel is not page footer content: a <footer> with only <div>
+        // ancestors maps to `contentinfo` and collides with the app status bar,
+        // which must be the page's unique landmark.
         expect(screen.queryByRole('contentinfo')).toBeNull();
-        // The controls it holds are still there — this is a tag change, not a delete.
         expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
     });
 

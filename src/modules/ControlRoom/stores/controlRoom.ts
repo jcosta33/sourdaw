@@ -1,56 +1,37 @@
-/**
- * Control room store — manages monitoring, cue mixes, and talkback state.
- *
- * Extracted from controlRoomUseCases.ts.
- */
-
 import { createStore } from '#/infra/store/createStore';
 
 export type MonitorOutput = {
     id: string;
     name: string;
-    /** Gain offset in dB */
     gainDb: number;
-    /** Is this the active monitor? */
     active: boolean;
-    /** Speaker calibration offset in dB */
     calibrationDb: number;
 };
 
 export type CueMix = {
     id: string;
     name: string;
-    /** Track → level mapping (trackId → gain 0-1) */
+    /** Gain per track id, 0-1 */
     trackLevels: Record<string, number>;
-    /** Master cue level */
     masterLevel: number;
-    /** Pan override for the cue mix */
     panOverride: Record<string, number>;
 };
 
 export type ControlRoomState = {
-    /** Available monitor outputs */
     monitors: MonitorOutput[];
-    /** Active monitor ID */
     activeMonitorId: string;
-    /** Monitoring volume in dB */
+    /** In dB */
     monitorVolume: number;
-    /** Dim level in dB (applied when dim is active) */
+    /** In dB */
     dimLevel: number;
-    /** Is dim active? */
     dimActive: boolean;
-    /** Is mono monitoring active? */
     monoActive: boolean;
-    /** Is reference (bypass all master bus processing) active? */
+    /** Bypass all master bus processing */
     referenceActive: boolean;
-    /** Talkback */
     talkbackActive: boolean;
     talkbackLevel: number;
-    /** Cue mixes for headphone feeds */
     cueMixes: CueMix[];
-    /** Active cue mix ID */
     activeCueId: string | null;
-    /** Mute monitoring output */
     muted: boolean;
 };
 

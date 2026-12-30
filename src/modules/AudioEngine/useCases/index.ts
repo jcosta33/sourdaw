@@ -45,6 +45,7 @@ export { readDrumKitOutputGain } from './deviceCapabilities/readDrumKitOutputGai
 export { readStoredControllerDefault } from './deviceCapabilities/readStoredControllerDefault';
 export { resolveDrumKitBy } from './deviceCapabilities/resolveDrumKitBy';
 export { resolveDrumKitOutputGain } from './deviceCapabilities/resolveDrumKitOutputGain';
+export { resolveDrumKitVoice } from './resolveDrumKitVoice';
 export { resolveLiveNoteControls } from './deviceCapabilities/resolveLiveNoteControls';
 export { resolveStoredControllerHosting } from './deviceCapabilities/resolveStoredControllerHosting';
 export { resolveNoteReceivingInstrument } from './deviceCapabilities/resolveNoteReceivingInstrument';
@@ -291,6 +292,8 @@ export { createRuntimeGraphTopologyFingerprint } from './createRuntimeGraphTopol
 export { applyRuntimeGraphDelta } from './applyRuntimeGraphDelta';
 export { getRuntimeGraphRevision } from './getRuntimeGraphRevision';
 export { initializeTrackStripFromSnapshot } from './initializeTrackStripFromSnapshot';
+export { initializeRetiredCrumbsFromSnapshot } from './initializeRetiredCrumbsFromSnapshot';
+export { retireCrumbsWorkletsForRootReplacement } from './retireCrumbsWorkletsForRootReplacement';
 export { matchesRuntimeDeviceChainTopology } from './matchesRuntimeDeviceChainTopology';
 
 export { captureOfflineRenderInput } from './offlineRender/captureOfflineRenderInput';
@@ -309,3 +312,5 @@ export { captureOfflineRenderRuntimeInput } from './offlineRender/captureOffline
 
 export { requestNativeLiveClipMove } from './livePlayback/requestNativeLiveClipMove';
 export { isNativeProgrammeOutputOwned } from './livePlayback/isNativeProgrammeOutputOwned';
+
+export { applyNativeHostedParameterTouch } from './livePlayback/applyNativeHostedParameterTouch';

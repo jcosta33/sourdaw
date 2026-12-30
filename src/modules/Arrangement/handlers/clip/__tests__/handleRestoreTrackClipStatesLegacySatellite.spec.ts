@@ -11,7 +11,7 @@ import { handleRestoreTrackClipStates } from '../handleRestoreTrackClipStates';
 
 /**
  * The satellite guard replays a recorded `restoreTrackClipStates` envelope
- * against the live stores. A pre-ADR 0024 build recorded warp satellites under
+ * against the live stores. An earlier build recorded warp satellites under
  * legacy stretch-mode ids; the widened wire schema admits them, the write path
  * decodes them onto the canonical set, and the guard must compare the same
  * decode — refusing the raw id would conflict every undo of such a session
@@ -94,7 +94,7 @@ function liveTrack(trackId: string, clipIds: readonly string[]): Track {
     return TrackDummy.create({ id: trackId, clips: clipsFor(trackId, clipIds), ...trackFields() });
 }
 
-/** A warp satellite exactly as a pre-ADR build recorded it: the legacy id the
+/** A warp satellite exactly as an earlier build recorded it: the legacy id the
  *  widened wire union still admits, canonical content beside it. */
 function legacyRecordedSatellite(): ClipSatelliteEntrySnapshot {
     return {
@@ -109,7 +109,7 @@ function legacyRecordedSatellite(): ClipSatelliteEntrySnapshot {
     };
 }
 
-/** A warp satellite as a pre-ADR build could record it over untouched content:
+/** A warp satellite as an earlier build could record it over untouched content:
  *  the legacy `texture` id beside otherwise-default content. Its decode maps
  *  onto exactly `defaultWarpState`, which both the live read and the write
  *  collapse to absent. */
@@ -166,7 +166,7 @@ describe('handleRestoreTrackClipStates over a legacy recorded satellite', () => 
     });
 
     it('writes a restore whose recorded satellite decodes onto the default warp state', () => {
-        // A pre-ADR build could record a `texture` satellite over otherwise
+        // An earlier build could record a `texture` satellite over otherwise
         // default content. The decode maps `texture` onto the canonical
         // default mode, so the decoded value IS `defaultWarpState` — which
         // both the live read and the write (`setWarpState`) collapse to

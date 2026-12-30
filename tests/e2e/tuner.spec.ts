@@ -5,8 +5,7 @@ import type { Locator } from '@playwright/test';
 
 /**
  * Opens the Scoring (Tuner) device panel on a fresh Audio track and returns
- * once the panel's close control is visible. Mirrors the device-expansion
- * flow proven in devicePanels.spec.ts (Add device -> menuitem -> open panel).
+ * once the panel's close control is visible.
  */
 async function open_scoring_panel(page: import('@playwright/test').Page): Promise<void> {
     const addAudioButton = page.locator('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record or import' });
@@ -111,7 +110,6 @@ test.describe('Tuner (Scoring device panel)', () => {
         await page.locator('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record or import' }).click();
         const browser = page.getByRole('complementary', { name: 'Browser panel' });
         await browser.getByRole('tab', { name: 'Effects' }).click();
-        await browser.getByRole('button', { name: /^Audio FX\b/ }).click();
         await browser.getByRole('button', { name: /^Utility\b/ }).click();
         await browser.getByRole('button', { name: /^Scoring\b/ }).press('Enter');
 

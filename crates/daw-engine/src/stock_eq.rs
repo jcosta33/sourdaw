@@ -1,7 +1,7 @@
 use daw_dsp::proof::biquad::{BiquadCoeffs, BiquadState};
 
-/// Native insert corresponding to the three serial peaking filters in
-/// `createEq.ts`. Each channel owns its own recursive state.
+/// Native insert corresponding to the browser's three serial peaking filters.
+/// Each channel owns its own recursive state.
 pub struct StockEqBody {
     sample_rate: f64,
     bands: [Band; 3],

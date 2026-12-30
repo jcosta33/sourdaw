@@ -68,7 +68,7 @@ import {
 } from '../githubAppIdentity.ts';
 import { TRUSTED_GH_PATH_ENV, TRUSTED_GIT_PATH_ENV } from '../prContract.ts';
 import { createIsolatedGitDirectory, releaseIsolatedGitDirectory } from '../tokenBearingChildPlacement.ts';
-import { snapshotImportSpecifiers } from '../trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from '../trusted-github/import-scan.ts';
 
 vi.mock('node:child_process', async (importOriginal) => {
     const actual = await importOriginal<typeof import('node:child_process')>();
@@ -1718,6 +1718,22 @@ describe('trusted import closure', () => {
 
             expect(() => assertTrustedImportClosure(entry, root, snapshotImportSpecifiers)).toThrow(
                 'scripts/c.ts has no blob on origin/main; refusing to run an unverifiable copy'
+            );
+        });
+    });
+
+    it('compares the whole closure against an explicit revision when given one', () => {
+        withScratch('sourdaw-closure-revision-', (root) => {
+            const entry = importClosureRepository(root);
+            const pinned = fixtureGit(root, ['rev-parse', 'HEAD']);
+            writeFileSync(join(root, 'scripts', 'b.ts'), 'export const b = 2;\n');
+            fixtureGit(root, ['add', 'scripts/b.ts']);
+            fixtureGit(root, ['commit', '-q', '-m', 'chore: move closure']);
+            fixtureGit(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+
+            expect(() => assertTrustedImportClosure(entry, root, snapshotImportSpecifiers)).not.toThrow();
+            expect(() => assertTrustedImportClosure(entry, root, snapshotImportSpecifiers, undefined, pinned)).toThrow(
+                `scripts/b.ts does not match ${pinned}; refusing to run a mutated copy`
             );
         });
     });

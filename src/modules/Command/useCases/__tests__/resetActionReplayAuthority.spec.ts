@@ -1,12 +1,8 @@
 /**
- * The outcome half of the undo finding.
- *
- * `resetCrdtProjectAuthority` used to call this first, before the document swap
- * that makes it necessary, so every abort on that path emptied the inverse-
- * action map while the project it described was still open — the user's undo
- * entries kept rendering and silently did nothing. The ordering is pinned in
- * `CrdtDocument/useCases/__tests__/resetCrdtProjectAuthority.spec.ts`; what that
- * ordering costs is pinned here, against the real capability store.
+ * Resetting action replay authority empties the inverse-action map. Called
+ * while the project it describes is still open, that leaves the user's undo
+ * entries rendering and silently doing nothing; this pins that cost against
+ * the real capability store.
  */
 
 import { describe, expect, it } from 'vitest';
