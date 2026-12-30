@@ -360,6 +360,18 @@ test('whole-project WAV follows continuous track gain automation on both stereo 
             type: 'setTrackGain',
             payload: { trackId, gain: 1, expectedGain: track.gain },
         });
+        const master = trackStore.value?.tracks.find((candidate) => candidate.kind === 'master');
+        if (!master) {
+            throw new Error('The new project has no Master track');
+        }
+        await command.executeAppAction({
+            type: 'setTrackGain',
+            payload: { trackId: master.id, gain: 1, expectedGain: master.gain },
+        });
+        const committedMaster = trackStore.value?.tracks.find((candidate) => candidate.id === master.id);
+        if (committedMaster?.gain !== 1) {
+            throw new Error('Master track unity gain was not committed');
+        }
         await command.executeAppAction({ type: 'setMasterGain', payload: { gain: 1 } });
         return trackId;
     });

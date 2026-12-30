@@ -13,6 +13,7 @@ const FRAME_COUNT = 24_000;
 const HOT_GAIN = 10 ** (4 / 20);
 const PCM24_STEP = 1 / 8_388_608;
 const LOWERED_HINT = 'To keep the original level, export a 32-bit WAV with loudness set to As mixed.';
+const EXPORT_DIALOG_CLOSE_TIMEOUT_MS = 10_000;
 
 type BitDepth = 24 | 32;
 
@@ -104,6 +105,17 @@ async function prepareMixer(page: Page): Promise<Locator> {
     return trackGain;
 }
 
+/** A clean export closes the dialog itself after a short delay; only a lowered notice holds it open. */
+async function closeCompletedExportDialog(dialog: Locator, lowered: boolean): Promise<void> {
+    if (lowered) {
+        await dialog
+            .getByRole('button', { name: 'Close', exact: true })
+            .first()
+            .click({ timeout: EXPORT_DIALOG_CLOSE_TIMEOUT_MS });
+    }
+    await expect(dialog).toBeHidden({ timeout: EXPORT_DIALOG_CLOSE_TIMEOUT_MS });
+}
+
 async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: boolean): Promise<void> {
     const capture = await installFilePickerCapture(page, path);
     try {
@@ -151,8 +163,7 @@ async function exportWav(page: Page, path: string, bitDepth: BitDepth, lowered: 
         expect(capture.closeCount()).toBe(1);
         expect(capture.abortCount()).toBe(0);
         expect(capture.bytesWritten()).toBeGreaterThan(0);
-        await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
-        await expect(dialog).toBeHidden();
+        await closeCompletedExportDialog(dialog, lowered);
     } finally {
         await capture.dispose();
     }
@@ -329,8 +340,7 @@ async function exportEndpoints16(page: Page, path: string): Promise<void> {
         expect(capture.closeCount()).toBe(1);
         expect(capture.abortCount()).toBe(0);
         expect(capture.bytesWritten()).toBeGreaterThan(0);
-        await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
-        await expect(dialog).toBeHidden();
+        await closeCompletedExportDialog(dialog, false);
     } finally {
         await capture.dispose();
     }

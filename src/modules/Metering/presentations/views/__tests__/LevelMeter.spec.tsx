@@ -171,11 +171,11 @@ describe('LevelMeter', () => {
         tickMaster(1, 0);
         expect(covered(meter)).toBe('0.0%');
         expect(hold).toBeVisible();
-        expect(hold.style.top).toBe('0.0%');
+        expect(Number.parseFloat(hold.style.top)).toBe(0);
 
         tickMaster(0, 500);
         expect(hold).toBeVisible();
-        expect(hold.style.top).toBe('0.0%');
+        expect(Number.parseFloat(hold.style.top)).toBe(0);
 
         tickMaster(0, 1600);
         expect(hold).toBeVisible();
@@ -250,7 +250,7 @@ describe('LevelMeter', () => {
 
         tickMaster(1, 0);
         expect(hold).toBeVisible();
-        expect(hold.style.top).toBe('0.0%');
+        expect(Number.parseFloat(hold.style.top)).toBe(0);
 
         tickMaster(null, 16);
         expect(hold).not.toBeVisible();

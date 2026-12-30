@@ -1,3 +1,4 @@
+import { change, from, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -25,7 +26,7 @@ const { analyzePitchForClip } = vi.hoisted(() => ({ analyzePitchForClip: vi.fn()
 // The engine boundary only: analysis, note segmentation and both stores stay real.
 vi.mock('#/modules/AudioEngine/useCases', () => ({ analyzePitchForClip }));
 
-const fakeDoc: Record<string, unknown> = {};
+let fakeDoc: Doc<Record<string, unknown>> = from<Record<string, unknown>>({});
 
 function configureFakeCrdtPort(): void {
     configureAutomergeStoragePort({
@@ -33,7 +34,7 @@ function configureFakeCrdtPort(): void {
         getSemanticMessage: () => undefined,
         hasDoc: () => true,
         mutateDoc: ({ changeFn }) => {
-            changeFn(fakeDoc);
+            fakeDoc = change(fakeDoc, (draft) => changeFn(draft));
         },
     });
 }
@@ -135,16 +136,12 @@ function setTrackClips(clips: Array<{ id: string; kneadState?: ClipKneadState }>
 
 function reloadKneadFromCrdtDoc(): void {
     flushAutomergeStorageWrites();
-    // Detach in-memory references before running kneadStore's real CRDT sanitizer.
-    fakeDoc.knead = structuredClone(fakeDoc.knead);
     kneadStore.hydrate();
 }
 
 describe('hydrateKneadFromTrackStore', () => {
     beforeEach(() => {
-        for (const key of Object.keys(fakeDoc)) {
-            delete fakeDoc[key];
-        }
+        fakeDoc = from<Record<string, unknown>>({});
         configureFakeCrdtPort();
         trackStore.set(defaultTrackState);
         kneadStore.set({ ...defaultKneadState, clips: {}, contours: {} });
@@ -1087,9 +1084,8 @@ describe('hydrateKneadFromTrackStore', () => {
         // Even if currentKnead.clips already carries an own enumerable
         // '__proto__' property, merging a hydrated clip must not invoke the
         // Object.prototype.__proto__ setter (as Object.assign would).
-        // Detach the fake plain-object CRDT port while poisonedClips is in
-        // memory so deferred flush reconciliation cannot write '__proto__'
-        // onto Object.prototype via fakeDoc.
+        // Detach the CRDT port while poisonedClips is in memory so deferred
+        // flush reconciliation cannot publish it.
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         const poisonedClips: Record<string, KneadClipState> = {

@@ -141,4 +141,63 @@ describe('InlineTrackName', () => {
         expect(escapeEvent.defaultPrevented).toBe(true);
         expect(screen.getByText('Test Track')).toBeInTheDocument();
     });
+
+    const renderInRow = () =>
+        render(
+            <div role="row" tabIndex={-1}>
+                <InlineTrackName track={mockTrack} />
+                <button type="button">Elsewhere</button>
+            </div>
+        );
+
+    it('returns focus to its row when Escape cancels the rename', () => {
+        renderInRow();
+        const row = screen.getByRole('row');
+        fireEvent.doubleClick(screen.getByText('Test Track'));
+        const input = screen.getByLabelText('Rename track Test Track');
+        input.focus();
+        fireEvent.change(input, { target: { value: 'New Name' } });
+
+        fireEvent.keyDown(input, { key: 'Escape' });
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(row).toHaveFocus();
+        expect(screen.getByText('Test Track')).toBeInTheDocument();
+    });
+
+    it('returns focus to its row when Enter commits the rename, once', () => {
+        renderInRow();
+        const row = screen.getByRole('row');
+        fireEvent.doubleClick(screen.getByText('Test Track'));
+        const input = screen.getByLabelText('Rename track Test Track');
+        input.focus();
+        fireEvent.change(input, { target: { value: 'New Name' } });
+
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'renameTrack',
+            payload: { trackId: 'track1', name: 'New Name' },
+        });
+        expect(row).toHaveFocus();
+    });
+
+    it('commits a blur to another control without stealing its focus', () => {
+        renderInRow();
+        const row = screen.getByRole('row');
+        const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+        fireEvent.doubleClick(screen.getByText('Test Track'));
+        const input = screen.getByLabelText('Rename track Test Track');
+        input.focus();
+        fireEvent.change(input, { target: { value: 'New Name' } });
+
+        elsewhere.focus();
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'renameTrack',
+            payload: { trackId: 'track1', name: 'New Name' },
+        });
+        expect(elsewhere).toHaveFocus();
+        expect(row).not.toHaveFocus();
+    });
 });

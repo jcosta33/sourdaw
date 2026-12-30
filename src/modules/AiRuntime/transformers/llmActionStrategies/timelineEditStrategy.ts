@@ -168,7 +168,7 @@ export const timelineEditStrategyRegistry = createLlmActionStrategyRegistry<
 >(timelineEditStrategyDefinitions, timelineEditActionNames);
 
 function isTimelineEditCallName(value: string): value is TimelineEditCallName {
-    return timelineEditActionNames.some((actionName) => actionName === value);
+    return (timelineEditActionNames as readonly string[]).includes(value);
 }
 
 export function bridgeTimelineEditToolCall(input: TimelineEditStrategyInput): TimelineEditResult | null {

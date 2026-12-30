@@ -151,14 +151,14 @@ describe('createNativeLiveGraphBackend', () => {
             application: 'applied',
             runtimeRevision: 1,
             reports: [],
-            engineIncarnation: 'engine:1',
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
             admittedBatch: 4,
         };
         const applyGraphCommands = vi.fn().mockResolvedValue({ ...response, hostedParameterTouches: [receipt] });
         const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands) });
         await expect(backend.apply({ schemaVersion: 1, commands: [touch] })).resolves.toMatchObject({
             hostedParameterTouches: [receipt],
-            engineIncarnation: 'engine:1',
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
             admittedBatch: 4,
         });
         expect(applyGraphCommands.mock.calls[0]?.[0].batch.commands).toEqual([touch]);

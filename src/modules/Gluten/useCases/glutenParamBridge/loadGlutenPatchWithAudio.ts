@@ -5,6 +5,7 @@ import { GLUTEN_PRESET_PARAMETER_ORDER } from '../../models/GlutenPresetParamete
 import { loadGlutenPatch } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
+import { glutenPreviewLedger } from './glutenParamPreviewLedger';
 import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
 
 const { pushParamImmediately } = createFlushHandlers(bridgeDeps);
@@ -14,6 +15,7 @@ export function loadGlutenPatchWithAudio(deviceId: string, rawPatch: GlutenPatch
     if (target.status !== 'eligible') {
         return;
     }
+    glutenPreviewLedger.clearDevice(deviceId);
 
     // Snap oversampling to a supported factor (1/2/4) before it reaches the store
     // or the engine — a hand-built preset or stale persisted patch may carry an
