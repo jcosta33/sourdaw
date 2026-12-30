@@ -1422,8 +1422,8 @@ async function expectHoveredRow(row: Locator, trackName: string): Promise<number
 
 /**
  * With every key lit and the lanes shown, the row stays on one line and whole at a narrow width, either side of
- * the width where its layout changes and at 200px; hovered at a wide one, More fits too. The layout changes at a
- * 206px column, and at that plus whatever the list reserves for its scrollbar.
+ * the width where its layout changes and at 200px; hovered at a wide one, More fits too. The layout changes above
+ * a 205px column, and above that plus whatever the list reserves for its scrollbar.
  */
 async function expectWholeRowAcrossWidths(page: Page, app: FrameLocator, scale: number, row: Locator): Promise<void> {
     const lit = ['arm', 'monitor', 'mute', 'solo'] as const;
@@ -1438,7 +1438,7 @@ async function expectWholeRowAcrossWidths(page: Page, app: FrameLocator, scale: 
         await expectOneLine(row);
     };
     await dragColumn(page, app, scale, [136, 204, 209, 200], whole);
-    // The last narrow widths and the first wide one, each exactly, without a scrollbar's room and with it.
+    // The last narrow width and the first wide ones, each exactly, without a scrollbar's room and with it.
     const handle = app.getByRole('separator', { name: 'Resize track list' });
     const reserved = await app
         .getByRole('grid', { name: 'Track list', exact: true })

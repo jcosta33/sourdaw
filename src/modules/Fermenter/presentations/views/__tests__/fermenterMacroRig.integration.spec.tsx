@@ -250,7 +250,7 @@ describe('Fermenter macro rig writes', () => {
                 return 'as opened';
             }
             const depth = saved.macroMappings?.[0]?.targets[0]?.depth ?? 'missing';
-            return `${depth} at ${saved.macros.slice(0, 2).join(', ')}`;
+            return `${depth} at ${saved.macros.slice(0, 2).join(',')}`;
         };
         let last = read();
         onTestFinished(

@@ -23,6 +23,15 @@ export const DITHER_OPTIONS: readonly { value: ExportDither; label: string }[] =
 
 export const MP3_BIT_RATES: readonly Mp3BitRate[] = [96, 128, 192, 320];
 
+/** A level with at least one decimal, and every decimal it has. */
+export const padDecimal = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
+
+/** A number as it is read, with a true minus sign in place of the hyphen. */
+export const withMinusSign = (shown: number | string): string => String(shown).replace('-', '−');
+
+/** Prose as it is read, with a true minus sign before each negative number and other hyphens kept. */
+export const withMinusSignedNumbers = (prose: string): string => prose.replaceAll(/(?<!\w)-(?=\d)/g, '−');
+
 export const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
 
@@ -99,19 +108,72 @@ export const getExportBitDepthLabel = (formats: ReadonlySet<ExportFormat>): stri
     return 'Bit Depth';
 };
 
-export const getLoopRangeLabel = (input: { loopAvailable: boolean; loopStart: number; loopEnd: number }): string =>
-    input.loopAvailable
-        ? `Loop region (beat ${input.loopStart.toFixed(2)} → ${input.loopEnd.toFixed(2)})`
-        : 'Loop region (set a loop first)';
+export const getLoopRangeDetail = (input: { loopAvailable: boolean; loopStart: number; loopEnd: number }): string => {
+    if (!input.loopAvailable) {
+        return 'set a loop first';
+    }
 
-export const getMarqueeRangeLabel = (selection: { startBeat: number; endBeat: number } | null): string => {
+    return `beat ${input.loopStart.toFixed(2)} → ${input.loopEnd.toFixed(2)}`;
+};
+
+export const getMarqueeRangeDetail = (selection: { startBeat: number; endBeat: number } | null): string => {
     if (!selection) {
-        return 'Marquee selection (none)';
+        return 'none';
     }
 
     const duration = selection.endBeat - selection.startBeat;
 
-    return `Marquee selection (${duration.toFixed(2)} beats)`;
+    return `${duration.toFixed(2)} beats`;
+};
+
+export const getLoopRangeLabel = (input: { loopAvailable: boolean; loopStart: number; loopEnd: number }): string =>
+    `Loop region (${getLoopRangeDetail(input)})`;
+
+export const getMarqueeRangeLabel = (selection: { startBeat: number; endBeat: number } | null): string =>
+    `Marquee selection (${getMarqueeRangeDetail(selection)})`;
+
+export type TailNotice = { clamped: boolean; text: string };
+
+/**
+ * What the detected figure alone does not say: that the ceiling decided it, or that the minimum
+ * overrides it.
+ *
+ * A clamped 60.00 s is indistinguishable from a computed 60.00 s otherwise, and
+ * the difference matters: clamped means the render is shorter than the project
+ * actually needs, so the export gets cut.
+ */
+export const resolveTailNotice = (
+    detected: { seconds: number; clamped: boolean } | null,
+    minimumSeconds: number
+): TailNotice | null => {
+    if (!detected) {
+        return null;
+    }
+
+    if (detected.clamped) {
+        return {
+            clamped: true,
+            text: `capped at ${detected.seconds.toFixed(2)}s — this project needs a longer tail than one export can reserve, so it will be cut short`,
+        };
+    }
+
+    if (detected.seconds < minimumSeconds) {
+        return {
+            clamped: false,
+            text: `${minimumSeconds.toFixed(2)}s minimum (${detected.seconds.toFixed(2)}s detected)`,
+        };
+    }
+
+    return null;
+};
+
+/** Minutes, seconds and tenths, as `3:23.6`. */
+export const formatRangeLength = (seconds: number): string => {
+    const tenths = Math.round(seconds * 10);
+    const minutes = Math.floor(tenths / 600);
+    const wholeSeconds = Math.floor(tenths / 10) % 60;
+
+    return `${minutes}:${String(wholeSeconds).padStart(2, '0')}.${tenths % 10}`;
 };
 
 export const getReadyExportLabel = (): string =>

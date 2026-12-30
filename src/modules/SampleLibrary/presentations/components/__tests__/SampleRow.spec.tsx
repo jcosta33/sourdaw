@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { type SampleRecord, makeMusicalKey } from '../../../models/LibraryTypes';
+import { type SampleRecord, makeMusicalKey, toBpm } from '../../../models/LibraryTypes';
 import { SampleRow } from '../SampleRow';
 
 function createSample(overrides: Partial<SampleRecord> = {}): SampleRecord {
@@ -33,6 +33,7 @@ function focusClassesOf(element: Element | null, ignored: readonly string[] = []
 }
 
 const baseProps = {
+    songFit: { tempoFits: false, keyFits: false },
     showBrowserDecodeWarnings: false,
     onPlay: vi.fn(),
     onStop: vi.fn(),
@@ -57,6 +58,68 @@ describe('SampleRow', () => {
             expect(screen.getByTitle(`${ext.toUpperCase()} may not preview in your browser`)).toBeTruthy();
         }
     );
+});
+
+describe('SampleRow — fit with the song', () => {
+    const analysed = createSample({ analysis: { bpm: toBpm(132), key: makeMusicalKey('G#', 'minor') } });
+    const tickName = "Fits the song's tempo and key";
+
+    it('ticks, and names the fit on the row, when the tempo and the key both fit', () => {
+        render(
+            <SampleRow
+                sample={analysed}
+                isPlaying={false}
+                {...baseProps}
+                songFit={{ tempoFits: true, keyFits: true }}
+            />
+        );
+        expect(screen.getByRole('img', { name: tickName })).toBeTruthy();
+        expect(
+            screen.getByRole('option', { name: "Sample a, 132 BPM, G sharp minor, fits the song's tempo and key" })
+        ).toBeTruthy();
+    });
+
+    it.each([
+        { tempoFits: true, keyFits: false, name: "Sample a, 132 BPM, G sharp minor, fits the song's tempo" },
+        { tempoFits: false, keyFits: true, name: "Sample a, 132 BPM, G sharp minor, fits the song's key" },
+        { tempoFits: false, keyFits: false, name: 'Sample a, 132 BPM, G sharp minor' },
+    ])('draws no tick and names only the part that fits: %o', ({ tempoFits, keyFits, name }) => {
+        render(<SampleRow sample={analysed} isPlaying={false} {...baseProps} songFit={{ tempoFits, keyFits }} />);
+        expect(screen.queryByRole('img', { name: tickName })).toBeNull();
+        expect(screen.getByRole('option', { name })).toBeTruthy();
+    });
+
+    it.each([
+        { tempoFits: true, keyFits: false, tempoInk: 'text-foreground', keyInk: 'text-text-tertiary' },
+        { tempoFits: false, keyFits: true, tempoInk: 'text-text-tertiary', keyInk: 'text-foreground' },
+    ])('draws what fits in full ink and the rest dim: %o', ({ tempoFits, keyFits, tempoInk, keyInk }) => {
+        render(<SampleRow sample={analysed} isPlaying={false} {...baseProps} songFit={{ tempoFits, keyFits }} />);
+        expect(screen.getByText('132').className.split(/\s+/)).toContain(tempoInk);
+        expect(screen.getByText('G♯m').className.split(/\s+/)).toContain(keyInk);
+    });
+});
+
+describe('SampleRow — name, tooltip and Tab order', () => {
+    it('names the tempo, the spoken key and the favorite state', () => {
+        const sample = createSample({
+            favorite: true,
+            analysis: { bpm: toBpm(90), key: makeMusicalKey('A#', 'major') },
+        });
+        render(<SampleRow sample={sample} isPlaying={false} {...baseProps} />);
+        expect(screen.getByRole('option', { name: 'Sample a, 90 BPM, B flat major, favorite' })).toBeTruthy();
+    });
+
+    it('keeps the path, extension and size in the tooltip', () => {
+        const sample = createSample({ ext: 'aif', sync: { exists: true, status: 'indexed', sizeBytes: 2048 } });
+        render(<SampleRow sample={sample} isPlaying={false} {...baseProps} />);
+        expect(screen.getByRole('option').getAttribute('title')).toBe('a.wav\nAIF, 2KB');
+    });
+
+    it('reaches Play, Add to track, Find similar and the favorite in that order', () => {
+        render(<SampleRow sample={createSample()} isPlaying={false} {...baseProps} onAddToTrack={vi.fn()} />);
+        const names = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+        expect(names).toEqual(['Play a', 'Add a to track', 'Find samples similar to a', 'Add a to favorites']);
+    });
 });
 
 describe('SampleRow — play/stop toggle', () => {
@@ -144,7 +207,7 @@ describe('SampleRow — metadata display', () => {
                 {...baseProps}
             />
         );
-        expect(screen.getByText('5KB')).toBeTruthy();
+        expect(screen.getByRole('option').getAttribute('title')).toBe('a.wav\nWAV, 5KB');
     });
 });
 
@@ -201,7 +264,8 @@ describe('SampleRow — overlay and decode-warning contracts', () => {
     });
 
     it('reveals a favorite or find-similar button focused by mouse click, not only by keyboard', () => {
-        render(<SampleRow sample={createSample()} isPlaying={false} {...baseProps} onAddToTrack={vi.fn()} />);
+        const sample = createSample({ analysis: { bpm: toBpm(132) } });
+        render(<SampleRow sample={sample} isPlaying={false} {...baseProps} onAddToTrack={vi.fn()} />);
         const findSimilar = screen.getByRole('button', { name: 'Find samples similar to a' });
         const favorite = screen.getByRole('button', { name: 'Add a to favorites' });
         findSimilar.focus();
@@ -217,14 +281,15 @@ describe('SampleRow — overlay and decode-warning contracts', () => {
         expect(favoriteClasses).toContain('group-has-[button:focus-visible]:opacity-100');
         expect(favoriteClasses).toContain('focus:opacity-100');
 
-        const metadata = screen.getByText('0:01').parentElement;
-        const metadataClasses = metadata?.className.split(/\s+/) ?? [];
-        expect(metadataClasses).toContain('group-has-[[data-sample-row-action]:focus]:invisible');
-        expect(metadataClasses).toContain('group-has-[button:focus-visible]:invisible');
+        const tempoAndKey = screen.getByText('132').parentElement;
+        const tempoAndKeyClasses = tempoAndKey?.className.split(/\s+/) ?? [];
+        expect(tempoAndKeyClasses).toContain('group-has-[[data-sample-row-action]:focus]:invisible');
+        expect(tempoAndKeyClasses).toContain('group-has-[button:focus-visible]:invisible');
     });
 
     it('does not let a mouse-focused Play button reveal the actions or hide the metadata', () => {
-        render(<SampleRow sample={createSample()} isPlaying={false} {...baseProps} onAddToTrack={vi.fn()} />);
+        const sample = createSample({ analysis: { bpm: toBpm(132) } });
+        render(<SampleRow sample={sample} isPlaying={false} {...baseProps} onAddToTrack={vi.fn()} />);
         const play = screen.getByRole('button', { name: 'Play a' });
         play.focus();
         expect(document.activeElement).toBe(play);
@@ -238,7 +303,7 @@ describe('SampleRow — overlay and decode-warning contracts', () => {
 
         // The only focus-driven reveals are keyboard focus anywhere in the row and any focus on a marked
         // action; a plain `:focus` on Play (or focus-within / has-[:focus]) must satisfy none of them.
-        expect(focusClassesOf(screen.getByText('0:01').parentElement)).toEqual([
+        expect(focusClassesOf(screen.getByText('132').parentElement)).toEqual([
             'group-has-[button:focus-visible]:invisible',
             'group-has-[[data-sample-row-action]:focus]:invisible',
         ]);
@@ -271,6 +336,20 @@ describe('SampleRow — overlay and decode-warning contracts', () => {
         const badge = screen.getByTitle('AIFF may not preview in your browser');
         const classes = badge.className.split(/\s+/);
         expect(classes.filter((c) => c === 'hidden' || c.startsWith('@['))).toEqual([]);
+    });
+
+    it('keeps the decode warning outside what hover and focus hide', () => {
+        render(
+            <SampleRow
+                sample={createSample({ ext: 'aiff' })}
+                isPlaying={false}
+                {...baseProps}
+                showBrowserDecodeWarnings
+            />
+        );
+        const badge = screen.getByTitle('AIFF may not preview in your browser');
+        expect(badge.parentElement).toBe(screen.getByRole('option'));
+        expect(badge.className).not.toContain('invisible');
     });
 });
 

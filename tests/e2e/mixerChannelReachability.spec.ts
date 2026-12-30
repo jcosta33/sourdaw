@@ -210,17 +210,15 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
         .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-active')));
     expect(channelMuteStates).toEqual(['false', 'false', 'false']);
 
-    const masterMute = master.getByRole('button', { name: 'Mute', exact: true });
-    const masterMuteBox = await masterMute.boundingBox();
-    assert(masterMuteBox !== null, 'Master Mute control has no rendered geometry');
-    const masterHit = await masterMute.evaluate((element) => {
-        const rect = element.getBoundingClientRect();
-        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-        return hit === element || (hit !== null && element.contains(hit));
-    });
-    expect(masterHit).toBe(true);
-    await page.mouse.click(masterMuteBox.x + masterMuteBox.width / 2, masterMuteBox.y + masterMuteBox.height / 2);
-    await expect(master.getByRole('button', { name: 'Unmute', exact: true })).toHaveAttribute('data-active', 'true');
+    await expect(master.getByRole('button', { name: /^(Mute|Unmute)$/ })).toHaveCount(0);
+    await master.getByText('Stereo out', { exact: true }).click({ button: 'right' });
+    await app
+        .getByRole('menu', { name: 'Master channel actions', exact: true })
+        .getByRole('menuitemcheckbox', { name: 'Mute', exact: true })
+        .click();
+
+    const masterUnmute = master.getByRole('button', { name: 'Unmute', exact: true });
+    await expect(masterUnmute).toHaveAttribute('data-active', 'true');
     await expect
         .poll(() =>
             channelRows
@@ -228,4 +226,19 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
                 .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-active')))
         )
         .toEqual(channelMuteStates);
+
+    const masterUnmuteBox = await masterUnmute.boundingBox();
+    assert(masterUnmuteBox !== null, 'Master Mute control has no rendered geometry');
+    const masterHit = await masterUnmute.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return hit === element || (hit !== null && element.contains(hit));
+    });
+    expect(masterHit).toBe(true);
+    await page.mouse.click(
+        masterUnmuteBox.x + masterUnmuteBox.width / 2,
+        masterUnmuteBox.y + masterUnmuteBox.height / 2
+    );
+    await expect(masterUnmute).toHaveCount(0);
+    await expect(master).toBeFocused();
 });

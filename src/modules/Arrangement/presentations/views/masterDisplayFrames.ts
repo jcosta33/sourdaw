@@ -89,7 +89,8 @@ export function createMasterDisplayFrames(effects: MasterDisplayEffects): Master
             return;
         }
 
-        if (reading === 'blank') {
+        // Asked again after the read, which is what finds out that the native tracks cannot be taken in.
+        if (reading === 'blank' || !effects.isSpectrumWholeMix()) {
             effects.clear();
         } else {
             effects.paint(spectrum);

@@ -5,6 +5,14 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { afterEach, expect, it } from 'vitest';
 
+import {
+    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+    formattingGrowthWarnings,
+    isFormattingTarget,
+    shouldWarnFormattingGrowth,
+    unsafeFormattingTarget,
+} from '../formattingSizeAdvisory.ts';
+
 import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 
 const repository = resolve(import.meta.dirname, '../..');
@@ -27,6 +35,97 @@ const HOSTED_FORMAT_ENTRY_PROCESSES = ENTRY_PROCESSES + 2;
 const HOSTED_FORMAT_CASE_TIMEOUT_MS = CASE_TIMEOUT_MS + 2 * SPAWN_CEILING_MS;
 // 26 processes: 6 fixture git, 3 run git and the two-batch entry's tree of 17.
 const TWO_BATCH_CASE_TIMEOUT_MS = 26 * SPAWN_CEILING_MS;
+
+function sizes(entries: Record<string, number | undefined>): (objects: string[]) => Map<string, number | undefined> {
+    return (objects) => new Map(objects.map((object) => [object, entries[object]]));
+}
+
+it('warns only for changed test blobs that cross the limit and grow', () => {
+    expect(
+        shouldWarnFormattingGrowth(
+            'before',
+            'after',
+            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 })
+        )
+    ).toBe(true);
+    expect(
+        shouldWarnFormattingGrowth('before', 'after', sizes({ before: 1, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT }))
+    ).toBe(false);
+    expect(
+        shouldWarnFormattingGrowth(
+            'before',
+            'after',
+            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 2, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 })
+        )
+    ).toBe(false);
+});
+
+it('warns for new oversized blobs and suppresses unavailable or unchanged sizes', () => {
+    expect(shouldWarnFormattingGrowth(undefined, 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(
+        true
+    );
+    expect(shouldWarnFormattingGrowth('same', 'same', sizes({ same: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(false);
+    expect(shouldWarnFormattingGrowth('before', 'after', sizes({ before: undefined, after: undefined }))).toBe(false);
+    expect(shouldWarnFormattingGrowth('missing', 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(
+        false
+    );
+});
+
+it('uses byte counts for multibyte content and excludes production paths', () => {
+    const multibyte = Buffer.byteLength('é'.repeat(FORMAT_DIAGNOSTIC_BYTE_LIMIT / 2 + 1), 'utf8');
+    expect(
+        shouldWarnFormattingGrowth('before', 'after', sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: multibyte }))
+    ).toBe(true);
+    expect(isFormattingTarget('scripts/__tests__/prChangedFilePreflight.spec.ts')).toBe(true);
+    expect(isFormattingTarget('src/production.ts')).toBe(true);
+    expect(isFormattingTarget('crates/native/src/production.rs')).toBe(false);
+    expect(unsafeFormattingTarget('src/unsafe[glob].ts')).toBe(true);
+    expect(
+        formattingGrowthWarnings(
+            [
+                {
+                    path: 'scripts/__tests__/large.ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '100644' },
+                },
+                {
+                    path: 'scripts/__tests__/unsafe[glob].ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '100644' },
+                },
+                {
+                    path: 'scripts/__tests__/link.ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '120000' },
+                    next: { oid: 'next', mode: '100644' },
+                },
+                {
+                    path: 'scripts/__tests__/new-link.ts',
+                    category: 'test',
+                    next: { oid: 'next', mode: '120000' },
+                },
+                {
+                    path: 'scripts/__tests__/regular-link.ts',
+                    category: 'test',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '120000' },
+                },
+                {
+                    path: 'src/production.ts',
+                    category: 'production',
+                    old: { oid: 'old', mode: '100644' },
+                    next: { oid: 'next', mode: '100644' },
+                },
+            ],
+            new Map([
+                ['old', FORMAT_DIAGNOSTIC_BYTE_LIMIT],
+                ['next', FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1],
+            ])
+        )
+    ).toEqual(['scripts/__tests__/large.ts']);
+});
 
 afterEach(() => {
     for (const root of roots.splice(0)) {
@@ -103,6 +202,7 @@ it(
         const result = f.run();
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain('All matched files use Prettier code style');
+        expect(result.stdout).not.toContain('src/ignored.js');
         expect(result.stdout).not.toContain('unsafe[glob].ts');
     },
     CASE_TIMEOUT_MS

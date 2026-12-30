@@ -302,14 +302,31 @@
     --color-meter-grid: rgba(255, 255, 255, 0.08);
     --color-meter-peakHold: rgba(255, 255, 255, 0.4);
 
-    /* Piano-roll canvas grid ink (read back through resolveToken). Light overrides use dark warm ink
-       so subdivisions and rows stay visible on the cream overlay; dark keeps the previous alphas. */
-    --color-piano-roll-grid-subdivision: rgba(255, 255, 255, 0.02);
-    --color-piano-roll-grid-black-key: rgba(255, 255, 255, 0.02);
-    --color-piano-roll-grid-beat: rgba(255, 255, 255, 0.05);
-    --color-piano-roll-grid-row: rgba(255, 255, 255, 0.06);
-    --color-piano-roll-grid-c-row: rgba(255, 255, 255, 0.12);
-    --color-piano-roll-grid-bar: rgba(255, 255, 255, 0.15);
+    /* Piano-roll canvas colours (read back through resolveToken). The light grid lines are the faintest
+       that keep their contrast on both light row colours. */
+    --color-piano-roll-row: #141210;
+    --color-piano-roll-row-shaded: #060505;
+    --color-piano-roll-line-row: rgba(255, 240, 218, 0.05);
+    --color-piano-roll-line-snap: rgba(255, 240, 218, 0.03);
+    --color-piano-roll-line-beat: rgba(255, 240, 218, 0.09);
+    --color-piano-roll-line-bar: rgba(255, 240, 218, 0.24);
+    --color-piano-roll-ruler: #080707;
+    --color-piano-roll-bar-number: #f0ece7;
+    --color-piano-roll-beat-number: #88837d;
+    --color-piano-roll-note-ground: #0b0908;
+    /* Mixed into a track colour to make a note's line colour. */
+    --color-piano-roll-note-ink: #fff0d6;
+    --color-piano-roll-note-selected: #ffeed6;
+    --color-piano-roll-note-pointed: rgba(255, 255, 255, 0.3);
+    --piano-roll-note-edge-share: 80%;
+    --piano-roll-ghost-share: 42%;
+    /* Row and snap lines. */
+    --piano-roll-fine-line-width: 1px;
+    /* Frames, lasso, the edge of a dragged note and of the silent span. */
+    --color-piano-roll-ink: #f0ece7;
+    --color-piano-roll-silent: #000000;
+    /* How strongly the silent span is veiled in that colour. */
+    --piano-roll-silent-share: 59%;
 
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
