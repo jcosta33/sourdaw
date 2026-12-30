@@ -1,75 +1,138 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, type ReactNode, useId, useState } from 'react';
 
-import { type DawFilterChipOption, DawFilterChipGroup } from '#/components/daw/DawFilterChipGroup';
-import { Grid, Stack } from '#/components/layout';
+import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
+import { cn } from '#/utils/Styles/cn';
 
-import { type TemplateCategory } from '../../models/ProjectTemplateTypes';
 import { TemplateCard, type TemplateCardTemplate } from '../components/TemplateCard';
-import { ALL_TEMPLATES_FILTER, TEMPLATE_CATEGORY_PRESENTATION } from '../components/templateCategories';
+import { type GalleryFilter, TEMPLATE_TABS } from '../components/templateCategories';
 
 import { TemplatePreviewThumb } from './TemplatePreviewThumb';
 
-type GalleryFilter = TemplateCategory | 'all';
+const COLUMN_CLASSES = {
+    4: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[580px]:grid-cols-4',
+    5: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[580px]:grid-cols-4 @min-[800px]:grid-cols-5',
+} as const;
+
+type Columns = keyof typeof COLUMN_CLASSES;
+
+type TemplateGroupProps = {
+    title: string;
+    caption: string;
+    columns: Columns;
+    format: 'template' | 'demo';
+    templates: readonly TemplateCardTemplate[];
+    onSelect: (templateId: string) => void;
+    disabled: boolean;
+};
+
+const TemplateGroup = ({
+    title,
+    caption,
+    columns,
+    format,
+    templates,
+    onSelect,
+    disabled,
+}: TemplateGroupProps): ReactElement => (
+    <section className="mt-6 first:mt-3.5">
+        <div className="mb-2.5 flex items-baseline gap-2.5">
+            <h3 className="text-[13px] leading-[18px] text-muted-foreground">{title}</h3>
+            <p className="min-w-0 truncate text-[11px] leading-[15px] text-text-tertiary">{caption}</p>
+        </div>
+        <div className={cn('grid gap-x-4 gap-y-[18px]', COLUMN_CLASSES[columns])}>
+            {templates.map((template) => (
+                <TemplateCard
+                    key={template.id}
+                    template={template}
+                    preview={<TemplatePreviewThumb templateId={template.id} format={format} />}
+                    onSelect={onSelect}
+                    disabled={disabled}
+                />
+            ))}
+        </div>
+    </section>
+);
 
 type TemplateGalleryProps = {
     templates: readonly TemplateCardTemplate[];
     onSelect: (templateId: string) => void;
     initialCategory?: GalleryFilter;
     disabled?: boolean;
+    /** Sits on the left of the tabs row. */
+    heading?: ReactNode;
+    headerClassName?: string;
+    /** How many templates stand side by side when there is room. */
+    templatesAcross?: Columns;
+    className?: string;
 };
-
-const FILTER_ORDER = ['demo', 'music', 'podcast', 'film'] as const satisfies readonly TemplateCategory[];
-
-const FILTER_OPTIONS: readonly DawFilterChipOption<GalleryFilter>[] = [
-    {
-        value: 'all',
-        label: ALL_TEMPLATES_FILTER.filterLabel,
-        icon: <ALL_TEMPLATES_FILTER.Icon className="size-3" aria-hidden="true" />,
-        activeClassName: ALL_TEMPLATES_FILTER.chipActive,
-    },
-    ...FILTER_ORDER.map((category): DawFilterChipOption<GalleryFilter> => {
-        const { filterLabel, Icon, chipActive } = TEMPLATE_CATEGORY_PRESENTATION[category];
-        return {
-            value: category,
-            label: filterLabel,
-            icon: <Icon className="size-3" aria-hidden="true" />,
-            activeClassName: chipActive,
-        };
-    }),
-];
 
 export const TemplateGallery = ({
     templates,
     onSelect,
     initialCategory = 'all',
     disabled = false,
+    heading,
+    headerClassName,
+    templatesAcross = 5,
+    className,
 }: TemplateGalleryProps): ReactElement => {
     const [category, setCategory] = useState<GalleryFilter>(initialCategory);
+    const idPrefix = useId();
+    const panelId = `${idPrefix}-panel`;
+
     const visible = category === 'all' ? templates : templates.filter((template) => template.category === category);
+    const starters = visible.filter((template) => template.category !== 'demo');
+    const demos = visible.filter((template) => template.category === 'demo');
 
     return (
-        <Stack gap={3}>
-            <DawFilterChipGroup
-                label="Template category"
-                options={FILTER_OPTIONS}
-                value={category}
-                onValueChange={setCategory}
-            />
-            <Grid
-                cols={2}
-                gap={2.5}
-                className="h-[420px] content-start overflow-x-hidden overflow-y-auto p-1 [scrollbar-gutter:stable]"
+        <div className={cn('@container flex min-h-0 flex-col', className)}>
+            <div
+                className={cn(
+                    'flex flex-col items-start gap-3 @min-[620px]:flex-row @min-[620px]:items-center',
+                    headerClassName
+                )}
             >
-                {visible.map((template) => (
-                    <TemplateCard
-                        key={template.id}
-                        template={template}
-                        preview={<TemplatePreviewThumb templateId={template.id} />}
+                {heading}
+                <DawTabStrip
+                    label="Template category"
+                    idPrefix={idPrefix}
+                    items={TEMPLATE_TABS}
+                    activeId={category}
+                    onChange={setCategory}
+                    panelId={panelId}
+                    className={cn('max-w-full', heading ? '@min-[620px]:ml-auto' : undefined)}
+                />
+            </div>
+            {/* The padding leaves room for a card's hover fill and focus outline. */}
+            <div
+                id={panelId}
+                role="tabpanel"
+                aria-labelledby={getDawTabId(idPrefix, category)}
+                className="@container -mx-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2 [scrollbar-gutter:stable]"
+            >
+                {starters.length > 0 ? (
+                    <TemplateGroup
+                        title="Templates"
+                        caption="Pre-baked recipes"
+                        columns={templatesAcross}
+                        format="template"
+                        templates={starters}
                         onSelect={onSelect}
                         disabled={disabled}
                     />
-                ))}
-            </Grid>
-        </Stack>
+                ) : null}
+                {demos.length > 0 ? (
+                    <TemplateGroup
+                        title="Demos"
+                        caption="Hear what's cooking"
+                        columns={4}
+                        format="demo"
+                        templates={demos}
+                        onSelect={onSelect}
+                        disabled={disabled}
+                    />
+                ) : null}
+            </div>
+        </div>
     );
 };

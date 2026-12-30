@@ -45,6 +45,7 @@ const tokensWithoutMerging = [
     '--screen-dim-alpha',
     '--inset-tint-top',
     '--inset-tint-bottom',
+    '--picture-tint',
     '--timeline-section-line-mix',
     '--signal-top-line-mix',
     '--timeline-flag-cloth-mix',

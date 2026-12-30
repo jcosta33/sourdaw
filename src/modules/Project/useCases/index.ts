@@ -33,7 +33,6 @@ export { pickFiles } from './fileDialog';
 export { locateMissingMedia } from './locateMissingMedia';
 export { createFromTemplate } from './projectTemplates/templateDefinitions/createFromTemplate';
 export { getTemplates } from './projectTemplates/templateDefinitions/getTemplates';
-export { getPreviewLoop } from './projectTemplates/templatePreviews/previewLoops';
 export { getProjectHandlers } from './getProjectHandlers';
 export {
     doesProductionBriefAllowActionBatch,

@@ -248,6 +248,22 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
         })();
     };
 
+    const header = (
+        <DialogHeader className="pb-0">
+            <Row gap={3}>
+                <SourdawLogo className="h-7 opacity-80" paused />
+                <div>
+                    <DialogTitle>{isLoading ? 'Warming up...' : 'Start a new project'}</DialogTitle>
+                    <DialogDescription>
+                        {isLoading
+                            ? 'Setting up tracks, instruments, and effects'
+                            : 'Pick a recipe or start from scratch. Every great loaf begins here.'}
+                    </DialogDescription>
+                </div>
+            </Row>
+        </DialogHeader>
+    );
+
     return (
         <Dialog
             open={open}
@@ -257,34 +273,34 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
                 }
             }}
         >
-            <DialogContent className="sm:max-w-[640px] overflow-hidden">
-                <DialogHeader className="pb-0">
-                    <Row gap={3}>
-                        <SourdawLogo className="h-7 opacity-80" paused />
-                        <div>
-                            <DialogTitle>{isLoading ? 'Warming up...' : 'Start a new project'}</DialogTitle>
-                            <DialogDescription>
-                                {isLoading
-                                    ? 'Setting up tracks, instruments, and effects'
-                                    : 'Pick a recipe or start from scratch. Every great loaf begins here.'}
-                            </DialogDescription>
-                        </div>
-                    </Row>
-                </DialogHeader>
-
+            <DialogContent
+                className={
+                    isLoading
+                        ? 'sm:max-w-[640px] overflow-hidden'
+                        : 'flex h-[calc(100dvh-4rem)] max-h-[760px] flex-col overflow-hidden sm:max-w-[1040px]'
+                }
+            >
                 {isLoading ? (
-                    <LoadingState name={loadingName} />
+                    <>
+                        {header}
+                        <LoadingState name={loadingName} />
+                    </>
                 ) : (
                     <>
+                        {/* The right padding keeps the tabs clear of the dialog's close button. */}
                         <TemplateGallery
                             key={openSession}
                             templates={templates}
                             initialCategory={initialCategory}
                             onSelect={handleSelect}
                             disabled={isLoading}
+                            heading={header}
+                            headerClassName="pr-8"
+                            templatesAcross={4}
+                            className="flex-1"
                         />
 
-                        <p className="text-[9px] text-muted-foreground/40 text-center pt-1">
+                        <p className="text-center text-[11px] leading-[15px] text-text-tertiary">
                             You can also drop audio or MIDI files onto the timeline to get started
                         </p>
                     </>

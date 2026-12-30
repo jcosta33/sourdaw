@@ -23,7 +23,6 @@ const mocks = vi.hoisted(() => ({
     createFromTemplate: vi.fn(),
     executeUserAppAction: vi.fn(),
     getRecentProjects: vi.fn((): RecentProjectFixture[] => []),
-    getPreviewLoop: vi.fn(() => undefined),
     getTemplates: vi.fn((): TemplateFixture[] => []),
     importDroppedLaunchFiles: vi.fn(),
     confirmUser: vi.fn<() => Promise<boolean>>(),
@@ -69,7 +68,6 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
     createFromTemplate: mocks.createFromTemplate,
     getRecentProjects: mocks.getRecentProjects,
-    getPreviewLoop: mocks.getPreviewLoop,
     getTemplates: mocks.getTemplates,
     listStoredProjects: mocks.listStoredProjects,
     loadRecentProject: mocks.loadRecentProject,
@@ -285,7 +283,7 @@ describe('LaunchScreen', () => {
 
         render(<LaunchScreen exiting={false} />);
         fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
-        fireEvent.click(screen.getByRole('radio', { name: /^Podcast$/ }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Podcast' }));
         fireEvent.click(screen.getByRole('button', { name: /Podcast One/ }));
 
         await waitFor(() => expect(mocks.createFromTemplate).toHaveBeenCalledWith('podcast-1'));
@@ -613,7 +611,7 @@ describe('LaunchScreen', () => {
         expect(screen.getByRole('button', { name: /Podcast One/ })).toBeInTheDocument();
 
         // Switch to Podcast category
-        fireEvent.click(screen.getByRole('radio', { name: /^Podcast$/ }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Podcast' }));
         expect(screen.queryByRole('button', { name: /Basic Band/ })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Podcast One/ })).toBeInTheDocument();
     });
