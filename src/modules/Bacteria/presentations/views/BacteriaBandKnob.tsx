@@ -24,7 +24,7 @@ export function BacteriaBandKnob({
     committedValue,
     reason,
 }: BacteriaBandKnobProps): ReactElement {
-    const { label, min, max, step, defaultValue, reading, scale, bipolar } = BACTERIA_BAND_KNOBS[knobKey];
+    const { label, min, max, step, fineStep, defaultValue, reading, scale, bipolar } = BACTERIA_BAND_KNOBS[knobKey];
     const [preview, setPreview] = useState<number>();
     const [control] = useState(() =>
         createBacteriaParameterControl(
@@ -34,7 +34,9 @@ export function BacteriaBandKnob({
         )
     );
     useLayoutEffect(() => control.connect(), [control]);
-    const value = preview ?? committedValue;
+    const held = preview ?? committedValue;
+    // A saved fraction of a whole-number value is shown, and moved from, as the engine plays it.
+    const value = fineStep === 1 ? Math.trunc(held) : held;
     return (
         <div
             className="flex w-14 justify-center"
@@ -54,6 +56,7 @@ export function BacteriaBandKnob({
                         min={min}
                         max={max}
                         step={step}
+                        fineStep={fineStep}
                         defaultValue={defaultValue}
                         scale={scale}
                         bipolar={bipolar}

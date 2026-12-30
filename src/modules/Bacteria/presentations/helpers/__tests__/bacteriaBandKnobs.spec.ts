@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { getPluginById } from '#/modules/Arrangement/useCases';
 
-import { DEFAULT_BAND } from '../../../models/BacteriaPatch';
+import { type BacteriaBand, DEFAULT_BAND } from '../../../models/BacteriaPatch';
 import { type BacteriaBandSwitchKey } from '../../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
 import { encodePatchValue } from '../../../useCases/bacteriaParamBridge/helpers';
-import { BACTERIA_BAND_KNOBS } from '../bacteriaBandKnobs';
+import { BACTERIA_BAND_KNOBS, type BacteriaBandKnobKey, getBacteriaBandKnobReason } from '../bacteriaBandKnobs';
 
 const SWITCHES = {
     distortionEnabled: DEFAULT_BAND.distortionEnabled,
@@ -42,5 +42,46 @@ describe('Bacteria band defaults', () => {
         }
 
         expect(getPluginById('bacteria')?.undeclaredParameterDefaults).toEqual(expected);
+    });
+});
+
+type ReasonCase = [string, BacteriaBandKnobKey, Partial<BacteriaBand>, string | null];
+
+const BITCRUSH = { distortionMode: 'bitcrush' } as const;
+const BITCRUSH_ON = { distortionEnabled: true, distortionMode: 'bitcrush' } as const;
+const ENVELOPE = { filterEnvAmount: 0.5 };
+
+describe('getBacteriaBandKnobReason', () => {
+    it.each<ReasonCase>([
+        ['filter', 'filterEnvAmount', { filterMode: 'comb' }, 'Not used by Comb'],
+        ['filter', 'filterEnvAttack', { filterMode: 'comb', ...ENVELOPE }, 'Not used by Comb'],
+        ['filter', 'filterEnvRelease', { filterMode: 'comb', ...ENVELOPE }, 'Not used by Comb'],
+        ['filter', 'filterCutoff', { filterMode: 'comb' }, null],
+        ['filter', 'filterResonance', { filterMode: 'comb' }, null],
+        ['filter', 'filterEnvAmount', { filterEnvAmount: 0 }, null],
+        ['filter', 'filterEnvAttack', { filterEnvAmount: 0 }, 'Needs some Envelope'],
+        ['filter', 'filterEnvRelease', { filterEnvAmount: 0 }, 'Needs some Envelope'],
+        ['filter', 'filterEnvAttack', { filterEnvAmount: -0.5 }, null],
+        ['spectral', 'spectralBlur', { spectralFreeze: true }, 'Needs Freeze off'],
+        ['spectral', 'spectralMix', { spectralFreeze: true }, null],
+        ['spectral', 'spectralBlur', {}, null],
+        ['convolution', 'convolutionMix', {}, 'Needs a body'],
+        ['convolution', 'convolutionSeparation', {}, 'Needs a body'],
+        ['convolution', 'convolutionMix', { convolutionIr: 'wood' }, null],
+        ['distortion', 'bitDepth', BITCRUSH, null],
+        ['distortion', 'bitDepth', { lofiEnabled: true, lofiAmount: 1 }, null],
+        ['distortion', 'bitDepth', { lofiEnabled: false, lofiAmount: 1 }, 'Used by Bitcrush'],
+        ['distortion', 'bitDepth', { lofiEnabled: true, codecArtifact: 0.3 }, 'Used by Bitcrush'],
+        ['distortion', 'sampleRateReduce', { lofiEnabled: true, codecArtifact: 0.3 }, null],
+        ['distortion', 'sampleRateReduce', { lofiEnabled: false, codecArtifact: 0.3 }, 'Used by Bitcrush'],
+        ['distortion', 'sampleRateReduce', { lofiEnabled: true }, 'Used by Bitcrush'],
+        ['lofi', 'bitDepth', BITCRUSH_ON, null],
+        ['lofi', 'sampleRateReduce', BITCRUSH_ON, null],
+        ['lofi', 'bitDepth', BITCRUSH, 'Needs some Amount'],
+        ['lofi', 'sampleRateReduce', BITCRUSH, 'Needs some Amount or Codec'],
+        ['lofi', 'bitDepth', { lofiAmount: 1 }, null],
+        ['lofi', 'sampleRateReduce', { codecArtifact: 0.01 }, null],
+    ])('for %s %s with %o answers %s', (moduleId, key, band, reason) => {
+        expect(getBacteriaBandKnobReason(moduleId, key, { ...DEFAULT_BAND, ...band })).toBe(reason);
     });
 });

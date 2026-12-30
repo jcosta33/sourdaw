@@ -15,11 +15,13 @@ export type BacteriaReading =
     | 'divider'
     | 'plain';
 
-export type BacteriaBandKnobSpec = {
+type BacteriaBandKnobSpec = {
     label: string;
     min: number;
     max: number;
     step: number;
+    /** 1 where the engine cuts the value to a whole number. */
+    fineStep?: 1;
     defaultValue: number;
     reading: BacteriaReading;
     scale?: 'log';
@@ -46,11 +48,20 @@ const BAND_KNOB_ROWS = {
         reading: 'share',
         defaultValue: DEFAULT_BAND.foldbackThreshold,
     },
-    bitDepth: { min: 1, max: 24, step: 1, label: 'Bits', reading: 'plain', defaultValue: DEFAULT_BAND.bitDepth },
+    bitDepth: {
+        min: 1,
+        max: 24,
+        step: 1,
+        fineStep: 1,
+        label: 'Bits',
+        reading: 'plain',
+        defaultValue: DEFAULT_BAND.bitDepth,
+    },
     sampleRateReduce: {
         min: 1,
         max: 64,
         step: 1,
+        fineStep: 1,
         label: 'Rate divide',
         reading: 'divider',
         defaultValue: DEFAULT_BAND.sampleRateReduce,
@@ -109,7 +120,14 @@ const BAND_KNOB_ROWS = {
         scale: 'log',
         defaultValue: DEFAULT_BAND.chorusRate,
     },
-    chorusDepth: { min: 0, max: 1, step: 0.01, label: 'Depth', reading: 'share', defaultValue: DEFAULT_BAND.chorusDepth },
+    chorusDepth: {
+        min: 0,
+        max: 1,
+        step: 0.01,
+        label: 'Depth',
+        reading: 'share',
+        defaultValue: DEFAULT_BAND.chorusDepth,
+    },
     chorusFeedback: {
         min: -1,
         max: 1,
@@ -129,7 +147,14 @@ const BAND_KNOB_ROWS = {
         scale: 'log',
         defaultValue: DEFAULT_BAND.phaserRate,
     },
-    phaserDepth: { min: 0, max: 1, step: 0.01, label: 'Depth', reading: 'share', defaultValue: DEFAULT_BAND.phaserDepth },
+    phaserDepth: {
+        min: 0,
+        max: 1,
+        step: 0.01,
+        label: 'Depth',
+        reading: 'share',
+        defaultValue: DEFAULT_BAND.phaserDepth,
+    },
     phaserFeedback: {
         min: -1,
         max: 1,
@@ -245,28 +270,53 @@ export function getBacteriaBandKnobReason(
     key: BacteriaBandKnobKey,
     band: BacteriaBand
 ): string | null {
+    switch (key) {
+        case 'bitDepth':
+        case 'sampleRateReduce':
+            return getCrushKnobReason(moduleId, key, band);
+        case 'foldbackThreshold':
+            return band.distortionMode === 'foldback' ? null : 'Used by Foldback';
+        case 'tubeBias':
+            return band.distortionMode === 'tube' ? null : 'Used by Tube';
+        case 'filterEnvAmount':
+            return band.filterMode === 'comb' ? 'Not used by Comb' : null;
+        case 'filterEnvAttack':
+        case 'filterEnvRelease':
+            return getEnvelopeTimeReason(band);
+        case 'spectralBlur':
+            return band.spectralFreeze ? 'Needs Freeze off' : null;
+        case 'convolutionMix':
+        case 'convolutionSeparation':
+            return band.convolutionIr === '' ? 'Needs a body' : null;
+        default:
+            return null;
+    }
+}
+
+function getEnvelopeTimeReason(band: BacteriaBand): string | null {
+    if (band.filterMode === 'comb') {
+        return 'Not used by Comb';
+    }
+    return band.filterEnvAmount === 0 ? 'Needs some Envelope' : null;
+}
+
+type CrushKnobKey = 'bitDepth' | 'sampleRateReduce';
+
+/** Bits and Rate divide are one value each, played by Drive's Bitcrush and by Lo-Fi. */
+function getCrushKnobReason(moduleId: string, key: CrushKnobKey, band: BacteriaBand): string | null {
+    const lofiNeed = getLofiNeed(key, band);
+    const bitcrushChosen = band.distortionMode === 'bitcrush';
     if (moduleId === 'lofi') {
-        return getLofiKnobReason(key, band);
+        return band.distortionEnabled && bitcrushChosen ? null : lofiNeed;
     }
-    if (key === 'foldbackThreshold' && band.distortionMode !== 'foldback') {
-        return 'Used by Foldback';
-    }
-    if ((key === 'bitDepth' || key === 'sampleRateReduce') && band.distortionMode !== 'bitcrush') {
-        return 'Used by Bitcrush';
-    }
-    if (key === 'tubeBias' && band.distortionMode !== 'tube') {
-        return 'Used by Tube';
-    }
-    return null;
+    const playedByLofi = band.lofiEnabled && lofiNeed === null;
+    return bitcrushChosen || playedByLofi ? null : 'Used by Bitcrush';
 }
 
 /** Lo-Fi passes the band through until Amount or Codec reaches 0.01, and reduces bits only by its Amount. */
-function getLofiKnobReason(key: BacteriaBandKnobKey, band: BacteriaBand): string | null {
-    if (key === 'bitDepth' && band.lofiAmount === 0) {
-        return 'Needs some Amount';
+function getLofiNeed(key: CrushKnobKey, band: BacteriaBand): string | null {
+    if (key === 'bitDepth') {
+        return band.lofiAmount === 0 ? 'Needs some Amount' : null;
     }
-    if (key === 'sampleRateReduce' && band.lofiAmount < 0.01 && band.codecArtifact < 0.01) {
-        return 'Needs some Amount or Codec';
-    }
-    return null;
+    return band.lofiAmount < 0.01 && band.codecArtifact < 0.01 ? 'Needs some Amount or Codec' : null;
 }

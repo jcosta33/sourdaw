@@ -76,12 +76,6 @@ export function formatValue(v: number, unit: string): string {
 
         return `${v.toFixed(0)}`;
     }
-    if (unit === '%') {
-        return `${v.toFixed(0)}%`;
-    }
-    if (unit === 'st') {
-        return `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
-    }
 
     return `${v.toFixed(2)}`;
 }

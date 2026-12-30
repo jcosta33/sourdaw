@@ -19,7 +19,11 @@ export function BacteriaMixKnob({
 }): ReactElement {
     const [preview, setPreview] = useState<number>();
     const [control] = useState(() =>
-        createBacteriaParameterControl(deviceId, { id: 'mix', defaultValue: DEFAULT_PATCH.mix, name: 'Mix' }, setPreview)
+        createBacteriaParameterControl(
+            deviceId,
+            { id: 'mix', defaultValue: DEFAULT_PATCH.mix, name: 'Mix' },
+            setPreview
+        )
     );
     useLayoutEffect(() => control.connect(), [control]);
     const value = preview ?? committedValue;

@@ -168,15 +168,15 @@ undo step each. Pressing the type that is already chosen changes nothing.
 Types: **Soft clip**, **Hard clip**, **Foldback**, **Wavefold**, **Bitcrush**, **Tube**,
 **Breakdown**, **Smudge**, **Custom**. Default **Soft clip**.
 
-| Control         | Range          | Default | What it does                                   |
-| --------------- | -------------- | ------- | ---------------------------------------------- |
-| **Drive** key   | on / off       | off     | Runs distortion on this band                   |
-| **Drive**       | 0 to 100%      | 25%     | How hard the shaper is pushed                  |
-| **Asymmetry**   | −100% to +100% | 0%      | Positive vs negative half                      |
-| **Threshold**   | 10% to 100%    | 70%     | Foldback threshold. Used by **Foldback** only  |
-| **Bits**        | 1 to 24        | 16      | Bit depth. Used by **Bitcrush** only           |
-| **Rate divide** | 1× to 64×      | 1×      | Sample-rate divider. Used by **Bitcrush** only |
-| **Bias**        | 0 to 100%      | 50%     | Tube bias. Used by **Tube** only               |
+| Control         | Range          | Default | What it does                                                        |
+| --------------- | -------------- | ------- | ------------------------------------------------------------------- |
+| **Drive** key   | on / off       | off     | Runs distortion on this band                                        |
+| **Drive**       | 0 to 100%      | 25%     | How hard the shaper is pushed                                       |
+| **Asymmetry**   | −100% to +100% | 0%      | Positive vs negative half                                           |
+| **Threshold**   | 10% to 100%    | 70%     | Foldback threshold. Used by **Foldback** only                       |
+| **Bits**        | 1 to 24        | 16      | Bit depth for **Bitcrush**. **Lo-Fi** uses the same value           |
+| **Rate divide** | 1× to 64×      | 1×      | Sample-rate divider for **Bitcrush**. **Lo-Fi** uses the same value |
+| **Bias**        | 0 to 100%      | 50%     | Tube bias. Used by **Tube** only                                    |
 
 > [!WARNING]
 > **Not yet active.** **Breakdown** is in the type row but still sounds like **Soft clip**. Existing
@@ -201,6 +201,9 @@ Types: **Lowpass**, **Highpass**, **Bandpass**, **Notch**, **Formant**, **Comb**
 | **Envelope**   | −100% to +100%  | 0%      | Envelope amount onto cutoff  |
 | **Attack**     | 0.1 to 500 ms   | 5 ms    | Filter envelope attack       |
 | **Release**    | 1 ms to 5 s     | 200 ms  | Filter envelope release      |
+
+**Comb** does not use **Envelope**, **Attack**, or **Release**. On the other types, **Attack** and
+**Release** need some **Envelope**.
 
 ### Chorus
 
@@ -243,6 +246,8 @@ Types: **Lowpass**, **Highpass**, **Bandpass**, **Notch**, **Formant**, **Comb**
 | **Blur**         | 0 to 100% | 50%     | Spectral smear           |
 | **Mix**          | 0 to 100% | 50%     | Module dry/wet           |
 
+**Blur** needs **Freeze** off.
+
 ### Shift
 
 | Control       | Range            | Default | What it does         |
@@ -253,13 +258,13 @@ Types: **Lowpass**, **Highpass**, **Bandpass**, **Notch**, **Formant**, **Comb**
 
 ### Lo-Fi
 
-| Control         | Range     | Default | What it does                                                  |
-| --------------- | --------- | ------- | ------------------------------------------------------------- |
-| **Lo-Fi** key   | on / off  | off     | Runs lo-fi on this band                                       |
-| **Amount**      | 0 to 100% | 0%      | Degradation amount                                            |
-| **Codec**       | 0 to 100% | 0%      | Codec artefact                                                |
-| **Bits**        | 1 to 24   | 16      | The same value as in **Drive**. Needs some **Amount**         |
-| **Rate divide** | 1× to 64× | 1×      | The same value as in **Drive**. Needs **Amount** or **Codec** |
+| Control         | Range     | Default | What it does                                                             |
+| --------------- | --------- | ------- | ------------------------------------------------------------------------ |
+| **Lo-Fi** key   | on / off  | off     | Runs lo-fi on this band                                                  |
+| **Amount**      | 0 to 100% | 0%      | Degradation amount                                                       |
+| **Codec**       | 0 to 100% | 0%      | Codec artefact                                                           |
+| **Bits**        | 1 to 24   | 16      | The same value as in **Drive**. For Lo-Fi, needs some **Amount**         |
+| **Rate divide** | 1× to 64× | 1×      | The same value as in **Drive**. For Lo-Fi, needs **Amount** or **Codec** |
 
 ### Body
 
@@ -269,6 +274,8 @@ Types: **Lowpass**, **Highpass**, **Bandpass**, **Notch**, **Formant**, **Comb**
 | Type keys    | None, Ceramic, Wood, Metal, Spring | None    | Chooses the resonant body              |
 | **Mix**      | 0 to 100%                          | 30%     | Blends dry and body sound              |
 | **Spread**   | 0 to 100%                          | 50%     | Widens the wet signal's stereo content |
+
+**Mix** and **Spread** need a body other than **None**.
 
 Choose a body as well as turning the stage on; **None** passes the signal through unchanged.
 Ceramic, Wood and Metal have short resonant responses. Spring has its own dispersive chirp and

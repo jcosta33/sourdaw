@@ -25,23 +25,26 @@ function signed(text: string): string {
     return text.replace('-', '');
 }
 
+/** The unit follows the number as printed, so 999.6 Hz is not printed as 1000 Hz. */
 function hertz(value: number, finest: number): string {
-    if (Math.abs(value) >= 1000) {
-        return `${digits(value / 1000, 1, finest + 3)} kHz`;
-    }
     if (value === 0) {
         return '0 Hz';
     }
-    const printed = Math.abs(value) < 10 ? 2 : 0;
-    return `${digits(value, printed, Math.max(printed, finest))} Hz`;
+    const printed = Math.abs(Number(value.toFixed(2))) < 10 ? 2 : 0;
+    const text = digits(value, printed, Math.max(printed, finest));
+    if (Math.abs(Number(text)) >= 1000) {
+        return `${digits(Number(text) / 1000, 1, finest + 3)} kHz`;
+    }
+    return `${text} Hz`;
 }
 
 function milliseconds(value: number, finest: number): string {
-    if (value >= 1000) {
-        return `${Number(digits(value / 1000, 1, finest + 3))} s`;
-    }
     const printed = value < 10 ? 1 : 0;
-    return `${Number(digits(value, printed, Math.max(printed, finest)))} ms`;
+    const amount = Number(digits(value, printed, Math.max(printed, finest)));
+    if (amount >= 1000) {
+        return `${Number(digits(amount / 1000, 1, finest + 3))} s`;
+    }
+    return `${amount} ms`;
 }
 
 function format(value: number, reading: BacteriaReading, finest: number): string {
