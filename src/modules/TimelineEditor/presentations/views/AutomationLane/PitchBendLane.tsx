@@ -14,7 +14,12 @@ import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
 import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
 import { useLaneDragSession, type LanePointerPosition } from '../../hooks/useLaneDragSession';
 
-import { laneScaleAtY, laneYForValue } from './notePropertyLane/notePropertyLaneModel';
+import {
+    POINT_HANDLE_HALF,
+    heldHandleOffset,
+    laneScaleAtY,
+    laneYForValue,
+} from './notePropertyLane/notePropertyLaneModel';
 import { PointLaneCurve } from './pointLane/PointLaneCurve';
 import { PointLaneHandle } from './pointLane/PointLaneHandle';
 import { usePointLane } from './pointLane/usePointLane';
@@ -129,10 +134,12 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
         const origValue = origPoint?.value ?? 0;
 
         const rect = container.getBoundingClientRect();
+        const offsetX = heldHandleOffset(origBeat * beatWidth, POINT_HANDLE_HALF, rect.width);
+        const offsetY = heldHandleOffset(bendToY(origValue, rect.height), POINT_HANDLE_HALF, rect.height);
 
         const onMove = ({ clientX, clientY }: LanePointerPosition) => {
-            const mx = clientX - rect.left;
-            const my = clientY - rect.top;
+            const mx = clientX - rect.left + offsetX;
+            const my = clientY - rect.top + offsetY;
 
             const beat = Math.max(0, mx / beatWidth);
             const value = bendFromY(my, rect.height);
@@ -164,8 +171,6 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
         };
 
         beginDrag({
-            // The handle of a point at an edge is held inside the lane, off the point's own position.
-            stillAt: { clientX: event.clientX, clientY: event.clientY },
             pointerId: event.pointerId,
             captureTarget: event.currentTarget,
             move: onMove,

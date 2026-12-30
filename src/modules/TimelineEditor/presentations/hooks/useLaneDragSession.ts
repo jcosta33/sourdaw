@@ -42,11 +42,6 @@ export type LaneDragSession = {
     pointerId: number;
     captureTarget: Element;
     move: (position: LanePointerPosition) => void;
-    /**
-     * Where a press landed on a handle that does not sit on its value: a move that has not left
-     * that position is no drag and must not write the value under the pointer.
-     */
-    stillAt?: LanePointerPosition;
     /** Keep what the gesture wrote and record it as one undo entry. */
     commit: () => void;
     /**
@@ -54,19 +49,6 @@ export type LaneDragSession = {
      * press itself made, and push no undo entry. Escape runs this instead of `commit`.
      */
     cancel: () => void;
-};
-
-/** `move`, held back until the pointer has left `stillAt`. */
-const moveOnceLeft = (stillAt: LanePointerPosition, move: LaneDragSession['move']): LaneDragSession['move'] => {
-    let hasLeft = false;
-    return (position) => {
-        if (position.clientX !== stillAt.clientX || position.clientY !== stillAt.clientY) {
-            hasLeft = true;
-        }
-        if (hasLeft) {
-            move(position);
-        }
-    };
 };
 
 /** The armed session plus the teardown that releases what arming took beyond pointer capture. */
@@ -281,9 +263,8 @@ export const useLaneDragSession = (): UseLaneDragSessionOutput => {
         };
         window.addEventListener('keydown', handleEscape);
         document.addEventListener('lostpointercapture', handleLostPointerCapture, true);
-        const move = session.stillAt ? moveOnceLeft(session.stillAt, session.move) : session.move;
         armedDragRef.current = {
-            session: { ...session, move },
+            session,
             disarm: () => {
                 window.removeEventListener('keydown', handleEscape);
                 document.removeEventListener('lostpointercapture', handleLostPointerCapture, true);

@@ -10,10 +10,12 @@ import {
     type NotePropertyReader,
     type NotePropertyWriter,
     type PianoRollTakeNotes,
+    RAMP_HANDLE_HALF,
     captureInitialValues,
     collectUndoChanges,
     frozenOwnerOf,
-    isRampHandleHeld,
+    heldHandleOffset,
+    laneYForValue,
     pushGestureUndo,
     rampAnchors,
     replayChanges,
@@ -267,10 +269,10 @@ const onRampPointerDown = (
     const initialValues = captureInitialValues(context.sortedSelected, context, context.takeProjections);
     const captureTarget = event.currentTarget;
     const pressedValue = side === 'left' ? startLeftVal : startRightVal;
-    const stillAt = isRampHandleHeld(pressedValue, h) ? { clientX: event.clientX, clientY: event.clientY } : undefined;
+    const offsetY = heldHandleOffset(laneYForValue(pressedValue, h), RAMP_HANDLE_HALF, h);
 
     const onMove = (position: LanePointerPosition): void => {
-        const newVal = valueFromLaneY(toLanePoint(context, position.clientX, position.clientY).y, h);
+        const newVal = valueFromLaneY(toLanePoint(context, position.clientX, position.clientY).y + offsetY, h);
         let currentLeft = startLeftVal;
         let currentRight = startRightVal;
         if (side === 'left') {
@@ -302,7 +304,6 @@ const onRampPointerDown = (
     context.beginDrag({
         pointerId: event.pointerId,
         captureTarget,
-        stillAt,
         move: onMove,
         commit: onCommit,
         cancel: () => context.frozen.revertGesture(initialValues),

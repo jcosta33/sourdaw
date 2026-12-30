@@ -47,6 +47,8 @@ const clickBeat = beatFromX(CLICK.clientX, 40);
 const clickValue = valueFromY(CLICK.clientY, 80);
 const draggedBeat = beatFromX(DRAGGED.clientX, 40);
 const draggedValue = valueFromY(DRAGGED.clientY, 80);
+// A point at beat 0 has its handle held 5px in, so a drag from there travels 5px less.
+const fromStartDraggedBeat = beatFromX(DRAGGED.clientX - 5, 40);
 // The pitch-bend lane writes the signed wire delta, 0 at the middle of the value scale.
 const pitchBendFromY = (y: number, height: number): number =>
     Math.max(-8192, Math.min(8191, Math.round((scaleFromY(y, height) / 63.5 - 1) * 8192)));
@@ -166,7 +168,7 @@ describe('lane undo round-trips (#4795)', () => {
             fireEvent.pointerUp(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
 
             expect(storedCCs()).toEqual([
-                { id: 'cc-a', controller: 1, value: draggedValue, beat: draggedBeat, channel: 0 },
+                { id: 'cc-a', controller: 1, value: draggedValue, beat: fromStartDraggedBeat, channel: 0 },
             ]);
             const entry = lastEntry();
 
@@ -175,7 +177,7 @@ describe('lane undo round-trips (#4795)', () => {
 
             entry.redo();
             expect(storedCCs()).toEqual([
-                { id: 'cc-a', controller: 1, value: draggedValue, beat: draggedBeat, channel: 0 },
+                { id: 'cc-a', controller: 1, value: draggedValue, beat: fromStartDraggedBeat, channel: 0 },
             ]);
 
             entry.undo();
@@ -183,7 +185,7 @@ describe('lane undo round-trips (#4795)', () => {
 
             entry.redo();
             expect(storedCCs()).toEqual([
-                { id: 'cc-a', controller: 1, value: draggedValue, beat: draggedBeat, channel: 0 },
+                { id: 'cc-a', controller: 1, value: draggedValue, beat: fromStartDraggedBeat, channel: 0 },
             ]);
         });
 
@@ -396,20 +398,21 @@ describe('lane undo round-trips (#4795)', () => {
             fireEvent.pointerMove(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
             fireEvent.pointerUp(point!, { pointerId: 2, clientX: DRAGGED.clientX, clientY: DRAGGED.clientY });
 
-            expect(storedPBs()).toEqual([{ id: 'pb-a', value: draggedPitchBend, beat: draggedBeat, channel: 0 }]);
+            const moved = { id: 'pb-a', value: draggedPitchBend, beat: fromStartDraggedBeat, channel: 0 };
+            expect(storedPBs()).toEqual([moved]);
             const entry = lastEntry();
 
             entry.undo();
             expect(storedPBs()).toEqual([{ id: 'pb-a', value: 20, beat: 0, channel: 0 }]);
 
             entry.redo();
-            expect(storedPBs()).toEqual([{ id: 'pb-a', value: draggedPitchBend, beat: draggedBeat, channel: 0 }]);
+            expect(storedPBs()).toEqual([moved]);
 
             entry.undo();
             expect(storedPBs()).toEqual([{ id: 'pb-a', value: 20, beat: 0, channel: 0 }]);
 
             entry.redo();
-            expect(storedPBs()).toEqual([{ id: 'pb-a', value: draggedPitchBend, beat: draggedBeat, channel: 0 }]);
+            expect(storedPBs()).toEqual([moved]);
         });
     });
 });

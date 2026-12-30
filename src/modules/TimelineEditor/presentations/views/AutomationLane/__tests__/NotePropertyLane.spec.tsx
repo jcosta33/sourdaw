@@ -433,7 +433,40 @@ describe('NotePropertyLane', () => {
             fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 138 });
             fireEvent.pointerUp(handle, { pointerId: 3, clientX: 20, clientY: 138 });
 
-            expect(liveSetValue).not.toHaveBeenCalled();
+            expect(laneMocks.midiState.notesByClipId['clip-1']?.map((note) => note.velocity)).toEqual([0, 100]);
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { drag: 'straight up', clientX: 20, clientY: 44, value: 94 },
+            { drag: 'sideways', clientX: 60, clientY: 138, value: 0 },
+        ])('moves a held ramp handle from its own value when dragged $drag', ({ clientX, clientY, value }) => {
+            seedNotes([makeNote('n1', 0, 0), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX, clientY });
+
+            expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', value);
+        });
+
+        it('returns a held ramp handle to its own value, with no undo entry, when dragged away and back', () => {
+            seedNotes([makeNote('n1', 0, 0), makeNote('n3', 4, 100)]);
+            const { container } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+            const handle = container.querySelectorAll<HTMLElement>('div.cursor-ns-resize')[0]!;
+
+            fireEvent.pointerDown(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 44 });
+            fireEvent.pointerMove(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+            fireEvent.pointerUp(handle, { pointerId: 3, clientX: 20, clientY: 138 });
+
+            expect(liveSetValue).toHaveBeenLastCalledWith('clip-1', 'n3', 100);
+            expect(liveSetValue).toHaveBeenCalledWith('clip-1', 'n1', 0);
             expect(pushUndoEntry).not.toHaveBeenCalled();
         });
 

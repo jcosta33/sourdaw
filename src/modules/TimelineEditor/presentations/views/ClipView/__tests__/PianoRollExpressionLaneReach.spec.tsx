@@ -327,7 +327,8 @@ describe('PianoRoll expression lane reachability (real NotePropertyLane)', () =>
 
         // The selection reaches into clip-2, so its note is a bar in this lane
         // — at its own beat, in the timeline's shared beat space: x = 2*40+0.5.
-        expect(fillRect).toHaveBeenCalledWith(80.5, expect.any(Number), 39, expect.any(Number));
+        // Velocity 80 on a 131px lane: 17px free on top of a 114px scale.
+        expect(fillRect).toHaveBeenCalledWith(80.5, expect.closeTo(59.19, 1), 39, expect.closeTo(71.81, 1));
 
         const laneCanvas = screen.getByLabelText('velocity lane').querySelector('canvas');
         if (!laneCanvas) {

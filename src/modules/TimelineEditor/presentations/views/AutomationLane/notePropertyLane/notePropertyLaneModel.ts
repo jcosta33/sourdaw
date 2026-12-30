@@ -95,14 +95,25 @@ export const laneScaleAtY = (y: number, height: number): number => {
     return (1 - Math.max(0, Math.min(1, (y - pad) / (height - pad)))) * 127;
 };
 
-/** A handle's centre, kept at least half the handle inside a lane; an extent of 0 is unmeasured. */
+/**
+ * A handle's centre, kept at least half the handle inside a lane. A centre outside the lane stays
+ * where it is, so what lies before or past the lane is not brought into reach. An extent of 0 is
+ * unmeasured.
+ */
 export const holdHandleInside = (centre: number, half: number, extent: number): number => {
-    const fromStart = Math.max(centre, half);
-    if (extent <= 0) {
-        return fromStart;
+    const end = extent > 0 ? extent : Number.POSITIVE_INFINITY;
+    if (centre < 0 || centre > end) {
+        return centre;
     }
-    return Math.min(fromStart, extent - half);
+    return Math.min(Math.max(centre, half), end - half);
 };
+
+/** What a drag adds to the pointer so that a held handle moves from its own position. */
+export const heldHandleOffset = (centre: number, half: number, extent: number): number =>
+    centre - holdHandleInside(centre, half, extent);
+
+/** Half the 10px press area of a controller or bend point. */
+export const POINT_HANDLE_HALF = 5;
 
 /** Half the 12px press area of a ramp handle. */
 export const RAMP_HANDLE_HALF = 6;

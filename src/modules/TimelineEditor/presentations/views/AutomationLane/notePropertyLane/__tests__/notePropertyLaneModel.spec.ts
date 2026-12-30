@@ -10,6 +10,9 @@ describe('holding a handle inside its lane', () => {
         { centre: 400, extent: 800, expected: 400 },
         { centre: 800, extent: 800, expected: 795 },
         { centre: 800, extent: 0, expected: 800 },
+        { centre: -40, extent: 800, expected: -40 },
+        { centre: -40, extent: 0, expected: -40 },
+        { centre: 900, extent: 800, expected: 900 },
     ])('places a centre of $centre in an extent of $extent at $expected', ({ centre, extent, expected }) => {
         expect(holdHandleInside(centre, 5, extent)).toBe(expected);
     });

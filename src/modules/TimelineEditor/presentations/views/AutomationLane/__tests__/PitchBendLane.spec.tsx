@@ -353,8 +353,9 @@ describe('PitchBendLane', () => {
             return point!;
         };
 
-        // Drag target. Derived, never hand-written.
-        const draggedBeat = beatFromX(88, 40);
+        // Drag target. Derived, never hand-written. The seeded point is at beat 0, whose handle is held
+        // 5px in, so it travels 5px less than the pointer's own position.
+        const draggedBeat = beatFromX(88 - 5, 40);
         const draggedValue = valueFromY(20, 80);
 
         it('holds the handle of the lowest bend at beat 0 inside the lane, where a press changes nothing', () => {
@@ -371,9 +372,43 @@ describe('PitchBendLane', () => {
             fireEvent.pointerMove(point, { pointerId: 2, clientX: 5, clientY: 75 });
             fireEvent.pointerUp(point, { pointerId: 2, clientX: 5, clientY: 75 });
 
-            expect(movePitchBend).not.toHaveBeenCalled();
             expect(pushUndoEntry).not.toHaveBeenCalled();
             expect(readPoint()).toMatchObject({ beat: 0, value: -8192 });
+        });
+
+        it.each([
+            { drag: 'straight up', clientX: 5, clientY: 40, beat: 0, value: valueFromY(45, 80) },
+            { drag: 'sideways', clientX: 45, clientY: 75, beat: 1, value: -8192 },
+        ])('moves a held point from its own position when dragged $drag', ({ clientX, clientY, beat, value }) => {
+            laneMocks.midiState.pitchBendByClipId['clip-1'] = [{ id: 'pb-a', value: -8192, beat: 0, channel: 0 }];
+            const { container } = render(<PitchBendLane {...defaultProps} />);
+            const point = getPoint(container);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 5, clientY: 75 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX, clientY });
+
+            expect(readPoint()).toMatchObject({ beat, value });
+        });
+
+        it('returns a held point to its own position, with no undo entry, when dragged away and back', () => {
+            laneMocks.midiState.pitchBendByClipId['clip-1'] = [{ id: 'pb-a', value: -8192, beat: 0, channel: 0 }];
+            const { container } = render(<PitchBendLane {...defaultProps} />);
+            const point = getPoint(container);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 5, clientY: 75 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 45, clientY: 40 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 5, clientY: 75 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 5, clientY: 75 });
+
+            expect(readPoint()).toMatchObject({ beat: 0, value: -8192 });
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('leaves a point before the start of the clip outside the lane', () => {
+            laneMocks.midiState.pitchBendByClipId['clip-1'] = [{ id: 'pb-a', value: 0, beat: -1, channel: 0 }];
+            const { container } = render(<PitchBendLane {...defaultProps} />);
+
+            expect(getPoint(container).style.left).toBe('-40px');
         });
 
         it('should move a point via drag and push a Move undo entry on release when changed', () => {
@@ -712,7 +747,7 @@ describe('PitchBendLane', () => {
                 expect(pushUndoEntry).not.toHaveBeenCalled();
 
                 fireEvent.pointerMove(point, { pointerId: 1, clientX: 48, clientY: 40 });
-                expect(readPoint()?.beat).toBe(beatFromX(48, 40));
+                expect(readPoint()?.beat).toBe(beatFromX(48 - 5, 40));
             });
 
             it('a second finger moving does not steer the drag owned by the first', () => {

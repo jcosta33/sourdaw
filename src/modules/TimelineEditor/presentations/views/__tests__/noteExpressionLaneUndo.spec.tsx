@@ -302,7 +302,7 @@ describe('note expression lane undo', () => {
             if (!leftHandle) {
                 throw new Error('Expected the left ramp handle');
             }
-            fireEvent.pointerDown(leftHandle, { pointerId: 1, clientX: xForBeat(0), clientY: yForValue(0) });
+            fireEvent.pointerDown(leftHandle, { pointerId: 1, clientX: xForBeat(0), clientY: yForValue(100) });
             fireEvent.pointerMove(leftHandle, { pointerId: 1, clientX: xForBeat(0), clientY: yForValue(100) });
             release(leftHandle);
             const ramped = storedNotes();
@@ -631,7 +631,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
 
                 const lane = mountPianoRollLane(property, new Set([tailView.id, otherView.id]));
                 const rightHandle = rampHandle(lane, 'right');
-                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(0) });
+                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
                 fireEvent.pointerMove(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
                 release(rightHandle);
                 expect(storedNote('covered')[property]).toBe(
@@ -642,7 +642,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
 
                 expect(storedNotes()).toStrictEqual(before);
 
-                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(0) });
+                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
                 fireEvent.pointerMove(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
                 expect(storedNote('covered')[property]).toBe(
                     expectedStoredFromLane(property, expectedLaneValueFor(property))
@@ -670,7 +670,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
 
                 const lane = mountPianoRollLane(property, new Set([tailSegment.id, otherView.id]));
                 const rightHandle = rampHandle(lane, 'right');
-                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(0) });
+                fireEvent.pointerDown(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
                 fireEvent.pointerMove(rightHandle, { pointerId: 1, clientX: xForBeat(6), clientY: yForValue(100) });
                 release(rightHandle);
                 expect(storedNote('covered')[property]).toBe(
@@ -681,7 +681,7 @@ describe('note expression lane undo with a note partly covered by a take', () =>
 
                 expect(storedNotes()).toStrictEqual(before);
 
-                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(0) });
+                fireEvent.pointerDown(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
                 fireEvent.pointerMove(rightHandle, { pointerId: 2, clientX: xForBeat(6), clientY: yForValue(100) });
                 fireEvent.keyDown(window, { key: 'Escape' });
 

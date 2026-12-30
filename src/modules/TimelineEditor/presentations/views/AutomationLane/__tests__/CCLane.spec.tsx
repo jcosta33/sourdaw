@@ -648,8 +648,9 @@ describe('CCLane', () => {
             return point!;
         };
 
-        // Drag target. Derived, never hand-written.
-        const draggedBeat = beatFromX(88, 40);
+        // Drag target. Derived, never hand-written. The seeded point is at beat 0, whose handle is held
+        // 5px in, so it travels 5px less than the pointer's own position.
+        const draggedBeat = beatFromX(88 - 5, 40);
         const draggedValue = valueFromY(20, 80);
 
         it('holds the handle of a point at beat 0 and value 0 inside the lane, where a press changes nothing', () => {
@@ -666,9 +667,43 @@ describe('CCLane', () => {
             fireEvent.pointerMove(point, { pointerId: 2, clientX: 5, clientY: 75 });
             fireEvent.pointerUp(point, { pointerId: 2, clientX: 5, clientY: 75 });
 
-            expect(moveMidiCC).not.toHaveBeenCalled();
             expect(pushUndoEntry).not.toHaveBeenCalled();
             expect(readPoint()).toMatchObject({ beat: 0, value: 0 });
+        });
+
+        it.each([
+            { drag: 'straight up', clientX: 5, clientY: 40, beat: 0, value: valueFromY(45, 80) },
+            { drag: 'sideways', clientX: 45, clientY: 75, beat: 1, value: 0 },
+        ])('moves a held point from its own position when dragged $drag', ({ clientX, clientY, beat, value }) => {
+            laneMocks.midiState.ccByClipId['clip-1'] = [{ id: 'cc-a', controller: 1, value: 0, beat: 0, channel: 0 }];
+            const { container } = render(<CCLane {...defaultProps} />);
+            const point = getPoint(container);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 5, clientY: 75 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX, clientY });
+
+            expect(readPoint()).toMatchObject({ beat, value });
+        });
+
+        it('returns a held point to its own position, with no undo entry, when dragged away and back', () => {
+            laneMocks.midiState.ccByClipId['clip-1'] = [{ id: 'cc-a', controller: 1, value: 0, beat: 0, channel: 0 }];
+            const { container } = render(<CCLane {...defaultProps} />);
+            const point = getPoint(container);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 5, clientY: 75 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 45, clientY: 40 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 5, clientY: 75 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 5, clientY: 75 });
+
+            expect(readPoint()).toMatchObject({ beat: 0, value: 0 });
+            expect(pushUndoEntry).not.toHaveBeenCalled();
+        });
+
+        it('leaves a point before the start of the clip outside the lane', () => {
+            laneMocks.midiState.ccByClipId['clip-1'] = [{ id: 'cc-a', controller: 1, value: 64, beat: -1, channel: 0 }];
+            const { container } = render(<CCLane {...defaultProps} />);
+
+            expect(getPoint(container).style.left).toBe('-40px');
         });
 
         it('should move a point via drag and push a Move undo entry on release when changed', () => {
@@ -980,7 +1015,7 @@ describe('CCLane', () => {
                 expect(pushUndoEntry).not.toHaveBeenCalled();
 
                 fireEvent.pointerMove(point, { pointerId: 1, clientX: 48, clientY: 40 });
-                expect(readPoint()?.beat).toBe(beatFromX(48, 40));
+                expect(readPoint()?.beat).toBe(beatFromX(48 - 5, 40));
             });
 
             it('a second finger moving does not steer the drag owned by the first', () => {
@@ -1377,7 +1412,8 @@ describe('CCLane return-family history with real MIDI edits', () => {
         const point = view.container.querySelector('[title="Beat 0.00: 7"]');
         expect(point).not.toBeNull();
         fireEvent.pointerDown(point!, { pointerId: 1, button: 0, clientX: 0, clientY: tallLaneY(7) });
-        fireEvent.pointerMove(point!, { pointerId: 1, clientX: 80, clientY: tallLaneY(9) });
+        // The pressed point is at beat 0, held 5px in: 85 takes it to beat 2.
+        fireEvent.pointerMove(point!, { pointerId: 1, clientX: 85, clientY: tallLaneY(9) });
         fireEvent.pointerUp(point!, { pointerId: 1 });
         const committed = [...rows()];
         expect(committed).not.toEqual(before);
@@ -1465,7 +1501,7 @@ describe('CCLane return-family history with real MIDI edits', () => {
                 expect(point).not.toBeNull();
                 if (gesture === 'move') {
                     fireEvent.pointerDown(point!, { pointerId: 1, button: 0 });
-                    fireEvent.pointerMove(point!, { pointerId: 1, clientX: 40, clientY: tallLaneY(9) });
+                    fireEvent.pointerMove(point!, { pointerId: 1, clientX: 45, clientY: tallLaneY(9) });
                     fireEvent.pointerUp(point!, { pointerId: 1 });
                 } else {
                     fireEvent.doubleClick(point!);

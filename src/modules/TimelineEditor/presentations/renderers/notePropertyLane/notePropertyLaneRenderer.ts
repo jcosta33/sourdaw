@@ -63,40 +63,44 @@ const resolveLaneInks = (): LaneInks => ({
     curve: resolveToken('--color-piano-roll-ink', '#f0ece7'),
 });
 
-type DrawLaneNoteInput = {
-    ctx: CanvasRenderingContext2D;
+type LaneBar = {
     note: MidiNote;
-    height: number;
-    beatWidth: number;
+    left: number;
+    width: number;
+    top: number;
+    value: number;
     selected: boolean;
     palette: NotePalette;
-    inks: LaneInks;
-    getValue: (note: MidiNote) => number;
-    getCurve?: (note: MidiNote) => readonly NoteCurvePoint[] | undefined;
 };
 
-const drawLaneNote = ({
-    ctx,
-    note,
-    height,
-    beatWidth,
-    selected,
-    palette,
-    inks,
-    getValue,
-    getCurve,
-}: DrawLaneNoteInput): void => {
-    const left = getPaintedNoteLeft(note.startBeat, beatWidth);
-    const width = getPaintedNoteWidth(note.duration * beatWidth);
-    const value = getValue(note);
-    const top = laneYForValue(value, height);
+type DrawLaneBarInput = {
+    ctx: CanvasRenderingContext2D;
+    bar: LaneBar;
+    height: number;
+    inks: LaneInks;
+};
+
+const drawBarBody = ({ ctx, bar, height, inks }: DrawLaneBarInput): void => {
+    const { left, width, top, selected, palette } = bar;
 
     ctx.fillStyle = inks.lane;
     ctx.fillRect(left - 1, top, 1, height - top);
     ctx.fillStyle = selected ? palette.selectedBarBody : palette.barBody;
     ctx.fillRect(left, top, width, height - top);
+};
+
+type DrawLaneBarTopInput = DrawLaneBarInput & {
+    beatWidth: number;
+    getCurve?: (note: MidiNote) => readonly NoteCurvePoint[] | undefined;
+};
+
+/** Everything that must stay visible over the bodies of the other notes of a chord. */
+const drawBarTop = ({ ctx, bar, height, inks, beatWidth, getCurve }: DrawLaneBarTopInput): void => {
+    const { note, left, width, top, value, selected, palette } = bar;
+
     ctx.fillStyle = selected ? palette.selectedEdge : palette.barCap;
-    ctx.fillRect(left, top, width, CAP_HEIGHT);
+    // A value of 0 has no body, so its cap stays inside the lane to show the note.
+    ctx.fillRect(left, Math.min(top, height - CAP_HEIGHT), width, CAP_HEIGHT);
 
     if (height >= LANE_NUMBERS_MIN_HEIGHT && width >= NUMBER_MIN_BAR_WIDTH) {
         ctx.fillStyle = selected ? inks.selectedNumber : inks.number;
@@ -163,30 +167,28 @@ export const drawNotePropertyLane = ({
     }
 
     const palettes = new Map<string, NotePalette>();
+    const bars: LaneBar[] = [];
     for (const { note, clipId } of laneNotes) {
         const left = getPaintedNoteLeft(note.startBeat, beatWidth);
+        const width = getPaintedNoteWidth(note.duration * beatWidth);
         // Cull against the drawn slice. A long clip's bars are mostly
         // off-viewport at any useful zoom, and this loop runs on every frame of
         // a scroll.
-        if (
-            left + getPaintedNoteWidth(note.duration * beatWidth) < scrollPx ||
-            left - 1 > scrollPx + viewportWidth
-        ) {
+        if (left + width < scrollPx || left - 1 > scrollPx + viewportWidth) {
             continue;
         }
         const palette = palettes.get(clipId) ?? getNotePalette(colorForClip(clipId));
         palettes.set(clipId, palette);
-        drawLaneNote({
-            ctx,
-            note,
-            height,
-            beatWidth,
-            selected: selectedNoteIds.has(note.id),
-            palette,
-            inks,
-            getValue,
-            getCurve,
-        });
+        const value = getValue(note);
+        const top = laneYForValue(value, height);
+        bars.push({ note, left, width, top, value, selected: selectedNoteIds.has(note.id), palette });
+    }
+
+    for (const bar of bars) {
+        drawBarBody({ ctx, bar, height, inks });
+    }
+    for (const bar of bars) {
+        drawBarTop({ ctx, bar, height, inks, beatWidth, getCurve });
     }
 };
 
