@@ -7,6 +7,7 @@ import { collectClipSplitIdentityIds } from '../../services/collectClipSplitIden
 import { clipSatelliteEntriesMatchSnapshot } from '../../stores/clipSatelliteState';
 import { clipAutomationLaneTransitionMatchesStore } from '../../useCases/clip/clipAutomationLaneTransitionMatchesStore';
 import { captureRestoreClipCommitValidation } from '../../useCases/clipEditing/captureRestoreClipCommitValidation';
+import { type ClipFieldReplayContext } from '../../useCases/clipEditing/projectClipFields';
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
 import { readClipSplitIdentityIds } from '../../useCases/clipEditing/readClipSplitIdentityIds';
 import { resolveClipRestoreInsertionIndex } from '../../useCases/clipEditing/resolveClipRestoreInsertionIndex';
@@ -145,7 +146,8 @@ function addLocalSatelliteIdentities(
 function capturedMidiIdentitiesAreAvailable(
     action: RestoreClipAction,
     priorActions: readonly AppAction[] = [],
-    completedPrefix = false
+    completedPrefix = false,
+    replayContext?: ClipFieldReplayContext
 ): boolean {
     const capturedIds = collectClipSplitIdentityIds([
         action.payload.midiNotesSnapshot,
@@ -155,7 +157,7 @@ function capturedMidiIdentitiesAreAvailable(
     if (capturedIds.length === 0) {
         return true;
     }
-    const prefix = projectClipReplayPrefix(completedPrefix ? [] : priorActions);
+    const prefix = projectClipReplayPrefix(completedPrefix ? [] : priorActions, undefined, replayContext);
     if (!prefix) {
         return false;
     }
@@ -232,18 +234,19 @@ function restoreStateMatches(
     const tracks = getTrackStoreState()?.tracks ?? [];
     const priorActions = context?.actions.slice(0, context.actionIndex);
     const projectedPriorActions = completedPrefix ? [] : (priorActions ?? []);
-    const projected = projectClipReplayPrefix(projectedPriorActions);
+    const projected = projectClipReplayPrefix(projectedPriorActions, undefined, context);
     if (
         !projected ||
         !restoredTargetExistsAndPlacementMatches(action, projected, tracks, projectedPriorActions) ||
-        !capturedMidiIdentitiesAreAvailable(action, priorActions, completedPrefix) ||
+        !capturedMidiIdentitiesAreAvailable(action, priorActions, completedPrefix, context) ||
         !retiredTakeLaneOwnersMatchStore(action.payload.retiredTakeLanes ?? [], projectedPriorActions) ||
-        !rippleDeleteShiftStateMatchesStore(
-            action.payload.trackId,
-            action.payload.ripplePlan?.shiftedClips ?? [],
-            action.payload.ripplePlan?.clipAutomationLanes ?? [],
-            projectedPriorActions
-        )
+        !rippleDeleteShiftStateMatchesStore({
+            trackId: action.payload.trackId,
+            shiftedClips: action.payload.ripplePlan?.shiftedClips ?? [],
+            restoredLanes: action.payload.ripplePlan?.clipAutomationLanes ?? [],
+            priorActions: projectedPriorActions,
+            replayContext: context,
+        })
     ) {
         return false;
     }

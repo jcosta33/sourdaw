@@ -104,17 +104,13 @@ point callers use and compares behavior and public types before and after.
 ## Resource Safety
 
 All lanes share RAM, disk, processes, stash and author locks. Run commands sequentially
-within a lane. Checking is owned by pull request CI and Nightly: do not run local test, lint,
-typecheck, format, build, preflight or resource-guard checks. Fix the named cause and push for
-exact-head CI.
+within a lane.
 
 ## Checks
 
-Pull request CI owns checking. Push the lane and let the exact-head required `Health gates` decide
-the result; Nightly owns the complete unit suite. Do not run local test, lint, typecheck, format,
-unit, end-to-end, build, preflight or resource-guard checks, and do not reproduce a CI failure
-locally. Fix the named cause and push the lane for fresh CI. Optional human verification may
-inform the PR but is never a delivery gate. Follow the
+Pull request CI owns checking; Nightly owns the complete unit suite. Fix the named cause and push
+the lane for fresh CI. Optional human verification may inform the PR but is never a delivery gate.
+Follow the
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
 
