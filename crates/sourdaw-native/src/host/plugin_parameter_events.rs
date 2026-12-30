@@ -59,8 +59,8 @@ use crate::state::EnginePluginInstanceData;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-mod dto;
 mod drain;
+mod dto;
 mod flush;
 #[cfg(test)]
 mod tests;

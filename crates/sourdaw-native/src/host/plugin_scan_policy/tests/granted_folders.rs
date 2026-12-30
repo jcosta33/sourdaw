@@ -93,8 +93,7 @@ fn a_refused_scope_widens_no_scan_policy_past_the_platform_defaults() {
         || {
             let tree = TempTree::create("policy-refused-scope");
             let folder = tree.dir("Plugins");
-            grant_at(&tree.store(), &ForbiddenRoots::default(), &folder)
-                .expect("pick is valid");
+            grant_at(&tree.store(), &ForbiddenRoots::default(), &folder).expect("pick is valid");
 
             let policy = plugin_folder_grants::with_store_location_for_test(
                 &tree.store(),
@@ -161,8 +160,7 @@ fn plugin_scan_policy_refuses_a_missing_path_that_steps_back_onto_a_link() {
     let outside = tree.dir("Outside/Scan");
     write(&outside.join("Planted.clap"), b"plugin");
     grant_at(&tree.store(), &forbidden, &folder).expect("pick is valid");
-    std::os::unix::fs::symlink(tree.path("Outside"), folder.join("Link"))
-        .expect("symlink planted");
+    std::os::unix::fs::symlink(tree.path("Outside"), folder.join("Link")).expect("symlink planted");
     let policy = fresh_policy(&tree, &forbidden);
 
     for path in [

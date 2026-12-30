@@ -154,11 +154,7 @@ fn a_grant_matches_its_folder_whatever_the_case_of_its_spelling() {
 
     assert_eq!(policy.authorize_scan_root(&lower_drive), Ok(folder.clone()));
     assert_eq!(
-        policy.authorize_scan_root(&respelled(
-            plugin,
-            r"\Plugins\Synth",
-            r"\plugins\SYNTH"
-        )),
+        policy.authorize_scan_root(&respelled(plugin, r"\Plugins\Synth", r"\plugins\SYNTH")),
         Ok(plugin.clone())
     );
     assert_unauthorized(&policy, &respelled(outside, r"\Outside", r"\OUTSIDE"));

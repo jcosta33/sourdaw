@@ -243,8 +243,7 @@ fn rejects_existing_symlink_escape_from_allowed_root() {
     let symlink_path = allowed_root.join("escape");
     std::fs::create_dir_all(&allowed_root).expect("allowed root should be created");
     std::fs::create_dir_all(&outside_root).expect("outside root should be created");
-    std::os::unix::fs::symlink(&outside_root, &symlink_path)
-        .expect("symlink should be created");
+    std::os::unix::fs::symlink(&outside_root, &symlink_path).expect("symlink should be created");
 
     let policy = PluginScanPolicy::with_allowed_roots(vec![allowed_root]);
     let result = policy.authorize_scan_root(&symlink_path);
@@ -309,8 +308,7 @@ fn authorizes_a_descendant_of_a_symlinked_own_root_by_its_resolved_path() {
     let allowed_root = linked_root.join("VST3");
     let policy = PluginScanPolicy::with_allowed_roots(vec![allowed_root.clone()]);
     let root_result = policy.authorize_scan_root(&allowed_root);
-    let canonical_root =
-        std::fs::canonicalize(&real_vst3).expect("real VST3 root should resolve");
+    let canonical_root = std::fs::canonicalize(&real_vst3).expect("real VST3 root should resolve");
     let canonical_plugin =
         std::fs::canonicalize(&real_plugin).expect("real plugin bundle should resolve");
     let plugin_result = policy.authorize_scan_root(&canonical_plugin);

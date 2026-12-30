@@ -1,8 +1,8 @@
 mod policy;
 mod roots;
-mod types;
 #[cfg(test)]
 mod tests;
+mod types;
 
 pub use policy::PluginScanPolicy;
 pub(crate) use roots::{

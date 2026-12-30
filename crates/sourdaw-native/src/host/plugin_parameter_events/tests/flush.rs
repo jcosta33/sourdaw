@@ -100,8 +100,7 @@ fn withdrawn_flush_does_not_run_late_or_delay_replacement() {
     *INACTIVE_FLUSH_LAST.lock().unwrap() = None;
     INACTIVE_FLUSH_RETRY.lock().unwrap().clear();
     let parked = Arc::new(UnpumpedUi(PostedUiThread::new(Duration::from_secs(1))));
-    let _registered =
-        registered_ui_thread_guard(Some(Arc::clone(&parked) as Arc<dyn UiThread>));
+    let _registered = registered_ui_thread_guard(Some(Arc::clone(&parked) as Arc<dyn UiThread>));
     let mut original = fixture_wrapper();
     let old = original.install_engine_owned_flush_witness();
     original.deactivate_engine_owned_command_fixture();
