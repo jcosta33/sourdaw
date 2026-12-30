@@ -734,6 +734,32 @@ describe('LaunchScreen', () => {
         expect(screen.queryByRole('heading', { name: 'All projects' })).not.toBeInTheDocument();
     });
 
+    it('returns the focus to All projects… after Back to home', async () => {
+        mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
+        render(<LaunchScreen exiting={false} />);
+        const opener = screen.getByRole('button', { name: 'All projects…' });
+        fireEvent.click(opener);
+        const back = await screen.findByRole('button', { name: 'Back to home' });
+
+        back.focus();
+        fireEvent.click(back);
+
+        expect(opener).toHaveFocus();
+    });
+
+    it('returns the focus to New Project when only the menu opened All projects', async () => {
+        render(<LaunchScreen exiting={false} />);
+        act(() => {
+            eventBus.fire('dialog.openAllProjects');
+        });
+        const back = await screen.findByRole('button', { name: 'Back to home' });
+
+        back.focus();
+        fireEvent.click(back);
+
+        expect(screen.getByRole('button', { name: 'New Project' })).toHaveFocus();
+    });
+
     it('takes a drop while All projects is open', async () => {
         const audioFile = new File(['audio'], 'drums.wav', { type: 'audio/wav' });
         render(<LaunchScreen exiting={false} />);

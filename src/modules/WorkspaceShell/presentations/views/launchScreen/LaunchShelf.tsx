@@ -44,13 +44,22 @@ export const LaunchShelf = ({ flow }: FlowProps): ReactElement => {
 export const LaunchAllProjects = ({ flow }: FlowProps): ReactElement => {
     const headingId = useId();
 
+    const goHome = (): void => {
+        // The Back key leaves with this view, so the focus goes first to the key that opens the view. A view
+        // opened from the app menu may have none.
+        const opener =
+            document.getElementById('launch-all-projects') ?? document.getElementById('launch-new-project');
+        opener?.focus();
+        flow.setView('home');
+    };
+
     return (
         <section aria-labelledby={headingId} className={cn(SHELF_CLASS, 'gap-4 overflow-y-auto pb-[19px]')}>
             <div className="flex items-center justify-between gap-6">
                 <h2 id={headingId} className="text-xl">
                     All projects
                 </h2>
-                <Button type="button" onClick={() => flow.setView('home')}>
+                <Button type="button" onClick={goHome}>
                     Back to home
                 </Button>
             </div>
