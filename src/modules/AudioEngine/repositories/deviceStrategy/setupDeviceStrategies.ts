@@ -43,9 +43,8 @@ export function createDeviceRegistry({
         createFaustStrategy({ ctx, device, createFaustDevice, isFaustInstrument: faustInstrumentMatcher })
     );
 
-    // The matcher and the factory read the same table, so a native device can
-    // never be buildable yet unclaimed by the registry (MD-4 review: that gap
-    // silently dropped GrandBoule out of every device chain).
+    // The matcher and the strategy factory read the same native device table,
+    // so every device the factory can build is claimed by the registry.
     registry.register(isNativeDspDevice, createNativeDspStrategy);
 
     return registry;

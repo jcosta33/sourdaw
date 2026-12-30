@@ -21,6 +21,7 @@ import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases'
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeUserAppAction,
     reconcileSessionUndoForProject,
     redo,
     registerProductionCommandHandlers,
@@ -51,7 +52,6 @@ import { hydrateGlutenPatchFromProject } from '../../useCases/glutenParamBridge/
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGlutenDisclosureFromProject';
 import { selectGlutenFactoryPreset } from '../../useCases/selectGlutenFactoryPreset';
-import { setGlutenPanelUiLevel } from '../../useCases/setGlutenPanelUiLevel';
 
 const updateDeviceParam = vi.hoisted(() =>
     vi.fn<(trackId: string, deviceId: string, key: string, value: number) => void>()
@@ -249,7 +249,13 @@ describe('Gluten factory preset name persistence, undo and hydration', () => {
         expect(getGlutenState('a').patch.threshold).toBe(-12);
         expect(getDevice('a').deviceState?.data.presetName).toBe('Gentle Glue');
 
-        await setGlutenPanelUiLevel('a', 3);
+        await executeUserAppAction({
+            type: 'setDeviceState',
+            payload: {
+                deviceId: 'a',
+                state: { version: 1, data: { ...getDevice('a').deviceState?.data, disclosureTier: 'build' } },
+            },
+        });
         expect(getDevice('a').deviceState?.data.disclosureTier).toBe('build');
 
         flushAutomergeStorageWrites();

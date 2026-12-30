@@ -42,6 +42,10 @@ vi.stubGlobal('currentFrame', 0);
 // --- WASM module mock ------------------------------------------------------
 const noteOffCalls: number[] = [];
 const noteOnCalls: number[] = [];
+const noteOnChannelCalls: Array<[number, number, number, number]> = [];
+const noteOffChannelCalls: Array<[number, number]> = [];
+const noteOnVoiceCalls: Array<[number, number, number, number, number]> = [];
+const noteOffVoiceCalls: Array<[number, number]> = [];
 const padParamCalls: Array<[number, string, number]> = [];
 const padParamByIdCalls: Array<[number, number, number]> = [];
 const padParamLockByIdCalls: Array<[number, number, number]> = [];
@@ -70,6 +74,18 @@ class ToasterInstanceMock {
     }
     note_off(pad: number): void {
         noteOffCalls.push(pad);
+    }
+    note_on_with_channel(pad: number, velocity: number, midiNote: number, channel: number): void {
+        noteOnChannelCalls.push([pad, velocity, midiNote, channel]);
+    }
+    note_off_with_channel(pad: number, channel: number): void {
+        noteOffChannelCalls.push([pad, channel]);
+    }
+    note_on_with_voice(pad: number, velocity: number, midiNote: number, channel: number, voiceId: number): void {
+        noteOnVoiceCalls.push([pad, velocity, midiNote, channel, voiceId]);
+    }
+    note_off_with_voice(pad: number, voiceId: number): void {
+        noteOffVoiceCalls.push([pad, voiceId]);
     }
     set_param(name: string, value: number): void {
         kitParamCalls.push([name, value]);
@@ -148,6 +164,10 @@ describe('ToasterProcessor allNotesOff', () => {
     beforeEach(() => {
         noteOffCalls.length = 0;
         noteOnCalls.length = 0;
+        noteOnChannelCalls.length = 0;
+        noteOffChannelCalls.length = 0;
+        noteOnVoiceCalls.length = 0;
+        noteOffVoiceCalls.length = 0;
         padParamCalls.length = 0;
         padParamByIdCalls.length = 0;
         padParamLockByIdCalls.length = 0;
@@ -512,6 +532,10 @@ describe('ToasterProcessor dispatch paths & process guards', () => {
         kitParamCalls.length = 0;
         noteOnCalls.length = 0;
         noteOffCalls.length = 0;
+        noteOnChannelCalls.length = 0;
+        noteOffChannelCalls.length = 0;
+        noteOnVoiceCalls.length = 0;
+        noteOffVoiceCalls.length = 0;
         padParamCalls.length = 0;
         padParamByIdCalls.length = 0;
         padParamLockByIdCalls.length = 0;
@@ -1075,5 +1099,16 @@ describe('ToasterProcessor dispatch paths & process guards', () => {
         proc.process([[]], [[new Float32Array(8), new Float32Array(8)]]);
         expect(paramByIdCalls).toEqual([]);
         vi.stubGlobal('currentFrame', 0);
+    });
+
+    it('forwards the MIDI channel and source voice identity to the drum engine', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+
+        send(proc, { type: 'noteOn', pad: 2, velocity: 100, note: 64, channel: 4, voiceId: 77 });
+        send(proc, { type: 'noteOff', pad: 2, channel: 4, voiceId: 77 });
+
+        expect(noteOnVoiceCalls).toEqual([[2, 100, 64, 4, 77]]);
+        expect(noteOffVoiceCalls).toEqual([[2, 77]]);
     });
 });

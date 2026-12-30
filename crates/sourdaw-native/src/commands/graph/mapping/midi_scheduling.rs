@@ -62,6 +62,7 @@ pub(in crate::commands::graph) fn send_midi_note(
     velocity: &u8,
     channel: &i16,
     is_note_on: &bool,
+    voice_id: &Option<u32>,
 ) -> Result<(), GraphRefusal> {
     let MappingContext { registry, ops, .. } = ctx;
     let plugin_id = midi_device_plugin_id(registry, track_id, device_id, "send-midi-note")?;
@@ -94,6 +95,7 @@ pub(in crate::commands::graph) fn send_midi_note(
             absolute_occurrence_index: 0,
             articulation_id: None,
             message: MidiChannelMessage::Note,
+            voice_id: *voice_id,
         },
     ));
     Ok(())

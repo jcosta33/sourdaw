@@ -61,6 +61,7 @@ import {
     readCrumbsNativeLifecycle,
 } from '../../stores/crumbsNativeLifecycleStore';
 import {
+    cancelCrumbsProjectRetirementPending,
     markCrumbsProjectRetirementPending,
     releaseCrumbsProjectRetirementPending,
     subscribeCrumbsProjectRetirement,
@@ -388,7 +389,7 @@ function createCrumbsRetirementGate({ isActive, retire, hydrate }: CrumbsRetirem
         blocksHydration: () => blocked,
         dispose: () => {
             if (blocked) {
-                releaseCrumbsProjectRetirementPending(pendingOwner);
+                cancelCrumbsProjectRetirementPending(pendingOwner);
             }
             unsubscribeRetirement();
             unsubscribeProjection();

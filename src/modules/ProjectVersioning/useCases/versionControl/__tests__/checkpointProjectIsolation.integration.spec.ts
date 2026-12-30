@@ -46,7 +46,6 @@ import {
 import { createDefaultState } from '../../../models/ProjectVersion';
 import { versionControlStore } from '../../../stores/versionControlStore';
 import { getVersionControlHandlers } from '../../getVersionControlHandlers';
-import { switchBranch } from '../branching/switchBranch';
 
 const runtimeIo = vi.hoisted(() => ({
     clearRuntimeCachedAudioBuffers: vi.fn(),
@@ -218,18 +217,6 @@ async function createCheckpoint(label: string): Promise<string> {
     return versionId;
 }
 
-async function createBranch(name: string): Promise<string> {
-    await executeAppAction(
-        { type: 'createVersionBranch', payload: { name } },
-        { skipMacroRecording: true, skipUndo: true }
-    );
-    const branchId = versionControlStore.value?.currentBranchId;
-    if (!branchId) {
-        throw new Error(`expected branch ${name} to be created`);
-    }
-    return branchId;
-}
-
 function captureProjectSurface(): ProjectSurface {
     flushAutomergeStorageWrites();
     const catalog = versionControlStore.value;
@@ -382,29 +369,6 @@ describe('checkpoint project isolation', () => {
         expectRefusedRestore(outcome, before, after);
     });
 
-    it('refuses a private branch switch whose head belongs to project A without advancing B selection', async () => {
-        await activateProject('Branch Project A');
-        await seedProject('branch-a', 48);
-        await createCheckpoint('Branch A checkpoint');
-        const branchAId = await createBranch('Branch A');
-
-        await activateProject('Branch Project B');
-        await createBranch('Branch B');
-        await seedProject('branch-b', 84);
-        await createCheckpoint('Branch B checkpoint');
-        const before = captureProjectSurface();
-        expect(before.projection.tracks?.tracks.some((track) => track.id === 'track-branch-b')).toBe(true);
-
-        expect(switchBranch(branchAId)).toBe(false);
-        const after = captureProjectSurface();
-
-        expect.soft(after.revision).toBe(before.revision);
-        expect.soft(after.documents).toEqual(before.documents);
-        expect.soft(after.identity).toEqual(before.identity);
-        expect.soft(after.projection).toEqual(before.projection);
-        expect.soft(after.selection).toEqual(before.selection);
-    });
-
     it('refuses a checkpoint restore whose captured loop was since removed without writing or changing selection', async () => {
         await activateProject('Loop restore');
         await seedProject('loop-base', 60);
@@ -433,39 +397,6 @@ describe('checkpoint project isolation', () => {
                 }),
             ])
         );
-    });
-
-    it('refuses a branch switch whose captured loop was since removed without writing or changing selection', async () => {
-        await activateProject('Loop branches');
-        await seedProject('loop-branch-base', 62);
-        await seedCommittedLoop('track-loop-branch');
-        await createCheckpoint('Loop branch checkpoint');
-        const mainBranchId = versionControlStore.value?.currentBranchId;
-        if (!mainBranchId) {
-            throw new Error('expected the main version branch');
-        }
-        await createBranch('Loop branch');
-        committedLoopStationStore.set({ slots: [] });
-        flushAutomergeStorageWrites();
-        const before = captureProjectSurface();
-        notifications = [];
-
-        expect(switchBranch(mainBranchId)).toBe(false);
-        await notificationBus.waitForIdle();
-        const after = captureProjectSurface();
-
-        expect(after.revision).toBe(before.revision);
-        expect(after.documents).toEqual(before.documents);
-        expect(after.identity).toEqual(before.identity);
-        expect(after.projection).toEqual(before.projection);
-        expect(after.selection).toEqual(before.selection);
-        expect(notifications).toEqual([
-            expect.objectContaining({
-                level: 'warning',
-                message:
-                    'This version cannot be restored because it would drop or orphan committed Loop Station loops.',
-            }),
-        ]);
     });
 
     it('still restores a checkpoint captured by the active project', async () => {

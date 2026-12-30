@@ -13,8 +13,10 @@ import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDevic
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
-import { createTrack, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
+import { createTrack, getArrangementHandlers, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink, createAudioEngine } from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import {
     captureCrumbsEngine,
     ensureCrumbsInstanceFromProject,
@@ -124,6 +126,9 @@ function crumbsTrack(filePath: string | null): Track {
 
 it('keeps Crumbs live across fork and rollback and projects incoming branches before rehydration', async () => {
     fillActionDispatchRegisteredPorts();
+    clearHandlerRegistry();
+    registerHandlerMap(getArrangementHandlers());
+    setCrumbsEventBus({ emit: () => Promise.resolve() });
     configureAutomergeStoragePort(null);
     resetCrdtProjectAuthority('Crumbs retirement branch switch');
     registerCrdtStorageRuntime();

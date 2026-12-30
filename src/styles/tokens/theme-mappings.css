@@ -164,6 +164,15 @@
     --color-screen-lit: #f4c480;
     /* The reference line a reading on a device's screen is compared with. */
     --color-screen-reference: #6b655e;
+    /* A needle scale on a screen: its figures and arc, the arc's high end, and the warmth at the foot. */
+    --color-screen-scale: #e0b174;
+    --color-screen-scale-high: #e0703f;
+    --color-screen-glow: rgba(240, 160, 80, 0.26);
+    /* A level history on a screen: the level going in, a fill behind the level coming out, then the gain
+       reduction's line. */
+    --color-screen-before: #3a3630;
+    --color-screen-before-key: #8d867d;
+    --color-screen-reduction: #f0ae62;
     /* Meter tints are composited over the bed at this alpha; Light uses a higher one so the tints keep 3:1 on the well */
     --screen-dim-alpha: 0.75;
 }

@@ -323,5 +323,11 @@
     --color-screen-heat: #654509;
     --color-screen-lit: #5a2c12;
     --color-screen-reference: #66605a;
+    --color-screen-scale: #5a2c12;
+    --color-screen-scale-high: #9a4318;
+    --color-screen-glow: rgba(240, 160, 80, 0.12);
+    --color-screen-before: #a8a299;
+    --color-screen-before-key: #66605a;
+    --color-screen-reduction: #7c4a12;
     --screen-dim-alpha: 0.85;
 }

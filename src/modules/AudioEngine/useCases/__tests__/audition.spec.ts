@@ -555,8 +555,8 @@ describe('playAuditionNote', () => {
 });
 
 describe('playAuditionNote of a kit pad under solo', () => {
-    const noteOn = vi.fn<(pad: number, velocity: number, midiNote?: number, sampleFrame?: number) => void>();
-    const noteOff = vi.fn<(pad: number) => void>();
+    const noteOn = vi.fn<NonNullable<BuiltinDeviceNode['toasterControls']>['noteOn']>();
+    const noteOff = vi.fn<NonNullable<BuiltinDeviceNode['toasterControls']>['noteOff']>();
 
     /** The solo is planned from the project store itself, past the spec's track store double. */
     async function publish(tracks: Track[]): Promise<void> {

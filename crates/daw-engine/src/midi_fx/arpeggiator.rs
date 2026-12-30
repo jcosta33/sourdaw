@@ -217,6 +217,7 @@ impl Arpeggiator {
                 // about it selects a sound.
                 articulation_id: None,
                 message: MidiChannelMessage::Note,
+                voice_id: None,
             },
         );
         if released {
@@ -353,6 +354,7 @@ impl MidiFx for Arpeggiator {
                     // whatever the instrument last stood on.
                     articulation_id: held.articulation_id,
                     message: MidiChannelMessage::Note,
+                    voice_id: None,
                 },
             );
             if !struck {

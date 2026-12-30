@@ -12,14 +12,12 @@ use crate::predelay_transition::PredelayTransition;
 // followed by an amplifier's tone stack, and every spring emulation puts its
 // filters after the tank for the same reason. Shared with the plate and the
 // FDN so Hi Cut, Lo Cut and Width mean one thing across the Dutch Oven.
-use crate::decay_eq::{one_pole_magnitude, DecayRateEq, NUM_PROBES};
+use crate::decay_eq::{
+    one_pole_magnitude, DecayRateEq, MAX_MULTIPLIER, MIN_MULTIPLIER, NUM_PROBES,
+};
 use crate::output_stage::OutputStage;
 
 const DRIP_ATTACK_SECONDS: f32 = 0.00015;
-
-//
-//
-//
 
 #[derive(Clone)]
 struct Allpass1 {
@@ -40,10 +38,6 @@ impl Allpass1 {
     }
 }
 
-//
-//
-//
-
 /// Number of cascaded allpass filters for dispersion.
 /// More stages = more frequency spread in the chirp.
 const NUM_DISPERSION_STAGES: usize = 80;
@@ -51,11 +45,9 @@ const NUM_DISPERSION_STAGES: usize = 80;
 pub struct SpringReverb {
     sample_rate: f32,
 
-    //
     allpass_cascade: Vec<Allpass1>,
     dispersion_coeff: f32,
 
-    //
     delay_buf: Vec<f32>,
     delay_write: usize,
     delay_len: usize,
@@ -69,7 +61,6 @@ pub struct SpringReverb {
     predelay_pos: usize,
     predelay_transition: PredelayTransition,
 
-    //
     feedback: f32,
     damp_state: f32,
     damping: f32,
@@ -87,13 +78,11 @@ pub struct SpringReverb {
     mod_rate: f32,
     mod_depth: f32,
 
-    //
     pub mix: f32,
 
     /// Wet-path tone and width, shared with the plate and the FDN.
     output: OutputStage,
 
-    //
     drip_envelope: f32,
     drip_decay: f32,
     drip_level: f32,
@@ -186,9 +175,6 @@ impl SpringReverb {
         self.drip_attack_coeff = 1.0 - (-1.0 / (DRIP_ATTACK_SECONDS * self.sample_rate)).exp();
     }
 
-    // The shared DSP parameter layer owns this wire vocabulary and this crate
-    // cannot depend on it, so the names are repeated here; keep them in step
-    // with that owner and the host.
     pub fn set_param(&mut self, name: &str, value: f32) {
         if self.output.set_param(name, value) {
             return;
@@ -234,7 +220,7 @@ impl SpringReverb {
             // engines answer to which id.
             "decay_eq_0" | "decay_eq_1" | "decay_eq_2" | "decay_eq_3" | "decay_eq_4"
             | "decay_eq_5" => {
-                let clamped = value.clamp(0.25, 4.0);
+                let clamped = value.clamp(MIN_MULTIPLIER, MAX_MULTIPLIER);
                 if let Some(band) = crate::decay_eq::band_index_for_name(name) {
                     self.decay_eq.set_band_multiplier(band, clamped);
                 }
@@ -295,7 +281,6 @@ impl SpringReverb {
                 self.drip_level = self.drip_envelope;
             }
 
-            //
             let lfo = (self.mod_phase * TAU).sin();
             self.mod_phase += self.mod_rate / self.sample_rate;
             if self.mod_phase >= 1.0 {
@@ -305,7 +290,6 @@ impl SpringReverb {
             let effective_delay =
                 (self.delay_len as isize + mod_offset).clamp(1, (buf_len - 1) as isize) as usize;
 
-            //
             let read_pos = (self.delay_write + buf_len - effective_delay) % buf_len;
             let delayed = self.delay_buf[read_pos];
 
@@ -316,23 +300,18 @@ impl SpringReverb {
             // same filter would be a tone control that never compounds.
             let feedback_signal = self.decay_eq.process(self.damp_state * self.feedback);
 
-            //
             let mut signal = predelayed + feedback_signal;
             for ap in self.allpass_cascade.iter_mut() {
                 signal = ap.process(signal);
             }
 
-            //
             let truncated = if signal.abs() < 1e-18 { 0.0 } else { signal };
             self.delay_buf[self.delay_write] = truncated;
             self.delay_write = (self.delay_write + 1) % buf_len;
 
-            //
             let wet_l = signal;
-            //
             let wet_r = self.damp_state; // simpler stereo spread
 
-            //
             let drip = self.drip_level * 0.3;
 
             // Output EQ and stereo width, over the whole wet signal including
@@ -341,7 +320,6 @@ impl SpringReverb {
             // the transient brightness it exists to tame.
             let (wet_l, wet_r) = self.output.process(wet_l + drip, wet_r + drip);
 
-            //
             left[i] = dry_l * (1.0 - self.mix) + wet_l * self.mix;
             right[i] = dry_r * (1.0 - self.mix) + wet_r * self.mix;
         }

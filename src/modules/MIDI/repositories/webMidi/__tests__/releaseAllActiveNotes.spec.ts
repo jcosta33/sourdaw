@@ -4,7 +4,7 @@ import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { releaseAllActiveNotes } from '../releaseAllActiveNotes';
 import { activeNotes, channelToNote } from '../state';
 
-import type { WebMidiInstrumentStrip } from '../engineStripAccess';
+import type { NativeLiveNoteRelease, WebMidiInstrumentStrip } from '../engineStripAccess';
 
 function make_strip() {
     const fermenter_note_off = vi.fn<(note: number, sampleFrame?: number) => void>();
@@ -124,7 +124,7 @@ describe('releaseAllActiveNotes', () => {
     });
 
     it('releases a natively voiced note on the body that voiced it', () => {
-        const release_native_note = vi.fn();
+        const release_native_note = vi.fn<(release: NativeLiveNoteRelease) => void>();
         activeNotes.set(createWebMidiNoteKey(2, 64), {
             channel: 2,
             note: 64,
@@ -142,6 +142,7 @@ describe('releaseAllActiveNotes', () => {
             deviceId: 'plug-1',
             note: 64,
             channel: 2,
+            voiceId: 0,
         });
         expect(activeNotes.size).toBe(0);
     });

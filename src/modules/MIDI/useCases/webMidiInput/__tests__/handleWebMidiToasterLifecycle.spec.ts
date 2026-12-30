@@ -183,11 +183,20 @@ function makeNoteOnDependencies(
     };
 }
 
+type ToasterNoteOnCall = (
+    pad: number,
+    velocity: number,
+    midiNote?: number,
+    sampleFrameOrOptions?: number | { sampleFrame?: number; channel?: number; voiceId?: number }
+) => void;
+
+type ToasterNoteOffCall = (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
+
 function installToasterStrips() {
-    const toasterANoteOn = vi.fn<(pad: number, velocity: number, note: number) => void>();
-    const toasterANoteOff = vi.fn<(pad: number) => void>();
-    const toasterBNoteOn = vi.fn<(pad: number, velocity: number, note: number) => void>();
-    const toasterBNoteOff = vi.fn<(pad: number) => void>();
+    const toasterANoteOn = vi.fn<ToasterNoteOnCall>();
+    const toasterANoteOff = vi.fn<ToasterNoteOffCall>();
+    const toasterBNoteOn = vi.fn<ToasterNoteOnCall>();
+    const toasterBNoteOff = vi.fn<ToasterNoteOffCall>();
     const strips = new Map([
         [
             'parent-a',
@@ -340,7 +349,7 @@ describe('Web MIDI Toaster note lifecycle', () => {
 
         await noteOff(1, 61);
 
-        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0);
+        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 1, expect.any(Number));
     });
 
     it.each(SOLO_CASES)(
@@ -408,7 +417,11 @@ describe('Web MIDI Toaster note lifecycle', () => {
 
         await noteOn(1, 61, 100);
 
-        expect(toasterANoteOn).toHaveBeenCalledWith(0, 100, 61, LIVE_DISPATCH_FRAME);
+        expect(toasterANoteOn).toHaveBeenCalledWith(0, 100, 61, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 1,
+            voiceId: expect.any(Number),
+        });
         expect(activeNotes.get(createWebMidiNoteKey(1, 61))).toEqual(
             expect.objectContaining({
                 trackId: 'child-a-0',
@@ -423,7 +436,7 @@ describe('Web MIDI Toaster note lifecycle', () => {
         };
         await noteOff(1, 61);
 
-        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0);
+        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 1, expect.any(Number));
         expect(toasterBNoteOff).not.toHaveBeenCalled();
         expect(activeNotes.size).toBe(0);
     });
@@ -438,15 +451,23 @@ describe('Web MIDI Toaster note lifecycle', () => {
         targetTrackId.value = 'child-b-0';
         await noteOn(2, 61, 80);
 
-        expect(toasterANoteOn).toHaveBeenCalledWith(1, 90, 61, LIVE_DISPATCH_FRAME);
-        expect(toasterBNoteOn).toHaveBeenCalledWith(0, 80, 61, LIVE_DISPATCH_FRAME);
+        expect(toasterANoteOn).toHaveBeenCalledWith(1, 90, 61, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 1,
+            voiceId: expect.any(Number),
+        });
+        expect(toasterBNoteOn).toHaveBeenCalledWith(0, 80, 61, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 2,
+            voiceId: expect.any(Number),
+        });
 
         trackState.value.selectedTrackId = 'child-a-0';
         await noteOff(2, 61);
         await noteOff(1, 61);
 
-        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(1);
-        expect(toasterBNoteOff).toHaveBeenCalledExactlyOnceWith(0);
+        expect(toasterANoteOff).toHaveBeenCalledExactlyOnceWith(1, undefined, 1, expect.any(Number));
+        expect(toasterBNoteOff).toHaveBeenCalledExactlyOnceWith(0, undefined, 2, expect.any(Number));
     });
 
     it('settles the stored route before a same-key retrigger replaces it', async () => {

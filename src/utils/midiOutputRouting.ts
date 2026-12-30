@@ -7,9 +7,22 @@ export type MidiOutputRoutingTrack = {
 
 export type MidiOutputRouteValidation = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
+export type MidiOutputWithholdingTrack = MidiOutputRoutingTrack & {
+    readonly muted?: boolean;
+    readonly sends?: readonly { readonly busId: string; readonly preFader: boolean }[];
+};
+
 /** Whether `track` is a MIDI track eligible to receive routed MIDI events. */
 export function canTrackReceiveMidi(track: { readonly kind: string }): boolean {
     return track.kind === 'midi';
+}
+
+/** Whether a track's own MIDI is withheld, allowing a muted cue send only to a live bus. */
+export function shouldWithholdTrackMidi(track: MidiOutputWithholdingTrack, busTrackIds: ReadonlySet<string>): boolean {
+    if (track.disabled) {
+        return true;
+    }
+    return track.muted === true && !(track.sends ?? []).some((send) => send.preFader && busTrackIds.has(send.busId));
 }
 
 /** Whether routing `sourceTrackId` to `destinationTrackId` would introduce a routing cycle. */
@@ -138,6 +151,35 @@ export function clearInvalidMidiOutputRoutes<TTrack extends MidiOutputRoutingTra
         return [...tracks];
     }
     return tracks.map((track) => (invalidIds.has(track.id) ? { ...track, midiOutputTrackId: null } : track));
+}
+
+/**
+ * Follow a structurally valid route to the first disabled MIDI track on it.
+ * A disabled destination is temporarily withheld, unlike a missing, non-MIDI,
+ * or cyclic route, so live input can still record and release its note.
+ */
+export function resolveDisabledMidiOutputDestinationTrack<TTrack extends MidiOutputRoutingTrack>(
+    tracks: readonly TTrack[],
+    sourceTrack: TTrack
+): TTrack | null {
+    const visited = new Set<string>([sourceTrack.id]);
+    let currentId: string | null | undefined = sourceTrack.midiOutputTrackId;
+    let disabledDestination: TTrack | null = null;
+    while (currentId) {
+        if (visited.has(currentId)) {
+            return null;
+        }
+        visited.add(currentId);
+        const candidate = tracks.find((track) => track.id === currentId);
+        if (!candidate || !canTrackReceiveMidi(candidate)) {
+            return null;
+        }
+        if (candidate.disabled && disabledDestination === null) {
+            disabledDestination = candidate;
+        }
+        currentId = candidate.midiOutputTrackId;
+    }
+    return disabledDestination;
 }
 
 /**

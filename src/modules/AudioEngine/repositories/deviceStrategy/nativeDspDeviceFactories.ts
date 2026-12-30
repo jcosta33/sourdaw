@@ -99,7 +99,7 @@ function bindArticulatedMelodicNotes(node: LevainNodeResult): NoteBoundNode<Leva
     return {
         ...node,
         noteOn: ({ noteOrPad, velocity, sampleFrame, channel, articulationId }) =>
-            node.noteOn(noteOrPad, velocity, sampleFrame, channel, articulationId),
+            node.noteOn(noteOrPad, velocity, sampleFrame, { channel, articulationId }),
         noteOff: ({ noteOrPad, sampleFrame, channel }) => node.noteOff(noteOrPad, sampleFrame, channel),
     };
 }

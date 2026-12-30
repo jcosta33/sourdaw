@@ -15,7 +15,6 @@ import {
     GLUTEN_TOPOLOGY_OWNED_CONTROLS,
     GLUTEN_UNRENDERED_PARAMS,
     glutenBlendStage,
-    glutenCardNotice,
     glutenControlGate,
     glutenStageTwoOptionGate,
 } from '../GlutenTopologyGating';
@@ -522,7 +521,8 @@ describe('Gluten topology gap census', () => {
         for (const gap of GLUTEN_TOPOLOGY_GAPS) {
             for (const param of gap.params) {
                 if (param.kind === 'structural') {
-                    expect(param.note.length, `${gap.topology}/${String(param.paramKey)}`).toBeGreaterThan(40);
+                    const note = param.note(String(param.paramKey));
+                    expect(note.length, `${gap.topology}/${String(param.paramKey)}`).toBeGreaterThan(40);
                 }
             }
         }
@@ -537,8 +537,9 @@ describe('glutenControlGate', () => {
 
         expect(gate.isInert).toBe(true);
         expect(gate.kind).toBe('structural');
-        expect(gate.explanation).toContain('Release does not apply to the Diode topology');
-        expect(gate.explanation).toContain('Recovery');
+        expect(gate.explanation).toBe(
+            'Release comes from Recovery on Diode, in five fixed steps. Choose VCA or FET to use it.'
+        );
     });
 
     it('leaves Release live on VCA', () => {
@@ -572,7 +573,7 @@ describe('glutenControlGate', () => {
         });
 
         expect(gate.isInert).toBe(true);
-        expect(gate.explanation).toContain('the Diode topology, or to the Opto stage behind it');
+        expect(gate.explanation).toContain('on Diode');
     });
 
     it('treats a Stage two amount below the engine’s own threshold as disengaged', () => {
@@ -606,7 +607,7 @@ describe('glutenControlGate', () => {
         // different things about where the product is going.
         const unbuilt = glutenControlGate({ patch: diode, paramKey: 'knee', controlLabel: 'Knee' });
         expect(unbuilt.kind).toBe('unbuilt');
-        expect(unbuilt.explanation).toContain('not implemented on the Diode topology yet');
+        expect(unbuilt.explanation).toContain("Knee isn't built for Diode yet");
 
         const structural = glutenControlGate({ patch: diode, paramKey: 'autoRelease', controlLabel: 'Auto rel' });
         expect(structural.explanation).not.toContain('yet');
@@ -627,6 +628,16 @@ describe('glutenControlGate', () => {
         }
     });
 
+    // The panel draws these two as plain keys, with no gate and no reason to show.
+    it('leaves Delta and Match live on every topology', () => {
+        for (const topology of ALL_TOPOLOGIES) {
+            for (const paramKey of ['deltaListen', 'gainMatchBypass'] as const) {
+                const gate = glutenControlGate({ patch: { ...DEFAULT_PATCH, topology }, paramKey, controlLabel: 'x' });
+                expect(gate.isInert, `${paramKey} on ${topology}`).toBe(false);
+            }
+        }
+    });
+
     it('refuses Link under Dual mono and names the move that brings it back', () => {
         const gate = glutenControlGate({
             patch: { ...DEFAULT_PATCH, stereoMode: 'dual-mono' },
@@ -636,7 +647,7 @@ describe('glutenControlGate', () => {
 
         expect(gate.isInert).toBe(true);
         expect(gate.kind).toBe('overridden');
-        expect(gate.explanation).toContain('Link does nothing on this patch');
+        expect(gate.explanation).toContain('Link does nothing');
         expect(gate.explanation).toContain('Choose Stereo, Mid or Side');
 
         expect(glutenControlGate({ patch: DEFAULT_PATCH, paramKey: 'stereoLink', controlLabel: 'Link' }).isInert).toBe(
@@ -677,6 +688,26 @@ describe('glutenControlGate', () => {
                 glutenControlGate({ patch: { ...flat, scEqGain: 6 }, paramKey, controlLabel: 'EQ Q' }).isInert,
                 paramKey
             ).toBe(false);
+        }
+    });
+
+    it.each([
+        ['scEqFreq', 'SC EQ'],
+        ['scEqQ', 'EQ Q'],
+    ] as const)('names the EQ switch in the remedy of %s only while SC EQ is off', (paramKey, controlLabel) => {
+        const flatOff: GlutenPatch = { ...diode, scEqGain: 0, scEqEnabled: false };
+        const flatOn: GlutenPatch = { ...flatOff, scEqEnabled: true };
+        const note = `${controlLabel} has nothing to shape while EQ Gain is 0 dB.`;
+
+        expect(glutenControlGate({ patch: flatOff, paramKey, controlLabel }).explanation).toBe(
+            `${note} Set EQ Gain first, then turn on SC EQ.`
+        );
+        expect(glutenControlGate({ patch: flatOn, paramKey, controlLabel }).explanation).toBe(
+            `${note} Set EQ Gain first.`
+        );
+
+        for (const flat of [flatOff, flatOn]) {
+            expect(glutenControlGate({ patch: { ...flat, scEqGain: 6 }, paramKey, controlLabel }).isInert).toBe(false);
         }
     });
 
@@ -723,7 +754,7 @@ describe('glutenControlGate', () => {
         const off = glutenControlGate({ patch: named, paramKey: 'recovery', controlLabel: 'Recovery' });
         expect(off.isInert).toBe(true);
         expect(off.kind).toBe('overridden');
-        expect(off.remedy).toBe('Raise Stage 2 above 0% to use this.');
+        expect(off.remedy).toBe('Choose Diode under Then into to use this.');
 
         const on = glutenControlGate({
             patch: { ...named, blendAmount: 0.5 },
@@ -751,28 +782,11 @@ describe('glutenControlGate', () => {
             return glutenControlGate({ patch: diode, paramKey, controlLabel: 'x' }).remedy;
         }
 
-        expect(onDiode('knee')).toBe('Select VCA, or run VCA in Stage two, to use this.');
-        expect(onDiode('release')).toBe('Select VCA or FET, or run one of them in Stage two, to use this.');
+        expect(onDiode('knee')).toBe('Choose VCA to use it.');
+        expect(onDiode('release')).toBe('Choose VCA or FET to use it.');
         // And it is the tail of the explanation, so a `title` reader gets it too.
         const gate = glutenControlGate({ patch: diode, paramKey: 'knee', controlLabel: 'Knee' });
         expect(gate.explanation?.endsWith(gate.remedy ?? '')).toBe(true);
-    });
-
-    it('builds one card line from the controls it is given', () => {
-        const gates = ['knee', 'range'].map((paramKey) =>
-            glutenControlGate({ patch: diode, paramKey: paramKey as keyof GlutenPatch, controlLabel: 'x' })
-        );
-        const notice = glutenCardNotice({ labels: ['Knee', 'Range'], gates });
-
-        // Both names, and the remedy they share stated once rather than twice.
-        expect(notice).toBe('Knee and Range are inert here. Select VCA, or run VCA in Stage two, to use this.');
-
-        expect(
-            glutenCardNotice({
-                labels: ['Threshold'],
-                gates: [glutenControlGate({ patch: diode, paramKey: 'threshold', controlLabel: 'Threshold' })],
-            })
-        ).toBeNull();
     });
 
     it('refuses only the primary’s own chip in the Stage-two chooser', () => {
@@ -784,10 +798,54 @@ describe('glutenControlGate', () => {
         const own = glutenStageTwoOptionGate({ patch: opto, option: 'opto' });
         expect(own.isInert).toBe(true);
         expect(own.kind).toBe('overridden');
-        expect(own.explanation).toContain('already the primary topology');
+        expect(own.explanation).toContain('already the primary type');
 
         for (const option of ['vca', 'fet', 'diode'] as const) {
             expect(glutenStageTwoOptionGate({ patch: opto, option }).isInert, option).toBe(false);
+        }
+    });
+
+    it('keeps every reason to two sentences and 130 characters, with a choice that brings the control back', () => {
+        const controls = [...GLUTEN_SHARED_CONTROLS, ...Object.values(GLUTEN_TOPOLOGY_OWNED_CONTROLS).flat()];
+        const patches: GlutenPatch[] = ALL_TOPOLOGIES.flatMap((topology) =>
+            ALL_TOPOLOGIES.flatMap((blendTopology) =>
+                [0, 0.5].map((blendAmount) => ({
+                    ...DEFAULT_PATCH,
+                    topology,
+                    blendTopology,
+                    blendAmount,
+                    stereoMode: 'dual-mono' as const,
+                    scEqGain: 0,
+                }))
+            )
+        );
+        const reasons = new Set<string>();
+
+        for (const patch of patches) {
+            for (const paramKey of controls) {
+                // The longest label the panel prints is the two-sided Character key.
+                const gate = glutenControlGate({ patch, paramKey, controlLabel: 'Feedback / Feed forward' });
+                if (gate.explanation !== null) {
+                    reasons.add(gate.explanation);
+                }
+                for (const topology of gate.choices ?? []) {
+                    const chosen = glutenControlGate({ patch: { ...patch, topology }, paramKey, controlLabel: 'x' });
+                    expect(chosen.choices, `${String(paramKey)} on ${topology}`).toBeUndefined();
+                }
+            }
+            for (const option of ALL_TOPOLOGIES) {
+                const { explanation } = glutenStageTwoOptionGate({ patch, option });
+                if (explanation !== null) {
+                    reasons.add(explanation);
+                }
+            }
+        }
+
+        expect(reasons.size).toBeGreaterThan(20);
+        for (const reason of reasons) {
+            expect(reason.length, reason).toBeLessThanOrEqual(130);
+            expect(reason.split(/(?<=[.!?])\s+/).length, reason).toBeLessThanOrEqual(2);
+            expect(reason, reason).not.toMatch(/topology|engine|gain computer|`|LA-2A|33609/i);
         }
     });
 

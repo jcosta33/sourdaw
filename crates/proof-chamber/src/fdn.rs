@@ -17,7 +17,7 @@ use crate::decay_curve::{decay_to_rt60_seconds, MAX_RT60_SECONDS, MIN_RT60_SECON
 // below: that stage gives the tail two decay rates either side of 2 kHz, this
 // one gives it six. They compose rather than compete — `damping` still sets the
 // broad HF tilt and the EQ shapes around it.
-use crate::decay_eq::{DecayRateEq, NUM_PROBES};
+use crate::decay_eq::{DecayRateEq, MAX_MULTIPLIER, MIN_MULTIPLIER, NUM_PROBES};
 // `early_late` is a crate-wide contract too, so the tapped delay line is
 // shared and the plate can blend the same early signal against its own
 // tank.
@@ -26,10 +26,6 @@ use crate::early_reflections::EarlyReflections;
 // property; sharing it lets every engine agree on what those controls mean
 // rather than leaving them to one engine's private fields.
 use crate::output_stage::OutputStage;
-
-//
-//
-//
 
 /// In-place Hadamard transform via Fast Walsh-Hadamard (O(N log N)).
 /// Input/output are in `data[0..n]`. Normalizes by 1/sqrt(n).
@@ -61,10 +57,6 @@ fn householder_transform(data: &mut [f32], n: usize) {
         *v -= factor;
     }
 }
-
-//
-//
-//
 
 /// Trial division. Bounded by `sqrt(n)`, so a few dozen `%` for the lengths in
 /// play here, and allocation-free — this runs on the audio thread whenever
@@ -175,10 +167,6 @@ fn fill_delay_lengths(out: &mut [usize], size: f32, sample_rate: f32) {
     );
 }
 
-//
-//
-//
-
 /// Per-delay-line absorptive filter implementing Jot's frequency-dependent decay.
 /// g(f) = 10^(-3 * M / (fs * RT60(f)))
 #[derive(Clone)]
@@ -207,7 +195,6 @@ impl AbsorptiveFilter {
             0.0
         };
 
-        //
         let crossover_hz = 2000.0;
         let coeff = (-TAU * crossover_hz / sample_rate).exp();
 
@@ -276,10 +263,6 @@ impl AbsorptiveFilter {
         (total_real * total_real + total_imag * total_imag).sqrt()
     }
 }
-
-//
-//
-//
 
 const MAX_FDN_CHANNELS: usize = 16;
 const SHIPPED_DAMPING: f32 = 0.3;
@@ -369,12 +352,10 @@ pub struct FdnReverb {
     sample_rate: f32,
     num_channels: usize,
 
-    //
     buffers: Vec<Vec<f32>>,
     write_positions: Vec<usize>,
     delay_lengths: Vec<usize>,
 
-    //
     absorptive_filters: Vec<AbsorptiveFilter>,
 
     /// Per-line Decay Rate EQ, sitting in the same place in the feedback path.
@@ -385,7 +366,6 @@ pub struct FdnReverb {
     /// filter would apply the short lines' shaping to the long ones.
     decay_eqs: Vec<DecayRateEq>,
 
-    //
     mix_buf: [f32; MAX_FDN_CHANNELS],
 
     // Modulation LFOs (incommensurate frequencies)
@@ -393,11 +373,9 @@ pub struct FdnReverb {
     lfo_freqs: [f32; MAX_FDN_CHANNELS],
     mod_depth: f32,
 
-    //
     early_reflections_l: EarlyReflections,
     early_reflections_r: EarlyReflections,
 
-    //
     pub rt60: f32,
     pub rt60_hf: f32,
     /// Normalised 0..0.999 damping. `rt60_hf` is derived from it and the
@@ -409,7 +387,6 @@ pub struct FdnReverb {
     pub early_late_balance: f32, // 0=all early, 1=all late
     pub use_hadamard: bool,
 
-    //
     predelay_buf: Vec<f32>,
     predelay_pos: usize,
     predelay_transition: PredelayTransition,
@@ -578,9 +555,6 @@ impl FdnReverb {
         self.update_absorptive_filters();
     }
 
-    // The shared DSP parameter layer owns this wire vocabulary and this crate
-    // cannot depend on it, so the names are repeated here; keep them in step
-    // with that owner and the host.
     pub fn set_param(&mut self, name: &str, value: f32) {
         if self.output.set_param(name, value) {
             return;
@@ -637,7 +611,7 @@ impl FdnReverb {
             // engines answer to which id.
             "decay_eq_0" | "decay_eq_1" | "decay_eq_2" | "decay_eq_3" | "decay_eq_4"
             | "decay_eq_5" => {
-                let clamped = value.clamp(0.25, 4.0);
+                let clamped = value.clamp(MIN_MULTIPLIER, MAX_MULTIPLIER);
                 if let Some(band) = crate::decay_eq::band_index_for_name(name) {
                     for eq in self.decay_eqs.iter_mut() {
                         eq.set_band_multiplier(band, clamped);
@@ -727,7 +701,6 @@ impl FdnReverb {
             let dry_r = right[i];
             let mono = (dry_l + dry_r) * 0.5;
 
-            //
             let pd_len = self.predelay_buf.len();
             self.predelay_buf[self.predelay_pos % pd_len] = mono;
             let buffer = &self.predelay_buf;
@@ -737,16 +710,13 @@ impl FdnReverb {
                 .read(|delay| buffer[(pos + pd_len - delay) % pd_len]);
             self.predelay_pos = (self.predelay_pos + 1) % pd_len;
 
-            //
             let early_l = self.early_reflections_l.process(predelayed);
             let early_r = self.early_reflections_r.process(predelayed);
 
-            //
             for ch in 0..n {
                 let base_delay = self.delay_lengths[ch];
                 let buf_len = self.buffers[ch].len();
 
-                //
                 let lfo = (self.lfo_phases[ch] * TAU).sin();
                 self.lfo_phases[ch] += self.lfo_freqs[ch] / self.sample_rate;
                 if self.lfo_phases[ch] >= 1.0 {
@@ -780,19 +750,16 @@ impl FdnReverb {
                 }
             }
 
-            //
             if self.use_hadamard && n >= 8 {
                 hadamard_transform(&mut self.mix_buf, n);
             } else {
                 householder_transform(&mut self.mix_buf, n);
             }
 
-            //
             for ch in 0..n {
                 let input_gain = if ch < n / 2 { 1.0 } else { 0.8 }; // slight asymmetry for stereo
                 let sample = predelayed * input_gain + self.mix_buf[ch];
 
-                //
                 let truncated = if sample.abs() < 1e-18 { 0.0 } else { sample };
                 let buf_len = self.buffers[ch].len();
                 self.buffers[ch][self.write_positions[ch]] = truncated;
@@ -816,7 +783,6 @@ impl FdnReverb {
             late_l *= scale;
             late_r *= scale;
 
-            //
             let el = self.early_late_balance;
             let blended_l = early_l * (1.0 - el) + late_l * el;
             let blended_r = early_r * (1.0 - el) + late_r * el;
@@ -827,7 +793,6 @@ impl FdnReverb {
             // down.
             let (wet_l, wet_r) = self.output.process(blended_l, blended_r);
 
-            //
             // Smoothed mix to prevent clicks
             self.smooth_mix += self.smooth_coeff * (self.mix - self.smooth_mix);
             let m = self.smooth_mix;

@@ -1,0 +1,40 @@
+mod capture_ledger;
+mod capture_lifecycle;
+mod command_ring_batch_errors;
+mod effect_ledger_diagnostics;
+mod effects_table;
+mod lifecycle_render;
+mod support;
+mod telemetry_events;
+
+use super::engine_handle_fixture;
+use super::engine_handle_for_command_capture;
+use super::startup::{reserve_engine_instance_id, spawn_with_fallback};
+use super::CommandError;
+use super::DefaultPeriodRetryError;
+use super::EngineStartError;
+use super::GraphBatchError;
+use crate::audio_thread::{observed_audio_thread_handle, OwnerCommand};
+use crate::engine_events::{engine_event_channel, EngineEvent, StreamErrorKind, StreamSide};
+use crate::midi::diagnostics::{
+    active_midi_rt_diagnostics_channel, ActiveMidiRtDiagnosticsSnapshot,
+};
+use crate::midi::note_store::MidiNoteStore;
+use crate::plugin_slot::NativePlugin;
+use crate::scheduler::graph_progress_channel;
+use crate::scheduler::meter_channel;
+use crate::scheduler::transport_position_channel;
+use crate::scheduler::AudioScheduler;
+use crate::scheduler::BuiltinEffectType;
+use crate::scheduler::GraphCommand;
+use crate::scheduler::PluginCore;
+use crate::scheduler::CRUMBS_CAPTURE_RESERVE;
+use crate::scheduler::EFFECT_TABLE_CAPACITY;
+use crate::timeline::timeline_rt_diagnostics_channel;
+use crate::timeline::{ChainEntry, DeviceKind, DeviceParam, TimelineTrack};
+use crate::EngineHandle;
+use rtrb::{Consumer, Producer, RingBuffer};
+use std::any::Any;
+use std::cell::RefCell;
+use std::sync::atomic::Ordering;
+use triple_buffer::Input;

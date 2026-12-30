@@ -561,20 +561,58 @@ impl CrumbsPluginSlot {
     }
 
     /// Hand one engine event to the sampler as the command it names. The
-    /// sampler voices keys only, so a channel message names none.
+    /// sampler voices keys with their channel and source voice identity, so a
+    /// release cannot cut a same-pitch voice from another source or channel.
     fn dispatch_note(&mut self, event: &MidiNoteEvent) {
         if !event.is_note() {
             return;
         }
+        let channel = u8::try_from(event.channel)
+            .ok()
+            .filter(|channel| *channel < 16);
         if event.is_note_on {
-            self.engine.handle_command(CrumbsCommand::NoteOn {
-                note: event.note,
-                velocity: event.velocity,
-            });
+            if let Some(voice_id) = event.voice_id {
+                self.engine.handle_command(CrumbsCommand::NoteOnWithVoice {
+                    note: event.note,
+                    velocity: event.velocity,
+                    channel: channel.unwrap_or(0),
+                    voice_id,
+                });
+            } else if let Some(channel) = channel {
+                self.engine
+                    .handle_command(CrumbsCommand::NoteOnWithChannel {
+                        note: event.note,
+                        velocity: event.velocity,
+                        channel,
+                    });
+            } else {
+                self.engine.handle_command(CrumbsCommand::NoteOn {
+                    note: event.note,
+                    velocity: event.velocity,
+                });
+            }
             return;
         }
-        self.engine
-            .handle_command(CrumbsCommand::NoteOff { note: event.note });
+        if let Some(0) = event.voice_id {
+            self.engine
+                .handle_command(CrumbsCommand::NoteOff { note: event.note });
+            return;
+        }
+        if let Some(voice_id) = event.voice_id {
+            self.engine.handle_command(CrumbsCommand::NoteOffWithVoice {
+                note: event.note,
+                voice_id,
+            });
+        } else if let Some(channel) = channel {
+            self.engine
+                .handle_command(CrumbsCommand::NoteOffWithChannel {
+                    note: event.note,
+                    channel,
+                });
+        } else {
+            self.engine
+                .handle_command(CrumbsCommand::NoteOff { note: event.note });
+        }
     }
 }
 

@@ -25,7 +25,6 @@ vi.mock('../../stores/toasterStore', () => ({
     },
 }));
 
-import { getSoundLock } from '../soundLocks/getSoundLock';
 import { setSoundLock } from '../soundLocks/setSoundLock';
 
 function freshKit(): Instances {
@@ -65,16 +64,9 @@ describe('soundLocks', () => {
         expect(step.soundLock).toBeUndefined();
     });
 
-    it('getSoundLock reads the current lock', () => {
-        mockStore.value![DEVICE_ID]!.kit.patterns[0]!.tracks[0]!.steps[0]!.soundLock = 'snare-808';
-        expect(getSoundLock(DEVICE_ID, 0, 0)).toBe('snare-808');
-        expect(getSoundLock(DEVICE_ID, 0, 1)).toBeNull();
-    });
-
-    it('all helpers tolerate missing pattern / track', () => {
+    it('setSoundLock ignores a missing pattern', () => {
         mockStore.value = { [DEVICE_ID]: { kit: { activePatternId: 'p1', patterns: [] } } };
         setSoundLock(DEVICE_ID, 0, 0, 'kick-808');
         expect(setMock).not.toHaveBeenCalled();
-        expect(getSoundLock(DEVICE_ID, 0, 0)).toBeNull();
     });
 });
