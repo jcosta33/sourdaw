@@ -12970,11 +12970,6 @@
             "count": 1
         }
     },
-    "src/modules/Routing/presentations/views/RoutingMatrix.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Routing/stores/sidechainStore.ts": {
         "eslint/complexity": {
             "count": 1

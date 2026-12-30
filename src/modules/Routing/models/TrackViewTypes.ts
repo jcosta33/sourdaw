@@ -23,4 +23,5 @@ export type Track = {
     outputId: string;
     parentId: string | null;
     hidden: boolean;
+    collapsed: boolean;
 };

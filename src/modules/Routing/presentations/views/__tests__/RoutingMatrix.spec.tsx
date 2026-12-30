@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { selectTrackRevealingHidden } from '#/modules/Arrangement/useCases';
 import { executeAppAction } from '#/modules/Command/useCases';
 
 import { useTracks } from '../../hooks/useTracks';
@@ -9,6 +10,11 @@ import { RoutingMatrix } from '../RoutingMatrix';
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: vi.fn(),
+}));
+
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    selectTrackRevealingHidden: vi.fn(),
 }));
 
 vi.mock('../../hooks/useTracks', () => ({
@@ -25,16 +31,45 @@ type TrackFixture = {
     outputId: string;
     parentId: string | null;
     hidden: boolean;
+    collapsed: boolean;
 };
 
-const track = (over: Partial<TrackFixture> & Pick<TrackFixture, 'id' | 'name' | 'kind'>): TrackFixture => ({
+const track =(over: Partial<TrackFixture> & Pick<TrackFixture, 'id' | 'name' | 'kind'>): TrackFixture => ({
     color: '#888',
     sends: [],
     outputId: 'master',
     parentId: null,
     hidden: false,
+    collapsed: false,
     ...over,
 });
+
+const findMarks = (mark: string, lineId: string): Element[] =>
+    Array.from(document.querySelectorAll(`[data-mark="${mark}"][data-line="${lineId}"]`));
+
+const findOutputRow = (lineId: string): string | null | undefined =>
+    findMarks('output', lineId)[0]?.getAttribute('data-row');
+
+const kit = (levels: [number, number]): TrackFixture[] => [
+    track({ id: 'kit', name: 'Kit', kind: 'folder', collapsed: true }),
+    track({
+        id: 'clap',
+        name: 'Clap',
+        kind: 'audio',
+        parentId: 'kit',
+        outputId: 'kit',
+        sends: [{ busId: 'bus-1', level: levels[0], preFader: false }],
+    }),
+    track({
+        id: 'hat',
+        name: 'Hat',
+        kind: 'audio',
+        parentId: 'kit',
+        outputId: 'kit',
+        sends: [{ busId: 'bus-1', level: levels[1], preFader: false }],
+    }),
+    track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
+];
 
 const mockTracks = (tracks: TrackFixture[]): void => {
     vi.mocked(useTracks).mockReturnValue({ tracks, selectedTrackId: null });
@@ -50,7 +85,7 @@ describe('RoutingMatrix', () => {
         ]);
     });
 
-    it('renders one destination column per bus plus a Master column, excluding folders', () => {
+    it('names each bus rail and the Master bar, leaving out a folder that takes no output', () => {
         mockTracks([
             track({ id: 'src-1', name: 'Kick', kind: 'audio' }),
             track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
@@ -59,16 +94,12 @@ describe('RoutingMatrix', () => {
 
         render(<RoutingMatrix />);
 
-        // Drum Bus appears both as a destination column and (being a bus) a
-        // source row, so assert at least one occurrence.
-        expect(screen.getAllByText('Drum Bus').length).toBeGreaterThan(0);
+        expect(screen.getByText('Drum Bus')).toBeInTheDocument();
         expect(screen.getByText('Master')).toBeInTheDocument();
-        // A folder is never a routing endpoint anywhere in the app; it must not
-        // appear as a destination column (nor as a source row).
         expect(screen.queryByText('Group Folder')).not.toBeInTheDocument();
     });
 
-    it('includes bus tracks as source rows so bus sends are routable', () => {
+    it('includes bus tracks as sources so bus sends are routable', () => {
         mockTracks([
             track({
                 id: 'bus-1',
@@ -81,11 +112,11 @@ describe('RoutingMatrix', () => {
 
         render(<RoutingMatrix />);
 
-        // The send FROM the Drum Bus row TO the Reverb Bus proves buses are rows.
+        // The send FROM the Drum Bus TO the Reverb Bus proves buses are sources.
         expect(screen.getByRole('button', { name: 'Disconnect send Drum Bus → Reverb Bus' })).toBeInTheDocument();
     });
 
-    it('does not render a folder as a source row', () => {
+    it('does not draw an open folder that takes no output', () => {
         mockTracks([
             track({ id: 'folder-1', name: 'Group Folder', kind: 'folder' }),
             track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
@@ -110,8 +141,9 @@ describe('RoutingMatrix', () => {
         render(<RoutingMatrix />);
 
         const cell = screen.getByRole('button', { name: 'Disconnect send Kick → Drum Bus' });
-        expect(cell.textContent).toBe('●');
+        expect(cell).toHaveAttribute('title', 'Send -4.4 dB, click to remove');
         expect(cell).not.toBeDisabled();
+        expect(findMarks('send', 'src-1')).toHaveLength(1);
     });
 
     it('dispatches one addSend action at unit level when a disconnected send cell is clicked', () => {
@@ -181,18 +213,25 @@ describe('RoutingMatrix', () => {
     });
 
     it('renders an output edge distinctly and does not stack a send where the output already routes', () => {
-        // Kick's OUTPUT routes to Drum Bus. The cell must show the output edge
-        // (distinct cyan ▸ glyph), be read-only, and never let a click add a
+        // Kick's OUTPUT routes to Drum Bus. The crossing must show the output dot
+        // rather than a send block, be read-only, and never let a click add a
         // second, duplicate signal path via setSend.
         mockTracks([
-            track({ id: 'src-1', name: 'Kick', kind: 'audio', outputId: 'bus-1' }),
+            track({
+                id: 'src-1',
+                name: 'Kick',
+                kind: 'audio',
+                outputId: 'bus-1',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+            }),
             track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
         ]);
 
         render(<RoutingMatrix />);
 
         const outputCell = screen.getByRole('button', { name: 'Kick output routed to Drum Bus' });
-        expect(outputCell.textContent).toBe('▸');
+        expect(findOutputRow('src-1')).toBe('bus-1');
+        expect(findMarks('send', 'src-1')).toHaveLength(0);
         expect(outputCell).toBeDisabled();
 
         fireEvent.click(outputCell);
@@ -215,15 +254,15 @@ describe('RoutingMatrix', () => {
         });
     });
 
-    it('shows the Master output cell as the current output and disables it when already routed to master', () => {
+    it('ends a line on the Master bar and disables that place when already routed to master', () => {
         render(<RoutingMatrix />);
 
         const masterCell = screen.getByRole('button', { name: 'Kick output routed to Master' });
         expect(masterCell).toBeDisabled();
-        expect(masterCell.textContent).toBe('▸');
+        expect(findOutputRow('src-1')).toBe('master');
     });
 
-    it('renders a dash for the self cell where a bus source meets its own destination column', () => {
+    it('puts no control where a bus meets its own rail', () => {
         mockTracks([
             track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
             track({ id: 'bus-2', name: 'Reverb Bus', kind: 'bus' }),
@@ -231,9 +270,8 @@ describe('RoutingMatrix', () => {
 
         render(<RoutingMatrix />);
 
-        // Drum Bus → Drum Bus is a self cell (dash), never a clickable route.
         expect(screen.queryByRole('button', { name: /Drum Bus → Drum Bus/ })).not.toBeInTheDocument();
-        expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+        expect(screen.getByRole('button', { name: 'Connect send Drum Bus → Reverb Bus' })).toBeEnabled();
     });
 
     // FX-2: the guard in setSend rejects loop-closing edges, so the cell must
@@ -275,5 +313,124 @@ describe('RoutingMatrix', () => {
             type: 'addSend',
             payload: { trackId: 'src-1', busId: 'bus-2', level: 1 },
         });
+    });
+
+    it('draws a closed folder as one column whose sends a press cannot change', () => {
+        mockTracks(kit([0.5, 0.5]));
+
+        render(<RoutingMatrix />);
+
+        expect(screen.getByRole('button', { name: 'Kit, 2 column, select track' })).toBeInTheDocument();
+        expect(document.querySelectorAll('[data-mark="column"]')).toHaveLength(1);
+        expect(screen.queryByRole('button', { name: /Clap|Hat/ })).not.toBeInTheDocument();
+        expect(findMarks('send', 'kit')).toHaveLength(1);
+        expect(findMarks('several-levels', 'kit')).toHaveLength(0);
+        expect(findOutputRow('kit')).toBe('master');
+
+        const inert = screen.getByRole('button', { name: 'Kit: open the folder to change its sends' });
+        expect(inert).toBeDisabled();
+        expect(inert).toHaveAttribute('title', 'Open the folder to change its sends');
+        fireEvent.click(inert);
+        expect(executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('marks a bundled send whose tracks differ in level', () => {
+        mockTracks(kit([0.5, 0.25]));
+
+        render(<RoutingMatrix />);
+
+        expect(findMarks('several-levels', 'kit')).toHaveLength(1);
+    });
+
+    it('gives a track in nested closed folders to the outermost one', () => {
+        mockTracks([
+            track({ id: 'outer', name: 'Outer', kind: 'folder', collapsed: true }),
+            track({ id: 'inner', name: 'Inner', kind: 'folder', collapsed: true, parentId: 'outer' }),
+            track({ id: 'src-1', name: 'Kick', kind: 'audio', parentId: 'inner' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        expect(screen.getByRole('button', { name: 'Outer, 1 column, select track' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Inner|Kick/ })).not.toBeInTheDocument();
+    });
+
+    it('ends a track that outputs to an open folder on that folder row and offers Master', () => {
+        mockTracks([
+            track({ id: 'folder-1', name: 'Group Folder', kind: 'folder' }),
+            track({ id: 'src-1', name: 'Kick', kind: 'audio', parentId: 'folder-1', outputId: 'folder-1' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        expect(screen.getByRole('button', { name: 'Kick output routed to Group Folder' })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: 'Kick output routed to Master' })).not.toBeInTheDocument();
+        expect(findOutputRow('src-1')).toBe('folder-1');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Route Kick output to Master' }));
+        expect(executeAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setTrackOutput',
+            payload: { trackId: 'src-1', outputId: 'master', expectedOutputId: 'folder-1' },
+        });
+    });
+
+    it('removes a send from a bus to a bus whose rail is above its own', () => {
+        mockTracks([
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
+            track({
+                id: 'bus-2',
+                name: 'Reverb Bus',
+                kind: 'bus',
+                sends: [{ busId: 'bus-1', level: 1, preFader: true }],
+            }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const send = screen.getByRole('button', { name: 'Disconnect send Reverb Bus → Drum Bus' });
+        expect(send).toHaveAttribute('title', 'Send 0.0 dB pre, click to remove');
+        fireEvent.click(send);
+        expect(executeAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'removeSend',
+            payload: { trackId: 'bus-2', busId: 'bus-1', expectedLevel: 1, expectedPreFader: true },
+        });
+    });
+
+    it('selects a track from its column name and a bus from its rail name', () => {
+        render(<RoutingMatrix />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Kick column, select track' }));
+        expect(selectTrackRevealingHidden).toHaveBeenLastCalledWith('src-1');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Drum Bus row, select track' }));
+        expect(selectTrackRevealingHidden).toHaveBeenLastCalledWith('bus-1');
+    });
+
+    it('draws a hidden track at half strength beside a shown one', () => {
+        mockTracks([
+            track({ id: 'src-1', name: 'Kick', kind: 'audio', hidden: true }),
+            track({ id: 'src-2', name: 'Snare', kind: 'audio' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        expect(findMarks('output', 'src-1')[0]?.parentElement).toHaveAttribute('opacity', '0.5');
+        expect(findMarks('output', 'src-2')[0]?.parentElement).toHaveAttribute('opacity', '1');
+    });
+
+    it('says there are no buses yet when tracks run straight to Master', () => {
+        mockTracks([track({ id: 'src-1', name: 'Kick', kind: 'audio' })]);
+
+        render(<RoutingMatrix />);
+
+        expect(screen.getByText('No buses yet')).toBeInTheDocument();
+    });
+
+    it('says there is no routing to display without tracks', () => {
+        mockTracks([]);
+
+        render(<RoutingMatrix />);
+
+        expect(screen.getByText('No routing to display')).toBeInTheDocument();
     });
 });

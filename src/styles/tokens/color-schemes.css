@@ -336,4 +336,14 @@
     --color-screen-before-key: #66605a;
     --color-screen-reduction: #7c4a12;
     --screen-dim-alpha: 0.85;
+
+    --color-routing-floor: #c9c4bd;
+    --color-routing-rail: #c5c0b8;
+    --color-routing-bar-line: rgba(48, 42, 36, 0.3);
+    --color-routing-gap: rgba(58, 46, 34, 0.34);
+    --color-routing-master-top: #a86c47;
+    --color-routing-master-mid: #8a5534;
+    --color-routing-master-bottom: #6b4027;
+    --color-routing-pointed: #1d1208;
+    --routing-selected-weight: 20%;
 }
