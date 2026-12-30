@@ -14,6 +14,7 @@ import {
 } from '#/modules/Grinder/stores';
 import { GRINDER_PRESETS, importGrinderNeuralModels, loadGrinderPatchWithAudio } from '#/modules/Grinder/useCases';
 
+import { GRINDER_AUDIO_PARAM_NAMES } from '../models/GrinderRuntimeControl';
 import { importWorkletProcessor } from '../testing/importWorkletProcessor';
 import { shippedWasmModule } from '../testing/shippedWasmModules';
 import {
@@ -99,6 +100,34 @@ function createWorkletNode(context: unknown, name: string, options?: AudioWorkle
     const port = node.port;
     if (typeof port !== 'object' || port === null) {
         throw new Error('Harness worklet port is invalid');
+    }
+    if (name === 'grinder-processor') {
+        if (!('parameters' in node) || !(node.parameters instanceof Map) || !('processor' in node)) {
+            throw new Error('Harness worklet controls are unavailable');
+        }
+        const processor = node.processor;
+        if (typeof processor !== 'object' || processor === null || !('process' in processor)) {
+            throw new Error('Harness processor is unavailable');
+        }
+        const process = processor.process;
+        if (typeof process !== 'function') {
+            throw new Error('Harness processor has no process method');
+        }
+        const values: Record<string, Float32Array> = {};
+        for (const key of GRINDER_AUDIO_PARAM_NAMES) {
+            node.parameters.set(key, {
+                setTargetAtTime(value: number) {
+                    values[key] = Float32Array.of(value);
+                },
+            });
+        }
+        Object.defineProperty(node, 'processor', {
+            value: {
+                process(inputs: Float32Array[][], outputs: Float32Array[][]) {
+                    return process.call(processor, inputs, outputs, values);
+                },
+            },
+        });
     }
     const events = new EventTarget();
     let onmessage: ((event: MessageEvent) => void) | null = null;
@@ -198,10 +227,15 @@ async function render(parameters: Record<string, number>) {
     if (!frameDescriptor) {
         throw new Error('Harness frame clock is missing');
     }
+    const savedFrameDescriptor = frameDescriptor;
     class OfflineContext extends harness.OfflineAudioContext {
-        override startRendering() {
-            Object.defineProperty(globalThis, 'currentFrame', frameDescriptor);
-            return super.startRendering();
+        constructor(...args: ConstructorParameters<typeof harness.OfflineAudioContext>) {
+            super(...args);
+            const startRendering = this.startRendering.bind(this);
+            this.startRendering = () => {
+                Object.defineProperty(globalThis, 'currentFrame', savedFrameDescriptor);
+                return startRendering();
+            };
         }
     }
     Object.defineProperty(globalThis, 'currentFrame', { configurable: true, value: 0 });
