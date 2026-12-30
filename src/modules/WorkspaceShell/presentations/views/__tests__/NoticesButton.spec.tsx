@@ -13,6 +13,9 @@ import { StatusBar } from '../StatusBar';
 vi.mock('#/modules/WorkspaceShell/presentations/hooks/useStatusBarMetrics', () => ({
     useStatusBarMetrics: () => {},
 }));
+vi.mock('#/modules/WorkspaceShell/presentations/hooks/useMasterLevel', () => ({
+    useMasterLevel: () => {},
+}));
 
 const notifyHandlerRef: { current: null | ((payload: NotifyPayload) => void) } = { current: null };
 
