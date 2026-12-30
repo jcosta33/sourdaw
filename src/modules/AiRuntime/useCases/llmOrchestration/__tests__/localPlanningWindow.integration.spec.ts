@@ -672,7 +672,9 @@ it.each([20, 40])('admits Explain for a %i-track local project', async (trackCou
     const revision = captureProjectRevision();
     const attempts: ProviderAttemptAdmission[] = [];
     completion.mockResolvedValue(
-        JSON.stringify([{ id: 'answer', name: 'answer.respond', arguments: { answer: 'Project structure described.' } }])
+        JSON.stringify([
+            { id: 'answer', name: 'answer.respond', arguments: { answer: 'Project structure described.' } },
+        ])
     );
 
     const result = await parsePromptToActions({
