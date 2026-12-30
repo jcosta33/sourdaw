@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Bottom Dock — Setlist & Loop Station', () => {
     test.beforeEach(async ({ page }) => {
@@ -14,7 +14,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
         });
 
         test('Can arm and disarm the loop station with state change', async ({ page }) => {
-            const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+            const arm = page.getByRole('button', { name: 'Arm keys', exact: true });
             await expect(arm).toHaveAttribute('aria-pressed', 'false');
             await arm.click();
             await expect(arm).toHaveAttribute('aria-pressed', 'true', { timeout: 5000 });
@@ -24,7 +24,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
         });
 
         test('Arming a project with no launchable track shows the empty state and no slots grid', async ({ page }) => {
-            const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+            const arm = page.getByRole('button', { name: 'Arm keys', exact: true });
             await expect(arm).toHaveAttribute('aria-pressed', 'false');
             await arm.click();
             await expect(arm).toHaveAttribute('aria-pressed', 'true', { timeout: 5000 });
@@ -34,8 +34,9 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
         });
 
         test('Arming reveals the loop slots grid with a Create-row control', async ({ page }) => {
-            await add_midi_track(page);
-            const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+            // Only an audio track has a column before it holds a loop.
+            await page.locator('button').filter({ hasText: 'Audio' }).filter({ hasText: 'Record or import' }).click();
+            const arm = page.getByRole('button', { name: 'Arm keys', exact: true });
             await expect(arm).toHaveAttribute('aria-pressed', 'false');
             await arm.click();
             await expect(arm).toHaveAttribute('aria-pressed', 'true', { timeout: 5000 });

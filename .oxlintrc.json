@@ -832,7 +832,6 @@
                 "src/modules/ProofChamber/presentations/views/__tests__/proofChamberAlgorithmGating.spec.tsx",
                 "src/modules/SampleLibrary/repositories/libraryAssetMappings.ts",
                 "src/modules/SampleLibrary/useCases/connectFolder/__tests__/scanBrowserDirectory.spec.ts",
-                "src/modules/SessionLauncher/presentations/views/LoopStationPanel.tsx",
                 "src/modules/SessionLauncher/presentations/views/SessionView.tsx",
                 "src/modules/Setlist/useCases/setlist/__tests__/goToItem.spec.ts",
                 "src/modules/Synth/engine/scheduleBuiltinSynthNote.ts",

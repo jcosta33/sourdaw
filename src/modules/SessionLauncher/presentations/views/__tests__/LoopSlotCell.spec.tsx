@@ -1,0 +1,246 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
+
+import { LoopSlotCell } from '../LoopSlotCell';
+
+import type { LoopSlot } from '../../../stores/loopStationStore';
+
+const mocks = vi.hoisted(() => ({
+    clearSlot: vi.fn(),
+    createSlot: vi.fn(),
+    executeUserAppAction: vi.fn(),
+    stopSlot: vi.fn(),
+    triggerSlot: vi.fn(),
+}));
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: mocks.executeUserAppAction,
+}));
+vi.mock('#/modules/Transport/stores', () => ({ playheadPositionRef: { current: 0 } }));
+vi.mock('../../../useCases/loopStation/createSlotPlaybackProgressReader', () => ({
+    createSlotPlaybackProgressReader: () => null,
+}));
+vi.mock('../../../useCases/loopStation/clearSlot', () => ({ clearSlot: mocks.clearSlot }));
+vi.mock('../../../useCases/loopStation/createSlot', () => ({ createSlot: mocks.createSlot }));
+vi.mock('../../../useCases/loopStation/stopSlot', () => ({ stopSlot: mocks.stopSlot }));
+vi.mock('../../../useCases/loopStation/triggerSlot', () => ({ triggerSlot: mocks.triggerSlot }));
+
+const layer = { id: 'layer', layerIndex: 0, recordedAt: '', muted: false, volume: 1 };
+
+function slotWith(overrides: Partial<LoopSlot> = {}): LoopSlot {
+    return {
+        id: 'slot-1',
+        trackId: 't1',
+        row: 0,
+        column: 0,
+        state: 'stopped',
+        lengthBeats: 4,
+        layers: [layer],
+        loopCount: 0,
+        volume: 1,
+        quantize: true,
+        fadeBeats: 0,
+        ...overrides,
+    };
+}
+
+function cell(slot: LoopSlot | undefined, canStartCapture = true) {
+    return (
+        <TooltipProvider>
+            <button type="button">Elsewhere</button>
+            <LoopSlotCell
+                trackId="t1"
+                trackName="Drums"
+                canStartCapture={canStartCapture}
+                row={0}
+                slot={slot}
+                numerator={4}
+                beatsPerBar={4}
+                discretePlayheadPosition={0}
+            />
+        </TooltipProvider>
+    );
+}
+
+const group = () => screen.getByRole('group', { name: 'Slot 1 on Drums' });
+const undoKey = () => screen.getByRole('button', { name: 'Undo last layer on slot 1 for Drums' });
+const moreKey = () => screen.getByRole('button', { name: 'More actions for slot 1 on Drums' });
+const feedbackSlider = () => screen.getByRole('slider', { name: 'Overdub feedback for Drums, slot 1' });
+
+function focus(element: HTMLElement): void {
+    act(() => element.focus());
+}
+
+describe('LoopSlotCell', () => {
+    beforeEach(() => {
+        mocks.clearSlot.mockResolvedValue(undefined);
+        mocks.createSlot.mockResolvedValue(undefined);
+        mocks.executeUserAppAction.mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.clearAllMocks();
+    });
+
+    it('is the same element before and after its slot exists, and keeps the focus New slot gave it', () => {
+        const view = render(cell(undefined));
+        const before = group();
+        const create = screen.getByRole('button', { name: 'Create loop slot row 1 on Drums' });
+        expect(create).toHaveTextContent('New slot');
+        focus(create);
+
+        fireEvent.click(create);
+
+        expect(mocks.createSlot).toHaveBeenCalledExactlyOnceWith('t1', 0, 0);
+        expect(before).toHaveFocus();
+        view.rerender(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
+        expect(group()).toBe(before);
+        expect(before).toHaveFocus();
+    });
+
+    it('draws an empty slot with a disabled Play and no Undo or More', () => {
+        render(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
+
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeDisabled();
+        expect(screen.queryByRole('button', { name: /undo last layer/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /more actions/i })).not.toBeInTheDocument();
+    });
+
+    it('plays from a stopped slot and stops a playing one with the same key', () => {
+        const view = render(cell(slotWith()));
+        const disc = screen.getByRole('button', { name: 'Play slot 1 on Drums' });
+        fireEvent.click(disc);
+        expect(mocks.triggerSlot).toHaveBeenCalledExactlyOnceWith('slot-1');
+
+        view.rerender(cell(slotWith({ state: 'playing' })));
+        expect(screen.getByRole('button', { name: 'Stop slot 1 on Drums' })).toBe(disc);
+        fireEvent.click(disc);
+        expect(mocks.stopSlot).toHaveBeenCalledExactlyOnceWith('slot-1');
+    });
+
+    it('takes focus when stopping a slot with nothing recorded disables the disc', () => {
+        const view = render(cell(slotWith({ state: 'waiting', layers: [], lengthBeats: 0 })));
+        focus(screen.getByRole('button', { name: 'Stop slot 1 on Drums' }));
+
+        view.rerender(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
+
+        expect(group()).toHaveFocus();
+    });
+
+    it('says why a first capture cannot start, and stops saying it once the track is armed', () => {
+        const slot = slotWith({ state: 'empty', layers: [], lengthBeats: 0 });
+        const view = render(cell(slot, false));
+        expect(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' })).toBeDisabled();
+        expect(screen.getByText('Arm the track to record')).toBeInTheDocument();
+
+        view.rerender(cell(slot, true));
+
+        expect(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' })).toBeEnabled();
+        expect(screen.queryByText('Arm the track to record')).not.toBeInTheDocument();
+    });
+
+    it('moves focus to More when a focused Undo goes', () => {
+        const view = render(cell(slotWith()));
+        focus(undoKey());
+
+        view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
+
+        expect(screen.queryByRole('button', { name: /undo last layer/i })).not.toBeInTheDocument();
+        expect(moreKey()).toHaveFocus();
+    });
+
+    it('moves focus to the cell when a focused Undo goes together with More', () => {
+        const view = render(cell(slotWith()));
+        focus(undoKey());
+
+        view.rerender(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
+
+        expect(group()).toHaveFocus();
+    });
+
+    it('leaves focus alone on a re-render, and when Undo goes while something else has it', () => {
+        const view = render(cell(slotWith()));
+        focus(undoKey());
+        view.rerender(cell(slotWith({ lengthBeats: 8 })));
+        expect(undoKey()).toHaveFocus();
+
+        const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+        focus(elsewhere);
+        view.rerender(cell(slotWith({ overdubHistory: 'redo' })));
+
+        expect(elsewhere).toHaveFocus();
+    });
+
+    it('presses More in while its menu is open and closes it after Redo', () => {
+        render(cell(slotWith({ overdubHistory: 'redo' })));
+        const more = moreKey();
+        expect(more).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(more);
+        expect(more).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Redo last layer on slot 1 for Drums' }));
+
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            { type: 'toggleLoopRecord', payload: { slotId: 'slot-1', direction: 'redo' } },
+            { skipMacroRecording: true }
+        );
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('clears from the menu and leaves focus on the cell, not on More', () => {
+        vi.useFakeTimers();
+        render(cell(slotWith()));
+        fireEvent.click(moreKey());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' }));
+        act(() => {
+            vi.runAllTimers();
+        });
+
+        expect(mocks.clearSlot).toHaveBeenCalledExactlyOnceWith('slot-1');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(group()).toHaveFocus();
+    });
+
+    it('offers no feedback for a slot with no layers', () => {
+        render(cell(slotWith({ state: 'recording', layers: [], lengthBeats: 0 })));
+        fireEvent.click(moreKey());
+
+        expect(screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' })).toBeEnabled();
+        expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+    });
+
+    it('keeps a lowered feedback through closing the menu, marks More and overdubs with it', () => {
+        render(cell(slotWith({ state: 'playing' })));
+        expect(screen.queryByTestId('loop-slot-feedback-lamp')).not.toBeInTheDocument();
+        fireEvent.click(moreKey());
+        expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '100%');
+
+        fireEvent.keyDown(feedbackSlider(), { key: 'ArrowLeft' });
+        expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '99%');
+        fireEvent.click(moreKey());
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        expect(screen.getByTestId('loop-slot-feedback-lamp')).toBeInTheDocument();
+        // The tooltip's words, which the shared test setup renders in place.
+        expect(screen.getByText('Overdub feedback 99%')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' }));
+        expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'toggleLoopRecord',
+            payload: { slotId: 'slot-1', feedback: 99 },
+        });
+    });
+
+    it('presses Finish in without announcing a toggle', () => {
+        render(cell(slotWith({ state: 'overdubbing', overdubHistory: 'pending' })));
+        const finish = screen.getByRole('button', { name: 'Finish slot 1 on Drums' });
+
+        expect(finish).toHaveAttribute('data-finish');
+        expect(finish).not.toHaveAttribute('aria-pressed');
+    });
+});

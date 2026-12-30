@@ -53,7 +53,7 @@ export async function openLoopStationWithStereoInput(
         await expect(sync).toHaveAttribute('aria-pressed', 'false');
         await expect(region.getByText('Free', { exact: true })).toBeVisible();
     }
-    const arm = region.getByRole('button', { name: 'Arm loop station', exact: true });
+    const arm = region.getByRole('button', { name: 'Arm keys', exact: true });
     await expect(arm).toHaveAttribute('aria-pressed', 'false');
     await arm.click();
     await expect(arm).toHaveAttribute('aria-pressed', 'true');

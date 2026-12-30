@@ -96,7 +96,7 @@ describe('a key that turns default', () => {
     it('finds the keys it is there to read', () => {
         const announced = keys.map((key) => `${key.file}: ${key.state ?? 'unannounced'}`);
 
-        expect(announced).toContain('modules/SessionLauncher/presentations/views/LoopStationPanel.tsx: aria-pressed');
+        expect(announced).toContain('modules/Arrangement/presentations/views/TimelineClipNavigator.tsx: aria-pressed');
         expect(announced).toContain('modules/TimelineEditor/presentations/views/ClipView.tsx: aria-pressed');
         expect(announced).toContain(
             'modules/TimelineEditor/presentations/views/ClipView/PianoRollNoteNavigator.tsx: aria-expanded'

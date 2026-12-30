@@ -16,6 +16,19 @@ export function formatBarBeat(positionBeats: number, numerator: number): string 
     return `${bar}.${beat}`;
 }
 
+/** A loop's own length: in bars when it is a whole number of them, else in beats, and nothing while unset. */
+export function formatLoopLength(lengthBeats: number, beatsPerBar: number): string {
+    if (lengthBeats <= 0) {
+        return '';
+    }
+    const beats = Math.round(lengthBeats * 100) / 100;
+    const bars = beats / beatsPerBar;
+    if (Number.isInteger(bars)) {
+        return bars === 1 ? '1 bar' : `${bars} bars`;
+    }
+    return beats === 1 ? '1 beat' : `${beats} beats`;
+}
+
 /** Formats a loop slot's playhead position relative to its own loop length. */
 export function formatLoopProgress(slot: LoopSlot, positionBeats: number, numerator: number): string {
     if (slot.lengthBeats <= 0) {
