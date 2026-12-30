@@ -226,7 +226,7 @@ export const AppShellDialogs = ({
 }: AppShellDialogsProps): ReactElement => (
     <>
         {branchManagerOpen ? (
-            <ErrorBoundary titleStrip={<UnlitTitleStrip />}>
+            <ErrorBoundary>
                 <Suspense fallback={<LazyPanelFallback />}>
                     <BranchManagerDialogLazy onClose={closeBranchManager} />
                 </Suspense>

@@ -54,7 +54,6 @@ const sidebarPanelActions = vi.hoisted(() => ({
     current: null as { revealDevice: (deviceId: string) => void } | null,
 }));
 const arrangementMinimumHeightMock = vi.hoisted(() => ({ value: 0 }));
-const branchManagerCrash = vi.hoisted(() => ({ enabled: false }));
 
 // Mock external dependencies
 vi.mock('#/infra/store/useStore', () => ({
@@ -221,13 +220,7 @@ vi.mock('#/modules/Collaboration/presentations/views', async (importOriginal) =>
 }));
 
 vi.mock('#/modules/CrdtDocument/presentations/views', () => ({
-    BranchManagerDialog: () => {
-        if (branchManagerCrash.enabled) {
-            throw new Error('Branch manager failed to draw');
-        }
-
-        return <div data-testid="branch-manager">Branch Manager</div>;
-    },
+    BranchManagerDialog: () => <div data-testid="branch-manager">Branch Manager</div>,
 }));
 
 vi.mock('../Transport/UnlitTitleStrip', () => ({
@@ -480,7 +473,6 @@ describe('AppShell', () => {
         elasticEditorPanelMock.mockImplementation(() => <div data-testid="elastic-panel">Elastic</div>);
         projectState = createProjectState();
         projectLoadFailureState = null;
-        branchManagerCrash.enabled = false;
         alphaNoticeDismissed = true;
         onboardingState = defaultOnboardingState;
         trackStoreState = { tracks: [], selectedTrackId: null, ghostClips: [] };
@@ -1903,19 +1895,6 @@ describe('AppShell', () => {
             render(<AppShell>Content</AppShell>);
 
             expect(screen.getByRole('alertdialog')).toContainElement(screen.getByTestId('title-strip'));
-        });
-
-        it('gives a crashed branch manager screen the strip that moves the window', async () => {
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-            onTestFinished(() => consoleError.mockRestore());
-            branchManagerCrash.enabled = true;
-            workspaceState = createWorkspaceState({ branchManagerOpen: true });
-            vi.mocked(useWorkspaceState).mockImplementation(() => workspaceState);
-
-            render(<AppShell>Content</AppShell>);
-
-            expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument();
-            expect(screen.getByTestId('title-strip')).toBeInTheDocument();
         });
 
         it('shows no failure surface on an ordinary load', () => {
