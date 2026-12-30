@@ -1,4 +1,4 @@
-import { type ComponentProps } from 'react';
+import { type ComponentProps, type MouseEvent } from 'react';
 
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Slot } from 'radix-ui';
@@ -175,6 +175,10 @@ function selectionClassName(
     return undefined;
 }
 
+const cancelClick = (event: MouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+};
+
 type ButtonStyle = VariantProps<typeof buttonVariants>;
 
 /** The `inline` size has no padding, so a boxed look would put its label against the edges: only `link` takes it. */
@@ -217,7 +221,8 @@ function Button({
                 className
             )}
             {...props}
-            onClick={unavailable ? undefined : onClick}
+            // A click also submits a form or follows a link, so an unavailable key cancels it.
+            onClick={unavailable ? cancelClick : onClick}
         />
     );
 }

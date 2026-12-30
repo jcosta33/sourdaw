@@ -1,3 +1,5 @@
+import { type FormEvent } from 'react';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -219,6 +221,25 @@ describe('an unavailable key', () => {
         expect(button).toHaveAttribute('aria-disabled', 'true');
         expect(button).not.toHaveAttribute('disabled');
         expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it('does not submit its form, which it does once it can be used', () => {
+        const onSubmit = vi.fn((event: FormEvent) => event.preventDefault());
+        const form = (unavailable: boolean) => (
+            <form onSubmit={onSubmit}>
+                <Button type="submit" unavailable={unavailable}>
+                    Export
+                </Button>
+            </form>
+        );
+        const { rerender } = render(form(true));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        expect(onSubmit).not.toHaveBeenCalled();
+
+        rerender(form(false));
+        fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+        expect(onSubmit).toHaveBeenCalledOnce();
     });
 
     it('takes its click and claims nothing while it can be used', () => {
