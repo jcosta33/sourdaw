@@ -496,6 +496,9 @@ mod tests {
         let reported = unsafe { get_size(ptr::null(), &mut width, &mut height) };
 
         assert!(reported);
-        assert_eq!((width, height), (u32::from(EDITOR_WIDTH), u32::from(EDITOR_HEIGHT)));
+        assert_eq!(
+            (width, height),
+            (u32::from(EDITOR_WIDTH), u32::from(EDITOR_HEIGHT))
+        );
     }
 }
