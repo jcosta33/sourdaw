@@ -239,7 +239,9 @@ describe('Bacteria saved crossover audio', () => {
             }
             setTrackStoreState({
                 ...defaultTrackState,
-                tracks: [{ ...firstTrack, devices: firstTrack.devices.map((device) => ({ ...device, bypassed: true })) }],
+                tracks: [
+                    { ...firstTrack, devices: firstTrack.devices.map((device) => ({ ...device, bypassed: true })) },
+                ],
             });
             const dry = await renderOffline({ durationBeats: 1, sampleRate: RATE });
             expect(energy(dry.getChannelData(0))).toBeGreaterThan(0.01);
