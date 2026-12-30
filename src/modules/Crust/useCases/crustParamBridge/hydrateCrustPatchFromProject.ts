@@ -1,5 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { clampDeviceParameterValue } from '#/modules/Arrangement/useCases';
+import { clampDeviceParameterValue, quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import {
@@ -149,14 +149,17 @@ function withEnumFields(
 }
 
 function withStoredOversampling(patch: CrustPatch, storedOversampling: number | undefined): CrustPatch {
-    if (!Number.isFinite(storedOversampling)) {
+    if (!isFiniteNumber(storedOversampling)) {
         return patch;
     }
-    // Oversampling is membership-resolved against the declared factor set, the
-    // same law the preset encoder asks of the Arrangement descriptor: a
-    // stored number outside the set leaves the current patch value alone rather
-    // than loading the number nobody is playing.
-    const declared = asCrustOversampleFactor(storedOversampling as number);
+    // The engine plays a stored number outside the factor set as a factor in it,
+    // so the patch takes the factor that is heard.
+    const heard = quantiseDeviceParameterValue({
+        deviceType: 'crust',
+        paramId: CRUST_PARAM_IDS.oversampling,
+        value: storedOversampling,
+    });
+    const declared = asCrustOversampleFactor(heard);
     if (declared === null || declared === patch.oversampling) {
         return patch;
     }
