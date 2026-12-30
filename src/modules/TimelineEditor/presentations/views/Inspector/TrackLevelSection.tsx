@@ -159,7 +159,8 @@ const GainControl = ({ track }: TrackLevelSectionProps): ReactElement => {
     const position = gainToPosition(gesture.value);
     const savedPosition = gainToPosition(track.gain);
     const isVca = track.kind === 'vca';
-    const accessibleName = `${track.name} gain`;
+    const caption = isVca ? 'Level' : 'Volume';
+    const accessibleName = `${track.name} ${caption.toLowerCase()}`;
 
     // A gesture that ends where the saved level sits means that level, even one above the travel.
     const gainAt = (at: number): number => {
@@ -187,7 +188,7 @@ const GainControl = ({ track }: TrackLevelSectionProps): ReactElement => {
                 >
                     <div data-testid="inspector-track-gain">
                         <DawValueReadout
-                            label={isVca ? 'Level' : 'Volume'}
+                            label={caption}
                             ariaLabel={accessibleName}
                             value={position}
                             min={0}

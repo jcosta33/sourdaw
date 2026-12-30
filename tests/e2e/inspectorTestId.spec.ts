@@ -47,7 +47,7 @@ test.describe('Inspector track notes and gain', () => {
     });
 
     test('MIDI gain starts at its default level and steps up', async ({ page }) => {
-        const gain = page.getByRole('spinbutton', { name: /^MIDI(?: \d+)? gain$/ });
+        const gain = page.getByRole('spinbutton', { name: /^MIDI(?: \d+)? volume$/ });
         await expect(gain).toHaveAttribute('aria-valuetext', '-1.9 dB');
         await gain.focus();
         await page.keyboard.press('ArrowRight');

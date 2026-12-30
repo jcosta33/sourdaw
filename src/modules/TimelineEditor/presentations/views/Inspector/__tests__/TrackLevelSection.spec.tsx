@@ -119,7 +119,9 @@ const mockTrack: Track = {
     followChordTrack: false,
 };
 
-const gainControl = (): HTMLElement => screen.getByRole('spinbutton', { name: 'Test Track gain' });
+const gainControl = (): HTMLElement => screen.getByRole('spinbutton', { name: 'Test Track volume' });
+const vcaControl = (): HTMLElement => screen.getByRole('spinbutton', { name: 'Test Track level' });
+const vcaSlider = (): HTMLElement => screen.getByRole('slider', { name: 'Test Track level' });
 const panControl = (): HTMLElement => screen.getByRole('spinbutton', { name: 'Test Track pan' });
 
 /** A press at y=100 moved to `clientY`, still held. Each pixel upwards is half a step. */
@@ -141,7 +143,7 @@ function typeInto(control: HTMLElement, text: string): void {
 
 /** The shipped slider with a 100px box, so a pointer's x is its travel position. */
 function readSliderRoot(): HTMLElement {
-    const root = screen.getByRole('slider', { name: 'Test Track gain' }).closest('[data-slot="slider"]');
+    const root = vcaSlider().closest('[data-slot="slider"]');
     if (!(root instanceof HTMLElement)) {
         throw new TypeError('Missing Slider root');
     }
@@ -434,11 +436,8 @@ describe('TrackLevelSection', () => {
             render(<TrackLevelSection track={vca} />);
 
             expect(screen.getByText('Level')).toBeInTheDocument();
-            expect(gainControl()).toHaveAttribute('aria-valuetext', '-2.5 dB');
-            expect(screen.getByRole('slider', { name: 'Test Track gain' })).toHaveAttribute(
-                'aria-valuetext',
-                '-2.5 dB'
-            );
+            expect(vcaControl()).toHaveAttribute('aria-valuetext', '-2.5 dB');
+            expect(vcaSlider()).toHaveAttribute('aria-valuetext', '-2.5 dB');
             expect(screen.queryByRole('spinbutton', { name: 'Test Track pan' })).not.toBeInTheDocument();
             expect(screen.queryByText('Pan')).not.toBeInTheDocument();
             expect(screen.getAllByTestId('midi-learn-btn')).toHaveLength(1);
@@ -450,7 +449,7 @@ describe('TrackLevelSection', () => {
 
             fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 70, clientY: 10 });
             expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-1', 1, true);
-            expect(gainControl()).toHaveAttribute('aria-valuetext', '0.0 dB');
+            expect(vcaControl()).toHaveAttribute('aria-valuetext', '0.0 dB');
             fireEvent.pointerUp(root, { pointerId: 1, clientX: 70, clientY: 10 });
 
             expect(mockExecuteAppAction).toHaveBeenCalledTimes(1);
@@ -460,7 +459,7 @@ describe('TrackLevelSection', () => {
         it('lets the slider reach the fader ceiling', () => {
             render(<TrackLevelSection track={vca} />);
 
-            fireEvent.keyDown(screen.getByRole('slider', { name: 'Test Track gain' }), { key: 'End' });
+            fireEvent.keyDown(vcaSlider(), { key: 'End' });
 
             expect(mockExecuteAppAction).toHaveBeenCalledWith(gainWrite(FADER_MAX_GAIN));
         });
@@ -482,7 +481,7 @@ describe('TrackLevelSection', () => {
         it('keeps the slider’s own typed entry, which would read raw travel, shut', () => {
             render(<TrackLevelSection track={vca} />);
 
-            fireEvent.doubleClick(screen.getByRole('slider', { name: 'Test Track gain' }));
+            fireEvent.doubleClick(vcaSlider());
 
             expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
         });

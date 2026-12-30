@@ -56,7 +56,7 @@ test.describe('Inspector notes and gain', () => {
 
     test('Track gain readout holds its level in dB and spans silence to the fader ceiling', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        const gain = inspector.getByRole('spinbutton', { name: /gain/i });
+        const gain = inspector.getByRole('spinbutton', { name: /volume$/i });
         // A new track's gain defaults to 0.8 of unity.
         await expect(gain).toHaveAttribute('aria-valuetext', '-1.9 dB');
         await gain.press('End');

@@ -96,7 +96,7 @@ describe('TrackLevelSection — gain travel', () => {
         // A control that stopped at unity could not represent that value, and
         // the first touch would have written the make-up gain away.
         render(<TrackLevelSection track={viewTrack(PLAIN_ID, 1.5)} />);
-        const control = screen.getByRole('spinbutton', { name: 'Test Track gain' });
+        const control = screen.getByRole('spinbutton', { name: 'Test Track volume' });
         expect(control).toHaveAttribute('aria-valuetext', '3.5 dB');
 
         fireEvent.keyDown(control, { key: 'End' });
@@ -114,7 +114,7 @@ describe('TrackLevelSection — gain travel', () => {
         // control and the writer ever diverge again.
         render(<TrackLevelSection track={viewTrack(PAD_CHILD_ID, 0.75)} />);
 
-        fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Test Track gain' }), { key: 'End' });
+        fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Test Track volume' }), { key: 'End' });
 
         expect(mockExecuteAppAction).toHaveBeenCalledWith({
             type: 'setTrackGain',

@@ -137,7 +137,7 @@ describe('InspectorPanel track switch', () => {
     it('drops a half-finished gain drag on its own track when the selection moves', () => {
         selectTrack(trackA);
         const view = render(<InspectorPanel />);
-        const controlA = screen.getByRole('spinbutton', { name: 'Track A gain' });
+        const controlA = screen.getByRole('spinbutton', { name: 'Track A volume' });
         fireEvent.pointerDown(controlA, { pointerId: 1, button: 0, clientY: 100 });
         fireEvent.pointerMove(controlA, { pointerId: 1, clientY: 80 });
         expect(controlA).toHaveAttribute('aria-valuenow', '40');
@@ -146,7 +146,7 @@ describe('InspectorPanel track switch', () => {
         selectTrack(trackB);
         view.rerender(<InspectorPanel />);
 
-        const controlB = screen.getByRole('spinbutton', { name: 'Track B gain' });
+        const controlB = screen.getByRole('spinbutton', { name: 'Track B volume' });
         expect(controlB).toHaveAttribute('aria-valuetext', '-1.9 dB');
         expect(mockSetTrackGain).toHaveBeenLastCalledWith('track-a', 0.2, true);
 
