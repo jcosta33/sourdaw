@@ -152,6 +152,15 @@ const movePoints = (): AutomationPoint[] => [
     { id: 'stays', beat: 8, value: 0.75, curve: 'linear', tension: 0 },
 ];
 
+/** Adds a third point, selects the first and drops it onto the second. */
+const dropSelectedPointBesideThird = (): HTMLElement => {
+    const third: AutomationPoint = { id: 'third', beat: 12, value: 0.5, curve: 'linear', tension: 0 };
+    const container = renderLane([...movePoints(), third]);
+    toggleSelection(container, 0);
+    dropOntoSecondPoint(container);
+    return container;
+};
+
 describe('AutomationLaneRow edit history', () => {
     beforeEach(() => {
         clearUndoHistory();
@@ -493,29 +502,23 @@ describe('AutomationLaneRow edit history', () => {
             expect(storedPoints().map((point) => point.id)).toEqual(['stays']);
         });
 
-        it.each([
-            {
-                name: 'deleting an unselected point',
-                edit: async (container: HTMLElement) => {
-                    fireEvent.doubleClick(pointTarget(container, 2));
-                    await undoLast();
-                },
-            },
-            {
-                name: 'a Shift-drag over empty lane',
-                edit: (container: HTMLElement) => {
-                    const svg = curveSurface(container);
-                    fireEvent.mouseDown(svg, { button: 0, clientX: 300, clientY: 5, shiftKey: true });
-                    fireEvent.mouseMove(window, { clientX: 350, clientY: 15 });
-                    fireEvent.mouseUp(window, { clientX: 350, clientY: 15 });
-                },
-            },
-        ])('still returns to the dragged point after $name', async ({ edit }) => {
-            const third: AutomationPoint = { id: 'third', beat: 12, value: 0.5, curve: 'linear', tension: 0 };
-            const container = renderLane([...movePoints(), third]);
-            toggleSelection(container, 0);
-            dropOntoSecondPoint(container);
-            await edit(container);
+        it('still returns to the dragged point after deleting an unselected point', async () => {
+            const container = dropSelectedPointBesideThird();
+            fireEvent.doubleClick(pointTarget(container, 2));
+            await undoLast();
+
+            await undoLast();
+            pressDelete();
+
+            expect(storedPoints().map((point) => point.id)).toEqual(['stays', 'third']);
+        });
+
+        it('still returns to the dragged point after a Shift-drag over empty lane', async () => {
+            const container = dropSelectedPointBesideThird();
+            const svg = curveSurface(container);
+            fireEvent.mouseDown(svg, { button: 0, clientX: 300, clientY: 5, shiftKey: true });
+            fireEvent.mouseMove(window, { clientX: 350, clientY: 15 });
+            fireEvent.mouseUp(window, { clientX: 350, clientY: 15 });
 
             await undoLast();
             pressDelete();
