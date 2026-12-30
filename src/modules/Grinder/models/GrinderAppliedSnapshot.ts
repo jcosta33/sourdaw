@@ -5,7 +5,7 @@ import { GRINDER_PROJECT_PARAM_KEYS } from './GrinderProjectParameterMap';
 
 function matchesOverrides(patch: GrinderPatch, overrides: Record<string, unknown>): boolean {
     for (const [key, value] of Object.entries(overrides)) {
-        if (!GRINDER_PROJECT_PARAM_KEYS.some((parameter) => parameter === key) || !Object.hasOwn(patch, key)) {
+        if (!(GRINDER_PROJECT_PARAM_KEYS as readonly string[]).includes(key) || !Object.hasOwn(patch, key)) {
             return false;
         }
         const actual = patch[key as keyof GrinderPatch];

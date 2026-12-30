@@ -7,7 +7,8 @@ test.describe('Toaster Pad mixer mute', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
-        await page.getByRole('button', { name: 'Mixer', exact: true }).click();
+        const toaster = page.getByRole('dialog', { name: 'Toaster', exact: true });
+        await toaster.getByRole('tab', { name: 'Mixer', exact: true }).click();
     });
 
     test('Kick mixer mute overlays Mute on the pad and clears it', async ({ page }) => {

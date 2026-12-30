@@ -31,7 +31,7 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
     await page.keyboard.press(`${modifier}+k`);
     const palette = page.getByTestId('command-palette-input');
     await palette.fill('Add Audio Track');
-    await expect(page.getByRole('option', { name: 'Add Audio Track', exact: true })).toBeVisible();
+    await expect(page.getByRole('option', { name: /^Add Audio Track/ })).toBeVisible();
     await palette.press('Enter');
 
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
@@ -80,7 +80,7 @@ async function prepareMixer(page: Page): Promise<{
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(tracks.getByText('Bus 1', { exact: true }).first()).toBeVisible();
 
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }
@@ -131,7 +131,7 @@ async function prepareMixer(page: Page): Promise<{
 async function exportWav(page: Page, path: string): Promise<void> {
     const capture = await installFilePickerCapture(page, path);
     try {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
@@ -163,8 +163,7 @@ async function exportWav(page: Page, path: string): Promise<void> {
         expect(capture.closeCount()).toBe(1);
         expect(capture.abortCount()).toBe(0);
         expect(capture.bytesWritten()).toBeGreaterThan(0);
-        await dialog.getByRole('button', { name: 'Close', exact: true }).first().click();
-        await expect(dialog).toBeHidden();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
     } finally {
         await capture.dispose();
     }

@@ -201,7 +201,7 @@ function countNamedEvents(events: readonly unknown[]): Record<string, number> {
         if (!isRecord(event) || typeof event.name !== 'string') {
             continue;
         }
-        if (Object.values(OFFLINE_TRACE_EVENT_NAMES).some((name) => event.name === name)) {
+        if ((Object.values(OFFLINE_TRACE_EVENT_NAMES) as readonly string[]).includes(event.name)) {
             counts[event.name] = (counts[event.name] ?? 0) + 1;
         }
     }

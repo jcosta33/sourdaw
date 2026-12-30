@@ -74,7 +74,7 @@ const workflowCapabilityDescriptions: Readonly<Record<WorkflowCapabilityId, stri
 };
 
 export function isWorkflowCapabilityId(value: unknown): value is WorkflowCapabilityId {
-    return typeof value === 'string' && WORKFLOW_CAPABILITY_IDS.some((candidate) => candidate === value);
+    return typeof value === 'string' && (WORKFLOW_CAPABILITY_IDS as readonly string[]).includes(value);
 }
 
 export function createWorkflowCapabilityToolSchema(
@@ -96,7 +96,7 @@ export function createWorkflowCapabilityToolSchema(
                             .filter(
                                 (capabilityId) =>
                                     intake !== undefined ||
-                                    !WORKFLOW_METRIC_CAPABILITY_IDS.some((id) => id === capabilityId)
+                                    !(WORKFLOW_METRIC_CAPABILITY_IDS as readonly string[]).includes(capabilityId)
                             )
                             .map((capabilityId) => ({
                                 const: capabilityId,

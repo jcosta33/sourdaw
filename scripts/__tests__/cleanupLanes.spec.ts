@@ -27,6 +27,7 @@ import {
     cleanupDirectory,
     cleanupLanes,
     readCleanupRecords,
+    retryQueuedLanes,
     withCleanupLock,
     type CleanupPort,
 } from '../cleanupLanes.ts';
@@ -538,6 +539,29 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
         }
     });
 
+    it('retries only an existing queued lane after activity clears', () => {
+        const f = fixture();
+        try {
+            cleanupLanes(f.port, undefined, true);
+            const sibling = join(f.root, '.agents/worktrees/unqueued');
+            f.git(['worktree', 'add', '-b', 'fix/unqueued', sibling]);
+            let active = true;
+            const port = { ...f.port, removal: { ...f.port.removal, active: () => active } };
+
+            expect(retryQueuedLanes(port)[0]?.status).toBe('protected');
+            expect(existsSync(f.lane)).toBe(true);
+            active = false;
+            f.advance();
+            expect(retryQueuedLanes(port)[0]?.status).toBe('removed');
+            expect(existsSync(f.lane)).toBe(false);
+            expect(existsSync(sibling)).toBe(true);
+            expect(f.git(['worktree', 'list', '--porcelain'])).toContain(sibling);
+            expect(readCleanupRecords(f.root).some((record) => record.identity.path === sibling)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
     it('does not spend a stale request on a replacement directory holding the same branch/head', () => {
         const f = fixture();
         try {
@@ -864,6 +888,103 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
             expect(cleanupLanes(fresh)[0]?.status).toBe('removed');
             expect(readCleanupRecords(f.root)[0]?.status).toBe('removed');
             expect(existsSync(guardFailureReceiptPath(f.root, 'author'))).toBe(false);
+        } finally {
+            clear.mockRestore();
+            f.dispose();
+        }
+    });
+
+    it('retires interrupted bookkeeping when a registered replacement cannot be identified', () => {
+        const f = fixture();
+        const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
+        try {
+            const registered = f.port.removal.worktrees().find((lane) => lane.path === f.lane);
+            if (registered === undefined) {
+                throw new Error('fixture lane missing');
+            }
+            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+            const receiptPath = guardFailureReceiptPath(f.root, 'author');
+            const receiptBytes = readFileSync(receiptPath);
+            clear.mockImplementationOnce(() => {
+                throw new Error('interrupted housekeeping');
+            });
+            expect(cleanupLanes(f.port)[0]?.status).toBe('pending');
+            expect(readCleanupRecords(f.root)[0]?.removal?.guardFailure).toEqual(
+                expect.objectContaining({ hash: createHash('sha256').update(receiptBytes).digest('hex') })
+            );
+            expect(existsSync(f.lane)).toBe(false);
+
+            const replacement = join(f.root, 'replacement');
+            mkdirSync(replacement);
+            symlinkSync(replacement, f.lane, 'dir');
+            const port = {
+                ...f.port,
+                removal: {
+                    ...f.port.removal,
+                    worktrees: () => [...f.port.removal.worktrees(), registered],
+                },
+            };
+            f.advance();
+            expect(retryQueuedLanes(port)[0]?.status).toBe('protected');
+            expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+
+            rmSync(f.lane);
+            f.advance();
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('removed');
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+        } finally {
+            clear.mockRestore();
+            f.dispose();
+        }
+    });
+
+    it('preserves the receipt when an unregistered replacement appears during backoff', () => {
+        const f = fixture();
+        const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
+        try {
+            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+            const receiptPath = guardFailureReceiptPath(f.root, 'author');
+            const receiptBytes = readFileSync(receiptPath);
+            clear.mockImplementationOnce(() => {
+                throw new Error('interrupted housekeeping');
+            });
+            expect(cleanupLanes(f.port)[0]?.status).toBe('pending');
+            expect(readCleanupRecords(f.root)[0]?.removal?.guardFailure).toEqual(
+                expect.objectContaining({ hash: createHash('sha256').update(receiptBytes).digest('hex') })
+            );
+            expect(existsSync(f.lane)).toBe(false);
+            mkdirSync(f.lane);
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('protected');
+            expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+            rmSync(f.lane, { recursive: true });
+            f.advance();
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('removed');
+            expect(readFileSync(receiptPath)).toEqual(receiptBytes);
+        } finally {
+            clear.mockRestore();
+            f.dispose();
+        }
+    });
+
+    it('clears the original receipt when the queued path stays absent', () => {
+        const f = fixture();
+        const clear = vi.spyOn(resourceGuard, 'clearGuardFailureReceiptIfUnchanged');
+        try {
+            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+            const receiptPath = guardFailureReceiptPath(f.root, 'author');
+            const receiptBytes = readFileSync(receiptPath);
+            clear.mockImplementationOnce(() => {
+                throw new Error('interrupted housekeeping');
+            });
+            expect(cleanupLanes(f.port)[0]?.status).toBe('pending');
+            expect(readCleanupRecords(f.root)[0]?.removal?.guardFailure).toEqual(
+                expect.objectContaining({ hash: createHash('sha256').update(receiptBytes).digest('hex') })
+            );
+            expect(existsSync(f.lane)).toBe(false);
+            f.advance();
+            expect(retryQueuedLanes(f.port)[0]?.status).toBe('removed');
+            expect(existsSync(receiptPath)).toBe(false);
         } finally {
             clear.mockRestore();
             f.dispose();

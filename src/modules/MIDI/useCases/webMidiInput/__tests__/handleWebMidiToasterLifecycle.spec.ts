@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { activeRecordingRef, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
@@ -42,6 +42,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getTrackStrip,
     };
     return {
+        ...actual,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
@@ -258,6 +259,7 @@ const echo = async ({ note, channel, isNoteOn }: { note: number; channel: number
 
 describe('Web MIDI Toaster note lifecycle', () => {
     beforeEach(() => {
+        activeRecordingRef.current = [];
         activeNotes.clear();
         channelToNote.clear();
         ensureTrackStrip.mockReset();
@@ -308,6 +310,7 @@ describe('Web MIDI Toaster note lifecycle', () => {
             { ...childA0, armed: true, clips: [{ id: 'take', type: 'midi', startBeat: 0, endBeat: 8 }] },
             childA1,
         ] as TestTrack[];
+        activeRecordingRef.current = ['take'];
         const noteOff = handleWebMidiNoteOff._factory({
             ...makeNoteOffDependencies(),
             getTransportStoreValue: recording,

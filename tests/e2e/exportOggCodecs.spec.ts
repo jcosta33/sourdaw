@@ -607,7 +607,7 @@ for (const codec of ['ogg', 'opus']) {
             await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible({
                 timeout: 120000,
             });
-            await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+            await expect(dialog).toBeHidden({ timeout: 10_000 });
             if (repeat === 0) {
                 const modifier = await page.evaluate(() =>
                     navigator.platform.toUpperCase().includes('MAC') ? 'Meta' : 'Control'

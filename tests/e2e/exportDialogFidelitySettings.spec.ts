@@ -622,12 +622,7 @@ async function assertR128State(dialog: Locator, measurement: FidelityMeasurement
         .soft(ceiling.describedTexts.join(' '), 'R128: ceiling description includes the unit and copy')
         .toContain(R128_COPY);
     expect.soft(measurement.paragraphs, 'R128: shows the state-accurate copy').toContain(R128_COPY);
-    expect
-        .soft(
-            measurement.paragraphs.some((paragraph) => paragraph === AS_MIXED_COPY),
-            'R128: no longer shows the As mixed copy'
-        )
-        .toBe(false);
+    expect.soft(measurement.paragraphs.includes(AS_MIXED_COPY), 'R128: no longer shows the As mixed copy').toBe(false);
     expect.soft(target.min, 'Target loudness min').toBe('-70');
     expect.soft(target.max, 'Target loudness max').toBe('-1');
     expect.soft(target.step, 'Target loudness step').toBe('0.1');

@@ -3,7 +3,13 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { cleanupFailureReason, readCleanupStatusState, runCleanup, type CleanupRecord } from './cleanupLanes.ts';
+import {
+    cleanupFailureReason,
+    readCleanupStatusState,
+    retryQueuedCleanup,
+    runCleanup,
+    type CleanupRecord,
+} from './cleanupLanes.ts';
 import { readCustomLaneId } from './customLanePath.ts';
 import {
     assertTrustedImportClosure,
@@ -118,14 +124,19 @@ async function main(): Promise<number> {
             reportCleanupStatus(primaryRoot);
             return 0;
         }
-        if (args.length > 0) {
-            throw new Error('usage: pnpm lane:cleanup [--status]');
+        const retryQueued = args.length === 1 && args[0] === '--retry-queued';
+        if (args.length > 0 && !retryQueued) {
+            throw new Error('usage: pnpm lane:cleanup [--status|--retry-queued]');
         }
         // `lane:cleanup` refuses unless its whole relative-import closure matches origin/main. The
         // check runs after the module graph is evaluated, so it guards the modules' behaviour, not
         // their import-time side effects.
         assertTrustedImportClosure(fileURLToPath(import.meta.url), primaryRoot, snapshotImportSpecifiers);
-        await runCleanup(primaryRoot);
+        if (retryQueued) {
+            await retryQueuedCleanup(primaryRoot);
+        } else {
+            await runCleanup(primaryRoot);
+        }
         return 0;
     } catch (error) {
         const reason = cleanupFailureReason(error);

@@ -3,6 +3,7 @@ import { derivedDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import { DEFAULT_PATCH } from '../../models/GlutenPatch';
 import { GLUTEN_PRESET_PARAMETER_ORDER } from '../../models/GlutenPresetParameterOrder';
 
+import { glutenPreviewLedger } from './glutenParamPreviewLedger';
 import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
 import { hydrateGlutenPatchFromProject } from './hydrateGlutenPatchFromProject';
 
@@ -12,6 +13,7 @@ export function syncGlutenPresetRuntime(
     parameters: Readonly<Record<string, number | null>>,
     name: string
 ): void {
+    glutenPreviewLedger.clearDevice(deviceId);
     hydrateGlutenPatchFromProject(deviceId, name);
     const saved = Object.fromEntries(
         Object.entries(parameters).flatMap(([key, value]) => (value === null ? [] : [[key, value]]))

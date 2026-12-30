@@ -324,8 +324,10 @@ current-epoch active claim comment must exist for this token. Delivery proof and
 are unchanged: the original unedited current claim, the merged related PR and its exact immutable
 native delivery receipt are required; a claim and PR created in the same timestamp second are
 refused because their order cannot be proven. Legacy v1 or multiple receipts, newer claims,
-successor work and incomplete inventories refuse. Remove the delivered worktree through native
-cleanup before handback. The exact delivered branch ref may remain.
+successor work and incomplete inventories refuse. If a retained delivered worktree blocks handback,
+inspect `pnpm lane:cleanup --status` from the protected primary checkout, preserve the lane and claim
+while its owner reconciles the blocker, and replay the same handback only after native cleanup succeeds;
+the exact delivered branch ref may remain.
 
 Handback holds the same-primary sanctioned lease across the operation. It releases only the exact
 winning claim comment by `commentId` (appending the `sourdaw-release` line), then sets native

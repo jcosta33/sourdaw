@@ -24,8 +24,8 @@ const MAX_SCHEDULED_OSCILLATOR_LEAD_SECONDS = 0.1;
 const MANUAL_SAVE_PREFERENCES = superjsonStringify({ autoSave: false });
 const CRDT_MODULE_DOCUMENT = '/src/modules/CrdtDocument/models/CrdtRootLineage.ts';
 const CRDT_DATABASE_NAME = 'sourdaw-crdt-docs';
-// Mirrors the app's private project storage names: the adapter's database and store names, the
-// recent-projects key, and the directory-binding schema.
+// The fresh-realm setup reads the app's recent-project index from localStorage and clears its saved
+// project record and last folder binding from IndexedDB; these names must match that storage.
 const PROJECT_DATABASE_NAME = 'sourdaw-projects';
 const PROJECT_STORE_NAME = 'projects';
 const RECENT_PROJECTS_KEY = 'sourdaw-recent-projects';
