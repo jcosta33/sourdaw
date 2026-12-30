@@ -12,6 +12,7 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { MAX_MANUAL_TAIL_SECONDS } from '../../models/ExportSettings';
+import { AUDIO_EXPORT_LABELS } from '../../useCases/audioExportLabels';
 
 import { type ExportRange } from './exportDialogDraft';
 import { AutoDetectedTailLabel } from './ExportDialogTailLabel';
@@ -36,7 +37,8 @@ export const ExportTypeSection = ({
                 data-testid="export-mode-mixdown"
                 disabled={exporting}
             >
-                Mixdown <span className="ml-1 text-[11px]">(Whole loaf)</span>
+                {AUDIO_EXPORT_LABELS.mixdown}{' '}
+                <span className="ml-1 text-[11px]">{AUDIO_EXPORT_LABELS.mixdownDetail}</span>
             </Button>
             <Button
                 variant="segment"
