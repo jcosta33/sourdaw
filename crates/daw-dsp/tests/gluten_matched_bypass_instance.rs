@@ -24,18 +24,28 @@ fn render(instance: &mut GlutenInstance, input: &[(f32, f32); BLOCK]) -> [(f32, 
     let left = instance.get_input_left_ptr();
     let right = instance.get_input_right_ptr();
     for (index, &(l, r)) in input.iter().enumerate() {
-        // SAFETY: The instance owns fixed 4096-sample buffers and index is below BLOCK.
-        unsafe {
-            *left.add(index) = l;
-            *right.add(index) = r;
-        }
+        // SAFETY: index is within the fixed 4096-sample left input buffer.
+        let left_slot = unsafe { left.add(index) };
+        // SAFETY: left_slot points to the writable input buffer.
+        unsafe { *left_slot = l };
+        // SAFETY: index is within the fixed 4096-sample right input buffer.
+        let right_slot = unsafe { right.add(index) };
+        // SAFETY: right_slot points to the writable input buffer.
+        unsafe { *right_slot = r };
     }
 
     let left = instance.process(BLOCK as u32);
     let right = instance.get_right_ptr();
     std::array::from_fn(|index| {
-        // SAFETY: process wrote BLOCK samples to both output buffers, which remain owned by the instance.
-        unsafe { (*left.add(index), *right.add(index)) }
+        // SAFETY: index is within the BLOCK samples written by process.
+        let left_slot = unsafe { left.add(index) };
+        // SAFETY: left_slot points to an initialized output sample.
+        let l = unsafe { *left_slot };
+        // SAFETY: index is within the BLOCK samples written by process.
+        let right_slot = unsafe { right.add(index) };
+        // SAFETY: right_slot points to an initialized output sample.
+        let r = unsafe { *right_slot };
+        (l, r)
     })
 }
 
