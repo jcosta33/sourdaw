@@ -6,7 +6,7 @@ import { drawBeatRuler } from '../rulerRenderer';
 
 const SANS_LIST = "'Made Up Sans', sans-serif";
 
-function createContext(): CanvasRenderingContext2D {
+function createCanvasStub(): CanvasRenderingContext2D {
     const ctx = document.createElement('canvas').getContext('2d');
     if (!ctx) {
         throw new TypeError('expected the 2d canvas stub');
@@ -24,7 +24,7 @@ describe('drawBeatRuler', () => {
     it('labels bars in the app sans font at its size weight, never bold', () => {
         document.documentElement.style.setProperty('--font-sans', SANS_LIST);
         resetResolvedTokenCache();
-        const ctx = createContext();
+        const ctx = createCanvasStub();
 
         drawBeatRuler({ ctx, startPx: 0, widthPx: 200, beatWidth: 20, dpr: 1 });
 
@@ -36,7 +36,7 @@ describe('drawBeatRuler', () => {
         // 18px is 22.5 device pixels, so the canvas holds 23 of them.
         { dpr: 1.25, height: 18.4, lineWidth: 0.8, tickTop: 13.4, barLeft: 164.8 },
     ])('draws bar lines and beat ticks on whole device pixels at $dpr x', (at) => {
-        const ctx = createContext();
+        const ctx = createCanvasStub();
         const fillRect = vi.spyOn(ctx, 'fillRect');
 
         drawBeatRuler({ ctx, startPx: 0, widthPx: 200, beatWidth: 41.2, dpr: at.dpr });
@@ -48,7 +48,7 @@ describe('drawBeatRuler', () => {
     });
 
     it('numbers bars only until a beat is 48px wide, then beats too', () => {
-        const ctx = createContext();
+        const ctx = createCanvasStub();
         const fillText = vi.spyOn(ctx, 'fillText');
 
         drawBeatRuler({ ctx, startPx: 0, widthPx: 188, beatWidth: 47, dpr: 1 });
@@ -62,7 +62,7 @@ describe('drawBeatRuler', () => {
     });
 
     it('keeps the bar number that reaches into the view from the left of it', () => {
-        const ctx = createContext();
+        const ctx = createCanvasStub();
         const fillText = vi.spyOn(ctx, 'fillText');
 
         drawBeatRuler({ ctx, startPx: 90, widthPx: 100, beatWidth: 20, dpr: 1 });

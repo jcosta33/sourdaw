@@ -5,7 +5,7 @@ import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { drawNoteGrid, resolveSnapStepsPerBeat } from '../gridRenderer';
 
-function createContext(): CanvasRenderingContext2D {
+function createCanvasStub(): CanvasRenderingContext2D {
     const ctx = document.createElement('canvas').getContext('2d');
     if (!ctx) {
         throw new TypeError('expected the 2d canvas stub');
@@ -26,7 +26,7 @@ describe('drawNoteGrid row shading', () => {
     function shadedPitches(scaleType: string, scaleRoot: number): number[] {
         document.documentElement.style.setProperty('--color-piano-roll-row-shaded', '#010203');
         resetResolvedTokenCache();
-        const ctx = createContext();
+        const ctx = createCanvasStub();
         const shadedTops: number[] = [];
         vi.spyOn(ctx, 'fillRect').mockImplementation((_x, y, _width, height) => {
             if (ctx.fillStyle === '#010203' && height === 16) {
@@ -90,7 +90,7 @@ describe('drawNoteGrid fine lines', () => {
         root.setProperty('--color-piano-roll-line-snap', '#040506');
         root.setProperty('--color-piano-roll-line-row', '#070809');
         resetResolvedTokenCache();
-        const ctx = createContext();
+        const ctx = createCanvasStub();
         const snap: Line[] = [];
         const row: Line[] = [];
         vi.spyOn(ctx, 'fillRect').mockImplementation((left, top, width, height) => {
@@ -152,7 +152,7 @@ describe('drawNoteGrid time lines', () => {
         root.setProperty('--color-piano-roll-row-shaded', '#010203');
         root.setProperty('--color-piano-roll-line-snap', '#040506');
         resetResolvedTokenCache();
-        const ctx = createContext();
+        const ctx = createCanvasStub();
         const fills: Fill[] = [];
         vi.spyOn(ctx, 'fillRect').mockImplementation((left, _top, width) => {
             fills.push({ style: ctx.fillStyle, left, width });
