@@ -43,6 +43,11 @@ export function leftOffset({ leftBeat, beatWidth, devicePixelRatio }: WaveformAx
     return toDevicePixel(leftBeat * beatWidth, devicePixelRatio);
 }
 
+/** Moves a layer whose children stand in beat space so it lies over the canvas drawn on this axis. */
+export function shiftBeatLayer(layer: HTMLElement, axis: WaveformAxis): void {
+    layer.style.transform = `translateX(${-leftOffset(axis)}px)`;
+}
+
 export function xAtBeat(axis: WaveformAxis, beat: number): number {
     return beat * axis.beatWidth - leftOffset(axis);
 }

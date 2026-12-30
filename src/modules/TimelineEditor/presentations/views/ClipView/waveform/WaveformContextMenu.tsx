@@ -53,7 +53,7 @@ type WaveformContextMenuProps = {
 export const useWaveformContextMenu = (): {
     menu: WaveformMenu;
     menuRef: RefObject<HTMLDivElement | null>;
-    openContextMenu: (event: MouseEvent<HTMLCanvasElement>) => void;
+    openContextMenu: (event: MouseEvent<HTMLElement>) => void;
     closeContextMenu: () => void;
 } => {
     const [menu, setMenu] = useState<WaveformMenu>(null);
@@ -79,7 +79,7 @@ export const useWaveformContextMenu = (): {
             document.removeEventListener('keydown', esc);
         };
     }, [menu]);
-    const openContextMenu = (event: MouseEvent<HTMLCanvasElement>): void => {
+    const openContextMenu = (event: MouseEvent<HTMLElement>): void => {
         event.preventDefault();
         setMenu({ x: event.clientX, y: event.clientY });
     };

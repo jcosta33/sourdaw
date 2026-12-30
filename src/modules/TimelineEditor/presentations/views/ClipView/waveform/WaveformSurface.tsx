@@ -1,16 +1,16 @@
 import { type MouseEvent, type ReactElement, useRef } from 'react';
 
-import { cn } from '#/utils/Styles/cn';
-
 import { buildWaveformTimeline, type WaveformTimelineInput } from '../../../helpers/waveformTimeline';
 import { type useWarpMarkerDragPreview } from '../../../hooks/useWarpMarkerDragPreview';
 import { type WaveformSourceAudio } from '../../../renderers/waveform/waveformScene';
 
 import { type useWaveformAudioDrop } from './useWaveformAudioDrop';
 import { useWaveformEditorRenderer } from './useWaveformEditorRenderer';
+import { useWaveformGripDrag } from './useWaveformGripDrag';
 import { useWaveformMarkerDrag } from './useWaveformMarkerDrag';
 import { useWaveformSource } from './useWaveformSource';
 import { WaveformCanvasArea } from './WaveformCanvasArea';
+import { WaveformGripLayer } from './WaveformGripLayer';
 import { WaveformLevelRail } from './WaveformLevelRail';
 import { type WaveformWarpState } from './waveformModel';
 
@@ -21,7 +21,7 @@ type WaveformSurfaceProps = {
     warpState: WaveformWarpState;
     preview: ReturnType<typeof useWarpMarkerDragPreview>;
     drop: ReturnType<typeof useWaveformAudioDrop>;
-    onContextMenu: (event: MouseEvent<HTMLCanvasElement>) => void;
+    onContextMenu: (event: MouseEvent<HTMLElement>) => void;
 };
 
 const describeSourceAudio = (
@@ -45,11 +45,13 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const scrollerRef = useRef<HTMLDivElement>(null);
     const leftBeatRef = useRef(0);
+    const layerRef = useRef<HTMLDivElement>(null);
     const source = useWaveformSource({ clipId, bufferId, bufferVersion: drop.bufferVersion });
     const beatWidth = Math.max(1, 40 * zoom);
+    const grips = useWaveformGripDrag({ clip: source.clip, beatWidth, trackRef: layerRef });
 
     const timelineInput: WaveformTimelineInput = {
-        clip: source.clip,
+        clip: grips.shownClip,
         warpState,
         sourceDurationSeconds: source.buffer?.duration ?? null,
         clock: source.clock,
@@ -71,9 +73,10 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
         canvasRef,
         scrollerRef,
         leftBeatRef,
+        layerRef,
         scene: {
             timeline,
-            clip: source.clip,
+            clip: grips.shownClip,
             audio: describeSourceAudio(bufferId, source.buffer, (60 / source.clock.tempo) * timeline.stretchRatio),
             envelope: source.envelope,
             warpState,
@@ -98,21 +101,21 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
                 spacerWidth={viewport.spacerWidth}
                 isDraggingFile={drop.isDragging}
                 hasAudio={source.buffer !== null}
-                canvasProps={{
-                    ref: canvasRef,
-                    className: cn(
-                        'sticky left-0 block',
-                        markerDrag.isDraggingMarker ? 'cursor-ew-resize' : 'cursor-crosshair'
-                    ),
-                    onPointerDown: markerDrag.handlePointerDown,
-                    onPointerMove: markerDrag.handlePointerMove,
-                    onPointerUp: markerDrag.finishMarkerDrag,
-                    onPointerCancel: markerDrag.cancelMarkerDrag,
-                    onLostPointerCapture: markerDrag.finishMarkerDrag,
-                    onDoubleClick: markerDrag.handleDoubleClick,
-                    onContextMenu,
-                }}
-            />
+                canvasRef={canvasRef}
+                markerDrag={markerDrag}
+                onContextMenu={onContextMenu}
+                size={viewport.size}
+                layerRef={layerRef}
+            >
+                <WaveformGripLayer
+                    clip={source.buffer ? grips.shownClip : null}
+                    grips={grips}
+                    beatWidth={beatWidth}
+                    height={viewport.size.height}
+                    formatPosition={source.formatPosition}
+                    onContextMenu={onContextMenu}
+                />
+            </WaveformCanvasArea>
             {drop.isDragging ? (
                 <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[var(--color-choice-fill)]" />
             ) : null}

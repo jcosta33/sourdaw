@@ -53,11 +53,13 @@ function WaveformHost(): ReactElement {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const scrollerRef = useRef<HTMLDivElement>(null);
     const leftBeatRef = useRef(0);
+    const layerRef = useRef<HTMLDivElement>(null);
     useWaveformEditorRenderer({
         clipId: 'clip-1',
         canvasRef,
         scrollerRef,
         leftBeatRef,
+        layerRef,
         scene: {
             timeline,
             clip: null,
