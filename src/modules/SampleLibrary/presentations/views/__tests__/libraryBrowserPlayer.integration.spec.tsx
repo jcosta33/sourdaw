@@ -252,6 +252,26 @@ describe('Library sample player', () => {
         expect(sourceBpmFigure()).toHaveAccessibleName('Source BPM 100, type to change');
     });
 
+    it.each<[string, (input: HTMLElement) => void]>([
+        ['Enter', (input) => fireEvent.keyDown(input, { key: 'Enter' })],
+        ['leaving', (input) => fireEvent.blur(input)],
+    ])('keeps the source BPM when %s finds text the field rejects, and asks for one', (_way, finish) => {
+        renderLibrary(createPreview().preview);
+        fireEvent.click(sourceBpmFigure());
+        const input = screen.getByRole('spinbutton', { name: 'Source BPM' });
+        // A browser reads rejected text such as "12e" as empty and flags it here; this DOM never raises the flag.
+        Object.defineProperty(input, 'validity', { value: { badInput: true } });
+        fireEvent.change(input, { target: { value: '' } });
+
+        finish(input);
+
+        expect(sourceBpmFigure()).toHaveAccessibleName('Source BPM 132, type to change');
+        expect(within(fitLine()!).getByText(SHORT_PROMPT)).toHaveAttribute('aria-hidden', 'true');
+        expect(sourceBpmFigure()).toHaveAccessibleDescription(PROMPT);
+        fireEvent.click(sourceBpmFigure());
+        expect(screen.queryByText(SHORT_PROMPT)).toBeNull();
+    });
+
     it('asks for a source BPM when Sync is on without a usable one, and says why in full', () => {
         renderLibrary(createPreview().preview);
         fireEvent.keyDown(screen.getByRole('option', { name: /^Sample Loop/ }), { key: 'ArrowDown' });
@@ -389,7 +409,10 @@ describe('Library sample player', () => {
         const output = screen.getByRole('button', { name: 'Audition output, Cue 3/4' });
         expect(output).toHaveAttribute('title', STEREO_REASON);
         expect(output).toHaveAccessibleDescription(STEREO_REASON);
-        expect(within(output).getByText('Cue 3/4')).toHaveClass('text-label-unavailable', 'forced-colors:text-[GrayText]');
+        expect(within(output).getByText('Cue 3/4')).toHaveClass(
+            'text-label-unavailable',
+            'forced-colors:text-[GrayText]'
+        );
         fireEvent.keyDown(row('Loop'), { key: 'ArrowDown' });
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
 

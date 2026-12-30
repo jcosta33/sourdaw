@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach, afterEach, afterAll } from 'vites
 import { logger } from '#/infra/logger/appLogger';
 import * as barrelApi from '#/modules/AudioEngine/useCases';
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
+import { readSampleOutline } from '#/utils/sampleOutline';
 
 import { usePreviewAudio } from '../usePreviewAudio';
 
@@ -132,6 +133,11 @@ const webAudio = vi.hoisted(() => {
 
 function previewBuffer(): AudioBuffer {
     return webAudio.buffer();
+}
+
+/** A reading begun now finishes only after every earlier one has had the turn it was waiting for. */
+function readLaterOutline(): ReturnType<typeof readSampleOutline> {
+    return readSampleOutline('later', previewBuffer(), new AbortController().signal);
 }
 
 // The engine every test drives, built once over the spec's stubbed AudioContext and registered per test.
@@ -385,9 +391,9 @@ describe('usePreviewAudio', () => {
         act(() => result.current.library.begin()?.play('gone', previewBuffer()));
 
         act(() => takeAway(result.current));
-        // A later turn of the event loop than the one the abandoned reading was waiting for.
-        await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+        const later = await act(readLaterOutline);
 
+        expect(later?.id).toBe('later');
         expect(result.current.library.auditioned).toBeNull();
     });
 
@@ -399,8 +405,9 @@ describe('usePreviewAudio', () => {
         act(() => result.current.library.stop());
 
         unmount();
-        await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+        const later = await act(readLaterOutline);
 
+        expect(later?.id).toBe('later');
         expect(columnReads).not.toHaveBeenCalled();
     });
 

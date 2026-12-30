@@ -1,10 +1,10 @@
-import { type ComponentProps, Fragment, type ReactElement, useId } from 'react';
+import { type ComponentProps, Fragment, type ReactElement, useId, useState } from 'react';
 
 import { type SampleFitText } from '../../models/SamplePlayerText';
 
 import { SamplePlayerControls } from './SamplePlayerControls';
 import { SamplePlayerScreen } from './SamplePlayerScreen';
-import { SOURCE_BPM_SHORT_PROMPT } from './sourceBpmStatus';
+import { SOURCE_BPM_PROMPT, SOURCE_BPM_SHORT_PROMPT } from './sourceBpmStatus';
 
 type FitLineProps = {
     fit: SampleFitText;
@@ -26,8 +26,33 @@ function FitLine({ fit, sourceBpmProblem }: FitLineProps): ReactElement {
     );
 }
 
+/**
+ * Refused text is never committed, so the player has to remember to ask for a BPM itself, until the editor
+ * reopens or the player moves to another sample.
+ */
+function useRejectedSourceBpm(
+    sampleId: string,
+    committedProblem: string | undefined
+): { problem: string | undefined; onRejectedChange: (rejected: boolean) => void } {
+    const [rejectedSampleId, setRejectedSampleId] = useState<string | null>(null);
+    if (rejectedSampleId !== null && rejectedSampleId !== sampleId) {
+        setRejectedSampleId(null);
+    }
+    const onRejectedChange = (rejected: boolean): void => {
+        if (rejected) {
+            setRejectedSampleId(sampleId);
+        } else {
+            setRejectedSampleId(null);
+        }
+    };
+    if (rejectedSampleId === sampleId) {
+        return { problem: committedProblem ?? SOURCE_BPM_PROMPT, onRejectedChange };
+    }
+    return { problem: committedProblem, onRejectedChange };
+}
+
 type LibrarySamplePlayerProps = FitLineProps & {
-    screen: Omit<ComponentProps<typeof SamplePlayerScreen>, 'sourceBpmDescribedBy'>;
+    screen: Omit<ComponentProps<typeof SamplePlayerScreen>, 'sourceBpmDescribedBy' | 'onSourceBpmRejectedChange'>;
     controls: Omit<ComponentProps<typeof SamplePlayerControls>, 'sourceBpmProblemId'>;
     /** Why the chosen Cue cannot be used, while the line has to say so; a new turn says it again. */
     cueNotice: { words: string; turn: number } | undefined;
@@ -39,11 +64,12 @@ export function LibrarySamplePlayer({
     screen,
     controls,
     fit,
-    sourceBpmProblem,
+    sourceBpmProblem: committedProblem,
     cueNotice,
     onFocus,
 }: LibrarySamplePlayerProps): ReactElement {
     const problemId = useId();
+    const { problem: sourceBpmProblem, onRejectedChange } = useRejectedSourceBpm(screen.sample.id, committedProblem);
     const lineHasWords =
         cueNotice !== undefined || sourceBpmProblem !== undefined || fit.key !== undefined || fit.tempo !== undefined;
     let shownProblemId: string | undefined;
@@ -58,7 +84,11 @@ export function LibrarySamplePlayer({
             className="@container flex shrink-0 flex-col gap-2 px-1 pt-2"
             onFocus={onFocus}
         >
-            <SamplePlayerScreen {...screen} sourceBpmDescribedBy={shownProblemId} />
+            <SamplePlayerScreen
+                {...screen}
+                onSourceBpmRejectedChange={onRejectedChange}
+                sourceBpmDescribedBy={shownProblemId}
+            />
             {/* With no words it takes no room, but stays mounted so a later notice is announced. */}
             <p className={lineHasWords ? 'h-4 truncate px-1 text-xs leading-4 text-foreground' : 'sr-only'}>
                 <span role="status">
