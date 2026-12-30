@@ -260,7 +260,6 @@ const createLaunchDropHandler = ({
             }
             if (result.status === 'unsupported') {
                 notifyUser(UNSUPPORTED_DROP_MESSAGE, 'warning');
-                setView('home');
                 return;
             }
             if (result.status === 'activation-failed') {

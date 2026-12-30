@@ -830,6 +830,26 @@ describe('LaunchScreen', () => {
         );
     });
 
+    it('stays on All projects, with the focus where it was, after a drop it cannot import', async () => {
+        mocks.importDroppedLaunchFiles.mockResolvedValue({ status: 'unsupported' });
+        render(<LaunchScreen exiting={false} />);
+        act(() => {
+            eventBus.fire('dialog.openAllProjects');
+        });
+        const back = await screen.findByRole('button', { name: 'Back to home' });
+        back.focus();
+
+        fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
+            dataTransfer: { files: [new File(['notes'], 'notes.txt', { type: 'text/plain' })] },
+        });
+
+        await waitFor(() => {
+            expect(mocks.notifyUser).toHaveBeenCalledWith('No supported audio or MIDI files were dropped.', 'warning');
+        });
+        expect(screen.getByRole('heading', { name: 'All projects' })).toBeInTheDocument();
+        expect(back).toHaveFocus();
+    });
+
     // ── Drag-and-drop visual feedback ─────────────────────────────────────────────
 
     it('keeps the drop highlight when the drag moves to a descendant of the dialog', () => {
