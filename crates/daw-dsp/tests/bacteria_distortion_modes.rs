@@ -581,6 +581,7 @@ fn the_drawn_curve_is_the_transfer_the_band_applies() {
     for (input, expected) in [
         (-1.0, -1.75),
         (-0.5, -0.59375),
+        (0.0, 0.0),
         (0.5, 0.21875),
         (1.0, 0.25),
     ] {

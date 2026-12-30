@@ -56,20 +56,6 @@ impl CustomWaveshaper {
         }
     }
 
-    fn point_at(&self, t: f32) -> (f32, f32) {
-        let [x1, y1, x2, y2] = self.handles;
-        let mt = 1.0 - t;
-        let start = mt * mt * mt;
-        let first = 3.0 * mt * mt * t;
-        let second = 3.0 * mt * t * t;
-        let end = t * t * t;
-
-        (
-            first * x1 + second * x2 + end - start,
-            first * y1 + second * y2 + end - start,
-        )
-    }
-
     /// Fill the table in one pass along the curve. Runs on the audio thread, so
     /// it must not allocate.
     fn rebuild_lut(&mut self) {
@@ -77,16 +63,16 @@ impl CustomWaveshaper {
         let mut previous = (-1.0, -1.0);
         let mut next = previous;
 
-        for index in 0..LUT_SIZE {
+        for (index, entry) in self.lut.iter_mut().enumerate() {
             let x = -1.0 + 2.0 * index as f32 / (LUT_SIZE - 1) as f32;
             while next.0 < x && step < CURVE_STEPS {
                 step += 1;
                 previous = next;
-                next = self.point_at(step as f32 / CURVE_STEPS as f32);
+                next = point_on_curve(self.handles, step as f32 / CURVE_STEPS as f32);
             }
 
             let span = next.0 - previous.0;
-            self.lut[index] = if span > 0.0 {
+            *entry = if span > 0.0 {
                 previous.1 + (x - previous.0) / span * (next.1 - previous.1)
             } else {
                 next.1
@@ -120,4 +106,18 @@ impl Default for CustomWaveshaper {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The point at parameter `t` of the curve with handles `[x1, y1, x2, y2]`.
+fn point_on_curve([x1, y1, x2, y2]: [f32; 4], t: f32) -> (f32, f32) {
+    let mt = 1.0 - t;
+    let start = mt * mt * mt;
+    let first = 3.0 * mt * mt * t;
+    let second = 3.0 * mt * t * t;
+    let end = t * t * t;
+
+    (
+        first * x1 + second * x2 + end - start,
+        first * y1 + second * y2 + end - start,
+    )
 }
