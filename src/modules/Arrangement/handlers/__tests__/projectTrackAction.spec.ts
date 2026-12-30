@@ -6,6 +6,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type Clip, createTrack, type Track } from '../../models/Track';
 import { projectTrackAction, trackProjectionByActionType } from '../projectTrackAction';
 
+type RestoredTrackClipState = Extract<AppAction, { type: 'restoreTrackClipStates' }>['payload']['replacement'][number];
+
 const base: Track = {
     ...createTrack({ id: 't', kind: 'midi', name: 'T' }),
     sends: [{ busId: 'bus', level: 0.5, preFader: false }],
@@ -36,6 +38,26 @@ function project(actions: readonly AppAction[]): Track {
     return track;
 }
 
+function restoredClipState(trackId: string, kind: Track['kind']): RestoredTrackClipState {
+    return {
+        trackId,
+        clips: [],
+        trackFields: {
+            kind,
+            devices: [],
+            frozen: false,
+            freezeState: { status: 'unfrozen' },
+            activeAlternativeId: 'alt-1',
+            alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+        },
+        midiNotesByClipId: {},
+        midiCcByClipId: {},
+        midiPitchBendByClipId: {},
+        clipSatellites: [],
+        clipAutomationLanes: [],
+    };
+}
+
 describe('projectTrackAction', () => {
     it('marks the projected track for exactly these actions', () => {
         const keep = trackProjectionByActionType.selectTrack;
@@ -54,6 +76,7 @@ describe('projectTrackAction', () => {
                 'renameClip',
                 'restoreClip',
                 'restoreTrack',
+                'restoreTrackClipStates',
                 'setClipColor',
                 'setClipFade',
                 'slipClipContent',
@@ -68,6 +91,9 @@ describe('projectTrackAction', () => {
                 'muteTrack',
                 'soloTrack',
                 'setTrackOutput',
+                'setMidiOutput',
+                'clearMidiOutput',
+                'restoreMidiOutput',
                 'addSend',
                 'setSend',
                 'setClipGain',
@@ -119,6 +145,22 @@ describe('projectTrackAction', () => {
             soloed: true,
             outputId: 'out',
         });
+    });
+
+    it('projects MIDI output routing set, clear and restore actions', () => {
+        expect(
+            project([{ type: 'setMidiOutput', payload: { trackId: 't', destinationTrackId: 'destination' } }])
+                .midiOutputTrackId
+        ).toBe('destination');
+        expect(project([{ type: 'clearMidiOutput', payload: { trackId: 't' } }]).midiOutputTrackId).toBeNull();
+        expect(
+            project([
+                {
+                    type: 'restoreMidiOutput',
+                    payload: { trackId: 't', expected: 'destination', replacement: 'previous-destination' },
+                },
+            ]).midiOutputTrackId
+        ).toBe('previous-destination');
     });
 
     it('projects a freeze and an unfreeze onto the track', () => {
@@ -426,8 +468,9 @@ describe('projectTrackAction', () => {
                     routingPatches: [
                         {
                             trackId: 't',
-                            expected: { outputId: 'master', sends: base.sends },
+                            expected: { midiOutputTrackId: null, outputId: 'master', sends: base.sends },
                             replacement: {
+                                midiOutputTrackId: null,
                                 outputId: 'gone',
                                 sends: [{ busId: 'gone', level: 0.75, preFader: true }],
                             },
@@ -460,5 +503,90 @@ describe('projectTrackAction', () => {
             expect(skipped.outputId).toBe('master');
             expect(skipped.sends).toEqual(base.sends);
         });
+
+        it('leaves the projected MIDI route untouched when a legacy routing patch omits the field', () => {
+            const routed = { ...base, midiOutputTrackId: 'preserved-destination' };
+            projectTrackAction(
+                routed,
+                createRestoreTrackAction({
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: { outputId: 'master', sends: base.sends },
+                            replacement: {
+                                outputId: 'gone',
+                                sends: [{ busId: 'gone', level: 0.75, preFader: true }],
+                            },
+                        },
+                    ],
+                })
+            );
+
+            expect(routed.outputId).toBe('gone');
+            expect(routed.midiOutputTrackId).toBe('preserved-destination');
+        });
+
+        it('clears the projected MIDI route when a routing patch carries an explicit null', () => {
+            const routed = { ...base, midiOutputTrackId: 'cleared-destination' };
+            projectTrackAction(
+                routed,
+                createRestoreTrackAction({
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: {
+                                outputId: 'master',
+                                sends: base.sends,
+                                midiOutputTrackId: 'cleared-destination',
+                            },
+                            replacement: { outputId: 'gone', sends: [], midiOutputTrackId: null },
+                        },
+                    ],
+                })
+            );
+
+            expect(routed.midiOutputTrackId).toBeNull();
+        });
+    });
+
+    it('projects the kind carried by a restored track clip state', () => {
+        const track = project([
+            {
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [restoredClipState('t', 'midi')],
+                    replacement: [restoredClipState('t', 'audio')],
+                },
+            },
+        ]);
+
+        expect(track.kind).toBe('audio');
+    });
+
+    it('projects routing patches carried by a restored track clip state', () => {
+        const track = project([
+            {
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [restoredClipState('t', 'midi')],
+                    replacement: [restoredClipState('t', 'midi')],
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: { outputId: 'master', sends: [], midiOutputTrackId: null },
+                            replacement: {
+                                outputId: 'bus-9',
+                                sends: [{ busId: 'bus-9', level: 0.25, preFader: true }],
+                                midiOutputTrackId: 'dest',
+                            },
+                        },
+                    ],
+                },
+            },
+        ]);
+
+        expect(track.outputId).toBe('bus-9');
+        expect(track.sends).toEqual([{ busId: 'bus-9', level: 0.25, preFader: true }]);
+        expect(track.midiOutputTrackId).toBe('dest');
     });
 });

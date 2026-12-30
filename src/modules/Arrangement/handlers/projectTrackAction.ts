@@ -11,6 +11,7 @@ import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSou
 import { capturedClip } from '../useCases/clipEditing/capturedClip';
 import { type ClipFieldReplayContext, projectClipFields } from '../useCases/clipEditing/projectClipFields';
 import { resolveClipRestoreInsertionIndex } from '../useCases/clipEditing/resolveClipRestoreInsertionIndex';
+import { projectRestoredTrackState } from '../useCases/projectRestoredTrackState';
 import { projectTrackRoutingAction } from '../useCases/projectTrackRoutingAction';
 import { planRippleDelete } from '../useCases/rippleDelete/planRippleDelete';
 import { clampTrackPan } from '../useCases/setTrackGainPan/clampTrackPan';
@@ -34,8 +35,8 @@ function projectDiscardedClip(
 function projectRestoreTrackRouting(action: ActionOf<'restoreTrack'>, projected: Track): void {
     const patchedRouting = applyRestoreTrackRoutingPatch(projected, action.payload);
     if (patchedRouting) {
-        projected.outputId = patchedRouting.outputId;
-        projected.sends = patchedRouting.sends;
+        // Own fields only: an explicit null clears the route, while a legacy omission leaves it.
+        Object.assign(projected, patchedRouting);
     }
     const patchedVca = applyRestoreTrackVcaMemberPatch(projected, action.payload);
     if (patchedVca) {
@@ -486,7 +487,7 @@ export const trackProjectionByActionType: {
     restoreTrackHeights: projectRestoredHeights,
     restoreTrackGroupMemberships: keepTrack,
     restoreTracks: keepTrack,
-    restoreTrackClipStates: keepTrack,
+    restoreTrackClipStates: projectRestoredTrackState,
     discardCreatedTracks: keepTrack,
     discardCreatedCompGroup: keepTrack,
     restoreTrackAlternativeState: keepTrack,
@@ -508,9 +509,9 @@ export const trackProjectionByActionType: {
     repairProjectData: keepTrack,
     setProjectTuning: keepTrack,
     setTrackVca: projectTrackVca,
-    setMidiOutput: keepTrack,
-    clearMidiOutput: keepTrack,
-    restoreMidiOutput: keepTrack,
+    setMidiOutput: projectTrackRoutingAction,
+    clearMidiOutput: projectTrackRoutingAction,
+    restoreMidiOutput: projectTrackRoutingAction,
     addNotes: keepTrack,
     completeMidi: keepTrack,
     variationMidi: keepTrack,

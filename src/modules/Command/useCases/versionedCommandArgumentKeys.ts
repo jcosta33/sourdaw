@@ -6538,6 +6538,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            midiOutputTrackId: 157,
             outputId: 1,
             sends: 802,
         },
@@ -6755,6 +6756,7 @@ const schemaDefinitions = [
         properties: {
             expected: 820,
             replacement: 820,
+            routingPatches: 805,
         },
         required: ['expected', 'replacement'],
         additionalProperties: false,
