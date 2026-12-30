@@ -572,13 +572,12 @@ impl CrumbsPluginSlot {
             .filter(|channel| *channel < 16);
         if event.is_note_on {
             if let Some(voice_id) = event.voice_id {
-                self.engine
-                    .handle_command(CrumbsCommand::NoteOnWithVoice {
-                        note: event.note,
-                        velocity: event.velocity,
-                        channel: channel.unwrap_or(0),
-                        voice_id,
-                    });
+                self.engine.handle_command(CrumbsCommand::NoteOnWithVoice {
+                    note: event.note,
+                    velocity: event.velocity,
+                    channel: channel.unwrap_or(0),
+                    voice_id,
+                });
             } else if let Some(channel) = channel {
                 self.engine
                     .handle_command(CrumbsCommand::NoteOnWithChannel {
@@ -600,11 +599,10 @@ impl CrumbsPluginSlot {
             return;
         }
         if let Some(voice_id) = event.voice_id {
-            self.engine
-                .handle_command(CrumbsCommand::NoteOffWithVoice {
-                    note: event.note,
-                    voice_id,
-                });
+            self.engine.handle_command(CrumbsCommand::NoteOffWithVoice {
+                note: event.note,
+                voice_id,
+            });
         } else if let Some(channel) = channel {
             self.engine
                 .handle_command(CrumbsCommand::NoteOffWithChannel {

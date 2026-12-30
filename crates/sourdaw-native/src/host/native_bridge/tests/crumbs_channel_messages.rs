@@ -83,19 +83,14 @@ fn voice_scoped_release_leaves_another_sources_same_channel_and_pitch_voice_soun
             engine_note_with_voice(60, 100, 2, 202, true),
         ],
     );
-    let after_first_release = render(
-        &mut slot,
-        &[engine_note_with_voice(60, 0, 2, 101, false)],
-    );
+    let after_first_release = render(&mut slot, &[engine_note_with_voice(60, 0, 2, 101, false)]);
     assert!(
         after_first_release.iter().any(|&sample| sample != 0.0),
         "releasing one source voice must leave the other same-channel pitch sounding"
     );
 
-    let mut after_second_release = render(
-        &mut slot,
-        &[engine_note_with_voice(60, 0, 2, 202, false)],
-    );
+    let mut after_second_release =
+        render(&mut slot, &[engine_note_with_voice(60, 0, 2, 202, false)]);
     after_second_release.extend(render(&mut slot, &[]));
     assert_eq!(
         after_second_release,
