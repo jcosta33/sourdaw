@@ -14,7 +14,7 @@ import { PianoRollScaleSlot, type PianoRollScaleSlotProps } from './PianoRollSca
 import { PianoRollSnapSlot, type PianoRollSnapSlotProps } from './PianoRollSnapSlot';
 import { type PianoRollZoomProps, PianoRollZoomSlider } from './PianoRollZoomSlider';
 
-export type PianoRollSecondLane = 'velocity' | MpeExpressionLane;
+type PianoRollSecondLane = 'velocity' | MpeExpressionLane;
 
 const SECOND_LANE_LABELS: Record<PianoRollSecondLane, string> = {
     velocity: 'Velocity',
@@ -118,7 +118,9 @@ function SecondLaneChoice({
 
 function NarrowRows(props: PianoRollOptionsProps): ReactElement | null {
     const { slidersInOptions, constrainInOptions, foldInOptions, scaleInOptions, snapInOptions } = props;
-    if (![slidersInOptions, constrainInOptions, foldInOptions, scaleInOptions, snapInOptions].includes(true)) {
+    const takesRowControls =
+        slidersInOptions || constrainInOptions || foldInOptions || scaleInOptions || snapInOptions;
+    if (!takesRowControls) {
         return null;
     }
     return (

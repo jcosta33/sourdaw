@@ -6,7 +6,7 @@ import { expect, type Frame, type Locator, type Page } from '@playwright/test';
 
 type Surface = Page | Frame;
 
-export type PianoRollToolName = 'Select' | 'Paint' | 'Chord' | 'Lasso' | 'Step input';
+type PianoRollToolName = 'Select' | 'Paint' | 'Chord' | 'Lasso' | 'Step input';
 
 type ScaleKey = 'Fold' | 'Constrain';
 

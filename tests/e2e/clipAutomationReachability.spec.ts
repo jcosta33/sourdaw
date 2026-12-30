@@ -177,7 +177,12 @@ for (const width of [720, 800, 900]) {
         await slot.focus();
         await page.keyboard.press('Tab');
         // Below 900px the dock is too narrow for five tool keys, so one key stands for the chosen tool.
-        const chosenTool = width < 900 ? foldedPianoRollTool(frame, 'Select') : pianoRollTool(frame, 'Select');
+        let chosenTool: Locator;
+        if (width < 900) {
+            chosenTool = foldedPianoRollTool(frame, 'Select');
+        } else {
+            chosenTool = pianoRollTool(frame, 'Select');
+        }
         await expect(chosenTool).toBeFocused();
         // How many stops lie between depends on what the width keeps in the row: at most seven.
         for (let presses = 0; presses < 7; presses += 1) {

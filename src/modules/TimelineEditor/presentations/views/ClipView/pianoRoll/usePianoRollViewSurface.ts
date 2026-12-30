@@ -34,7 +34,6 @@ import { type PianoRollChordType } from '../../../hooks/pianoRollInteractions/in
 import { usePianoRollInteractions } from '../../../hooks/usePianoRollInteractions';
 import { usePianoRollOpeningScroll } from '../../../hooks/usePianoRollOpeningScroll';
 import { usePianoRollRenderer } from '../../../hooks/usePianoRollRenderer';
-import { type ClipReceiving } from '../ClipSlot';
 import { type PianoRollTool } from '../toolbar/PianoRollToolKeys';
 
 import { type PianoRollEditorProjection, usePianoRollEditorProjection } from './usePianoRollEditorProjection';

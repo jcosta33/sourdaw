@@ -648,7 +648,17 @@ describe('ClipView', () => {
         expect(rows[0]).toContainElement(screen.getByRole('button', { name: /^Midi Clip / }));
     });
 
-    it.each(['midi', 'audio'] as const)('keeps the focus on the slot after choosing a %s clip', async (type) => {
+    // Another MIDI clip keeps the same button; only another editor draws a new one.
+    it.each([
+        {
+            type: 'midi' as const,
+            expectSlotNode: (after: HTMLElement, before: HTMLElement) => expect(after).toBe(before),
+        },
+        {
+            type: 'audio' as const,
+            expectSlotNode: (after: HTMLElement, before: HTMLElement) => expect(after).not.toBe(before),
+        },
+    ])('keeps the focus on the slot after choosing a $type clip', async ({ type, expectSlotNode }) => {
         const verse = makeClip({ id: 'verse', name: 'Verse', type: 'midi' });
         const chorus = makeClip({ id: 'chorus', name: 'Chorus', type });
         clipSelectionStore.set({ selectedClipId: 'verse', selectedClipIds: [], marqueeSelection: null });
@@ -666,8 +676,7 @@ describe('ClipView', () => {
 
         const after = screen.getByRole('button', { name: /^Chorus / });
         await waitFor(() => expect(after).toHaveFocus());
-        // Another MIDI clip keeps the same button; only another editor draws a new one.
-        expect(after === before).toBe(type === 'midi');
+        expectSlotNode(after, before);
     });
 
     it('counts a written note in the slot without rendering the editor again', async () => {

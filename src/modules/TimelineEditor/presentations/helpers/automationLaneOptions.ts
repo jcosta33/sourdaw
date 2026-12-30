@@ -1,4 +1,4 @@
-export type AutomationLaneMode =
+type AutomationLaneMode =
     | { kind: 'velocity' }
     | { kind: 'probability' }
     | { kind: 'cc'; controller: number; label: string }

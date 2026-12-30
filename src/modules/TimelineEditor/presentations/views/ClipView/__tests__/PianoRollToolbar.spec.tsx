@@ -315,10 +315,10 @@ describe('PianoRollToolbar in a narrow row', () => {
         renderToolbar();
 
         expect(rowSliders()).toHaveLength(sliders);
-        expect(rowKey('Constrain notes to scale') !== null).toBe(constrain);
-        expect(rowKey('Toggle fold to scale') !== null).toBe(fold);
-        expect(screen.queryByTestId('toolbar-scale') !== null).toBe(scale);
-        expect(screen.queryByTestId('toolbar-snap') !== null).toBe(snap);
+        expect(screen.queryAllByRole('button', { name: 'Constrain notes to scale' })).toHaveLength(Number(constrain));
+        expect(screen.queryAllByRole('button', { name: 'Toggle fold to scale' })).toHaveLength(Number(fold));
+        expect(screen.queryAllByTestId('toolbar-scale')).toHaveLength(Number(scale));
+        expect(screen.queryAllByTestId('toolbar-snap')).toHaveLength(Number(snap));
     });
 
     it('keeps a key that is on in the row while Options also lists it', () => {
@@ -421,11 +421,10 @@ describe('PianoRollToolbar in a narrow row', () => {
 
         measured.width = 218;
         toolbar.rerender(<Toolbar tool="paint" />);
-        const foldedHadFocus = document.activeElement === toolMenuKey('Paint');
+        expect(toolMenuKey('Paint')).toHaveFocus();
         measured.width = 1280;
         toolbar.rerender(<Toolbar tool="paint" />);
 
-        expect(foldedHadFocus).toBe(true);
         expect(tool('Paint')).toHaveFocus();
     });
 

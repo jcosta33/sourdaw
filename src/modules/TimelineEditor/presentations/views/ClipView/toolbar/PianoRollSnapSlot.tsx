@@ -16,7 +16,7 @@ import { cn } from '#/utils/Styles/cn';
 import { TOOL_ROW_PART_WIDTH } from '../../../helpers/fitPianoRollToolbar';
 import { TOOL_SLOT_CLASS_NAME } from '../toolSlotClassName';
 
-/** gridSize is in beats of 4/4, so the 1-beat grid is the 1/4 note, as in the context menus. */
+/** gridSnap is in beats of 4/4, so the 1-beat grid is the 1/4 note, as in the context menus. */
 const SNAP_VALUES = [
     { value: 1, label: '1/4' },
     { value: 0.5, label: '1/8' },
