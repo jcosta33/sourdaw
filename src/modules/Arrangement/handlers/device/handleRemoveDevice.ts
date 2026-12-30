@@ -520,10 +520,7 @@ function completeRemovalResult(
     };
 }
 
-function executeDeviceRemoval(
-    action: RemoveDeviceAction,
-    context?: HandlerValidationContext
-): HandlerExecutionResult {
+function executeDeviceRemoval(action: RemoveDeviceAction, context?: HandlerValidationContext): HandlerExecutionResult {
     const pending = pendingSidechainInverses.get(action);
     pendingSidechainInverses.delete(action);
     if (!liveRemovalOwnerMatches(action)) {
