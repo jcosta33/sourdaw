@@ -69,26 +69,6 @@ function holdFocusOnCard(card: HTMLElement | null): void {
     card?.focus({ preventScroll: true });
 }
 
-function findFocusedKey(card: HTMLElement): HTMLButtonElement | null {
-    const focused = document.activeElement;
-    return focused instanceof HTMLButtonElement && card.contains(focused) ? focused : null;
-}
-
-/**
- * A press on a key that already holds focus moves none, so shortcuts would go on reading it as keyboard focus.
- * Letting go first lets the press take it afresh. Focusing the card here would spoil that.
- */
-function releaseKeyFocus(card: HTMLElement): void {
-    findFocusedKey(card)?.blur();
-}
-
-/** A window or dialog that a click opens hands the key its focus back from script. */
-function takeFocusFromClickedKey(event: MouseEvent<HTMLDivElement>): void {
-    if (event.detail > 0 && findFocusedKey(event.currentTarget)) {
-        holdFocusOnCard(event.currentTarget);
-    }
-}
-
 type SelectDevice = (deviceId: string, byKeyboard: boolean) => void;
 
 function openDevice(event: MouseEvent<HTMLButtonElement>, device: Device, onSelectDevice: SelectDevice): void {
@@ -394,8 +374,6 @@ export const DeviceCard = ({
                 tabIndex={-1}
                 className={cn('group/device min-w-0 outline-none', RECESSED_SURFACE_CLASS_NAME, FORCED_EDGE_CLASS_NAME)}
                 draggable
-                onPointerDown={(event) => releaseKeyFocus(event.currentTarget)}
-                onClick={takeFocusFromClickedKey}
                 onDragStart={(event) => {
                     // A drag ends in no click, and a moved card gets its focus back from script.
                     holdFocusOnCard(event.currentTarget);

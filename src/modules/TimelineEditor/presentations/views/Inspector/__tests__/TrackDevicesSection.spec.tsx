@@ -1160,31 +1160,6 @@ describe('TrackDevicesSection', () => {
         expect(card).toHaveFocus();
     });
 
-    // The press that follows focuses the key again, and only a focus that moves is read as the pointer's.
-    it.each(['Open Compressor', 'Bypass Compressor', 'Remove Compressor'])(
-        'lets go of the focused "%s" key as the pointer presses it',
-        (name) => {
-            render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
-            const key = screen.getByRole('button', { name });
-            key.focus();
-            expect(key).toHaveFocus();
-
-            fireEvent.pointerDown(key);
-
-            expect(document.body).toHaveFocus();
-        }
-    );
-
-    it('leaves focus held outside the card where it is while the pointer presses a key', () => {
-        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
-        const elsewhere = screen.getByRole('button', { name: 'Open EQ' });
-        elsewhere.focus();
-
-        fireEvent.pointerDown(screen.getByRole('button', { name: 'Open Compressor' }));
-
-        expect(elsewhere).toHaveFocus();
-    });
-
     it('does not restore the first opener when a pointer replaces an open panel', () => {
         mockGetPluginById.mockReturnValue({ name: 'Dynamics', category: 'effect', hasCustomUI: true });
         const panel = document.body.appendChild(document.createElement('div'));
@@ -1395,40 +1370,6 @@ describe('TrackDevicesSection', () => {
         expect(keys).toHaveClass('opacity-0', 'group-has-[:focus-visible]/device:opacity-100');
         expect(keys).toHaveClass('[@media(hover:none)]:static', '[@media(hover:none)]:opacity-100');
         expect(keys).toHaveClass('[@media(any-pointer:coarse)]:static', '[@media(any-pointer:coarse)]:opacity-100');
-    });
-
-    // The plugin window takes the app's focus, and coming back focuses the key again from script.
-    it('takes focus off the editor key once a pointer click has opened the editor', () => {
-        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
-        mockScanState.mockReturnValue({ scannedPlugins: [{ id: 'path-hash', name: 'Held CLAP', format: 'clap' }] });
-        mockActivationState.mockReturnValue({ byInstanceId: { 'held-instance': { status: 'active' } } });
-        render(
-            <TrackDevicesSection
-                track={externalPluginTrack('path-hash', 'held-instance', 'Held CLAP')}
-                onSelectDevice={mockOnSelectDevice}
-            />
-        );
-        const editorKey = screen.getByRole('button', { name: 'Open editor for Held CLAP' });
-        editorKey.focus();
-
-        fireEvent.click(editorKey, { detail: 1 });
-
-        expect(mockOpenPluginGui).toHaveBeenCalledExactlyOnceWith('held-instance');
-        expect(screen.getByTestId('device-card-external-slot')).toHaveFocus();
-    });
-
-    it.each([
-        { by: 'the pointer', detail: 1, keepsFocus: false },
-        { by: 'the keyboard', detail: 0, keepsFocus: true },
-    ])('leaves focus on the right element after the lamp is pressed by $by', ({ detail, keepsFocus }) => {
-        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
-        const lamp = screen.getByRole('button', { name: 'Bypass Compressor' });
-        lamp.focus();
-
-        fireEvent.click(lamp, { detail });
-
-        const card = screen.getByTestId('device-card-device-1');
-        expect(document.activeElement).toBe(keepsFocus ? lamp : card);
     });
 
     it('keeps an open editor key shown beside the head, with the kind left clear of it', () => {
