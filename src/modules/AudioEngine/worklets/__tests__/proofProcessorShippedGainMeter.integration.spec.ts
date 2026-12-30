@@ -113,7 +113,14 @@ describe('shipped Proof gain and metering', () => {
                 return { inputEnergy, outputEnergy, meter };
             }
 
-            for (const parameter of ['eq_bypass', 'dyneq_bypass', 'dyn_bypass', 'img_bypass', 'exc_bypass', 'lim_bypass']) {
+            for (const parameter of [
+                'eq_bypass',
+                'dyneq_bypass',
+                'dyn_bypass',
+                'img_bypass',
+                'exc_bypass',
+                'lim_bypass',
+            ]) {
                 node.setParam(parameter, 1);
             }
 
