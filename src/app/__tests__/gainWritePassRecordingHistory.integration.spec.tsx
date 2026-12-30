@@ -46,15 +46,32 @@ describe('Gain Write recording ownership through production composition', () => 
             [7, 0.9],
         ]);
         const after = structuredClone(gainLane());
-        expect(after.writePassComp?.passes).toHaveLength(3);
+        const passes = after.writePassComp?.passes;
+        expect(passes?.map((pass) => ({ kind: pass.kind, startBeat: pass.startBeat, endBeat: pass.endBeat }))).toEqual([
+            { kind: 'original', startBeat: 2, endBeat: 7 },
+            { kind: 'recorded', startBeat: 2, endBeat: 7 },
+            { kind: 'original', startBeat: 7, endBeat: 8 },
+            { kind: 'recorded', startBeat: 2, endBeat: 8 },
+        ]);
+        expect(passes?.[2]?.points).toEqual(passes?.[1]?.points);
+        expect(passes?.[2]?.points.map(({ id: _id, ...point }) => point)).toEqual([
+            before.points[0],
+            { beat: 2, value: expect.closeTo(0.4, 8), curve: 'linear', tension: 0 },
+            { beat: 7, value: expect.closeTo(0.5, 8), curve: 'linear', tension: 0 },
+            before.points[1],
+        ]);
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(rawGainLane()).toEqual(after);
         await act(async () => {
             expect((await undo()).headConsumed).toBe(true);
         });
         expect(gainLane()).toEqual(before);
+        expect(rawGainLane()).toEqual(before);
         await act(async () => {
             await redo();
         });
         expect(gainLane()).toEqual(after);
+        expect(rawGainLane()).toEqual(after);
     });
 
     it('keeps a refused fader loop pass intact when Stop retries it and replays its exact recording history', async () => {
