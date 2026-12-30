@@ -601,13 +601,11 @@ describe('Explain reaches the shared answer kernel', () => {
         expect(systemPrompt).toEqual(expect.any(String));
         const tools: readonly ToolSchema[] = boundary.cloud.mock.calls[0]?.[2];
         const toolNames = tools.map((tool) => tool.function.name);
-        if (mode === 'explain') {
-            expect(toolNames).not.toContain('command.batch.propose');
-            expect(systemPrompt).toMatch(/Mixer I\/O → Out[^.!?]*Master[^.!?]*eligible existing buses/);
-        } else {
-            expect(toolNames).toContain('command.batch.propose');
-            expect(systemPrompt).not.toContain('Mixer I/O → Out');
-        }
+        expect(toolNames.includes('command.batch.propose')).toBe(mode === 'plan');
+        const hasNavigation = /Mixer I\/O → Out[^.!?]*Master[^.!?]*eligible existing buses/.test(systemPrompt);
+        expect(hasNavigation, 'Missing Mixer I/O → Out menu guidance for Master and eligible existing buses').toBe(
+            mode === 'explain'
+        );
     });
 
     it('grounds browser audio processing profile navigation through Explain', async () => {
