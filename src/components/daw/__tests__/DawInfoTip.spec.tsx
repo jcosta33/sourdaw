@@ -62,14 +62,6 @@ function tabTo(target: HTMLElement): void {
     act(() => target.focus());
 }
 
-/** jsdom cannot tell keyboard focus from pointer focus, so the browser's answer for one element is set here. */
-function stubFocusVisible(target: HTMLElement, isVisible: boolean): void {
-    const matches = target.matches.bind(target);
-    vi.spyOn(target, 'matches').mockImplementation((selector: string) =>
-        selector === ':focus-visible' ? isVisible : matches(selector)
-    );
-}
-
 describe('DawInfoTip', () => {
     // Fake timeouts that still pass with real time, so the queries' own waiting keeps working.
     beforeEach(() => {
@@ -358,33 +350,50 @@ describe('DawInfoTip', () => {
         expect(shown()).toHaveTextContent(FACT);
     });
 
-    it('keeps unmodified Enter and Space from a row that acts on them while the icon matches :focus-visible', () => {
+    it('keeps unmodified Enter and Space on a keyboard-focused icon from a row, pressed or not', () => {
         const chooseRow = vi.fn();
         renderTip(
-            <div
-                role="row"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        chooseRow();
-                    }
-                }}
-            >
-                {tip}
-            </div>
+            <>
+                <div
+                    role="row"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            chooseRow();
+                        }
+                    }}
+                >
+                    {tip}
+                </div>
+                <button type="button">Next</button>
+            </>
         );
-        tabTo(icon());
-        stubFocusVisible(icon(), true);
+        const pressBothKeys = () => {
+            expect(fireEvent.keyDown(icon(), { key: 'Enter' })).toBe(true);
+            expect(fireEvent.keyDown(icon(), { key: ' ' })).toBe(true);
+        };
+        const leave = () => act(() => screen.getByRole('button', { name: 'Next' }).focus());
 
-        expect(fireEvent.keyDown(icon(), { key: 'Enter' })).toBe(true);
-        expect(fireEvent.keyDown(icon(), { key: ' ' })).toBe(true);
+        tabTo(icon());
+        pressBothKeys();
+        expect(chooseRow).not.toHaveBeenCalled();
+
+        press(icon());
+        pressBothKeys();
+        expect(chooseRow).not.toHaveBeenCalled();
+
+        leave();
+        press(icon());
+        leave();
+        tabTo(icon());
+        pressBothKeys();
         expect(chooseRow).not.toHaveBeenCalled();
 
         fireEvent.keyDown(icon(), { key: ' ', shiftKey: true });
         expect(chooseRow).toHaveBeenCalledTimes(1);
     });
 
-    it('lets Enter and Space reach the row and window while the icon does not match :focus-visible', () => {
+    it('lets Enter and Space reach the row and window from an icon that a press focused', () => {
         const rowKey = vi.fn();
         const windowKey = vi.fn();
         renderTip(
@@ -393,7 +402,6 @@ describe('DawInfoTip', () => {
             </div>
         );
         press(icon());
-        stubFocusVisible(icon(), false);
         window.addEventListener('keydown', windowKey);
 
         expect(fireEvent.keyDown(icon(), { key: 'Enter' })).toBe(true);

@@ -61,23 +61,12 @@ function usePinnedDismissal({ pinned, iconRef, textRef, dismiss }: PinnedDismiss
 /** Keeps a press on the tip from also acting on whatever surrounds its icon. */
 const stopAtTip = (event: MouseEvent) => event.stopPropagation();
 
-/**
- * Keeps unmodified Enter and Space on a keyboard-focused icon from a surrounding row. On an icon that a pointer
- * focused they travel on, so that Space still plays.
- */
-const stopKeyboardActivation = (event: KeyboardEvent<HTMLElement>) => {
-    const isActivation = event.key === 'Enter' || event.key === ' ';
-    const isModified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
-    if (isActivation && !isModified && event.currentTarget.matches(':focus-visible')) {
-        event.stopPropagation();
-    }
-};
-
 export function DawInfoTip({ about, children }: { about: string; children: string }): ReactElement {
     const [tip, setTip] = useState<TipState>('closed');
     const iconRef = useRef<HTMLButtonElement>(null);
     const textRef = useRef<HTMLDivElement>(null);
     const isMainButtonHeldRef = useRef(false);
+    const isPointerFocusedRef = useRef(false);
     const open = tip !== 'closed';
     const dismiss = () => setTip('closed');
 
@@ -99,6 +88,9 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
 
     const handlePointerDown = (event: PointerEvent) => {
         isMainButtonHeldRef.current = event.button === 0;
+        if (document.activeElement !== iconRef.current) {
+            isPointerFocusedRef.current = true;
+        }
     };
 
     const handlePointerLeave = () => {
@@ -109,11 +101,25 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
         stopAtTip(event);
         isMainButtonHeldRef.current = false;
         // Not every browser focuses a clicked button, and tabbing on closes the tip only from a focused one.
-        // Focusing an icon the press already focused can make it count as keyboard focus.
         if (document.activeElement !== iconRef.current) {
             iconRef.current?.focus({ preventScroll: true });
         }
         setTip(tip === 'pinned' ? 'closed' : 'pinned');
+    };
+
+    // A surrounding row must not act on a keyboard press of the icon. After a pointer focused it, the keys travel
+    // on, so that Space still plays.
+    const handleKeyDown = (event: KeyboardEvent) => {
+        const isActivation = event.key === 'Enter' || event.key === ' ';
+        const isModified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+        if (isActivation && !isModified && !isPointerFocusedRef.current) {
+            event.stopPropagation();
+        }
+    };
+
+    const handleBlur = () => {
+        isPointerFocusedRef.current = false;
+        dismiss();
     };
 
     return (
@@ -124,8 +130,8 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
                 onPointerLeave={handlePointerLeave}
                 onClick={handleClick}
                 onDoubleClick={stopAtTip}
-                onKeyDown={stopKeyboardActivation}
-                onBlur={dismiss}
+                onKeyDown={handleKeyDown}
+                onBlur={handleBlur}
             >
                 <Button
                     ref={iconRef}
