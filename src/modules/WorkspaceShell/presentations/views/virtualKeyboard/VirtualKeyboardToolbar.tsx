@@ -99,6 +99,7 @@ const VelocityControl = ({ velocity }: { velocity: number }): ReactElement => (
                 min={1}
                 max={127}
                 step={1}
+                rangeClassName="bg-control-fill-lavender"
                 aria-label="Note velocity"
                 onValueChange={(values) => {
                     const nextValue = values[0];

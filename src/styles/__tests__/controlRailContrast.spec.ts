@@ -140,7 +140,7 @@ const railOwner = (name: string, source: string, fill: string): RailOwner => ({
 const railOwners: RailOwner[] = [
     railOwner('shared slider', '', 'patina'),
     railOwner('Hammond drawbar', hammondSource, 'peach'),
-    railOwner('virtual keyboard velocity', keyboardSource, 'patina'),
+    railOwner('virtual keyboard velocity', keyboardSource, 'lavender'),
 ];
 
 const themedContrast = (theme: Theme, top: string, under: string): number => {

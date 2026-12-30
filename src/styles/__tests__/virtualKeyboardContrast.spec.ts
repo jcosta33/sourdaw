@@ -9,6 +9,7 @@ import { stylesheetRules } from '../testing/mainStylesheetRules';
 import {
     contrastRatio,
     lightnessOf,
+    mix,
     mixInOklab,
     readThemeToken,
     THEMES,
@@ -41,21 +42,47 @@ const declarationOf = (selector: string, property: string): string => {
     return value.replaceAll(/\s+/gu, ' ');
 };
 
-const heldRecipe = (): { share: number; mix: string; min: string; max: string } => {
+const heldRecipe = (): { share: number; toward: string; min: string; max: string } => {
     const groups =
-        /^oklch\( from color-mix\(in oklab, var\(--track-color, var\(--color-lit\)\) (?<share>\d+)%, var\((?<mix>--[\w-]+)\)\) clamp\(var\((?<min>--[\w-]+)\), l, var\((?<max>--[\w-]+)\)\) c h \/ 1 \)$/u.exec(
+        /^oklch\( from color-mix\(in oklab, var\(--track-color, var\(--color-lit\)\) (?<share>\d+)%, var\((?<toward>--[\w-]+)\)\) clamp\(var\((?<min>--[\w-]+)\), l, var\((?<max>--[\w-]+)\)\) c h \/ 1 \)$/u.exec(
             declarationOf('.virtual-keyboard-bed', '--virtual-key-held')
         )?.groups;
-    if (!groups?.share || !groups.mix || !groups.min || !groups.max) {
+    if (!groups?.share || !groups.toward || !groups.min || !groups.max) {
         throw new Error('the held fill is not the track colour mixed and held between two lightness bounds');
     }
-    return { share: Number(groups.share) / 100, mix: groups.mix, min: groups.min, max: groups.max };
+    return { share: Number(groups.share) / 100, toward: groups.toward, min: groups.min, max: groups.max };
+};
+
+// The C names show on keys from this tall up, to the tallest the dock allows.
+const SHORTEST_NAMED_KEY = 78;
+const TALLEST_KEY = 388;
+
+/** How far down a white key the C name's line box can start: the darkest ground the name ever meets. */
+const highestNamePoint = (): number => {
+    const groups = /^clamp\((?<low>\d+)px, (?<share>\d+)% - (?<drop>\d+)px, (?<high>\d+)px\)$/u.exec(
+        declarationOf('.virtual-keyboard-name', 'bottom')
+    )?.groups;
+    if (!groups?.low || !groups.share || !groups.drop || !groups.high) {
+        throw new Error('the C name is not placed by a share of the key held between two distances');
+    }
+    const { low, share, drop, high } = groups;
+    const lineHeight = Number.parseFloat(declarationOf('.virtual-keyboard-name', 'line-height'));
+
+    const keyHeights = Array.from(
+        { length: TALLEST_KEY - SHORTEST_NAMED_KEY + 1 },
+        (_unused, index) => SHORTEST_NAMED_KEY + index
+    );
+    const starts = keyHeights.map((height) => {
+        const fromFoot = Math.min(Math.max(Number(low), (height * Number(share)) / 100 - Number(drop)), Number(high));
+        return 1 - (fromFoot + lineHeight) / height;
+    });
+    return Math.min(...starts);
 };
 
 /** The fill a held key takes from a track colour. */
 const heldFill = (theme: Theme, color: string): string => {
-    const { share, mix, min, max } = heldRecipe();
-    const mixed = mixInOklab(hex(color), readThemeToken(theme, mix), share);
+    const { share, toward, min, max } = heldRecipe();
+    const mixed = mixInOklab(hex(color), readThemeToken(theme, toward), share);
     const lightness = Math.min(
         Math.max(lightnessOf(mixed), Number(readThemeToken(theme, min))),
         Number(readThemeToken(theme, max))
@@ -81,6 +108,20 @@ describe.each(THEMES)('on-screen keyboard contrast in the %s theme', (theme) => 
             expect(ratio('--color-virtual-key-ink', ivory)).toBeGreaterThanOrEqual(4.5);
         }
     );
+
+    it('keeps the C name on an unreached white key at 4.5:1 or better where it sits', () => {
+        expect(declarationOf('.virtual-keyboard-white', 'color')).toBe('var(--color-virtual-key-ink)');
+        expect(declarationOf('.virtual-keyboard-white::before', 'background')).toBe(
+            'linear-gradient(180deg, var(--color-virtual-key-far-top), var(--color-virtual-key-far-bottom))'
+        );
+        const ground = mix(
+            readThemeToken(theme, '--color-virtual-key-far-bottom'),
+            readThemeToken(theme, '--color-virtual-key-far-top'),
+            highestNamePoint()
+        );
+
+        expect(contrastRatio(readThemeToken(theme, '--color-virtual-key-ink'), ground)).toBeGreaterThanOrEqual(4.5);
+    });
 
     it('keeps the letter on a black key at 4.5:1 or better', () => {
         expect(ratio('--color-virtual-key-black-ink', '--color-virtual-key-black')).toBeGreaterThanOrEqual(4.5);
