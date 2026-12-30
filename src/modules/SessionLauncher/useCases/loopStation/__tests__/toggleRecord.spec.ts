@@ -865,7 +865,7 @@ describe('Loop Station first-pass Record', () => {
                 type: 'editLoopStationSlot',
                 payload: { kind: 'clear', slotId: 'slot-a', expectedBufferId: firstPassBufferId },
             },
-            expect.objectContaining({ skipUndo: false })
+            expect.objectContaining({ skipUndo: true })
         );
         expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [] });
         expect(committedLoopStationStore.value?.slots).toEqual([]);
@@ -1104,7 +1104,7 @@ describe('Loop Station first-pass Record', () => {
 
         expect(command.execute).toHaveBeenCalledExactlyOnceWith(
             { type: 'editLoopStationSlot', payload: { kind: 'clear', slotId: 'slot-a', expectedBufferId: 'base' } },
-            expect.objectContaining({ skipUndo: false })
+            expect.objectContaining({ skipUndo: true })
         );
         expect(committedLoopStationStore.value?.slots).toEqual([]);
         expect(readSlot('slot-a')).toMatchObject({ state: 'empty', layers: [] });

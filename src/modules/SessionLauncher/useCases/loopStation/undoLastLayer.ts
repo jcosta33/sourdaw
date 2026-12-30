@@ -13,7 +13,7 @@ export function undoLastLayer(slotId: string): Promise<void> {
     }
     const committed = committedLoopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
     if (committed) {
-        return executeLoopSlotGesture({ kind: 'clear', slotId, expectedBufferId: committed.audioBufferId });
+        return executeLoopSlotGesture({ kind: 'clear', slotId, expectedBufferId: committed.audioBufferId }, true);
     }
 
     // Runtime-only layers have no mixed PCM owner in the root.
