@@ -80,6 +80,8 @@ Use the existing control components and their real states:
 - `LED` for discrete status such as idle, signal, or record. Its `xs` size is the 4px lamp of a list row, with no border. Off it is flat colour with no recess, and a hollow ring under forced colours; lit it keeps the socket ring of every lit lamp, which only light shows.
 - `DawMeterBar` for a live level projection.
 - `DawDisplaySurface` for readouts and focused status.
+- `DawTabStrip` for tabs; `size="title"` stands them in a window's title row, and a tab's `lamp` marks it with a lamp whose label is read while it is on.
+- `DawPickButton` for a recessed field that shows a value and opens a menu or popover to pick another.
 - `DawInfoTip` for a fact that doesn't earn a line of its own: a quiet info icon beside the name, whose tooltip opens by hover, keyboard focus or a press.
 - `DawValueReadout` for a value set by dragging or typing that reads large under its caption, with no knob, fader or card; `ValueField` is the compact field. Both take their drag and step keys from the same gesture.
 - `DawCompactInput` and `DawCompactSelect` with `size="sidebar"` for a 26px field or dropdown in a side panel.
