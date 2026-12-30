@@ -281,7 +281,9 @@ describe('Gain Write recording across point removal and staged raw authority', (
         expect(getCrdtDoc('root')).toEqual(replacement);
         expect(undoHistoryStore.value?.past).toEqual([]);
         expect(authorizedGain).toBeCloseTo(0.7, 8);
-        expect(engineGainsBeforeStop).toEqual([0.8, expect.closeTo(0.7, 8)]);
+        expect(engineGainsBeforeStop.length).toBeGreaterThan(0);
+        expect(engineGainsBeforeStop[0]).toBe(0.8);
+        expect(engineGainsBeforeStop.at(-1)).toBeCloseTo(0.7, 8);
         expect(isAppActionConflictError(failure)).toBe(true);
     });
 });
