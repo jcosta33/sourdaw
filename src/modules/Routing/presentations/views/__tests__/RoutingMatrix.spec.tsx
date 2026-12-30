@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { selectTrackRevealingHidden } from '#/modules/Arrangement/useCases';
@@ -75,9 +75,13 @@ const mockTracks = (tracks: TrackFixture[]): void => {
     vi.mocked(useTracks).mockReturnValue({ tracks, selectedTrackId: null });
 };
 
-/** Gives every element this height, reports it to whoever observes its size, and lists what was observed. */
-const stubPanelHeight = (height: number): Element[] => {
+/**
+ * Gives every element this height, reports it to whoever observes its size, lists what was observed and
+ * reports it again on request.
+ */
+const stubPanelHeight = (height: number): { observed: Element[]; reportAgain: () => void } => {
     const observed: Element[] = [];
+    const reports: (() => void)[] = [];
     class ImmediateResizeObserver {
         readonly callback: ResizeObserverCallback;
         constructor(callback: ResizeObserverCallback) {
@@ -85,6 +89,7 @@ const stubPanelHeight = (height: number): Element[] => {
         }
         observe(target: Element): void {
             observed.push(target);
+            reports.push(() => this.callback([], this));
             this.callback([], this);
         }
         unobserve(): void {}
@@ -94,7 +99,36 @@ const stubPanelHeight = (height: number): Element[] => {
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(930);
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(height);
 
-    return observed;
+    const reportAgain = (): void => {
+        for (const report of reports) {
+            report();
+        }
+    };
+
+    return { observed, reportAgain };
+};
+
+/** Three columns and ten buses, taller than a 200 high panel. */
+const tallProject = (columnCount = 3): TrackFixture[] => [
+    ...Array.from({ length: columnCount }, (_, position) =>
+        track({ id: `src-${String(position)}`, name: `Source ${String(position)}`, kind: 'audio' })
+    ),
+    ...Array.from({ length: 10 }, (_, position) =>
+        track({ id: `bus-${String(position)}`, name: `Bus ${String(position)}`, kind: 'bus' })
+    ),
+];
+
+/** The box is 930 wide; the scroller is `scrollerWidth()` wide inside its vertical bar. */
+const stubScrollerWidth = (scrollerWidth: () => number): void => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+        return this.classList.contains('overflow-auto') ? scrollerWidth() : 930;
+    });
+};
+
+/** The right edge of a place on the first bus line, which is the rightmost one. */
+const getRightmostEdge = (): number => {
+    const { style } = screen.getByRole('button', { name: 'Connect send Bus 0 → Bus 1' });
+    return Number.parseFloat(style.left) + Number.parseFloat(style.width);
 };
 
 const getScroller = (): HTMLElement | null =>
@@ -500,7 +534,7 @@ describe('RoutingMatrix', () => {
     });
 
     it('reads its width from the box around the scroller and watches both', () => {
-        const observed = stubPanelHeight(250);
+        const { observed } = stubPanelHeight(250);
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
             return this.classList.contains('overflow-auto') ? 500 : 1200;
         });
@@ -612,6 +646,67 @@ describe('RoutingMatrix', () => {
             expect(numberOf(dot, 'cy')).toBeLessThan(columnFoot);
             expect(findOutputRow(lineId)).toBe('bus-1');
         }
+    });
+
+    it.each([
+        ['beside a vertical scrollbar', 200, 919, 915.5],
+        ['with no scrollbar', 400, 930, 926.5],
+    ])('keeps the rightmost place whole %s', (_, panelHeight, scrollerWidth, rightEdge) => {
+        stubPanelHeight(panelHeight);
+        stubScrollerWidth(() => scrollerWidth);
+        mockTracks(tallProject());
+
+        render(<RoutingMatrix />);
+
+        expect(getRightmostEdge()).toBeCloseTo(rightEdge);
+        expect(rightEdge).toBeLessThanOrEqual(scrollerWidth);
+        expect(getScroller()?.firstElementChild).toHaveStyle({ width: '100%' });
+    });
+
+    it('moves the rightmost place in once the scrollbar is measured, and stays there', () => {
+        let scrollerWidth = 930;
+        const { reportAgain } = stubPanelHeight(200);
+        stubScrollerWidth(() => scrollerWidth);
+        mockTracks(tallProject());
+
+        render(<RoutingMatrix />);
+        expect(getRightmostEdge()).toBeCloseTo(926.5);
+
+        scrollerWidth = 919;
+        act(reportAgain);
+        expect(getRightmostEdge()).toBeCloseTo(915.5);
+
+        act(reportAgain);
+        expect(getRightmostEdge()).toBeCloseTo(915.5);
+    });
+
+    it('keeps a drawing wider than the panel at its own width beside a vertical scrollbar', () => {
+        stubPanelHeight(200);
+        stubScrollerWidth(() => 919);
+        mockTracks(tallProject(60));
+
+        render(<RoutingMatrix />);
+
+        const drawingWidth = getScroller()?.querySelector('svg')?.getAttribute('width') ?? '';
+        expect(Number(drawingWidth)).toBeGreaterThan(930);
+        expect(getScroller()?.firstElementChild).toHaveStyle({ width: `${drawingWidth}px` });
+    });
+
+    it.each([
+        ['at half strength when all its tracks are hidden', true, '0.5', true],
+        ['at full strength when one of its tracks shows', false, '1', false],
+    ])('draws a closed folder %s', (_, isSecondHidden, opacity, isNameDimmed) => {
+        mockTracks([
+            track({ id: 'kit', name: 'Kit', kind: 'folder', collapsed: true }),
+            track({ id: 'clap', name: 'Clap', kind: 'audio', parentId: 'kit', outputId: 'kit', hidden: true }),
+            track({ id: 'hat', name: 'Hat', kind: 'audio', parentId: 'kit', outputId: 'kit', hidden: isSecondHidden }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const name = screen.getByRole('button', { name: 'Kit, 2 column, select track' });
+        expect(findMarks('output', 'kit')[0]?.parentElement).toHaveAttribute('opacity', opacity);
+        expect(name.classList.contains('opacity-50')).toBe(isNameDimmed);
     });
 
     it('lets a drawing that fits take the width of its scroller, cut at that edge', () => {

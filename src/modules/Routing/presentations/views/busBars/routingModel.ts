@@ -156,7 +156,7 @@ function bundleLine(folder: Track, members: Track[], index: ProjectIndex): Routi
         label: `${folder.name}, ${String(members.length)}`,
         trackIds: [folder.id, ...members.map((member) => member.id)],
         group: getGroup(folder, index),
-        hidden: index.hiddenIds.has(folder.id),
+        hidden: index.hiddenIds.has(folder.id) || members.every((member) => index.hiddenIds.has(member.id)),
         sends: bundleSends(members),
         end: split.length > 0 || !shared ? { kind: 'master' } : shared,
         splitOutputs: split.map(({ name, end }) => ({ name, destination: getEndName(end, index) })),

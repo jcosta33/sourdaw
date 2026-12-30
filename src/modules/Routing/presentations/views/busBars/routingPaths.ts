@@ -24,8 +24,8 @@ export function getColumnFootY(line: RoutingLine, layout: RoutingLayout): number
 }
 
 /**
- * A bus's rail is coloured from the last column that feeds it, or from the furthest feeding bus on its left
- * when no column does, and out to any feeder on its right. It turns at its own column and goes to its output,
+ * A bus's rail is coloured from the last column that feeds it, or from further left where a folder row or a
+ * feeding bus joins it, and out to any feeder on its right. It turns at its own column and goes to its output,
  * with a second stretch for the rails it sends to.
  */
 export function getBusPath(bus: RoutingLine, model: RoutingModel, layout: RoutingLayout): RoutingPath {
@@ -35,9 +35,12 @@ export function getBusPath(bus: RoutingLine, model: RoutingModel, layout: Routin
     const getTaps = (lines: RoutingLine[]): number[] =>
         lines.filter((line) => takesFrom(line, bus.track.id)).map((line) => layout.lineX.get(line.track.id) ?? x);
     const columnTaps = getTaps(model.columns);
-    const busTaps = getTaps(model.buses);
+    const folderTurns = model.folderRows
+        .filter((row) => row.end.kind === 'bus' && row.end.id === bus.track.id)
+        .map((row) => layout.folderX.get(row.track.id) ?? x);
+    const joins = [...getTaps(model.buses), ...folderTurns];
 
-    const leftStarts = busTaps.filter((tapX) => tapX < x);
+    const leftStarts = joins.filter((tapX) => tapX < x);
     if (columnTaps.length > 0) {
         leftStarts.push(Math.max(...columnTaps));
     }
@@ -49,7 +52,7 @@ export function getBusPath(bus: RoutingLine, model: RoutingModel, layout: Routin
     const endY = getEndY(bus.end, layout);
     const corner = endY > base ? CORNER : -CORNER;
     const sendYs = getSendYs(bus, layout);
-    const furthest = Math.max(x, ...columnTaps, ...busTaps);
+    const furthest = Math.max(x, ...columnTaps, ...joins);
 
     let d = `M${start} ${base}H${x - CORNER}Q${x} ${base} ${x} ${base + corner}V${endY}`;
     if (furthest > x) {

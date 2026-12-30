@@ -1,38 +1,39 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
 
-type ElementSize = { width: number; height: number };
+type ElementSize = { width: number; innerWidth: number; height: number };
 type ElementSizeRefs = {
-    widthRef: RefObject<HTMLDivElement | null>;
-    heightRef: RefObject<HTMLDivElement | null>;
+    boxRef: RefObject<HTMLDivElement | null>;
+    scrollerRef: RefObject<HTMLDivElement | null>;
 };
 
 /**
- * The inner width of the element at `widthRef` and the inner height of the one at `heightRef`, or `initial`
- * for as long as they have none to report.
+ * The inner width of the element at `boxRef`, and the inner width and height of the one at `scrollerRef`, or
+ * `initial` for as long as they have none to report.
  */
 export function useElementSize(initial: ElementSize): ElementSize & ElementSizeRefs {
-    const widthRef = useRef<HTMLDivElement>(null);
-    const heightRef = useRef<HTMLDivElement>(null);
+    const boxRef = useRef<HTMLDivElement>(null);
+    const scrollerRef = useRef<HTMLDivElement>(null);
     const [size, setSize] = useState(initial);
 
     useEffect(() => {
-        const widthElement = widthRef.current;
-        const heightElement = heightRef.current;
-        if (!widthElement || !heightElement) {
+        const box = boxRef.current;
+        const scroller = scrollerRef.current;
+        if (!box || !scroller) {
             return undefined;
         }
         const observer = new ResizeObserver(() => {
-            const width = widthElement.clientWidth;
-            const height = heightElement.clientHeight;
-            if (width > 0 && height > 0) {
-                setSize({ width, height });
+            const width = box.clientWidth;
+            const innerWidth = scroller.clientWidth;
+            const height = scroller.clientHeight;
+            if (width > 0 && innerWidth > 0 && height > 0) {
+                setSize({ width, innerWidth, height });
             }
         });
-        observer.observe(widthElement);
-        observer.observe(heightElement);
+        observer.observe(box);
+        observer.observe(scroller);
 
         return () => observer.disconnect();
     }, []);
 
-    return { ...size, widthRef, heightRef };
+    return { ...size, boxRef, scrollerRef };
 }

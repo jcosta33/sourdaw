@@ -144,6 +144,33 @@ export function layoutRouting({
     };
 }
 
+/**
+ * Lays the drawing out for a panel `width` wide, whose scroller is `innerWidth` wide inside its vertical bar.
+ * A drawing that scrolls down is laid out again in that inner width, no shorter than before, so that the bar
+ * stays. One already wider than the panel keeps its width, and is reached by scrolling.
+ */
+export function layoutInPanel({
+    model,
+    width,
+    innerWidth,
+    height,
+    measure,
+}: {
+    model: RoutingModel;
+    width: number;
+    innerWidth: number;
+    height: number;
+    measure: MeasureText;
+}): { layout: RoutingLayout; panelWidth: number } {
+    const layout = layoutRouting({ model, width, height, measure });
+    if (layout.height <= height || layout.width > width) {
+        return { layout, panelWidth: width };
+    }
+
+    const beside = layoutRouting({ model, width: innerWidth, height: layout.height, measure });
+    return { layout: beside, panelWidth: innerWidth };
+}
+
 /** The top of the folder row whose line runs at `lineY`. */
 export function getFolderRowTop(lineY: number): number {
     return lineY - FOLDER_ROW_LINE;

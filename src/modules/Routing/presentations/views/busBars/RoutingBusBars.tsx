@@ -8,13 +8,13 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { createNameMeasure } from './createNameMeasure';
 import { RoutingCrossings } from './RoutingCrossings';
 import { RoutingDrawing } from './RoutingDrawing';
-import { canPinNames, LABEL_WIDTH, layoutRouting } from './routingLayout';
+import { canPinNames, LABEL_WIDTH, layoutInPanel } from './routingLayout';
 import { buildRoutingModel } from './routingModel';
 import { ColumnNames, RowNames } from './RoutingNames';
 import { useElementSize } from './useElementSize';
 
 /** Used until the panel has been measured. */
-const INITIAL_SIZE = { width: 930, height: 250 };
+const INITIAL_SIZE = { width: 930, innerWidth: 930, height: 250 };
 
 export const RoutingBusBars = ({
     tracks,
@@ -23,12 +23,13 @@ export const RoutingBusBars = ({
     tracks: Track[];
     selectedTrackId: string | null;
 }): ReactElement => {
-    const { widthRef, heightRef, width, height } = useElementSize(INITIAL_SIZE);
+    const { boxRef, scrollerRef, width, innerWidth, height } = useElementSize(INITIAL_SIZE);
     const fontRevision = useFontRevision();
     const [pointedLineId, setPointedLineId] = useState<string | null>(null);
 
     const model = buildRoutingModel(tracks);
-    const layout = layoutRouting({ model, width, height, measure: createNameMeasure(fontRevision) });
+    const measure = createNameMeasure(fontRevision);
+    const { layout, panelWidth } = layoutInPanel({ model, width, innerWidth, height, measure });
     const bodyTop = layout.top - 2;
     const isPinned = canPinNames(layout, height, model.buses.length);
     const pinnedHeight = isPinned ? bodyTop : 0;
@@ -36,17 +37,15 @@ export const RoutingBusBars = ({
     const selectedLine = lines.find((line) => selectedTrackId !== null && line.trackIds.includes(selectedTrackId));
     const selectedLineId = selectedLine?.track.id ?? null;
 
-    // A drawing that fits takes the width its scroller has, and is cut there, so that a vertical scrollbar
-    // covers the margin past the last line instead of bringing a horizontal one.
-    const contentWidth = layout.width > width ? layout.width : '100%';
+    // A drawing that fits takes whatever width its scroller has, so it brings no sideways scrollbar.
+    const contentWidth = layout.width > panelWidth ? layout.width : '100%';
 
     return (
-        // The width is the outer box's, which only the panel sizes. The height is the scroller's, so that the
-        // drawing fits above a sideways scrollbar. The two cannot chase each other: that scrollbar follows
-        // from the outer width and the drawing's width, and neither depends on the height.
-        <div ref={widthRef} className="h-full min-h-0 overflow-hidden rounded-sm bg-routing-floor">
+        // The box gives the width that decides whether the drawing scrolls down, which its vertical scrollbar
+        // leaves alone, so the bar cannot decide itself away. The scroller gives the room inside its bars.
+        <div ref={boxRef} className="h-full min-h-0 overflow-hidden rounded-sm bg-routing-floor">
             <div
-                ref={heightRef}
+                ref={scrollerRef}
                 className="h-full overflow-auto"
                 style={{ scrollPaddingLeft: LABEL_WIDTH, scrollPaddingTop: pinnedHeight }}
             >

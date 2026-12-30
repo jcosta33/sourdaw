@@ -241,4 +241,20 @@ describe('getBusPath', () => {
         expect(path.startsWith(`M${getStart(drawing)} `)).toBe(true);
         expect(Math.max(...pathXs(path))).toBe(Math.max(drawing.x('fed'), drawing.x('feeder')));
     });
+
+    const whereTheGroupTurns = (drawing: Drawing): number => drawing.riser('group');
+
+    it.each([
+        ['starts where a folder row that outputs to it turns', 'fed', whereTheGroupTurns],
+        ['ignores a folder row that outputs to Master', 'master', whereBusLinesBegin],
+    ])('%s', (_, outputId, getStart) => {
+        const drawing = draw([
+            track({ id: 'group', kind: 'folder', outputId }),
+            track({ id: 'lead', kind: 'audio', outputId: 'group' }),
+            track({ id: 'fed', kind: 'bus' }),
+        ]);
+
+        expect(drawing.riser('group')).toBeLessThan(drawing.layout.end);
+        expect(drawing.busPath('fed').startsWith(`M${getStart(drawing)} `)).toBe(true);
+    });
 });
