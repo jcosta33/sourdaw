@@ -1576,7 +1576,7 @@ describe('lane publish', () => {
         const { port, calls } = fakePort({ headSha: authorization.headSha, baseSha: 'c'.repeat(40) });
 
         expect(() => publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, authorization)).toThrow(
-            /origin\/main changed after its permission-scoped token was minted/
+            /GitHub main moved during authorization/
         );
         expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
         expect(calls.some((call) => call.startsWith('create:') || call.startsWith('edit:'))).toBe(false);
@@ -6510,7 +6510,7 @@ describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeo
             };
 
             expect(() => publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, authorization)).toThrow(
-                /origin\/main changed after its permission-scoped token was minted/
+                /GitHub main moved during authorization/
             );
             expect(fixtureGit(remote, ['ls-remote', remote, `refs/heads/${BRANCH}`])).toBe('');
         } finally {
@@ -6734,7 +6734,7 @@ describe('draft-to-ready transition (--ready)', () => {
                 headSha: READY_HEAD,
                 baseSha: READY_OTHER,
             })
-        ).toThrow(/origin\/main changed/);
+        ).toThrow(/GitHub main moved during authorization/);
     });
 
     it('wires shellPort REST and GraphQL readiness commands through the author GH_TOKEN', () => {
