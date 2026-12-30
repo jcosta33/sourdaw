@@ -194,14 +194,30 @@ async function render(parameters: Record<string, number>) {
         args.offlineCtx.createSignalSource({ left: samples, right: samples }).connect(args.trackInputNode);
         return Promise.resolve();
     });
-    const { renderOffline } = await import('../useCases/renderOffline');
-    return renderOffline({
-        durationBeats: (((WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK) / RATE) * 2,
-        sampleRate: RATE,
-        onWarning: (message) => {
-            throw new Error(message);
-        },
-    });
+    const frameDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'currentFrame');
+    if (!frameDescriptor) {
+        throw new Error('Harness frame clock is missing');
+    }
+    class OfflineContext extends harness.OfflineAudioContext {
+        override startRendering() {
+            Object.defineProperty(globalThis, 'currentFrame', frameDescriptor);
+            return super.startRendering();
+        }
+    }
+    Object.defineProperty(globalThis, 'currentFrame', { configurable: true, value: 0 });
+    vi.stubGlobal('OfflineAudioContext', OfflineContext);
+    try {
+        const { renderOffline } = await import('../useCases/renderOffline');
+        return await renderOffline({
+            durationBeats: (((WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK) / RATE) * 2,
+            sampleRate: RATE,
+            onWarning: (message) => {
+                throw new Error(message);
+            },
+        });
+    } finally {
+        Object.defineProperty(globalThis, 'currentFrame', frameDescriptor);
+    }
 }
 
 describe('Grinder imported capture offline PCM', () => {
