@@ -176,7 +176,11 @@ const SampleRowMetadata = ({
         <span className="flex w-[58px] shrink-0 flex-col items-end gap-[3px] text-[11px] leading-[14px] tabular-nums">
             <span className="flex h-3.5 items-center gap-[3px] whitespace-nowrap group-hover:invisible group-has-[button:focus-visible]:invisible group-has-[[data-sample-row-action]:focus]:invisible">
                 {fitsSong(songFit) ? (
-                    <span role="img" aria-label="Fits the song's tempo and key" className="mr-px flex text-text-secondary">
+                    <span
+                        role="img"
+                        aria-label="Fits the song's tempo and key"
+                        className="mr-px flex text-text-secondary"
+                    >
                         <Check aria-hidden="true" className="size-[11px]" />
                     </span>
                 ) : null}
