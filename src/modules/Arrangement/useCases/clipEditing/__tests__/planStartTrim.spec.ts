@@ -86,7 +86,7 @@ describe('planStartTrim', () => {
             clip: { startBeat: 9, midiOffsetBeats: 1, loopOriginBeat: 8 },
             rowShiftBeats: -3,
         });
-        // Pure projectClipFields omits hasNotesBeforeOffset because it does not read midiStore.
+        // A caller that omits hasNotesBeforeOffset keeps the default loop window.
         expect(planStartTrim(noLength, 9)).toMatchObject({
             clip: { startBeat: 9, midiOffsetBeats: 1, loopOriginBeat: 8 },
             rowShiftBeats: -3,
