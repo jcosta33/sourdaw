@@ -163,18 +163,17 @@ describe('SongPlayhead', () => {
         });
         playheadPositionRef.current = 2;
         runFrame();
-        const observer = new MutationObserver(() => undefined);
-        observer.observe(line, { attributes: true });
+        // Every write sets `hidden` first, and writing an unchanged value would leave no trace in the DOM.
+        const write = vi.spyOn(line, 'hidden', 'set');
 
         playheadPositionRef.current = 2.01;
         runFrame();
-        expect(observer.takeRecords()).toHaveLength(0);
+        expect(write).not.toHaveBeenCalled();
 
         playheadPositionRef.current = 2.2;
         runFrame();
-        expect(observer.takeRecords()).not.toHaveLength(0);
+        expect(write).toHaveBeenCalledTimes(1);
         expect(lineX(line)).toBe(22);
-        observer.disconnect();
     });
 
     it('rounds to half pixels on a screen with two device pixels per pixel', () => {

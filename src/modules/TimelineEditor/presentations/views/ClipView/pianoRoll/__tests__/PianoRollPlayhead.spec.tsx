@@ -160,13 +160,42 @@ describe('PianoRoll playhead', () => {
         expect(line).not.toBeVisible();
     });
 
-    it('follows the main clip when another clip is open beside it', () => {
-        seedClips(makeClip({}), makeClip({ id: 'clip-2', startBeat: 0 }));
+    it('follows the main clip when another clip is listed and opened ahead of it', () => {
+        seedClips(makeClip({ id: 'clip-2', startBeat: 0 }), makeClip({}));
         stopAt(10);
 
-        const { line } = renderRoll(['clip-1', 'clip-2']);
+        const { line } = renderRoll(['clip-2', 'clip-1']);
 
         expect(lineX(line)).toBe(80);
+    });
+
+    it('follows the clip the roll is changed to while stopped', () => {
+        seedClips(makeClip({}), makeClip({ id: 'clip-2', startBeat: 0 }));
+        stopAt(10);
+        const { line, rerender } = renderRoll();
+
+        rerender(
+            <PianoRoll
+                clipId="clip-2"
+                trackId="track-1"
+                selectedNoteIds={new Set<string>()}
+                onSelectedNoteIdsChange={vi.fn()}
+            />
+        );
+
+        expect(lineX(line)).toBe(400);
+    });
+
+    it('hides when its clip is deleted while stopped', () => {
+        stopAt(10);
+        const { line } = renderRoll();
+        expect(line).toBeVisible();
+
+        act(() => {
+            seedClips();
+        });
+
+        expect(line).not.toBeVisible();
     });
 
     it('follows a clip that is moved while stopped', () => {
