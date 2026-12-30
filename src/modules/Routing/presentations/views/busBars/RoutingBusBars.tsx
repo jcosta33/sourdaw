@@ -31,6 +31,7 @@ export const RoutingBusBars = ({
     const layout = layoutRouting({ model, width, height, measure: createNameMeasure(fontRevision) });
     const bodyTop = layout.top - 2;
     const isPinned = canPinNames(layout, height, model.buses.length);
+    const pinnedHeight = isPinned ? bodyTop : 0;
     const lines = [...model.columns, ...model.buses];
     const selectedLine = lines.find((line) => selectedTrackId !== null && line.trackIds.includes(selectedTrackId));
     const selectedLineId = selectedLine?.track.id ?? null;
@@ -41,7 +42,7 @@ export const RoutingBusBars = ({
         <div
             ref={ref}
             className="h-full min-h-0 overflow-auto [scrollbar-gutter:stable]"
-            style={{ scrollPaddingLeft: LABEL_WIDTH, scrollPaddingTop: isPinned ? bodyTop : 0 }}
+            style={{ scrollPaddingLeft: LABEL_WIDTH, scrollPaddingTop: pinnedHeight }}
         >
             <div className="relative" style={{ width: layout.width, height: layout.height }}>
                 <div
@@ -52,6 +53,7 @@ export const RoutingBusBars = ({
                         columns={model.columns}
                         layout={layout}
                         hotLineIds={[selectedLineId, pointedLineId]}
+                        pinnedHeight={pinnedHeight}
                         onPoint={setPointedLineId}
                     />
                     <div className="sticky left-0 z-10 flex h-full w-28 items-end bg-routing-floor">

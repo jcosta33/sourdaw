@@ -81,6 +81,13 @@ describe('layoutRouting', () => {
         expect(result.names.get('long')).toBe('abcdefghijklmnopqrstuvw…');
     });
 
+    it('never splits a joined emoji when it cuts a name', () => {
+        const family = '👨\u200D👩\u200D👧';
+        const result = layout([track({ id: 'long', kind: 'audio', name: `abcdefghijklmnopqrst${family}xyz` })]);
+
+        expect(result.names.get('long')).toBe('abcdefghijklmnopqrst…');
+    });
+
     it('cuts a name shorter where the columns stand close and the names turn steeply', () => {
         const long = track({ id: 'long', kind: 'audio', name: 'abcdefghijklmnopqrstuvwxyz' });
 

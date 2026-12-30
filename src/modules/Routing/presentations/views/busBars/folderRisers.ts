@@ -77,9 +77,11 @@ export function placeFolderRisers({
         const besideColumns = model.columns
             .filter((line) => outputsToFolder(line.end, folderId))
             .map((line) => (lineX.get(line.track.id) ?? 0) + step / 2 + 3);
-        const besideRisers = model.folderRows
+        // In an output cycle an inner row can still be without a riser.
+        const innerRisers = model.folderRows
             .filter((inner) => outputsToFolder(inner.end, folderId))
-            .map((inner) => (risers.get(inner.track.id) ?? 0) + LANE);
+            .flatMap((inner) => risers.get(inner.track.id) ?? []);
+        const besideRisers = innerRisers.map((riser) => riser + LANE);
         const wanted = [...besideColumns, ...besideRisers];
         const nearest = wanted.length > 0 ? Math.max(...wanted) : lastLane;
 

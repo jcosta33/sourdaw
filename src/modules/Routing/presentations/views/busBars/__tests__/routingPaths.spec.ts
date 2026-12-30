@@ -80,6 +80,53 @@ describe('getFolderPath', () => {
         expect(drawing.riser('second') - drawing.riser('first')).toBeCloseTo(5);
     });
 
+    it('turns an outer folder whose column is left of the inner column a lane right of the inner riser', () => {
+        const drawing = draw([
+            outer,
+            inner,
+            track({ id: 'left', kind: 'audio', outputId: 'outer' }),
+            track({ id: 'right', kind: 'audio', outputId: 'inner' }),
+        ]);
+
+        expect(drawing.x('left')).toBeLessThan(drawing.x('right'));
+        expect(drawing.riser('outer')).toBeGreaterThanOrEqual(drawing.riser('inner') + 5);
+    });
+
+    it('reaches from a folder’s columns out to a bus that also outputs to it', () => {
+        const drawing = draw([
+            track({ id: 'group', kind: 'folder' }),
+            track({ id: 'lead', kind: 'audio', outputId: 'group' }),
+            track({ id: 'bus', kind: 'bus', outputId: 'group' }),
+        ]);
+
+        expect(Math.min(...pathXs(drawing.path('group')))).toBe(drawing.x('lead'));
+        expect(Math.max(...pathXs(drawing.path('group')))).toBe(drawing.x('bus'));
+    });
+
+    it('keeps many folders that only buses reach apart and short of the first bus line', () => {
+        const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+        const folders = ids.map((id) => track({ id, kind: 'folder' }));
+        const busTracks = ids.map((id) => track({ id: `bus-${id}`, kind: 'bus', outputId: id }));
+        const drawing = draw([...folders, ...busTracks]);
+        const risers = ids.map((id) => drawing.riser(id));
+        const firstBusLine = Math.min(...busTracks.map((bus) => drawing.x(bus.id)));
+
+        expect(new Set(risers).size).toBe(ids.length);
+        expect(Math.max(...risers)).toBeLessThanOrEqual(firstBusLine - 3 + 0.001);
+    });
+
+    it('stands every riser right of the columns when two folders output to each other', () => {
+        const drawing = draw([
+            track({ id: 'first', kind: 'folder', outputId: 'second' }),
+            track({ id: 'second', kind: 'folder', outputId: 'first' }),
+            track({ id: 'lead', kind: 'audio', outputId: 'first' }),
+        ]);
+
+        expect(drawing.riser('first')).toBeGreaterThan(drawing.x('lead'));
+        expect(drawing.riser('second')).toBeGreaterThan(drawing.x('lead'));
+        expect(drawing.riser('first')).not.toBe(drawing.riser('second'));
+    });
+
     it('runs from its riser to the rail of the bus the folder outputs to', () => {
         const drawing = draw([
             track({ id: 'group', kind: 'folder', outputId: 'bus' }),

@@ -6,7 +6,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
-import { FOLDER_ROW_HEIGHT, getFolderRowTop, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
+import { FOLDER_ROW_HEIGHT, getFolderRowTop, LABEL_WIDTH, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
 import { type RoutingLine, type RoutingModel } from './routingModel';
 
 const NAME_BASELINE = 11;
@@ -16,11 +16,14 @@ export const ColumnNames = ({
     columns,
     layout,
     hotLineIds,
+    pinnedHeight,
     onPoint,
 }: {
     columns: RoutingLine[];
     layout: RoutingLayout;
     hotLineIds: readonly (string | null)[];
+    /** How much of the panel the names hold while pinned, which the scroll padding keeps clear. */
+    pinnedHeight: number;
     onPoint: (lineId: string | null) => void;
 }): ReactElement => (
     <>
@@ -46,6 +49,8 @@ export const ColumnNames = ({
                         top: layout.top - 6 - NAME_BASELINE,
                         transformOrigin: `0 ${NAME_BASELINE}px`,
                         transform: `rotate(-${layout.turnDegrees}deg)`,
+                        // A name stands inside the scroll padding, so focusing it must not scroll to move it out.
+                        scrollMarginTop: -pinnedHeight,
                     }}
                     onClick={() => selectTrackRevealingHidden(id)}
                     onPointerEnter={() => onPoint(id)}
@@ -95,7 +100,7 @@ const RowName = ({
         aria-label={`${track.name} row, select track`}
         title={track.name}
         className={cn(ROW_CLASS_NAME, 'text-text-secondary hover:text-text-primary', hidden ? 'opacity-50' : null)}
-        style={{ top, height }}
+        style={{ top, height, scrollMarginLeft: -LABEL_WIDTH }}
         onClick={() => selectTrackRevealingHidden(track.id)}
     >
         <RowContent name={track.name} color={track.color} />

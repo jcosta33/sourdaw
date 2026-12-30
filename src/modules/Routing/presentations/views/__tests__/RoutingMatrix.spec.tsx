@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { selectTrackRevealingHidden } from '#/modules/Arrangement/useCases';
 import { executeAppAction } from '#/modules/Command/useCases';
@@ -75,6 +75,31 @@ const mockTracks = (tracks: TrackFixture[]): void => {
     vi.mocked(useTracks).mockReturnValue({ tracks, selectedTrackId: null });
 };
 
+/** Gives every element this height and reports it to whoever observes its size. */
+const stubPanelHeight = (height: number): void => {
+    class ImmediateResizeObserver {
+        readonly callback: ResizeObserverCallback;
+        constructor(callback: ResizeObserverCallback) {
+            this.callback = callback;
+        }
+        observe(): void {
+            this.callback([], this);
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+    }
+    vi.stubGlobal('ResizeObserver', ImmediateResizeObserver);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(930);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(height);
+};
+
+const getVerticalBox = (name: string): { top: number; height: number; bottom: number } => {
+    const { style } = screen.getByRole('button', { name });
+    const top = Number.parseFloat(style.top);
+    const height = Number.parseFloat(style.height);
+    return { top, height, bottom: top + height };
+};
+
 describe('RoutingMatrix', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -83,6 +108,11 @@ describe('RoutingMatrix', () => {
             track({ id: 'src-1', name: 'Kick', kind: 'audio' }),
             track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
         ]);
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
     });
 
     it('names each bus rail and the Master bar, leaving out a folder that takes no output', () => {
@@ -459,6 +489,79 @@ describe('RoutingMatrix', () => {
         const scroller = screen.getByRole('region', { name: 'Routing matrix' }).querySelector<HTMLElement>('div');
         expect(scroller).toHaveClass('[scrollbar-gutter:stable]');
         expect(scroller?.style.scrollPaddingLeft).toBe('112px');
+        expect(screen.getByRole('button', { name: 'Drum Bus row, select track' }).style.scrollMarginLeft).toBe(
+            '-112px'
+        );
+    });
+
+    it('pins the names and pads the scroll for them where a rail and Master still fit below', () => {
+        stubPanelHeight(250);
+
+        render(<RoutingMatrix />);
+
+        const name = screen.getByRole('button', { name: 'Kick column, select track' });
+        const header = name.parentElement;
+        const scroller = screen.getByRole('region', { name: 'Routing matrix' }).querySelector<HTMLElement>('div');
+        const headerHeight = Number.parseFloat(header?.style.height ?? '');
+
+        expect(header).toHaveClass('sticky');
+        expect(Number.parseFloat(scroller?.style.scrollPaddingTop ?? '')).toBe(headerHeight);
+        expect(Number.parseFloat(name.style.scrollMarginTop)).toBe(-headerHeight);
+    });
+
+    it('lets the names scroll away, without top padding, in a panel too low for a rail and Master', () => {
+        stubPanelHeight(50);
+
+        render(<RoutingMatrix />);
+
+        const name = screen.getByRole('button', { name: 'Kick column, select track' });
+        const scroller = screen.getByRole('region', { name: 'Routing matrix' }).querySelector<HTMLElement>('div');
+
+        expect(name.parentElement).not.toHaveClass('sticky');
+        expect(Number.parseFloat(scroller?.style.scrollPaddingTop ?? '')).toBe(0);
+        expect(Number.parseFloat(name.style.scrollMarginTop)).toBeCloseTo(0);
+    });
+
+    it('meets rail names, folder rows and places and Master without overlap', () => {
+        mockTracks([
+            track({ id: 'group-a', name: 'Group A', kind: 'folder' }),
+            track({ id: 'group-b', name: 'Group B', kind: 'folder' }),
+            track({ id: 'src-1', name: 'Kick', kind: 'audio', outputId: 'group-a' }),
+            track({ id: 'src-2', name: 'Snare', kind: 'audio', outputId: 'group-b' }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
+            track({ id: 'master', name: 'Master', kind: 'master' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const rail = getVerticalBox('Drum Bus row, select track');
+        const first = getVerticalBox('Group A row, select track');
+        const second = getVerticalBox('Group B row, select track');
+        const master = getVerticalBox('Master row, select track');
+
+        expect(rail.bottom).toBe(first.top);
+        expect(first.bottom).toBe(second.top);
+        expect(second.bottom).toBe(master.top);
+        expect(getVerticalBox('Kick output routed to Group A')).toEqual(first);
+        expect(getVerticalBox('Snare output routed to Group B')).toEqual(second);
+        expect(getVerticalBox('Route Kick output to Master')).toEqual(master);
+    });
+
+    it('draws the send blocks of a hidden track at half strength', () => {
+        mockTracks([
+            track({
+                id: 'src-1',
+                name: 'Kick',
+                kind: 'audio',
+                hidden: true,
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+            }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        expect(findMarks('send', 'src-1')[0]?.closest('[opacity]')).toHaveAttribute('opacity', '0.5');
     });
 
     it('marks a bundled send whose tracks differ in level', () => {
