@@ -1,5 +1,4 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { renameClip } from '#/modules/Arrangement/useCases';
 import { transportStore, playheadPositionRef } from '#/modules/Transport/stores';
 import { promptUser } from '#/utils/Notification/promptUser';
 
@@ -35,8 +34,7 @@ export const clipCommands: CallableCommandEntry[] = [
                     confirmLabel: 'Rename',
                 });
                 if (name) {
-                    renameClip(clipId, name);
-                    onCommitted?.();
+                    await executeCommandAction(onCommitted, { type: 'renameClip', payload: { clipId, name } });
                 }
             })();
         },
