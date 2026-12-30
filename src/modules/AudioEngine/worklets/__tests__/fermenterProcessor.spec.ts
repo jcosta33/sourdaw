@@ -11,9 +11,9 @@ import {
 } from '../../testing/wasmViewGrowthHarness';
 
 // FermenterProcessor message-handling, queue/automation scheduling and telemetry.
-// Distinct from fermenterProcessorWasmViews.spec which covers only the RT-1/RT-7
-// WASM-view growth lifecycle. This spec drives the onmessage/process() state
-// machine with a recording instance mock and asserts the scheduling decisions.
+// WASM-view growth is out of scope here; this spec drives the
+// onmessage/process() state machine with a recording instance mock and asserts
+// the scheduling decisions.
 
 type NoteEvent = { kind: 'on' | 'off'; note: number; velocity?: number };
 type FermenterProcessorLike = {
@@ -77,8 +77,8 @@ class FermenterInstanceMock {
     }
     // Scheduled events reach the engine through the offset-carrying per-block
     // list instead of the immediate setters. This spec asserts *which block* an
-    // event lands in, so the offset is dropped here; the offset within the
-    // block is asserted in fermenterProcessorEventOffsets.spec.ts.
+    // event lands in, so the offset is dropped here; the offset within the block
+    // is not checked here.
     push_note_on(note: number, velocity: number, _channel: number, _offset: number): boolean {
         if (pushShouldThrow) {
             throw new Error('wasm trap: queued event rejected by faulted runtime');
@@ -459,10 +459,8 @@ describe('FermenterProcessor message handling', () => {
             resetRecording();
 
             // Derived, not a literal. A restated "obviously out of range"
-            // ordinal rots the moment the table grows: this was `99`, which
-            // stopped being out of range when the map went from 16 entries to
-            // 102 and the case silently started asserting the opposite of what
-            // it names.
+            // ordinal rots the moment the table grows and the case silently starts
+            // asserting the opposite of what it names.
             send(proc, {
                 type: 'paramAutomation',
                 paramId: Object.keys(FERMENTER_AUTOMATION_PARAM_IDS).length,
@@ -486,13 +484,11 @@ describe('FermenterProcessor message handling', () => {
 
         // The `paramId >= AUTOMATION_PARAM_COUNT` guard is only observable from
         // outside by what it *admits*. Rejection cases alone cannot separate a
-        // correct bound from one set too low, which is how the count stayed at
-        // 15 after `oscWaveform` was added at ordinal 15: every offline waveform
-        // automation message was dropped by a guard whose only tests passed.
-        // So the admitted population is derived from the shared ordinal table
-        // rather than restated here, and one ordinal past the table is sent in
-        // the same batch — the single set equality then pins both sides of the
-        // bound, and a table that grows without the count following reds here.
+        // correct bound from one set too low. So the admitted population is
+        // derived from the shared ordinal table rather than restated here, and one
+        // ordinal past the table is sent in the same batch — the single set
+        // equality then pins both sides of the bound, and a table that grows
+        // without the count following reds here.
         it('admits exactly the ordinals the shared table declares, and nothing past them', async () => {
             const proc = await loadProcessor();
             send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
@@ -517,11 +513,10 @@ describe('FermenterProcessor message handling', () => {
             expect(admittedOrdinals).toEqual(declaredOrdinals);
         });
 
-        // The user-facing half of #1351: a waveform automation lane in an offline
-        // bounce must reach the engine. `set_param_by_id` indexes Rust's
-        // AUTOMATION_PARAM_NAMES positionally, so the id carried here is the
-        // whole contract — and the value proves the segment was evaluated, not
-        // merely that some id survived the guard.
+        // A waveform automation lane in an offline bounce must reach the engine.
+        // `set_param_by_id` indexes Rust's AUTOMATION_PARAM_NAMES positionally, so
+        // the id carried here is the whole contract — and the value proves the
+        // segment was evaluated, not merely that some id survived the guard.
         it('delivers an oscWaveform automation value to the engine under its table ordinal', async () => {
             const proc = await loadProcessor();
             send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
@@ -695,10 +690,6 @@ describe('FermenterProcessor message handling', () => {
             // Left channel copied from the seeded ramp.
             expect(output[0]![0]).toBeCloseTo(0.1);
         });
-
-        // Telemetry publish (peaks + scope waveform into the SAB slot, audit RT-3)
-        // is covered by fermenterProcessorTelemetry.spec — the steady-state branch
-        // sends no port message at all, so asserting one here would be vacuous.
 
         it('terminates on process fault without calling WASM free, clears telemetry and queues, silences output, and returns false', async () => {
             const proc = await loadProcessor();

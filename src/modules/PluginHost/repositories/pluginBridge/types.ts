@@ -38,6 +38,7 @@ export type PluginParameter = {
 
 export type PluginInstance = {
     disposition?: 'loaded' | 'adopted';
+    parameter_event_generation?: number;
     instance_id: string;
     plugin_id: string;
     name: string;
@@ -205,6 +206,8 @@ export type PluginParameterEvent = {
     param_id: number;
     kind: PluginParameterEventKind;
     value?: number;
+    editor?: true;
+    cancelled?: true;
 };
 
 /**
@@ -217,6 +220,7 @@ export type PluginParameterEvent = {
  */
 export type PluginParameterEvents = {
     instance_id: string;
+    generation?: number;
     events: PluginParameterEvent[];
 };
 

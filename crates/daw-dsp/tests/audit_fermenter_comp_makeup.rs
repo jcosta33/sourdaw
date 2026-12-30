@@ -2,11 +2,6 @@
 //! "compensates for gain reduction". Makeup is a boost, never a cut: a signal
 //! that never reaches the threshold is not compressed, so it must leave the
 //! compressor at unity or louder, never quieter.
-//!
-//! `Compressor::process_block` (`fermenter/effects.rs`) computes
-//! `makeup = (1/ratio - 1) * threshold / 20` and applies `10^(-makeup/20)`.
-//! For any negative threshold and ratio > 1 that is below 1, so engaging the
-//! compressor turns the whole synth down, including material it never touches.
 
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 

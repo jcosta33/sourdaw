@@ -4,7 +4,7 @@ let registeredProvider: CommandRuntimeRepairProvider | null = null;
 
 /**
  * Command may not import the module that owns the runtime graph, so the
- * composition root (`#/app/bootstrap`) fills this once at boot.
+ * composition root fills this once at boot.
  */
 export const commandRuntimeRepairPort = {
     /**

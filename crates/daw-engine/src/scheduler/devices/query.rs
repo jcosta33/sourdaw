@@ -236,9 +236,9 @@ impl PluginCore {
     ///
     /// The figure the mapper publishes at registration, on the
     /// [`GraphCommand::SetEffectLatency`] that follows the body across the ring
-    /// (`map_device`, `crates/sourdaw-native/src/commands/graph.rs`). Read here
-    /// rather than at the mapper so the reading is the body's own: only the
-    /// instance knows what its record left the engine reporting.
+    /// (`map_device`). Read here rather than at the mapper so the reading is
+    /// the body's own: only the instance knows what its record left the engine
+    /// reporting.
     ///
     /// `None` and `Some(0)` are different answers, which is why this is not a
     /// bare `usize`. A core that declares nothing gets no
@@ -253,8 +253,8 @@ impl PluginCore {
     /// one.
     ///
     /// A hosted plugin answers `None` too. Its figure is the host's to read and
-    /// republish (`host/latency_watcher.rs`), on the same command, and asking
-    /// the instance here would put a second producer on one declaration.
+    /// republish, on the same command, and asking the instance here would put
+    /// a second producer on one declaration.
     pub fn declared_latency_frames(&self) -> Option<usize> {
         match self {
             Self::Bacteria(body) => Some(body.latency_samples() as usize),

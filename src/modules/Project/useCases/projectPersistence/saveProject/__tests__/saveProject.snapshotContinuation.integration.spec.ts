@@ -869,7 +869,12 @@ describe('saveProject snapshot continuation', () => {
                     preparationReached = true;
                     return preparationReached;
                 });
-                vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+                // Save's IndexedDB preflight runs on timers; automatic advance lets it settle while
+                // explicit fake time still models the held Worker window.
+                vi.useFakeTimers({
+                    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+                    shouldAdvanceTime: true,
+                });
                 const save = startSaveBeforeItsLockRequest(opened, scope);
                 try {
                     const firstToHappen = await scope.wait(
@@ -889,7 +894,7 @@ describe('saveProject snapshot continuation', () => {
                     await vi.advanceTimersByTimeAsync(RETIRED_POLL_WINDOW_MS * 2);
                     expect(retiredWindowElapsed).toHaveBeenCalledOnce();
                     expect(lockManager.requestedNames).toHaveLength(requestsWhileHeld);
-                    // The save's later yields wait on real timers; fake time only spans the held window.
+                    // The save's later work waits on real timers; only the held window is faked.
                     vi.useRealTimers();
 
                     preparation.release();

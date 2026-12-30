@@ -540,3 +540,105 @@ fn process_drain_reads_updates_enqueued_for_runtime_delivery() {
         0
     );
 }
+
+#[test]
+fn touch_acquisition_discards_only_selected_scheduled_values() {
+    use daw_plugin_host::HostParameterOrigin;
+    let queue = PendingParameterQueue::new();
+    assert!(queue
+        .enqueue_with_origin(4, 0.1, 24, HostParameterOrigin::Scheduled)
+        .is_ok());
+    assert!(queue.enqueue(4, 0.4, 0).is_ok());
+    assert!(queue.enqueue(4, 0.5, 16).is_ok());
+    assert!(queue
+        .enqueue_with_origin(8, 0.8, 40, HostParameterOrigin::Scheduled)
+        .is_ok());
+    assert!(queue.acquire_live(4, 0.7, || true));
+
+    let mut values = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    let count = queue.drain(&mut values);
+    assert_eq!(
+        values[..count],
+        [
+            PendingParameterUpdate {
+                param_id: 4,
+                value: 0.7,
+                sample_offset: 0
+            },
+            PendingParameterUpdate {
+                param_id: 4,
+                value: 0.5,
+                sample_offset: 16
+            },
+            PendingParameterUpdate {
+                param_id: 8,
+                value: 0.8,
+                sample_offset: 40
+            },
+        ]
+    );
+}
+
+#[test]
+fn touch_refusal_preserves_all_prior_values_and_never_calls_runtime_without_capacity() {
+    let queue = PendingParameterQueue::new();
+    for id in 0..PENDING_PARAMETER_CAPACITY as u32 {
+        assert!(queue.enqueue(id, f64::from(id), id).is_ok());
+    }
+    assert!(!queue.acquire_live(4, 0.7, || panic!("full live queue cannot acquire runtime")));
+    let mut values = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    let count = queue.drain(&mut values);
+    assert_eq!(count, PENDING_PARAMETER_CAPACITY);
+    for (id, value) in values[..count].iter().enumerate() {
+        assert_eq!(
+            (value.param_id, value.value, value.sample_offset),
+            (id as u32, id as f64, id as u32)
+        );
+    }
+
+    assert!(queue.enqueue(4, 0.3, 20).is_ok());
+    assert!(!queue.acquire_live(4, 0.9, || false));
+    assert_eq!(queue.drain(&mut values), 1);
+    assert_eq!(
+        values[0],
+        PendingParameterUpdate {
+            param_id: 4,
+            value: 0.3,
+            sample_offset: 20
+        }
+    );
+}
+
+#[test]
+fn late_and_full_folds_keep_the_newest_values_origin() {
+    use daw_plugin_host::HostParameterOrigin;
+    let queue = PendingParameterQueue::new();
+    for offset in 0..PENDING_PARAMETER_CAPACITY as u32 {
+        assert!(queue
+            .enqueue_with_origin(4, 0.1, offset, HostParameterOrigin::Scheduled)
+            .is_ok());
+    }
+    assert!(queue.enqueue(4, 0.6, 100).is_ok());
+    queue.mark_pending_late();
+    assert!(queue.acquire_live(8, 0.8, || true));
+
+    let mut values = [PendingParameterUpdate::default(); PENDING_PARAMETER_CAPACITY];
+    let mut origins = [HostParameterOrigin::Live; PENDING_PARAMETER_CAPACITY];
+    let count = queue.drain_with_origins(&mut values, &mut origins);
+    assert_eq!(
+        values[..count],
+        [
+            PendingParameterUpdate {
+                param_id: 4,
+                value: 0.6,
+                sample_offset: 0
+            },
+            PendingParameterUpdate {
+                param_id: 8,
+                value: 0.8,
+                sample_offset: 0
+            },
+        ]
+    );
+    assert_eq!(origins[..count], [HostParameterOrigin::Live; 2]);
+}

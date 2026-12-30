@@ -135,8 +135,8 @@ describe('parseEngineTitle', () => {
 });
 
 describe('isRunningEngineTitle', () => {
-    // `useStatusBarMetrics.ts`'s `describeEngineIndicator` (#3706) names the
-    // engine the dot describes; these are the exact titles it composes.
+    // The status-bar metrics' `describeEngineIndicator` names the engine the
+    // dot describes; these are the exact titles it composes.
     it('accepts a healthy running native carrier', () => {
         expect(
             isRunningEngineTitle('Engine: native running · Web Audio: running · missed render deadlines: 0 (0.0 ms)')
@@ -237,7 +237,7 @@ describe('parseMasterLevelDb', () => {
 });
 
 describe('hasLivePluginOnTrack', () => {
-    // #8234 projects a fresh project's Master strip live before any track is
+    // A fresh project projects its Master strip live before any track is
     // added, so the harness's one plugin track makes the engine census report
     // two audio track strips with only the plugin's device instance ready.
     const freshProjectWithPlugin =
@@ -408,7 +408,7 @@ describe('findQuarantineReason', () => {
 describe('readStatusBarInDocument', () => {
     const SELECTOR = 'footer[aria-label="Application status"]';
 
-    // Mirrors `StatusBar.tsx`'s real DOM shape: the audio key carries the engine title, rate and latency
+    // Mirrors the real status bar's DOM shape: the audio key carries the engine title, rate and latency
     // and the output level are bare figures named by test id.
     const FOOTER_HTML = `
         <footer aria-label="Application status">
@@ -472,7 +472,7 @@ describe('readStatusBarInDocument', () => {
     });
 
     // The whole reason this function exists as one function rather than a
-    // tested reference plus a hand-kept in-page copy: `desktopLatencyConnect.ts`
+    // tested reference plus a hand-kept in-page copy: the connection driver
     // hands the function itself to `page.evaluate`, which serialises it by
     // `Function.prototype.toString()` and runs that text in a realm carrying
     // none of this module's imports, module-level constants, or sibling

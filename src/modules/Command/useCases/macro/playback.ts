@@ -167,6 +167,10 @@ async function executeMacroAction(
     }
     lookupRemap(replayAction, mappings);
     const replayOptions = UNGROUPED_REPLAY_TYPES.has(replayAction.type) ? {} : options;
+    if (lookupReplayRoute(replayAction).kind === 'forward') {
+        await executeAppAction(replayAction, replayOptions);
+        return;
+    }
     await executeAppAction(replayAction, { ...replayOptions, replaysRecordedAction: true });
 }
 

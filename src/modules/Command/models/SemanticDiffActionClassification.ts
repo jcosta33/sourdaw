@@ -247,6 +247,7 @@ export const semanticDiffClassificationByActionType: {
     thinAutomation: NONE,
     quantizeAutomation: NONE,
     restoreAutomationLanePoints: NONE,
+    recordHostedParameterTouch: NONE,
     restoreAutomationPointPresence: NONE,
     loadPreset: { replacement: true },
     restorePresetDeviceChain: NONE,

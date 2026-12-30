@@ -787,7 +787,7 @@ function createTurnTrackedHostedResponder(
     };
 }
 
-function useHostedProviderFixture(createPlan: (userMessage: string) => ProviderPlanCall[]): void {
+function installHostedProviderFixture(createPlan: (userMessage: string) => ProviderPlanCall[]): void {
     runtimeMocks.backend.value = 'cloud';
     runtimeMocks.fetch.mockImplementation(
         createTurnTrackedHostedResponder((userMessage) =>
@@ -796,8 +796,8 @@ function useHostedProviderFixture(createPlan: (userMessage: string) => ProviderP
     );
 }
 
-function useHostedFixture(): void {
-    useHostedProviderFixture(createProviderPlanFromUserMessage);
+function installHostedFixture(): void {
+    installHostedProviderFixture(createProviderPlanFromUserMessage);
 }
 
 function createTrack(id: string, name: string, kind: Track['kind'] = 'audio'): Track {
@@ -1289,7 +1289,7 @@ describe('backing-vocal plate workflow', () => {
     });
 
     it('normalizes the hosted provider plan from the same revision-bound capability', async () => {
-        useHostedFixture();
+        installHostedFixture();
 
         await sendChatMessage(PROMPT);
 

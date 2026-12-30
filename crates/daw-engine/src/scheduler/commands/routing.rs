@@ -152,7 +152,7 @@ impl AudioScheduler {
     /// `hold` is the line that holds a generator back to the depth of the
     /// strip's input — `Some` exactly for a `Generator` entry, built on the
     /// control thread by [`ChainEntry::input_hold`] because the audio thread
-    /// may neither build one nor free one (ADR 0020). The entry and its line
+    /// may neither build one nor free one. The entry and its line
     /// travel together, so no caller can splice an instrument onto a group
     /// without the line that aligns it. A line this splice displaces, and one
     /// a refused splice never installs, leave over the retirement channel.

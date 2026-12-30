@@ -356,7 +356,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // import plus the single canonical call on the tick path (#746/#760
         // slew snap + a-rate gain/pan scheduling restructured around it); the
         // reviewed live write path stays singular.
-        'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts': 2,
+        'src/modules/Transport/useCases/scheduling/applyAutomation/applyDeviceParameterLane.ts': 2,
         // Count provenance: #807 added the lane-stop base restore, split out of
         // the drive path above. The scalar writer is counted here; grouped writers
         // now live in the owner-local operations listed below.
@@ -1143,7 +1143,9 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // through `proofParamBridge`, which is censused separately under
         // 'persistence-runtime' and guard-listed below.
         'src/modules/AudioEngine/engine/ProofNode.ts': 3,
-        'src/modules/AudioEngine/repositories/webAudioEngine/createRuntimeGraphDeltaApplication.ts': 4,
+        // The retired-Crumbs rehydration entry point adds a fifth compile call
+        // over the same immutable snapshot boundary.
+        'src/modules/AudioEngine/repositories/webAudioEngine/createRuntimeGraphDeltaApplication.ts': 5,
         'src/modules/AudioEngine/services/compileRuntimeDeviceControl.ts': 1,
         // Device-list admission extracts a pure compiler helper and its call.
         'src/modules/AudioEngine/services/compileRuntimeGraphDelta.ts': 22,
@@ -1633,7 +1635,7 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/writeToasterKitScalar.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/setToasterPadParam.ts',
-    'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts',
+    'src/modules/Transport/useCases/scheduling/applyAutomation/applyDeviceParameterLane.ts',
     'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts',
     'src/modules/Tuner/useCases/setA4Reference.ts',
 ] as const;

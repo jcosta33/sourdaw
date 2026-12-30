@@ -19,11 +19,11 @@ export type PrepareOfflineProofInput = {
  * `{ type: 'param', name: 'chain_order_0' }`. The worklet's `set_param` matches
  * no `chain_order_` prefix, so those five messages do nothing; the chain only
  * moves on `{ type: 'reorder' }`, which live playback sends from `syncFullPatch`
- * and the offline render never sent at all. Every export therefore rendered the
+ * but the offline render does not. Without this the export renders the
  * constructor default — EQ → Dynamics → Imager → Exciter → Limiter — no matter
- * what the user had arranged. On a mastering chain that is not a detail: an
- * exciter the user moved after the limiter saturates past the ceiling in the
- * session and into it in the file.
+ * what the user arranged. On a mastering chain that is not a detail: an exciter
+ * the user moved after the limiter saturates past the ceiling in the session
+ * and into it in the file.
  *
  * The order is read from the project rather than from `proofStore` because the
  * store holds the default patch for any device whose panel has not been opened,
@@ -33,8 +33,7 @@ export type PrepareOfflineProofInput = {
  *
  * The `reorder` message is posted straight to the port, as `prepareOfflineLevain`
  * posts `setInstrument`: `ProofNode.reorderModules` — the same message, the live
- * spelling of it — lives in `AudioEngine/engine/`, which this module may not
- * import.
+ * spelling of it — lives in AudioEngine, which this module may not import.
  */
 export function prepareOfflineProof({ deviceId, port, captured }: PrepareOfflineProofInput): void {
     const state = captured === undefined ? captureOfflineProof({ deviceId }) : captured;

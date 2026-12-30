@@ -15,8 +15,7 @@ const port = resolveE2ePort(env.SOURDAW_E2E_PORT);
 // Serving the dev server costs about half of all CI browser runner time, so a
 // built shard run (CI together with E2E_SPECS) serves a production-mode build
 // instead. No CI workflow sets E2E_SPECS now that pull requests run no
-// end-to-end tests; the mode remains until #8657 removes it. Local runs and
-// the nightly keep the dev server.
+// end-to-end tests. Local runs and the nightly keep the dev server.
 const builtShardRun = isBuiltE2eShardRun(env);
 
 function selectedShardSpecs(): readonly string[] {
@@ -27,7 +26,7 @@ function selectedShardSpecs(): readonly string[] {
     return parsed.filter((path): path is string => typeof path === 'string');
 }
 
-// A build serves no `/src/` module URLs, so these files keep a dev server.
+// A build serves no source module URLs, so these files keep a dev server.
 const devServerOnlyPaths = devServerOnlySpecs.map((path) => resolve(import.meta.dirname, path));
 const shardNeedsDevServer = builtShardRun && selectedShardSpecs().some((path) => devServerOnlySpecs.includes(path));
 
@@ -40,7 +39,6 @@ function devServerPort(): number {
 
 const defaultIgnore = ['**/__tests__/**'];
 
-// Today's shape: one dev server, one project.
 type Project = NonNullable<PlaywrightTestConfig['projects']>[number];
 type WebServer = Exclude<NonNullable<PlaywrightTestConfig['webServer']>, unknown[]>;
 
@@ -106,14 +104,14 @@ function builtShardWebServers(): WebServer[] {
     return servers;
 }
 
-// oxlint-disable typescript/no-unsafe-member-access -- Typed by tests/tsconfig.json.
+// oxlint-disable typescript/no-unsafe-member-access -- Typed by the tests.
 // oxlint-disable-next-line import/no-default-export -- Playwright requires this export shape.
 export default defineConfig({
     testDir: './tests/e2e',
     testIgnore: defaultIgnore,
     // Warm each server's cold start once, before any test's first-paint bound
     // starts observing: the dev server's module transform, or the built
-    // app's first load. See tests/e2e/firstPaintWarmup.ts.
+    // app's first load.
     globalSetup: './tests/e2e/firstPaintWarmup.ts',
     // Default per-test timeout. The ceiling accommodates independently bounded
     // cold first-paint and workspace-ready phases without outer preemption.
@@ -131,8 +129,8 @@ export default defineConfig({
         baseURL: e2eOrigin(port),
         trace: 'retain-on-failure',
         // Decorative motion would otherwise put a fixed wait into every boot:
-        // the launch overlay's exit fade alone is 650 ms. tests/e2e/launchFlows.spec.ts
-        // keeps the full-motion path covered under 'no-preference'.
+        // the launch overlay's exit fade alone is 650 ms. The full-motion path
+        // stays covered under 'no-preference'.
         reducedMotion: 'reduce',
     },
     projects: builtShardRun ? builtShardProjects() : devServerProjects,

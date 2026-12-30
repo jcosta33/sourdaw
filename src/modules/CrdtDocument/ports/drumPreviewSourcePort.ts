@@ -40,9 +40,8 @@ let reader: DrumPreviewSourceReader | null = null;
 /**
  * The arrangement and MIDI reads drum preview branches validate against and
  * derive from. The kernel may not import those domain modules, so the
- * composition root supplies them (`#/app/registerProjectSlotProjections`).
- * Unconfigured, preparing a preview throws rather than refusing every plan as
- * though its source clips had changed.
+ * composition root supplies them. Unconfigured, preparing a preview throws
+ * rather than refusing every plan as though its source clips had changed.
  */
 export const drumPreviewSourcePort = {
     requireReader(): DrumPreviewSourceReader {

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { assertTrustedExecutingBlob, githubAuthorizationGitEnv, originMainBlob } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
 
-import type { TrustedPublishRuntime } from './publishLane.ts';
+import type { TrustedPublishRuntime } from './publish-lane/contracts.ts';
 
 export type TrustedLauncherBindingIo = {
     realpath: (path: string) => string;

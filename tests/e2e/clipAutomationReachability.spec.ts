@@ -1,0 +1,182 @@
+import { type Frame, type Locator } from '@playwright/test';
+import { stringify as superjsonStringify } from 'superjson';
+
+import { expect, test } from './e2eTest';
+import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
+
+async function controlGeometry(control: Locator) {
+    return control.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const text = range.getBoundingClientRect();
+        let left = 0;
+        let top = 0;
+        let right = window.innerWidth;
+        let bottom = window.innerHeight;
+        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+            const style = getComputedStyle(parent);
+            const bounds = parent.getBoundingClientRect();
+            if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) {
+                left = Math.max(left, bounds.left + parent.clientLeft);
+                right = Math.min(right, bounds.left + parent.clientLeft + parent.clientWidth);
+            }
+            if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
+                top = Math.max(top, bounds.top + parent.clientTop);
+                bottom = Math.min(bottom, bounds.top + parent.clientTop + parent.clientHeight);
+            }
+        }
+        const points = [
+            [rect.left + 2, rect.top + rect.height / 2],
+            [rect.right - 2, rect.top + rect.height / 2],
+            [rect.left + rect.width / 2, rect.top + 2],
+            [rect.left + rect.width / 2, rect.bottom - 2],
+            [rect.left + rect.width / 2, rect.top + rect.height / 2],
+        ] as const;
+        const hits = points.map(([x, y]) => {
+            const target = document.elementFromPoint(x, y);
+            return target !== null && element.contains(target);
+        });
+        return {
+            control: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+            text: { left: text.left, top: text.top, right: text.right, bottom: text.bottom },
+            clip: { left, top, right, bottom },
+            hits,
+            width: window.innerWidth,
+        };
+    });
+}
+
+function expectUnclipped(geometry: Awaited<ReturnType<typeof controlGeometry>>) {
+    for (const rect of [geometry.control, geometry.text]) {
+        expect(rect.right).toBeGreaterThan(rect.left);
+        expect(rect.bottom).toBeGreaterThan(rect.top);
+        expect(rect.left).toBeGreaterThanOrEqual(geometry.clip.left);
+        expect(rect.right).toBeLessThanOrEqual(geometry.clip.right);
+        expect(rect.top).toBeGreaterThanOrEqual(geometry.clip.top);
+        expect(rect.bottom).toBeLessThanOrEqual(geometry.clip.bottom);
+    }
+    expect(geometry.hits).toEqual([true, true, true, true, true]);
+}
+
+async function ensurePanel(frame: Frame, toggle: string, name: string) {
+    const button = frame.getByTestId(toggle);
+    if ((await button.getAttribute('aria-pressed')) !== 'true') {
+        await button.click();
+    }
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(frame.getByRole('complementary', { name, exact: true })).toBeVisible();
+}
+
+for (const width of [720, 800, 900]) {
+    test(`clip-header Automation stays reachable with both side panels at ${width}px`, async ({ page }, testInfo) => {
+        test.setTimeout(150_000);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.addInitScript(
+            ({ dismissed, preferencesKey }) => {
+                if (window.parent !== window) {
+                    return;
+                }
+                window.localStorage.clear();
+                window.localStorage.setItem('wd:onboarding-completed', '1');
+                window.localStorage.setItem('sourdaw-alpha-notice-dismissed', dismissed);
+                window.localStorage.setItem('wd:first-load-hint-shown', '1');
+                window.localStorage.setItem(preferencesKey, JSON.stringify({ json: { theme: 'light' } }));
+            },
+            { dismissed: superjsonStringify(true), preferencesKey: PREFERENCES_STORAGE_KEY }
+        );
+        await page.goto('/');
+        await expect(page.locator('iframe[title="Sourdaw"]')).toHaveCount(1);
+        const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame());
+        if (frame === undefined) {
+            throw new Error('Application frame is unavailable');
+        }
+        await expect(frame.getByLabel('Sourdaw — start a project')).toBeVisible({
+            timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
+        });
+        await frame.locator('#launch-new-project').click();
+        await expect(frame.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
+        await expect(frame.locator('html')).toHaveClass(/light/);
+
+        const addMidi = frame.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
+        await addMidi.click();
+        const timeline = frame.getByLabel('Timeline editor surface');
+        await timeline.click({ button: 'right', position: { x: 40, y: 30 } });
+        await frame.getByRole('menuitem', { name: /Add Clip Here/i }).click();
+        await timeline.dblclick({ position: { x: 40, y: 30 } });
+        const dock = frame.getByTestId('toggle-bottom-dock');
+        if ((await dock.getAttribute('aria-pressed')) !== 'true') {
+            await dock.click();
+        }
+        await frame.getByRole('tab', { name: 'Editor', exact: true }).click();
+        const count = frame.getByTestId('selected-track-clip-count');
+        await expect(count).toHaveText('1 clip');
+        for (const total of [2, 3, 4]) {
+            await page.keyboard.press('Alt+d');
+            await expect(count).toHaveText(`${total} clips`);
+        }
+        await ensurePanel(frame, 'toggle-browser', 'Browser panel');
+        await ensurePanel(frame, 'toggle-inspector', 'Inspector panel');
+        await page.setViewportSize({ width, height: 900 });
+        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
+
+        const automation = frame.getByTestId('toggle-automation-tray-button');
+        const tray = frame.getByTestId('clip-editor-tray');
+        await expect(automation).toHaveAttribute('aria-pressed', 'true');
+        await expect(tray.getByRole('group', { name: 'Velocity lane' }).locator('canvas')).toBeVisible();
+        const geometry = await controlGeometry(automation);
+        await testInfo.attach('clip-automation-geometry', {
+            body: JSON.stringify(geometry, null, 2),
+            contentType: 'application/json',
+        });
+        await testInfo.attach('clip-automation-shell', { body: await page.screenshot(), contentType: 'image/png' });
+        expect(geometry.width).toBe(width);
+        expectUnclipped(geometry);
+
+        const strip = frame.getByTestId('selected-track-clip-count').locator('..');
+        const keys = strip.locator('[data-slot="key-slot"]').getByRole('button');
+        await expect(keys).toHaveCount(4);
+        const selected = keys.and(frame.locator('[aria-pressed="true"]'));
+        await expect(selected).toHaveCount(1);
+        const selectedStart = frame.getByTestId('selected-clip-start-beat');
+        const selectedPosition = await selectedStart.getAttribute('aria-label');
+        if (selectedPosition === null) {
+            throw new Error('Selected clip has no start position');
+        }
+        const selectedIndex = await keys.evaluateAll((elements) =>
+            elements.findIndex((element) => element.getAttribute('aria-pressed') === 'true')
+        );
+        expect(selectedIndex).toBeGreaterThanOrEqual(0);
+        const selectedKey = keys.nth(selectedIndex);
+        const selectedName = await selectedKey.textContent();
+        if (selectedName === null) {
+            throw new Error('Selected clip has no name');
+        }
+        await automation.click();
+        await expect(automation).toHaveAttribute('aria-pressed', 'false');
+        await expect(tray).toHaveCount(0);
+        await automation.click();
+        await expect(automation).toHaveAttribute('aria-pressed', 'true');
+        await expect(tray.getByRole('combobox', { name: 'Automation lane type' })).toBeVisible();
+        await expect(selectedKey).toHaveAttribute('aria-pressed', 'true');
+        await expect(selectedKey).toHaveText(selectedName);
+        await expect(selectedStart).toHaveAttribute('aria-label', selectedPosition);
+        await expect(tray.getByRole('group', { name: 'Velocity lane' }).locator('canvas')).toBeVisible();
+        await automation.click();
+        await expect(tray).toHaveCount(0);
+
+        await keys.last().focus();
+        await page.keyboard.press('Tab');
+        await expect(automation).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(automation).toHaveAttribute('aria-pressed', 'true');
+        await expect(tray.getByRole('combobox', { name: 'Automation lane type' })).toBeVisible();
+        await expect(selectedKey).toHaveAttribute('aria-pressed', 'true');
+        await expect(selectedKey).toHaveText(selectedName);
+        await expect(selectedStart).toHaveAttribute('aria-label', selectedPosition);
+        await expect(tray.getByRole('group', { name: 'Velocity lane' }).locator('canvas')).toBeVisible();
+        await page.keyboard.press('Space');
+        await expect(automation).toHaveAttribute('aria-pressed', 'false');
+        await expect(tray).toHaveCount(0);
+    });
+}

@@ -2,6 +2,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Music2 } from 'lucide-react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
 import { NavCard, EffectItem, UnimplementedBadge, SoonBadge } from '../effectsTabHelpers';
 
 import type { PluginDescriptorView as PluginDescriptor } from '../../../../models/PluginDescriptorViewTypes';
@@ -60,18 +63,47 @@ describe('effectsTabHelpers components', () => {
     describe('NavCard', () => {
         it('should render correctly', () => {
             render(
-                <NavCard
-                    icon={Music2}
-                    label="Test Card"
-                    description="Test Description"
-                    count={5}
-                    color="text-blue-500"
-                    onClick={vi.fn()}
-                />
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
             );
             expect(screen.getByText('Test Card')).toBeInTheDocument();
             expect(screen.getByText('Test Description')).toBeInTheDocument();
             expect(screen.getByText('5')).toBeInTheDocument();
+        });
+
+        it('keeps the full description as the row title and draws no chevron', () => {
+            const { container } = render(
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
+            );
+            expect(screen.getByRole('button')).toHaveAttribute('title', 'Test Description');
+            expect(container.querySelector('.lucide-chevron-right')).toBeNull();
+        });
+
+        it('draws the shared keyboard focus ring on its button', () => {
+            render(
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
+            );
+            expect(screen.getByRole('button').className).toContain(FOCUS_ROW_CLASS_NAME);
+        });
+
+        it('keeps a visible edge in forced colours, since the recessed row has no border', () => {
+            render(
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
+            );
+            expect(screen.getByRole('button').className).toContain(FORCED_EDGE_CLASS_NAME);
+        });
+
+        it('names the card by its label and count', () => {
+            render(
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
+            );
+            expect(screen.getByRole('button', { name: 'Test Card 5' })).toBeInTheDocument();
+        });
+
+        it('describes the card by its description line', () => {
+            render(
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
+            );
+            expect(screen.getByRole('button')).toHaveAccessibleDescription('Test Description');
         });
     });
 
