@@ -237,65 +237,96 @@ function sameChanges(actual: readonly LintChange[], expected: readonly LintChang
     );
 }
 
+const FOCUSED_PLAN_KEYS = ['mode', 'checkout', 'diff', 'changes', 'skipped'] as const;
+const FOCUSED_FILES_PLAN_KEYS = [...FOCUSED_PLAN_KEYS, 'files'] as const;
+
+function hasFocusedPlanKeys(plan: Record<string, unknown>, mode: 'files' | 'skipped'): boolean {
+    if (mode === 'files') {
+        return hasExactKeys(plan, FOCUSED_FILES_PLAN_KEYS);
+    }
+    return hasExactKeys(plan, FOCUSED_PLAN_KEYS);
+}
+
+type FocusedPlanHeader = { checkout: string; diff: string; changes: LintChange[]; skipped: LintSkip[] };
+
+function focusedPlanHeader(
+    plan: Record<string, unknown>,
+    expectedCheckout: string
+): FocusedPlanHeader | undefined {
+    const { checkout, diff, changes, skipped } = plan;
+    if (
+        typeof checkout !== 'string' ||
+        typeof diff !== 'string' ||
+        checkout !== expectedCheckout ||
+        !areValidChanges(changes) ||
+        !areValidSkips(skipped)
+    ) {
+        return undefined;
+    }
+    return { checkout, diff, changes, skipped };
+}
+
+function declaredPlanFiles(
+    mode: 'files' | 'skipped',
+    plan: Record<string, unknown>
+): string[] | undefined | null {
+    if (mode === 'skipped') {
+        return undefined;
+    }
+    const declared = plan.files;
+    if (!validRelativePaths(declared) || declared.length === 0 || new Set(declared).size !== declared.length) {
+        return null;
+    }
+    return declared;
+}
+
+function matchesExpectedPlan(
+    files: string[] | undefined,
+    skipped: readonly LintSkip[],
+    expected: ExpectedLint
+): boolean {
+    if (files === undefined) {
+        return expected.files.length === 0 && sameSkips(skipped, expected.skipped);
+    }
+    return expected.files.length > 0 && sameStrings(files, expected.files) && sameSkips(skipped, expected.skipped);
+}
+
 function readFocusedPlan(
     root: string,
     mode: 'files' | 'skipped',
     plan: Record<string, unknown>,
     expectedCheckout: string | undefined
 ): LintPlan {
-    const keys = ['mode', 'checkout', 'diff', 'changes', 'skipped'];
-    if (mode === 'files') {
-        keys.push('files');
-    }
-    if (!hasExactKeys(plan, keys)) {
+    if (!hasFocusedPlanKeys(plan, mode)) {
         return FULL;
     }
-    const { checkout, diff, changes, skipped } = plan;
-    if (
-        typeof checkout !== 'string' ||
-        typeof diff !== 'string' ||
-        expectedCheckout === undefined ||
-        !CHECKOUT_SHA.test(expectedCheckout) ||
-        checkout !== expectedCheckout ||
-        !areValidChanges(changes) ||
-        !areValidSkips(skipped)
-    ) {
+    if (expectedCheckout === undefined || !CHECKOUT_SHA.test(expectedCheckout)) {
         return FULL;
     }
-    let files: string[] | undefined;
-    if (mode === 'files') {
-        const declared = plan.files;
-        if (!validRelativePaths(declared) || declared.length === 0 || new Set(declared).size !== declared.length) {
-            return FULL;
-        }
-        files = declared;
+    const header = focusedPlanHeader(plan, expectedCheckout);
+    if (header === undefined) {
+        return FULL;
+    }
+    const files = declaredPlanFiles(mode, plan);
+    if (files === null) {
+        return FULL;
     }
     try {
         if (git(root, ['rev-parse', 'HEAD']).trim() !== expectedCheckout) {
             return FULL;
         }
-        const evidence = canonicalChangedRecords(parseChangedRecords(diff));
-        if (!sameChanges(changes, evidence)) {
+        const evidence = canonicalChangedRecords(parseChangedRecords(header.diff));
+        if (!sameChanges(header.changes, evidence)) {
             return FULL;
         }
         const expected = expectedLintPlan(root, evidence);
-        if (expected === undefined) {
+        if (expected === undefined || !matchesExpectedPlan(files, header.skipped, expected)) {
             return FULL;
         }
         if (files === undefined) {
-            if (expected.files.length > 0 || !sameSkips(skipped, expected.skipped)) {
-                return FULL;
-            }
-            return { mode: 'skipped', checkout, diff, changes, skipped };
+            return { mode: 'skipped', ...header };
         }
-        if (
-            expected.files.length === 0 ||
-            !sameStrings(files, expected.files) ||
-            !sameSkips(skipped, expected.skipped)
-        ) {
-            return FULL;
-        }
-        return { mode: 'files', checkout, diff, changes, files, skipped };
+        return { mode: 'files', ...header, files };
     } catch {
         return FULL;
     }

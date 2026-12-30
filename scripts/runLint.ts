@@ -211,7 +211,7 @@ const GLOB_DOT_SENTINEL = '\u0000';
 // Node's glob matcher leaves leading dots unmatched; a sentinel prefix preserves each dot
 // while letting the full target globs include dotfiles.
 function encodeGlobDots(value: string): string {
-    return value.replace(/(^|\/)\./gu, (_match: string, lead: string) => `${lead}${GLOB_DOT_SENTINEL}.`);
+    return value.replaceAll(/(^|\/)\./gu, (_match: string, lead: string) => `${lead}${GLOB_DOT_SENTINEL}.`);
 }
 
 export function isEslintTarget(file: string): boolean {
