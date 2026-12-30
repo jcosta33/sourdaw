@@ -858,14 +858,25 @@ describe('TrackListView pointer use of what a row opens outside the list', () =>
         fireEvent.contextMenu(within(getRow('b')).getByText('Track b'), { clientX: 20, clientY: 30 });
         const menu = screen.getByRole('menu');
         const { left, top } = menu.style;
+        const item = screen.getByRole('menuitem', { name: 'Duplicate Track' });
+        const event = createEvent.contextMenu(item, { clientX: 120, clientY: 130 });
 
-        fireEvent.contextMenu(screen.getByRole('menuitem', { name: 'Duplicate Track' }), {
-            clientX: 120,
-            clientY: 130,
-        });
+        fireEvent(item, event);
 
+        expect(event.defaultPrevented).toBe(true);
         expect(menu.style.left).toBe(left);
         expect(menu.style.top).toBe(top);
+    });
+
+    it('keeps the browser’s own menu for the rename field in the row menu', () => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        chooseFromMenu('b', 'Rename…');
+        const field = screen.getByRole('textbox', { name: 'Rename Track' });
+        const event = createEvent.contextMenu(field);
+
+        fireEvent(field, event);
+
+        expect(event.defaultPrevented).toBe(false);
     });
 
     it('does not mark the list for a touch press in the Bounce dialog', async () => {
@@ -902,14 +913,16 @@ describe('TrackListView pointer use of what a row opens outside the list', () =>
     it.each([
         ['dragged over', createEvent.dragOver],
         ['dropped on', createEvent.drop],
-    ])('leaves what is %s the Bounce dialog to the dialog', async (_case, createDragEvent) => {
+    ])('prevents the default of what is %s the Bounce dialog, moving no track', async (_case, createDragEvent) => {
         const inDialog = await openBounceDialog();
+        fireEvent.dragStart(getRow('a'), { dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
         const event = createDragEvent(inDialog, { dataTransfer: { dropEffect: '' } });
 
         fireEvent(inDialog, event);
 
-        expect(event.defaultPrevented).toBe(false);
+        expect(event.defaultPrevented).toBe(true);
         expect(getRow('b')).not.toHaveAttribute('data-drop-target');
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('keeps the drop target when a drag ends in the Bounce dialog', async () => {

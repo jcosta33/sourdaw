@@ -191,6 +191,11 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
         if (isFromOutsideElement(event)) {
+            const inOwnMenu = event.target instanceof Node && menuRef.current?.contains(event.target);
+            // The browser's menu is of use only over text.
+            if (inOwnMenu && !(event.target instanceof HTMLInputElement)) {
+                event.preventDefault();
+            }
             return;
         }
         event.preventDefault();

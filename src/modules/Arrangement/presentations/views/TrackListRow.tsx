@@ -118,18 +118,19 @@ export function TrackListRow({
                         onDragStart();
                     }}
                     onDragOver={(event) => {
+                        // Left to the browser, a dropped file opens in place of the app.
+                        event.preventDefault();
                         if (isFromOutsideElement(event)) {
                             return;
                         }
-                        event.preventDefault();
                         event.dataTransfer.dropEffect = 'move';
                         onDragOver();
                     }}
                     onDrop={(event) => {
+                        event.preventDefault();
                         if (isFromOutsideElement(event)) {
                             return;
                         }
-                        event.preventDefault();
                         onDrop();
                     }}
                     onDragEnd={(event) => {
