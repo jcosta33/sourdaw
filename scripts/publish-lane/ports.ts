@@ -33,7 +33,7 @@ import {
 } from '../pullRequestReadiness.ts';
 import { changedReviewPaths, formatReviewDiffSummary, summarizeReviewDiff } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite, sharedConfigWriteEnv } from '../sharedGitConfig.ts';
-import { isFormattingTarget, shouldWarnFormattingGrowth } from '../formattingSizeAdvisory.ts';
+import { formattingGrowthWarnings } from '../formattingSizeAdvisory.ts';
 import {
     assertStackAcyclic,
     parseStackParents,
@@ -250,13 +250,10 @@ function createGitWritePort(
                     console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
                     console.log('Consider splitting independent changes.');
                 }
-                const formattingRows = result.rows
-                    .filter((row) => row.category === 'test' && isFormattingTarget(row.path))
+                const formattingRows = result.rows;
                 const objects = formattingRows.flatMap((row) => [row.old?.oid, row.next?.oid]).filter((oid): oid is string => oid !== undefined);
                 const sizes = readBlobSizes(lane, objects, shell.executables.git);
-                const warnings = formattingRows
-                    .filter((row) => shouldWarnFormattingGrowth(row.old?.oid, row.next?.oid, () => sizes))
-                    .map((row) => row.path);
+                const warnings = formattingGrowthWarnings(formattingRows, sizes);
                 if (warnings.length > 0) {
                     console.log(`Formatting diagnostic advisory: ${warnings.join(', ')} exceed the 64 KiB suggestion limit.`);
                 }

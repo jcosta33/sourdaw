@@ -1,5 +1,12 @@
 export const FORMAT_DIAGNOSTIC_BYTE_LIMIT = 64 * 1024;
 
+export type FormattingSizeRow = Readonly<{
+    path: string;
+    category: string;
+    old?: Readonly<{ oid: string }>;
+    next?: Readonly<{ oid: string }>;
+}>;
+
 export function isFormattingTarget(path: string): boolean {
     return /^(?:src\/.+\.tsx?|(?:scripts|electron|tests\/e2e)\/.+\.ts)$/u.test(path);
 }
@@ -18,6 +25,9 @@ export function shouldWarnFormattingGrowth(
     }
     const beforeSize = before === undefined ? undefined : sizes.get(before);
     const afterSize = after === undefined ? undefined : sizes.get(after);
+    if ((before !== undefined && beforeSize === undefined) || (after !== undefined && afterSize === undefined)) {
+        return false;
+    }
     const limit = FORMAT_DIAGNOSTIC_BYTE_LIMIT;
     if (afterSize === undefined || afterSize <= limit) {
         return false;
@@ -26,4 +36,13 @@ export function shouldWarnFormattingGrowth(
         return true;
     }
     return afterSize > beforeSize;
+}
+
+export function formattingGrowthWarnings(rows: readonly FormattingSizeRow[], sizes: ReadonlyMap<string, number | undefined>): string[] {
+    return rows
+        .filter((row) => row.category === 'test' && isFormattingTarget(row.path))
+        .filter((row) =>
+            shouldWarnFormattingGrowth(row.old?.oid, row.next?.oid, (objects) => new Map(objects.map((object) => [object, sizes.get(object)])))
+        )
+        .map((row) => row.path);
 }
