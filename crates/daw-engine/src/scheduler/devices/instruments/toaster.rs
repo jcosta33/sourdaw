@@ -251,7 +251,7 @@ impl ToasterBody {
             .filter(|channel| *channel < 16);
         if event.is_note_on {
             if let Some(voice_id) = event.voice_id {
-                self.instance.note_on_voice(
+                self.instance.note_on_with_voice(
                     pad,
                     f32::from(event.velocity),
                     TOASTER_NEUTRAL_MIDI_NOTE,
@@ -259,7 +259,7 @@ impl ToasterBody {
                     voice_id,
                 );
             } else if let Some(channel) = channel {
-                self.instance.note_on_channel(
+                self.instance.note_on_with_channel(
                     pad,
                     f32::from(event.velocity),
                     TOASTER_NEUTRAL_MIDI_NOTE,
@@ -274,9 +274,9 @@ impl ToasterBody {
         if let Some(0) = event.voice_id {
             self.instance.note_off(pad);
         } else if let Some(voice_id) = event.voice_id {
-            self.instance.note_off_voice(pad, voice_id);
+            self.instance.note_off_with_voice(pad, voice_id);
         } else if let Some(channel) = channel {
-            self.instance.note_off_channel(pad, channel);
+            self.instance.note_off_with_channel(pad, channel);
         } else {
             self.instance.note_off(pad);
         }
