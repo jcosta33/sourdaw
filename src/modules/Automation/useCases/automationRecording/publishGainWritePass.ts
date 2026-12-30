@@ -1,0 +1,53 @@
+import { getObjectId } from '@automerge/automerge';
+
+import { isAutomergeStorageMutationOwned } from '#/infra/store/storage/createAutomergeStorage';
+import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { valuesEqual } from '#/utils/structuralEquality';
+
+import { type AutomationLane } from '../../models/Automation';
+import { findRawAutomationLane } from '../../services/findRawAutomationLane';
+import { automationStore, flushAutomationRecordingWrite, is_exact_automation_point, stageAutomationRecordedLane } from '../../stores/automationStore';
+import { readAutomationWritePassComp } from '../../stores/readAutomationWritePassComp';
+import { type RecordingSession } from './recordingSessionState';
+
+type Pin = NonNullable<RecordingSession['gainWriteIdentity']>;
+type Result = { status: 'published' | 'staged'; pin: Pin; warning?: unknown } | { status: 'retained'; pin: Pin; error: unknown };
+
+export function publishGainWritePass(before: AutomationLane, after: AutomationLane, expectedPin?: Pin): Result {
+    const rootIdentity = captureProjectRootIdentity();
+    const document = getCrdtDoc('root');
+    const raw = document && findRawAutomationLane(document, before.id);
+    const laneObjectId = raw && getObjectId(raw);
+    const pin = expectedPin ?? { rootIdentity, laneId: before.id, laneObjectId: null };
+    if (pin.laneObjectId === null || pin.rootIdentity !== rootIdentity || pin.laneId !== before.id || pin.laneObjectId !== laneObjectId) {
+        return { status: 'retained', pin, error: new Error('The gain recording belongs to a different project or lane.') };
+    }
+    const isPublished = (): boolean => {
+        const committed = getCrdtDoc('root');
+        const lane = committed && findRawAutomationLane(committed, before.id);
+        return Boolean(lane && captureProjectRootIdentity() === pin.rootIdentity && getObjectId(lane) === pin.laneObjectId &&
+            valuesEqual(lane.points, after.points) &&
+            valuesEqual(readAutomationWritePassComp(lane, is_exact_automation_point), after.writePassComp));
+    };
+    try {
+        stageAutomationRecordedLane(before, after);
+        if (isAutomergeStorageMutationOwned()) {
+            return { status: 'staged', pin };
+        }
+        flushAutomationRecordingWrite();
+        if (isPublished()) {
+            return { status: 'published', pin };
+        }
+        throw new Error('The gain recording has not reached the project document.');
+    } catch (error) {
+        try {
+            if (isPublished()) {
+                return { status: 'published', pin, warning: error };
+            }
+            automationStore.hydrate();
+            return { status: 'retained', pin, error };
+        } catch (projectionError) {
+            return { status: 'retained', pin, error: new AggregateError([error, projectionError], 'Gain publication and projection both failed.') };
+        }
+    }
+}

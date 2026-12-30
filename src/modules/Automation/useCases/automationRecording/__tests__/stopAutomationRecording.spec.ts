@@ -111,6 +111,17 @@ vi.mock('../flushPendingPoints', () => ({
     flushPendingPoints,
 }));
 
+vi.mock('../publishGainWritePass', () => ({
+    publishGainWritePass: (before: TestLane, after: TestLane) => {
+        const state = automationSnapshot.value;
+        if (!state) {
+            throw new Error('Expected the recorder persistence fixture.');
+        }
+        automationSnapshot.value = { lanes: state.lanes.map((lane) => lane.id === before.id ? after : lane) };
+        return { status: 'published', pin: { rootIdentity: 'recording-fixture', laneId: before.id, laneObjectId: before.id } };
+    },
+}));
+
 function setTracks(tracks: TestTrack[]): void {
     trackSnapshot.value = { tracks };
 }
@@ -142,7 +153,7 @@ describe('stopAutomationRecording', () => {
         expect(flushPendingPoints).not.toHaveBeenCalled();
     });
 
-    it('retains the original gain curve and both overlapping Write passes', () => {
+    it('retains the original gain curve and repeated overlapping Write passes', () => {
         const original: AutomationPoint[] = [
             { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
             { beat: 12, value: 0.8, curve: 'linear', tension: 0 },
@@ -170,6 +181,7 @@ describe('stopAutomationRecording', () => {
 
         record(0.4);
         record(0.7);
+        record(0.7);
 
         expect(automationSnapshot.value?.lanes[0]).toMatchObject({
             writePassComp: {
@@ -177,11 +189,12 @@ describe('stopAutomationRecording', () => {
                     { kind: 'original', points: original },
                     { kind: 'recorded', startBeat: 2, endBeat: 8 },
                     { kind: 'recorded', startBeat: 2, endBeat: 8 },
+                    { kind: 'recorded', startBeat: 2, endBeat: 8 },
                 ],
                 selection: [{ startBeat: 2, endBeat: 8 }],
             },
         });
-        expect(undoEntries).toHaveLength(2);
+        expect(undoEntries).toHaveLength(3);
     });
 
     it('starts the compound inverse after a peer changes the lane between local passes', () => {

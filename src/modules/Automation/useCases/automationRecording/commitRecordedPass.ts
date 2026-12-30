@@ -138,8 +138,9 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
         }
     }
 
-    if (mode === 'write' && session.passMode === 'write' && hasRecordedSamples && laneId && !session.lanePin && !session.touchGesture &&
-        commitGainWritePass({ laneId, points, startBeat: heldFromBeat, endBeat })) {
+    const gainLaneId = session.gainWriteIdentity?.laneId ?? laneId;
+    if (mode === 'write' && session.passMode === 'write' && hasRecordedSamples && gainLaneId && !session.lanePin && !session.touchGesture &&
+        commitGainWritePass({ laneId: gainLaneId, trackId: session.trackId, points, startBeat: heldFromBeat, endBeat, identity: session.gainWriteIdentity })) {
         pendingPoints.set(key, []);
         pendingOwners.set(key, []);
         return;

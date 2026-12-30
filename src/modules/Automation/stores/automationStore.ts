@@ -484,13 +484,30 @@ export function sanitize_automation_store_state(value: unknown): AutomationStore
  * `getAutomationLaneCeiling`, which the two consumers that need it —
  * `paintDrawPoint` and the lane's Y scale — both route through.
  */
+const writePassStorage = createAutomationWritePassStorageHooks(is_exact_automation_point);
+const automationStorage = createAutomergeStorage(DOC_PREFIX_ROOT, 'automation', {
+    ...writePassStorage.options,
+    // Projection default for a document without this slot, so hydrate
+    // never writes the previous project's cache back into truth.
+    hydrateMissing: () => defaultAutomationStoreState,
+});
+
+export function flushAutomationRecordingWrite(): void {
+    automationStorage.flushPendingUnscopedWrite();
+}
+
+export function stageAutomationRecordedLane(before: AutomationLane, after: AutomationLane): void {
+    writePassStorage.withRecordingWrite(before, after, () => {
+        const state = automationStore.value;
+        if (!state) {
+            throw new Error('Automation recording has no current projection.');
+        }
+        automationStore.set({ lanes: state.lanes.map((lane) => lane.id === before.id ? after : lane) });
+    });
+}
+
 export const automationStore = createStore<AutomationStoreState>({
-    storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'automation', {
-        ...createAutomationWritePassStorageHooks(is_exact_automation_point),
-        // Projection default for a document without this slot, so hydrate
-        // never writes the previous project's cache back into truth.
-        hydrateMissing: () => defaultAutomationStoreState,
-    }),
+    storage: automationStorage,
     initialData: defaultAutomationStoreState,
     sanitize: sanitize_automation_store_state,
 });

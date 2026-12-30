@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
-import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { AutomergeStorageWriteConflictError, configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import { getAutomergeStoragePort } from '#/infra/store/storage/automergeStorageRuntime';
 import { TakeLanesView } from '#/modules/Arrangement/presentations/views';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
@@ -12,7 +13,7 @@ import { captureOfflineRenderInput, readAudioEngine, renderOfflineInput } from '
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationValueAtBeat, setAutomationRecordingDependencies } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory, reconcileSessionUndoForProject, redo, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
+import { clearUndoHistory, executeAppAction, reconcileSessionUndoForProject, redo, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
 import { captureDurableDocumentWitness, getCrdtDoc, projectCrdtToStores, replaceCrdtDocInLineage } from '#/modules/CrdtDocument/useCases';
 import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
@@ -63,7 +64,7 @@ async function playAt(beat: number): Promise<void> {
     await vi.waitFor(() => expect(startedWorkers).toBe(before + 1));
 }
 
-async function recordFader(gain: number, samples: Array<[number, number]> = [[2, gain]]): Promise<void> {
+async function recordFader(gain: number, samples: Array<[number, number]> = [[2, gain]], beforeStop?: () => void | Promise<void>): Promise<void> {
     await playAt(2);
     const fader = screen.getByRole('slider', { name: 'Gain Comp gain' });
     const cap = fader.querySelector('[data-role="fader-cap"]');
@@ -83,6 +84,7 @@ async function recordFader(gain: number, samples: Array<[number, number]> = [[2,
     });
     await vi.waitFor(() => expect(trackStore.value!.tracks.find((track) => track.id === 'track')!.gain).toBeCloseTo(gain));
     cursorBeat = 8;
+    await beforeStop?.();
     await act(async () => { await stopPlayback(); });
     flushAutomergeStorageWrites();
 }
@@ -332,5 +334,117 @@ describe('Gain Write pass comp through production composition', () => {
         await act(async () => { await redo(); });
         expect(getAutomationValueAtBeat(merged.id, 5)).toBeCloseTo(0.4);
         expect(gainLane().writePassComp!.passes.filter((pass) => pass.kind === 'recorded')).toHaveLength(2);
+    });
+
+    it('finishes Stop and retains an unpublished pass through idle retries until the same owner can publish once', async () => {
+        const before = structuredClone(gainLane());
+        const port = getAutomergeStoragePort();
+        const mutateValidated = port?.mutateDocValidated;
+        if (!port || !mutateValidated) {
+            throw new Error('Expected the real validated project publication boundary.');
+        }
+        let deny = true;
+        const refuse = (input: Parameters<typeof port.mutateDoc>[0]): void => {
+            if (deny && input.changedKeys.includes('automation')) {
+                throw new AutomergeStorageWriteConflictError('Fixture holds the same-lane publication.');
+            }
+        };
+        await recordFader(0.4, [[2, 0.4]], () => {
+            resetHistory();
+            configureAutomergeStoragePort({
+                ...port,
+                mutateDoc: (input) => { refuse(input); port.mutateDoc(input); },
+                mutateDocValidated: (input) => { refuse(input); mutateValidated(input); },
+            });
+        });
+        expect(transportStore.value?.isPlaying).toBe(false);
+        expect(gainLane()).toEqual(before);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Press Stop again'), 'error');
+        await act(async () => { await stopPlayback(); });
+        expect(transportStore.value?.isPlaying).toBe(false);
+        expect(gainLane()).toEqual(before);
+        expect(undoStore.value?.past).toHaveLength(0);
+
+        deny = false;
+        await act(async () => { await stopPlayback(); });
+        const published = structuredClone(gainLane());
+        expect(published.writePassComp?.passes).toHaveLength(2);
+        expect(published.writePassComp?.passes[1]).toMatchObject({ startBeat: 2, endBeat: 8 });
+        expect(getAutomationValueAtBeat(published.id, 5)).toBeCloseTo(0.4);
+        expect(undoStore.value?.past).toHaveLength(1);
+        await act(async () => { await stopPlayback(); });
+        expect(gainLane()).toEqual(published);
+        expect(undoStore.value?.past).toHaveLength(1);
+        configureAutomergeStoragePort(port);
+    });
+
+    it('does not send samples from a removed lane into a recreated lane with the same logical id', async () => {
+        await recordFader(0.4, [[2, 0.4]], async () => {
+            await executeAppAction({ type: 'removeAutomationLane', payload: { laneId: 'gain-ride' } });
+            await executeAppAction({ type: 'addAutomationLane', payload: {
+                trackId: 'track', parameterId: 'gain', parameterName: 'Gain', laneId: 'gain-ride',
+            } });
+            resetHistory();
+        });
+        expect(transportStore.value?.isPlaying).toBe(false);
+        expect(gainLane().points).toEqual([]);
+        expect(gainLane().writePassComp).toBeUndefined();
+        expect(undoStore.value?.past).toHaveLength(0);
+        await act(async () => { await stopPlayback(); });
+        expect(gainLane().points).toEqual([]);
+        expect(gainLane().writePassComp).toBeUndefined();
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it('defers a retained Gain retry while an ordinary Touch gesture keeps its point-only history', async () => {
+        const port = getAutomergeStoragePort();
+        const mutateValidated = port?.mutateDocValidated;
+        if (!port || !mutateValidated) {
+            throw new Error('Expected the project publication boundary.');
+        }
+        const refuse = (input: Parameters<typeof port.mutateDoc>[0]): void => {
+            if (input.changedKeys.includes('automation')) {
+                throw new AutomergeStorageWriteConflictError('Fixture holds the Gain publication.');
+            }
+        };
+        await recordFader(0.4, [[2, 0.4]], () => {
+            configureAutomergeStoragePort({
+                ...port,
+                mutateDoc: (input) => { refuse(input); port.mutateDoc(input); },
+                mutateDocValidated: (input) => { refuse(input); mutateValidated(input); },
+            });
+        });
+        configureAutomergeStoragePort(port);
+        trackStore.set({ ...trackStore.value!, tracks: trackStore.value!.tracks.map((track) =>
+            track.id === 'track' ? { ...track, automationMode: 'touch' } : track) });
+        flushAutomergeStorageWrites();
+        await recordFader(0.6, [[2, 0.6]], resetHistory);
+        expect(gainLane().writePassComp).toBeUndefined();
+        const entry = undoStore.value?.past.at(-1);
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected the ordinary Touch recording inverse.');
+        }
+        expect(entry.action.type).toBe('restoreAutomationLanePoints');
+        expect(entry.action.payload).not.toHaveProperty('comp');
+        expect(transportStore.value?.isPlaying).toBe(false);
+        await act(async () => { await stopPlayback(); });
+        expect(gainLane().writePassComp?.passes).toHaveLength(2);
+        expect(getAutomationValueAtBeat(gainLane().id, 5)).toBeCloseTo(0.4);
+    });
+
+    it('uses the static fader as the exterior when active points were cleared but prior sources remain', async () => {
+        await recordFader(0.4);
+        await recordFader(0.7);
+        automationStore.set({ lanes: [{ ...gainLane(), points: [] }] });
+        flushAutomergeStorageWrites();
+        const cleared = structuredClone(gainLane());
+        resetHistory();
+        await swipeFirstPass();
+        expect(getAutomationValueAtBeat(gainLane().id, 3)).toBeCloseTo(0.7);
+        expect(getAutomationValueAtBeat(gainLane().id, 5)).toBeCloseTo(0.4);
+        expect(getAutomationValueAtBeat(gainLane().id, 7)).toBeCloseTo(0.7);
+        await act(async () => { expect((await undo()).headConsumed).toBe(true); });
+        expect(gainLane()).toEqual(cleared);
     });
 });

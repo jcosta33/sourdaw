@@ -28,7 +28,7 @@ function lane(): AutomationLane {
     return created;
 }
 
-const hooks = createAutomationWritePassStorageHooks(is_exact_automation_point);
+const hooks = createAutomationWritePassStorageHooks(is_exact_automation_point).options;
 
 function apply(
     document: Record<string, unknown>,
@@ -46,6 +46,31 @@ function apply(
 }
 
 describe('recorded automation source conflicts', () => {
+    it('captures only the explicit recorder intent and refuses a raw same-lane divergence', () => {
+        const configured = createAutomationWritePassStorageHooks(is_exact_automation_point);
+        const metadataHooks = configured.options.writeMetadata;
+        const validate = configured.options.validateBeforeMutation;
+        if (!metadataHooks || metadataHooks.captureMode !== 'operation' || !validate) {
+            throw new Error('Expected the explicit recorder intent boundary.');
+        }
+        expect(metadataHooks.capture({ operation: 'set' })).toBeNull();
+        const original = lane();
+        const captured = comp('capture', 0.4);
+        const after = { ...original, points: captured.editPoints, writePassComp: captured };
+        let metadata: ReturnType<typeof metadataHooks.capture> = null;
+        configured.withRecordingWrite(original, after, () => {
+            metadata = metadataHooks.capture({ operation: 'set' });
+        });
+        expect(metadata).not.toBeNull();
+        expect(metadataHooks.capture({ operation: 'set' })).toBeNull();
+        const base = from({ automation: { lanes: [original] } });
+        const peer = change(base, (document) => {
+            document.automation.lanes[0]!.points[0]!.value = 0.9;
+        });
+        expect(() => validate({ doc: peer, key: 'automation', metadata })).toThrow('changed before publication');
+        expect(peer.automation.lanes[0]!.points[0]!.value).toBe(0.9);
+    });
+
     it('retains both first-capture sources after merge and reopen, with only the materialized winner selected', () => {
         const original = lane();
         const base = from({ automation: { lanes: [original] } });

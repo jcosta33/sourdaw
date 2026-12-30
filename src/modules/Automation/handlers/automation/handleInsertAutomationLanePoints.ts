@@ -14,6 +14,7 @@ import { is_exact_automation_point } from '../../stores/automationStore';
 import { readAutomationWritePassComp } from '../../stores/readAutomationWritePassComp';
 import { automationParameterUnavailableReasonPort } from '../../useCases/automation/automationParameterRangeDependencies';
 import { findFollowerLaneRefusal } from '../../useCases/automation/findFollowerLaneRefusal';
+import { getAutomationLaneCeiling } from '../../useCases/automation/getAutomationLaneCeiling';
 import { restoreAutomationLanePoints } from '../../useCases/automation/restoreAutomationLanePoints';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
@@ -145,9 +146,17 @@ function materializeInsertion(action: InsertAutomationLanePoints, context?: Hand
         preparedRefusals.set(action, 'The track or recorded gain automation pass is unavailable for comping.');
         return;
     }
-    const comp = recordedRegion && lane.writePassComp !== undefined && track !== undefined
-        ? { before: structuredClone(lane.writePassComp), baseValue: minValue < 0 ? gainToDb(track.gain) : track.gain }
-        : undefined;
+    let comp: { before: NonNullable<typeof lane.writePassComp>; baseValue: number } | undefined;
+    if (recordedRegion && lane.writePassComp !== undefined && track !== undefined) {
+        const staticValue = minValue < 0 ? gainToDb(track.gain) : track.gain;
+        const baseValue = lane.points[0]?.value ?? staticValue;
+        if (!Number.isFinite(baseValue) || (lane.points.length === 0 &&
+            (baseValue < lane.minValue || baseValue > getAutomationLaneCeiling(lane)))) {
+            preparedRefusals.set(action, 'The empty gain lane has no exact exterior curve for this static fader value.');
+            return;
+        }
+        comp = { before: structuredClone(lane.writePassComp), baseValue };
+    }
     const planned = planLaneInsertion({ ...owner, minValue, maxValue }, before, payload.insertion, editId, comp);
     if (!planned) {
         if (recordedRegion) {

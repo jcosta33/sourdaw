@@ -1,5 +1,7 @@
+import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { valuesEqual } from '#/utils/structuralEquality';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type AutomationPoint, type AutomationWritePassComp } from '../../models/Automation';
 import { selectAutomationWritePassRegion } from '../../services/selectAutomationWritePassRegion';
@@ -8,23 +10,39 @@ import { DEFAULT_BEAT_MERGE_EPSILON } from '../automation/batchAddAutomationPoin
 import { mergeAutomationPointBatch } from '../automation/mergeAutomationPointBatch';
 import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
 import { writePassCompBaselines } from './writePassCompBaselines';
+import { captureLaneBaseline } from './captureLaneBaseline';
+import { publishGainWritePass } from './publishGainWritePass';
+import { retainedGainWritePasses } from './retainedGainWritePasses';
+import { gainWriteIdentityKey } from './gainWriteIdentityKey';
+import { type RecordingSession } from './recordingSessionState';
 
-type Input = { laneId: string; points: AutomationPoint[]; startBeat: number; endBeat: number };
+type Input = { laneId: string; trackId: string; points: AutomationPoint[]; startBeat: number; endBeat: number; identity?: RecordingSession['gainWriteIdentity']; retained?: ReturnType<typeof retainedGainWritePasses.get> };
 
-export function commitGainWritePass({ laneId, points, startBeat, endBeat }: Input): boolean {
+export function commitGainWritePass({ laneId, trackId, points, startBeat, endBeat, identity, retained }: Input): boolean {
     const state = automationStore.value;
     const lane = state?.lanes.find((candidate) => candidate.id === laneId);
-    const track = trackStore.value?.tracks.find((candidate) => candidate.id === lane?.trackId);
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+    const passId = retained?.passId ?? crypto.randomUUID();
+    const pin = retained?.pin ?? identity;
     if (
         !state || !lane || lane.parameterId !== 'gain' || lane.clipId !== undefined ||
-        lane.linkedLaneId !== undefined || !lane.enabled || !track || track.frozen || track.automationMode !== 'write'
+        lane.linkedLaneId !== undefined || !lane.enabled || !track || track.frozen ||
+        (retained === undefined && track.automationMode !== 'write')
     ) {
+        if (pin !== undefined && points.length > 0 && endBeat > startBeat) {
+            retainedGainWritePasses.set(gainWriteIdentityKey(pin), {
+                laneId, trackId, points: structuredClone(points), startBeat, endBeat, passId, pin,
+                segment: retained?.segment ?? writePassCompBaselines.get(laneId),
+            });
+            notifyUser('The Gain automation pass is retained in this session because its original lane is unavailable.', 'error');
+            return true;
+        }
         return false;
     }
     if (points.length === 0 || !Number.isFinite(startBeat) || !Number.isFinite(endBeat) || endBeat <= startBeat) {
         return false;
     }
-    const passId = crypto.randomUUID();
+    captureLaneBaseline(laneId);
     const thinned = simplifyGesturePoints(points).map((point, index) => ({ ...point, id: `auto-point-${passId}-${index}` }));
     const merged = mergeAutomationPointBatch(
         lane.points.filter((point) => point.beat < startBeat || point.beat > endBeat),
@@ -57,12 +75,26 @@ export function commitGainWritePass({ laneId, points, startBeat, endBeat }: Inpu
         },
         { passId: pass.id, startBeat, endBeat }
     );
-    const previous = writePassCompBaselines.get(laneId);
+    const previous = retained?.segment ?? writePassCompBaselines.get(laneId);
     const followsPrevious = previous !== undefined && valuesEqual(previous.afterPoints, lane.points) &&
         valuesEqual(previous.afterComp, lane.writePassComp ?? null);
     const beforePoints = followsPrevious ? previous.beforePoints : structuredClone(lane.points);
     const beforeComp = followsPrevious ? previous.beforeComp : structuredClone(lane.writePassComp ?? null);
-    automationStore.set({ lanes: state.lanes.map((candidate) => candidate.id === laneId ? { ...candidate, points: merged, writePassComp } : candidate) });
+    const published = publishGainWritePass(lane, { ...lane, points: merged, writePassComp }, retained?.pin ?? identity);
+    if (published.status === 'retained') {
+        retainedGainWritePasses.set(gainWriteIdentityKey(published.pin), {
+            laneId, trackId: retained?.trackId ?? lane.trackId, points: structuredClone(points), startBeat, endBeat, passId,
+            pin: published.pin, segment: previous,
+        });
+        logger.error(new Error('Gain automation recording publication failed', { cause: published.error }));
+        notifyUser('The Gain automation pass is retained in this session. Press Stop again to save it.', 'error');
+        return true;
+    }
+    retainedGainWritePasses.delete(gainWriteIdentityKey(published.pin));
+    if (published.warning !== undefined) {
+        logger.warn(new Error('Gain automation was published before a later project update failed', { cause: published.warning }));
+        notifyUser('Gain automation was recorded, but updating the project reported an error.', 'warning');
+    }
     writePassCompBaselines.set(laneId, { beforePoints, afterPoints: structuredClone(merged), beforeComp, afterComp: structuredClone(writePassComp) });
     return true;
 }

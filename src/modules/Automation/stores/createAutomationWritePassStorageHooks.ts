@@ -1,4 +1,5 @@
 import { detachAutomergeJsonValue } from '#/infra/store/storage/automergeStorageJsonValue';
+import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/createAutomergeStorage';
 import { type AutomergeStorageOptions } from '#/infra/store/storage/automergeStorageTypes';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
@@ -7,7 +8,14 @@ import { type AutomationPoint } from '../models/Automation';
 import { type AutomationStoreState } from './automationStore';
 import { readAutomationWritePassComp } from './readAutomationWritePassComp';
 
-type Hooks = Pick<AutomergeStorageOptions<AutomationStoreState>, 'readRawCrdtValues' | 'mutateCrdtWithMetadata'>;
+type LaneCapture = { points: AutomationPoint[]; comp: AutomationStoreState['lanes'][number]['writePassComp'] | null };
+type CompoundWrite = { laneId: string; before: LaneCapture | null; after: LaneCapture | null };
+type Hooks = Pick<AutomergeStorageOptions<AutomationStoreState, CompoundWrite[]>,
+    'readRawCrdtValues' | 'mutateCrdtWithMetadata' | 'writeMetadata' | 'validateBeforeMutation'>;
+
+function captureLane(lane: AutomationStoreState['lanes'][number] | undefined): LaneCapture | null {
+    return lane === undefined ? null : { points: structuredClone(lane.points), comp: structuredClone(lane.writePassComp ?? null) };
+}
 
 function withoutComp(state: AutomationStoreState): AutomationStoreState;
 function withoutComp(state: Partial<AutomationStoreState> | null): Partial<AutomationStoreState> | null;
@@ -27,8 +35,42 @@ function withoutComp(state: Partial<AutomationStoreState> | null): Partial<Autom
 
 export function createAutomationWritePassStorageHooks(
     isPoint: (point: unknown) => point is AutomationPoint
-): Hooks {
-    return {
+) {
+    let recordingIntent: CompoundWrite[] | null = null;
+    const options: Hooks = {
+        writeMetadata: {
+            captureMode: 'operation',
+            capture: () => recordingIntent,
+            reduce: ({ current, captured }) => {
+                const combined = new Map((current ?? []).map((write) => [write.laneId, write]));
+                for (const write of captured) {
+                    const previous = combined.get(write.laneId);
+                    if (previous && !valuesEqual(previous.after, write.before)) {
+                        throw new AutomergeStorageWriteConflictError('Recorded automation changed between compound writes.');
+                    }
+                    combined.set(write.laneId, { ...write, before: previous === undefined ? write.before : previous.before });
+                }
+                return [...combined.values()];
+            },
+        },
+        validateBeforeMutation: ({ doc, key, metadata }) => {
+            if (!metadata) {
+                return;
+            }
+            const raw = doc[key];
+            const lanes: unknown[] = isRecord(raw) && Array.isArray(raw.lanes) ? raw.lanes : [];
+            for (const write of metadata) {
+                const matches = lanes.filter((lane) => isRecord(lane) && lane.id === write.laneId);
+                const lane = matches[0];
+                const actual = isRecord(lane) ? {
+                    points: detachAutomergeJsonValue(lane.points),
+                    comp: readAutomationWritePassComp(lane, isPoint) ?? null,
+                } : null;
+                if (matches.length > 1 || !valuesEqual(actual, write.before)) {
+                    throw new AutomergeStorageWriteConflictError('The recorded automation lane changed before publication.');
+                }
+            }
+        },
         readRawCrdtValues: (document, key) => {
             const raw = document[key];
             if (raw === undefined) {
@@ -86,6 +128,22 @@ export function createAutomationWritePassStorageHooks(
                     }
                 }
             },
+        },
+    };
+    return {
+        options,
+        withRecordingWrite(
+            before: AutomationStoreState['lanes'][number],
+            after: AutomationStoreState['lanes'][number],
+            write: () => void
+        ): void {
+            const previous = recordingIntent;
+            recordingIntent = [{ laneId: before.id, before: captureLane(before), after: captureLane(after) }];
+            try {
+                write();
+            } finally {
+                recordingIntent = previous;
+            }
         },
     };
 }

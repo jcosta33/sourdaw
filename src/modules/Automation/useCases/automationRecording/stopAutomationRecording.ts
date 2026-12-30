@@ -1,14 +1,19 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { commitUndoEntry, createUndoEntry } from '#/modules/Command/useCases';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
 
 import { pendingAutoMatch } from './autoMatchState';
 import { commitRecordedPass } from './commitRecordedPass';
+import { commitGainWritePass } from './commitGainWritePass';
 import { activeRecording, laneBaselines, pendingOwners, pendingPoints, touchActive } from './recordingSessionState';
 import { recordingLifecycle } from './withheldTouchTerminalState';
 import { writePassCompBaselines } from './writePassCompBaselines';
+import { retainedGainWritePasses } from './retainedGainWritePasses';
+import { captureGainWriteIdentity } from './captureGainWriteIdentity';
+import { gainWriteIdentityKey } from './gainWriteIdentityKey';
 
 /** Snapshot the points of one lane, or null if the lane is absent. */
 function snapshotLanePoints(laneId: string): AutomationPoint[] | null {
@@ -65,6 +70,22 @@ function pointsEqual(a: AutomationPoint[], b: AutomationPoint[]): boolean {
  */
 export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     const tracks = trackStore.value?.tracks ?? [];
+    const rootIdentity = captureProjectRootIdentity();
+    const failedGainLaneIds = new Set<string>();
+    for (const [identityKey, retained] of retainedGainWritePasses) {
+        const currentIdentity = captureGainWriteIdentity(retained.trackId);
+        const activeOtherMode = [...activeRecording.values()].some((session) =>
+            session.trackId === retained.trackId && session.parameterId === 'gain' &&
+            (session.touchGesture === true || (session.passMode !== 'write' && session.lastValue !== null)));
+        if (retained.pin.rootIdentity !== rootIdentity || currentIdentity === undefined ||
+            gainWriteIdentityKey(currentIdentity) !== identityKey || activeOtherMode) {
+            continue;
+        }
+        commitGainWritePass({ ...retained, retained });
+        if (retainedGainWritePasses.has(identityKey)) {
+            failedGainLaneIds.add(retained.laneId);
+        }
+    }
 
     // Per-lane before/after snapshots, scoped to ONLY the lanes this session
     // touched. A whole-store snapshot would let undo clobber concurrent edits
@@ -81,6 +102,9 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
         // pass the same way a stop does, so both go through the same commit.
         if (track?.automationMode === 'write' || track?.automationMode === 'latch') {
             commitRecordedPass(key, track.automationMode, finalBoundaryBeat ?? null);
+            if (session.gainWriteIdentity !== undefined && retainedGainWritePasses.has(gainWriteIdentityKey(session.gainWriteIdentity))) {
+                failedGainLaneIds.add(session.gainWriteIdentity.laneId);
+            }
             continue;
         }
         // Touch (and any non-overwriting mode) only flushes; its release keeps
@@ -92,6 +116,9 @@ export function stopAutomationRecording(finalBoundaryBeat?: number): void {
     // still match the captured side. One group makes every lane restore atomic.
     const laneEdits: Array<{ laneId: string; beforePoints: AutomationPoint[]; afterPoints: AutomationPoint[] }> = [];
     for (const [laneId, initialPoints] of laneBaselines) {
+        if (failedGainLaneIds.has(laneId)) {
+            continue;
+        }
         const segment = writePassCompBaselines.get(laneId);
         const beforePoints = segment?.beforePoints ?? initialPoints;
         const afterPoints = segment?.afterPoints ?? snapshotLanePoints(laneId) ?? [];
