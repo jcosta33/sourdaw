@@ -357,7 +357,7 @@ describe('TrackDevicesSection', () => {
     });
 
     it('opens a custom device editor without pointer metadata for a detail-less activation', () => {
-        mockGetPluginById.mockReturnValue({ name: 'Compressor', category: 'effect', hasCustomUI: true });
+        mockGetPluginById.mockReturnValue({ name: 'Dynamics', category: 'effect', hasCustomUI: true });
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
 
         fireEvent.click(screen.getByText('Compressor'), { detail: 0 });
