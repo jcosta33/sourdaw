@@ -293,7 +293,7 @@ describe('Library sample player', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Timbral spatial map' }));
         expect(screen.getByRole('group', { name: 'Player, Loop' })).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Back to Folders' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Folders from Samples' }));
         expect(screen.queryByRole('group', { name: /^Player/ })).toBeNull();
     });
 
