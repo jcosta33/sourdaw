@@ -229,9 +229,8 @@ describe('usePianoRollRenderer', () => {
             fills.find((fill) => fill.width === VIEWPORT_W * 2 && fill.height === height && fill.y === y)?.style;
         return {
             lineAtX: (x: number): string | undefined =>
-                fills.find(
-                    (fill) => fill.x === x && fill.y === 0 && fill.width === 1 && fill.height === noteAreaHeight
-                )?.style,
+                fills.find((fill) => fill.x === x && fill.y === 0 && fill.width === 1 && fill.height === noteAreaHeight)
+                    ?.style,
             /** The 1px line along the bottom of the row that ends at `bottom`. */
             rowLineAt: (bottom: number): string | undefined => cacheFill(bottom - 1, 1),
             rowFillAt: (top: number): string | undefined => cacheFill(top, ROW_HEIGHT),

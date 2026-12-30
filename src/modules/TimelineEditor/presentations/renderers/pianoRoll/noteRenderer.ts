@@ -198,9 +198,7 @@ function paintNoteName(ctx: CanvasRenderingContext2D, rect: NoteRect, pitch: num
 
 /** A strip in the row's own colour would show on the veil and cut the line at the window's edge. */
 function isOnVeiledGround(startBeat: number, audibleWindow: PianoRollClipWindow | undefined): boolean {
-    return (
-        audibleWindow !== undefined && (startBeat <= audibleWindow.startBeat || startBeat >= audibleWindow.endBeat)
-    );
+    return audibleWindow !== undefined && (startBeat <= audibleWindow.startBeat || startBeat >= audibleWindow.endBeat);
 }
 
 function drawClipNote(input: ClipNotesInput, note: MidiNote, style: ClipNoteStyle): void {

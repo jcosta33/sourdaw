@@ -16,7 +16,11 @@ function toHex(color: string): string {
     if (!parsed) {
         throw new TypeError(`Unreadable colour ${color}`);
     }
-    const channels = parsed.slice(0, 3).map((channel) => Math.round(channel * 255).toString(16).padStart(2, '0'));
+    const channels = parsed.slice(0, 3).map((channel) =>
+        Math.round(channel * 255)
+            .toString(16)
+            .padStart(2, '0')
+    );
     return `#${channels.join('')}`;
 }
 
