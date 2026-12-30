@@ -504,7 +504,34 @@ describe('PianoRollToolbar in a narrow row', () => {
         act(() => key.focus());
 
         expect(key.hasAttribute('aria-describedby')).toBe(described);
-        expect(key).toHaveClass('aria-expanded:daw-key-on');
+    });
+
+    it('presses the ellipsis in while its list is open', () => {
+        measured.width = 264;
+        renderToolbar();
+        const key = screen.getByRole('button', { name: 'Options' });
+
+        openOptions();
+
+        expect(key).toHaveAttribute('aria-expanded', 'true');
+        expect(key).toHaveClass('aria-expanded:daw-key-on', 'aria-expanded:text-text-primary');
+    });
+
+    it('shows no tooltip over an ellipsis that lost the focus while the key showed its word', () => {
+        measured.width = 218;
+        const toolbar = renderToolbar();
+        const key = screen.getByRole('button', { name: 'Options' });
+        act(() => key.focus());
+
+        measured.width = 1280;
+        toolbar.rerender(<Toolbar />);
+        act(() => screen.getByRole('button', { name: 'Verse' }).focus());
+        measured.width = 218;
+        toolbar.rerender(<Toolbar />);
+
+        expect(key).not.toHaveFocus();
+        expect(key).not.toHaveAttribute('aria-describedby');
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     });
 
     const toolMenuKey = (name: string) => screen.getByRole('button', { name: `Tool: ${name}` });

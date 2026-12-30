@@ -219,6 +219,10 @@ type OptionsKeyProps = {
 /** The word, or an ellipsis in a narrow row. It is one button either way, so it keeps the focus it has. */
 function OptionsKey({ asIcon, triggerRef }: OptionsKeyProps): ReactElement {
     const [tooltipOpen, setTooltipOpen] = useState(false);
+    // A closed tooltip reports no blur or pointer leave, so what the word key was told is dropped at once.
+    if (!asIcon && tooltipOpen) {
+        setTooltipOpen(false);
+    }
     let content = (
         <>
             Options

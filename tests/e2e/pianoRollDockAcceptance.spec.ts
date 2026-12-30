@@ -529,7 +529,7 @@ async function assertFoldedToolMenu(frame: Frame): Promise<void> {
 }
 
 /** Flips the row with Space and puts it back with Enter. */
-async function useCheckbox(_frame: Frame, checkbox: Locator): Promise<void> {
+async function operateCheckbox(_frame: Frame, checkbox: Locator): Promise<void> {
     const before = requireValue(await checkbox.getAttribute('aria-checked'), 'Checkbox state');
     await checkbox.press('Space');
     await expect(checkbox).toHaveAttribute('aria-checked', String(before !== 'true'));
@@ -538,7 +538,7 @@ async function useCheckbox(_frame: Frame, checkbox: Locator): Promise<void> {
 }
 
 /** One step up and one back, so the grid keeps the zoom the gestures are measured at. */
-async function useSlider(_frame: Frame, slider: Locator): Promise<void> {
+async function operateSlider(_frame: Frame, slider: Locator): Promise<void> {
     const before = requireValue(await slider.getAttribute('aria-valuenow'), 'Slider value');
     await slider.press('ArrowRight');
     await expect(slider).not.toHaveAttribute('aria-valuenow', before);
@@ -546,14 +546,14 @@ async function useSlider(_frame: Frame, slider: Locator): Promise<void> {
     await expect(slider).toHaveAttribute('aria-valuenow', before);
 }
 
-async function useSnapRow(frame: Frame, row: Locator): Promise<void> {
+async function operateSnapRow(frame: Frame, row: Locator): Promise<void> {
     await row.press('Enter');
     await frame.getByRole('menuitemradio', { name: '1/4', exact: true }).press('Enter');
     await expect(frame.getByRole('menu')).toHaveCount(0);
     await expect(row).toHaveAccessibleName('Snap 1/4');
 }
 
-async function useScaleRow(frame: Frame, row: Locator): Promise<void> {
+async function operateScaleRow(frame: Frame, row: Locator): Promise<void> {
     await row.press('Enter');
     const scale = frame.getByRole('dialog', { name: 'Scale', exact: true });
     const roots = scale.getByRole('radiogroup', { name: 'Scale root note' });
@@ -566,16 +566,42 @@ async function useScaleRow(frame: Frame, row: Locator): Promise<void> {
     await expect(scale).toHaveCount(0);
 }
 
-const USE_BY_KEYBOARD: Record<OptionsControl['kind'], (frame: Frame, control: Locator) => Promise<void>> = {
-    snap: useSnapRow,
-    scale: useScaleRow,
-    checkbox: useCheckbox,
-    slider: useSlider,
+const OPERATE_BY_KEYBOARD: Record<OptionsControl['kind'], (frame: Frame, control: Locator) => Promise<void>> = {
+    snap: operateSnapRow,
+    scale: operateScaleRow,
+    checkbox: operateCheckbox,
+    slider: operateSlider,
     // Opening the note list closes Options, so here it is only reached.
     navigator: () => Promise.resolve(),
 };
 
-/** Opens Options by keyboard, then reaches each control with Tab, in order, and uses it from the keys. */
+/** Whether the whole control shows: inside the window and every ancestor that clips it. */
+async function isShownWhole(control: Locator): Promise<boolean> {
+    const { rect, visibleViewport } = await control.evaluate((element) => {
+        const copy = (box: DOMRect): Rect => ({ x: box.x, y: box.y, width: box.width, height: box.height });
+        let left = 0;
+        let top = 0;
+        let right = window.innerWidth;
+        let bottom = window.innerHeight;
+        for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
+            const style = window.getComputedStyle(ancestor);
+            if (/(auto|scroll|hidden|clip)/.test(`${style.overflow} ${style.overflowX} ${style.overflowY}`)) {
+                const bounds = ancestor.getBoundingClientRect();
+                left = Math.max(left, bounds.left);
+                top = Math.max(top, bounds.top);
+                right = Math.min(right, bounds.right);
+                bottom = Math.min(bottom, bounds.bottom);
+            }
+        }
+        return {
+            rect: copy(element.getBoundingClientRect()),
+            visibleViewport: { x: left, y: top, width: right - left, height: bottom - top },
+        };
+    });
+    return isFullyVisible(rect, visibleViewport);
+}
+
+/** Opens Options by keyboard, then reaches each control with Tab, in order, and operates it from the keys. */
 async function assertOptionsKeyboard(frame: Frame, listed: readonly OptionsControl[]): Promise<void> {
     const key = frame.getByTestId('toolbar-options');
     await key.press('Enter');
@@ -588,7 +614,9 @@ async function assertOptionsKeyboard(frame: Frame, listed: readonly OptionsContr
         }
         const control = options.getByRole(role, { name, exact: true });
         await expect(control).toBeFocused();
-        await USE_BY_KEYBOARD[kind](frame, control);
+        // Polled, because the list slides in as it opens.
+        await expect.poll(() => isShownWhole(control)).toBe(true);
+        await OPERATE_BY_KEYBOARD[kind](frame, control);
         await expect(control).toBeFocused();
     }
     for (const { role, name } of [...listed, ...OPTIONS_ROWS].slice(0, -1).reverse()) {
