@@ -41,6 +41,7 @@ async function boot() {
         { registerProjectLifecycle },
         { registerLiveMidiInputPorts },
         { registerSupportingServicePorts },
+        { configureOfflineRenderProjections },
     ] = await Promise.all([
         import('./fillAudioEngineToken'),
         import('./fillCommandRegisteredPorts'),
@@ -53,6 +54,7 @@ async function boot() {
         import('../registerProjectLifecycle'),
         import('../registerLiveMidiInputPorts'),
         import('../registerSupportingServicePorts'),
+        import('../configureOfflineRenderProjections'),
     ]);
 
     fillAudioEngineToken();
@@ -67,6 +69,7 @@ async function boot() {
     registerDeviceEnginePorts();
     registerSupportingServicePorts();
     registerLiveMidiInputPorts();
+    configureOfflineRenderProjections();
     arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
     command.registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
     command.setActionHistoryMetadataPort({
@@ -156,7 +159,15 @@ async function beginInlineRender(boundary?: RenderBoundary) {
     const realRender = runtime.audio.renderOffline;
     let rendered: AudioBuffer | undefined;
     vi.spyOn(runtime.audio, 'renderOffline').mockImplementation(async (options) => {
-        const buffer = await realRender(options);
+        let buffer: AudioBuffer;
+        try {
+            buffer = await realRender(options);
+        } catch (error) {
+            if (boundary) {
+                reached.reject(error);
+            }
+            throw error;
+        }
         rendered = buffer;
         if (boundary === 'rendered PCM') {
             reached.resolve(buffer);
