@@ -29,7 +29,7 @@ afterEach(() => {
 function makeTone(): AudioBuffer {
     const buffer = createMockAudioContext().createBuffer(2, FRAMES, RATE);
     for (let frame = 0; frame < FRAMES; frame++) {
-        const tone = Math.sin((2 * Math.PI * 1000 * frame) / RATE);
+        const tone = Math.sin((2 * Math.PI * 100 * frame) / RATE);
         buffer.getChannelData(0)[frame] = 0.3 * tone;
         buffer.getChannelData(1)[frame] = -0.17 * tone;
     }
@@ -49,7 +49,7 @@ function savedTracks() {
                 mix: 1,
                 bandCount: 2,
                 crossoverMode: mode,
-                crossoverFreq1: 4000,
+                crossoverFreq1: 200,
                 band0_gain: -24,
                 band1_gain: 0,
             };
