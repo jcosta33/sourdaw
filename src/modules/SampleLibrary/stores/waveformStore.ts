@@ -17,10 +17,16 @@ type WaveformState = {
 
 export const waveformStore = createStore<WaveformState>({ initialData: { bySampleId: new Map() } });
 
-export function setSampleWaveform(sampleId: string, waveform: SampleWaveform): void {
+export function setSampleWaveforms(entries: readonly (readonly [string, SampleWaveform])[]): void {
     const bySampleId = new Map(waveformStore.value?.bySampleId);
-    bySampleId.set(sampleId, waveform);
+    for (const [sampleId, waveform] of entries) {
+        bySampleId.set(sampleId, waveform);
+    }
     waveformStore.set({ bySampleId });
+}
+
+export function setSampleWaveform(sampleId: string, waveform: SampleWaveform): void {
+    setSampleWaveforms([[sampleId, waveform]]);
 }
 
 export function removeRootWaveforms(libraryRootId: string): void {

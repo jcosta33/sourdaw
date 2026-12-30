@@ -4,6 +4,7 @@ import { FACTORY_LIBRARY_ROOT_ID } from '#/modules/FactorySynthesis/useCases';
 
 import { libraryStore, updateLibraryRootStatus } from '../../stores/libraryStore';
 import { rescanFactoryLibrary } from '../factoryLibrary/rescanFactoryLibrary';
+import { forgetFactoryWaveforms } from '../waveforms/readFactorySamplePeaks';
 
 import { scanBrowserDirectory } from './scanBrowserDirectory';
 import { scanNativeDirectory } from './scanNativeDirectory';
@@ -34,6 +35,7 @@ export async function rescanRoot(rootId: string): Promise<void> {
         } catch (error) {
             logger.error(new Error('Factory library reload failed', { cause: error }));
         }
+        forgetFactoryWaveforms();
         return;
     }
 

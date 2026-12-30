@@ -16,6 +16,7 @@ import { readStoredPeaks } from '../../../repositories/libraryPeaks/readStoredPe
 import { defaultLibraryState, libraryStore } from '../../../stores/libraryStore';
 import { type SampleWaveform, waveformStore } from '../../../stores/waveformStore';
 import { forgetLibraryRootWaveforms } from '../forgetLibraryRootWaveforms';
+import { forgetFactoryWaveforms } from '../readFactorySamplePeaks';
 import { requestSampleWaveform } from '../requestSampleWaveform';
 
 const engine = vi.hoisted(() => ({
@@ -90,6 +91,7 @@ function reload(): void {
 beforeEach(() => {
     vi.clearAllMocks();
     installPeaksPlatform(decode);
+    forgetFactoryWaveforms();
     decode.mockImplementation(() => Promise.resolve(createSound(0.5)));
     engine.getCachedAudioBuffer.mockReturnValue(null);
     files.clear();
@@ -228,22 +230,44 @@ describe('requestSampleWaveform', () => {
         expect(engine.renderFactorySamples).not.toHaveBeenCalled();
     });
 
-    it('draws every other factory sample from one render of the pack', async () => {
-        connect([createRoot(FACTORY_LIBRARY_ROOT_ID)]);
+    it('draws every other factory sample from one render of the pack, and stores none', async () => {
+        const kick = createSample('kick', FACTORY_LIBRARY_ROOT_ID);
+        const snare = createSample('snare', FACTORY_LIBRARY_ROOT_ID);
+        libraryStore.set({
+            ...defaultLibraryState,
+            roots: [createRoot(FACTORY_LIBRARY_ROOT_ID)],
+            samples: [kick, snare],
+        });
         engine.renderFactorySamples.mockResolvedValue([
             { id: 'kick', buffer: createSound(1) },
             { id: 'snare', buffer: createSound(0.25) },
         ]);
 
-        await Promise.all([
-            requestSampleWaveform(createSample('kick', FACTORY_LIBRARY_ROOT_ID)),
-            requestSampleWaveform(createSample('snare', FACTORY_LIBRARY_ROOT_ID)),
-        ]);
+        await requestSampleWaveform(kick);
+        expect(peaksOf('snare')).toEqual(Array.from({ length: ROW_PEAK_COUNT }, () => 0.25));
 
+        await requestSampleWaveform(snare);
         expect(engine.renderFactorySamples).toHaveBeenCalledTimes(1);
         expect(peaksOf('kick')).toEqual(Array.from({ length: ROW_PEAK_COUNT }, () => 1));
-        expect(peaksOf('snare')).toEqual(Array.from({ length: ROW_PEAK_COUNT }, () => 0.25));
+        await expect(readStoredPeaks('kick')).resolves.toBeUndefined();
         expect(decode).not.toHaveBeenCalled();
+    });
+
+    it('does not render again after a failed render, until the factory pack is rescanned', async () => {
+        connect([createRoot(FACTORY_LIBRARY_ROOT_ID)]);
+        engine.renderFactorySamples.mockRejectedValueOnce(new Error('render timed out'));
+        engine.renderFactorySamples.mockResolvedValue([{ id: 'snare', buffer: createSound(0.25) }]);
+
+        await requestSampleWaveform(createSample('kick', FACTORY_LIBRARY_ROOT_ID));
+        await requestSampleWaveform(createSample('snare', FACTORY_LIBRARY_ROOT_ID));
+        expect(engine.renderFactorySamples).toHaveBeenCalledTimes(1);
+        expect(statusOf('snare')).toBe('none');
+
+        forgetFactoryWaveforms();
+        expect(statusOf('snare')).toBeUndefined();
+        await requestSampleWaveform(createSample('snare', FACTORY_LIBRARY_ROOT_ID));
+        expect(engine.renderFactorySamples).toHaveBeenCalledTimes(2);
+        expect(peaksOf('snare')).toHaveLength(ROW_PEAK_COUNT);
     });
 });
 
