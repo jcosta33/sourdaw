@@ -147,7 +147,7 @@ async function render(parameters: Record<string, number>) {
         transport: null,
         defaultTempo: 120,
         changes: [],
-        durationSeconds: (WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK / RATE,
+        durationSeconds: ((WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK) / RATE,
         projectMidiEvents: vi.fn(),
         selectMidiEventProbability: vi.fn(() => true),
         projectChordPitch: ({ pitch }: { pitch: number }) => pitch,
@@ -155,19 +155,17 @@ async function render(parameters: Record<string, number>) {
         resolveTempoAtBeat: ({ defaultTempo }: { defaultTempo: number }) => defaultTempo,
         processYeastMidi: vi.fn(),
     });
-    mocks.scheduleClips.mockImplementation(
-        (args: { offlineCtx: HarnessRenderContext; trackInputNode: unknown }) => {
-            const samples = Float32Array.from({ length: (WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK }, (_, frame) => {
-                const time = frame / RATE;
-                return 0.04 * Math.sin(2 * Math.PI * 173 * time) + 0.02 * Math.sin(2 * Math.PI * 431 * time);
-            });
-            args.offlineCtx.createSignalSource({ left: samples, right: samples }).connect(args.trackInputNode);
-            return Promise.resolve();
-        }
-    );
+    mocks.scheduleClips.mockImplementation((args: { offlineCtx: HarnessRenderContext; trackInputNode: unknown }) => {
+        const samples = Float32Array.from({ length: (WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK }, (_, frame) => {
+            const time = frame / RATE;
+            return 0.04 * Math.sin(2 * Math.PI * 173 * time) + 0.02 * Math.sin(2 * Math.PI * 431 * time);
+        });
+        args.offlineCtx.createSignalSource({ left: samples, right: samples }).connect(args.trackInputNode);
+        return Promise.resolve();
+    });
     const { renderOffline } = await import('../useCases/renderOffline');
     return renderOffline({
-        durationBeats: ((WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK / RATE) * 2,
+        durationBeats: (((WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK) / RATE) * 2,
         sampleRate: RATE,
         onWarning: (message) => {
             throw new Error(message);
