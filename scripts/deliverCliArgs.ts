@@ -1,4 +1,4 @@
-import { parseManualTestReport, type ManualTestReport } from './deliveryReceipt.ts';
+import { MANUAL_TEST_REPORT_PROMPT, parseManualTestReport, type ManualTestReport } from './deliveryReceipt.ts';
 import { fail } from './prContract.ts';
 
 export const DELIVER_USAGE = [
@@ -6,6 +6,8 @@ export const DELIVER_USAGE = [
     '  pnpm deliver <pr-number> --manual-test-report <json>',
     '  pnpm deliver <pr-number> (already-merged recovery)',
     '  pnpm deliver --recover-lock <pr-number> --owner <owner-oid>',
+    '',
+    MANUAL_TEST_REPORT_PROMPT,
 ].join('\n');
 
 export type DeliverCliArgs = {

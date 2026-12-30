@@ -9,6 +9,12 @@ enableGlobalVirtualStore: false
 # memory is reserved. Install explicitly.
 verifyDepsBeforeRun: error
 
+# Exact-version release-age exemptions for an immediate owner-requested update;
+# later versions remain gated by the default 24h window.
+minimumReleaseAgeExclude:
+    - electron@45.8.3
+    - lucide-react@1.97.0
+
 allowBuilds:
     esbuild: true
     core-js: false
