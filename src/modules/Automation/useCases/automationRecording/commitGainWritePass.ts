@@ -247,11 +247,11 @@ export function commitGainWritePass(input: Input): Result {
     if (span === 'unusable') {
         return 'unhandled';
     }
-    if (span === 'point' && retained !== undefined) {
-        return publishRetainedPoint(input, lane, passId);
-    }
     if (span === 'point') {
-        return 'unhandled';
+        if (retained === undefined) {
+            return 'unhandled';
+        }
+        return publishRetainedPoint(input, lane, passId);
     }
     captureLaneBaseline(laneId);
     const prepared = prepareGainPass(lane, input, passId);

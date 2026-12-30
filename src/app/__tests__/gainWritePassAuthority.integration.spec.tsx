@@ -51,14 +51,16 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
             const sampleModes: Array<string | undefined> = [];
             let replacement: ReturnType<typeof gainLane> | undefined;
             let replacementObjectId: ReturnType<typeof getObjectId> | undefined;
+            let samples: Array<[number, number]> = [
+                [2, 0.4],
+                [6, 0.7],
+            ];
+            if (sampleCount === 1) {
+                samples = [[2, 0.7]];
+            }
             await recordFader(
                 0.7,
-                sampleCount === 1
-                    ? [[2, 0.7]]
-                    : [
-                          [2, 0.4],
-                          [6, 0.7],
-                      ],
+                samples,
                 async () => {
                     await executeAppAction({
                         type: 'removeAutomationLane',
