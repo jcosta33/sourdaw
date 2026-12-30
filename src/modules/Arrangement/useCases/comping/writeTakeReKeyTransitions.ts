@@ -118,7 +118,14 @@ function reconcileTransitionTakes(
     const targetClipIds = new Set(toTakes.map((take) => take.clipId));
     const removedClipCandidates = new Set(fromTakes.map((take) => take.clipId).filter((id) => !targetClipIds.has(id)));
     function isCandidateAvailable(candidate: Take): boolean {
-        return !removedClipCandidates.has(candidate.clipId) || requireLiveClipIds().has(candidate.clipId);
+        // A still-live take remains a selection candidate: its selection is the
+        // peer's current choice for the split root and promotes its sibling
+        // before the paired retirement removes it.
+        return (
+            liveById.has(candidate.id) ||
+            !removedClipCandidates.has(candidate.clipId) ||
+            requireLiveClipIds().has(candidate.clipId)
+        );
     }
     let hasSelectedTake = live.some(
         (take) => take.selected && (toById.has(take.id) || !fromIds.has(take.id)) && isCandidateAvailable(take)

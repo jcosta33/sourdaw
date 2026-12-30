@@ -12,17 +12,23 @@ import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { timelineViewStore } from '../../stores/timelineViewStore';
 import { trackStore } from '../../stores/trackStore';
 import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderModel';
+import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
 
 const source = getPendingMidiClipPreviewSource();
 
 export const PendingMidiClipOverlay = () => {
     const preview = useSyncExternalStore(source.subscribeReact, source.getSnapshot);
     const view = useStoreSelector(timelineViewStore, (state) => state);
-    useStore(trackStore);
+    const trackState = useStore(trackStore);
     const editing = useStore(timelineEditingStore);
     const automationLanes = useStoreSelector(automationStore, (state) => state?.lanes ?? null);
     const heightMode = useStoreSelector(preferencesStore, (preferences) => preferences?.trackHeight ?? 'normal');
     if (preview === null || view === null) {
+        return null;
+    }
+
+    const shownTracks = getTimelineRowTracks(trackState?.tracks ?? [], editing?.showHiddenTracks ?? false);
+    if (!shownTracks.some((track) => track.id === preview.trackId && track.kind === 'midi')) {
         return null;
     }
 
