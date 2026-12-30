@@ -410,7 +410,9 @@ describe('Gain Write recording ownership through production composition', () => 
             });
             expect(automationStore.value!.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(beforeTouch);
             const rawAfterUndo = getCrdtDoc<{ automation: AutomationStoreState }>('root');
-            expect(rawAfterUndo?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(beforeTouch);
+            expect(rawAfterUndo?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(
+                beforeTouch
+            );
             await act(async () => {
                 await redo();
             });
