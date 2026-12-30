@@ -184,7 +184,7 @@ test('app MP3 save preserves exact decoded length and both edge markers', async 
                 expectMarker(samples, marker, channel);
             }
         }
-        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(dialog).toBeHidden({ timeout: 10_000 });
     } finally {
         await capture.dispose();
     }

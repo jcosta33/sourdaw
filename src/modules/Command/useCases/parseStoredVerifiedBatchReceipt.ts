@@ -141,7 +141,7 @@ function hasConsistentBatchOutcome(value: Record<string, unknown>, pendingEffect
         return false;
     }
     const commandOutcomes = value.commandOutcomes.map((command) => command.outcome);
-    const hasCommittedCommand = commandOutcomes.some((outcome) => outcome === 'committed');
+    const hasCommittedCommand = commandOutcomes.includes('committed');
     const pendingEffectCount = pendingEffects?.length ?? 0;
     const allCommandOutcomes = (...expected: StoredCommandOutcome['outcome'][]) =>
         commandOutcomes.every((outcome) => expected.includes(outcome));
@@ -174,7 +174,7 @@ function hasConsistentBatchOutcome(value: Record<string, unknown>, pendingEffect
         return (
             value.atomicity === 'atomic' &&
             pendingEffectCount === 0 &&
-            commandOutcomes.some((outcome) => outcome === 'executed') &&
+            commandOutcomes.includes('executed') &&
             allCommandOutcomes('executed', 'no-op')
         );
     }

@@ -6535,11 +6535,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/repositories/deviceStrategy/nativeDspDeviceFactories.ts": {
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/repositories/devices/modulation/applyChorusParams.ts": {
         "eslint/complexity": {
             "count": 1
@@ -9938,21 +9933,13 @@
             "count": 1
         }
     },
-    "src/modules/ControlSurface/useCases/pushIntegration/__tests__/mapEncoder.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
+
     "src/modules/ControlSurface/useCases/pushIntegration/__tests__/setEncoderValue.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },
-    "src/modules/ControlSurface/useCases/pushIntegration/__tests__/setPadColor.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
+
     "src/modules/ControlSurface/useCases/validateControllerMappingSchema.ts": {
         "eslint/complexity": {
             "count": 8
@@ -13793,30 +13780,6 @@
     },
     "src/modules/TimelineEditor/presentations/views/TimelineMinimapResizeHandle.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Toaster/presentations/components/PadGrid.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
-    "src/modules/Toaster/presentations/components/PadMixer.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
-    "src/modules/Toaster/presentations/components/StepSequencer.tsx": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
         }
     },
