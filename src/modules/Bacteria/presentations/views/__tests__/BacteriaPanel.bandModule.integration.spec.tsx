@@ -130,6 +130,12 @@ function listenForNotices(listener: (notice: NotifyPayload) => void): void {
     setNotificationEventBus(bus);
 }
 
+/** A later write that lands, so that a write wrongly started before it would have landed too. */
+async function landLaterWrite(driveModule: string, paramId: string): Promise<void> {
+    fireEvent.click(moduleKey(driveModule, 'Hard clip'));
+    await waitFor(() => expect(savedValues()).toHaveProperty(paramId, 1));
+}
+
 const MODULES = [
     {
         id: 'distortion',
@@ -373,7 +379,7 @@ describe('Bacteria chosen module', () => {
         expect(drive).toHaveAttribute('aria-valuenow', String(dragged));
     });
 
-    it('restores a cancelled drag without saving it', () => {
+    it('restores a cancelled drag without saving it', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
 
@@ -382,11 +388,16 @@ describe('Bacteria chosen module', () => {
 
         expect(drive).toHaveAttribute('aria-valuenow', '25');
         expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
-        expect(savedValues()).toEqual({});
-        expect(undoDepth()).toBe(0);
+
+        await landLaterWrite('Band 1 Drive', 'band0_distortionMode');
+
+        expect(savedValues()).toEqual({ band0_distortionMode: 1 });
+        expect(undoDepth()).toBe(1);
     });
 
     it('restores a knob when the write is refused', async () => {
+        const warned = vi.fn();
+        listenForNotices(warned);
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
         startDrag(drive);
@@ -394,12 +405,13 @@ describe('Bacteria chosen module', () => {
 
         fireEvent.pointerUp(drive, { pointerId: 1 });
 
+        await waitFor(() => expect(warned).toHaveBeenCalledWith(expect.objectContaining({ level: 'warning' })));
         await waitFor(() => expect(drive).toHaveAttribute('aria-valuenow', '25'));
         expect(savedValues()).toEqual({});
         expect(undoDepth()).toBe(0);
     });
 
-    it('writes a drag to neither band when the band changes under it', () => {
+    it('writes a drag to neither band when the band changes under it', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
         startDrag(drive);
@@ -409,8 +421,11 @@ describe('Bacteria chosen module', () => {
 
         expect(moduleKnob('Band 2 Drive', 'Drive')).toHaveAttribute('aria-valuenow', '25');
         expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
-        expect(savedValues()).toEqual({});
-        expect(undoDepth()).toBe(0);
+
+        await landLaterWrite('Band 2 Drive', 'band1_distortionMode');
+
+        expect(savedValues()).toEqual({ band1_distortionMode: 1 });
+        expect(undoDepth()).toBe(1);
     });
 
     it('follows the device-wide Drive while the band saves none, through a drag, undo and redo', async () => {
@@ -452,7 +467,7 @@ describe('Bacteria chosen module', () => {
         expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 25);
     });
 
-    it('gives the engine the device-wide value back when a drag is cancelled', () => {
+    it('gives the engine the device-wide value back when a drag is cancelled', async () => {
         seed({ drive: 60 });
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
@@ -462,8 +477,11 @@ describe('Bacteria chosen module', () => {
 
         expect(drive).toHaveAttribute('aria-valuenow', '60');
         expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 60);
-        expect(savedValues()).toEqual({ drive: 60 });
-        expect(undoDepth()).toBe(0);
+
+        await landLaterWrite('Band 1 Drive', 'band0_distortionMode');
+
+        expect(savedValues()).toEqual({ drive: 60, band0_distortionMode: 1 });
+        expect(undoDepth()).toBe(1);
     });
 
     it('records the device-wide Drive as the value a batch write undoes to', async () => {
@@ -497,7 +515,7 @@ describe('Bacteria chosen module', () => {
         expect(engineWrites).toHaveBeenLastCalledWith('band0_drive', 80);
     });
 
-    it('cancels a drag when the device-wide Drive it started from changes', () => {
+    it('cancels a drag when the device-wide Drive it started from changes', async () => {
         seed({ drive: 60 });
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
@@ -512,8 +530,11 @@ describe('Bacteria chosen module', () => {
 
         expect(engineWrites).not.toHaveBeenCalledWith('band0_drive', 60);
         expect(drive).toHaveAttribute('aria-valuenow', '80');
-        expect(savedValues()).toEqual({ drive: 80 });
-        expect(undoDepth()).toBe(0);
+
+        await landLaterWrite('Band 1 Drive', 'band0_distortionMode');
+
+        expect(savedValues()).toEqual({ drive: 80, band0_distortionMode: 1 });
+        expect(undoDepth()).toBe(1);
     });
 
     it('gives the engine the device-wide type back when a type choice is undone', async () => {
@@ -596,16 +617,16 @@ describe('Bacteria chosen module', () => {
         expect(savedValues()).toEqual({ band0_distortionMode: 8 });
     });
 
-    it('writes nothing when the chosen type is chosen again', () => {
+    it('writes nothing when the chosen type is chosen again', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const softClip = moduleKey('Band 1 Drive', 'Soft clip');
         expect(softClip).toHaveAttribute('aria-pressed', 'true');
 
         fireEvent.click(softClip);
+        await landLaterWrite('Band 1 Drive', 'band0_distortionMode');
 
-        expect(engineWrites).not.toHaveBeenCalled();
-        expect(savedValues()).toEqual({});
-        expect(undoDepth()).toBe(0);
+        expect(undoDepth()).toBe(1);
+        expect(engineWrites.mock.calls).toEqual([['band0_distortionMode', 1]]);
     });
 
     it('puts a module key back when the write is refused', async () => {
@@ -661,6 +682,7 @@ describe('Bacteria chosen module', () => {
         fireEvent.keyDown(bits, { key: 'ArrowUp', shiftKey: true });
 
         await waitFor(() => expect(savedValues()).toHaveProperty('band0_bitDepth', 16));
+        expect(undoDepth()).toBe(1);
     });
 
     it.each(['Bits', 'Rate divide'])('lands a fine drag of %s on a whole number', async (name) => {
