@@ -15,8 +15,7 @@ test.describe('Template Filtering and Loading', () => {
         const launch_screen = page.getByLabel('Sourdaw — start a project');
         await launch_screen.waitFor({ state: 'visible' });
 
-        await page.locator('#launch-from-template').click();
-        await expect(page.getByText('Start a new project')).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Create a project' })).toBeVisible();
 
         await expect(page.getByRole('button', { name: 'EDM' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Cinematic' })).toBeVisible();
@@ -33,9 +32,9 @@ test.describe('Template Filtering and Loading', () => {
         const launch_screen = page.getByLabel('Sourdaw — start a project');
         await launch_screen.waitFor({ state: 'visible' });
 
-        await page.locator('#launch-demo-project').click();
-        await expect(page.getByText('Start a new project')).toBeVisible();
+        await page.getByRole('tab', { name: 'Demos', exact: true }).click();
         await expect(page.getByRole('button', { name: /Nebula Drift/i })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'EDM' })).toBeHidden();
     });
 });
 
