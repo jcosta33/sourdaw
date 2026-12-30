@@ -7,6 +7,16 @@ export function useStruckPads(liveCount: number) {
     const [struckPads, setStruckPads] = useState(() => new Set<number>());
     const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
+    const liveStruckPads = new Set(struckPads);
+    for (const index of struckPads) {
+        if (index >= liveCount) {
+            liveStruckPads.delete(index);
+        }
+    }
+    if (liveStruckPads.size !== struckPads.size) {
+        setStruckPads(liveStruckPads);
+    }
+
     function strike(index: number): void {
         setStruckPads((previous) => new Set(previous).add(index));
         const existingTimer = timersRef.current.get(index);
@@ -34,19 +44,6 @@ export function useStruckPads(liveCount: number) {
                 timersRef.current.delete(index);
             }
         }
-
-        setStruckPads((previous) => {
-            const next = new Set(previous);
-            for (const index of previous) {
-                if (index >= liveCount) {
-                    next.delete(index);
-                }
-            }
-            if (next.size === previous.size) {
-                return previous;
-            }
-            return next;
-        });
     }, [liveCount]);
 
     useEffect(() => {
