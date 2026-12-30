@@ -2,6 +2,7 @@ import { type ReactElement, useId } from 'react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
+import { DawInfoTip } from '#/components/daw/DawInfoTip';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
@@ -25,24 +26,26 @@ const FormatChoices = ({ draft, exporting }: IngredientsProps): ReactElement => 
                 const active = draft.formats.has(format.value);
                 const boxId = `${id}-${format.value}`;
                 return (
-                    <label
-                        key={format.value}
-                        htmlFor={boxId}
-                        className={cn(
-                            'flex items-center gap-2 justify-self-start',
-                            active ? 'text-choice' : 'text-choice-idle',
-                            exporting && 'text-label-unavailable'
-                        )}
-                    >
-                        <DawCompactCheckbox
-                            id={boxId}
-                            data-testid={`export-format-${format.value}`}
-                            checked={active}
-                            disabled={exporting}
-                            onChange={() => draft.toggleFormat(format.value)}
-                        />
-                        <span className="text-[13px] leading-[18px]">{format.label}</span>
-                    </label>
+                    <div key={format.value} className="flex items-center gap-1 justify-self-start">
+                        <label
+                            htmlFor={boxId}
+                            className={cn(
+                                'flex items-center gap-2',
+                                active ? 'text-choice' : 'text-choice-idle',
+                                exporting && 'text-label-unavailable'
+                            )}
+                        >
+                            <DawCompactCheckbox
+                                id={boxId}
+                                data-testid={`export-format-${format.value}`}
+                                checked={active}
+                                disabled={exporting}
+                                onChange={() => draft.toggleFormat(format.value)}
+                            />
+                            <span className="text-[13px] leading-[18px]">{format.label}</span>
+                        </label>
+                        {format.info ? <DawInfoTip about={format.label}>{format.info}</DawInfoTip> : null}
+                    </div>
                 );
             })}
         </div>

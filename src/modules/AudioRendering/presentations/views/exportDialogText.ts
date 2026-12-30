@@ -7,12 +7,13 @@ import { AUDIO_EXPORT_LABELS } from '../../useCases/audioExportLabels';
 import { BROWSER_EXPORT_UNAVAILABLE_ID } from './BrowserExportUnavailableNotice';
 import { type ExportMode } from './exportDialogDraft';
 
-export const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
+/** `info` is a fixed encoder setting that no control on screen states. */
+export const FORMAT_OPTIONS: { value: ExportFormat; label: string; info?: string }[] = [
     { value: 'wav', label: AUDIO_EXPORT_LABELS.wav },
     { value: 'mp3', label: 'MP3' },
     { value: 'flac', label: 'FLAC' },
-    { value: 'ogg', label: 'Ogg Vorbis' },
-    { value: 'opus', label: 'Opus' },
+    { value: 'ogg', label: 'Ogg Vorbis', info: 'Variable quality 4' },
+    { value: 'opus', label: 'Opus', info: '128 kbps VBR, 48 kHz' },
 ];
 
 export const DITHER_OPTIONS: readonly { value: ExportDither; label: string }[] = [
