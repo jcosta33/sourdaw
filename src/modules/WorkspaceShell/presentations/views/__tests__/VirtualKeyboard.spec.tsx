@@ -649,6 +649,11 @@ describe('VirtualKeyboard', () => {
             expect(status).toHaveTextContent('Note could not be played.');
             expect(screen.queryByText('Keyboard')).not.toBeInTheDocument();
 
+            for (const hidingClass of ['hidden', 'sr-only', 'invisible', 'opacity-0']) {
+                expect(status).not.toHaveClass(hidingClass);
+                expect(status.parentElement).not.toHaveClass(hidingClass);
+            }
+
             // The status sits in the title row, which no rule hides or lifts at any panel height.
             expect(status.parentElement).toHaveClass('virtual-keyboard-title');
             const titleRowRules = stylesheetRules().filter(({ selector }) =>

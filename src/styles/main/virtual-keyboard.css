@@ -110,6 +110,30 @@
     color: var(--color-virtual-key-held-ink);
 }
 
+/* A key that is up takes a quiet shade under the pointer. A white one moves the way a held one does, lighter
+ * in dark and darker in light; a black one comes halfway to its front edge. Forced colours keep their own. */
+@media (hover: hover) and (forced-colors: none) {
+    .virtual-keyboard-white:not([aria-pressed='true']):hover::before {
+        background: linear-gradient(
+            180deg,
+            color-mix(in oklab, var(--color-virtual-key-far-top) 88%, var(--color-virtual-key-held-mix)),
+            color-mix(in oklab, var(--color-virtual-key-far-bottom) 88%, var(--color-virtual-key-held-mix))
+        );
+    }
+
+    .virtual-keyboard-white[data-playable]:not([aria-pressed='true']):hover::before {
+        background: linear-gradient(
+            180deg,
+            color-mix(in oklab, var(--color-virtual-key-near-top) 88%, var(--color-virtual-key-held-mix)),
+            color-mix(in oklab, var(--color-virtual-key-near-bottom) 88%, var(--color-virtual-key-held-mix))
+        );
+    }
+
+    .virtual-keyboard-black:not([aria-pressed='true']):hover {
+        background: color-mix(in oklab, var(--color-virtual-key-black), var(--color-virtual-key-black-front));
+    }
+}
+
 .virtual-keyboard-letter,
 .virtual-keyboard-name {
     position: absolute;

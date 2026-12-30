@@ -19,9 +19,7 @@ type VirtualKeyboardToolbarProps = {
 // The status stays mounted while empty, or a screen reader would miss the failure that fills it.
 const KeyboardTitle = ({ liveNoteStatus }: { liveNoteStatus: string | null }): ReactElement => (
     <div className="virtual-keyboard-title flex min-w-0 items-center">
-        {liveNoteStatus === null ? (
-            <span className="text-[13px] leading-4 text-text-primary">Keyboard</span>
-        ) : null}
+        {liveNoteStatus === null ? <span className="text-[13px] leading-4 text-text-primary">Keyboard</span> : null}
         <span
             role="status"
             aria-live="polite"
