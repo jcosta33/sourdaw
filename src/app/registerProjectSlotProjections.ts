@@ -18,7 +18,7 @@ import { kneadStore } from '#/modules/Knead/stores';
 import { hydrateKneadFromTrackStore } from '#/modules/Knead/useCases';
 import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
 import { projectDrumPreviewCandidateNotes } from '#/modules/MIDI/useCases';
-import { arrangementStore, projectStore } from '#/modules/Project/stores';
+import { arrangementStore, hasLiveTrackReference, projectStore } from '#/modules/Project/stores';
 import { clapAuxReturnStore, sidechainStore } from '#/modules/Routing/stores';
 import { hydrateSidechainRoutes } from '#/modules/Routing/useCases';
 import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
@@ -34,24 +34,10 @@ import { hydrateYeastCrdtProjection } from '#/modules/Yeast/useCases';
 
 type ProjectSlotProjections = Parameters<typeof projectSlotProjectionRegistry.configure>[0];
 
-function hasLiveTrackReference(trackId: string): boolean {
-    if (trackStore.value?.tracks.some((track) => track.id === trackId)) {
-        return true;
-    }
-    const state = arrangementStore.value;
-    if (!state) {
-        return false;
-    }
-    return state.arrangements.some(
-        (arrangement) =>
-            arrangement.id !== state.activeArrangementId &&
-            arrangement.tracks.tracks.some((track) => track.id === trackId)
-    );
-}
-
 const productionTrackLoopOwnership = {
     snapshot: readCommittedTrackLoopSlots,
-    stageRemove: (trackId: string) => stageTrackLoopRemoval(trackId, hasLiveTrackReference(trackId)),
+    stageRemove: (trackId: string) =>
+        stageTrackLoopRemoval(trackId, hasLiveTrackReference(trackId, trackStore.value?.tracks, arrangementStore.value)),
     stageRestore: stageTrackLoopRestore,
 };
 

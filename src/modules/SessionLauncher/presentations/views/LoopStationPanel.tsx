@@ -33,6 +33,7 @@ import { toggleArm } from '../../useCases/loopStation/toggleArm';
 import { toggleSync } from '../../useCases/loopStation/toggleSync';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
 
+import { OrphanLoopSlots } from './OrphanLoopSlots';
 import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
 import { LoopStationBarReadout } from './LoopStationBarReadout';
 
@@ -349,14 +350,11 @@ export const LoopStationPanel = (): ReactElement => {
 
     const discretePlayheadPosition = transport.playheadPosition;
     const isHeaderTicking = loopState.syncToTransport && transport.isPlaying;
-
     const fixedLoopLengthBars = loopState.fixedLoopLengthBars;
     const [fixedInput, setFixedInput] = useState<string>(String(fixedLoopLengthBars));
-
     useEffect(() => {
         setFixedInput(String(fixedLoopLengthBars));
     }, [fixedLoopLengthBars]);
-
     const commitFixedLoopLength = (input: HTMLInputElement): void => {
         setFixedInput(String(setFixedLoopLength(input.valueAsNumber)));
     };
@@ -425,6 +423,8 @@ export const LoopStationPanel = (): ReactElement => {
                     </Row>
                 }
             />
+
+            <OrphanLoopSlots />
 
             {tracks.length === 0 ? (
                 <Row justify="center" grow className="p-6">
