@@ -1191,7 +1191,6 @@
                 "scripts/__tests__/pnpmLock.spec.ts",
                 "scripts/__tests__/prValidationScope.spec.ts",
                 "scripts/__tests__/pruneLane.spec.ts",
-                "scripts/__tests__/publishLane.spec.ts",
                 "scripts/__tests__/publishReview.spec.ts",
                 "scripts/__tests__/quantumMeasurementCalibration.spec.ts",
                 "scripts/__tests__/removeLane.spec.ts",
