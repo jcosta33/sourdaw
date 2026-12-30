@@ -420,32 +420,34 @@ fn hosted_instruments_release_held_live_notes_on_deliberate_rolling_locate() {
             json!({ "kind": "set-transport", "playing": true,
                     "positionSeconds": f64::from(frame) / LIVE_RATE, "locate": locate })
         };
-        let assert_callback = |output: &mut daw_engine::CaptureLifecycleDriver,
-                               level: f32,
-                               playhead: u32| {
-            output.service_owner_commands();
-            let pcm = output
-                .render_pcm(callback_frames)
-                .expect("native stereo callback PCM");
-            assert_eq!(pcm.len(), callback_frames * 2);
-            for (frame, stereo) in pcm.as_chunks::<2>().0.iter().enumerate() {
-                assert_eq!(*stereo, [level; 2], "{format:?} callback frame {frame}");
-            }
-            let position = state
-                .engine
-                .lock()
-                .expect("engine")
-                .as_mut()
-                .expect("registered engine")
-                .transport_position_snapshot();
-            assert!(position.playing, "{format:?} keeps rolling");
-            assert_eq!(position.playhead_frame, u64::from(playhead), "{format:?}");
-        };
+        let assert_callback =
+            |output: &mut daw_engine::CaptureLifecycleDriver, level: f32, playhead: u32| {
+                output.service_owner_commands();
+                let pcm = output
+                    .render_pcm(callback_frames)
+                    .expect("native stereo callback PCM");
+                assert_eq!(pcm.len(), callback_frames * 2);
+                for (frame, stereo) in pcm.as_chunks::<2>().0.iter().enumerate() {
+                    assert_eq!(*stereo, [level; 2], "{format:?} callback frame {frame}");
+                }
+                let position = state
+                    .engine
+                    .lock()
+                    .expect("engine")
+                    .as_mut()
+                    .expect("registered engine")
+                    .transport_position_snapshot();
+                assert!(position.playing, "{format:?} keeps rolling");
+                assert_eq!(position.playhead_frame, u64::from(playhead), "{format:?}");
+            };
         let held_level = instrument_level(format, HELD_VELOCITY);
         let fresh_level = instrument_level(format, FRESH_VELOCITY);
         assert!(held_level > 0.0, "the held voice discriminates silence");
         assert!(fresh_level > 0.0, "the fresh voice discriminates silence");
-        assert_ne!(held_level, fresh_level, "the new voice has a distinct level");
+        assert_ne!(
+            held_level, fresh_level,
+            "the new voice has a distinct level"
+        );
 
         apply(vec![strip("t1", json!([fx_device()])), transport(0, false)]);
         assert_callback(&mut output, 0.0, BLOCK);
