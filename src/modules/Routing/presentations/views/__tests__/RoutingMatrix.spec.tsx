@@ -327,10 +327,52 @@ describe('RoutingMatrix', () => {
         expect(findMarks('several-levels', 'kit')).toHaveLength(0);
         expect(findOutputRow('kit')).toBe('master');
 
-        const inert = screen.getByRole('button', { name: 'Kit: open the folder to change its sends' });
+        const title = 'Send -6.0 dB. Open the folder to change its sends';
+        const inert = screen.getByRole('button', { name: `Kit → Drum Bus: ${title}` });
         expect(inert).toBeDisabled();
-        expect(inert).toHaveAttribute('title', 'Open the folder to change its sends');
+        expect(inert).toHaveAttribute('title', title);
         fireEvent.click(inert);
+        expect(executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('lists the sending tracks of a bundle loudest first when their levels differ', () => {
+        mockTracks([...kit([0.25, 0.5]), track({ id: 'snare', name: 'Snare', kind: 'audio', parentId: 'kit' })]);
+
+        render(<RoutingMatrix />);
+
+        const title = 'Several levels: Hat -6.0 dB, Clap -12.0 dB. Open the folder to change its sends';
+        const inert = screen.getByRole('button', { name: `Kit → Drum Bus: ${title}` });
+        expect(inert).toBeDisabled();
+        expect(inert).toHaveAttribute('title', title);
+        fireEvent.click(inert);
+        expect(executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('says only how to change the sends on a rail no bundled track sends to', () => {
+        mockTracks([...kit([0.5, 0.5]), track({ id: 'bus-2', name: 'Reverb Bus', kind: 'bus' })]);
+
+        render(<RoutingMatrix />);
+
+        const title = 'Open the folder to change its sends';
+        const inert = screen.getByRole('button', { name: `Kit → Reverb Bus: ${title}` });
+        expect(inert).toBeDisabled();
+        expect(inert).toHaveAttribute('title', title);
+        fireEvent.click(inert);
+        expect(executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('names the rail a closed folder outputs to as its output', () => {
+        mockTracks([
+            track({ id: 'kit', name: 'Kit', kind: 'folder', collapsed: true, outputId: 'bus-1' }),
+            track({ id: 'clap', name: 'Clap', kind: 'audio', parentId: 'kit', outputId: 'kit' }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const output = screen.getByRole('button', { name: 'Kit output routed to Drum Bus' });
+        expect(output).toBeDisabled();
+        fireEvent.click(output);
         expect(executeAppAction).not.toHaveBeenCalled();
     });
 

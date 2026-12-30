@@ -4,8 +4,9 @@ import { type MeasureText } from './routingLayout';
 
 const ESTIMATED_CHARACTER_WIDTH = 6;
 
-/** Measures a column name; `fontRevision` makes a late web font measure again. */
-export function createNameMeasure(fontRevision: number): MeasureText {
+let current: { fontRevision: number; measure: MeasureText } | undefined;
+
+function measureWithCache(): MeasureText {
     const context = document.createElement('canvas').getContext('2d');
     const widths = new Map<string, number>();
 
@@ -13,14 +14,21 @@ export function createNameMeasure(fontRevision: number): MeasureText {
         if (!context) {
             return text.length * ESTIMATED_CHARACTER_WIDTH;
         }
-        const key = `${String(fontRevision)}:${text}`;
-        const known = widths.get(key);
+        const known = widths.get(text);
         if (known !== undefined) {
             return known;
         }
         context.font = canvasFont({ family: 'sans', sizePx: 11 });
         const { width } = context.measureText(text);
-        widths.set(key, width);
+        widths.set(text, width);
         return width;
     };
+}
+
+/** Measures a column name. Widths are kept until a late web font moves `fontRevision`. */
+export function createNameMeasure(fontRevision: number): MeasureText {
+    if (current?.fontRevision !== fontRevision) {
+        current = { fontRevision, measure: measureWithCache() };
+    }
+    return current.measure;
 }

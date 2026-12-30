@@ -4,8 +4,13 @@ import { type Track } from '../../../models/TrackViewTypes';
 
 export type RoutingEnd = { kind: 'master' } | { kind: 'bus' | 'folder'; id: string };
 
-/** `mixed` marks a bundle whose tracks do not all send at this level and tap point. */
-export type RoutingSend = { level: number; mixed: boolean };
+export type MemberSend = { name: string; level: number; preFader: boolean };
+
+/**
+ * `members` are the line's tracks that send here, loudest first. `mixed` marks a bundle whose tracks do
+ * not all send at this level and tap point.
+ */
+export type RoutingSend = { level: number; mixed: boolean; members: MemberSend[] };
 
 /** A vertical line: a track, a closed folder standing for its tracks, or a bus. */
 export type RoutingLine = {
@@ -74,17 +79,29 @@ function getActiveSends(track: Track): Map<string, { level: number; preFader: bo
     return new Map(active.map((send) => [send.busId, send]));
 }
 
+function getMemberSends(members: Track[], busId: string): MemberSend[] {
+    const sending: MemberSend[] = [];
+
+    for (const member of members) {
+        const send = getActiveSends(member).get(busId);
+        if (send) {
+            sending.push({ name: member.name, level: send.level, preFader: send.preFader });
+        }
+    }
+
+    return sending.sort((first, second) => second.level - first.level);
+}
+
 function bundleSends(members: Track[]): Map<string, RoutingSend> {
-    const memberSends = members.map(getActiveSends);
-    const busIds = new Set(memberSends.flatMap((sends) => Array.from(sends.keys())));
+    const busIds = new Set(members.flatMap((member) => Array.from(getActiveSends(member).keys())));
     const bundled = new Map<string, RoutingSend>();
 
     for (const busId of busIds) {
-        const sends = memberSends.map((byBus) => byBus.get(busId));
-        const level = Math.max(...sends.map((send) => send?.level ?? 0));
-        const preFader = sends[0]?.preFader;
-        const mixed = sends.some((send) => send?.level !== level || send.preFader !== preFader);
-        bundled.set(busId, { level, mixed });
+        const sending = getMemberSends(members, busId);
+        const level = Math.max(...sending.map((send) => send.level));
+        const preFader = sending[0]?.preFader;
+        const differs = sending.some((send) => send.level !== level || send.preFader !== preFader);
+        bundled.set(busId, { level, mixed: differs || sending.length < members.length, members: sending });
     }
 
     return bundled;
@@ -129,8 +146,8 @@ function bundleLine(folder: Track, members: Track[], index: ProjectIndex): Routi
 
 function singleLine(track: Track, kind: 'track' | 'bus', index: ProjectIndex): RoutingLine {
     const sends = new Map<string, RoutingSend>();
-    for (const [busId, send] of getActiveSends(track)) {
-        sends.set(busId, { level: send.level, mixed: false });
+    for (const [busId, { level, preFader }] of getActiveSends(track)) {
+        sends.set(busId, { level, mixed: false, members: [{ name: track.name, level, preFader }] });
     }
 
     return {
@@ -164,7 +181,9 @@ function buildColumns(tracks: readonly Track[], index: ProjectIndex): RoutingLin
         if (track.kind !== 'folder' || !track.collapsed) {
             continue;
         }
-        const members = tracks.filter((member) => isSource(member) && index.closedFolderIds.get(member.id) === track.id);
+        const members = tracks.filter(
+            (member) => isSource(member) && index.closedFolderIds.get(member.id) === track.id
+        );
         if (members.length > 0) {
             columns.push(bundleLine(track, members, index));
         }

@@ -5,7 +5,13 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
-import { type Crossing, describeBusCrossing, describeMasterCrossing, describeOutput } from './describeCrossing';
+import {
+    type Crossing,
+    describeBundleCrossing,
+    describeBusCrossing,
+    describeMasterCrossing,
+    describeOutput,
+} from './describeCrossing';
 import { BUS_PITCH, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
 import { type RoutingLine, type RoutingModel } from './routingModel';
 
@@ -16,7 +22,25 @@ const CURSORS = {
     send: 'cursor-pointer',
     output: 'disabled:cursor-default',
     loop: 'disabled:cursor-not-allowed',
+    held: 'disabled:cursor-default',
 } as const;
+
+/** The place where a line `width` wide crosses the rail of a bus. */
+function getRailBox({
+    busId,
+    x,
+    width,
+    layout,
+    offsetY,
+}: {
+    busId: string;
+    x: number;
+    width: number;
+    layout: RoutingLayout;
+    offsetY: number;
+}): Box {
+    return { x, y: (layout.railY.get(busId) ?? 0) + 4 - layout.rail - offsetY, width, height: layout.rail };
+}
 
 const PlusMark = (): ReactElement => (
     <span
@@ -65,27 +89,21 @@ type LineCrossingsProps = {
     onPoint: (lineId: string | null) => void;
 };
 
-/** A closed folder's sends cannot be changed here, so its column over the rails is one inert control. */
-const BundleCrossings = ({ line, model, layout, offsetY, onPoint }: LineCrossingsProps): ReactElement | null => {
-    if (model.buses.length === 0) {
-        return null;
-    }
+const BundleCrossings = ({ line, model, layout, offsetY, onPoint }: LineCrossingsProps): ReactElement => {
+    const x = layout.lineX.get(line.track.id) ?? 0;
+    const point = (pointed: boolean): void => onPoint(pointed ? line.track.id : null);
 
     return (
-        <CrossingButton
-            crossing={{
-                state: 'output',
-                label: `${line.track.name}: open the folder to change its sends`,
-                title: 'Open the folder to change its sends',
-            }}
-            box={{
-                x: layout.lineX.get(line.track.id) ?? 0,
-                y: layout.top - offsetY,
-                width: layout.step,
-                height: layout.rail * model.buses.length,
-            }}
-            onPoint={(pointed) => onPoint(pointed ? line.track.id : null)}
-        />
+        <>
+            {model.buses.map((bus) => (
+                <CrossingButton
+                    key={bus.track.id}
+                    crossing={describeBundleCrossing({ line, bus: bus.track })}
+                    box={getRailBox({ busId: bus.track.id, x, width: layout.step, layout, offsetY })}
+                    onPoint={point}
+                />
+            ))}
+        </>
     );
 };
 
@@ -104,12 +122,7 @@ const LineCrossings = ({ line, model, layout, tracks, offsetY, onPoint }: LineCr
                 <CrossingButton
                     key={bus.track.id}
                     crossing={describeBusCrossing({ source, bus: bus.track, tracks })}
-                    box={{
-                        x,
-                        y: (layout.railY.get(bus.track.id) ?? 0) + 4 - layout.rail - offsetY,
-                        width,
-                        height: layout.rail,
-                    }}
+                    box={getRailBox({ busId: bus.track.id, x, width, layout, offsetY })}
                     onPoint={point}
                 />
             ))}

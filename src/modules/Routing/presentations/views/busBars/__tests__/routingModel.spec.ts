@@ -48,7 +48,11 @@ describe('buildRoutingModel', () => {
             bus,
         ]).columns;
 
-        expect(line?.sends.get('bus')).toEqual({ level: 0.5, mixed: true });
+        expect(line?.sends.get('bus')).toEqual({
+            level: 0.5,
+            mixed: true,
+            members: [{ name: 'clap', level: 0.5, preFader: false }],
+        });
     });
 
     it('marks a bundled send mixed when only the tap point differs', () => {
@@ -59,7 +63,14 @@ describe('buildRoutingModel', () => {
             bus,
         ]).columns;
 
-        expect(line?.sends.get('bus')).toEqual({ level: 0.5, mixed: true });
+        expect(line?.sends.get('bus')).toEqual({
+            level: 0.5,
+            mixed: true,
+            members: [
+                { name: 'clap', level: 0.5, preFader: false },
+                { name: 'hat', level: 0.5, preFader: true },
+            ],
+        });
     });
 
     it('ends a bundle where its folder outputs when its tracks output to the folder or there', () => {

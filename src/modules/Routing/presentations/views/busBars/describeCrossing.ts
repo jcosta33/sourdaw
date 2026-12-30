@@ -6,7 +6,10 @@ import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 
 import { type Send, type Track } from '../../../models/TrackViewTypes';
 
+import { type RoutingLine, type RoutingSend } from './routingModel';
+
 const MASTER_ID = 'master';
+const OPEN_FOLDER_HINT = 'Open the folder to change its sends';
 
 // There is no mixer send-creation default, so a crossing routes at full level and leaves level tuning
 // to the mixer.
@@ -14,7 +17,7 @@ const NEW_SEND_LEVEL = 1;
 
 /** What pressing a place on a line does; a crossing without `onPress` only reports. */
 export type Crossing = {
-    state: 'connect' | 'send' | 'output' | 'loop';
+    state: 'connect' | 'send' | 'output' | 'loop' | 'held';
     label: string;
     title: string;
     onPress?: () => void;
@@ -40,12 +43,38 @@ export function describeOutput(source: Track, target: { name: string }): Crossin
     };
 }
 
+function formatSendLevel({ level, preFader }: { level: number; preFader: boolean }): string {
+    const tap = preFader ? ' pre' : '';
+    return `${formatGainDb(level)} dB${tap}`;
+}
+
+function describeHeldSend(send: RoutingSend | undefined): string {
+    if (!send) {
+        return OPEN_FOLDER_HINT;
+    }
+    if (send.mixed) {
+        const levels = send.members.map((member) => `${member.name} ${formatSendLevel(member)}`);
+        return `Several levels: ${levels.join(', ')}. ${OPEN_FOLDER_HINT}`;
+    }
+    const preFader = send.members.some((member) => member.preFader);
+    return `Send ${formatSendLevel({ level: send.level, preFader })}. ${OPEN_FOLDER_HINT}`;
+}
+
+/** A closed folder's crossing: it reports what its tracks do on this bus and changes nothing. */
+export function describeBundleCrossing({ line, bus }: { line: RoutingLine; bus: Track }): Crossing {
+    if (line.end.kind === 'bus' && line.end.id === bus.id) {
+        return describeOutput(line.track, bus);
+    }
+
+    const title = describeHeldSend(line.sends.get(bus.id));
+    return { state: 'held', label: `${line.track.name} → ${bus.name}: ${title}`, title };
+}
+
 function describeSend(source: Track, bus: Track, send: Send): Crossing {
-    const tap = send.preFader ? ' pre' : '';
     return {
         state: 'send',
         label: `Disconnect send ${source.name} → ${bus.name}`,
-        title: `Send ${formatGainDb(send.level)} dB${tap}, click to remove`,
+        title: `Send ${formatSendLevel(send)}, click to remove`,
         onPress: () => {
             commitSendEdit({
                 type: 'removeSend',
