@@ -49,8 +49,13 @@ function readLine(commit: Commit, sources: ThreadContextSources, input: SelectCh
     const groupId = receipt?.revertGroupId ?? null;
     const entries = input.history.past.filter((entry) => entry.groupId === groupId);
 
-    // A change reverted from its history row stays in the undo history; only the row says it was.
-    const revertedCount = input.actionHistory.filter((row) => row.groupId === groupId && row.reverted).length;
+    // A change reverted from its history row stays in the undo history and only the row says so.
+    // With a row cleared or capped away, the line cannot tell whether the change still stands.
+    const rows = input.actionHistory.filter((row) => row.groupId === groupId);
+    if (rows.length < entries.length) {
+        return { state: 'unlisted' };
+    }
+    const revertedCount = rows.filter((row) => row.reverted).length;
     if (revertedCount > 0) {
         return { state: revertedCount < entries.length ? 'partly-reverted' : 'reverted' };
     }

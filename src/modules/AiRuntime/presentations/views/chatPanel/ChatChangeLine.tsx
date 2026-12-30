@@ -136,7 +136,7 @@ function ChangeState({ line }: { line: ChangeLine }): ReactElement {
         return <AppliedChange line={line} />;
     }
     if (line.state === 'unlisted') {
-        return <p className="mt-[3px] text-text-tertiary">No longer in the undo history.</p>;
+        return <p className="mt-[3px] text-text-tertiary">No longer in the history.</p>;
     }
     return (
         <p className="mt-[3px] flex items-center gap-[7px] text-text-tertiary">

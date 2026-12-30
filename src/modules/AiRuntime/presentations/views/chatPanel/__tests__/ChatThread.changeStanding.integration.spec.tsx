@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore } from '#/modules/Arrangement/stores';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { clearUndoHistory, redo, revertAction } from '#/modules/Command/useCases';
+import { clearActionHistory, clearUndoHistory, redo, revertAction } from '#/modules/Command/useCases';
 import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import { createCrdtDoc } from '#/modules/CrdtDocument/useCases';
 
@@ -172,6 +172,21 @@ describe('chat change line after the change is applied', () => {
         expect(await screen.findByRole('group', { name: 'Change no longer listed' })).toBeInTheDocument();
     });
 
+    it('does not call a reverted change applied once the action history is cleared', async () => {
+        await applyInChat([turnDownKeys]);
+        render(<ThreadHarness />);
+        await revertHistoryRow(-1);
+        await screen.findByRole('group', { name: 'Change reverted' });
+
+        act(() => clearActionHistory());
+
+        const line = await screen.findByRole('group', { name: 'Change no longer listed' });
+        expect(within(line).getByText('No longer in the history.')).toBeInTheDocument();
+        expect(screen.queryByText('Applied')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+        expect(screen.getByText(/Executed:/)).toBeInTheDocument();
+    });
+
     it('says a request is partly reverted while some of its changes still stand', async () => {
         await applyInChat([turnDownKeys, muteBass]);
         render(<ThreadHarness />);
@@ -191,7 +206,7 @@ describe('chat change line after the change is applied', () => {
         act(() => clearUndoHistory());
 
         const line = await screen.findByRole('group', { name: 'Change no longer listed' });
-        expect(within(line).getByText('No longer in the undo history.')).toBeInTheDocument();
+        expect(within(line).getByText('No longer in the history.')).toBeInTheDocument();
         const report = screen.getByText(/Executed:/);
         expect(report.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
