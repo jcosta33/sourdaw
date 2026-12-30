@@ -145,7 +145,7 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
                 )}
             </div>
             <ModuleTypeRow panel={panel} band={band} />
-            <div className="flex flex-wrap gap-x-[46px] gap-y-3 pt-2 @xl/bacteria-controls:pt-[23px]">
+            <div className="flex flex-wrap gap-x-7 gap-y-3 pt-2 @xl/bacteria-controls:gap-x-[46px] @xl/bacteria-controls:pt-[23px]">
                 {knobs.map((knobKey) => (
                     <BacteriaBandKnob
                         key={`${panel.deviceId}:band${bandIndex}_${knobKey}`}
