@@ -57,7 +57,9 @@ export const buildSampledCurvePath = (
         if (worst === undefined || worst.error <= TOLERANCE_PX) {
             break;
         }
-        spans.splice(index, 1, buildSpan(sampleAt, worst.start, worst.middle), buildSpan(sampleAt, worst.middle, worst.end));
+        const firstHalf = buildSpan(sampleAt, worst.start, worst.middle);
+        const secondHalf = buildSpan(sampleAt, worst.middle, worst.end);
+        spans.splice(index, 1, firstHalf, secondHalf);
     }
     return spans.map((span) => `L ${span.end.x} ${span.end.y}`).join(' ');
 };
