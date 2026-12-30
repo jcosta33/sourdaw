@@ -9,6 +9,12 @@ type ReadingSource = Omit<ComponentProps<typeof PlayingMixerReading>, 'children'
 
 type Reading = Parameters<ComponentProps<typeof PlayingMixerReading>['children']>[0];
 
+/** Says where the automated value is drawn on the control, beside the base value. */
+const DRIVEN_LINE_NOTES: Record<ReadingSource['parameter'], string> = {
+    gain: 'The line on the fader shows the automated level.',
+    pan: 'The ring on the knob shows the automated pan.',
+};
+
 /**
  * Where the sign starts: 1.5px past the number. On a narrow strip a long number leaves less than that before the
  * edge, so the sign stops short of it instead. The number's middle stands at one place in each line, and the stop
@@ -55,7 +61,7 @@ function DrivenStripValue({
     let drivenValue: number | null = null;
     if (reading !== null) {
         drivenValue = reading.value;
-        title = `Base ${parameter} ${baseValue}`;
+        title = `Base ${parameter} ${baseValue}. ${DRIVEN_LINE_NOTES[parameter]}`;
         description = `Automation drives this ${parameter}. ${title}`;
         if (followsPlaying) {
             number = reading.text;
