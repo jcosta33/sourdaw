@@ -174,7 +174,8 @@ impl LoudnessQuantiles {
     }
 
     fn clear(&mut self) {
-        self.counts.iter_mut().for_each(|c| *c = 0);
+        let occupied = self.occupied();
+        self.counts[occupied].fill(0);
         self.gate_energy_sum = 0.0;
         self.gate_count = 0;
         self.total = 0;
@@ -246,7 +247,7 @@ impl LoudnessRange {
     /// anchored to sample zero and the first block lands on the 3.0 s boundary
     /// rather than 3.0 s after it.
     pub fn process_sample(&mut self, l: f32, r: f32) {
-        self.st_lufs.process_sample(l, r);
+        self.st_lufs.push_sample(l, r, self.warmup_remaining == 0);
         self.hop_counter += 1;
         self.warmup_remaining = self.warmup_remaining.saturating_sub(1);
         if self.hop_counter >= self.hop_size {
@@ -315,7 +316,7 @@ impl LoudnessRange {
     }
 
     pub fn reset(&mut self) {
-        self.st_lufs.reset();
+        self.st_lufs.restart_window();
         self.blocks.clear();
         self.scratch.clear();
         self.quantiles.clear();
