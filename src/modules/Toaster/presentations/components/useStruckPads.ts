@@ -36,14 +36,14 @@ export function useStruckPads(liveCount: number) {
         }
 
         setStruckPads((previous) => {
-            const departed = [...previous].filter((index) => index >= liveCount);
-            if (departed.length === 0) {
-                return previous;
-            }
-
             const next = new Set(previous);
-            for (const index of departed) {
-                next.delete(index);
+            for (const index of previous) {
+                if (index >= liveCount) {
+                    next.delete(index);
+                }
+            }
+            if (next.size === previous.size) {
+                return previous;
             }
             return next;
         });
