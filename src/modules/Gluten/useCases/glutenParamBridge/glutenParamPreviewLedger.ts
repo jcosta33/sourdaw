@@ -595,42 +595,41 @@ function resetLedger(): void {
     replayStartRevision = 0;
 }
 
-function clearDevicePreviews(deviceId: string): void {
+function clearPreviews(deviceId: string, paramIds?: readonly GlutenPatchKey[]): void {
+    function clears(entryDeviceId: string, paramId: GlutenPatchKey): boolean {
+        return entryDeviceId === deviceId && (paramIds === undefined || paramIds.includes(paramId));
+    }
+
     nextGeneration += 1;
     for (const [key, entry] of entries) {
-        if (entry.deviceId !== deviceId) {
-            continue;
+        if (clears(entry.deviceId, entry.paramId)) {
+            paramBatcher.cancel(key);
+            entries.delete(key);
         }
-        paramBatcher.cancel(parameterKey(entry.deviceId, entry.paramId));
-        entries.delete(key);
     }
     for (const [key, before] of truthBeforeReplay) {
-        if (before.owner.deviceId === deviceId) {
+        if (clears(before.owner.deviceId, before.paramId)) {
             truthBeforeReplay.delete(key);
         }
     }
-    pendingSettlements = pendingSettlements.filter((pending) => pending.deviceId !== deviceId);
+    // A scoped clear leaves settlements to fail their entry check; only a whole device drops them.
+    if (paramIds === undefined) {
+        pendingSettlements = pendingSettlements.filter((pending) => pending.deviceId !== deviceId);
+    }
 
-    const removedGestures = new Set<number>();
     for (const [gestureId, source] of gestureSources) {
-        if (source.deviceId === deviceId) {
-            removedGestures.add(gestureId);
+        if (clears(source.deviceId, source.paramId)) {
             gestureSources.delete(gestureId);
+            gestureLinkedTargets.delete(gestureId);
+            openSourceGestures.delete(parameterKey(source.deviceId, source.paramId));
         }
-    }
-    for (const [sourceKey, gestureId] of openSourceGestures) {
-        if (removedGestures.has(gestureId)) {
-            openSourceGestures.delete(sourceKey);
-        }
-    }
-    for (const gestureId of removedGestures) {
-        gestureLinkedTargets.delete(gestureId);
     }
 }
 
 export const glutenPreviewLedger = {
     reset: resetLedger,
-    clearDevice: clearDevicePreviews,
+    clearDevice: (deviceId: string) => clearPreviews(deviceId),
+    clearParameters: (deviceId: string, paramIds: readonly GlutenPatchKey[]) => clearPreviews(deviceId, paramIds),
     noteParameterMove,
     applyLinkedPanelValues,
     openGesture,
@@ -646,6 +645,7 @@ export const glutenPreviewLedger = {
     settleCommit,
     scheduleTransientPreview,
     isGlutenParamPreviewLive,
+    pendingSettlementCount: () => pendingSettlements.length,
 };
 
 undoNavigationStore.subscribe(() => {
