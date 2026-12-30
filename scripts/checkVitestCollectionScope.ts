@@ -95,9 +95,8 @@ const skippedDirectories = new Set(['node_modules', 'dist', 'coverage', 'target'
 
 /**
  * Build output the config excludes by path rather than by name. The desktop dev
- * build compiles the Electron shell, specs included, into its build output, so
- * without this the walk and the run would both pick up a second, compiled copy of
- * every Electron spec on any machine that has run the shell.
+ * build emits the Electron shell here; the checker skips the same directory in
+ * its independent walk, so generated output is never walked as source.
  */
 const skippedPaths = new Set(['electron/out']);
 

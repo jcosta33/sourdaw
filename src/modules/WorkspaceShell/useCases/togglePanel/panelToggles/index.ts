@@ -3,8 +3,9 @@
  *
  * Each toggle/setter lives in its own per-use-case file beside this barrel
  * (the form callers import directly). This index re-exports the functions it
- * lists below so the package barrel resolves the same symbols. There is
- * exactly one body per function — this file declares none.
+ * lists below so importing from this barrel resolves the same symbols as
+ * importing directly from them. There is exactly one body per function — this
+ * file declares none.
  *
  * The functions split into three structural groups:
  *
@@ -13,7 +14,7 @@
  *   2. **boolean toggles** — read current state, write the negation of
  *      a boolean field. (`toggleMixer`, `toggleSidebar`, …)
  *   3. **stateful transitions** — read current state and apply a
- *      non-trivial transform (`toggleTimeDisplayMode`, `toggleWorkspaceMode`).
+ *      non-trivial transform (`toggleTimeDisplayMode`, `toggleWorkspaceMode`, …).
  */
 
 // ── Group 1: unconditional setters ──────────────────────────────────────
