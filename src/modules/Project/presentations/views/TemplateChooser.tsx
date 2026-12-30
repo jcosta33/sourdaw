@@ -259,7 +259,6 @@ const ChooserBody = ({
                 onSelect={onSelect}
                 disabled={isLoading}
                 heading={header}
-                templatesAcross={4}
                 className="flex-1 pr-4"
             />
 

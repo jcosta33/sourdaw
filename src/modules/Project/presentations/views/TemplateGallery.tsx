@@ -10,9 +10,9 @@ import { TemplatePreviewThumb } from './TemplatePreviewThumb';
 
 const COLUMN_CLASSES = {
     2: 'grid-cols-2',
-    3: 'grid-cols-2 @min-[420px]:grid-cols-3',
+    // Three cards of 180px and their two 16px gaps: any narrower and the summaries clip.
+    3: 'grid-cols-2 @min-[572px]:grid-cols-3',
     4: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[880px]:grid-cols-4',
-    5: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[580px]:grid-cols-4 @min-[800px]:grid-cols-5',
 } as const;
 
 type Columns = keyof typeof COLUMN_CLASSES;
@@ -75,7 +75,7 @@ export const TemplateGallery = ({
     initialCategory = 'all',
     disabled = false,
     heading,
-    templatesAcross = 5,
+    templatesAcross = 4,
     demosAcross = 4,
     className,
 }: TemplateGalleryProps): ReactElement => {
