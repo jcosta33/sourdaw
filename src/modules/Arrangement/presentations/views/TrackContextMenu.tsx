@@ -14,6 +14,7 @@ import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track, type InputMonitoring } from '../../models/Track';
+import { describeTrackFlatten } from '../../useCases/describeTrackFlatten';
 import { describeTrackRemoval } from '../../useCases/describeTrackRemoval';
 import { bounceTrack, type BounceOptions } from '../../useCases/freezeBounce/bounceTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -289,14 +290,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         }
 
         void (async () => {
-            const confirmed = await confirmUser({
-                title: `Flatten “${track.name}”?`,
-                message:
-                    'Flatten replaces the editable clips and devices with one rendered audio clip. Undo before leaving this project if you want the originals back.',
-                confirmLabel: 'Flatten',
-                cancelLabel: 'Cancel',
-                variant: 'danger',
-            });
+            const confirmed = await confirmUser(describeTrackFlatten(track));
             if (!confirmed) {
                 return;
             }

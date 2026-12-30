@@ -6,6 +6,10 @@ const executeUserAppAction = vi.hoisted(() => vi.fn().mockResolvedValue(undefine
 const { mockRemoveTrack } = vi.hoisted(() => ({
     mockRemoveTrack: vi.fn(),
 }));
+const { flattenQuestion, mockDescribeTrackFlatten } = vi.hoisted(() => {
+    const question = { title: 'The flatten question' };
+    return { flattenQuestion: question, mockDescribeTrackFlatten: vi.fn(() => question) };
+});
 const { mockTrackStore, mockClipSelectionStore, mockGetSelectedTrackId } = vi.hoisted(() => {
     const mockTrackStore: {
         value: {
@@ -72,6 +76,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeUserAppAction,
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    describeTrackFlatten: mockDescribeTrackFlatten,
     removeTrack: mockRemoveTrack,
 }));
 vi.mock('#/modules/Arrangement/stores', () => ({
@@ -154,14 +159,8 @@ describe('trackCommands — guarded action commands', () => {
         mockConfirmUser.mockReturnValue(decision.promise);
         runAction('flatten-track');
 
-        expect(mockConfirmUser).toHaveBeenCalledExactlyOnceWith({
-            title: 'Flatten “Track 1”?',
-            message:
-                'Flatten replaces the editable clips and devices with one rendered audio clip. Undo before leaving this project if you want the originals back.',
-            confirmLabel: 'Flatten',
-            cancelLabel: 'Cancel',
-            variant: 'danger',
-        });
+        expect(mockDescribeTrackFlatten).toHaveBeenCalledWith(expect.objectContaining({ name: 'Track 1' }));
+        expect(mockConfirmUser).toHaveBeenCalledExactlyOnceWith(flattenQuestion);
         expect(executeUserAppAction).not.toHaveBeenCalled();
         decision.resolve(false);
         await decision.promise;
