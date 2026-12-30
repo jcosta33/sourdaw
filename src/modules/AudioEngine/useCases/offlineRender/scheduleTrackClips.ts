@@ -174,6 +174,7 @@ export type ScheduleTrackClipsInput = {
      * bounce scheduling beside a cancelled export must not read it (#4782).
      */
     abortSignal?: AbortSignal;
+    prepareUnityAudioClip?: (buffer: AudioBuffer) => Promise<AudioBuffer>;
     /**
      * The render's frame scheduler for its `offlineCtx`, handed down so every
      * frame-addressed lane in the render writes through the context's one
@@ -380,12 +381,29 @@ async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput) {
     };
 }
 
-function scheduleOfflineAudioClipPass(
+function lookupAudioClipPreparation(
+    input: ScheduleTrackClipsInput,
+    buffer: AudioBuffer,
+    playbackRate: number
+): Promise<AudioBuffer> | undefined {
+    if (!input.prepareUnityAudioClip) {
+        return undefined;
+    }
+    if (playbackRate !== 1) {
+        return undefined;
+    }
+    if (buffer.sampleRate === input.offlineCtx.sampleRate) {
+        return undefined;
+    }
+    return input.prepareUnityAudioClip(buffer);
+}
+
+async function scheduleOfflineAudioClipPass(
     input: ScheduleTrackClipsInput,
     clock: OfflineTrackClock,
     clip: OfflineTrackClipPass['clip'],
     abortSignal: AbortSignal | undefined
-): void {
+): Promise<void> {
     if (!clip.audioBufferId) {
         return;
     }
@@ -417,10 +435,16 @@ function scheduleOfflineAudioClipPass(
     });
     for (const playback of playbacks) {
         checkCallerAbort(abortSignal);
+        const preparation = lookupAudioClipPreparation(input, buffer, playback.playbackRate);
+        let scheduledBuffer = buffer;
+        if (preparation) {
+            scheduledBuffer = await preparation;
+            checkCallerAbort(abortSignal);
+        }
         scheduleOfflineClipSource({
             context: input.offlineCtx,
             destinationNode: input.trackInputNode,
-            buffer,
+            buffer: scheduledBuffer,
             startSec: playback.startSec,
             bufferOffsetSec: playback.bufferOffsetSec,
             playDuration: playback.playDuration,
@@ -469,7 +493,7 @@ async function scheduleOfflineTrackClipLoop(
             continue;
         }
         if (clip.type === 'audio' && clip.audioBufferId) {
-            scheduleOfflineAudioClipPass(input, clock, clip, input.abortSignal);
+            await scheduleOfflineAudioClipPass(input, clock, clip, input.abortSignal);
         }
     }
 }

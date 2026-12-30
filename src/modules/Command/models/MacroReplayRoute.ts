@@ -277,6 +277,11 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     thinAutomation: replayRoute,
     quantizeAutomation: replayRoute,
     restoreAutomationLanePoints: replayRoute,
+    recordHostedParameterTouch: {
+        kind: 'refuse',
+        reason: 'Plugin Touch automation requires a live native gesture.',
+        precedence: 0,
+    },
     restoreAutomationPointPresence: replayRoute,
     loadPreset: replayRoute,
     restorePresetDeviceChain: replayRoute,

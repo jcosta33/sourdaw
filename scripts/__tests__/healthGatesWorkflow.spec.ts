@@ -504,7 +504,6 @@ function assertValidationScopeClassification(workflows: WorkflowSnapshot): void 
                     web: true,
                     unclassified: false,
                     rust: false,
-                    server: false,
                 });
             }
         }
@@ -513,7 +512,7 @@ function assertValidationScopeClassification(workflows: WorkflowSnapshot): void 
             copy.label,
             scopes,
             [...VALIDATION_NEIGHBOR_CHANGED_PATHS, ...OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS],
-            { web: true, unclassified: false, rust: false, server: false }
+            { web: true, unclassified: false, rust: false }
         );
 
         assertValidationScopeExpectations(copy.label, scopes, ['config/unclassified-example.json'], {
@@ -566,7 +565,6 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
             result: 'success',
             outputs: {
                 rust: 'false',
-                server: 'false',
                 e2e: 'false',
                 web: 'true',
                 code: 'true',
@@ -576,7 +574,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
         },
         static: { result: 'success' },
         lint: { result: 'success' },
-        'affected-unit': { result: 'success' },
+        'affected-unit': { result: 'success', outputs: { outcome: 'affected' } },
         rust: { result: 'skipped' },
         'wasm-freshness': { result: 'skipped' },
         'dependency-review': { result: 'success' },
@@ -1651,7 +1649,6 @@ print('fixture passed')
                         EVENT: 'pull_request',
                         PROFILE: 'broad',
                         RUST: 'false',
-                        SERVER: 'false',
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
@@ -1671,7 +1668,6 @@ print('fixture passed')
                         EVENT: 'pull_request',
                         PROFILE: 'docs',
                         RUST: 'false',
-                        SERVER: 'false',
                         E2E: 'false',
                         WEB: 'false',
                         WASM: 'true',
@@ -1783,6 +1779,7 @@ print('fixture passed')
 
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
             expect(validationGateRun).toContain('.["affected-unit"].result == selected(.decide.outputs.web)');
+            expect(validationGateRun).toContain('.["affected-unit"].outputs.outcome');
             const runGate = (results: string): number | null =>
                 spawnSync('bash', ['-c', validationGateRun], {
                     env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: results },
@@ -1811,6 +1808,86 @@ print('fixture passed')
             );
         });
 
+        it('accepts only known affected-unit outcomes and records full and not-applicable honestly', () => {
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            const runGate = (results: string, summary = '') => {
+                const result = spawnSync('bash', ['-c', validationGateRun], {
+                    env: {
+                        ...runnerEnvironment,
+                        PULL_REQUEST: 'true',
+                        RESULTS: results,
+                        GITHUB_STEP_SUMMARY: summary,
+                    },
+                    encoding: 'utf8',
+                });
+                if (result.error !== undefined) {
+                    throw result.error;
+                }
+                return result;
+            };
+            const base = toObject(JSON.parse(makeValidationResults()), 'validation results');
+            const withOutcome = (outcome: string): string => {
+                const mutated = structuredClone(base);
+                mutated['affected-unit'] = { result: 'success', outputs: { outcome } };
+                return JSON.stringify(mutated);
+            };
+
+            for (const outcome of ['affected', 'partial', 'full', 'not-applicable']) {
+                expect(runGate(withOutcome(outcome)).status, outcome).toBe(0);
+            }
+            for (const outcome of ['error', 'unknown']) {
+                expect(runGate(withOutcome(outcome)).status, outcome).not.toBe(0);
+            }
+
+            const missing = structuredClone(base);
+            missing['affected-unit'] = { result: 'success' };
+            expect(runGate(JSON.stringify(missing)).status).not.toBe(0);
+
+            const failedWithOutcome = structuredClone(base);
+            failedWithOutcome['affected-unit'] = { result: 'failure', outputs: { outcome: 'affected' } };
+            expect(runGate(JSON.stringify(failedWithOutcome)).status).not.toBe(0);
+
+            const skippedWithOutcome = structuredClone(base);
+            skippedWithOutcome['affected-unit'] = { result: 'skipped', outputs: { outcome: 'partial' } };
+            expect(runGate(JSON.stringify(skippedWithOutcome)).status).not.toBe(0);
+
+            const webFalse = structuredClone(base);
+            const webFalseDecide = toObject(webFalse.decide, 'web false decide result');
+            const webFalseOutputs = toObject(webFalseDecide.outputs, 'web false decide outputs');
+            webFalseOutputs.web = 'false';
+            webFalseDecide.outputs = webFalseOutputs;
+            webFalse.decide = webFalseDecide;
+            webFalse['affected-unit'] = { result: 'skipped', outputs: { outcome: 'full' } };
+            expect(runGate(JSON.stringify(webFalse)).status).not.toBe(0);
+
+            const folder = mkdtempSync(join(tmpdir(), 'sourdaw-affected-unit-outcome-'));
+            try {
+                const fullSummary = join(folder, 'full.md');
+                const fullRun = runGate(withOutcome('full'), fullSummary);
+                expect(fullRun.status).toBe(0);
+                expect(fullRun.stdout).toContain('Nightly owns the complete unit suite');
+                expect(fullRun.stdout.toLowerCase()).not.toContain('passed');
+                expect(fullRun.stdout.toLowerCase()).not.toContain('success');
+                const fullText = readFileSync(fullSummary, 'utf8');
+                expect(fullText).toContain('Nightly owns the complete unit suite');
+                expect(fullText.toLowerCase()).not.toContain('passed');
+                expect(fullText.toLowerCase()).not.toContain('success');
+
+                const notApplicableSummary = join(folder, 'not-applicable.md');
+                const notApplicableRun = runGate(withOutcome('not-applicable'), notApplicableSummary);
+                expect(notApplicableRun.status).toBe(0);
+                expect(notApplicableRun.stdout).toContain('not applicable');
+                expect(notApplicableRun.stdout.toLowerCase()).not.toContain('passed');
+                expect(notApplicableRun.stdout.toLowerCase()).not.toContain('success');
+                const notApplicableText = readFileSync(notApplicableSummary, 'utf8');
+                expect(notApplicableText).toContain('Not applicable');
+                expect(notApplicableText.toLowerCase()).not.toContain('passed');
+                expect(notApplicableText.toLowerCase()).not.toContain('success');
+            } finally {
+                rmSync(folder, { recursive: true, force: true });
+            }
+        });
+
         it('pins the required affected-unit job wiring, identity, artifact upload, and timeout budgets', () => {
             const validationWorkflow = toObject(workflows['validation.yml'], 'validation workflow');
             const workflowEnvironment =
@@ -1821,6 +1898,9 @@ print('fixture passed')
             const job = getJob(workflows, 'validation.yml', 'affected-unit');
             expect(job.name).toBe('Affected unit tests');
             expect(job['continue-on-error']).toBeUndefined();
+            expect(toObject(job.outputs, 'affected-unit outputs')).toEqual({
+                outcome: '${{ steps.plan.outputs.outcome }}',
+            });
             const jobEnvironment = job.env === undefined ? {} : toObject(job.env, 'affected-unit job env');
             expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
 
@@ -1879,8 +1959,10 @@ print('fixture passed')
             if (executeStep === undefined) {
                 throw new Error('missing affected-unit execute step');
             }
-            expect(executeStep.name).toBe('Run selected affected unit specs or record Nightly coverage');
-            expect(executeStep.if).toBeUndefined();
+            expect(executeStep.name).toBe('Run selected affected unit specs');
+            expect(executeStep.if).toBe(
+                "steps.plan.outputs.outcome == 'affected' || steps.plan.outputs.outcome == 'partial'"
+            );
             expect(executeStep['continue-on-error']).toBeUndefined();
             const executeEnvironment = toObject(executeStep.env, 'affected-unit execute env');
             expect(executeEnvironment).toMatchObject({
@@ -2064,7 +2146,6 @@ print('fixture passed')
 
         const allFalseFilters: Readonly<Record<string, string>> = {
             RUST: 'false',
-            SERVER: 'false',
             E2E: 'false',
             WEB: 'false',
             WASM: 'false',
@@ -2074,7 +2155,6 @@ print('fixture passed')
         const allScopeOutputs: Readonly<Record<string, string>> = {
             heavy: 'false',
             rust: 'false',
-            server: 'false',
             e2e: 'false',
             web: 'false',
             code: 'false',
@@ -2133,7 +2213,6 @@ print('fixture passed')
                 expectedOutputs: {
                     heavy: 'false',
                     rust: 'true',
-                    server: 'true',
                     e2e: 'true',
                     web: 'true',
                     code: 'true',
@@ -2295,7 +2374,6 @@ print('fixture passed')
                 ]) {
                     expect(classifyChangedPaths(scopes, [changedPath]), `${copy.label} ${changedPath}`).toMatchObject({
                         rust: false,
-                        server: false,
                         e2e: false,
                         web: false,
                         wasm: false,
@@ -2337,9 +2415,12 @@ print('fixture passed')
                     if (jobId === 'decide') {
                         continue;
                     }
-                    baseResults[jobId] = {
-                        result: scenario.selectedJobs.includes(jobId) ? 'success' : 'skipped',
-                    };
+                    const selected = scenario.selectedJobs.includes(jobId);
+                    if (jobId === 'affected-unit' && selected) {
+                        baseResults[jobId] = { result: 'success', outputs: { outcome: 'affected' } };
+                    } else {
+                        baseResults[jobId] = { result: selected ? 'success' : 'skipped' };
+                    }
                 }
                 expectAccepted(runGate(baseResults), `${scenario.label} baseline`);
 

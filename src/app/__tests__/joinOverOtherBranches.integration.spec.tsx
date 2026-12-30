@@ -64,6 +64,7 @@ async function boot() {
         { registerKernelPorts },
         { registerProjectSlotProjections },
         { registerProjectLifecycle },
+        { registerLiveMidiInputPorts },
         { registerSupportingServicePorts },
     ] = await Promise.all([
         import('./fillCommandRegisteredPorts'),
@@ -74,6 +75,7 @@ async function boot() {
         import('../registerKernelPorts'),
         import('../registerProjectSlotProjections'),
         import('../registerProjectLifecycle'),
+        import('../registerLiveMidiInputPorts'),
         import('../registerSupportingServicePorts'),
     ]);
 
@@ -88,6 +90,7 @@ async function boot() {
     configureProjectOriginalMediaPort();
     registerDeviceEnginePorts();
     registerSupportingServicePorts();
+    registerLiveMidiInputPorts();
     arrangement.setArrangementEventBus({ emit: () => Promise.resolve() });
     command.registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
     command.setActionHistoryMetadataPort({

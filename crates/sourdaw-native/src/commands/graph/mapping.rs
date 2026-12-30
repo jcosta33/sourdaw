@@ -243,6 +243,9 @@ pub(in crate::commands::graph) fn map_command(
             track_id,
             solo_safe,
         } => mixer::set_strip_solo_safe(registry, ops, track_id, solo_safe),
+        GraphCommandPayload::HostedParameterTouch { target, touch } => {
+            devices::hosted_parameter_touch(registry, ops, hosted, target, touch)
+        }
         GraphCommandPayload::WriteDeviceParameter { target, write } => {
             devices::write_device_parameter(registry, sample_rate, ops, budgets, target, write)
         }

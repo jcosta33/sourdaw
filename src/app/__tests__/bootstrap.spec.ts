@@ -506,6 +506,8 @@ const {
     };
 });
 
+vi.mock('../initHostedPluginTouchRecording', () => ({ initHostedPluginTouchRecording: vi.fn() }));
+
 vi.mock('#/infra/logger/runtimeLogger', () => ({ setRuntimeLogger: noop }));
 
 vi.mock('#/modules/AgentAdapters/useCases', () => ({

@@ -401,6 +401,7 @@ const addActionSourceOwnersByActionType: {
     thinAutomation: addNoOwners,
     quantizeAutomation: addNoOwners,
     restoreAutomationLanePoints: addNoOwners,
+    recordHostedParameterTouch: addNoOwners,
     restoreAutomationPointPresence: addNoOwners,
     loadPreset: addNoOwners,
     restorePresetDeviceChain: addNoOwners,

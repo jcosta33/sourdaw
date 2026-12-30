@@ -121,6 +121,8 @@ struct ProjectClapEffect {
 pub(in crate::commands::graph) struct HostedInstance {
     pub(in crate::commands::graph) device: EngineOwnedDevice,
     pub(in crate::commands::graph) plugin_name: String,
+    pub(in crate::commands::graph) touch_generation: Option<u64>,
+    pub(in crate::commands::graph) touch_parameters: Vec<u32>,
     /// Weak, so the snapshot never keeps a runtime alive or becomes the one
     /// whose drop tears a plugin down. The engine law binds no snapshot and
     /// holds an empty one.
@@ -175,6 +177,8 @@ impl HostedInstances {
                         HostedInstance {
                             device,
                             plugin_name: String::new(),
+                            touch_generation: None,
+                            touch_parameters: Vec::new(),
                             live_runtime: Weak::new(),
                         },
                     )
@@ -205,6 +209,16 @@ impl HostedInstances {
                                 chain_kind: instance.chain_kind,
                             },
                             plugin_name: instance.name.clone(),
+                            touch_generation: (instance.load_resolution.entry.format == "vst3")
+                                .then(|| instance.runtime.parameter_event_generation()),
+                            touch_parameters: instance
+                                .parameters
+                                .iter()
+                                .filter(|parameter| {
+                                    parameter.is_automatable && !parameter.is_read_only
+                                })
+                                .map(|parameter| parameter.id)
+                                .collect(),
                             live_runtime: Arc::downgrade(&instance.runtime),
                         },
                     )
