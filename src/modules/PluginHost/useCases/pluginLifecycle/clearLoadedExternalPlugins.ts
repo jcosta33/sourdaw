@@ -20,6 +20,7 @@ import {
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
 } from './externalPluginActivationTasks';
+import { externalPluginEditorTouchState } from './externalPluginEditorTouchState';
 import { externalPluginRemoteStateMessages } from './externalPluginRemoteStateMessages';
 import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
@@ -30,6 +31,7 @@ import {
     loadedExternalInstancePortableIds,
     loadedExternalInstances,
 } from './loadedExternalInstances';
+import { setExternalPluginEditorTouchActivation } from './setExternalPluginEditorTouchActivation';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 
 /**
@@ -42,6 +44,9 @@ import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
  * pushes into a registry entry for a device that no longer exists.
  */
 export function clearLoadedExternalPlugins(): void {
+    for (const instanceId of externalPluginEditorTouchState.activations.keys()) {
+        setExternalPluginEditorTouchActivation(instanceId, undefined);
+    }
     externalPluginStateCaptureAuthority.invalidateAll();
     loadedExternalInstances.clear();
     loadedExternalInstancePluginIds.clear();

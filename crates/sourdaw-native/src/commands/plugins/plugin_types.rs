@@ -39,6 +39,7 @@ pub struct PluginInstance {
     /// from an earlier instance that held the same id.
     pub tail_sequence: u64,
     pub engine_plugin_id: Option<usize>,
+    pub parameter_event_generation: u64,
 }
 
 #[derive(Debug, Serialize)]

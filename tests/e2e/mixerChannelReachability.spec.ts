@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { platform } from 'node:process';
 
-import { type FrameLocator, type Page } from '@playwright/test';
+import { type FrameLocator, type Locator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY } from './e2eUtils';
@@ -28,6 +28,94 @@ async function setScaleTo125(page: Page, app: FrameLocator): Promise<void> {
     const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame());
     assert(frame !== undefined, 'application iframe frame is missing after changing UI scale');
     await expect.poll(() => frame.evaluate(() => innerWidth)).toBe(1152);
+}
+
+async function expectDockControlReachable(control: Locator, name: string): Promise<void> {
+    const geometry = await control.evaluate((element) => {
+        const row = element.closest<HTMLElement>('[data-slot="header-band"]');
+        const dock = row?.parentElement ?? null;
+        if (!row || !dock) {
+            throw new Error('Dock tab row geometry is unavailable');
+        }
+        const dockRect = dock.getBoundingClientRect();
+        const rowRect = row.getBoundingClientRect();
+        const rect = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return {
+            rowOverflow: Math.max(
+                rowRect.left - rect.left,
+                rect.right - rowRect.right,
+                rowRect.top - rect.top,
+                rect.bottom - rowRect.bottom
+            ),
+            dockOverflow: Math.max(
+                dockRect.left - rect.left,
+                rect.right - dockRect.right,
+                dockRect.top - rect.top,
+                rect.bottom - dockRect.bottom
+            ),
+            rowDockOverflow: Math.max(
+                dockRect.left - rowRect.left,
+                rowRect.right - dockRect.right,
+                dockRect.top - rowRect.top,
+                rowRect.bottom - dockRect.bottom
+            ),
+            hit: hit === element || (hit !== null && element.contains(hit)),
+        };
+    });
+
+    expect(geometry.rowOverflow, `${name} stays in the dock tab row`).toBeLessThanOrEqual(0.5);
+    expect(geometry.dockOverflow, `${name} stays in the dock`).toBeLessThanOrEqual(0.5);
+    expect(geometry.rowDockOverflow, 'The dock tab row stays in the dock').toBeLessThanOrEqual(0.5);
+    expect(geometry.hit, `${name} receives its center point`).toBe(true);
+}
+
+async function expectMixerGridFitsViewport(viewport: Locator): Promise<void> {
+    const geometry = await viewport.evaluate((element) => {
+        const grid = element.querySelector<HTMLElement>('[role="grid"][aria-label^="Mixer channels"]');
+        if (!grid) {
+            throw new Error('Mixer grid geometry is unavailable');
+        }
+        const viewportRect = element.getBoundingClientRect();
+        const gridRect = grid.getBoundingClientRect();
+        const names = Array.from(grid.querySelectorAll<HTMLElement>('.mixer-strip-name'));
+        const firstName = grid.querySelector<HTMLElement>('.mixer-strip-name');
+        if (!firstName) {
+            throw new Error('Mixer strip name geometry is unavailable');
+        }
+        const firstNameRect = firstName.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+            firstNameRect.left + firstNameRect.width / 2,
+            firstNameRect.top + firstNameRect.height / 2
+        );
+        return {
+            scrollTop: element.scrollTop,
+            verticalOverflow: element.scrollHeight - element.clientHeight,
+            gridTopOverflow: viewportRect.top - gridRect.top,
+            gridBottomOverflow: gridRect.bottom - viewportRect.bottom,
+            gridHeight: gridRect.height,
+            nameOverflows: names.map((name) => {
+                const rect = name.getBoundingClientRect();
+                return Math.max(viewportRect.top - rect.top, rect.bottom - viewportRect.bottom);
+            }),
+            firstNameOverflow: Math.max(
+                viewportRect.left - firstNameRect.left,
+                firstNameRect.right - viewportRect.right
+            ),
+            firstNameHit: hit === firstName || (hit !== null && firstName.contains(hit)),
+        };
+    });
+
+    expect(geometry.scrollTop, 'Mixer viewport starts at its initial scroll position').toBe(0);
+    expect(geometry.verticalOverflow, 'Mixer viewport has no vertical overflow').toBeLessThanOrEqual(0.5);
+    expect(geometry.gridTopOverflow, 'Mixer grid starts inside the viewport').toBeLessThanOrEqual(0.5);
+    expect(geometry.gridBottomOverflow, 'Mixer grid bottom stays inside the viewport').toBeLessThanOrEqual(0.5);
+    expect(geometry.gridHeight, 'Mixer grid keeps its 205px minimum').toBeGreaterThanOrEqual(204.5);
+    expect(geometry.firstNameOverflow, 'First channel name stays horizontally in view').toBeLessThanOrEqual(0.5);
+    expect(geometry.firstNameHit, 'First channel name receives its center point').toBe(true);
+    for (const [index, overflow] of geometry.nameOverflows.entries()) {
+        expect(overflow, `Channel name ${index + 1} stays vertically in view`).toBeLessThanOrEqual(0.5);
+    }
 }
 
 test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page }) => {
@@ -73,11 +161,24 @@ test('narrow Mixer exposes and uses horizontal channel scrolling', async ({ page
     assert(frame !== undefined, 'application iframe frame is missing after narrowing the browser');
     await expect.poll(() => frame.evaluate(() => [innerWidth, innerHeight])).toEqual([819, 614]);
 
-    const grid = mixer.getByRole('grid', { name: 'Mixer channels', exact: true });
+    const options = app.getByRole('button', { name: 'Mixer options', exact: true });
+    await expect(options).toBeVisible();
+    await expectDockControlReachable(options, 'Mixer options');
+
+    const recallSnapshot = (): Locator => app.getByTestId('mixer-recall-snapshot');
+    await options.click();
+    await expect(recallSnapshot()).toBeDisabled();
+    await app.getByTestId('mixer-save-snapshot').click();
+    await options.click();
+    await expect(recallSnapshot()).toBeEnabled();
+    await page.keyboard.press('Escape');
+
+    const grid = mixer.getByRole('grid', { name: /^Mixer channels, \d+ channels$/ });
     const viewport = grid.locator('xpath=ancestor::*[@data-radix-scroll-area-viewport][1]');
     await expect
         .poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth))
         .toBeGreaterThan(0);
+    await expectMixerGridFitsViewport(viewport);
     const viewportBox = await viewport.boundingBox();
     assert(viewportBox !== null, 'Mixer scroll viewport has no rendered geometry');
     await page.mouse.move(viewportBox.x + viewportBox.width / 2, viewportBox.y + viewportBox.height / 2);

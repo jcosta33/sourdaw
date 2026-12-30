@@ -164,8 +164,9 @@ export function forwardTrustedSnapshotSignal(
 }
 
 const prContractSources = ['scripts/prContract.ts', 'scripts/guardFailureReceipt.ts'] as const;
+const proofs = ['scripts/deliverGithubRest.ts', 'scripts/healthGateProvenance.ts', 'scripts/pullRequestReviewState.ts'];
 const reviewPublicationCoreSources = [
-    'scripts/pullRequestReviewState.ts',
+    ...proofs,
     'scripts/reviewCommentDiffPreflight.ts',
     'scripts/reviewDocumentParser.ts',
     'scripts/reviewDossier.ts',
@@ -184,7 +185,7 @@ const reviewPublicationCoreSources = [
 ] as const;
 const reviewPublicationVerificationSources = [
     'scripts/reviewPublicationRemoteInspection.ts',
-    'scripts/reviewPublicationBinding.ts',
+    ...['scripts/reviewPublicationBinding.ts', 'scripts/reviewApprovalAuthorization.ts'],
     'scripts/reviewFreshAdmission.ts',
     'scripts/reviewGeneralPublication.ts',
     ...['scripts/prepareReview.ts', 'scripts/reviewBundleRecovery.ts'],
@@ -231,7 +232,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/deliverCliArgs.ts',
         'scripts/uniqueKeyJson.ts',
         'scripts/deliveryReceipt.ts',
-        'scripts/deliverGithubRest.ts',
+        ...proofs,
         'scripts/deliverLedgerMeasurement.ts',
         'scripts/deliverLedgerMeasurementShell.ts',
         'scripts/canonicalRecord.ts',
@@ -257,7 +258,6 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         ...prContractSources,
         'scripts/processSnapshot.ts',
         'scripts/pullRequestMutationLock.ts',
-        'scripts/pullRequestReviewState.ts',
         'scripts/reconcileTrackerIssue.ts',
         'scripts/recoverDeliveryLock.ts',
         'scripts/removeLane.ts',

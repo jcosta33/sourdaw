@@ -225,6 +225,7 @@ export const macroRecordingExcludesActionType: { readonly [Type in AppActionType
     thinAutomation: false,
     quantizeAutomation: false,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: true,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,

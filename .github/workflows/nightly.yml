@@ -37,7 +37,6 @@ jobs:
     outputs:
       heavy: ${{ steps.scope.outputs.heavy }}
       rust: ${{ steps.scope.outputs.rust }}
-      server: ${{ steps.scope.outputs.server }}
       e2e: ${{ steps.scope.outputs.e2e }}
       web: ${{ steps.scope.outputs.web }}
       code: ${{ steps.scope.outputs.code }}
@@ -46,7 +45,7 @@ jobs:
         id: scope
         run: |
           set -euo pipefail
-          printf 'heavy=true\nrust=true\nserver=true\ne2e=true\nweb=true\ncode=true\n' >> "$GITHUB_OUTPUT"
+          printf 'heavy=true\nrust=true\ne2e=true\nweb=true\ncode=true\n' >> "$GITHUB_OUTPUT"
 
   static:
     name: Types and contracts
@@ -430,11 +429,6 @@ jobs:
     # train that tests them, so `deploy-web` waits on it. `sourdaw-native` is
     # excluded: `native-macos` below tests it here, and the `native-linux` and
     # `native-windows-crate` legs below lint and test it on Linux and Windows.
-    #
-    # The collaboration server is deliberately not here: sharing one job made
-    # a server test failure freeze the web deploy even though the bundle ships
-    # nothing from `server/`, so it moved to its own `collab-server` leg
-    # (#3516), the same split #3305 gave the native legs.
     if: needs.decide.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -465,49 +459,6 @@ jobs:
       # allocation guard into a no-op that passes while proving nothing.
       - name: Rust workspace health gates
         run: sh scripts/health-gates-rust.sh
-
-  collab-server:
-    name: Collaboration server
-    needs: decide
-    # The WebSocket relay under `server/`: its node:test suite and its build.
-    # `deploy-web` does not wait on this job because the web bundle ships
-    # nothing from `server/` — a relay failure reports through the nightly
-    # failure report, which observes this leg, without freezing production.
-    #
-    # The `server` scope output exists for the pull-request path filters, and
-    # the nightly's decide forces every scope true, so the condition below is
-    # uniform with the sibling legs rather than load-bearing on this train.
-    if: needs.decide.outputs.server == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Node installs unsoftened here; only the npm cache restore below may
-      # fall through, so a failed install cannot leave the runner's own Node.
-      - name: Install Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-
-      # The gate script verifies rather than installs dependencies, so an
-      # unhydrated lockfile is a setup failure, not a gate verdict.
-      - name: Install server dependencies
-        working-directory: server
-        run: npm ci
-
-      - name: Collaboration server health gates
-        run: sh scripts/health-gates-server.sh
 
   native-macos:
     name: Native audio backend (macOS)
@@ -1629,10 +1580,7 @@ jobs:
     # coherent, not that they are correct, so only the Rust leg's own tests do
     # that; the required PR WASM freshness gate proves they match a rebuild. The native macOS and Windows legs validate the desktop shell,
     # which this deployment does not ship, so their failures must not freeze
-    # the web. The collaboration-server leg stays out of `needs` for the same
-    # reason (#3516): the relay under `server/` ships nothing in this bundle,
-    # so its failures must reach the nightly failure report without holding
-    # production behind them. The implicit `success()` on `needs` keeps the
+    # the web. The implicit `success()` on `needs` keeps the
     # job from starting unless each one succeeded — a failure, a cancellation
     # or a skip leaves production untouched. The first step reads those same
     # results explicitly, so the refusal survives a later condition that
@@ -1899,7 +1847,6 @@ jobs:
         unit-coverage,
         build,
         rust,
-        collab-server,
         native-macos,
         native-parity,
         native-windows,

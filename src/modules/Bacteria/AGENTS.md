@@ -21,7 +21,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - The table reaches the native engine too, at every route the Web Audio one does (#4685 slice 2). At build — live session start and native offline export alike — `projectDeviceForNativeBody` asks the composition root's `nativeModAssignments` sink hook (`resolveNativeBacteriaModAssignments`), which decodes `deviceState` and applies the same shared refusal rules as `prepareOfflineBacteria` (`resolveMappedBacteriaModAssignments` in `models/BacteriaModulationIds.ts` — one helper, so the two carriers cannot drift on which tables they refuse), and folds the rows into the device the native body receives. On every live edit, `updateDevicePatch` sends a natively carried device's `modAssignments` in the same batch as its parameter write, so the native engine never lags the Web Audio worklet by a render.
 - Crossover slope is index-encoded (0=12 dB/oct, 1=24 dB/oct, 2=36 dB/oct, 3=48 dB/oct).
 - DSP engine lives in `crates/daw-dsp/src/bacteria/` compiled to WASM; render path is strictly non-allocating.
-
-## Verification
-
-- Nightly checks module boundaries; inspect that result after cross-module changes.

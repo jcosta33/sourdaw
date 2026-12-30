@@ -100,7 +100,7 @@ type WebAudioBackendSlot = { current: WebAudioOfflineBackend | undefined };
 async function renderWithWebAudioBackend(params: {
     input: ReturnType<typeof captureOfflineRenderInput>;
     plan: ReturnType<typeof resolveOfflineMixPlan>;
-    callbacks: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal'>;
+    callbacks: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal' | 'bandLimitUnityAudioClips'>;
     abortSignal: AbortSignal | undefined;
     cancellationSignal: AbortSignal | undefined;
     refuseFailedFaustDevices: boolean;
@@ -132,7 +132,16 @@ async function renderWithWebAudioBackend(params: {
         onWarning: callbacks.onWarning,
         abortSignal,
     });
-    return scheduleOfflineMix({ input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks });
+    return scheduleOfflineMix({
+        input,
+        plan,
+        graph,
+        offlineCtx,
+        masterGain,
+        scheduleFrame,
+        callbacks,
+        cancellationSignal,
+    });
 }
 
 /**
@@ -143,7 +152,10 @@ async function renderWithWebAudioBackend(params: {
  */
 export async function executeOfflineRender(
     capture: () => ReturnType<typeof captureOfflineRenderInput>,
-    options: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal' | 'lockHolder' | 'onRendered'> = {}
+    options: Pick<
+        OfflineRenderOptions,
+        'onProgress' | 'onWarning' | 'abortSignal' | 'lockHolder' | 'onRendered' | 'bandLimitUnityAudioClips'
+    > = {}
 ): Promise<AudioBuffer> {
     const holder = options.lockHolder ?? 'musician-export';
     // An agent render stops on this signal beside its caller's own stop, so a musician's export

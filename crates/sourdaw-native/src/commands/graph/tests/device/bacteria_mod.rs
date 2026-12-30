@@ -213,9 +213,8 @@ fn set_device_mod_assignments_past_the_ceiling_refuses() {
 
 /// A `sourceId` naming no engine modulation source refuses the whole live
 /// door write, the same law the construction-time check enforces —
-/// `BacteriaEngine::add_mod_assignment`
-/// (`crates/daw-dsp/src/bacteria/engine.rs`) would otherwise drop just
-/// that row with a bare `return` and admit the rest of the batch alone.
+/// `BacteriaEngine::add_mod_assignment` would otherwise drop just that row
+/// with a bare `return` and admit the rest of the batch alone.
 #[test]
 fn set_device_mod_assignments_with_a_source_id_naming_no_engine_source_refuses() {
     let mut registry = registry_with_mapped_bacteria("d-bac", "t1", 7);
@@ -239,7 +238,8 @@ fn set_device_mod_assignments_with_a_source_id_naming_no_engine_source_refuses()
 }
 
 /// A `targetParam` naming no engine modulation target refuses the whole
-/// live door write, for the same reason the `sourceId` case above does.
+/// live door write, for the same reason a `sourceId` naming no engine source
+/// does.
 #[test]
 fn set_device_mod_assignments_with_a_target_param_naming_no_engine_target_refuses() {
     let mut registry = registry_with_mapped_bacteria("d-bac", "t1", 7);
@@ -263,8 +263,7 @@ fn set_device_mod_assignments_with_a_target_param_naming_no_engine_target_refuse
 }
 
 /// The ids one below each ceiling name the last real engine source and
-/// target, so a row carrying both maps rather than refuses — the
-/// boundary the two refusal tests above approach from the other side.
+/// target, so a row carrying both maps rather than refuses.
 #[test]
 fn set_device_mod_assignments_at_the_source_and_target_boundary_is_accepted() {
     let mut registry = registry_with_mapped_bacteria("d-bac", "t1", 7);
@@ -301,13 +300,12 @@ fn set_device_mod_assignments_at_the_source_and_target_boundary_is_accepted() {
     );
 }
 
-/// The live door's own mirror of the construction-time refusal
-/// (`a_bacteria_device_naming_a_mod_assignment_amount_past_f32_range_at_construction_refuses`
-/// above): `1e39` decodes cleanly into `ModAssignmentPayload::amount`'s
-/// `f64` intermediate and only becomes `f32::INFINITY` once serde narrows
-/// the field, so an edit landing on a device already mapped must refuse
-/// it exactly as construction does, rather than forwarding an infinite
-/// amount into `GraphCommand::AddModAssignment`.
+/// The live door's own mirror of the construction-time refusal: `1e39`
+/// decodes cleanly into `ModAssignmentPayload::amount`'s `f64` intermediate
+/// and only becomes `f32::INFINITY` once serde narrows the field, so an edit
+/// landing on a device already mapped must refuse it exactly as construction
+/// does, rather than forwarding an infinite amount into
+/// `GraphCommand::AddModAssignment`.
 #[test]
 fn set_device_mod_assignments_with_an_amount_past_f32_range_refuses() {
     let mut registry = registry_with_mapped_bacteria("d-bac", "t1", 7);
@@ -330,12 +328,11 @@ fn set_device_mod_assignments_with_an_amount_past_f32_range_refuses() {
 
 /// A 65th identical modulation-assignment row accepted would change the
 /// engine's accumulated offset for the target every one of these rows
-/// shares (`param_offsets[target] += source * amount`,
-/// `crates/daw-dsp/src/bacteria/engine.rs`), so a render that ends up
-/// bit-identical between a 64-row and a 65-row table proves the real
+/// shares (`param_offsets[target] += source * amount`), so a render that ends
+/// up bit-identical between a 64-row and a 65-row table proves the real
 /// engine refused the 65th — which is what [`MAX_BACTERIA_MOD_ASSIGNMENTS`]
-/// claims happens, without this crate ever reading `daw_dsp`'s own
-/// (private) ceiling to check the two agree.
+/// claims happens, without this crate ever reading `daw_dsp`'s own (private)
+/// ceiling to check the two agree.
 #[test]
 fn a_bacteria_mod_assignment_table_past_the_mirrored_ceiling_is_refused_by_the_engine_too() {
     const RATE: f32 = 48_000.0;
@@ -367,11 +364,10 @@ fn a_bacteria_mod_assignment_table_past_the_mirrored_ceiling_is_refused_by_the_e
 }
 
 /// Proves [`BACTERIA_MOD_SOURCE_COUNT`] against the real (private) engine
-/// ceiling without reading it, the same way the row-count mirror proof
-/// above does: render A is 64 valid rows filling the table; render B
-/// replaces one interior row with a `source_id` at the mirrored ceiling —
-/// an address `BacteriaEngine::add_mod_assignment` refuses, so the row
-/// after it takes the freed 64th slot and B ends up identical to A;
+/// ceiling without reading it: render A is 64 valid rows filling the table;
+/// render B replaces one interior row with a `source_id` at the mirrored
+/// ceiling — an address `BacteriaEngine::add_mod_assignment` refuses, so the
+/// row after it takes the freed 64th slot and B ends up identical to A;
 /// render C instead uses `source_id` one below the ceiling — an address
 /// the engine accepts, so that row itself consumes the 64th slot and the
 /// row after it is dropped for the table being full, changing the render.
@@ -422,9 +418,8 @@ fn a_bacteria_mod_assignment_source_id_past_the_mirrored_ceiling_is_refused_by_t
 }
 
 /// Proves [`BACTERIA_MOD_TARGET_COUNT`] against the real (private) engine
-/// ceiling, by the same construction
-/// [`a_bacteria_mod_assignment_source_id_past_the_mirrored_ceiling_is_refused_by_the_engine_too`]
-/// uses for `source_id`, varying `target_param` instead.
+/// ceiling, by the same construction used for `source_id`, varying
+/// `target_param` instead.
 #[test]
 fn a_bacteria_mod_assignment_target_param_past_the_mirrored_ceiling_is_refused_by_the_engine_too() {
     const RATE: f32 = 48_000.0;

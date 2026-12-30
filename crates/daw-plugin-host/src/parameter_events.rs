@@ -25,7 +25,7 @@
 use std::cell::{Cell, UnsafeCell};
 use std::collections::HashSet;
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 const _: () = assert!(!std::mem::needs_drop::<PluginParameterEvent>());
@@ -87,14 +87,31 @@ pub struct PluginParameterEvent {
     /// boundary carries an identity and no value, and reads `0.0` here rather
     /// than repeating a value the plugin never stated at that boundary.
     pub value: f64,
+    /// Qualified only by a VST3 component-handler callback, never a processor report.
+    pub editor: bool,
+    /// A loss-terminated gesture cannot be committed as a deliberate release.
+    pub cancelled: bool,
 }
 
 impl PluginParameterEvent {
+    pub const fn from_editor(mut self) -> Self {
+        self.editor = true;
+        self
+    }
+
+    pub const fn gesture_cancel(param_id: u32) -> Self {
+        let mut event = Self::gesture_end(param_id);
+        event.cancelled = true;
+        event
+    }
+
     pub const fn value(param_id: u32, value: f64) -> Self {
         Self {
             param_id,
             kind: PluginParameterEventKind::Value,
             value,
+            editor: false,
+            cancelled: false,
         }
     }
 
@@ -103,6 +120,8 @@ impl PluginParameterEvent {
             param_id,
             kind: PluginParameterEventKind::GestureBegin,
             value: 0.0,
+            editor: false,
+            cancelled: false,
         }
     }
 
@@ -111,9 +130,13 @@ impl PluginParameterEvent {
             param_id,
             kind: PluginParameterEventKind::GestureEnd,
             value: 0.0,
+            editor: false,
+            cancelled: false,
         }
     }
 }
+
+static NEXT_EVENT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 /// A fixed-capacity lock-free ring for plugin-generated parameter events.
 ///
@@ -155,6 +178,7 @@ impl PluginParameterEvent {
 /// is drained from one watcher (`DrainGuard` enforces a single active drainer
 /// per lane) and nowhere else.
 pub struct PluginParameterEventQueue {
+    generation: u64,
     /// What the plugin's edit path reported: CLAP output events, VST3
     /// `IComponentHandler` edits and gesture boundaries.
     edits: MpscEventRing,
@@ -179,6 +203,7 @@ impl PluginParameterEventQueue {
         let (producer, processor_reports) = EventRing::channel(capacity);
         drop(producer);
         Self {
+            generation: NEXT_EVENT_GENERATION.fetch_add(1, Ordering::Relaxed),
             edits: MpscEventRing::with_capacity(capacity),
             processor_reports,
         }
@@ -193,6 +218,7 @@ impl PluginParameterEventQueue {
         let (producer, processor_reports) = EventRing::channel(capacity);
         (
             Self {
+                generation: NEXT_EVENT_GENERATION.fetch_add(1, Ordering::Relaxed),
                 edits: MpscEventRing::with_capacity(capacity),
                 processor_reports,
             },
@@ -204,6 +230,11 @@ impl PluginParameterEventQueue {
     /// with its processor-report producer.
     pub fn default_with_processor_producer() -> (Self, ProcessorReportProducer) {
         Self::with_processor_producer(PARAMETER_EVENT_CAPACITY)
+    }
+
+    /// Stable through a dormant-to-engine ownership move; never reused by a reload.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Record one event on the edit lane. **Wait-free; safe on the audio
@@ -604,7 +635,11 @@ pub fn pair_gestures(
         // The set has no order of its own, and an event stream that varies run
         // to run is one no test can pin.
         abandoned.sort_unstable();
-        events.extend(abandoned.into_iter().map(PluginParameterEvent::gesture_end));
+        events.extend(
+            abandoned
+                .into_iter()
+                .map(PluginParameterEvent::gesture_cancel),
+        );
     }
 
     PairedParameterEvents { events, dropped }
@@ -854,8 +889,8 @@ mod tests {
             batch.events,
             vec![
                 PluginParameterEvent::value(4, 0.7),
-                PluginParameterEvent::gesture_end(1),
-                PluginParameterEvent::gesture_end(4),
+                PluginParameterEvent::gesture_cancel(1),
+                PluginParameterEvent::gesture_cancel(4),
             ],
             "the surviving values still publish, then every open gesture is closed in id order"
         );

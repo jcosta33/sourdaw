@@ -64,8 +64,7 @@ pub struct GrandBouleBody {
 
 impl GrandBouleBody {
     /// Build the instrument on the control thread — it allocates its voice
-    /// pool and its channel buffers, neither of which the audio thread may do
-    /// (ADR 0020).
+    /// pool and its channel buffers, neither of which the audio thread may do.
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             instance: GrandBouleInstance::new(sample_rate, GRAND_BOULE_MAX_VOICES),

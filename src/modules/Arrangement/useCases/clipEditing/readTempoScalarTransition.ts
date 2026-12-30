@@ -245,6 +245,7 @@ const tempoScalarTransitionByActionType: {
     thinAutomation: notATempoAction,
     quantizeAutomation: notATempoAction,
     restoreAutomationLanePoints: notATempoAction,
+    recordHostedParameterTouch: notATempoAction,
     restoreAutomationPointPresence: notATempoAction,
     loadPreset: notATempoAction,
     restorePresetDeviceChain: notATempoAction,

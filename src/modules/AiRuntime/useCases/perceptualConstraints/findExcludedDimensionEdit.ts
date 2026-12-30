@@ -406,6 +406,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     thinAutomation: readEffectDeclaredEdits,
     quantizeAutomation: readEffectDeclaredEdits,
     restoreAutomationLanePoints: readEffectDeclaredEdits,
+    recordHostedParameterTouch: readEffectDeclaredEdits,
     restoreAutomationPointPresence: readEffectDeclaredEdits,
     loadPreset: readEffectDeclaredEdits,
     restorePresetDeviceChain: readEffectDeclaredEdits,

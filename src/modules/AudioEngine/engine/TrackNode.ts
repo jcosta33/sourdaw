@@ -113,7 +113,6 @@ export class TrackNode {
             parameterValues: {},
         });
 
-        // Notify native engine if bridge is active
         const nativeDevice = this.strip.deviceNodes.find((d) => d.type === 'external-plugin');
         if (nativeDevice?.nativeDspControls) {
             // TODO: Send command to native bridge
@@ -191,11 +190,10 @@ export class TrackNode {
             rightAnalyser.getFloatTimeDomainData(rightBuffer);
             return Math.max(channelPeak(leftBuffer), channelPeak(rightBuffer));
         }
-        // Read-and-reset of a single f32, deliberately without Atomics (audit
-        // RT-9) — the scalar-meter exception to the Atomics discipline the
-        // multi-field telemetry slots follow. Rationale in the module header of
-        // worklets/meteringProcessor.ts (the writer); the worst case is one
-        // dropped peak frame, never a torn value.
+        // Read-and-reset of a single f32, deliberately without Atomics — the
+        // scalar-meter exception to the Atomics discipline the multi-field
+        // telemetry slots follow; the worst case is one dropped peak frame,
+        // never a torn value.
         const peak = this.strip.meterBuffer[0]!;
         this.strip.meterBuffer[0] = 0;
         return peak;
@@ -221,7 +219,7 @@ export class TrackNode {
         this._routing.routeOutput();
     }
 
-    /** Coalesce concurrent rebuild requests into a single microtask (§88.3). */
+    /** Coalesce concurrent rebuild requests into a single microtask. */
     public scheduleRebuildChain(): void {
         this._chain.scheduleRebuildChain();
     }

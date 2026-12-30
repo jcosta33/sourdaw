@@ -2,6 +2,7 @@
 
 mod clips;
 mod device;
+mod hosted_touch;
 mod ledger;
 mod live;
 mod mapping;
