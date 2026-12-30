@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { captureGestureClock, defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { loopStationStore, type LoopSlot } from '../../../stores/loopStationStore';
+import { loopStationTakePublications } from '../../../stores/loopStationTakePublications';
 import { beginLoopStationFirstPass } from '../beginLoopStationFirstPass';
 import { loopSlotAudio } from '../loopSlotAudio';
 import { resetLoopStationForProject } from '../resetLoopStationForProject';
@@ -16,7 +18,13 @@ const { cacheAudioBuffer, getAudioContext, notifyUser, projectPosition } = vi.ho
     notifyUser: vi.fn(),
     projectPosition: vi.fn(),
 }));
+const command = vi.hoisted(() => ({ executeAppAction: vi.fn() }));
 
+vi.mock('#/modules/Command/useCases', () => ({
+    executeAppAction: command.executeAppAction,
+    executeUserAppAction: command.executeAppAction,
+    pushUndoEntry: vi.fn(),
+}));
 vi.mock('#/modules/Arrangement/useCases', () => ({
     getAllTracks: () => [{ id: 'track', kind: 'audio', armed: true, inputId: 'mic' }],
 }));
@@ -28,7 +36,11 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     openCachedAudioBufferHold: () => ({ retain: vi.fn(), release: vi.fn() }),
     startLoopStationCapture: vi.fn(),
 }));
-vi.mock('#/modules/CrdtDocument/useCases', () => ({ captureProjectRootIdentity: () => 'project' }));
+vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectRootIdentity: () => 'project',
+    DOC_PREFIX_ROOT: 'root',
+    getCrdtDoc: () => undefined,
+}));
 vi.mock('#/modules/Transport/stores', async () => {
     const { createStore } = await import('#/infra/store/createStore');
     return {
@@ -130,6 +142,19 @@ function readSlot() {
 describe('fixed Loop Station first-pass capture', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        command.executeAppAction.mockImplementation(
+            async (
+                action: Extract<AppAction, { type: 'editLoopStationSlot' }>,
+                options?: { shouldCommit?: () => boolean }
+            ) => {
+                if (options?.shouldCommit?.() === false) {
+                    return;
+                }
+                if (action.payload.kind === 'completeTake') {
+                    loopStationTakePublications.get(action.payload.token)?.install();
+                }
+            }
+        );
         transportStore.set({ ...defaultTransportState, ...parked });
         vi.mocked(captureGestureClock).mockReturnValue({
             beat: 6.4,
