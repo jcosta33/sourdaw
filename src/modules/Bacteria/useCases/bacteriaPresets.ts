@@ -3,11 +3,16 @@
  */
 import { type BacteriaPatch, type BacteriaBand, DEFAULT_PATCH, DEFAULT_BAND } from '../models/BacteriaPatch';
 
-export type BacteriaPreset = {
+type BacteriaPreset = {
     id: string;
     name: string;
     category: string;
     patch: BacteriaPatch;
+};
+
+type BacteriaPresetGroup = {
+    category: string;
+    presets: readonly BacteriaPreset[];
 };
 
 function band(overrides: Partial<BacteriaBand>): BacteriaBand {
@@ -241,3 +246,9 @@ export const BACTERIA_PRESETS: readonly BacteriaPreset[] = [
         ],
     }),
 ];
+
+/** The presets by category, as the list shows them: categories in the order they first appear, each in preset order. */
+export const BACTERIA_PRESET_GROUPS: readonly BacteriaPresetGroup[] = Array.from(
+    new Set(BACTERIA_PRESETS.map((preset) => preset.category)),
+    (category) => ({ category, presets: BACTERIA_PRESETS.filter((preset) => preset.category === category) })
+);

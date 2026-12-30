@@ -124,10 +124,17 @@ describe('Fermenter preset return', () => {
         const filter = within(tabs).getByRole('tab', { name: 'Filter' });
         fireEvent.click(filter);
 
-        const browser = screen.getByRole('complementary', { name: 'Preset bench' });
+        const presets = screen.getByRole('button', { name: 'Presets' });
+        const browser = document.getElementById(presets.getAttribute('aria-controls') ?? '');
+        if (!browser) {
+            throw new Error('Presets must control the preset bench');
+        }
+        expect(browser).not.toBeVisible();
         const revealBench = vi.fn();
         Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
-        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        fireEvent.click(presets);
+        expect(screen.getByRole('complementary', { name: 'Preset bench' })).toBe(browser);
+        expect(browser).toBeVisible();
         expect(browser).toHaveFocus();
         expect(revealBench).toHaveBeenCalledOnce();
         fireEvent.click(within(browser).getByRole('button', { name: 'Blank Dough' }));

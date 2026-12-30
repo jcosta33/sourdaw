@@ -45,10 +45,15 @@ function renderPanels() {
     };
 }
 
-function bandControls(panel: ReturnType<typeof within>, bandNumber: number) {
-    const row = panel.getByText(`Band ${bandNumber}`, { selector: 'span' }).parentElement;
-    if (!row) {
-        throw new Error(`Band ${bandNumber} has no routing controls`);
+function bandControls(panel: ReturnType<typeof renderPanels>['bass'], bandNumber: number) {
+    // The band strips carry the same label; the routing row is the one that offers a routing mode.
+    const rows = panel
+        .getAllByText(`Band ${bandNumber}`, { selector: 'span' })
+        .flatMap((label) => label.parentElement ?? [])
+        .filter((candidate) => within(candidate).queryByRole('button', { name: 'serial' }) !== null);
+    const row = rows[0];
+    if (rows.length !== 1 || !row) {
+        throw new Error(`Band ${bandNumber} must have one set of routing controls`);
     }
     return within(row);
 }
@@ -94,8 +99,6 @@ describe('Bacteria crossover and band routing', () => {
 
     it('switches Build from LR4 to Linear and back on the panel’s own track and device', async () => {
         const { bass, guitar } = renderPanels();
-        fireEvent.click(bass.getByRole('button', { name: 'Split' }));
-        fireEvent.click(guitar.getByRole('button', { name: 'Split' }));
         const lr4 = bass.getByRole('button', { name: 'LR4', pressed: true });
         const linear = bass.getByRole('button', { name: 'Linear', pressed: false });
 
@@ -120,8 +123,6 @@ describe('Bacteria crossover and band routing', () => {
 
     it('changes only the chosen band’s Route override and sends its zero-based parameter to the engine', async () => {
         const { bass, guitar } = renderPanels();
-        fireEvent.click(bass.getByRole('button', { name: 'Route' }));
-        fireEvent.click(guitar.getByRole('button', { name: 'Route' }));
         const bassBand = bandControls(bass, 2);
         const serial = bassBand.getByRole('button', { name: 'serial', pressed: true });
         const midSide = bassBand.getByRole('button', { name: 'M/S', pressed: false });

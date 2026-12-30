@@ -8,7 +8,10 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
+import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type FilterResponseProps = {
     cutoff: number; // Hz (20–20000)
@@ -68,7 +71,7 @@ const readFilterResponsePalette = (): FilterResponsePalette => ({
     bgTop: resolveToken('--color-bg-well', '#0e0c0b'),
     bgBottom: resolveToken('--color-bg-panelInset', '#070503'),
     accentCyan: resolveToken('--color-accent-cyan', '#7fb8c4'),
-    labelColor: resolveToken('--color-text-secondary', '#a3a3a3'),
+    labelColor: visualizerLabelColor(),
     valueColor: resolveToken('--color-text-primary', '#eaeaea'),
     gridColor: resolveToken('--color-meter-grid', 'rgba(255, 255, 255, 0.08)'),
     markerColor: resolveToken('--color-meter-peakHold', 'rgba(255, 255, 255, 0.4)'),
@@ -209,30 +212,26 @@ const drawFilterLabels = (
 ): void => {
     const { width, height, type, isInteractive, dragReadout, palette } = params;
     const isWide = width >= WIDE_THRESHOLD;
-    const fontSize = isWide ? 10 : 9;
     const freqLabels = isWide ? WIDE_FREQ_LABELS : COMPACT_FREQ_LABELS;
 
     ctx.fillStyle = palette.labelColor;
-    ctx.font = `${fontSize}px monospace`;
+    ctx.font = visualizerFont('mono');
     ctx.textAlign = 'center';
     for (const [label, freq] of freqLabels) {
         ctx.fillText(label, freqToX(freq, width), height - 4);
     }
 
     const typeLabel = FILTER_LABELS[type] ?? 'LP';
-    ctx.fillStyle = palette.accentCyan;
-    ctx.font = `bold ${fontSize}px monospace`;
+    ctx.font = visualizerFont('sans');
     ctx.textAlign = 'right';
     ctx.fillText(typeLabel, width - 6, 12);
 
     if (dragReadout) {
-        ctx.fillStyle = palette.valueColor;
-        ctx.font = `bold ${fontSize}px monospace`;
+        ctx.font = visualizerFont('mono');
         ctx.textAlign = 'left';
         ctx.fillText(`${formatFreqHz(dragReadout.cutoff)} · Q ${dragReadout.resonance.toFixed(1)}`, 6, 12);
     } else if (isInteractive) {
-        ctx.fillStyle = palette.labelColor;
-        ctx.font = `${fontSize}px system-ui`;
+        ctx.font = visualizerFont('sans');
         ctx.textAlign = 'left';
         ctx.fillText('drag to adjust', 6, 12);
     }
@@ -333,6 +332,7 @@ export const FilterResponse = ({
     const dragReadoutRef = useRef<DragReadout | null>(null);
     const drawRef = useRef<() => void>(() => {});
     const isInteractive = !!onParamChange;
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -353,7 +353,7 @@ export const FilterResponse = ({
         };
         drawRef.current = draw;
         return observeThemeRedraw(draw);
-    }, [cutoff, resonance, filterType, width, height, isInteractive]);
+    }, [cutoff, resonance, filterType, width, height, isInteractive, fontRevision]);
 
     const endDrag = (pointerId?: number): void => {
         const hadDrag = isDraggingRef.current;

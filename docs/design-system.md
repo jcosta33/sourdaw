@@ -78,6 +78,11 @@ Use the existing control components and their real states:
 - `LED` for discrete status such as idle, signal, or record.
 - `DawMeterBar` for a live level projection.
 - `DawDisplaySurface` for readouts and focused status.
+- `DawCompactInput` and `DawCompactSelect` with `size="sidebar"` for a 26px field or dropdown in a side panel.
+- `DawSegmentGroup` for one of a few choices side by side. It is a radio group: one tab stop, and the arrow keys choose.
+- `DawSwatchRow` for picking a colour from square chips; `spread` sets them across the full width.
+- `DawFoldRow` for a row that folds a section away, with an optional value at its end.
+- `DeviceKnob` with `size="card"` for a 36px knob with its name and value on a device card.
 
 Keep shared controls presentation-only. Pass values and callbacks through props; stores, use cases, and project writes stay with the owning module. For shadcn components, adapt the existing primitive in `src/components/ui/` with a CVA variant and token-based styles. Do not create a parallel component for a visual variation or accumulate long utility-class overrides at each call site.
 

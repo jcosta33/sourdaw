@@ -635,11 +635,14 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             }
         });
         raf.mockRestore();
-        expect(audio.updateDevicePatch).toHaveBeenCalled();
+        const original = mapFermenterPatchToDspPatch({ patch: initialPatch });
+        await waitFor(() => expect(audio.updateDevicePatch).toHaveBeenCalled());
+        const dragged = getFermenterState(DEVICE_ID).patch;
+        expect(dragged.macros.slice(0, 2)).toEqual([0.8, 0.9]);
+        expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(mapFermenterPatchToDspPatch({ patch: dragged }));
 
         fireEvent.keyDown(pad, { key: 'Escape' });
 
-        const original = mapFermenterPatchToDspPatch({ patch: initialPatch });
         await waitFor(() => expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(original));
         expect(knob(/^Brightness$/)).toHaveAttribute('aria-valuenow', '0.11');
         expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.22');
