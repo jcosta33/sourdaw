@@ -269,7 +269,7 @@ export const SetlistSongRow = ({
                     className={NAME_CLASS_NAMES[place]}
                 />
             </span>
-            <SetlistSongActions itemId={item.id} name={item.name} index={index} isLast={isLast} />
+            <SetlistSongActions item={item} index={index} isLast={isLast} onRemoveWithoutPointer={onFocus} />
             <SetlistSongDuration
                 itemId={item.id}
                 name={item.name}

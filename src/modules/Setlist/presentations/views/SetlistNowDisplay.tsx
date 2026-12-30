@@ -1,6 +1,7 @@
-import { type ReactElement } from 'react';
+import { type MouseEvent, type ReactElement } from 'react';
 
 import { SkipBack, SkipForward } from 'lucide-react';
+import { flushSync } from 'react-dom';
 
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
@@ -90,10 +91,22 @@ const NowReadout = ({ name, durationLabel, ending }: SongNow): ReactElement => (
     </div>
 );
 
-// A key with no song to go to stays focusable, so it has to ignore its own press.
-const stepToSong = (songName: string | undefined, step: () => Promise<void>): void => {
-    if (songName !== undefined) {
-        navigateSetlist(step);
+// A key with no song to go to stays focusable, so it has to ignore its own press. A switch of window forgets
+// that the pointer gave a focus, and such a key would then keep Space from the transport, so a pointer press
+// that reaches an end of the set lets the focus go.
+const stepToSong = (
+    event: MouseEvent<HTMLButtonElement>,
+    songName: string | undefined,
+    step: () => Promise<void>
+): void => {
+    if (songName === undefined) {
+        return;
+    }
+    const button = event.currentTarget;
+    const byPointer = event.detail > 0;
+    flushSync(() => navigateSetlist(step));
+    if (byPointer && button.getAttribute('aria-disabled') === 'true') {
+        button.blur();
     }
 };
 
@@ -113,7 +126,7 @@ const StepKeys = ({ previousName, nextName }: StepKeysProps): ReactElement => {
                         className="daw-quiet-focusable h-full w-[72px] rounded-sm text-text-primary @max-[560px]/setlist:w-10"
                         aria-label={previousLabel}
                         aria-disabled={previousName === undefined}
-                        onClick={() => stepToSong(previousName, previousItem)}
+                        onClick={(event) => stepToSong(event, previousName, previousItem)}
                     >
                         <SkipBack className="size-4 fill-current" aria-hidden="true" />
                     </Button>
@@ -125,7 +138,7 @@ const StepKeys = ({ previousName, nextName }: StepKeysProps): ReactElement => {
                 className="daw-quiet-focusable h-full min-w-0 flex-1 gap-3 rounded-sm px-4 text-left text-text-primary @max-[560px]/setlist:w-10 @max-[560px]/setlist:flex-none @max-[560px]/setlist:px-0"
                 aria-label={nextLabel}
                 aria-disabled={nextName === undefined}
-                onClick={() => stepToSong(nextName, nextItem)}
+                onClick={(event) => stepToSong(event, nextName, nextItem)}
             >
                 <span className="min-w-0 flex-1 @max-[560px]/setlist:hidden">
                     <span className="block text-xs leading-4 text-text-tertiary">Next</span>

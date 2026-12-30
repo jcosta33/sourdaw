@@ -247,18 +247,16 @@ describe('SetlistPanel', () => {
             expect(step).toHaveBeenCalledTimes(1);
         });
 
-        it.each(endPresses)('leaves a pointer’s focus on "$key" when its press ends the set', ({ key, step, to }) => {
+        it.each(endPresses)('lets the focus go when a pointer press on "$key" ends the set', ({ key, step, to }) => {
             seed({ items: threeSongs, currentIndex: 1 });
             stepTo(step, to);
             render(<SetlistPanel />);
             const button = screen.getByRole('button', { name: key });
-            const blur = vi.spyOn(button, 'blur');
             fireEvent.pointerDown(button);
             act(() => button.focus());
             fireEvent.click(button, { detail: 1 });
             expect(button).toHaveAttribute('aria-disabled', 'true');
-            expect(blur).not.toHaveBeenCalled();
-            expect(document.activeElement).toBe(button);
+            expect(document.activeElement).toBe(document.body);
         });
 
         it('keeps a key’s focus when the set moves on to its end by itself', () => {
@@ -506,10 +504,8 @@ describe('SetlistPanel', () => {
             act(() => row.focus());
         };
 
-        const spaceIsLeftUnclaimed = (row: HTMLElement): void => {
-            expect(fireEvent.keyDown(row, { key: ' ' })).toBe(true);
-            expect(goToItem).not.toHaveBeenCalled();
-        };
+        // A key press reports false once something has claimed it.
+        const spaceIsLeftUnclaimed = (row: HTMLElement): boolean => fireEvent.keyDown(row, { key: ' ' });
 
         it.each([
             { place: 'number', find: (row: HTMLElement) => within(row).getByText('2') },
@@ -524,7 +520,8 @@ describe('SetlistPanel', () => {
         ])('is left for the transport after a press on the $place', ({ find }) => {
             const [, row] = renderRows();
             pressAndFocus(find(row), row);
-            spaceIsLeftUnclaimed(row);
+            expect(spaceIsLeftUnclaimed(row)).toBe(true);
+            expect(goToItem).not.toHaveBeenCalled();
         });
 
         it('is left for the transport after a drag that leaves the row focused', () => {
@@ -537,22 +534,29 @@ describe('SetlistPanel', () => {
             fireEvent.drop(second, { dataTransfer });
             fireEvent.dragEnd(first);
             expect(reorderSetlistItems).toHaveBeenCalledWith(0, 1);
-            spaceIsLeftUnclaimed(first);
+            expect(screen.getAllByRole('row')[1]).toBe(first);
+            expect(document.activeElement).toBe(first);
+            expect(spaceIsLeftUnclaimed(first)).toBe(true);
+            expect(goToItem).not.toHaveBeenCalled();
         });
 
         it('is left for the transport after a press on a row a key had focused', () => {
             const [, row] = renderRows();
             act(() => row.focus());
             fireEvent.pointerDown(row);
-            spaceIsLeftUnclaimed(row);
+            expect(spaceIsLeftUnclaimed(row)).toBe(true);
+            expect(goToItem).not.toHaveBeenCalled();
         });
 
         it('is still left for the transport when the window comes back to the row', () => {
             const [, row] = renderRows();
             pressAndFocus(row, row);
+            // A window losing the focus blurs the row and leaves it the active element.
+            fireEvent.focusOut(row);
             fireEvent.keyDown(document.body, { key: 'Meta' });
             fireEvent.focusIn(row);
-            spaceIsLeftUnclaimed(row);
+            expect(spaceIsLeftUnclaimed(row)).toBe(true);
+            expect(goToItem).not.toHaveBeenCalled();
         });
 
         it('goes to the row again once a key gives it the focus back', () => {
@@ -642,12 +646,23 @@ describe('SetlistPanel', () => {
         it('does not move when the pointer presses a Remove key that a key had focused', () => {
             seed({ items: threeSongs });
             render(<SetlistPanel />);
-            vi.mocked(removeSetlistItem).mockImplementationOnce(() => seed({ items: [threeSongs[0]!, threeSongs[2]!] }));
+            vi.mocked(removeSetlistItem).mockImplementationOnce(() =>
+                seed({ items: [threeSongs[0]!, threeSongs[2]!] })
+            );
             const remove = screen.getByRole('button', { name: 'Remove Middle' });
             act(() => remove.focus());
             fireEvent.pointerDown(remove);
             fireEvent.click(remove, { detail: 1 });
             expect(document.activeElement).toBe(document.body);
+        });
+
+        it('moves to the next row when a press with no key or pointer removes a song after a mouse press', () => {
+            seed({ items: threeSongs });
+            render(<SetlistPanel />);
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Add setlist item' }));
+            removeByPressing('Middle', [threeSongs[0]!, threeSongs[2]!]);
+            expect(document.activeElement).toBe(screen.getAllByRole('row')[1]);
+            expect(document.activeElement).toHaveTextContent('Closer');
         });
 
         // An undo takes a song away without any press in the panel.
@@ -667,6 +682,33 @@ describe('SetlistPanel', () => {
             const target = find(screen.getAllByRole('row')[1]!);
             fireEvent.pointerDown(target);
             act(() => target.focus());
+            undoTo([threeSongs[0]!, threeSongs[2]!]);
+            expect(document.activeElement).toBe(document.body);
+        });
+
+        it.each([
+            {
+                how: 'focused',
+                reach: (control: HTMLElement) => {
+                    fireEvent.pointerDown(control);
+                    act(() => control.focus());
+                },
+            },
+            {
+                how: 'pressed after a key had focused it',
+                reach: (control: HTMLElement) => {
+                    act(() => control.focus());
+                    fireEvent.pointerDown(control);
+                },
+            },
+        ])('does not follow a song when the window comes back to a control the pointer $how', ({ reach }) => {
+            seed({ items: threeSongs });
+            render(<SetlistPanel />);
+            const stopAfter = screen.getByRole('button', { name: 'Stop after Middle' });
+            reach(stopAfter);
+            fireEvent.focusOut(stopAfter);
+            fireEvent.keyDown(document.body, { key: 'Meta' });
+            fireEvent.focusIn(stopAfter);
             undoTo([threeSongs[0]!, threeSongs[2]!]);
             expect(document.activeElement).toBe(document.body);
         });

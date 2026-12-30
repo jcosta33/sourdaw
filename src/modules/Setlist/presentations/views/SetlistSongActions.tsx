@@ -7,6 +7,7 @@ import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
 
+import { type SetlistItem } from '../../stores/setlistStore';
 import { removeSetlistItem } from '../../useCases/setlist/removeSetlistItem';
 import { reorderSetlistItems } from '../../useCases/setlist/reorderSetlistItems';
 
@@ -42,13 +43,19 @@ const moveSong = (event: MouseEvent<HTMLButtonElement>, fromIndex: number, toInd
 };
 
 type SetlistSongActionsProps = {
-    itemId: string;
-    name: string;
+    item: SetlistItem;
     index: number;
     isLast: boolean;
+    /** Follow this song's focus through a removal that no pointer pressed. */
+    onRemoveWithoutPointer: () => void;
 };
 
-export const SetlistSongActions = ({ itemId, name, index, isLast }: SetlistSongActionsProps): ReactElement => (
+export const SetlistSongActions = ({
+    item,
+    index,
+    isLast,
+    onRemoveWithoutPointer,
+}: SetlistSongActionsProps): ReactElement => (
     <div className={REVEAL_CLASS_NAME}>
         <Tooltip>
             <TooltipTrigger asChild>
@@ -91,10 +98,14 @@ export const SetlistSongActions = ({ itemId, name, index, isLast }: SetlistSongA
                 <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`Remove ${name}`}
+                    aria-label={`Remove ${item.name}`}
                     onClick={(event) => {
                         event.stopPropagation();
-                        removeSetlistItem(itemId);
+                        // A screen reader presses with no key, so an earlier mouse press would still speak for it.
+                        if (event.detail === 0) {
+                            onRemoveWithoutPointer();
+                        }
+                        removeSetlistItem(item.id);
                     }}
                 >
                     <Trash2 className="size-3.5" aria-hidden="true" />

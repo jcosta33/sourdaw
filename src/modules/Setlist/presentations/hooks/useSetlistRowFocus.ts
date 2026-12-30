@@ -43,47 +43,39 @@ export const useSetlistRowFocus = ({
     onBlur,
     onActivate,
 }: SetlistRowFocusInput) => {
-    const rowFocusedByPointerRef = useRef(false);
+    // The row, or the control in it, whose focus the pointer gave or has since pressed.
+    const pointerFocusedRef = useRef<Element | null>(null);
 
     // A press inside the element that has the focus moves no focus, so no focus event would tell of it.
     const handlePointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-        const row = event.currentTarget;
-        if (!row.contains(document.activeElement)) {
+        const focused = document.activeElement;
+        if (!event.currentTarget.contains(focused)) {
             return;
         }
         onPointerTakeover();
-        if (document.activeElement === row) {
-            rowFocusedByPointerRef.current = true;
-        }
+        pointerFocusedRef.current = focused;
     };
 
     const handleFocus = (event: FocusEvent<HTMLDivElement>): void => {
-        const byPointer = lastInputWasPointer();
-        if (event.target !== event.currentTarget) {
-            if (!byPointer) {
-                onKeyboardFocus();
-            }
-            return;
+        if (lastInputWasPointer()) {
+            pointerFocusedRef.current = event.target;
         }
-        // A window coming back focuses the row again, which leaves a pointer's focus the pointer's.
-        if (byPointer) {
-            rowFocusedByPointerRef.current = true;
-        }
-        if (!rowFocusedByPointerRef.current) {
+        // A window coming back focuses the element again, which leaves a pointer's focus the pointer's.
+        if (pointerFocusedRef.current !== event.target) {
             onKeyboardFocus();
         }
     };
 
     const handleBlur = (event: FocusEvent<HTMLDivElement>): void => {
-        if (event.target === event.currentTarget && !isFocusStillOn(event.target)) {
-            rowFocusedByPointerRef.current = false;
+        if (event.target === pointerFocusedRef.current && !isFocusStillOn(event.target)) {
+            pointerFocusedRef.current = null;
         }
         onBlur(event);
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
         // Unclaimed, Space reaches the transport, as it does past a button the pointer focused.
-        if (event.key === ' ' && rowFocusedByPointerRef.current) {
+        if (event.key === ' ' && pointerFocusedRef.current === event.currentTarget) {
             return;
         }
         handleRovingRowKeyDown(event, 'vertical', onActivate);

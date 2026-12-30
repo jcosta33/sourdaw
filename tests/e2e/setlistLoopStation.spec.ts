@@ -99,20 +99,20 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             await page.keyboard.press('Space');
             await expect(play).toHaveAttribute('aria-label', 'Pause');
 
-            // The press that reaches the end of the set leaves the key focused and unavailable.
+            // The press that reaches the end of the set makes the key unavailable, and lets its focus go.
             const next = page.getByRole('button', { name: /^Next, / });
             await next.click();
             await expect(next).toBeDisabled();
-            await expect(next).toBeFocused();
+            await expect(next).not.toBeFocused();
             await page.keyboard.press('Space');
             await expect(play).toHaveAttribute('aria-label', 'Play');
         });
 
         test('Auto-advance, Count-in and Add share a second line in a narrow panel', async ({ page }) => {
             const toolbar = page.getByRole('toolbar', { name: 'Setlist' });
-            // About the panel's width in a 900px window.
-            await toolbar.evaluate((element) => element.parentElement?.style.setProperty('width', '390px'));
-            await expect(toolbar).toHaveCSS('width', '390px');
+            // A little narrower than the panel in a 900px window.
+            await toolbar.evaluate((element) => element.parentElement?.style.setProperty('width', '380px'));
+            await expect(toolbar).toHaveCSS('width', '380px');
 
             const middleOf = async (target: Locator): Promise<number> => {
                 const box = await target.boundingBox();
