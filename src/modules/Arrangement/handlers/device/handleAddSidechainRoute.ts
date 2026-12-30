@@ -4,6 +4,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
+import { captureSidechainRouteCommitValidation } from '../../useCases/device/captureSidechainRouteCommitValidation';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 import { describeClapDetectorRoute, resolveClapDetectorRoute } from './resolveClapDetectorRoute';
@@ -164,7 +165,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
             throw new Error('Sidechain route arguments conflict with current project state');
         }
     },
-    execute: (action) => {
+    execute: (action, context) => {
         if (action.payload.clapDetector !== undefined) {
             const route = resolveClapDetectorRoute(action);
             return route && !tracksAreProtected(action) ? addSidechainRouteSnapshot(route) : { status: 'conflict' };
@@ -176,7 +177,12 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         if (resolution.status === 'conflict') {
             return { status: 'conflict' };
         }
-        return addSidechainRouteSnapshot(resolution.route);
+        const commitValidation = captureSidechainRouteCommitValidation(resolution.route, context);
+        const result = addSidechainRouteSnapshot(resolution.route);
+        if (result.status !== 'written' || !commitValidation) {
+            return result;
+        }
+        return { ...result, commitValidation };
     },
     describe: (action) => {
         if (action.payload.clapDetector !== undefined) {

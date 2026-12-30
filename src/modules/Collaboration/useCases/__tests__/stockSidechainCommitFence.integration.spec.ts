@@ -8,7 +8,13 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, isAppActionConflictError, redo, undo } from '#/modules/Command/useCases';
+import {
+    executeAppAction,
+    executeAppActionBatch,
+    isAppActionConflictError,
+    redo,
+    undo,
+} from '#/modules/Command/useCases';
 import { actionHistoryStore, agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     getCrdtDoc,
@@ -228,6 +234,135 @@ describe('stock sidechain commit authority during peer device removal', () => {
             stopObserving();
             sync.stop();
         }
+    });
+
+    it('commits Add while preserving a compatible peer gain edit applied after route staging', async () => {
+        const beforeHistory = structuredClone(root().actionHistory);
+        const beforeUndoCount = undoHistoryStore.value?.past.length ?? 0;
+        const peerGain = 0.41;
+        const peer = change(clone(root()), (draft) => {
+            const target = draft.tracks.tracks.find((track) => track.id === TARGET_ID);
+            if (!target) {
+                throw new Error('Expected the peer target track');
+            }
+            target.gain = peerGain;
+        });
+        const preparationEntered = Promise.withResolvers<void>();
+        const releasePreparation = Promise.withResolvers<undefined>();
+        const applied = Promise.withResolvers<void>();
+        const events: string[] = [];
+        let stagedAuthority: ReturnType<typeof observeAuthority> | undefined;
+        let appliedAuthority: ReturnType<typeof observeAuthority> | undefined;
+        let appliedGain: number | undefined;
+        const persistErrors: unknown[] = [];
+        const sync = new AutomergeSync(
+            { getConnectedPeerIds: () => [], sendCrdtSync: () => undefined },
+            {
+                prepareSyncPersistence: () => {
+                    preparationEntered.resolve();
+                    return releasePreparation.promise;
+                },
+                onSyncApplied: () => {
+                    events.push('peer-applied');
+                    appliedAuthority = observeAuthority();
+                    appliedGain = root().tracks.tracks.find((track) => track.id === TARGET_ID)?.gain;
+                    applied.resolve();
+                },
+                onPersistError: (error) => persistErrors.push(error),
+            }
+        );
+        const stopObserving = sidechainStore.subscribe((state) => {
+            if (state?.routes.some((route) => route.id === ROUTE.id) && events.length === 0) {
+                events.push('staged');
+                stagedAuthority = observeAuthority();
+            }
+        });
+
+        try {
+            for (const syncMessageBase64 of createPeerSyncMessages({ remote: peer, local: root() })) {
+                sync.receiveSync({ peerId: 'stock-routing-peer', docId: 'root', syncMessageBase64 });
+            }
+            await preparationEntered.promise;
+            const outcome = executeAppAction(
+                { type: 'addSidechainRoute', payload: routePayload() },
+                {
+                    onCommitted: () => {
+                        events.push('local-committed');
+                    },
+                }
+            ).then(
+                () => ({ status: 'committed' as const }),
+                (error: unknown) => ({ status: 'refused' as const, error })
+            );
+            releasePreparation.resolve(undefined);
+
+            await applied.promise;
+            const result = await outcome;
+            const persistence = await sync.flushPersistence();
+            flushAutomergeStorageWrites();
+            const diagnostics = JSON.stringify({ events, result, persistence, persistErrors });
+
+            expect(stagedAuthority, diagnostics).toEqual({
+                deviceIds: [TARGET_DEVICE_ID, OTHER_DEVICE_ID],
+                routes: [],
+                history: beforeHistory,
+                repair: null,
+            });
+            expect(appliedAuthority, diagnostics).toEqual(stagedAuthority);
+            expect(appliedGain, diagnostics).toBe(peerGain);
+            expect(result.status, diagnostics).toBe('committed');
+            expect(events, diagnostics).toEqual(['staged', 'peer-applied', 'local-committed']);
+            expectSettledRoutes([ROUTE]);
+            expect(root().tracks.tracks.find((track) => track.id === TARGET_ID)?.gain).toBe(peerGain);
+            expect(trackStore.value?.tracks.find((track) => track.id === TARGET_ID)?.gain).toBe(peerGain);
+            expect(root().actionHistory.entries.slice(0, -1)).toEqual(beforeHistory.entries);
+            expect(root().actionHistory.entries.at(-1)).toMatchObject({ actionKind: 'addSidechainRoute' });
+            expect(undoHistoryStore.value?.past).toHaveLength(beforeUndoCount + 1);
+        } finally {
+            releasePreparation.resolve(undefined);
+            stopObserving();
+            sync.stop();
+        }
+    });
+
+    it('admits an Add whose stock device was created by an earlier member of the same batch', async () => {
+        const deviceId = 'batch-created-stock-compressor';
+        const route = { ...ROUTE, targetDeviceId: deviceId };
+        const result = await executeAppActionBatch([
+            {
+                type: 'addDevice',
+                payload: {
+                    trackId: TARGET_ID,
+                    deviceId,
+                    deviceType: 'builtin-sidechain-compressor',
+                    expectedDeviceIds: [TARGET_DEVICE_ID, OTHER_DEVICE_ID],
+                    expectedFrozen: false,
+                },
+            },
+            { type: 'addSidechainRoute', payload: { ...routePayload(), targetDeviceId: deviceId } },
+        ]);
+
+        expect(result.status).toBe('committed');
+        expectSettledRoutes([route]);
+        const deviceIds = root()
+            .tracks.tracks.find((track) => track.id === TARGET_ID)
+            ?.devices.map((device) => device.id);
+        expect(deviceIds).toEqual([TARGET_DEVICE_ID, OTHER_DEVICE_ID, deviceId]);
+    });
+
+    it('admits a batch that intentionally clears its new stock route before commit', async () => {
+        const before = owners();
+        const result = await executeAppActionBatch(
+            [
+                { type: 'addSidechainRoute', payload: routePayload() },
+                { type: 'removeSidechainRoute', payload: routePayload() },
+            ],
+            { requireCompensation: true }
+        );
+
+        expect(result.status).toBe('committed');
+        expectSettledRoutes([]);
+        expect(owners()).toEqual(before);
     });
 
     it('preserves exact raw and projected owners through legal stock Add, Clear and both Undo/Redo pairs', async () => {
