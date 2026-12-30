@@ -1,8 +1,6 @@
 import { Fragment, type ReactElement } from 'react';
 
-import { ChevronDown } from 'lucide-react';
-
-import { Button } from '#/components/ui/button';
+import { DawPickButton } from '#/components/daw/DawPickButton';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -12,8 +10,6 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
-import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type CrustStreamingPreset } from '../../models/CrustPatch';
 import {
@@ -48,19 +44,7 @@ export const CrustTargetMenu = ({
             <span className="text-[11px] text-text-tertiary">Target</span>
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                    <Button
-                        type="button"
-                        variant="bare"
-                        size="bare"
-                        aria-label={`Loudness target: ${label}${loudness}`}
-                        className={cn(
-                            'daw-recess flex h-7 items-center gap-1.5 whitespace-nowrap rounded-sm pl-2.5 pr-1.5 text-xs focus-visible:ring-1 focus-visible:ring-ring',
-                            FORCED_EDGE_CLASS_NAME
-                        )}
-                    >
-                        {label}
-                        <ChevronDown className="size-3 text-text-tertiary" aria-hidden="true" />
-                    </Button>
+                    <DawPickButton aria-label={`Loudness target: ${label}${loudness}`}>{label}</DawPickButton>
                 </DropdownMenuTrigger>
                 {/* The menu dismisses itself on Escape; the press stops there instead of reaching the window. */}
                 <DropdownMenuContent align="start" onEscapeKeyDown={(event) => event.stopPropagation()}>
