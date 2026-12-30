@@ -604,9 +604,10 @@ describe('a planner measurement draws on the run budgets', () => {
         expect(consumedBudget()).toEqual({});
         const [preview] = previews;
         expect(preview?.status).toBe('previewed');
-        if (preview?.status === 'previewed') {
-            expect(() => preview.workspace.getProjectDocument()).toThrow('released');
+        if (preview?.status !== 'previewed') {
+            throw new Error('Expected a previewed workspace.');
         }
+        expect(() => preview.workspace.getProjectDocument()).toThrow('released');
     });
 
     // Red when settling stops trusting the renders that ran over the renders that were planned.
@@ -1818,7 +1819,28 @@ function describeNoSampleData(title: string, builders: Readonly<Record<string, C
 const EXPLAIN_QUESTION = 'how loud is the mix';
 
 describe('Clip Gain navigation on the hosted wire', () => {
-    it.each(['explain', 'plan'] as const)('keeps Clip Gain guidance scoped to Explain through %s', async (mode) => {
+    it.each([
+        {
+            mode: 'explain',
+            hasGuidance: true,
+            proposes: false,
+            expectedTools: [
+                'agent_command-index_search',
+                'analysis_measure',
+                'answer_respond',
+                'command_batch_decline',
+                'project_query',
+                'recipe_discover',
+            ],
+        },
+        {
+            mode: 'plan',
+            hasGuidance: false,
+            proposes: true,
+            expectedTools: expect.arrayContaining(['answer_respond', 'command_batch_propose']),
+        },
+    ] as const)('keeps Clip Gain guidance scoped to Explain through $mode', async (row) => {
+        const { mode, hasGuidance, proposes, expectedTools } = row;
         await selectHostedDialect('openAiCompatible');
         const inference = await vi.importActual<typeof import('../llmOrchestration/inference')>(
             '../llmOrchestration/inference'
@@ -1869,22 +1891,12 @@ describe('Clip Gain navigation on the hosted wire', () => {
         expect(body.messages[0]?.role).toBe('system');
         const guidance =
             'Select a clip and open its Inspector. In Gain, use Clip Gain to adjust the selected clip independently of the track fader.';
-        expect(body.messages[0]?.content.includes(guidance)).toBe(mode === 'explain');
+        expect(body.messages[0]?.content.includes(guidance)).toBe(hasGuidance);
         const toolNames = body.tools.map((tool) => tool.function.name);
         expect(toolNames).toContain('answer_respond');
-        expect(toolNames.includes('command_batch_propose')).toBe(mode === 'plan');
-        if (mode === 'explain') {
-            expect(toolNames.toSorted()).toEqual([
-                'agent_command-index_search',
-                'analysis_measure',
-                'answer_respond',
-                'command_batch_decline',
-                'project_query',
-                'recipe_discover',
-            ]);
-        } else {
-            expect(body.messages[0]?.content).toContain('End with command.batch.propose only.');
-        }
+        expect(toolNames.includes('command_batch_propose')).toBe(proposes);
+        expect(toolNames.toSorted()).toEqual(expectedTools);
+        expect(body.messages[0]?.content.includes('End with command.batch.propose only.')).toBe(proposes);
 
         expect(agentRunStore.value?.runs.at(-1)).toMatchObject({ mode, phase: 'completed' });
         expect(chatStore.value?.messages.at(-1)).toMatchObject({ role: 'assistant', content: reply });
