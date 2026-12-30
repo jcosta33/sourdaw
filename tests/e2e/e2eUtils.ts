@@ -262,6 +262,18 @@ export async function choose_view_entry(root: Page | Frame | FrameLocator, testI
     await root.getByTestId(testId).click();
 }
 
+/** Macros is a view of the browser panel, asked for from the View menu, which also opens the panel. */
+export async function open_browser_macros(page: Page): Promise<void> {
+    const menu = await open_view_menu(page);
+    await menu.getByRole('menuitem', { name: 'Macros…' }).click();
+}
+
+/** Project Settings is a view of the browser panel, asked for from the menu on the project's name. */
+export async function open_browser_project_settings(page: Page): Promise<void> {
+    await page.getByRole('button', { name: /^Project menu: / }).click();
+    await page.getByRole('menuitem', { name: 'Project Settings…' }).click();
+}
+
 /**
  * The status bar keeps the engine figures and the project links in the card behind its audio key.
  * Opens the card when it is closed and returns it.

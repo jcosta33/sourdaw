@@ -949,7 +949,7 @@ describe('what marks the column’s state', () => {
     it('keeps the rows 1px free of the display’s edge', () => {
         render(<Rig />);
 
-        expect(screen.getByRole('list').parentElement).toHaveClass('daw-screen', 'p-px');
+        expect(screen.getByRole('list').parentElement).toHaveClass('daw-screen', 'px-px', 'pt-px');
     });
 
     it('gives the display the edge a display has under forced colours', () => {

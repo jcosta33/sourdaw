@@ -5,6 +5,7 @@ import { readStylesheet } from '#/styles/testing/readStylesheet';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { ROW_HEIGHT, getPianoRollRowTop } from '../../helpers/pianoRollConstants';
+import { createPianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 import { usePianoRollRenderer } from '../usePianoRollRenderer';
 
 const mocks = vi.hoisted(() => {
@@ -53,14 +54,12 @@ vi.mock('#/utils/UI/resolveToken', () => ({
 type RendererDeps = Parameters<typeof usePianoRollRenderer>[0];
 
 type PianoRollTestTokenName =
-    | '--color-bg-overlay'
-    | '--color-bg-panel'
-    | '--color-piano-roll-grid-subdivision'
-    | '--color-piano-roll-grid-black-key'
-    | '--color-piano-roll-grid-beat'
-    | '--color-piano-roll-grid-row'
-    | '--color-piano-roll-grid-c-row'
-    | '--color-piano-roll-grid-bar';
+    | '--color-piano-roll-row'
+    | '--color-piano-roll-row-shaded'
+    | '--color-piano-roll-line-row'
+    | '--color-piano-roll-line-snap'
+    | '--color-piano-roll-line-beat'
+    | '--color-piano-roll-line-bar';
 
 const tokenSource = readStylesheet('src/styles/tokens.css');
 const uncommentedTokenSource = tokenSource.replaceAll(/\/\*[\s\S]*?\*\//gu, '');
@@ -96,14 +95,12 @@ const resolveDeclaredToken = (declarations: Record<string, string>, name: string
 };
 
 const readPianoRollTestTokens = (declarations: Record<string, string>): Record<PianoRollTestTokenName, string> => ({
-    '--color-bg-overlay': resolveDeclaredToken(declarations, '--color-bg-overlay'),
-    '--color-bg-panel': resolveDeclaredToken(declarations, '--color-bg-panel'),
-    '--color-piano-roll-grid-subdivision': resolveDeclaredToken(declarations, '--color-piano-roll-grid-subdivision'),
-    '--color-piano-roll-grid-black-key': resolveDeclaredToken(declarations, '--color-piano-roll-grid-black-key'),
-    '--color-piano-roll-grid-beat': resolveDeclaredToken(declarations, '--color-piano-roll-grid-beat'),
-    '--color-piano-roll-grid-row': resolveDeclaredToken(declarations, '--color-piano-roll-grid-row'),
-    '--color-piano-roll-grid-c-row': resolveDeclaredToken(declarations, '--color-piano-roll-grid-c-row'),
-    '--color-piano-roll-grid-bar': resolveDeclaredToken(declarations, '--color-piano-roll-grid-bar'),
+    '--color-piano-roll-row': resolveDeclaredToken(declarations, '--color-piano-roll-row'),
+    '--color-piano-roll-row-shaded': resolveDeclaredToken(declarations, '--color-piano-roll-row-shaded'),
+    '--color-piano-roll-line-row': resolveDeclaredToken(declarations, '--color-piano-roll-line-row'),
+    '--color-piano-roll-line-snap': resolveDeclaredToken(declarations, '--color-piano-roll-line-snap'),
+    '--color-piano-roll-line-beat': resolveDeclaredToken(declarations, '--color-piano-roll-line-beat'),
+    '--color-piano-roll-line-bar': resolveDeclaredToken(declarations, '--color-piano-roll-line-bar'),
 });
 
 const lightPianoRollTestTokens = readPianoRollTestTokens(lightTokenDeclarations);
@@ -112,12 +109,14 @@ const isPianoRollTestToken = (token: string): token is PianoRollTestTokenName =>
 
 // chromatic + unfolded → 128 rows, pitches 127..0 top-to-bottom.
 // The canvas covers the viewport, so its width comes from the scroll
-// container: clientWidth 400 - PITCH_RAIL_WIDTH(40) = 360 visible pixels.
-// height = 128 * 16 + RULER(22) = 2070. At scrollLeft 0 the drawn slice starts
-// at beat 0, so note x = startBeat * 10, y = (127 - pitch) * 16.
+// container: clientWidth 426 - PITCH_RAIL_WIDTH(66) = 360 visible pixels.
+// height = 128 * 16 + RULER(18) = 2066. At scrollLeft 0 the drawn slice starts
+// at beat 0, so a note is painted at x = startBeat * 10 + 0.5 and
+// y = (127 - pitch) * 16 + 0.5.
 const BEAT_W = 10;
 const VIEWPORT_W = 360;
-const PITCH_RAIL_W = 40;
+const PITCH_RAIL_W = 66;
+const CONTENT_H = 2066;
 
 const rowY = (pitch: number): number => (127 - pitch) * 16;
 
@@ -150,6 +149,8 @@ const runTick = (): void => {
 
 const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
     canvasRef: { current: document.createElement('canvas') },
+    rulerRef: { current: document.createElement('canvas') },
+    pointed: createPianoRollPointedSignal(),
     scrollRef: scrollContainer(),
     notes: [],
     clipId: 'clip-1',
@@ -203,56 +204,36 @@ describe('usePianoRollRenderer', () => {
 
         const canvas = deps.canvasRef.current!;
         expect(canvas.width).toBe(VIEWPORT_W);
-        expect(canvas.height).toBe(2070);
+        expect(canvas.height).toBe(CONTENT_H);
         expect(canvas.style.width).toBe(`${VIEWPORT_W}px`);
         expect(canvas.style.height).toBe('');
     });
 
     const captureDrawnGrid = () => {
-        type Stroke = { style: string; from: [number, number]; to: [number, number] };
-        const strokes: Stroke[] = [];
-        let path: Array<[number, number]> = [];
-        vi.spyOn(ctx, 'beginPath').mockImplementation(() => {
-            path = [];
-        });
-        vi.spyOn(ctx, 'moveTo').mockImplementation((x, y) => {
-            path = [[x, y]];
-        });
-        vi.spyOn(ctx, 'lineTo').mockImplementation((x, y) => {
-            path.push([x, y]);
-        });
-        vi.spyOn(ctx, 'stroke').mockImplementation(() => {
-            const from = path[0];
-            const to = path[1];
-            const style = ctx.strokeStyle;
-            if (from !== undefined && to !== undefined && typeof style === 'string') {
-                strokes.push({ style, from, to });
-            }
-        });
-        const rowFills: Array<{ y: number; style: string }> = [];
-        vi.spyOn(ctx, 'fillRect').mockImplementation((_x, y, width, height) => {
+        type Fill = { x: number; y: number; width: number; height: number; style: string };
+        const fills: Fill[] = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, width, height) => {
             const style = ctx.fillStyle;
-            if (width === VIEWPORT_W * 2 && height === ROW_HEIGHT && typeof style === 'string') {
-                rowFills.push({ y, style });
+            if (typeof style === 'string') {
+                fills.push({ x, y, width, height, style });
             }
         });
 
-        const deps = buildDeps({ beatWidth: 40, gridSnap: 0.25 });
+        // At 48px a beat the snap lines of a quarter beat are 12px apart, so all of them are drawn.
+        const deps = buildDeps({ beatWidth: 48, gridSnap: 0.25 });
         renderHook(() => usePianoRollRenderer(deps));
         runTick();
 
         const noteAreaHeight = 128 * ROW_HEIGHT;
-        const verticalGrid = strokes.filter(
-            (stroke) => stroke.from[0] === stroke.to[0] && stroke.from[1] === 0 && stroke.to[1] === noteAreaHeight
-        );
-        const horizontalGrid = strokes.filter(
-            (stroke) => stroke.from[1] === stroke.to[1] && stroke.from[0] === 0 && stroke.to[0] === VIEWPORT_W * 2
-        );
+        const cacheFill = (y: number, height: number): string | undefined =>
+            fills.find((fill) => fill.width === VIEWPORT_W * 2 && fill.height === height && fill.y === y)?.style;
         return {
-            lineAtX: (x: number): string | undefined => verticalGrid.find((stroke) => stroke.from[0] === x)?.style,
-            stylesAtY: (y: number): string[] =>
-                horizontalGrid.filter((stroke) => stroke.from[1] === y).map((stroke) => stroke.style),
-            rowFills,
+            lineAtX: (x: number): string | undefined =>
+                fills.find((fill) => fill.x === x && fill.y === 0 && fill.width === 1 && fill.height === noteAreaHeight)
+                    ?.style,
+            /** The 1px line along the bottom of the row that ends at `bottom`. */
+            rowLineAt: (bottom: number): string | undefined => cacheFill(bottom - 1, 1),
+            rowFillAt: (top: number): string | undefined => cacheFill(top, ROW_HEIGHT),
         };
     };
 
@@ -262,11 +243,10 @@ describe('usePianoRollRenderer', () => {
         );
         const drawn = captureDrawnGrid();
 
-        const subdivisionStyle = drawn.lineAtX(10);
-        const beatStyle = drawn.lineAtX(40);
-        const barStyle = drawn.lineAtX(160);
-        const rowStyle = drawn.stylesAtY(16)[0];
-        const cRowStyle = drawn.stylesAtY(128).at(-1);
+        const snapStyle = drawn.lineAtX(12);
+        const beatStyle = drawn.lineAtX(48);
+        const barStyle = drawn.lineAtX(192);
+        const rowStyle = drawn.rowLineAt(16);
 
         const parseColor = (value: string | undefined): { rgb: [number, number, number]; alpha: number } => {
             const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
@@ -292,11 +272,13 @@ describe('usePianoRollRenderer', () => {
             };
             return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
         };
-        const background = parseColor(lightPianoRollTestTokens['--color-bg-overlay']).rgb;
-        // WCAG contrast after compositing a drawn token's alpha onto the light
-        // overlay token. This is a token-composite oracle, not a measurement of
-        // painted pixels.
-        const tokenCompositeContrast = (style: string | undefined): number => {
+        const plainRow = lightPianoRollTestTokens['--color-piano-roll-row'];
+        const shadedRow = lightPianoRollTestTokens['--color-piano-roll-row-shaded'];
+        // WCAG contrast after compositing a drawn token's alpha onto a light row
+        // colour. This is a token-composite oracle, not a measurement of painted
+        // pixels.
+        const tokenCompositeContrast = (style: string | undefined, under: string): number => {
+            const background = parseColor(under).rgb;
             const { rgb, alpha } = parseColor(style);
             const composited = rgb.map((value, index) =>
                 Math.round(alpha * value + (1 - alpha) * background[index]!)
@@ -306,48 +288,43 @@ describe('usePianoRollRenderer', () => {
             return (lighter + 0.05) / (darker + 0.05);
         };
 
-        const subdivisionContrast = tokenCompositeContrast(subdivisionStyle);
-        const rowContrast = tokenCompositeContrast(rowStyle);
-        const beatContrast = tokenCompositeContrast(beatStyle);
-        const cRowContrast = tokenCompositeContrast(cRowStyle);
-        const barContrast = tokenCompositeContrast(barStyle);
-        expect(subdivisionContrast).toBeGreaterThanOrEqual(1.8);
-        expect(rowContrast).toBeGreaterThanOrEqual(2);
-        expect(beatContrast).toBeGreaterThanOrEqual(2.5);
-        expect(cRowContrast).toBeGreaterThanOrEqual(3);
-        expect(barContrast).toBeGreaterThanOrEqual(3.5);
-        expect(rowContrast).toBeGreaterThan(subdivisionContrast);
-        expect(beatContrast).toBeGreaterThan(rowContrast);
-        expect(cRowContrast).toBeGreaterThan(beatContrast);
-        expect(barContrast).toBeGreaterThan(cRowContrast);
+        for (const row of [plainRow, shadedRow]) {
+            const snapContrast = tokenCompositeContrast(snapStyle, row);
+            const rowContrast = tokenCompositeContrast(rowStyle, row);
+            const beatContrast = tokenCompositeContrast(beatStyle, row);
+            const barContrast = tokenCompositeContrast(barStyle, row);
+            expect(snapContrast).toBeGreaterThanOrEqual(1.8);
+            expect(rowContrast).toBeGreaterThanOrEqual(2);
+            expect(beatContrast).toBeGreaterThanOrEqual(2.5);
+            expect(barContrast).toBeGreaterThanOrEqual(3.5);
+            expect(rowContrast).toBeGreaterThan(snapContrast);
+            expect(beatContrast).toBeGreaterThan(rowContrast);
+            expect(barContrast).toBeGreaterThan(beatContrast);
+        }
         // Pitch 126 (F#) is the first black-key row (row 1 -> y 16); pitch 125 (F)
         // is a white-key row (row 2 -> y 32) and must have no row fill.
-        const blackKeyRowFill = drawn.rowFills.find((fill) => fill.y === 16)?.style;
-        expect(blackKeyRowFill).toBe(lightPianoRollTestTokens['--color-piano-roll-grid-black-key']);
-        expect(tokenCompositeContrast(blackKeyRowFill)).toBeGreaterThan(1.08);
-        expect(drawn.rowFills.find((fill) => fill.y === 32)).toBeUndefined();
+        expect(drawn.rowFillAt(16)).toBe(shadedRow);
+        expect(tokenCompositeContrast(drawn.rowFillAt(16), plainRow)).toBeGreaterThan(1.08);
+        expect(drawn.rowFillAt(32)).toBeUndefined();
     });
 
-    it('keeps the prior dark piano-roll grid alphas as rendered ink when resolveToken uses its fallback', () => {
+    it('draws the grid in the dark theme tokens when every token resolves to its fallback', () => {
         // Supplying the fallback path is the point: the rendered grid ink must
         // equal the dark alphas the fallback declares, not light-theme ink.
         vi.mocked(resolveToken).mockImplementation((_token, fallback) => fallback);
         const drawn = captureDrawnGrid();
 
-        // The production fallback literals are written without spaces, while the
-        // token declarations write the same rgba colour with spaces; compare the
-        // normalized colour strings.
+        // Compare the colour strings without regard to how each is spaced.
         const withoutWhitespace = (value: string | undefined): string | undefined => value?.replaceAll(/\s+/gu, '');
         const expectDarkInk = (actual: string | undefined, token: PianoRollTestTokenName): void => {
             expect(withoutWhitespace(actual)).toBe(withoutWhitespace(darkPianoRollTestTokens[token]));
         };
-        expectDarkInk(drawn.lineAtX(10), '--color-piano-roll-grid-subdivision');
-        expectDarkInk(drawn.lineAtX(40), '--color-piano-roll-grid-beat');
-        expectDarkInk(drawn.lineAtX(160), '--color-piano-roll-grid-bar');
-        expectDarkInk(drawn.stylesAtY(16)[0], '--color-piano-roll-grid-row');
-        expectDarkInk(drawn.stylesAtY(128).at(-1), '--color-piano-roll-grid-c-row');
-        expectDarkInk(drawn.rowFills.find((fill) => fill.y === 16)?.style, '--color-piano-roll-grid-black-key');
-        expect(drawn.rowFills.find((fill) => fill.y === 32)).toBeUndefined();
+        expectDarkInk(drawn.lineAtX(12), '--color-piano-roll-line-snap');
+        expectDarkInk(drawn.lineAtX(48), '--color-piano-roll-line-beat');
+        expectDarkInk(drawn.lineAtX(192), '--color-piano-roll-line-bar');
+        expectDarkInk(drawn.rowLineAt(16), '--color-piano-roll-line-row');
+        expectDarkInk(drawn.rowFillAt(16), '--color-piano-roll-row-shaded');
+        expect(drawn.rowFillAt(32)).toBeUndefined();
     });
 
     it('paints the live lasso in the scrolled note frame until the path is cleared', () => {
@@ -464,8 +441,8 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        // Beat 35 at beatWidth 10 → content x 350, +1 for the note's inset.
-        expect(roundRect).toHaveBeenCalledWith(351, rowY(60) + 1, 18, 14, 2);
+        // Beat 35 at beatWidth 10 → content x 350, painted half a pixel in.
+        expect(roundRect).toHaveBeenCalledWith(350.5, rowY(60) + 0.5, 19, 14, 2);
         // devicePixelRatio 1, translated left by the scroll offset, so content
         // x 350 lands 50px into a canvas that starts at content x 300.
         expect(setTransform).toHaveBeenLastCalledWith(1, 0, 0, 1, -300, 0);
@@ -512,8 +489,8 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        expect(roundRect).toHaveBeenCalledWith(351, rowY(60) + 1, 18, 14, 2);
-        expect(roundRect).not.toHaveBeenCalledWith(30_001, rowY(60) + 1, 18, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(350.5, rowY(60) + 0.5, 19, 14, 2);
+        expect(roundRect).not.toHaveBeenCalledWith(30_000.5, rowY(60) + 0.5, 19, 14, 2);
     });
 
     it('paints the visible overhang of short primary and opened notes while culling offscreen notes', () => {
@@ -537,9 +514,9 @@ describe('usePianoRollRenderer', () => {
         renderHook(() => usePianoRollRenderer(deps));
         runTick();
 
-        expect(roundRect).toHaveBeenCalledWith(301, rowY(60) + 1, 4, 14, 2);
-        expect(roundRect).toHaveBeenCalledWith(301, rowY(65) + 1, 4, 14, 2);
-        expect(roundRect).not.toHaveBeenCalledWith(291, rowY(61) + 1, 4, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(300.5, rowY(60) + 0.5, 3, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(300.5, rowY(65) + 0.5, 3, 14, 2);
+        expect(roundRect).not.toHaveBeenCalledWith(290.5, rowY(61) + 0.5, 3, 14, 2);
     });
 
     // A viewport-relative canvas that does not treat the scroll offset as a
@@ -576,7 +553,7 @@ describe('usePianoRollRenderer', () => {
         runTick();
         const cacheWidth = VIEWPORT_W * 2;
         const rebuilds = (): number =>
-            fillRect.mock.calls.filter((call) => call[2] === cacheWidth && call[3] === 2070).length;
+            fillRect.mock.calls.filter((call) => call[2] === cacheWidth && call[3] === CONTENT_H).length;
         expect(rebuilds()).toBe(1);
 
         // Inside the cached window: 40 frames of scrolling, no rebuild.
@@ -618,17 +595,23 @@ describe('usePianoRollRenderer', () => {
         expect(drawImage).toHaveBeenCalledTimes(1);
     });
 
-    it('repaints the cached grid bar labels in the app sans font once fonts finish loading', () => {
+    it('repaints the ruler bar labels in the app sans font once fonts finish loading', () => {
         let sansFamily = "'First Sans', sans-serif";
         vi.mocked(resolveToken).mockImplementation((token, fallback) =>
             token === '--font-sans' ? sansFamily : fallback
         );
         const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
         Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const firstBarFonts: string[] = [];
+        vi.spyOn(ctx, 'fillText').mockImplementation((text) => {
+            if (text === '1') {
+                firstBarFonts.push(ctx.font);
+            }
+        });
         const deps = buildDeps();
         renderHook(() => usePianoRollRenderer(deps));
         runTick();
-        expect(ctx.font).toContain('First Sans');
+        expect(firstBarFonts.at(-1)).toContain('First Sans');
 
         sansFamily = "'Later Sans', sans-serif";
         ctx.font = '';
@@ -637,7 +620,7 @@ describe('usePianoRollRenderer', () => {
         });
         runTick();
 
-        expect(ctx.font).toContain('Later Sans');
+        expect(firstBarFonts.at(-1)).toContain('Later Sans');
         Reflect.deleteProperty(document, 'fonts');
     });
 
@@ -652,7 +635,7 @@ describe('usePianoRollRenderer', () => {
         const grid = gridCanvases()[0]!;
         expect(grid.style.display).toBe('none');
         expect(drawImage.mock.calls.at(-1)?.[0]).toBe(grid);
-        expect([grid.width, grid.height]).toEqual([VIEWPORT_W * 2, 2070]);
+        expect([grid.width, grid.height]).toEqual([VIEWPORT_W * 2, CONTENT_H]);
 
         deps = { ...deps, rowHeight: 8 };
         rerender();
@@ -661,7 +644,7 @@ describe('usePianoRollRenderer', () => {
         expect(gridCanvases()).toHaveLength(1);
         expect(gridCanvases()[0]).toBe(grid);
         expect(drawImage.mock.calls.at(-1)?.[0]).toBe(grid);
-        expect([grid.width, grid.height]).toEqual([VIEWPORT_W * 2, 1046]);
+        expect([grid.width, grid.height]).toEqual([VIEWPORT_W * 2, 1042]);
 
         unmount();
 
@@ -673,7 +656,7 @@ describe('usePianoRollRenderer', () => {
         Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
         const fillRect = vi.spyOn(ctx, 'fillRect');
         const rebuilds = (): number =>
-            fillRect.mock.calls.filter((call) => call[2] === VIEWPORT_W * 2 && call[3] === 2070).length;
+            fillRect.mock.calls.filter((call) => call[2] === VIEWPORT_W * 2 && call[3] === CONTENT_H).length;
         const deps = buildDeps();
         renderHook(() => usePianoRollRenderer(deps));
         runTick();
@@ -750,15 +733,23 @@ describe('usePianoRollRenderer', () => {
             openedClipNotes: { 'clip-2': secondary },
         };
         const { rerender } = renderHook(() => usePianoRollRenderer(deps));
-        const rect = (beat: number, pitch: number): number[] => [beat * 10 + 1, rowY(pitch) + 1, 18, 14, 2];
+        const rect = (beat: number, pitch: number): number[] => [beat * 10 + 0.5, rowY(pitch) + 0.5, 19, 14, 2];
+        // The edge is stroked inside the fill.
+        const edge = (beat: number, pitch: number, width: number): number[] => [
+            beat * 10 + 0.5 + width / 2,
+            rowY(pitch) + 0.5 + width / 2,
+            19 - width,
+            14 - width,
+            2 - width / 2,
+        ];
         runTick();
         expect(roundRect).toHaveBeenCalledWith(...rect(2, 60));
         expect(roundRect).toHaveBeenCalledWith(...rect(4, 65));
-        expect(strokes).toContainEqual({ rect: rect(2, 60), width: 1 });
-        expect(strokes).toContainEqual({ rect: rect(4, 65), width: 1 });
-        expect(strokes).toContainEqual({ rect: rect(12, 67), width: 0.5 });
-        expect(roundRect).not.toHaveBeenCalledWith(91, rowY(50) + 1, 8, 14, 2);
-        expect(roundRect).not.toHaveBeenCalledWith(101, rowY(51) + 1, 8, 14, 2);
+        expect(strokes).toContainEqual({ rect: edge(2, 60, 1.5), width: 1.5 });
+        expect(strokes).toContainEqual({ rect: edge(4, 65, 1.5), width: 1.5 });
+        expect(strokes).toContainEqual({ rect: edge(12, 67, 1), width: 1 });
+        expect(roundRect).not.toHaveBeenCalledWith(90.5, rowY(50) + 0.5, 9, 14, 2);
+        expect(roundRect).not.toHaveBeenCalledWith(100.5, rowY(51) + 0.5, 9, 14, 2);
         runTick();
         expect(drawImage).toHaveBeenCalledTimes(1);
 
@@ -802,8 +793,8 @@ describe('usePianoRollRenderer', () => {
         });
         renderHook(() => usePianoRollRenderer(deps));
         runTick();
-        expect(deps.canvasRef.current!.height).toBe(22 + 128 * height);
-        expect(roundRect).toHaveBeenCalledWith(21, 67 * height + 1, 18, height - 2, 2);
+        expect(deps.canvasRef.current!.height).toBe(18 + 128 * height);
+        expect(roundRect).toHaveBeenCalledWith(20.5, 67 * height + 0.5, 19, height - 2, 2);
     });
 
     it('draws each active note of the clip at its beat/pitch cell', () => {
@@ -818,7 +809,7 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        expect(roundRect).toHaveBeenCalledWith(21, rowY(60) + 1, 18, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(20.5, rowY(60) + 0.5, 19, 14, 2);
     });
 
     it('renders the drag preview offset instead of the committed position during a move', () => {
@@ -836,8 +827,8 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        expect(roundRect).toHaveBeenCalledWith(31, rowY(62) + 1, 18, 14, 2);
-        expect(roundRect).not.toHaveBeenCalledWith(21, rowY(60) + 1, 18, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(30.5, rowY(62) + 0.5, 19, 14, 2);
+        expect(roundRect).not.toHaveBeenCalledWith(20.5, rowY(60) + 0.5, 19, 14, 2);
     });
 
     it('applies a duration override during a right-edge resize preview', () => {
@@ -862,7 +853,7 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        expect(roundRect).toHaveBeenCalledWith(21, rowY(60) + 1, 38, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(20.5, rowY(60) + 0.5, 39, 14, 2);
     });
 
     describe('silent region shading', () => {
@@ -880,41 +871,69 @@ describe('usePianoRollRenderer', () => {
             };
         };
 
+        // Grid lines sit where the window's edges do, so only the fills in the veil's and the edge
+        // lines' own colours tell the shading apart.
+        const recordSilentFills = (): number[][] => {
+            const silentStyles = new Set(['#000000', '#f0ece7']);
+            const fills: number[][] = [];
+            vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, width, height) => {
+                if (typeof ctx.fillStyle === 'string' && silentStyles.has(ctx.fillStyle)) {
+                    fills.push([x, y, width, height]);
+                }
+            });
+            return fills;
+        };
+
         it('shades from the clip end to the right edge of the drawn grid', () => {
-            const fillRect = vi.spyOn(ctx, 'fillRect');
+            const fills = recordSilentFills();
             withClip({ endBeat: 16 });
             renderHook(() => usePianoRollRenderer(buildDeps({ beatWidth: 10 })));
 
             runTick();
 
-            expect(fillRect).toHaveBeenCalledWith(160, 0, 200, NOTE_AREA_H);
-            expect(fillRect).toHaveBeenCalledWith(160, 0, 1, NOTE_AREA_H);
+            expect(fills).toContainEqual([160, 0, 200, NOTE_AREA_H]);
+            expect(fills).toContainEqual([160, 0, 1, NOTE_AREA_H]);
+        });
+
+        it('draws no parting strip for a note that starts where the clip has ended', () => {
+            const fillRect = vi.spyOn(ctx, 'fillRect');
+            withClip({ endBeat: 16 });
+            const notes = [
+                { id: 'inside', pitch: 60, startBeat: 2, duration: 2, velocity: 100 },
+                { id: 'outside', pitch: 60, startBeat: 16, duration: 2, velocity: 100 },
+            ];
+            renderHook(() => usePianoRollRenderer(buildDeps({ beatWidth: 10, notes })));
+
+            runTick();
+
+            expect(fillRect).toHaveBeenCalledWith(19.5, rowY(60) + 0.5, 1.5, 14);
+            expect(fillRect).not.toHaveBeenCalledWith(159.5, rowY(60) + 0.5, 1.5, 14);
         });
 
         it('shades before the window start when the clip is left-trimmed', () => {
-            const fillRect = vi.spyOn(ctx, 'fillRect');
+            const fills = recordSilentFills();
             withClip({ endBeat: 16, midiOffsetBeats: 2 });
             renderHook(() => usePianoRollRenderer(buildDeps()));
 
             runTick();
 
-            expect(fillRect).toHaveBeenCalledWith(0, 0, 20, NOTE_AREA_H);
-            expect(fillRect).toHaveBeenCalledWith(180, 0, 180, NOTE_AREA_H);
+            expect(fills).toContainEqual([0, 0, 20, NOTE_AREA_H]);
+            expect(fills).toContainEqual([180, 0, 180, NOTE_AREA_H]);
         });
 
         it('shades from the loop end while the clip loops', () => {
-            const fillRect = vi.spyOn(ctx, 'fillRect');
+            const fills = recordSilentFills();
             withClip({ endBeat: 16, loopEnabled: true, loopLength: 8 });
             renderHook(() => usePianoRollRenderer(buildDeps()));
 
             runTick();
 
-            expect(fillRect).toHaveBeenCalledWith(80, 0, 280, NOTE_AREA_H);
-            expect(fillRect).toHaveBeenCalledWith(80, 0, 1, NOTE_AREA_H);
+            expect(fills).toContainEqual([80, 0, 280, NOTE_AREA_H]);
+            expect(fills).toContainEqual([80, 0, 1, NOTE_AREA_H]);
         });
 
         it('carries a trimmed loop back by its anchor advance, with a line at each edge', () => {
-            const fillRect = vi.spyOn(ctx, 'fillRect');
+            const fills = recordSilentFills();
             // Trimmed 2 beats past the anchor: the window is [3 - 2, 3 - 2 + 8).
             withClip({
                 startBeat: 4,
@@ -928,20 +947,20 @@ describe('usePianoRollRenderer', () => {
 
             runTick();
 
-            expect(fillRect).toHaveBeenCalledWith(0, 0, 10, NOTE_AREA_H);
-            expect(fillRect).toHaveBeenCalledWith(10, 0, 1, NOTE_AREA_H);
-            expect(fillRect).toHaveBeenCalledWith(90, 0, 270, NOTE_AREA_H);
-            expect(fillRect).toHaveBeenCalledWith(90, 0, 1, NOTE_AREA_H);
+            expect(fills).toContainEqual([0, 0, 10, NOTE_AREA_H]);
+            expect(fills).toContainEqual([10, 0, 1, NOTE_AREA_H]);
+            expect(fills).toContainEqual([90, 0, 270, NOTE_AREA_H]);
+            expect(fills).toContainEqual([90, 0, 1, NOTE_AREA_H]);
         });
 
         it('ignores a stale loop anchor while the loop is off', () => {
-            const fillRect = vi.spyOn(ctx, 'fillRect');
+            const fills = recordSilentFills();
             withClip({ startBeat: 4, endBeat: 20, midiOffsetBeats: 3, loopEnabled: false, loopOriginBeat: 2 });
             renderHook(() => usePianoRollRenderer(buildDeps()));
 
             runTick();
 
-            expect(fillRect).toHaveBeenCalledWith(0, 0, 30, NOTE_AREA_H);
+            expect(fills).toContainEqual([0, 0, 30, NOTE_AREA_H]);
         });
 
         it('paints under the notes of other open clips, which play by their own span', () => {
@@ -973,8 +992,8 @@ describe('usePianoRollRenderer', () => {
 
             runTick();
 
-            const shadeCall = fillRect.mock.calls.findIndex((args) => args[0] === 160 && args[3] === NOTE_AREA_H);
-            const noteCall = roundRect.mock.calls.findIndex((args) => args[0] === 201);
+            const shadeCall = fillRect.mock.calls.findIndex((args) => args[0] === 160 && args[2] === 200);
+            const noteCall = roundRect.mock.calls.findIndex((args) => args[0] === 200.5);
             expect(shadeCall).toBeGreaterThanOrEqual(0);
             expect(noteCall).toBeGreaterThanOrEqual(0);
             expect(fillRect.mock.invocationCallOrder[shadeCall]).toBeLessThan(
@@ -983,13 +1002,13 @@ describe('usePianoRollRenderer', () => {
         });
 
         it('shades nothing for a clip without a finite span', () => {
-            const fillRect = vi.spyOn(ctx, 'fillRect');
+            const fills = recordSilentFills();
             withClip({ endBeat: undefined });
             renderHook(() => usePianoRollRenderer(buildDeps()));
 
             runTick();
 
-            expect(fillRect).not.toHaveBeenCalledWith(expect.anything(), 0, expect.anything(), NOTE_AREA_H);
+            expect(fills).toEqual([]);
         });
     });
 
@@ -1002,7 +1021,7 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        expect(roundRect).toHaveBeenCalledWith(11, rowY(60) + 1, 18, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(10.5, rowY(60) + 0.5, 19, 14, 2);
     });
 
     it('draws the rubber-band rectangle with a dashed stroke', () => {
@@ -1033,7 +1052,7 @@ describe('usePianoRollRenderer', () => {
     });
 
     it('draws ghost notes from other MIDI tracks only when the toggle is on', () => {
-        const roundRect = vi.spyOn(ctx, 'roundRect');
+        const fillRect = vi.spyOn(ctx, 'fillRect');
         mocks.midiState = {
             notesByClipId: {
                 'clip-ghost': [{ id: 'g1', pitch: 70, startBeat: 0, duration: 1, velocity: 100 }],
@@ -1054,13 +1073,13 @@ describe('usePianoRollRenderer', () => {
         const deps = buildDeps({ showGhostNotes: true });
         renderHook(() => usePianoRollRenderer(deps));
         runTick();
-        expect(roundRect).toHaveBeenCalledWith(1, rowY(70) + 1, 8, 14, 2);
+        expect(fillRect).toHaveBeenCalledWith(1, rowY(70) + 7, 8, 1.5);
 
-        roundRect.mockClear();
+        fillRect.mockClear();
         const depsOff = buildDeps({ showGhostNotes: false });
         renderHook(() => usePianoRollRenderer(depsOff));
         runTick();
-        expect(roundRect).not.toHaveBeenCalledWith(1, rowY(70) + 1, 8, 14, 2);
+        expect(fillRect).not.toHaveBeenCalledWith(1, rowY(70) + 7, 8, 1.5);
     });
 
     it('draws notes of other simultaneously opened clips', () => {
@@ -1085,7 +1104,7 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        expect(roundRect).toHaveBeenCalledWith(41, rowY(65) + 1, 18, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(40.5, rowY(65) + 0.5, 19, 14, 2);
     });
 
     it('applies drag preview offsets to secondary opened clip notes during drag', () => {
@@ -1120,7 +1139,90 @@ describe('usePianoRollRenderer', () => {
 
         runTick();
 
-        expect(roundRect).toHaveBeenCalledWith(61, rowY(66) + 1, 18, 14, 2);
+        expect(roundRect).toHaveBeenCalledWith(60.5, rowY(66) + 0.5, 19, 14, 2);
+    });
+
+    it('sizes the ruler canvas to the viewport and repaints it only for a new horizontal offset', () => {
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        const rulerGrounds = (): number[] =>
+            fillRect.mock.calls.filter((call) => call[2] === VIEWPORT_W && call[3] === 18).map((call) => call[0]);
+        const scrollRef = scrollContainer(0);
+        const ruler = document.createElement('canvas');
+        const deps = buildDeps({ scrollRef, rulerRef: { current: ruler } });
+        const { result, rerender } = renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+
+        expect([ruler.width, ruler.height]).toEqual([VIEWPORT_W, 18]);
+        expect(ruler.style.width).toBe(`${VIEWPORT_W}px`);
+        expect(rulerGrounds()).toEqual([0]);
+
+        rerender();
+        result.current();
+        runTick();
+        expect(rulerGrounds()).toEqual([0]);
+
+        scrollRef.current.scrollLeft = 40;
+        runTick();
+        expect(rulerGrounds()).toEqual([0, 40]);
+    });
+
+    it('paints the ruler shifted by the horizontal scroll', () => {
+        let transform: unknown[] = [];
+        const groundTransforms: unknown[][] = [];
+        vi.spyOn(ctx, 'setTransform').mockImplementation((...args: unknown[]) => {
+            transform = args;
+        });
+        vi.spyOn(ctx, 'fillRect').mockImplementation((_x, _y, width, height) => {
+            if (width === VIEWPORT_W && height === 18) {
+                groundTransforms.push(transform);
+            }
+        });
+        renderHook(() => usePianoRollRenderer(buildDeps({ scrollRef: scrollContainer(40) })));
+
+        runTick();
+
+        expect(groundTransforms).toEqual([[1, 0, 0, 1, -40, 0]]);
+    });
+
+    it('shows the ruler canvas at its backing height when 18px is not a whole number of device pixels', () => {
+        vi.stubGlobal('devicePixelRatio', 1.25);
+        const ruler = document.createElement('canvas');
+        renderHook(() => usePianoRollRenderer(buildDeps({ rulerRef: { current: ruler } })));
+
+        runTick();
+
+        expect([ruler.height, ruler.style.height]).toEqual([23, '18.4px']);
+    });
+
+    it('repaints with lighter ends on the note the pointer is over', () => {
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        const deps = buildDeps({ notes: [{ id: 'n1', pitch: 60, startBeat: 2, duration: 4, velocity: 100 }] });
+        const pointed = createPianoRollPointedSignal();
+        renderHook(() => usePianoRollRenderer({ ...deps, pointed }));
+        runTick();
+        expect(fillRect).not.toHaveBeenCalledWith(20.5, rowY(60) + 0.5, 4, 14);
+
+        pointed.set({ pitch: 60, noteId: 'n1' });
+        runTick();
+
+        expect(fillRect).toHaveBeenCalledWith(20.5, rowY(60) + 0.5, 4, 14);
+        expect(fillRect).toHaveBeenCalledWith(55.5, rowY(60) + 0.5, 4, 14);
+    });
+
+    it('frames a dragged note in ink', () => {
+        const edges: unknown[] = [];
+        vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            edges.push(ctx.strokeStyle);
+        });
+        const deps = buildDeps({
+            notes: [{ id: 'n1', pitch: 60, startBeat: 2, duration: 2, velocity: 100 }],
+            dragPreviewRef: { current: { noteIds: new Set(['n1']), beatDelta: 1, pitchDelta: 0 } },
+        });
+        renderHook(() => usePianoRollRenderer(deps));
+
+        runTick();
+
+        expect(edges).toEqual(['#f0ece7']);
     });
 
     it('cancels the animation frame loop on unmount', () => {
