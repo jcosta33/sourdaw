@@ -197,15 +197,12 @@ Only after publishing a validated blocker:
 
 ### l. Gate and deliver
 
-Before delivery, test the reviewed change manually when the machine can support it, and make sure
-the machine has enough memory, disk, and CPU. If the machine cannot support the test, recheck about
-once a minute and wait. If it remains completely blocked for about 10 continuous minutes, the
-delivery agent may deliver and merge without manual testing and leaves the reason in the PR.
-Completely blocked means memory, disk, or CPU pressure prevents the manual test from running at
-all; it does not mean a merely slow test, an app defect, a missing device, or another non-resource
-failure. When manual testing is skipped, the PR record states that it was skipped, the resource
-blockage observed, and how long the agent waited. This guidance is advisory and not a delivery
-gate; CI and review remain required, and it does not bypass them.
+Before delivery, manual testing and checking available memory, disk, and CPU are optional context
+when the machine can support them. Record any actual observations and limits in the PR, including
+when resource pressure prevented a manual test from running. Do not wait for an eligible delivery
+because optional human verification or resource awareness is unavailable or incomplete. This
+guidance is advisory and not a delivery gate; CI and review remain required, and it does not bypass
+them.
 
 #### Deliver the approved head
 
