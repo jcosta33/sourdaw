@@ -74,7 +74,7 @@ async function importSource(page: Page): Promise<void> {
 async function readClip(page: Page) {
     return page.evaluate(async (url) => {
         const { arrangement, transport }: typeof import('./persistedHydrationEntry') = await import(url);
-        const tracks = arrangement.trackStore.value?.tracks;
+        const tracks = arrangement.trackStore.value?.tracks.filter((track) => track.kind === 'audio');
         if (tracks?.length !== 1 || tracks[0].clips.length !== 1) {
             throw new Error('The imported single-track audio fixture is absent');
         }
@@ -230,6 +230,17 @@ test('WAV export repeats the original stereo period after dragging a looped audi
                 windows.push({ pass, channel, sourceStart, outputStart, signedMean, maximumDifference });
             }
         }
+    }
+    // The closing anti-click ramp occupies the last 144 frames at 48 kHz.
+    for (const channel of [0, 1] as const) {
+        let maximumDifference = 0;
+        for (let beforeEnd = 512; beforeEnd > 144; beforeEnd -= 1) {
+            const reference = baseline.channels[channel][48_000 - beforeEnd];
+            const actual = extended.channels[channel][CLIP_END_FRAME - beforeEnd];
+            expect(actual * Math.sign(LEVELS[1][channel]), `final plateau channel ${channel}`).toBeGreaterThan(0.02);
+            maximumDifference = Math.max(maximumDifference, Math.abs(actual - reference));
+        }
+        expect(maximumDifference, `final plateau phase, channel ${channel}`).toBeLessThan(1e-5);
     }
     expectSilence(extended, CLIP_END_FRAME, EXPORT_FRAMES);
     await info.attach('extended-loop-pcm-frame-windows', {
