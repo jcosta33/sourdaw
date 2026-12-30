@@ -4,6 +4,10 @@ const { resetProjectFileIoFixture, setProjectFileIoDesktopRuntime } = await vi.h
     async () => import('../../../../repositories/__tests__/projectFileIoTestFixture')
 );
 
+const readPause = vi.hoisted(() => ({
+    wait: null as (() => Promise<void>) | null,
+}));
+
 const capturedFile = vi.hoisted(() => ({
     blob: null as Blob | null,
     media: new Map<string, Blob>(),
@@ -15,6 +19,27 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         ...actual,
+        openCachedAudioBufferExport: (input: Parameters<typeof actual.openCachedAudioBufferExport>[0]) => {
+            const opened = actual.openCachedAudioBufferExport(input);
+            return {
+                release: opened.release,
+                exportBuffers: async () => {
+                    const buffers = await opened.exportBuffers();
+                    const reader = buffers['buf-snapshot'];
+                    if (reader && readPause.wait) {
+                        const wait = readPause.wait;
+                        buffers['buf-snapshot'] = {
+                            ...reader,
+                            readChannelSlice: async (channel, start, count) => {
+                                await wait();
+                                return reader.readChannelSlice(channel, start, count);
+                            },
+                        };
+                    }
+                    return buffers;
+                },
+            };
+        },
         getAudioContext: () => ({
             createBuffer: (numberOfChannels: number, length: number, sampleRate: number) => {
                 const channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
@@ -82,7 +107,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { trackStore, type MarkerStoreState } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
     cacheAudioBuffer,
@@ -274,6 +299,71 @@ describe('portableProjectRoundTrip integration', () => {
         removeCrdtDoc('root');
         agentProjectRepairStateStore.set(null);
         vi.unstubAllGlobals();
+    });
+
+    it('imports the captured project state when a marker is added during the audio read', async () => {
+        const samples = new Float32Array([0.25, -0.5, 0.75, -0.125]);
+        cacheAudioBuffer({ bufferId: 'buf-snapshot', buffer: makeAudioBuffer(samples) });
+        await executeAppAction({
+            type: 'addTrack',
+            payload: { id: 'track-snapshot', name: 'Snapshot', kind: 'audio', select: false },
+        });
+        await executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: 'clip-snapshot',
+                trackId: 'track-snapshot',
+                startBeat: 0,
+                endBeat: 4,
+                name: 'Snapshot Clip',
+                type: 'audio',
+                audioBufferId: 'buf-snapshot',
+            },
+        });
+        await executeAppAction({
+            type: 'addMarker',
+            payload: { markerId: 'marker-before', beat: 4, name: 'Before', color: '#aa0000' },
+        });
+        flushAutomergeStorageWrites();
+
+        let reached!: () => void;
+        let release!: () => void;
+        const reading = new Promise<void>((resolve) => { reached = resolve; });
+        const resume = new Promise<void>((resolve) => { release = resolve; });
+        readPause.wait = () => {
+            reached();
+            return resume;
+        };
+
+        const exporting = exportProjectFile();
+        try {
+            await reading;
+            expect(capturedFile.blob).toBeNull();
+            await executeAppAction({
+                type: 'addMarker',
+                payload: { markerId: 'marker-after', beat: 8, name: 'After', color: '#0000aa' },
+            });
+            const root = getCrdtDoc<{ markers: MarkerStoreState }>('root');
+            expect(root?.markers.markers.map((marker) => marker.id)).toEqual(['marker-before', 'marker-after']);
+        } finally {
+            release();
+            readPause.wait = null;
+        }
+        await expect(exporting).resolves.toBe('written');
+        expect(capturedFile.blob).not.toBeNull();
+
+        clearCachedAudioBuffers();
+        await clearAudioIdbStores();
+        projectStore.set(null);
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        const clip = trackStore.value?.tracks.find((track) => track.id === 'track-snapshot')
+            ?.clips.find((item) => item.id === 'clip-snapshot');
+        expect(clip?.audioBufferId).toBe('buf-snapshot');
+        const restoredRoot = getCrdtDoc<{ markers: MarkerStoreState }>('root');
+        expect(restoredRoot?.markers.markers.map((marker) => marker.id)).toEqual(['marker-before']);
+        const restored = getCachedAudioBuffer({ bufferId: 'buf-snapshot' });
+        expect(Array.from(restored?.getChannelData(0) ?? [])).toEqual(Array.from(samples));
     });
 
     it('exports and re-imports active, alternative, inactive-arrangement, frozen, and original media with zero missing assets', async () => {
