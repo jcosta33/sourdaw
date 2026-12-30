@@ -157,6 +157,40 @@ it(
 );
 
 it(
+    'reports a later hosted formatting region after an earlier line-count change', () => {
+        const f = fixture();
+        const settings = [
+            `first: '${'a'.repeat(35)}'`,
+            `second: '${'b'.repeat(35)}'`,
+            `third: '${'c'.repeat(35)}'`,
+            `fourth: '${'d'.repeat(35)}'`,
+        ].join(', ');
+        const source = [
+            `export const settings={${settings}}`,
+            'export const one = 1;',
+            'export const two = 2;',
+            'export const three = 3;',
+            'export const four = 4;',
+            'export const five = 5;',
+            'export const six = 6;',
+            'export const later=2',
+            '',
+        ].join('\n');
+        f.write('src/regions.ts', source);
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stdout + result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(result.stderr).toContain('preflight failed:\nprettier: preflight command failed: prettier');
+        expect(output).toContain('  - "export const later=2"');
+        expect(output).toContain('  + "export const later = 2;"');
+        expect(output).toMatch(/@@ -8(?:,1)? \+13(?:,1)? @@/u);
+        expect(readFileSync(join(f.root, 'src/regions.ts'), 'utf8')).toBe(source);
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
     'does not suggest formatting for hosted parser errors',
     () => {
         const f = fixture();
