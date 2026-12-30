@@ -28,14 +28,14 @@ import {
 
 const mocks = vi.hoisted(() => ({
     pickFiles: vi.fn(),
-    saveProjectBeforeReplacement: vi.fn(),
+    settleOutgoingProject: vi.fn(),
     beforeZipExtract: null as ((phase: string) => Promise<void>) | null,
 }));
 
 vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
     pickFiles: mocks.pickFiles,
-    saveProjectBeforeReplacement: mocks.saveProjectBeforeReplacement,
+    settleOutgoingProject: mocks.settleOutgoingProject,
 }));
 
 // jsdom lacks Worker transport; extraction still runs the production ZIP core.
@@ -297,7 +297,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.pickFiles.mockReset();
-        mocks.saveProjectBeforeReplacement.mockReset();
+        mocks.settleOutgoingProject.mockReset();
         mocks.beforeZipExtract = null;
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
@@ -330,7 +330,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
             stopAutosaves.push(stop);
             return stop;
         });
-        mocks.saveProjectBeforeReplacement.mockResolvedValue('save-closed-takes');
+        mocks.settleOutgoingProject.mockResolvedValue('save-closed-takes');
         notifications = [];
         confirms = [];
         const bus = createEventBus<{
@@ -376,10 +376,10 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         );
         mocks.pickFiles.mockResolvedValueOnce([file]);
         const save = Promise.withResolvers<'save-closed-takes'>();
-        mocks.saveProjectBeforeReplacement.mockReturnValueOnce(save.promise);
+        mocks.settleOutgoingProject.mockReturnValueOnce(save.promise);
 
         const pendingImport = runtime.picker.pickAndImportDawProject();
-        await vi.waitFor(() => expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(mocks.settleOutgoingProject).toHaveBeenCalledOnce());
 
         await expect(runtime.project.newProject('New Session', { outgoingProject: 'discard' })).resolves.toBe(true);
         await recordSuccessorEdit('New Master');
@@ -428,10 +428,10 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         mocks.pickFiles.mockResolvedValueOnce([dawFile]);
         mockNextBrowserPickedFile(sourdawFile);
         const save = Promise.withResolvers<'save-closed-takes'>();
-        mocks.saveProjectBeforeReplacement.mockReturnValueOnce(save.promise);
+        mocks.settleOutgoingProject.mockReturnValueOnce(save.promise);
 
         const pendingImport = runtime.picker.pickAndImportDawProject();
-        await vi.waitFor(() => expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(mocks.settleOutgoingProject).toHaveBeenCalledOnce());
 
         await expect(runtime.project.pickAndImportProjectFile()).resolves.toBe(true);
         await recordSuccessorEdit('Sourdaw Master');
@@ -487,10 +487,10 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         );
         mocks.pickFiles.mockResolvedValueOnce([file]);
         const save = Promise.withResolvers<'save-closed-takes'>();
-        mocks.saveProjectBeforeReplacement.mockReturnValueOnce(save.promise);
+        mocks.settleOutgoingProject.mockReturnValueOnce(save.promise);
 
         const pendingImport = runtime.picker.pickAndImportDawProject();
-        await vi.waitFor(() => expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(mocks.settleOutgoingProject).toHaveBeenCalledOnce());
 
         await expect(runtime.project.createFromTemplate('pop-song', { outgoingProject: 'discard' })).resolves.toBe(
             true
@@ -541,10 +541,10 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         );
         mocks.pickFiles.mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
         const firstSave = Promise.withResolvers<'save-closed-takes'>();
-        mocks.saveProjectBeforeReplacement.mockReturnValueOnce(firstSave.promise);
+        mocks.settleOutgoingProject.mockReturnValueOnce(firstSave.promise);
 
         const firstImport = runtime.picker.pickAndImportDawProject();
-        await vi.waitFor(() => expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(mocks.settleOutgoingProject).toHaveBeenCalledOnce());
 
         await expect(runtime.picker.pickAndImportDawProject()).resolves.toBe(true);
         await recordSuccessorEdit('Second Master');
@@ -661,7 +661,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         );
         mocks.pickFiles.mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
         const secondSave = Promise.withResolvers<'save-closed-takes'>();
-        mocks.saveProjectBeforeReplacement
+        mocks.settleOutgoingProject
             .mockResolvedValueOnce('save-closed-takes')
             .mockReturnValueOnce(secondSave.promise);
 
@@ -669,7 +669,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         await vi.waitFor(() => expect(firstReadBuffer).toHaveBeenCalledOnce());
 
         const secondImport = runtime.picker.pickAndImportDawProject();
-        await vi.waitFor(() => expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(mocks.settleOutgoingProject).toHaveBeenCalledTimes(2));
 
         firstDeferred!.resolve(dawProjectBytes('First Stale', 'First Track', true));
         await expect(firstImport).resolves.toBe(false);
@@ -704,10 +704,10 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         );
         mocks.pickFiles.mockResolvedValueOnce([file]);
         const save = Promise.withResolvers<'save-closed-takes'>();
-        mocks.saveProjectBeforeReplacement.mockReturnValueOnce(save.promise);
+        mocks.settleOutgoingProject.mockReturnValueOnce(save.promise);
 
         const pendingImport = runtime.picker.pickAndImportDawProject();
-        await vi.waitFor(() => expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(mocks.settleOutgoingProject).toHaveBeenCalledOnce());
 
         runtime.project.pendingProjectReplacements.withdraw();
         save.resolve('save-closed-takes');
@@ -846,7 +846,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         );
         mocks.pickFiles.mockResolvedValueOnce([firstFile]).mockResolvedValueOnce([secondFile]);
         const secondSave = Promise.withResolvers<'save-closed-takes'>();
-        mocks.saveProjectBeforeReplacement
+        mocks.settleOutgoingProject
             .mockResolvedValueOnce('save-closed-takes')
             .mockReturnValueOnce(secondSave.promise);
         const parseEntered = Promise.withResolvers<void>();
@@ -863,7 +863,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         await parseEntered.promise;
 
         const secondImport = runtime.picker.pickAndImportDawProject();
-        await vi.waitFor(() => expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledTimes(2));
+        await vi.waitFor(() => expect(mocks.settleOutgoingProject).toHaveBeenCalledTimes(2));
 
         parseGate.resolve();
         await expect(firstImport).resolves.toBe(false);
@@ -911,9 +911,9 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         await leaveEntered.promise;
         expect(runtime.projectStores.projectStore.value?.loading).toBe(true);
 
-        mocks.saveProjectBeforeReplacement.mockResolvedValueOnce('stay');
+        mocks.settleOutgoingProject.mockResolvedValueOnce('stay');
         await expect(runtime.picker.pickAndImportDawProject()).resolves.toBe(false);
-        expect(mocks.saveProjectBeforeReplacement).toHaveBeenCalledTimes(1);
+        expect(mocks.settleOutgoingProject).toHaveBeenCalledTimes(1);
 
         leaveGate.resolve();
         await expect(firstImport).resolves.toBe(true);
@@ -974,9 +974,9 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         runtime.commandStores.registerHandlerMap({ saveProject: getWorkspaceHandlers().saveProject });
         try {
             await seedBaselineProject('Open Baseline', 'Baseline Master');
-            const { saveProjectBeforeReplacement: actualSaveProjectBeforeReplacement } =
+            const { settleOutgoingProject: actualSettleOutgoingProject } =
                 await vi.importActual<typeof import('#/modules/Project/useCases')>('#/modules/Project/useCases');
-            mocks.saveProjectBeforeReplacement.mockImplementationOnce(actualSaveProjectBeforeReplacement);
+            mocks.settleOutgoingProject.mockImplementationOnce(actualSettleOutgoingProject);
 
             const hold = holdNextNativePreparation();
             const { file, readBuffer } = createDawProjectFile(
