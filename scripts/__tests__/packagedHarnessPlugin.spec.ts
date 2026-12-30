@@ -23,7 +23,7 @@ function captureMatch(source: string, pattern: RegExp, description: string): str
 }
 
 function extractRustTemplate(source: string, pattern: RegExp, description: string): string {
-    return captureMatch(source, pattern, description).replace(/\\([\\"nrt])/g, (_escape, character: string) => {
+    return captureMatch(source, pattern, description).replaceAll(/\\([\\"nrt])/g, (_escape, character: string) => {
         if (character === 'n') {
             return '\n';
         }
@@ -38,7 +38,7 @@ function extractRustTemplate(source: string, pattern: RegExp, description: strin
 }
 
 function renderRustFormat(template: string, values: Record<string, string | number>): string {
-    return template.replace(/\{(\w+)(:#x|:x)?\}/g, (placeholder, name: string, format: string | undefined) => {
+    return template.replaceAll(/\{(\w+)(:#x|:x)?\}/g, (placeholder, name: string, format: string | undefined) => {
         const value = values[name];
         if (value === undefined) {
             throw new Error(`missing value for ${placeholder}`);
