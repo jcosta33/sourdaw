@@ -67,7 +67,7 @@ const fillHistory = (): void => {
 
 /** What the urgent live region holds, which is what a screen reader has been given to say. */
 const spokenUrgently = (container: HTMLElement): string[] =>
-    Array.from(container.querySelectorAll('[role="alert"][aria-live] > span'), (node) => node.textContent ?? '');
+    Array.from(container.querySelectorAll('[role="alert"][aria-live] > span'), (node) => node.textContent);
 
 describe('NotificationToast beside the open history', () => {
     beforeEach(() => {
