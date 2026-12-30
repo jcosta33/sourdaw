@@ -117,7 +117,7 @@ export const getAutomationParameterOptions = (
         if (exactLane || param.id === 'gain' || param.id === 'pan' || param.id.startsWith('send:')) {
             return !exactLane;
         }
-        return !findEquivalentAutomationLane(param.id, trackLanes, devices, { trackId, storedDevices: trackDevices });
+        return !findEquivalentAutomationLane(param.id, trackLanes, devices, { storedDevices: trackDevices });
     });
 };
 
@@ -146,12 +146,14 @@ export function findEquivalentAutomationLane<Lane extends { parameterId: string 
     targetId: string,
     lanes: readonly Lane[],
     devices: readonly AutomationTargetDevice[],
-    context?: string | { trackId: string; storedDevices: PickerTrack['devices'] }
+    context?: string | { storedDevices: PickerTrack['devices'] }
 ): Lane | undefined {
-    const storedDevices =
-        typeof context === 'object'
-            ? context.storedDevices
-            : (trackStore.value?.tracks.find((track) => track.id === context)?.devices ?? []);
+    let storedDevices: PickerTrack['devices'];
+    if (typeof context === 'object') {
+        storedDevices = context.storedDevices;
+    } else {
+        storedDevices = trackStore.value?.tracks.find((track) => track.id === context)?.devices ?? [];
+    }
     const candidates = devices.flatMap((device, index) => {
         const storedDevice = storedDevices[index];
         const id = device.id ?? (storedDevice?.type === device.type ? storedDevice.id : null);
