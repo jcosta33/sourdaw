@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement } from 'react';
 
-import { cn } from '#/utils/Styles';
+import { cn } from '#/utils/Styles/cn';
 
 import { drawBeatLines, drawTemplatePicture } from '../components/templatePictures/drawTemplatePicture';
 import { getTemplatePicture } from '../components/templatePictures/templatePictures';
