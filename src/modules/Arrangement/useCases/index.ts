@@ -59,6 +59,7 @@ export { getLegacyTrimInverseReplayFailure } from './getLegacyTrimInverseReplayF
 export { setTrackGain } from './setTrackGainPan/setTrackGain';
 export { clampTrackGain } from './setTrackGainPan/clampTrackGain';
 export { setTrackPan } from './setTrackGainPan/setTrackPan';
+export { trackPanPayloadValidators } from './setTrackGainPan/trackPanPayloadValidators';
 export { setTrackColor } from './setTrackGainPan/setTrackColor';
 export { setTrackNotes } from './setTrackGainPan/setTrackNotes';
 

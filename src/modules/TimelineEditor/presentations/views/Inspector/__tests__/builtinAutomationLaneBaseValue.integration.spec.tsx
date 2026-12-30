@@ -311,6 +311,39 @@ describe('Built-in automation lane missing base value reconciliation', () => {
         expect(afterUndo.root).toEqual(initial.root);
     });
 
+    it('creates a send lane once and undoes and redoes it without changing routing', async () => {
+        const source = {
+            ...createTrack({ id: 'source', name: 'Guitar', kind: 'audio' }),
+            sends: [{ busId: 'room', level: 0.4, preFader: false }],
+        };
+        const bus = createTrack({ id: 'room', name: 'Room', kind: 'bus' });
+        setTrackStoreState({ ...defaultTrackState, tracks: [source, bus] });
+        const option = getAutomationParameterOptions(source.id, []).find((candidate) => candidate.id === 'send:room');
+        expect(option).toEqual({ id: 'send:room', name: 'Send: Room', min: 0, max: 1 });
+        if (!option) {
+            throw new Error('Missing send option');
+        }
+
+        addAutomationLaneWithBaseValue(source.id, option.id, option.name);
+        await vi.waitFor(() => {
+            expect(automationStore.value?.lanes).toHaveLength(1);
+        });
+        expect(automationStore.value?.lanes[0]).toMatchObject({
+            trackId: source.id,
+            parameterId: 'send:room',
+            minValue: 0,
+            maxValue: 1,
+            points: [],
+        });
+        addAutomationLaneWithBaseValue(source.id, option.id, option.name);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        await act(() => commandUseCases.undo());
+        expect(automationStore.value?.lanes).toEqual([]);
+        await act(() => commandUseCases.redo());
+        expect(automationStore.value?.lanes).toHaveLength(1);
+        expect(trackStore.value?.tracks.find((track) => track.id === source.id)?.sends).toEqual(source.sends);
+    });
+
     it('records one undo step when adding a saved-parameter lane via addAutomationLaneWithBaseValue, undoing the lane alone', async () => {
         const initialGain = trackStore.value!.tracks[0]!.gain;
         const nextGain = initialGain - 0.3;

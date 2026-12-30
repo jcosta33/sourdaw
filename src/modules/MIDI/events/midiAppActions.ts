@@ -197,10 +197,8 @@ export type MidiAppAction =
     | { type: 'transposeNotes'; payload: { clipId: string; semitones: number; noteIds?: string[] } }
     | {
           type: 'humanizeNotes';
-          // `seed`/`velocityAmount` are optional and captured by the handler on
-          // first execute, replayed on redo — kept in sync with
-          // AiRuntime/models/RuntimeAction.ts.
-          payload: { clipId: string; amount: number; velocityAmount?: number; seed?: number };
+          // Omitted note IDs retain the legacy clip-wide jitter on replay.
+          payload: { clipId: string; amount: number; velocityAmount?: number; seed?: number; noteIds?: string[] };
       }
     | { type: 'invertNotes'; payload: { clipId: string } }
     | { type: 'retrogradeNotes'; payload: { clipId: string } }

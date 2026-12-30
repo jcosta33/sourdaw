@@ -568,6 +568,8 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
     registerProjectSlotProjections();
     const { registerProjectLifecycle } = await import('#/app/registerProjectLifecycle');
     registerProjectLifecycle();
+    const { initInputMonitoringProjectAccess } = await import('#/app/initInputMonitoringProjectAccess');
+    initInputMonitoringProjectAccess();
     const { registerDeviceEnginePorts } = await import('#/app/registerDeviceEnginePorts');
     registerDeviceEnginePorts();
     const { registerSupportingServicePorts } = await import('#/app/registerSupportingServicePorts');

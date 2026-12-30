@@ -91,7 +91,7 @@ export type {
     AudioGraphStepWrite,
     AudioGraphHoldWrite,
     AudioGraphParameterWrite,
-} from './audioGraph/AudioGraphTargets';
+} from './AudioGraph/AudioGraphTargets';
 
 export type {
     NativeModAssignmentRow,
@@ -106,8 +106,8 @@ export type {
     AudioGraphSetDeviceParametersCommand,
     AudioGraphSetDeviceBypassCommand,
     AudioGraphSetDeviceModAssignmentsCommand,
-} from './audioGraph/AudioGraphDeviceContract';
-export { MAX_IMMEDIATE_DEVICE_PARAMETERS } from './audioGraph/AudioGraphDeviceContract';
+} from './AudioGraph/AudioGraphDeviceContract';
+export { MAX_IMMEDIATE_DEVICE_PARAMETERS } from './AudioGraph/AudioGraphDeviceContract';
 
 export type {
     AudioGraphCreateTrackStripCommand,
@@ -130,7 +130,7 @@ export type {
     AudioGraphSetStripVcaAssignmentCommand,
     AudioGraphSetStripSoloCommand,
     AudioGraphSetStripSoloSafeCommand,
-} from './audioGraph/AudioGraphMixerCommands';
+} from './AudioGraph/AudioGraphMixerCommands';
 
 export type {
     AudioGraphClipSource,
@@ -141,7 +141,7 @@ export type {
     AudioGraphClipFade,
     AudioGraphScheduleClipCommand,
     AudioGraphClearClipsCommand,
-} from './audioGraph/AudioGraphClipContract';
+} from './AudioGraph/AudioGraphClipContract';
 
 export type {
     AudioGraphMidiNoteEvent,
@@ -159,14 +159,14 @@ export type {
     AudioGraphReleaseGrandBoulePreviewCommand,
     AudioGraphSendMidiControlCommand,
     AudioGraphClearMidiCommand,
-} from './audioGraph/AudioGraphMidiContract';
+} from './AudioGraph/AudioGraphMidiContract';
 
 export type {
     AudioGraphSetTransportCommand,
     AudioGraphSetMonitorShadowCommand,
     AudioGraphSetMasterGainCommand,
     AudioGraphSetTransportMapsCommand,
-} from './audioGraph/AudioGraphSessionCommands';
+} from './AudioGraph/AudioGraphSessionCommands';
 
 export type {
     AudioGraphCommand,
@@ -177,4 +177,4 @@ export type {
     AudioGraphAttachedCrumbsInstance,
     AudioGraphApplyResult,
     AudioGraphBackend,
-} from './audioGraph/AudioGraphBackendContract';
+} from './AudioGraph/AudioGraphBackendContract';

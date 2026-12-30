@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { render as renderBare, screen, fireEvent } from '@testing-library/react';
+import { render as renderBare, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -105,6 +105,18 @@ describe('SetlistPanel', () => {
     beforeEach(() => {
         seed();
         vi.clearAllMocks();
+    });
+
+    it('keeps the session-only disclosure visible as the setlist changes', () => {
+        render(<SetlistPanel />);
+        const disclosure =
+            'Setlist setup is session-only. It is not saved with the project and is lost when the browser reloads.';
+        expect(screen.getByText(disclosure)).toBeVisible();
+        expect(screen.getByText('No setlist items')).toBeVisible();
+
+        act(() => seed({ items: [makeItem({ id: 'a', name: 'Opener' })] }));
+        expect(screen.getByRole('grid', { name: 'Setlist items' })).toBeVisible();
+        expect(screen.getByText(disclosure)).toBeVisible();
     });
 
     describe('empty state', () => {

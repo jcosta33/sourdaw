@@ -89,6 +89,48 @@ fn a_state_load_discards_a_write_held_from_a_failed_block() {
 }
 
 #[test]
+fn a_refused_state_load_preserves_a_write_held_from_a_failed_block() {
+    unsafe extern "C" fn refuse_state(
+        _plugin: *const clap_plugin,
+        stream: *const clap_istream,
+    ) -> bool {
+        let mut bytes = [0u8; 2];
+        // SAFETY: The host passes a live stream for the duration of this call.
+        let Some(read_stream) = (unsafe { (*stream).read }) else {
+            return true;
+        };
+        // SAFETY: The destination is writable for the requested number of bytes.
+        let read = unsafe { read_stream(stream, bytes.as_mut_ptr().cast(), bytes.len() as u64) };
+
+        read != 2 || bytes != [0x42, 0x17]
+    }
+
+    let state = clap_sys::ext::state::clap_plugin_state {
+        save: None,
+        load: Some(refuse_state),
+    };
+    let _guard = held_write_test_guard();
+    let _hint = refusal_hint_guard();
+
+    for layout in both_layouts() {
+        let mut wrapper = failing_recording_wrapper_over(layout);
+        wrapper.state_ext = &raw const state;
+        failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+
+        let error = AudioPlugin::set_state(&mut wrapper, &[0x42, 0x17])
+            .expect_err("the plugin refuses the supplied state");
+        assert!(matches!(
+            error,
+            crate::traits::PluginError::Clap(ClapError::StateLoadFailed { .. })
+        ));
+
+        assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+        assert_eq!(handed(&mut wrapper, &[]), vec![(0, 5, 0.2)]);
+        assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+    }
+}
+
+#[test]
 fn a_control_write_replaces_a_value_held_from_a_failed_block() {
     let _guard = held_write_test_guard();
     let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK

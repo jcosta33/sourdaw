@@ -18,12 +18,10 @@ import {
     getGrooveSourceClipName,
     getMidiGrooveHandlers,
     getNotesForClip,
-    humanizeNotes,
     moveMidiNote,
     removeMidiNote,
     restoreStrumOriginals,
     setMidiStoreState,
-    setNoteVelocity,
     setNotesForClip,
     snapClipToScale,
     strumNotes,
@@ -730,22 +728,15 @@ describe('PianoRollContextMenu', () => {
         expect(moveMidiNote).toHaveBeenCalledWith('clip-1', 'n1', 60, 0);
     });
 
-    it('should humanize notes by the subtle amount', () => {
-        vi.mocked(getNotesForClip)
-            .mockReturnValueOnce([{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }])
-            .mockReturnValueOnce([{ id: 'n1', pitch: 60, startBeat: 0.03, duration: 1, velocity: 105 }]);
-        renderWithTooltip(<PianoRollContextMenu {...defaultProps} />);
+    it('dispatches subtle humanization for the selected notes', () => {
+        renderWithTooltip(<PianoRollContextMenu {...defaultProps} selectedNoteIds={new Set(['n1', 'n2'])} />);
         fireEvent.click(screen.getByText('Humanize (subtle)'));
-        expect(humanizeNotes).toHaveBeenCalledWith('clip-1', 0.02);
-        expect(pushUndoEntry).toHaveBeenCalledWith('Humanize (subtle)', expect.any(Function), expect.any(Function));
 
-        const [, undo, redo] = vi.mocked(pushUndoEntry).mock.calls[0]!;
-        undo();
-        expect(moveMidiNote).toHaveBeenCalledWith('clip-1', 'n1', 60, 0);
-        expect(setNoteVelocity).toHaveBeenCalledWith('clip-1', 'n1', 100);
-        redo();
-        expect(moveMidiNote).toHaveBeenCalledWith('clip-1', 'n1', 60, 0.03);
-        expect(setNoteVelocity).toHaveBeenCalledWith('clip-1', 'n1', 105);
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'humanizeNotes',
+            payload: expect.objectContaining({ clipId: 'clip-1', amount: 0.02, noteIds: ['n1', 'n2'] }),
+        });
+        expect(pushUndoEntry).not.toHaveBeenCalled();
     });
 
     it('should disable strum buttons with fewer than two selected notes', () => {
