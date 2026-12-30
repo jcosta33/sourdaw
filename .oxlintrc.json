@@ -1368,7 +1368,6 @@
                 "src/modules/Project/useCases/projectPersistence/helpers/__tests__/runProjectLoadTransaction.spec.ts",
                 "src/modules/Project/useCases/projectPersistence/saveProject/initPluginStateDirtyTracking.ts",
                 "src/modules/TimelineEditor/presentations/views/ClipView/PianoRollContextMenu.tsx",
-                "src/modules/TimelineEditor/presentations/views/Inspector/SendsEditor.tsx",
                 "src/modules/Toaster/useCases/setMorphPosition/commitToasterMorphKitChange.ts",
                 "src/modules/Transport/handlers/transport/handleRehearseSection.ts",
                 "src/modules/Transport/useCases/__tests__/playheadScheduler.spec.ts",

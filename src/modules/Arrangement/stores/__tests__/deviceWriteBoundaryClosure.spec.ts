@@ -1201,9 +1201,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // now dispatches through `executeAddDeviceAction`; no compiler named.
         // 'src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx': removed (0),
         // Count provenance: new file entry, measured 2 — the `compileSendPreFaderAction`
-        // import and its call in `SendCard`; level commits go through
-        // `commitSendLevel`. The compiled send action is committed through
-        // executeAppAction; no store or device write.
+        // import and its call for a row's Pre-fader toggle; level commits go
+        // through `commitSendLevel`. The compiled send action is committed
+        // through executeAppAction; no store or device write.
+        'src/modules/TimelineEditor/presentations/views/Inspector/SendRow.tsx': 2,
+        // Count provenance: was 2 for the pre-fader builder, which the send row
+        // now names; measured 2 — the `compileSendLevelAction` import and its
+        // single call for adding a send. The compiled send action is committed
+        // through executeAppAction; no store or device write.
         'src/modules/TimelineEditor/presentations/views/Inspector/SendsEditor.tsx': 2,
         'src/modules/TimelineEditor/presentations/views/Inspector/TrackDevicesSection.tsx': 2,
         'src/modules/Toaster/useCases/compileToasterTrackStackActions.ts': 3,
