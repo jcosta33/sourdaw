@@ -83,7 +83,7 @@ export const trackCommands: CallableCommandEntry[] = [
             const track = trackStore.value?.tracks.find((candidate) => candidate.id === id);
             void (async () => {
                 const name = await promptUser({
-                    title: 'Rename Track',
+                    title: 'Rename track',
                     message: 'New track name',
                     initialValue: track?.name ?? '',
                     confirmLabel: 'Rename',
@@ -139,7 +139,7 @@ export const trackCommands: CallableCommandEntry[] = [
 
             void (async () => {
                 const confirmed = await confirmUser({
-                    title: `Flatten "${track.name}"?`,
+                    title: `Flatten “${track.name}”?`,
                     message:
                         'Flatten replaces the editable clips and devices with one rendered audio clip. Undo before leaving this project if you want the originals back.',
                     confirmLabel: 'Flatten',

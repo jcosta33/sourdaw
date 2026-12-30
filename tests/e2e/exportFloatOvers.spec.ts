@@ -73,7 +73,7 @@ async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', 
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
     const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain`, exact: true });
     await prompt.getByRole('textbox', { name: `Enter ${title} Gain`, exact: true }).fill(`${decibels} dB`);
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect(prompt).toBeHidden();
     await expect
         .poll(async () => Number(await slider.getAttribute('aria-valuenow')))

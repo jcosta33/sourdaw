@@ -54,7 +54,7 @@ describe('Master gain real prompt focus', () => {
     });
     afterEach(() => vi.restoreAllMocks());
 
-    it.each(['Enter', 'Set Gain', 'Escape', 'Cancel'])(
+    it.each(['Enter', 'Set gain', 'Escape', 'Cancel'])(
         'returns focus to the stable fader after real dialog %s',
         async (close) => {
             const onEnterValue = vi.fn();

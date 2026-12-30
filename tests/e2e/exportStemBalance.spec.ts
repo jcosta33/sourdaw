@@ -118,7 +118,7 @@ async function setGain(page: Page, slider: Locator, title: 'Track' | 'Master', d
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
     const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain` });
     await prompt.getByRole('textbox', { name: `Enter ${title} Gain` }).fill(`${db} dB`);
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect.poll(async () => Number(await slider.getAttribute('aria-valuenow'))).toBeCloseTo(10 ** (db / 20), 5);
 }
 

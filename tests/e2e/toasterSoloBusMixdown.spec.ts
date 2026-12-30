@@ -174,7 +174,7 @@ async function setBusFader(page: Page, slider: Locator, value: '0 dB' | '-∞'):
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
     const prompt = page.getByRole('dialog', { name: 'Enter Track Gain', exact: true });
     await prompt.getByRole('textbox', { name: 'Enter Track Gain', exact: true }).fill(value);
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect(prompt).toBeHidden();
     await expect(slider).toHaveAttribute('aria-valuenow', value === '-∞' ? '0' : '1');
 }

@@ -155,7 +155,7 @@ describe('trackCommands — guarded action commands', () => {
         runAction('flatten-track');
 
         expect(mockConfirmUser).toHaveBeenCalledExactlyOnceWith({
-            title: 'Flatten "Track 1"?',
+            title: 'Flatten “Track 1”?',
             message:
                 'Flatten replaces the editable clips and devices with one rendered audio clip. Undo before leaving this project if you want the originals back.',
             confirmLabel: 'Flatten',

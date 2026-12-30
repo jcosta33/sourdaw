@@ -143,7 +143,7 @@ async function prepareCrust(page: Page): Promise<string> {
     await page.getByRole('menuitem', { name: 'Enter Value', exact: true }).click();
     const prompt = page.getByRole('dialog', { name: 'Enter Master Gain' });
     await prompt.getByRole('textbox', { name: 'Enter Master Gain' }).fill('0 dB');
-    await prompt.getByRole('button', { name: 'Set Gain', exact: true }).click();
+    await prompt.getByRole('button', { name: 'Set gain', exact: true }).click();
     await expect.poll(async () => Number(await masterGain.getAttribute('aria-valuenow'))).toBeCloseTo(1, 5);
     await dock.click();
     await expect(dock).toHaveAttribute('aria-pressed', 'false');

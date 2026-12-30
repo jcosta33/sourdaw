@@ -79,7 +79,7 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
         prompt: {
             title: 'Enter Track Gain',
             message: `Enter track gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
-            confirmLabel: 'Set Gain',
+            confirmLabel: 'Set gain',
         },
         entryErrorMessage: 'Enter a valid track gain in dB, or -∞ for silence.',
         copyErrorMessage: 'Could not copy track gain to the clipboard.',

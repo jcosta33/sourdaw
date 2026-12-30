@@ -215,7 +215,7 @@ function useMasterGainActions(
             title: 'Enter Master Gain',
             message: `Enter master gain from ${TRACK_FADER_LAW.floorDb} to +${TRACK_FADER_LAW.ceilingDb} dB; -∞ for silence.`,
             initialValue,
-            confirmLabel: 'Set Gain',
+            confirmLabel: 'Set gain',
         });
         if (!mounted.current || request !== latestPrompt.current || !authority.isCurrent()) {
             return;

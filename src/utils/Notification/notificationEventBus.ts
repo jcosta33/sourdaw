@@ -21,18 +21,30 @@ export type NotifyPayload = {
     action?: NotificationAction;
 };
 
+/** What an act takes away and whether undo brings it back: the two fixed lines of a confirmation. */
+export type ConfirmFate = {
+    removes: { what: string; detail?: string };
+    undo: string;
+};
+
+/** A confirmation explains itself in running text or in its two fixed lines, never both. */
+export type ConfirmQuestion = (
+    | { message: string; fate?: never }
+    | { message?: never; title: string; fate: ConfirmFate }
+) & {
+    title?: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    variant?: 'default' | 'danger';
+};
+
 /**
  * Payload for the async confirmation dialog event. Carries a correlation id and
  * a resolver callback. The caller awaits a Promise wrapping this round-trip, so
  * the audio thread is never blocked by a synchronous `window.confirm`.
  */
-export type ConfirmPayload = {
+export type ConfirmPayload = ConfirmQuestion & {
     id: string;
-    message: string;
-    title?: string;
-    confirmLabel?: string;
-    cancelLabel?: string;
-    variant?: 'default' | 'danger';
     resolve: (ok: boolean) => void;
 };
 

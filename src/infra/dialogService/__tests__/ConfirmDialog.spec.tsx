@@ -22,7 +22,9 @@ const mockEventBus = {
     emit: vi.fn(),
 };
 
-function makePayload(overrides: Partial<ConfirmPayload>): ConfirmPayload {
+type MessagePayload = Extract<ConfirmPayload, { message: string }>;
+
+function makePayload(overrides: Partial<MessagePayload>): MessagePayload {
     return {
         id: 'confirm-1',
         message: 'Are you sure?',
@@ -67,6 +69,29 @@ describe('ConfirmDialog', () => {
         });
 
         expect(screen.getByText(message)).toHaveClass('max-h-[50dvh]', 'overflow-y-auto');
+    });
+
+    it('lists what goes and whether undo brings it back in two fixed lines, as the dialog description', async () => {
+        const fire = await renderAndGetHandler();
+        act(() => {
+            fire({
+                id: 'confirm-1',
+                title: 'Delete “Bass”?',
+                fate: {
+                    removes: { what: 'The track', detail: 'and what is on it: 2 clips' },
+                    undo: 'Brings it all back',
+                },
+                resolve: vi.fn(),
+            });
+        });
+
+        const dialog = screen.getByRole('dialog', { name: 'Delete “Bass”?' });
+        expect([...dialog.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Removes', 'Undo']);
+        expect([...dialog.querySelectorAll('dd')].map((definition) => definition.textContent)).toEqual([
+            'The trackand what is on it: 2 clips',
+            'Brings it all back',
+        ]);
+        expect(dialog).toHaveAccessibleDescription(/Removes.*The track.*2 clips.*Undo.*Brings it all back/);
     });
 
     it('renders default OK/Cancel labels when none are provided', async () => {
