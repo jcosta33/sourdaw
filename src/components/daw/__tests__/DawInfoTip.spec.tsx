@@ -144,6 +144,17 @@ describe('DawInfoTip', () => {
         expect(shown()).toBeNull();
     });
 
+    it('does not call focus() on the click of an icon that already has focus', () => {
+        renderTip();
+        act(() => icon().focus());
+        const focus = vi.spyOn(icon(), 'focus');
+
+        fireEvent.click(icon(), { detail: 1 });
+
+        expect(focus).not.toHaveBeenCalled();
+        expect(shown()).toHaveTextContent(FACT);
+    });
+
     it('has a 24px hit area round its 14px box, and a focus outline under forced colours', () => {
         renderTip();
 

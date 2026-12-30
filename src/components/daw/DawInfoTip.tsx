@@ -109,7 +109,10 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
         stopAtTip(event);
         isMainButtonHeldRef.current = false;
         // Not every browser focuses a clicked button, and tabbing on closes the tip only from a focused one.
-        iconRef.current?.focus({ preventScroll: true });
+        // Focusing an icon the press already focused can make it count as keyboard focus.
+        if (document.activeElement !== iconRef.current) {
+            iconRef.current?.focus({ preventScroll: true });
+        }
         setTip(tip === 'pinned' ? 'closed' : 'pinned');
     };
 
