@@ -2,9 +2,7 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { setFillActive } from '../../../useCases/setFillActive';
 
-type FillHold =
-    | { deviceId: string; source: 'pointer'; pointerId: number }
-    | { deviceId: string; source: 'keyboard'; key: string };
+type FillHold = { deviceId: string; source: 'pointer'; pointerId: number } | { deviceId: string; source: 'keyboard'; key: string };
 
 type FillHoldButtonProps = { deviceId: string };
 
