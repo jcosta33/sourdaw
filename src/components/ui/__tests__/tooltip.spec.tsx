@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '../tooltip';
@@ -16,6 +16,22 @@ describe('Tooltip', () => {
             </TooltipProvider>
         );
         expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent('Tooltip copy');
+    });
+
+    it('describes its trigger while open and draws no arrow', () => {
+        render(
+            <TooltipProvider delayDuration={0}>
+                <Tooltip open>
+                    <TooltipTrigger>Target</TooltipTrigger>
+                    <TooltipContent>Tooltip copy</TooltipContent>
+                </Tooltip>
+            </TooltipProvider>
+        );
+
+        expect(screen.getByRole('button', { name: 'Target' })).toHaveAccessibleDescription('Tooltip copy');
+        const content = document.querySelector('[data-slot="tooltip-content"]');
+        expect(content).toBeInTheDocument();
+        expect(content?.querySelector('svg')).toBeNull();
     });
 
     it('caps the default width at 240px so wrapped text does not stretch the box', () => {
