@@ -8,7 +8,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { EXPORT_HEADING_CLASS_NAME } from './ExportDialogDeliverySections';
 import { FidelitySettings } from './ExportDialogFidelitySection';
-import { FORMAT_OPTIONS } from './exportDialogText';
+import { FORMAT_OPTIONS, withMinusSignedNumbers } from './exportDialogText';
 import { ExportLoudnessHelp } from './ExportFidelityLoudness';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
 
@@ -115,7 +115,9 @@ export const IngredientsSection = ({ draft, exporting }: IngredientsProps): Reac
                 {podcast ? <PodcastMetadataFields draft={draft} exporting={exporting} /> : null}
                 <ExportLoudnessHelp draft={draft} />
                 {draft.activeFactory ? (
-                    <p className="text-caption leading-[15px] text-text-tertiary">{draft.activeFactory.description}</p>
+                    <p className="text-caption leading-[15px] text-text-tertiary">
+                        {withMinusSignedNumbers(draft.activeFactory.description)}
+                    </p>
                 ) : null}
                 {podcast ? (
                     <p className="text-caption leading-[15px] text-text-tertiary">

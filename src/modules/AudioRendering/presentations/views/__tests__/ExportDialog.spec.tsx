@@ -975,6 +975,14 @@ describe('ExportDialog', () => {
         expect(vi.mocked(saveExportSettings).mock.calls.at(-1)![0]).toMatchObject({ bitDepth: 24 });
     });
 
+    it('reads the negative level in a target description with a true minus sign', () => {
+        render(<ExportDialog open onClose={vi.fn()} />);
+
+        editTarget('Spotify stereo master');
+
+        expect(screen.getByText(/^Lossless stereo starting point/)).toHaveTextContent('target −14 LUFS');
+    });
+
     it('lists Custom first and ticks its box whenever no other target is ticked', () => {
         render(<ExportDialog open onClose={vi.fn()} />);
         const targets = within(screen.getByRole('list', { name: 'Delivery targets' }));
