@@ -1,4 +1,4 @@
-// Project/useCases — public contract surface for cross-module project access.
+// Public contract surface for cross-module project access.
 export { newProject } from './projectPersistence/newProject';
 export { discardProjectChanges } from './projectPersistence/discardProjectChanges';
 export { getProjectSnapshotKey } from './projectPersistence/getProjectSnapshotKey';
@@ -67,9 +67,9 @@ export { getDurableProjectOwnerId } from './getDurableProjectOwnerId';
 export { exportProjectFile } from './projectPersistence/fileIO/exportProjectFile';
 export { pickAndImportProjectFile } from './projectPersistence/fileIO/pickAndImportProjectFile';
 
-export { buildProjectData } from './projectPersistence/fileIO/buildProjectData'; // interchange contract (ADR 0011)
-export { applyImportedProjectData } from './projectPersistence/fileIO/applyImportedProjectData'; // interchange contract (ADR 0011)
-export { runProjectLoadTransaction } from './projectPersistence/helpers/runProjectLoadTransaction'; // interchange contract (ADR 0011)
+export { buildProjectData } from './projectPersistence/fileIO/buildProjectData'; // interchange contract
+export { applyImportedProjectData } from './projectPersistence/fileIO/applyImportedProjectData'; // interchange contract
+export { runProjectLoadTransaction } from './projectPersistence/helpers/runProjectLoadTransaction'; // interchange contract
 
 export { verifyAudioBufferReferences } from './projectPersistence/helpers/verifyAudioBufferReferences';
 export { initMissingMediaTracking } from './projectPersistence/helpers/initMissingMediaTracking';
@@ -82,7 +82,7 @@ export { loadRecentProject } from './recentProjects/loadRecentProject';
 export { collectDurableOwnedAudioBufferIds } from './projectPersistence/durableOwnership/collectDurableOwnedAudioBufferIds';
 export { collectTrackStateAudioBufferIds } from './projectPersistence/helpers/collectTrackStateAudioBufferIds';
 
-export { isNativeProjectRuntimeAvailable } from './isNativeProjectRuntimeAvailable'; // export-runtime check (ADR 0011 W4)
+export { isNativeProjectRuntimeAvailable } from './isNativeProjectRuntimeAvailable'; // export-runtime check
 
 export { agentAssetFileBoundary } from './agentAssetFileBoundary';
 

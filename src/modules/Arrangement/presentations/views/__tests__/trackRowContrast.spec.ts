@@ -70,10 +70,12 @@ const groundToken = (selector: string): string => {
     return name;
 };
 
+const selectorsOf = (list: string): string[] => list.split(',').map((selector) => selector.trim());
+
 /** What the row's own rules set a property to. */
 const rowDeclaration = (name: string): string | undefined =>
     stylesheetRules()
-        .filter((rule) => rule.selector === '.track-row-ground')
+        .filter((rule) => selectorsOf(rule.selector).includes('.track-row-ground'))
         .flatMap((rule) => rule.declarations)
         .find(({ property }) => property === name)?.value;
 
@@ -280,7 +282,7 @@ describe('the chroma a track row shows', () => {
     /** `oklch(from var(--track-color) …)` as the row's rules declare it last, worked out for one colour. */
     const declaredColor = (theme: Theme, [l, c, h]: [number, number, number]): Rgba => {
         const declared = stylesheetRules()
-            .filter((rule) => rule.selector === '.track-row-ground')
+            .filter((rule) => selectorsOf(rule.selector).includes('.track-row-ground'))
             .flatMap((rule) => rule.declarations)
             .findLast(({ property }) => property === '--track-color-shown')?.value;
         const channels = /^oklch\(from var\(--track-color\) (?<l>l) (?<c>.+) (?<h>h)\)$/u.exec(declared ?? '')?.groups;

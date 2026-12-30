@@ -2,13 +2,9 @@
  * Seeded random-walk property tests over the real `executeAppAction` write path and the Automerge
  * document: random valid edits, then undo, redo, and a save/reopen through the real persistence path.
  *
- * Nightly only, by owner decision: PR CI is a bottleneck, so the whole suite is gated behind
- * SOURDAW_PROPERTY_WALKS=1 and the nightly workflow's static job sets it. An ungated run collects this
- * file and skips every case without importing the application.
+ * Nightly only: the whole suite is gated behind SOURDAW_PROPERTY_WALKS=1 to keep PR CI fast. An
+ * ungated run collects this file and skips every case without importing the application.
  *
- * Run locally (from a lane, guarded):
- *   env SOURDAW_PROPERTY_WALKS=1 node scripts/resourceGuard.ts --profile focused --show-output -- \
- *     pnpm test:run src/app/__tests__/editUndoPropertyWalk.integration.spec.ts
  * Knobs: SOURDAW_PROPERTY_WALK_SEEDS (how many seeds, 1..N), SOURDAW_PROPERTY_WALK_STEPS (steps per walk),
  * SOURDAW_PROPERTY_WALK_SEED (run exactly that one seed, to reproduce a failure).
  */
@@ -108,7 +104,6 @@ describe.runIf(WALKS_ENABLED)('edit/undo property walks (nightly)', () => {
         PROPERTY_TIMEOUT_MS
     );
 
-    // Explicit action lists.
     it(
         'undoing moveMarker returns the marker to its fractional beat',
         async () => {

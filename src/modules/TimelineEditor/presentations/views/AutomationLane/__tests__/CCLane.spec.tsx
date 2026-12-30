@@ -150,7 +150,7 @@ vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn(<TData,>(store: { value: TData | null }, fallback?: TData) => store.value ?? fallback),
 }));
 
-// Mirrors CCLane's private coordinate math so expected draw positions are derived,
+// Mirrors the lane's coordinate math so expected draw positions are derived,
 // never hand-computed magic numbers.
 const beatToX = (beat: number, beatWidth: number): number => beat * beatWidth + 8;
 const valueToY = (value: number, height: number): number => height - (value / 127) * (height - 8) - 4;
@@ -391,8 +391,8 @@ describe('CCLane', () => {
 
             undoFn!();
 
-            // The lane hands the use case the pre-click list, so the return goes back to its own position
-            // (the use case's spec pins the placement; this mock only appends).
+            // The lane hands the use case the pre-click list, so the return goes
+            // back to its own position.
             expect(restoreMidiCCPoints).toHaveBeenCalledWith('clip-1', [returnRow], [returnRow, unrelated]);
             expect(laneMocks.midiState.ccByClipId['clip-1']).toEqual([unrelated, returnRow]);
         });
@@ -500,9 +500,9 @@ describe('CCLane', () => {
         });
 
         it('preserves sibling-controller rows when undoing a double-click removal', () => {
-            // The pre-double-click capture used to be the controller-FILTERED lane
-            // view; restoring it wholesale deleted every other controller's rows
-            // from the clip.
+            // The pre-double-click capture must be the whole clip, not the
+            // controller-filtered lane view: restoring the lane view wholesale
+            // would delete every other controller's rows from the clip.
             const modRow = { id: 'cc-mod', controller: 1, value: 40, beat: 1, channel: 0 };
             const exprRows = [
                 { id: 'cc-expr-1', controller: 11, value: 10, beat: 0, channel: 0 },
@@ -770,9 +770,10 @@ describe('CCLane', () => {
 
                 fireEvent.pointerDown(point, { pointerId: 6, button: 0, clientX: 8, clientY: 76 });
 
-                // jsdom's setPointerCapture is a no-op stub (src/setupTests.ts:163), so this
-                // establishes only that the call is made on the pressed handle with the gesture's
-                // pointer id — no test in this repo can prove the browser retargets events.
+                // jsdom's setPointerCapture is a no-op stub, so this establishes
+                // only that the call is made on the pressed handle with the
+                // gesture's pointer id — no test in this repo can prove the
+                // browser retargets events.
                 expect(capture).toHaveBeenCalledWith(6);
             });
 

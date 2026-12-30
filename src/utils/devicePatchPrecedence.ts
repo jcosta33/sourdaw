@@ -58,7 +58,7 @@ function replayGrinderParameters(parameterValues: ParameterValues): Array<[strin
  * - Bacteria: projects saved band overrides and crossovers instead of ordering keys.
  *
  * Every built-in type has exactly one row, so a new device type fails compilation
- * until its replay order is decided (ADR 0063).
+ * until its replay order is decided.
  */
 export const PATCH_REPLAY_BY_TYPE: { readonly [Type in BuiltinDeviceType]: ReplayOrder } = {
     'builtin-eq': replayInInsertionOrder,

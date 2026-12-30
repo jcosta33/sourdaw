@@ -3,6 +3,7 @@ const FINE_POINTER = { width: 2, length: '34%' } as const;
 
 /** Each size's width, the ring its cap leaves uncovered for the value arc, and its pointer. */
 export const KNOB_SIZES = {
+    strip: { px: 25, ring: 3, pointer: FINE_POINTER },
     sm: { px: 24, ring: 2, pointer: FINE_POINTER },
     md: { px: 32, ring: 3, pointer: FINE_POINTER },
     lg: { px: 40, ring: 3, pointer: FINE_POINTER },

@@ -215,6 +215,7 @@ pub(crate) enum GraphRefusal {
 
     ClapAuxEndpoint,
     ClapAuxUnavailable,
+    HostedTouchUnavailable(&'static str),
     ClapAuxCapacity,
     ClapAuxCommonInstrument,
     ClapAuxDuplicatePort,
@@ -709,6 +710,7 @@ impl fmt::Display for GraphRefusal {
             Self::ClapAuxCommonInstrument => f.write_str("Connect both auxiliary returns to outputs on the same activated CLAP instrument"),
             Self::ClapAuxDuplicatePort => f.write_str("This CLAP output is already assigned to another Bus"),
             Self::ClapAuxDisconnectScope => f.write_str("Disconnect a CLAP auxiliary return by Bus and current engine incarnation"),
+            Self::HostedTouchUnavailable(reason) => f.write_str(reason),
             Self::ClapAuxUnavailable => f.write_str("The selected CLAP auxiliary output is stale or unavailable. Select a current mono or stereo output"),
             Self::ClapAuxRequiresStopped => f.write_str("CLAP auxiliary returns require a settled stopped transport"),
             Self::ClapAuxRequiresPlaying => f.write_str("The native playback graph is still settling. Try disconnecting the CLAP return again."),

@@ -5,9 +5,9 @@ import { type getTrackStrip } from '#/modules/AudioEngine/useCases';
  * produces them rather than re-declared structurally. A hand-written stand-in
  * is what hid the bug this selector exists to prevent: it declared `deviceId`
  * optional, while `BuiltinDeviceNode.deviceId` is required, so a selector that
- * ignored the id looked reasonable against the type as well as the fixtures.
- * `AudioEngine/models/` is a private folder, so the type is derived from the
- * `useCases` barrel export instead of deep-imported.
+ * ignored the id looked reasonable against the type.
+ * The engine's model folder is private, so the type is derived from its public
+ * use-case export instead of deep-imported.
  */
 export type ToasterStrip = NonNullable<ReturnType<typeof getTrackStrip>>;
 export type ToasterStripDeviceNode = ToasterStrip['deviceNodes'][number];

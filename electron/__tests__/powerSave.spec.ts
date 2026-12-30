@@ -109,10 +109,10 @@ describe('the power-save blocker owner', () => {
 
 /**
  * The composed seam: the same router the shell registers with, the same
- * engine-lifecycle mapping `main.ts` installs, and a controller over a recorded
- * blocker. This is the acquire-on-play / release-on-stop pairing — a renderer
- * cannot ask for power management by name, so the whole policy must live in
- * what the router can see.
+ * engine-lifecycle mapping the main process installs, and a controller over a
+ * recorded blocker. This is the acquire-on-play / release-on-stop pairing — a
+ * renderer cannot ask for power management by name, so the whole policy must
+ * live in what the router can see.
  */
 describe('power-save over the routed engine lifecycle', () => {
     const APP_FRAME: SenderFrameCarrier = { senderFrame: { url: 'app://sourdaw/index.html' } };
@@ -145,7 +145,7 @@ describe('power-save over the routed engine lifecycle', () => {
         ...methods,
     });
 
-    /** The engine-lifecycle mapping `main.ts` passes to `registerCommandRouter`. */
+    /** The engine-lifecycle mapping the main process passes to `registerCommandRouter`. */
     const observeEngineLifecycle =
         (powerSave: ReturnType<typeof createPowerSaveController>) =>
         (command: string, settlement: 'fulfilled' | 'rejected'): void => {

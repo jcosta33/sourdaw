@@ -7,7 +7,12 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY, show_variation_lanes } from './e2eUtils';
+import {
+    choose_view_entry,
+    LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
+    PREFERENCES_STORAGE_KEY,
+    show_variation_lanes,
+} from './e2eUtils';
 import { hitArea } from './helpers/trackRowHitArea';
 
 const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
@@ -70,7 +75,7 @@ async function boot(page: Page, scale: number): Promise<FrameLocator> {
     await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
 
     if (scale === 125) {
-        await app.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(app, 'toggle-preferences');
         const dialog = app.getByRole('dialog');
         await dialog.getByRole('button', { name: 'Appearance' }).click();
         const slider = dialog.getByRole('slider', { name: 'UI Scale' });
@@ -83,8 +88,8 @@ async function boot(page: Page, scale: number): Promise<FrameLocator> {
 
     const shell = app.getByTestId('app-shell');
     await expect.poll(() => shell.evaluate(() => innerWidth)).toBe(160000 / scale);
-    const dock = app.getByRole('button', { name: 'Close bottom dock' });
-    if (await dock.isVisible()) {
+    const dock = app.getByRole('button', { name: 'Toggle bottom dock' });
+    if ((await dock.getAttribute('aria-pressed')) === 'true') {
         await dock.click();
     }
     return app;
@@ -788,7 +793,7 @@ async function expectKeysStay(
 
 /** Opens the session view and narrows the window until the track list is squeezed below its narrowest. */
 async function squeezeTrackList(page: Page, app: FrameLocator): Promise<void> {
-    await app.getByTestId('toggle-dual-view').click();
+    await choose_view_entry(app, 'toggle-dual-view');
     const handle = app.getByRole('separator', { name: 'Resize track list' });
     for (let width = 1400; width >= 400; width -= 8) {
         await page.setViewportSize({ width, height: 560 });
@@ -907,7 +912,7 @@ for (const scale of [100, 125]) {
         // A wide row then draws their key too, which makes every key a row can hold.
         await show_variation_lanes(app, audio);
         // Showing lanes opens the Takes dock, which in this short window would cover the rows.
-        await app.getByRole('button', { name: 'Close bottom dock' }).click();
+        await app.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await failFreeze(app, AUDIO_NAME, true);
         await failFreeze(app, 'Overdubs', true);
 

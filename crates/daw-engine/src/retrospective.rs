@@ -1,11 +1,11 @@
 //! Retrospective audio retention: about sixty seconds, one explicit target,
 //! gated on arming.
 //!
-//! This is not the device-input FIFO in [`crate::capture`]. That ring is
-//! latency slack between the input callback and the render callback. This
-//! module keeps a separate rolling buffer of recent input so a performance
-//! played before record can be recovered. Storage is allocated on the control
-//! thread when armed; the capture callback only copies into it.
+//! This is not the device-input FIFO. That ring is latency slack between the
+//! input callback and the render callback. This module keeps a separate
+//! rolling buffer of recent input so a performance played before record can be
+//! recovered. Storage is allocated on the control thread when armed; the
+//! capture callback only copies into it.
 
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 use std::ops::RangeInclusive;
@@ -214,8 +214,8 @@ impl RetrospectiveControl {
         };
 
         // Keep one command slot free so [`Self::disarm`] can always deliver.
-        // Filling the ring with Arms used to drop Disarm while this side still
-        // claimed stopped.
+        // Filling the ring with Arms would refuse Disarm, leaving this side
+        // still aimed at the last target and the writer armed.
         if self.commands.slots() < 2 {
             return;
         }
@@ -414,8 +414,8 @@ impl RetrospectiveWriter {
     fn retire(&mut self, buffer: Box<[f32]>) {
         if let Err(PushError::Full(buffer)) = self.retired.push(buffer) {
             // Retire ring full: the control thread is not draining. Freeing
-            // here would run the allocator on the capture callback (ADR 0020).
-            // Forget instead — a leak under a full ring is the degradation the
+            // here would run the allocator on the capture callback. Forget
+            // instead — a leak under a full ring is the degradation the
             // capacity is sized to make unreachable in ordinary use.
             std::mem::forget(buffer);
         }
@@ -574,8 +574,9 @@ mod tests {
     fn full_command_ring_then_disarm_leaves_writer_not_retaining() {
         let (mut control, mut writer) = retrospective_capture();
 
-        // Eight undrained Arms used to fill every command slot so Disarm was
-        // dropped while control still cleared its target.
+        // Without the reserved slot, the loop's eight undrained Arms would fill
+        // the ring and refuse Disarm, leaving control still claiming the last
+        // target and the writer armed.
         for track_id in 0..COMMAND_CAPACITY {
             control.arm(track_id, RATE, CHANNELS);
         }
@@ -705,8 +706,8 @@ mod tests {
 
             // Re-arm on the control side (may allocate) so the next write
             // drains an Arm and enters `retire` — a free there must fail this
-            // guard. Without that drain the previous write-only loop never
-            // retired anything and stayed green over a capture-callback free.
+            // guard. Without that drain the loop would retire nothing and the
+            // guard would stay green over a capture-callback free.
             control.arm(2, RATE, CHANNELS);
 
             assert_no_alloc(|| {

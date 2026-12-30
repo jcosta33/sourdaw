@@ -7,19 +7,15 @@ import { type AutomationPoint } from '../../../models/AutomationViewTypes';
 import { compileAutomationEvents } from '../compileAutomationEvents';
 
 /**
- * AU-1 cross-conformance gate — OFFLINE side. Do not delete without replacing.
+ * Cross-conformance gate — offline side. Do not delete without replacing.
  *
- * The offline compiler (`compileAutomationEvents`) and the live apply path —
- * the two runtimes finding AU-1 audited — must evaluate the *same* automation
- * curve, or the bounce differs from what was monitored. PR #616 deleted the
- * curve-conformance spec that guarded this and the two copies drifted (`stairs`
- * clamping). This spec drives the real offline compiler and asserts every
- * emitted sample equals the single shared kernel (`#/utils/automationCurve`,
- * which the live evaluator also routes through), evaluated with the same
- * bracketing the live lookup (`getAutomationValueAtBeat`) uses. Its sibling on
- * the live side pins that half. Both consume one shared case table
- * (`#/utils/__tests__/automationCurveCases`). If either runtime re-forks the
- * curve math, one of these specs trips.
+ * The offline compiler (`compileAutomationEvents`) and the live apply path
+ * must evaluate the *same* automation curve, or the bounce differs from what
+ * was monitored. This spec drives the real offline compiler and asserts every
+ * emitted sample equals the single shared kernel, evaluated with the same
+ * bracketing the live lookup (`getAutomationValueAtBeat`) uses. The live-side
+ * spec pins that half. Both consume one shared case table. If either runtime
+ * re-forks the curve math, one of these specs trips.
  *
  * A neutral identity beat→seconds projector is injected so an emitted event's
  * `timeSeconds` is exactly its beat, making the offline sample directly
@@ -102,7 +98,7 @@ describe('automation curve conformance — offline compiler matches the shared k
     }
 });
 
-// #4654: two points on one beat are a hard automation jump, and the compiled
+// Two points on one beat are a hard automation jump, and the compiled
 // event list must evaluate to the live lookup's value at EVERY time, ties
 // included — the ramp into the jump plays, and the array-later tied point
 // takes over at and after it. A per-event equality assertion cannot express

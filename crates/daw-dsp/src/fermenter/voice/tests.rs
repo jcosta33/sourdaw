@@ -97,8 +97,7 @@ fn render_left(
     out
 }
 
-/// Normalized-autocorrelation pitch estimate, the same probe
-/// `tests/fermenter_karplus_glide.rs` uses: the lag maximizing correlation
+/// Normalized-autocorrelation pitch estimate: the lag maximizing correlation
 /// inside a ±25% window around `expected`.
 fn estimated_frequency(samples: &[f32], expected: f32) -> f32 {
     let min_lag = (SAMPLE_RATE / (expected * 1.25)) as usize;
@@ -165,7 +164,7 @@ fn note_on_clears_expression_so_a_recycled_voice_starts_neutral() {
     assert_eq!(voice.expr_slide, -1.0);
 
     // Voice stealing hands the same struct to a different MIDI note, so a
-    // stale bend would detune an unrelated note (audit MD-2).
+    // stale bend would detune an unrelated note.
     voice.note_on(60, 0, 0.8, note_frequency(60), 48_000.0);
     assert_eq!(voice.expr_bend_semitones, 0.0);
     assert_eq!(voice.expr_pressure, 0.0);
@@ -186,8 +185,6 @@ fn set_expression_clamps_to_the_documented_ranges() {
     assert_eq!(voice.expr_slide, -1.0);
 }
 
-// ── Pitch controls must reach every engine (#3712) ─────────────────────
-//
 // String (3) read `current_freq` and Sampler (6) a rate frozen at note-on,
 // so Coarse/Fine and pitch modulation rendered bit-identically at any
 // setting on those two engines. Every assertion here measures the rendered
@@ -296,8 +293,8 @@ fn sampler_engine_follows_a_bend_on_a_held_note() {
     assert_ratio(after, before, 1.498_307, 0.02, "Sampler held-note bend +7");
 }
 
-/// Engines 0 and 1 always consumed the computed pitch; the fix must not
-/// have moved them. Coarse +12 stays an octave on both.
+/// Positive control: engines 0 and 1 must keep following coarse. Coarse +12
+/// stays an octave on both.
 #[test]
 fn wavetable_and_polyblep_engines_keep_responding_to_coarse() {
     let tables = [
@@ -315,8 +312,6 @@ fn wavetable_and_polyblep_engines_keep_responding_to_coarse() {
     }
 }
 
-// ── FM must render even when a unison count is retained (#3713) ────────
-//
 // The unison bank owns WavetableOsc voices, but the render branch took
 // `has_unison` before it ever looked at the engine — so a patch that was
 // wavetable with Voices 2 and then switched to FM kept rendering the
@@ -440,8 +435,6 @@ fn switching_a_unison_patch_to_fm_still_renders_fm() {
     assert!(peak_delta(&fm_l, &fm_r) == 0.0, "plain FM must render mono");
 }
 
-// ── Time-domain warp phase must move on every engine (#9395) ────────────
-//
 // Sync and Formant read an oscillator's phase. On several engines that phase
 // belonged to an oscillator the render branch had not ticked, so it stayed at
 // zero for the whole note: Sync became gain*(1 - amount) and Formant became
@@ -599,8 +592,6 @@ fn time_domain_formant_changes_the_tone_on_every_engine() {
     );
 }
 
-// ── Filter Resonance and Cutoff must use their whole knob travel (#9397) ──
-//
 // The panel and descriptor draw Resonance over 0.5–20 (Q) and Cutoff over
 // 20 Hz–20 kHz on a logarithmic control. Three model laws ignored the top of
 // that travel: Moog's ladder clamped Q to 4, Diode's clamped it to 1 (so the

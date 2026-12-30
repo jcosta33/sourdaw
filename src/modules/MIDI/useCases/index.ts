@@ -1,7 +1,5 @@
-// MIDI/useCases — public contract surface for cross-module use-case access.
-// Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
+// Re-exports only from files within this folder.
 
-// ── Arpeggiator ───────────────────────────────────────────────────────────────
 export { matchesArpeggioProjection } from './matchesArpeggioProjection';
 export { projectArpeggio } from './projectArpeggio';
 export { readArpeggioSettings } from './readArpeggioSettings';
@@ -10,7 +8,6 @@ export { stampChord } from './chordStamps/stampChord';
 export { removeNotesByIds } from './chordStamps/removeNotesByIds';
 export { CHORD_TYPE_KEYS } from './chordStamps/CHORD_TYPE_KEYS';
 
-// ── Chord Track ───────────────────────────────────────────────────────────────
 export { addChordEvent } from './chordTrack/addChordEvent';
 export { clearChordTrack } from './chordTrack/clearChordTrack';
 export { createChordPitchProjector } from './chordTrack/createChordPitchProjector';
@@ -24,7 +21,6 @@ export { updateChordEvent } from './chordTrack/updateChordEvent';
 
 export { getChordTrackHandlers } from './getChordTrackHandlers';
 
-// ── Note Creation ─────────────────────────────────────────────────────────────
 export { appendRecordedMidiNote } from './appendRecordedMidiNote';
 export { createMidiNote } from './createMidiNote';
 export { isValidMidiNoteSnapshot } from './isValidMidiNoteSnapshot';
@@ -39,14 +35,11 @@ export { planRecordedControllers } from './recordedControllerTake/planRecordedCo
 export { takePendingOverdubPass } from './recordedControllerTake/takePendingOverdubPass';
 export { waitForOverdubLanding } from './recordedControllerTake/waitForOverdubLanding';
 
-// ── File I/O ──────────────────────────────────────────────────────────────────
 export { downloadMidiFile } from './exportMidiFile';
 export { readMidiFile } from './importMidiFile';
 
-// ── Formatting ────────────────────────────────────────────────────────────────
 export { formatChordName } from './formatChordName';
 
-// ── State Accessors ───────────────────────────────────────────────────────────
 export { getMidiStoreState } from './getMidiStoreState';
 export { serializeMidiStateForClips } from './serializeMidiStateForClips';
 export { mergeImportedMidiClipNotes } from './mergeImportedMidiClipNotes';
@@ -109,7 +102,6 @@ export { markGrooveTemplateProjectWrite } from './grooveTemplates/markGrooveTemp
 export { restoreGrooveAssignment } from './grooveTemplates/restoreGrooveAssignment';
 export { snapshotGrooveTemplateDeletion } from './grooveTemplates/snapshotGrooveTemplateDeletion';
 
-// ── MIDI Events ───────────────────────────────────────────────────────────────
 export { addMidiCC } from './midiEvent/addMidiCC';
 export { addPitchBend } from './midiEvent/addPitchBend';
 export { moveMidiCC } from './midiEvent/moveMidiCC';
@@ -131,7 +123,6 @@ export { articulationIdResolvers } from './articulationIdResolvers';
 export { velocityCalibration } from './webMidiInput/velocityCalibration';
 export { midiLearnRouting } from './webMidiInput/midiLearnRouting';
 
-// ── MIDI Note CRUD ────────────────────────────────────────────────────────────
 export { addMidiNote } from './midiNoteCrud/addMidiNote';
 export { appendMidiNotes } from './midiNoteCrud/appendMidiNotes';
 export { batchAddMidiNotes } from './midiNoteCrud/batchAddMidiNotes';
@@ -161,7 +152,6 @@ export { shiftClipMidiNotes } from './midiNoteCrud/shiftClipMidiNotes';
 export { shiftMidiNotesAfterBeat } from './midiNoteCrud/shiftMidiNotesAfterBeat';
 export { splitMidiNotesAtBeat } from './midiNoteCrud/splitMidiNotesAtBeat';
 
-// ── MIDI Note Transforms ──────────────────────────────────────────────────────
 export { humanizeNotes } from './midiNoteTransforms/humanizeNotes';
 export { invertNotes } from './midiNoteTransforms/invertNotes';
 export { joinNotes } from './midiNoteTransforms/joinNotes';
@@ -182,7 +172,6 @@ export { splitNoteAtBeat } from './midiNoteTransforms/splitNoteAtBeat';
 export { transposeNotes } from './midiNoteTransforms/transposeNotes';
 export { snapClipToScale } from './snapClipToScale';
 
-// ── Step Recording ────────────────────────────────────────────────────────────
 export { hasActiveStepRecordingDependency } from './stepRecording/hasActiveStepRecordingDependency';
 export { toggleStepRecording } from './stepRecording/toggleStepRecording';
 export { stepRecordNoteOn } from './stepRecording/stepRecordNoteOn';
@@ -206,10 +195,8 @@ export { getMidiGrooveHandlers } from './getMidiGrooveHandlers';
 export { strumNotes } from './strumNotes/strumNotes';
 export { restoreStrumOriginals } from './strumNotes/restoreStrumOriginals';
 
-// ── Chord Track Transposition ─────────────────────────────────────────────────
 export { transposeForChordTrack } from './transposeForChordTrack';
 
-// ── WebMIDI Note Input ────────────────────────────────────────────────────────
 export { initWebMidi } from './webMidiInput/initWebMidi';
 export { setWebMidiRealtimeProcessor } from './webMidiInput/setWebMidiRealtimeProcessor';
 export { setWebMidiRuntimeEventBus } from './webMidiInput/setWebMidiRuntimeEventBus';
@@ -231,7 +218,6 @@ export { captureEventPositionAt } from './webMidiInput/captureEventBeat';
 export { triggerLiveNoteOff } from './triggerLiveNoteOff';
 export { getWebMidiInputHandlers } from './getWebMidiInputHandlers';
 
-// ── MIDI Effect Plugins ───────────────────────────────────────────────────────
 export { MIDI_EFFECT_FACTORIES } from './midiEffectPlugins/registry';
 export { locatePianoRollSelectionWindows } from './locatePianoRollSelectionWindows';
 

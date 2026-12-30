@@ -1,14 +1,14 @@
 /**
- * Electron main process (REQ-001, REQ-004, REQ-006, REQ-007, REQ-012).
+ * Electron main process.
  *
- * The shell hosts the unmodified web build and now also carries the native
- * surface: a preload bridge, one `ipcMain` handler per exposed command backed
- * by the `sourdaw-native` addon, the event path, plugin scanning in its own
- * process, and an explicit quit cascade.
+ * The shell hosts the unmodified web build and also carries the native surface:
+ * a preload bridge, one `ipcMain` handler per exposed command backed by the
+ * `sourdaw-native` addon, the event path, plugin scanning in its own process,
+ * and an explicit quit cascade.
  *
- * The renderer's desktop seam (`src/utils/desktopBridge.ts`) answers from the
- * `window.sourdaw` bridge this shell's preload publishes, so under Electron
- * the renderer takes its native paths through the surface below.
+ * The renderer answers from the `window.sourdaw` bridge this shell's preload
+ * publishes, so under Electron it takes its native paths through the surface
+ * below.
  */
 import { createRequire } from 'node:module';
 import { totalmem } from 'node:os';
@@ -143,9 +143,9 @@ if (!isPrimaryApplicationInstance) {
 
 // No `--enable-features=WebAudioConfigurableRenderQuantum`. Nothing in the
 // renderer passes `renderSizeHint`, so the flag changes no behaviour today, and
-// the Chromium implementation carries an open renderer-memory-safety bug
-// (crbug 485292589). Re-add it when the engine actually requests a quantum, or
-// drop the idea entirely once Electron ships a Chromium where it is default-on.
+// the Chromium implementation carries an open renderer-memory-safety bug.
+// Re-add it when the engine actually requests a quantum, or drop the idea
+// entirely once Electron ships a Chromium where it is default-on.
 
 /**
  * Dev-shell launch configuration (`SOURDAW_DESKTOP_DEV`, loopback
@@ -214,8 +214,8 @@ const rendererSessionQuiescer = createRendererSessionQuiescer(
 const createAndActivateWindow = (): BrowserWindow => {
     // A new renderer session begins here, before anything can load into the
     // window: every retrospective arm the previous renderer left in flight is
-    // stale from this moment, so it can never land over its successor's
-    // startup disarm (#4752).
+    // stale from this moment, so it can never land over its successor's startup
+    // disarm.
     nativeHost?.beginRendererSession();
     rendererSessionLifecycle.startWindow();
     closeSessionQuiescedWindow = undefined;
@@ -437,16 +437,14 @@ const createWindow = (): BrowserWindow => {
             // when the window is behind another app. Chromium's background
             // timer throttling would stall them — unacceptable while recording.
             // The native-engine playhead feed's animation-frame poll is the
-            // live automation writer's only steady-state clock — arm itself
-            // pumps once more, from `armNativeLiveAutomationWriter.ts`, to
-            // prime the first write (`nativeEnginePlayheadFeedState.ts`) — so
-            // this option is also what keeps automation moving while the
-            // window is hidden.
+            // live automation writer's only steady-state clock —
+            // `armNativeLiveAutomationWriter` pumps once more to prime the first
+            // write — so this option is also what keeps automation moving while
+            // the window is hidden.
             backgroundThrottling: false,
-            // The bundle from `scripts/buildElectronPreload.ts`, not `tsc`'s
-            // `preload.js`. A sandboxed preload is CommonJS and its `require`
-            // is a polyfill that resolves nothing relative, so it has to arrive
-            // as one self-contained file.
+            // The bundled preload, not a `tsc` emit. A sandboxed preload is
+            // CommonJS and its `require` is a polyfill that resolves nothing
+            // relative, so it has to arrive as one self-contained file.
             preload: join(import.meta.dirname, 'preload.cjs'),
         },
     };
@@ -509,7 +507,7 @@ const createWindow = (): BrowserWindow => {
     // imports included — does not hold the load event, so the incoming
     // renderer's startup disarm can settle while the load is still in flight,
     // and an arm the outgoing page left must already be stale when that
-    // happens (#4752). Commit is also the first evidence a vetoed navigation
+    // happens. Commit is also the first evidence a vetoed navigation
     // cannot produce: `did-start-navigation` fires before the cancellable
     // navigation events and cannot itself be cancelled, so a navigation this
     // shell vetoes at `will-navigate` never reaches `did-navigate` — bumping
@@ -554,9 +552,9 @@ const createWindow = (): BrowserWindow => {
  * Read from the renderer, not from the handler that wrote them: a header the
  * browser rejected or a policy Chromium refused to apply would still look
  * correct on the sending side. The asset probes matter because the web build
- * addresses its wasm and its worklet processors as `/wasm/...` and
- * `/audio/worklets/...`, which only resolve on an origin with a path root —
- * under `file://` they would 404 and the audio graph would never start.
+ * addresses its wasm and its worklet processors as root-absolute paths, which
+ * only resolve on an origin with a path root — under `file://` they would 404
+ * and the audio graph would never start.
  *
  * A 200 is not enough for either asset class. `WebAssembly` streaming refuses
  * anything whose Content-Type is not exactly `application/wasm`, and
@@ -636,7 +634,8 @@ const runIsolationProbe = async (window: BrowserWindow): Promise<void> => {
 
 /**
  * The repository root when running unpackaged, matching `resolveContentRoots`:
- * this file compiles into `electron/out/`, so the root is two levels up.
+ * this module compiles into the compiled shell output directory, so the root is
+ * two levels up.
  */
 const repoRoot = (): string => resolve(dirname(import.meta.dirname), '..');
 
@@ -674,10 +673,7 @@ let nativeAddon: NativeAddon | undefined;
 let scanSupervisor: ScanSupervisor | undefined;
 const pluginCommandAdmission = createPluginCommandAdmission();
 
-/**
- * The shell's hold on the machine's wakefulness while its audio is live
- * (#2165). See `observePowerSaveEngineLifecycle` for how activity is derived.
- */
+/** The shell's hold on the machine's wakefulness while its audio is live. */
 const powerSave = createPowerSaveController({ blocker: powerSaveBlocker });
 
 shellComposition = createProductionShellComposition({
@@ -731,8 +727,7 @@ const editorWindowScaleFactor = (editor?: EditorWindow): number => {
  * Build the native host and wire everything that depends on it.
  *
  * A missing or unloadable addon is reported and survived rather than fatal. The
- * renderer runs its browser path today, so a shell with no addon is the shell
- * that shipped in the previous packet — refusing to start would turn a build
+ * renderer runs its browser path today, so refusing to start would turn a build
  * step into an outage for a window that does not need the addon yet.
  */
 const startNativeSurface = (): void => {
@@ -778,13 +773,13 @@ const startNativeSurface = (): void => {
         createStream: (streamId) => createCommandStream({ streamId, target: rendererTarget, channel: STREAM_CHANNEL }),
         acceptsCommand: pluginCommandAdmission.acceptsCommand,
         captureHostedDocument: hostedPluginDocument.capture,
-        // Power-save policy (#2165), by command name only. The engine has had
-        // no dedicated start command since #1984: `apply_graph_commands` is its
-        // lazy bootstrap, and a batch it fulfilled means a running engine with a
-        // live audio stream — playback, recording, and monitored idle all enter
-        // through it. A fulfilled `retire_native_engine` is the shell-visible
-        // moment that stream is gone. One that answered `rendering` (the engine
-        // came back between a stall reading and the command) still releases:
+        // Power-save policy, by command name only. There is no dedicated engine
+        // start command: `apply_graph_commands` is its lazy bootstrap, and a
+        // batch it fulfilled means a running engine with a live audio stream —
+        // playback, recording, and monitored idle all enter through it. A
+        // fulfilled `retire_native_engine` is the shell-visible moment that
+        // stream is gone. One that answered `rendering` (the engine came back
+        // between a stall reading and the command) still releases:
         // the next fulfilled batch re-acquires, and erring toward sleep on that
         // rare recovery path is the safe direction.
         observeSettlement: (command, settlement) => {
@@ -936,7 +931,7 @@ if (isPrimaryApplicationInstance) {
 }
 
 /**
- * Quit is explicit (REQ-012).
+ * Quit is explicit.
  *
  * Rust drop order is load bearing and Node does not reliably run destructors at
  * process exit, so the cascade is called rather than waited for. The deadline

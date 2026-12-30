@@ -9,10 +9,10 @@ import { canonicalJson } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { AiProposalInvalidatedError } from '../errors/AiProposalInvalidatedError';
-import { type AgentExecutionMode } from '../models/AgentExecutionMode';
 import { describeAgentRunCreationRefusal } from '../models/AgentResourceLimits';
 import { getCreativeSelectionSnapshot } from '../models/CreativeInterpretation';
 import { type ModelProviderResult } from '../models/ModelProviderProtocol';
+import { aiBackendPreferenceStore } from '../stores/aiBackendPreferenceStore';
 import { appendChatMessage } from '../stores/chatStore';
 import { describePlanningOutcome } from '../transformers/describePlanningOutcome';
 import { describePlanningRejection } from '../transformers/describePlanningRejection';
@@ -71,9 +71,8 @@ export type SubmitAdmittedPromptRequestResult =
     /** The request runs in the agent chat instead; the Prompt Bar shows no approval of its own. */
     | { status: 'handed-off'; runId: string };
 
-function getPromptRunMode(_source: PromptRequestSource): AgentExecutionMode {
-    return 'apply';
-}
+const getRequestedProviderRoute = (canPlanWithProvider: boolean) =>
+    canPlanWithProvider ? (aiBackendPreferenceStore.value ?? 'auto') : undefined;
 
 function resolvePromptBarProtections(planned: PlannedPromptActions): {
     targetIds: string[];
@@ -176,11 +175,13 @@ export async function submitAdmittedPromptRequest(
     const prompt = input.prompt.trim();
     const runId = `agent-run-${crypto.randomUUID()}`;
     const createdRevision = settlePendingProjectWritesAndCaptureRevision();
+    const canPlanWithProvider = input.actions === undefined && input.preset === undefined;
     const admission = agentRunLifecycle.create({
         runId,
         request: prompt,
-        mode: getPromptRunMode(input.source),
+        mode: 'apply',
         createdRevision,
+        requestedRoute: getRequestedProviderRoute(canPlanWithProvider),
     });
     if (admission.status === 'hard-limit-reached') {
         notifyAiChange(describeAgentRunCreationRefusal(admission.reason), []);
@@ -273,7 +274,7 @@ export async function submitAdmittedPromptRequest(
             notifyAiChange('Command not executed: a selected preset cannot include caller actions.', []);
             return { status: 'rejected', runId };
         }
-        if (input.actions === undefined && input.preset === undefined) {
+        if (canPlanWithProvider) {
             const claim = agentRunWorkLease.claim({
                 runId,
                 workId: 'provider-planning',

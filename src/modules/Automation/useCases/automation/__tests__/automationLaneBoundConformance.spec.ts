@@ -18,21 +18,15 @@ import { getAutomationLaneCeiling } from '../getAutomationLaneCeiling';
 import { getAutomationValueAtBeat } from '../getAutomationValueAtBeat';
 
 /**
- * #2539 lane-bound conformance gate — LIVE side. Do not delete without
+ * Lane-bound conformance gate for the live evaluator. Do not delete without
  * replacing.
  *
  * The live apply path bounds every lane's interpolated value to the lane's
  * declared range inside `getAutomationValueAtBeat`, per segment, before the
  * link scale. The offline scheduler must apply the same law on the same
- * inputs — the mix you monitor is the mix you bounce. Until #2539 the law
- * existed only as this side's private `clampToLaneRange` plus a hand-maintained
- * offline transcription used by the gain branch alone; the two bodies could
- * drift with no gate between them (the exact shape that already bit the curve
- * math once — PR #616). The law now lives in one kernel
- * (`#/utils/automationLaneBound`); this spec pins the LIVE routing of that
- * kernel, its sibling in AudioEngine `offlineScheduler` pins the offline
- * routing, and `src/utils/__tests__/automationLaneBound.spec.ts` pins the law
- * itself. If either runtime re-forks its bound, one of these trips.
+ * inputs — the mix you monitor is the mix you bounce. The law lives in one
+ * shared kernel; this spec pins the live routing of that kernel. If either
+ * runtime re-forks its bound, the conformance gate for that runtime trips.
  *
  * Each case maps into a real store lane: the segment's stored points on beats
  * [0, 4] with `smooth` neighbours at -4/8 (curve-table geometry), so every
