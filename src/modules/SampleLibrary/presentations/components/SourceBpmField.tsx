@@ -55,7 +55,7 @@ export function SourceBpmField({ value, onCommit, describedBy }: SourceBpmFieldP
                     type="button"
                     aria-label={`Source BPM ${value || 'unknown'}, type to change`}
                     aria-describedby={describedBy}
-                    className="block text-left font-display text-[19px] [font-weight:var(--weight-medium)] leading-6 text-screen-lit tabular-nums"
+                    className="block text-left font-display text-[19px] [font-weight:var(--weight-large)] leading-6 text-screen-lit tabular-nums"
                     onClick={open}
                 >
                     {value || '-'}
@@ -70,7 +70,7 @@ export function SourceBpmField({ value, onCommit, describedBy }: SourceBpmFieldP
                     inputMode="decimal"
                     aria-label="Source BPM"
                     aria-describedby={describedBy}
-                    className="h-6 w-16 rounded-sm bg-transparent font-display text-[19px] [font-weight:var(--weight-medium)] leading-6 text-screen-lit tabular-nums outline-1 outline-ring outline-solid [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                    className="h-6 w-16 rounded-sm bg-transparent font-display text-[19px] [font-weight:var(--weight-large)] leading-6 text-screen-lit tabular-nums outline-1 outline-ring outline-solid [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                     value={draft}
                     onChange={(event) => setDraft(event.currentTarget.value)}
                     onKeyDown={handleKeyDown}
