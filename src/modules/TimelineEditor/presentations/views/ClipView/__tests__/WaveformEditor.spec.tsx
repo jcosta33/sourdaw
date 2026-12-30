@@ -323,8 +323,72 @@ describe('WaveformEditor', () => {
         duration: 4 / 48_000,
     });
 
+    const audioBufferOfSeconds = (seconds: number): AudioBuffer => ({
+        ...decodedAudioBuffer(),
+        length: seconds * 48_000,
+        duration: seconds,
+    });
+
+    const audioClip = (overrides: Partial<Clip> = {}): Clip => ({
+        id: 'clip-1',
+        trackId: 'track-1',
+        name: 'Clip',
+        startBeat: 0,
+        endBeat: 4,
+        type: 'audio',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '#000',
+        locked: false,
+        muted: false,
+        ...overrides,
+    });
+
+    const showClipsInStore = (clips: Clip[]): void => {
+        const track = normalizeTrack({ id: 'track-1', name: 'Track', kind: 'audio', clips });
+        vi.mocked(useStore).mockImplementation((store: unknown, defaultValue: unknown) =>
+            store === trackStore ? { tracks: [track], selectedTrackId: null, ghostClips: [] } : defaultValue
+        );
+    };
+
+    const stubCanvasContext = () => {
+        const context = {
+            fillStyle: '',
+            scale: vi.fn(),
+            fillRect: vi.fn(),
+            beginPath: vi.fn(),
+            moveTo: vi.fn(),
+            lineTo: vi.fn(),
+            stroke: vi.fn(),
+            closePath: vi.fn(),
+            fill: vi.fn(),
+            setLineDash: vi.fn(),
+            fillText: vi.fn(),
+            arc: vi.fn(),
+            measureText: vi.fn(() => ({ width: 30 })),
+        };
+        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+            configurable: true,
+            value: vi.fn((contextId: string) => (contextId === '2d' ? context : null)),
+        });
+        return context;
+    };
+
+    const sizeElements = (width: number, height: number): void => {
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => height });
+    };
+
+    const scrollWaveformTo = (scrollLeft: number): void => {
+        const scroller = screen.getByLabelText('Waveform editor').parentElement?.parentElement as HTMLElement;
+        Object.defineProperty(scroller, 'scrollLeft', { configurable: true, writable: true, value: scrollLeft });
+        fireEvent.scroll(scroller);
+    };
+
     beforeEach(async () => {
         vi.clearAllMocks();
+        vi.mocked(useStore).mockImplementation((_store: unknown, defaultValue: unknown) => defaultValue);
         projectEpoch.reset();
         mockTrackState.value = { tracks: [] };
         vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
@@ -505,8 +569,8 @@ describe('WaveformEditor', () => {
             canvas.setPointerCapture = vi.fn();
 
             // Drag clip-a's marker past the 4px threshold that latches didDragRef.
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
-            fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
             fireEvent.pointerUp(canvas, { pointerId: 7 });
             expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenCalledWith({
                 clipId: 'clip-a',
@@ -515,7 +579,7 @@ describe('WaveformEditor', () => {
             });
 
             rerender(<WaveformEditor clipId="clip-b" />);
-            fireEvent.doubleClick(canvas, { clientX: 80 });
+            fireEvent.doubleClick(canvas, { clientX: 80, clientY: 60 });
 
             expect(vi.mocked(addManualWarpMarker)).toHaveBeenCalledWith({ clipId: 'clip-b', beat: 2 });
         });
@@ -549,89 +613,39 @@ describe('WaveformEditor', () => {
     });
 
     it('should request waveform peaks through the AudioEngine use case', () => {
-        const canvasContext = {
-            scale: vi.fn(),
-            fillRect: vi.fn(),
-            beginPath: vi.fn(),
-            moveTo: vi.fn(),
-            lineTo: vi.fn(),
-            stroke: vi.fn(),
-            closePath: vi.fn(),
-            fill: vi.fn(),
-            setLineDash: vi.fn(),
-            fillText: vi.fn(),
-        };
-        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-            configurable: true,
-            value: vi.fn((contextId: string) => {
-                if (contextId === '2d') {
-                    return canvasContext;
-                }
-                return null;
-            }),
-        });
-        Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-            configurable: true,
-            get: () => 127,
-        });
-        Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-            configurable: true,
-            get: () => 48,
-        });
+        stubCanvasContext();
+        sizeElements(127, 48);
+        showClipsInStore([audioClip()]);
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
 
         render(<WaveformEditor {...defaultProps} />);
 
         expect(vi.mocked(getCachedAudioBufferWaveformPeaks)).toHaveBeenCalledWith({
             bufferId: 'clip-1',
-            numBins: 127,
+            numBins: 375,
+            startSample: 0,
+            endSample: 96_000,
         });
     });
 
     it('draws warped transient peaks at their warped beat x and reverts to linear when warp is disabled', () => {
         const lineCalls: Array<[number, number]> = [];
-        const canvasContext = {
-            scale: vi.fn(),
-            fillRect: vi.fn(),
-            beginPath: vi.fn(),
-            moveTo: vi.fn(),
-            lineTo: vi.fn((x: number, y: number) => {
-                lineCalls.push([x, y]);
-            }),
-            stroke: vi.fn(),
-            closePath: vi.fn(),
-            fill: vi.fn(),
-            setLineDash: vi.fn(),
-            fillText: vi.fn(),
-        };
-        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-            configurable: true,
-            value: vi.fn((contextId: string) => (contextId === '2d' ? canvasContext : null)),
+        const canvasContext = stubCanvasContext();
+        canvasContext.lineTo.mockImplementation((x: number, y: number) => {
+            lineCalls.push([x, y]);
         });
-        Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-            configurable: true,
-            get: () => 200,
-        });
-        Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-            configurable: true,
-            get: () => 100,
-        });
-        vi.mocked(getCachedAudioBuffer).mockReturnValue({
-            numberOfChannels: 1,
-            length: 96_000,
-            sampleRate: 48_000,
-            duration: 2,
-            getChannelData: () => new Float32Array(96_000),
-            copyFromChannel: () => {},
-            copyToChannel: () => {},
-        });
+        sizeElements(200, 100);
+        showClipsInStore([audioClip({ id: 'clip-warped' }), audioClip({ id: 'clip-unwarped' })]);
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
+        // The bin holding the sample one second in, at 256 samples to a bin.
         vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) => {
             const peaks = new Float32Array(numBins);
-            peaks[Math.floor(numBins / 2)] = 1;
+            peaks[Math.floor(48_000 / 256)] = 1;
             return peaks;
         });
 
-        // middleY = 50, peak Y = 50 - 1 * 50 * 0.9 = 5
-        const peakY = 5;
+        // The wave is 82 tall below the 18 ruler: middle 59, a full peak reaching 0.8 of half.
+        const peakY = 59 - 41 * 0.8;
         vi.mocked(getWarpState).mockReturnValue({
             enabled: true,
             originalTempo: 120,
@@ -648,7 +662,8 @@ describe('WaveformEditor', () => {
             const warpedPeakXs = lineCalls.filter(([, y]) => Math.abs(y - peakY) < 1e-6).map(([x]) => x);
             expect(warpedPeakXs.length).toBeGreaterThan(0);
             // sourceSeconds = 1.0 (originalBeat = 2) -> warpedBeat = 3 * beatWidth(40) = 120
-            expect(warpedPeakXs[0]).toBeCloseTo(120, 0);
+            expect(warpedPeakXs[0]).toBeGreaterThan(119);
+            expect(warpedPeakXs[0]).toBeLessThan(121);
 
             lineCalls.length = 0;
             vi.mocked(getWarpState).mockReturnValue({
@@ -664,9 +679,9 @@ describe('WaveformEditor', () => {
             rerender(<WaveformEditor clipId="clip-unwarped" />);
             const unwarpedPeakXs = lineCalls.filter(([, y]) => Math.abs(y - peakY) < 1e-6).map(([x]) => x);
             expect(unwarpedPeakXs.length).toBeGreaterThan(0);
-            // Linear unwarped midpoint of width 200 is bin 100 (or beat 2 * 40 = 80 if source-sized)
-            expect(unwarpedPeakXs[0]).not.toBeCloseTo(120, 0);
-            expect(unwarpedPeakXs[0]).toBeCloseTo(100, 0);
+            // Unwarped, one second at 120 BPM is beat 2, so x = 2 * beatWidth(40) = 80.
+            expect(unwarpedPeakXs[0]).toBeGreaterThan(79);
+            expect(unwarpedPeakXs[0]).toBeLessThan(81);
         } finally {
             vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
             vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(() => new Float32Array([0.35, 0.15]));
@@ -693,7 +708,7 @@ describe('WaveformEditor', () => {
         });
         render(<WaveformEditor {...defaultProps} />);
 
-        fireEvent.doubleClick(screen.getByLabelText('Waveform editor'), { clientX: 80 });
+        fireEvent.doubleClick(screen.getByLabelText('Waveform editor'), { clientX: 80, clientY: 60 });
 
         expect(vi.mocked(addManualWarpMarker)).toHaveBeenCalledWith({ clipId: 'clip-1', beat: 2 });
     });
@@ -711,8 +726,9 @@ describe('WaveformEditor', () => {
     // second canvas, carrying `pointer-events-auto`, layered over the waveform)
     // and pass with pitch editing left to Knead mode where it belongs.
     describe('waveform surface for a clip that already has a pitch contour', () => {
+        // The canvas sits in a spacer, in a scroller, in the surface that also carries the drop sentence.
         const getWaveformSurface = (): HTMLElement =>
-            screen.getByLabelText('Waveform editor').parentElement as HTMLElement;
+            screen.getByLabelText('Waveform editor').parentElement?.parentElement?.parentElement as HTMLElement;
 
         it('layers nothing over the waveform that takes the pointer', () => {
             render(<WaveformEditor {...defaultProps} />);
@@ -733,8 +749,8 @@ describe('WaveformEditor', () => {
             const canvas = screen.getByLabelText('Waveform editor');
             canvas.setPointerCapture = vi.fn();
 
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
-            fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
             fireEvent.pointerUp(canvas, { pointerId: 7 });
 
             expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenCalledWith({
@@ -753,7 +769,7 @@ describe('WaveformEditor', () => {
             });
             render(<WaveformEditor {...defaultProps} />);
 
-            fireEvent.doubleClick(screen.getByLabelText('Waveform editor'), { clientX: 80 });
+            fireEvent.doubleClick(screen.getByLabelText('Waveform editor'), { clientX: 80, clientY: 60 });
 
             expect(vi.mocked(addManualWarpMarker)).toHaveBeenCalledWith({ clipId: 'clip-1', beat: 2 });
         });
@@ -874,8 +890,8 @@ describe('WaveformEditor', () => {
         const canvas = screen.getByLabelText('Waveform editor');
         canvas.setPointerCapture = vi.fn();
 
-        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
-        fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+        fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
+        fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
         expect(vi.mocked(commitWarpMarkerBeatDrag)).not.toHaveBeenCalled();
         fireEvent.pointerUp(canvas, { pointerId: 7 });
 
@@ -897,10 +913,10 @@ describe('WaveformEditor', () => {
         render(<WaveformEditor {...defaultProps} />);
         const canvas = screen.getByLabelText('Waveform editor');
         canvas.setPointerCapture = vi.fn();
-        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+        fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
 
         await act(async () => {
-            fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
             fireEvent.pointerUp(canvas, { pointerId: 7 });
         });
 
@@ -927,14 +943,14 @@ describe('WaveformEditor', () => {
         render(<WaveformEditor {...defaultProps} />);
         const canvas = screen.getByLabelText('Waveform editor');
         canvas.setPointerCapture = vi.fn();
-        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+        fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
         await act(async () => {
-            fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
             fireEvent.pointerUp(canvas, { pointerId: 7 });
         });
-        fireEvent.pointerDown(canvas, { clientX: 120, pointerId: 8 });
+        fireEvent.pointerDown(canvas, { clientX: 120, clientY: 60, pointerId: 8 });
         await act(async () => {
-            fireEvent.pointerMove(canvas, { clientX: 140, pointerId: 8 });
+            fireEvent.pointerMove(canvas, { clientX: 140, clientY: 60, pointerId: 8 });
         });
 
         await act(async () => {
@@ -968,13 +984,13 @@ describe('WaveformEditor', () => {
         render(<WaveformEditor {...defaultProps} />);
         const canvas = screen.getByLabelText('Waveform editor');
         canvas.setPointerCapture = vi.fn();
-        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+        fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
         await act(async () => {
-            fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
             fireEvent.pointerUp(canvas, { pointerId: 7 });
         });
 
-        fireEvent.pointerDown(canvas, { clientX: 120, pointerId: 8 });
+        fireEvent.pointerDown(canvas, { clientX: 120, clientY: 60, pointerId: 8 });
         await act(async () => {
             fireEvent.pointerUp(canvas, { pointerId: 8 });
         });
@@ -1006,9 +1022,9 @@ describe('WaveformEditor', () => {
             const canvas = screen.getByLabelText('Waveform editor');
             const capture = vi.fn();
             canvas.setPointerCapture = capture;
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
             await act(async () => {
-                fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+                fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
                 fireEvent.pointerUp(canvas, { pointerId: 7 });
             });
             await act(async () => {
@@ -1018,9 +1034,9 @@ describe('WaveformEditor', () => {
             capture.mockClear();
 
             // A press only captures the pointer where a marker is drawn: the dragged position is gone, the stored one is back.
-            fireEvent.pointerDown(canvas, { clientX: 84, pointerId: 8 });
+            fireEvent.pointerDown(canvas, { clientX: 84, clientY: 60, pointerId: 8 });
             expect(capture).not.toHaveBeenCalled();
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 9 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 9 });
             expect(capture).toHaveBeenCalledWith(9);
         });
 
@@ -1032,14 +1048,14 @@ describe('WaveformEditor', () => {
             const canvas = screen.getByLabelText('Waveform editor');
             const capture = vi.fn();
             canvas.setPointerCapture = capture;
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
             await act(async () => {
-                fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+                fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
                 fireEvent.pointerUp(canvas, { pointerId: 7 });
             });
-            fireEvent.pointerDown(canvas, { clientX: 120, pointerId: 8 });
+            fireEvent.pointerDown(canvas, { clientX: 120, clientY: 60, pointerId: 8 });
             await act(async () => {
-                fireEvent.pointerMove(canvas, { clientX: 140, pointerId: 8 });
+                fireEvent.pointerMove(canvas, { clientX: 140, clientY: 60, pointerId: 8 });
             });
             await act(async () => {
                 firstCommit.resolve();
@@ -1048,7 +1064,7 @@ describe('WaveformEditor', () => {
             capture.mockClear();
 
             // The second marker is still drawn at its dragged position, so a press there captures the pointer.
-            fireEvent.pointerDown(canvas, { clientX: 140, pointerId: 9 });
+            fireEvent.pointerDown(canvas, { clientX: 140, clientY: 60, pointerId: 9 });
             expect(capture).toHaveBeenCalledWith(9);
         });
 
@@ -1059,13 +1075,13 @@ describe('WaveformEditor', () => {
             render(<WaveformEditor {...defaultProps} />);
             const canvas = screen.getByLabelText('Waveform editor');
             canvas.setPointerCapture = vi.fn();
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
             await act(async () => {
-                fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+                fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
                 fireEvent.pointerUp(canvas, { pointerId: 7 });
             });
 
-            fireEvent.pointerDown(canvas, { clientX: 84, pointerId: 8 });
+            fireEvent.pointerDown(canvas, { clientX: 84, clientY: 60, pointerId: 8 });
             await act(async () => {
                 fireEvent.pointerUp(canvas, { pointerId: 8 });
             });
@@ -1091,14 +1107,14 @@ describe('WaveformEditor', () => {
         render(<WaveformEditor {...defaultProps} />);
         const canvas = screen.getByLabelText('Waveform editor');
         canvas.setPointerCapture = vi.fn();
-        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+        fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
         await act(async () => {
-            fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
         });
 
         // A second press while the first drag is unreleased ends that drag, committing its own move,
         // and the unmoved press on the other marker commits nothing.
-        fireEvent.pointerDown(canvas, { clientX: 120, pointerId: 8 });
+        fireEvent.pointerDown(canvas, { clientX: 120, clientY: 60, pointerId: 8 });
         await act(async () => {
             fireEvent.pointerUp(canvas, { pointerId: 8 });
         });
@@ -1128,14 +1144,14 @@ describe('WaveformEditor', () => {
             render(<WaveformEditor {...defaultProps} />);
             const canvas = screen.getByLabelText('Waveform editor');
             canvas.setPointerCapture = vi.fn();
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
             await act(async () => {
-                fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+                fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
             });
 
-            fireEvent.pointerDown(canvas, { clientX: 120, pointerId: 8 });
+            fireEvent.pointerDown(canvas, { clientX: 120, clientY: 60, pointerId: 8 });
             await act(async () => {
-                fireEvent.pointerMove(canvas, { clientX: 140, pointerId: 8 });
+                fireEvent.pointerMove(canvas, { clientX: 140, clientY: 60, pointerId: 8 });
                 fireEvent.pointerUp(canvas, { pointerId: 8 });
             });
 
@@ -1156,18 +1172,18 @@ describe('WaveformEditor', () => {
             const canvas = screen.getByLabelText('Waveform editor');
             const capture = vi.fn();
             canvas.setPointerCapture = capture;
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
             await act(async () => {
-                fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+                fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
             });
 
             rerender(<WaveformEditor clipId="clip-b" />);
             rerender(<WaveformEditor clipId="clip-a" />);
             capture.mockClear();
 
-            fireEvent.pointerDown(canvas, { clientX: 84, pointerId: 8 });
+            fireEvent.pointerDown(canvas, { clientX: 84, clientY: 60, pointerId: 8 });
             expect(capture).not.toHaveBeenCalled();
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 9 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 9 });
             expect(capture).toHaveBeenCalledWith(9);
         });
 
@@ -1177,18 +1193,18 @@ describe('WaveformEditor', () => {
             const canvas = screen.getByLabelText('Waveform editor');
             const capture = vi.fn();
             canvas.setPointerCapture = capture;
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
             await act(async () => {
-                fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+                fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
             });
             await act(async () => {
                 fireEvent.pointerCancel(canvas, { pointerId: 7 });
             });
             capture.mockClear();
 
-            fireEvent.pointerDown(canvas, { clientX: 84, pointerId: 8 });
+            fireEvent.pointerDown(canvas, { clientX: 84, clientY: 60, pointerId: 8 });
             expect(capture).not.toHaveBeenCalled();
-            fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 9 });
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 9 });
             expect(capture).toHaveBeenCalledWith(9);
         });
     });
@@ -1206,14 +1222,14 @@ describe('WaveformEditor', () => {
         render(<WaveformEditor {...defaultProps} />);
         const canvas = screen.getByLabelText('Waveform editor');
         canvas.setPointerCapture = vi.fn();
-        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
+        fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
         await act(async () => {
-            fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
             fireEvent.pointerUp(canvas, { pointerId: 7 });
         });
         vi.mocked(commitWarpMarkerBeatDrag).mockClear();
 
-        fireEvent.pointerDown(canvas, { clientX: 120, pointerId: 8 });
+        fireEvent.pointerDown(canvas, { clientX: 120, clientY: 60, pointerId: 8 });
         await act(async () => {
             fireEvent.pointerUp(canvas, { pointerId: 8 });
         });
@@ -1232,8 +1248,8 @@ describe('WaveformEditor', () => {
         const canvas = screen.getByLabelText('Waveform editor');
         canvas.setPointerCapture = vi.fn();
 
-        fireEvent.pointerDown(canvas, { clientX: 40, pointerId: 7 });
-        fireEvent.pointerMove(canvas, { clientX: 84, pointerId: 7 });
+        fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
+        fireEvent.pointerMove(canvas, { clientX: 84, clientY: 60, pointerId: 7 });
         fireEvent.pointerCancel(canvas, { pointerId: 7 });
         fireEvent.pointerUp(canvas, { pointerId: 7 });
 
@@ -1241,36 +1257,18 @@ describe('WaveformEditor', () => {
     });
 
     it('should key waveform peaks on the clip audioBufferId, not the clip id', () => {
-        const canvasContext = {
-            scale: vi.fn(),
-            fillRect: vi.fn(),
-            beginPath: vi.fn(),
-            moveTo: vi.fn(),
-            lineTo: vi.fn(),
-            stroke: vi.fn(),
-            closePath: vi.fn(),
-            fill: vi.fn(),
-            setLineDash: vi.fn(),
-            fillText: vi.fn(),
-        };
-        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-            configurable: true,
-            value: vi.fn((contextId: string) => (contextId === '2d' ? canvasContext : null)),
-        });
-        Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-            configurable: true,
-            get: () => 127,
-        });
-        Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-            configurable: true,
-            get: () => 48,
-        });
+        stubCanvasContext();
+        sizeElements(127, 48);
+        showClipsInStore([audioClip({ id: 'clip-uuid' })]);
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
 
         render(<WaveformEditor clipId="clip-uuid" audioBufferId="audio-uuid" />);
 
         expect(vi.mocked(getCachedAudioBufferWaveformPeaks)).toHaveBeenCalledWith({
             bufferId: 'audio-uuid',
-            numBins: 127,
+            numBins: 375,
+            startSample: 0,
+            endSample: 96_000,
         });
         expect(vi.mocked(getCachedAudioBufferWaveformPeaks)).not.toHaveBeenCalledWith(
             expect.objectContaining({ bufferId: 'clip-uuid' })
@@ -1717,7 +1715,7 @@ describe('WaveformEditor', () => {
         });
         render(<WaveformEditor {...defaultProps} />);
 
-        fireEvent.doubleClick(screen.getByLabelText('Waveform editor'), { clientX: 80 });
+        fireEvent.doubleClick(screen.getByLabelText('Waveform editor'), { clientX: 80, clientY: 60 });
 
         expect(vi.mocked(removeWarpMarker)).toHaveBeenCalledWith('clip-1', 'm1');
         expect(vi.mocked(addManualWarpMarker)).not.toHaveBeenCalled();
@@ -1732,7 +1730,7 @@ describe('WaveformEditor', () => {
         });
         render(<WaveformEditor {...defaultProps} />);
 
-        fireEvent.doubleClick(screen.getByLabelText('Waveform editor'), { clientX: 80 });
+        fireEvent.doubleClick(screen.getByLabelText('Waveform editor'), { clientX: 80, clientY: 60 });
 
         expect(vi.mocked(addManualWarpMarker)).not.toHaveBeenCalled();
         expect(vi.mocked(removeWarpMarker)).not.toHaveBeenCalled();
@@ -1841,5 +1839,130 @@ describe('WaveformEditor', () => {
         expect(() => render(<WaveformEditor {...defaultProps} />)).not.toThrow();
 
         global.ResizeObserver = originalResizeObserver;
+    });
+
+    describe('in song time', () => {
+        afterEach(() => {
+            vi.mocked(getWarpState).mockImplementation(() => ({
+                enabled: false,
+                markers: [],
+                stretchMode: 'phase-vocoder',
+                originalTempo: null,
+            }));
+        });
+
+        const warpedWith = (markers: { id: string; originalBeat: number; warpedBeat: number }[]): void => {
+            vi.mocked(getWarpState).mockReturnValue({
+                enabled: true,
+                markers,
+                stretchMode: 'phase-vocoder',
+                originalTempo: 120,
+            });
+        };
+
+        // The file is trimmed by one second, two beats at 120 BPM, so file beat 0 sits at song beat 2.
+        const trimmedClip = (): Clip => audioClip({ startBeat: 4, endBeat: 16, audioOffsetSeconds: 1 });
+
+        it('asks for an audio file in page text when there is no recording', () => {
+            render(<WaveformEditor {...defaultProps} />);
+
+            expect(screen.getByText('Drop an audio file here')).toBeInTheDocument();
+        });
+
+        it('reads a press in a scrolled view from the canvas left edge', () => {
+            warpedWith([{ id: 'm1', originalBeat: 2, warpedBeat: 3 }]);
+            render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            canvas.setPointerCapture = vi.fn();
+            scrollWaveformTo(80);
+
+            fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 80, clientY: 60, pointerId: 7 });
+            fireEvent.pointerUp(canvas, { pointerId: 7 });
+
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenCalledWith({
+                clipId: 'clip-1',
+                markerId: 'm1',
+                warpedBeat: 4,
+            });
+        });
+
+        it('keeps a dragged marker under the pointer on a clip with a trimmed head', () => {
+            const context = stubCanvasContext();
+            const markerHeight = 154;
+            const markerLineXs: number[] = [];
+            context.fillRect.mockImplementation((x: number, _y: number, width: number, height: number) => {
+                // Grid lines share the marker's geometry; only the marker line carries a derived colour.
+                if (width === 1 && height === markerHeight && context.fillStyle.startsWith('rgb(')) {
+                    markerLineXs.push(x);
+                }
+            });
+            sizeElements(400, 219);
+            showClipsInStore([trimmedClip()]);
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(8));
+            warpedWith([{ id: 'm1', originalBeat: 4, warpedBeat: 4 }]);
+            render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            canvas.setPointerCapture = vi.fn();
+
+            fireEvent.pointerDown(canvas, { clientX: 240, clientY: 60, pointerId: 7 });
+            markerLineXs.length = 0;
+            fireEvent.pointerMove(canvas, { clientX: 280, clientY: 60, pointerId: 7 });
+
+            expect(markerLineXs.at(-1)).toBe(280);
+            fireEvent.pointerUp(canvas, { pointerId: 7 });
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenCalledWith({
+                clipId: 'clip-1',
+                markerId: 'm1',
+                warpedBeat: 5,
+            });
+        });
+
+        it('adds a marker on the source position under the pointer of a trimmed unwarped clip', () => {
+            sizeElements(400, 219);
+            showClipsInStore([trimmedClip()]);
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(8));
+            warpedWith([]);
+            render(<WaveformEditor {...defaultProps} />);
+
+            fireEvent.doubleClick(screen.getByLabelText('Waveform editor'), { clientX: 200, clientY: 60 });
+
+            expect(vi.mocked(addManualWarpMarker)).toHaveBeenCalledWith({ clipId: 'clip-1', beat: 3 });
+        });
+
+        it('ignores a press and a double click in the gain strip', () => {
+            sizeElements(400, 219);
+            warpedWith([{ id: 'm1', originalBeat: 2, warpedBeat: 2 }]);
+            render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            const capture = vi.fn();
+            canvas.setPointerCapture = capture;
+
+            fireEvent.pointerDown(canvas, { clientX: 80, clientY: 200, pointerId: 7 });
+            fireEvent.doubleClick(canvas, { clientX: 80, clientY: 200 });
+
+            expect(capture).not.toHaveBeenCalled();
+            expect(vi.mocked(removeWarpMarker)).not.toHaveBeenCalled();
+            expect(vi.mocked(addManualWarpMarker)).not.toHaveBeenCalled();
+        });
+
+        it('keeps the canvas at viewport width and reads the same peak tiles while scrolling', async () => {
+            stubCanvasContext();
+            sizeElements(200, 100);
+            showClipsInStore([audioClip({ endBeat: 64 })]);
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(32));
+            const peaks = vi.mocked(getCachedAudioBufferWaveformPeaks);
+            const firstTile = { bufferId: 'clip-1', numBins: 1024, startSample: 0, endSample: 262_144 };
+            render(<WaveformEditor {...defaultProps} />);
+            expect(screen.getByLabelText('Waveform editor').style.width).toBe('200px');
+            expect(peaks.mock.calls.at(-1)).toEqual([firstTile]);
+            peaks.mockClear();
+
+            scrollWaveformTo(80);
+
+            await waitFor(() => expect(peaks).toHaveBeenCalled());
+            expect(peaks.mock.calls.filter(([request]) => request.startSample !== 0)).toEqual([]);
+            expect(peaks.mock.calls.at(-1)).toEqual([firstTile]);
+        });
     });
 });

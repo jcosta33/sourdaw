@@ -63,6 +63,11 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getCachedAudioBufferWaveformPeaks: vi.fn(() => null),
 }));
 
+vi.mock('#/modules/Transport/useCases', () => ({
+    formatMusicalPosition: () => '1.1.1',
+    beatAtSecondsFromAnchor: () => 0,
+}));
+
 vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: vi.fn(),
 }));
@@ -98,9 +103,14 @@ describe('WaveformEditor warp store subscription', () => {
             configurable: true,
             value: () =>
                 new Proxy(
-                    {},
+                    { measureText: () => ({ width: 0 }) },
                     {
-                        get: () => vi.fn(),
+                        get: (target, property) => {
+                            if (property === 'measureText') {
+                                return target.measureText;
+                            }
+                            return vi.fn();
+                        },
                     }
                 ),
         });

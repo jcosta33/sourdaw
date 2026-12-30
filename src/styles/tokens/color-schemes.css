@@ -204,6 +204,10 @@
     --color-piano-roll-grid-black-key: rgba(40, 31, 24, 0.06);
     --color-piano-roll-grid-beat: rgba(40, 31, 24, 0.5);
     --color-piano-roll-grid-row: rgba(40, 31, 24, 0.4);
+    --color-piano-roll-lane: #c9c4bd;
+    --color-piano-roll-rail: #c5c0b8;
+    --color-piano-roll-gap: rgba(58, 46, 34, 0.34);
+    --waveform-rest-share: 32%;
     --color-piano-roll-grid-c-row: rgba(40, 31, 24, 0.6);
     --color-piano-roll-grid-bar: rgba(40, 31, 24, 0.7);
 

@@ -1,10 +1,11 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { act, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
+import { buildWaveformTimeline } from '../../../../helpers/waveformTimeline';
 import { useWaveformEditorRenderer } from '../useWaveformEditorRenderer';
 
 const FIRST_SANS = "'First Sans', sans-serif";
@@ -23,21 +24,54 @@ const stubFonts = (): EventTarget => {
     return fonts;
 };
 
+const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+const originalClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+
+const restoreSize = (property: 'clientWidth' | 'clientHeight', descriptor: PropertyDescriptor | undefined): void => {
+    if (descriptor) {
+        Object.defineProperty(HTMLElement.prototype, property, descriptor);
+        return;
+    }
+    Reflect.deleteProperty(HTMLElement.prototype, property);
+};
+
+const warpState = {
+    enabled: true,
+    markers: [{ id: 'm1', originalBeat: 2, warpedBeat: 2 }],
+    stretchMode: 'repitch' as const,
+    originalTempo: null,
+};
+
+const timeline = buildWaveformTimeline({
+    clip: null,
+    warpState,
+    sourceDurationSeconds: null,
+    clock: { tempo: 120, changes: [] },
+});
+
 function WaveformHost(): ReactElement {
-    const canvasRef = { current: null as HTMLCanvasElement | null };
-    const containerRef = { current: null as HTMLDivElement | null };
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const scrollerRef = useRef<HTMLDivElement>(null);
+    const leftBeatRef = useRef(0);
     useWaveformEditorRenderer({
+        clipId: 'clip-1',
         canvasRef,
-        containerRef,
-        bufferId: 'no-buffer-loaded',
-        zoom: 1,
-        bufferVersion: 0,
-        warpState: { enabled: false, markers: [], stretchMode: 'repitch', originalTempo: null },
+        scrollerRef,
+        leftBeatRef,
+        scene: {
+            timeline,
+            clip: null,
+            audio: null,
+            envelope: undefined,
+            warpState,
+            color: '#5a9673',
+            formatPosition: () => '1.3.1',
+        },
         beatWidth: 40,
-        projectBaseTempo: 120,
+        shiftBeats: 0,
     });
     return (
-        <div ref={containerRef}>
+        <div ref={scrollerRef}>
             <canvas ref={canvasRef} />
         </div>
     );
@@ -48,12 +82,16 @@ describe('useWaveformEditorRenderer fonts', () => {
         document.documentElement.style.removeProperty('--font-sans');
         resetResolvedTokenCache();
         Reflect.deleteProperty(document, 'fonts');
+        restoreSize('clientWidth', originalClientWidth);
+        restoreSize('clientHeight', originalClientHeight);
         vi.restoreAllMocks();
     });
 
-    it('repaints its empty-clip hint in the app sans font once fonts finish loading', () => {
+    it('repaints its marker labels in the app sans font once fonts finish loading', () => {
         setSansToken(FIRST_SANS);
         const fonts = stubFonts();
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 400 });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 200 });
         const ctx = document.createElement('canvas').getContext('2d');
         if (!ctx) {
             throw new Error('expected the 2d canvas stub');

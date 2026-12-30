@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+
+import { type Clip } from '#/modules/Arrangement/stores';
+import { type TempoSourceClock } from '#/modules/Transport/stores';
+import { type WarpStateLike } from '#/utils/audioWarpMap';
+
+import { buildWaveformTimeline } from '../waveformTimeline';
+
+const UNWARPED: WarpStateLike = { enabled: false, markers: [], originalTempo: null };
+const WARPED: WarpStateLike = {
+    enabled: true,
+    originalTempo: 120,
+    markers: [
+        { originalBeat: 0, warpedBeat: 0 },
+        { originalBeat: 2, warpedBeat: 3 },
+        { originalBeat: 4, warpedBeat: 4 },
+    ],
+};
+const AT_120: TempoSourceClock = { tempo: 120, changes: [] };
+
+const audioClip = (overrides: Partial<Clip> = {}): Clip => ({
+    id: 'clip-1',
+    trackId: 'track-1',
+    name: 'Clip',
+    startBeat: 4,
+    endBeat: 8,
+    type: 'audio',
+    fadeInBeats: 0,
+    fadeOutBeats: 0,
+    gain: 1,
+    color: '#000',
+    locked: false,
+    muted: false,
+    ...overrides,
+});
+
+const timelineOf = (clip: Clip, warpState: WarpStateLike = UNWARPED, clock: TempoSourceClock = AT_120) =>
+    buildWaveformTimeline({ clip, warpState, sourceDurationSeconds: 8, clock });
+
+describe('buildWaveformTimeline', () => {
+    it('shows sixteen empty beats when there is no recording', () => {
+        const timeline = buildWaveformTimeline({
+            clip: audioClip(),
+            warpState: UNWARPED,
+            sourceDurationSeconds: null,
+            clock: AT_120,
+        });
+
+        expect([timeline.contentStartBeat, timeline.contentEndBeat]).toEqual([0, 16]);
+        expect(timeline.clipWindow).toBeNull();
+        expect(timeline.heardSourceSecondsAt(1)).toBeNull();
+    });
+
+    it('places a trimmed recording so its head sits on the clip start', () => {
+        const timeline = timelineOf(audioClip({ audioOffsetSeconds: 1 }));
+
+        expect(timeline.fileOriginBeat).toBeCloseTo(2);
+        expect(timeline.heardSourceSecondsAt(4)).toBeCloseTo(1);
+        expect(timeline.heardSourceSecondsAt(5)).toBeCloseTo(1.5);
+        expect(timeline.heardSourceSecondsAt(3)).toBeNull();
+        expect(timeline.recordedSourceSecondsAt(3)).toBeCloseTo(0.5);
+        expect([timeline.contentStartBeat, timeline.contentEndBeat]).toEqual([0, 22]);
+    });
+
+    it('follows a tempo change inside the clip', () => {
+        const clock: TempoSourceClock = { tempo: 120, changes: [{ id: 't', beat: 6, tempo: 60, curve: 'instant' }] };
+        const timeline = timelineOf(audioClip(), UNWARPED, clock);
+
+        expect(timeline.heardSourceSecondsAt(6)).toBeCloseTo(1);
+        expect(timeline.heardSourceSecondsAt(7)).toBeCloseTo(2);
+    });
+
+    it('reads in the tempo at a clip start that is not beat 0', () => {
+        const clock: TempoSourceClock = { tempo: 120, changes: [{ id: 't', beat: 4, tempo: 60, curve: 'instant' }] };
+        const timeline = timelineOf(audioClip({ startBeat: 8, endBeat: 12, audioOffsetBeats: 1 }), UNWARPED, clock);
+
+        expect(timeline.fileOriginBeat).toBeCloseTo(7);
+        expect(timeline.heardSourceSecondsAt(9)).toBeCloseTo(2);
+    });
+
+    it('reads faster by the stretch ratio only while a stretch mode is on', () => {
+        const stretched = timelineOf(audioClip({ stretchMode: 'repitch', stretchRatio: 2 }));
+        const unstretched = timelineOf(audioClip({ stretchMode: 'off', stretchRatio: 2 }));
+
+        expect(stretched.heardSourceSecondsAt(6)).toBeCloseTo(2);
+        expect(unstretched.heardSourceSecondsAt(6)).toBeCloseTo(1);
+    });
+
+    it('draws each pass of a loop whose head was cut', () => {
+        const timeline = timelineOf(
+            audioClip({
+                startBeat: 6,
+                endBeat: 14,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 4,
+                audioOffsetSeconds: 1,
+                audioLoopStartSeconds: 0,
+                audioLoopPassEntrySeconds: 0,
+                audioLoopPassOriginBeat: 4,
+            })
+        );
+
+        expect(timeline.heardSourceSecondsAt(7)).toBeCloseTo(1.5);
+        expect(timeline.heardSourceSecondsAt(9)).toBeCloseTo(0.5);
+        expect(timeline.heardSourceSecondsAt(12)).toBeCloseTo(0);
+        expect(timeline.recordedSourceSecondsAt(5)).toBeNull();
+        expect([timeline.contentStartBeat, timeline.contentEndBeat]).toEqual([2, 18]);
+    });
+
+    it('reads through the warp map and ignores the stretch ratio while it is active', () => {
+        const clip = audioClip({ startBeat: 0, stretchMode: 'repitch', stretchRatio: 2 });
+        const timeline = timelineOf(clip, WARPED);
+
+        expect(timeline.heardSourceSecondsAt(3)).toBeCloseTo(1);
+        expect(timeline.songBeatOfFileBeat(3)).toBeCloseTo(3);
+    });
+
+    it('carries the recording before beat 0 at the tempo of beat 0', () => {
+        const timeline = timelineOf(audioClip({ startBeat: 2, endBeat: 6, audioOffsetSeconds: 4 }));
+
+        expect(timeline.contentStartBeat).toBeCloseTo(-6);
+        expect(timeline.recordedSourceSecondsAt(-2)).toBeCloseTo(2);
+    });
+
+    it.each([
+        ['unwarped', UNWARPED],
+        ['warped', WARPED],
+    ])('returns a song beat to itself through its file beat, %s', (_name, warpState) => {
+        const timeline = timelineOf(audioClip({ audioOffsetSeconds: 1 }), warpState);
+
+        const returned = [3, 5, 9].map((beat) => timeline.songBeatOfFileBeat(timeline.fileBeatAt(beat)));
+
+        expect(returned[0]).toBeCloseTo(3);
+        expect(returned[1]).toBeCloseTo(5);
+        expect(returned[2]).toBeCloseTo(9);
+    });
+});
