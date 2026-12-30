@@ -17,30 +17,39 @@ function isClaimed(sampleId: string, claim: SampleWaveform): boolean {
     return waveformStore.value?.bySampleId.get(sampleId) === claim;
 }
 
-function drawClaim(sampleId: string, claim: SampleWaveform, peaks: readonly number[] | undefined): void {
-    if (peaks && isClaimed(sampleId, claim)) {
-        setSampleWaveform(sampleId, { ...claim, peaks });
+/** Records how a claim ended, unless it was taken away in the meantime. */
+function settleClaim(sampleId: string, claim: SampleWaveform, peaks: readonly number[] | undefined): void {
+    if (!isClaimed(sampleId, claim)) {
+        return;
     }
+    const { libraryRootId, version } = claim;
+    if (!peaks) {
+        setSampleWaveform(sampleId, { libraryRootId, version, status: 'none' });
+        return;
+    }
+    setSampleWaveform(sampleId, { libraryRootId, version, status: 'drawn', peaks });
 }
 
 async function drawFileWaveform(sample: SampleRecord, claim: SampleWaveform): Promise<void> {
     // The record's own version decides, so a stored waveform costs no file read.
     const stored = await readStoredPeaks(sample.id);
     if (stored?.fingerprint === claim.version) {
-        drawClaim(sample.id, claim, stored.peaks);
+        settleClaim(sample.id, claim, stored.peaks);
         return;
     }
     const peaks = await takeFileSamplePeaks(sample);
-    if (!peaks || !isClaimed(sample.id, claim)) {
+    if (!isClaimed(sample.id, claim)) {
         return;
     }
-    drawClaim(sample.id, claim, peaks);
-    await writeStoredPeaks({
-        sampleId: sample.id,
-        libraryRootId: sample.libraryRootId,
-        fingerprint: claim.version,
-        peaks,
-    });
+    settleClaim(sample.id, claim, peaks);
+    if (peaks) {
+        await writeStoredPeaks({
+            sampleId: sample.id,
+            libraryRootId: sample.libraryRootId,
+            fingerprint: claim.version,
+            peaks,
+        });
+    }
 }
 
 async function drawWaveform(sample: SampleRecord, claim: SampleWaveform): Promise<void> {
@@ -48,7 +57,7 @@ async function drawWaveform(sample: SampleRecord, claim: SampleWaveform): Promis
         return;
     }
     if (sample.libraryRootId === FACTORY_LIBRARY_ROOT_ID) {
-        drawClaim(sample.id, claim, await readFactorySamplePeaks(sample.id));
+        settleClaim(sample.id, claim, await readFactorySamplePeaks(sample.id));
         return;
     }
     await drawFileWaveform(sample, claim);
@@ -67,7 +76,7 @@ export async function requestSampleWaveform(sample: SampleRecord): Promise<void>
     if (waveformStore.value?.bySampleId.get(sample.id)?.version === version) {
         return;
     }
-    const claim = { libraryRootId: sample.libraryRootId, version };
+    const claim: SampleWaveform = { libraryRootId: sample.libraryRootId, version, status: 'pending' };
     setSampleWaveform(sample.id, claim);
 
     await runInPeaksQueue(async () => {
@@ -75,6 +84,7 @@ export async function requestSampleWaveform(sample: SampleRecord): Promise<void>
             await drawWaveform(sample, claim);
         } catch (error) {
             logger.warn('[libraryWaveforms] A sample has no waveform', { sampleId: sample.id, error });
+            settleClaim(sample.id, claim, undefined);
         }
     });
 }

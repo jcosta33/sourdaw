@@ -99,4 +99,16 @@ describe('Library row waveforms', () => {
         await waitFor(() => expect(waveformOf(/^Sample Shot/)).toHaveClass('text-text-tertiary'));
         await waitFor(() => expect(waveformOf(/^Sample Loop/)).toHaveClass('text-lit'));
     });
+
+    it('holds room under each name until its waveform is known, and none once there is certainly none', async () => {
+        installPeaksPlatform(() => Promise.reject(new Error('unknown format')));
+        const visibility = installVisibility();
+        render(<LibraryBrowser preview={preview} />, { wrapper: LibrarySourceBpmDraftsProvider });
+        const nameColumn = screen.getByText('Shot').parentElement;
+        expect(nameColumn?.children).toHaveLength(2);
+
+        visibility.show(true);
+
+        await waitFor(() => expect(nameColumn?.children).toHaveLength(1));
+    });
 });

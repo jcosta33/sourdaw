@@ -4,9 +4,12 @@ export type SampleWaveform = {
     libraryRootId: string;
     /** The file version the sample was tried at. */
     version: string;
-    /** Absent while they are being taken, and for good when the sample cannot be read. */
-    peaks?: readonly number[];
-};
+} & (
+    | { status: 'pending' }
+    | { status: 'drawn'; peaks: readonly number[] }
+    /** The sample cannot be read or is too large for a row. */
+    | { status: 'none' }
+);
 
 type WaveformState = {
     bySampleId: ReadonlyMap<string, SampleWaveform>;

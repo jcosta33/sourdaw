@@ -31,8 +31,8 @@ type SampleRowProps = {
     sample: SampleRecord;
     /** How this sample's tempo and key compare with the song. */
     songFit: SampleSongFit;
-    /** Without them the name is drawn alone. */
-    peaks?: readonly number[];
+    /** `expected` holds room for them. Without either the name is drawn alone, in the middle. */
+    peaks?: readonly number[] | 'expected';
     /** Asks for the peaks once the row is seen. */
     peaksRequest?: VisibleRequest;
     isPlaying: boolean;
@@ -331,7 +331,7 @@ function rowFillClassName(isOn: boolean): string {
 
 type SampleRowNameProps = {
     name: string;
-    peaks: readonly number[] | undefined;
+    peaks: SampleRowProps['peaks'];
     peaksRequest: VisibleRequest | undefined;
     playing: boolean;
 };

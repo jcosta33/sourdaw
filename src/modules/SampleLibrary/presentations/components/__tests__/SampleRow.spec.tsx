@@ -71,11 +71,25 @@ describe('SampleRow — waveform under the name', () => {
         return screen.getByText('a').parentElement;
     }
 
-    it('gives the name the column alone while there are no peaks', () => {
+    it('gives the name the column alone when the row will have no waveform', () => {
         render(<SampleRow sample={createSample()} isPlaying={false} {...baseProps} />);
 
         expect(nameColumn()?.children).toHaveLength(1);
         expect(screen.getByRole('option')).toHaveClass('h-11', 'items-center');
+    });
+
+    it('holds the room a waveform takes while one is expected, so the name stays put', () => {
+        const row = (peaks: 'expected' | number[]) => (
+            <SampleRow sample={createSample()} isPlaying={false} {...baseProps} peaks={peaks} />
+        );
+        const { rerender } = render(row('expected'));
+
+        expect(nameColumn()?.children).toHaveLength(2);
+        expect(nameColumn()?.lastElementChild).toHaveClass('mt-[3px]', 'block', 'h-3.5');
+
+        rerender(row([0.5, 1]));
+        expect(nameColumn()?.children).toHaveLength(2);
+        expect(nameColumn()?.lastElementChild).toHaveClass('mt-[3px]', 'block', 'h-3.5');
     });
 
     it.each([

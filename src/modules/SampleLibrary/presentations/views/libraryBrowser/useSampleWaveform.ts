@@ -8,30 +8,37 @@ import { requestSampleWaveform } from '../../../useCases/waveforms/requestSample
 import { type VisibleRequest } from '../../hooks/useFirstVisible';
 
 type SampleWaveformState = {
-    peaks: readonly number[] | undefined;
-    /** Set while there are no peaks and the sample's root can be read. */
+    /** `expected` while peaks may still arrive, and absent when the row will have none. */
+    peaks: readonly number[] | 'expected' | undefined;
+    /** Set while the sample has not been tried and its root can be read. */
     peaksRequest: VisibleRequest | undefined;
 };
 
 export function useSampleWaveform(sample: SampleRecord): SampleWaveformState {
     const version = readSampleFileVersion(sample);
-    const peaks = useStoreSelector(waveformStore, (state) => {
-        const waveform = state?.bySampleId.get(sample.id);
-        if (waveform?.version !== version) {
+    const waveform = useStoreSelector(waveformStore, (state) => {
+        const entry = state?.bySampleId.get(sample.id);
+        if (entry?.version !== version) {
             return undefined;
         }
-        return waveform.peaks;
+        return entry;
     });
     const readable = useStoreSelector(
         libraryStore,
         (state) => state?.roots.some((root) => root.id === sample.libraryRootId && isRootReady(root)) ?? false
     );
 
-    if (peaks || !readable) {
-        return { peaks, peaksRequest: undefined };
+    if (waveform?.status === 'drawn') {
+        return { peaks: waveform.peaks, peaksRequest: undefined };
+    }
+    if (!readable || waveform?.status === 'none') {
+        return { peaks: undefined, peaksRequest: undefined };
+    }
+    if (waveform) {
+        return { peaks: 'expected', peaksRequest: undefined };
     }
     const run = (): void => {
         void requestSampleWaveform(sample);
     };
-    return { peaks, peaksRequest: { key: `${sample.id}\n${version}`, run } };
+    return { peaks: 'expected', peaksRequest: { key: `${sample.id}\n${version}`, run } };
 }

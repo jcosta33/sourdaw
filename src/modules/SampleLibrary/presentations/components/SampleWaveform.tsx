@@ -6,6 +6,8 @@ const PLAYER_HEIGHT = 48;
 const ROW_HEIGHT = 14;
 /** Silence still draws a hairline. */
 const MINIMUM_REACH = 0.5;
+/** A row's waveform and the room held for one, so the name stays put when the peaks arrive. */
+const ROW_SLOT_CLASS_NAME = 'mt-[3px] block h-3.5';
 
 /** One closed outline, mirrored about the middle, a unit wide for each peak. */
 function outlinePath(peaks: readonly number[], height: number): string {
@@ -26,7 +28,7 @@ type PlayerWaveformProps = {
 
 type RowWaveformProps = {
     size: 'row';
-    peaks: readonly number[];
+    peaks: readonly number[] | 'expected';
     playing: boolean;
 };
 
@@ -63,13 +65,17 @@ function PlayerWaveform({ peaks, played, label }: PlayerWaveformProps): ReactEle
 
 /** Decorative: the row it sits in already names the sample. */
 function RowWaveform({ peaks, playing }: RowWaveformProps): ReactElement {
+    if (peaks === 'expected') {
+        return <span className={ROW_SLOT_CLASS_NAME} />;
+    }
     return (
         <svg
             viewBox={`0 0 ${peaks.length} ${ROW_HEIGHT}`}
             preserveAspectRatio="none"
             aria-hidden="true"
             className={cn(
-                'mt-[3px] block h-3.5 w-full forced-colors:text-[CanvasText]',
+                ROW_SLOT_CLASS_NAME,
+                'w-full forced-colors:text-[CanvasText]',
                 playing ? 'text-lit' : 'text-text-tertiary'
             )}
         >

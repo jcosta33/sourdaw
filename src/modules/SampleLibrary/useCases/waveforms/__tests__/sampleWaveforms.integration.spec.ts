@@ -14,7 +14,7 @@ import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryType
 import { ROW_PEAK_COUNT } from '../../../models/SamplePeaks';
 import { readStoredPeaks } from '../../../repositories/libraryPeaks/readStoredPeaks';
 import { defaultLibraryState, libraryStore } from '../../../stores/libraryStore';
-import { waveformStore } from '../../../stores/waveformStore';
+import { type SampleWaveform, waveformStore } from '../../../stores/waveformStore';
 import { forgetLibraryRootWaveforms } from '../forgetLibraryRootWaveforms';
 import { requestSampleWaveform } from '../requestSampleWaveform';
 
@@ -70,8 +70,16 @@ function connect(roots: LibraryRoot[]): void {
     libraryStore.set({ ...defaultLibraryState, roots });
 }
 
+function statusOf(sampleId: string): SampleWaveform['status'] | undefined {
+    return waveformStore.value?.bySampleId.get(sampleId)?.status;
+}
+
 function peaksOf(sampleId: string): readonly number[] | undefined {
-    return waveformStore.value?.bySampleId.get(sampleId)?.peaks;
+    const waveform = waveformStore.value?.bySampleId.get(sampleId);
+    if (waveform?.status !== 'drawn') {
+        return undefined;
+    }
+    return waveform.peaks;
 }
 
 /** What a new session starts with: the database stays, memory does not. */
@@ -129,7 +137,7 @@ describe('requestSampleWaveform', () => {
         await requestSampleWaveform(createSample('one'));
 
         expect(decode).not.toHaveBeenCalled();
-        expect(peaksOf('one')).toBeUndefined();
+        expect(statusOf('one')).toBe('none');
     });
 
     it('hands decoded channels to the worker as they are and keeps a resident buffer whole', async () => {
@@ -194,7 +202,7 @@ describe('requestSampleWaveform', () => {
         await requestSampleWaveform(createSample('one'));
 
         expect(decode).toHaveBeenCalledTimes(1);
-        expect(peaksOf('one')).toBeUndefined();
+        expect(statusOf('one')).toBe('none');
     });
 
     it('does not open a file of a root without access, and takes it once access is back', async () => {
