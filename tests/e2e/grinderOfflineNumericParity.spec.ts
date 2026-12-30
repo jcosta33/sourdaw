@@ -123,7 +123,9 @@ test('bootstrapped Grinder automation blocks retained latency targets and preser
     expect(refusal.historyAfter).toBe(refusal.historyBefore);
     expect(refusal.laneCount).toBe(1);
     await expect(
-        page.getByTestId('notification-toast').getByText(/Changing Grinder oversampling changes its processing latency/)
+        page
+            .getByTestId('notification-toast')
+            .getByText(/Changing Grinder Channel can change preamp oversampling depth and processing latency/)
     ).toBeVisible();
 
     const safeGain = await page.evaluate(async ({ trackId, deviceId }) => {
