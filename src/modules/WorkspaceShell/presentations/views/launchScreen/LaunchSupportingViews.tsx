@@ -18,7 +18,7 @@ type LaunchTemplateViewProps = {
 export const LaunchTemplateGalleryView = ({ flow }: LaunchTemplateViewProps): ReactElement => (
     <Stack
         gap={4}
-        className="animate-in fade-in slide-in-from-bottom-3 duration-400 h-full max-h-[600px] min-h-0 w-full max-w-[620px] self-center"
+        className="animate-in fade-in slide-in-from-bottom-3 duration-400 h-full max-h-[600px] min-h-0 w-full max-w-[660px] self-center"
         key="grid"
     >
         <Row gap={3}>
@@ -41,6 +41,8 @@ export const LaunchTemplateGalleryView = ({ flow }: LaunchTemplateViewProps): Re
             templates={flow.templates}
             initialCategory={flow.galleryCategory}
             onSelect={flow.handleTemplateSelect}
+            templatesAcross={3}
+            demosAcross={2}
             className="flex-1"
         />
 

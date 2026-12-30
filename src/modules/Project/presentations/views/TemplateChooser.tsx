@@ -226,10 +226,10 @@ const ChooserBody = ({
     onSelect,
 }: ChooserBodyProps): ReactElement => {
     const header = (
-        <DialogHeader className="pb-0">
+        <DialogHeader className="min-w-0 pb-0">
             <Row gap={3}>
                 <SourdawLogo className="h-7 opacity-80" paused />
-                <div>
+                <div className="min-w-0">
                     <DialogTitle>{isLoading ? 'Warming up...' : 'Start a new project'}</DialogTitle>
                     <DialogDescription>
                         {isLoading

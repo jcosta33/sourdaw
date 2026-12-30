@@ -9,6 +9,8 @@ import { type GalleryFilter, TEMPLATE_TABS } from '../components/templateCategor
 import { TemplatePreviewThumb } from './TemplatePreviewThumb';
 
 const COLUMN_CLASSES = {
+    2: 'grid-cols-2',
+    3: 'grid-cols-2 @min-[420px]:grid-cols-3',
     4: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[580px]:grid-cols-4',
     5: 'grid-cols-2 @min-[420px]:grid-cols-3 @min-[580px]:grid-cols-4 @min-[800px]:grid-cols-5',
 } as const;
@@ -62,6 +64,8 @@ type TemplateGalleryProps = {
     heading?: ReactNode;
     /** How many templates stand side by side when there is room. */
     templatesAcross?: Columns;
+    /** How many demos stand side by side when there is room. */
+    demosAcross?: Columns;
     className?: string;
 };
 
@@ -72,6 +76,7 @@ export const TemplateGallery = ({
     disabled = false,
     heading,
     templatesAcross = 5,
+    demosAcross = 4,
     className,
 }: TemplateGalleryProps): ReactElement => {
     const [category, setCategory] = useState<GalleryFilter>(initialCategory);
@@ -99,7 +104,7 @@ export const TemplateGallery = ({
                     activeId={category}
                     onChange={setCategory}
                     panelId={panelId}
-                    className={cn('max-w-full', heading ? '@min-[620px]:ml-auto' : undefined)}
+                    className={cn('max-w-full @min-[620px]:shrink-0', heading ? '@min-[620px]:ml-auto' : undefined)}
                 />
             </div>
             {/* The padding leaves room for a card's hover fill and focus outline. */}
@@ -124,7 +129,7 @@ export const TemplateGallery = ({
                     <TemplateGroup
                         title="Demos"
                         caption="Hear what's cooking"
-                        columns={4}
+                        columns={demosAcross}
                         format="demo"
                         templates={demos}
                         onSelect={onSelect}

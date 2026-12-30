@@ -35,7 +35,7 @@ export const TemplateCard = ({ template, preview, onSelect, disabled = false }: 
             disabled={disabled}
             onClick={() => onSelect(template.id)}
             className={cn(
-                'group relative block w-full min-w-0 cursor-pointer text-left disabled:cursor-default',
+                'group relative flex w-full min-w-0 cursor-pointer flex-col text-left disabled:cursor-default',
                 'before:absolute before:-inset-2 before:rounded-[6px] enabled:hover:before:bg-choice-fill-hover',
                 'focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus'
             )}
