@@ -135,6 +135,92 @@ async function seekBeyondControl(page: Page): Promise<number> {
     return beat;
 }
 
+async function paletteCommand(page: Page, command: string): Promise<void> {
+    await page.keyboard.press('Meta+K');
+    const input = page.getByTestId('command-palette-input');
+    await input.fill(command);
+    await page.getByRole('option', { name: command, exact: true }).waitFor();
+    await input.press('Enter');
+}
+
+async function seedFirstPlay(page: Page, track: Locator, observations: CrumbsSamplerObservations): Promise<void> {
+    await paletteCommand(page, 'Add MIDI Track');
+    const list = page.getByRole('grid', { name: 'Track list', exact: true });
+    const source = list.locator('[data-track-id][aria-selected="true"]');
+    const sourceId = await source.getAttribute('data-track-id');
+    assert(sourceId && sourceId !== observations.trackId);
+    const header = await source.boundingBox();
+    const timeline = page.getByLabel('Timeline editor surface');
+    const surface = await timeline.boundingBox();
+    assert(header && surface);
+    await source.click({ button: 'right', position: { x: 8, y: 12 } });
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('menuitem', { name: /Import MIDI/i }).click();
+    const headerBytes = Buffer.from('4d546864000000060000000101e0', 'hex');
+    const events = Buffer.from([0, 0x90, 36, 100, 0x87, 0x40, 0x80, 36, 0, 0, 0xff, 0x2f, 0]);
+    const chunk = Buffer.alloc(8);
+    chunk.write('MTrk');
+    chunk.writeUInt32BE(events.length, 4);
+    await (await chooser).setFiles({ name: 'crumbs-pad-one.mid', mimeType: 'audio/midi', buffer: Buffer.concat([headerBytes, chunk, events]) });
+    await page.getByRole('complementary', { name: 'Inspector panel', exact: true }).getByText(/^Clips \(1\)$/u).waitFor();
+    const point = { x: 10, y: header.y + 12 - surface.y };
+    assert(point.y > 0 && point.y < surface.height);
+    await timeline.click({ position: point });
+    await paletteCommand(page, 'Cut Clip');
+    await track.click({ position: { x: 8, y: 12 } });
+    observations.seekBeats.fresh = await seekBeyondControl(page);
+    await paletteCommand(page, 'Paste Clip');
+    const ruler = page.getByLabel('Beat ruler', { exact: true });
+    const rulerBox = await ruler.boundingBox();
+    const target = await track.boundingBox();
+    assert(rulerBox);
+    assert(target);
+    const targetPoint = { x: rulerBox.x + 264 - surface.x, y: target.y + 12 - surface.y };
+    assert(targetPoint.x > 0 && targetPoint.x < surface.width && targetPoint.y > 0 && targetPoint.y < surface.height);
+    await timeline.dblclick({ position: targetPoint });
+    const roll = page.getByLabel('Piano roll editor');
+    await roll.waitFor();
+    assert.equal(await list.locator('[data-track-id][aria-selected="true"]').getAttribute('data-track-id'), observations.trackId);
+    const navigator = page.getByRole('button', { name: 'Note navigator' });
+    await navigator.click();
+    await page.getByRole('option', { name: /^C2, starts at clip beat /u }).waitFor();
+    await page.keyboard.press('Escape');
+}
+
+async function observeFirstPlay(page: Page, observer: Capture, observations: CrumbsSamplerObservations): Promise<void> {
+    await seekBeyondControl(page);
+    const playback = page.getByRole('group', { name: 'Playback controls', exact: true });
+    const play = playback.getByRole('button', { name: 'Play', exact: true });
+    const anchor = await play.evaluateHandle((element, receiver) => {
+        let frame: number | null = null;
+        const onDown = (event: Event): void => {
+            if (event.isTrusted) {
+                frame = receiver.frame();
+            }
+        };
+        element.addEventListener('pointerdown', onDown, { once: true, capture: true });
+        return { read: () => frame, close: () => element.removeEventListener('pointerdown', onDown, true) };
+    }, observer);
+    const before = renderedPlayheadBeat((await page.getByTestId('transport-playhead').textContent()) ?? '');
+    try {
+        await play.click();
+        await playback.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+        await until(async () => (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith('Engine: native running') === true);
+        const frame = await anchor.evaluate((state) => state.read());
+        assert(frame !== null, 'Play did not receive a trusted pointer');
+        const positive = await captureWindow(observer, observations, frame + 4096, 8192);
+        const after = renderedPlayheadBeat((await page.getByTestId('transport-playhead').textContent()) ?? '');
+        assert(before !== null && after !== null && after > before, 'Playhead did not advance');
+        assert(positive.tone431 >= 0.00001, 'First Play did not render the Crumbs sample');
+        assert(positive.tone619 < positive.tone431 * 0.1, 'Control tone contaminated first Play');
+        assert(observations.control619 && observations.control619.tone619 >= 0.00001, 'Missing distinguishable control');
+    } finally {
+        await anchor.evaluate((state) => state.close());
+        await anchor.dispose();
+        await playback.getByRole('button', { name: 'Stop', exact: true }).click();
+    }
+}
+
 async function trial(
     page: Page,
     observer: Capture,
@@ -379,15 +465,17 @@ async function drivePhase(
                 .filter({ hasText: 'Crumbs' })
                 .click();
             await editor.getByText('Ready', { exact: true }).waitFor();
-            track = trackList.locator('[data-track-id][aria-selected="true"]');
-            observations.trackId = await track.getAttribute('data-track-id');
+            const selected = trackList.locator('[data-track-id][aria-selected="true"]');
+            observations.trackId = await selected.getAttribute('data-track-id');
             assert(observations.trackId);
+            track = trackList.locator(`[data-track-id="${observations.trackId}"]`);
             observations.deviceId = cardDeviceId(await devicesNamed(inspector, 'Sampler').getAttribute('data-testid'));
             const panel = editor.getByRole('region', { name: 'Crumbs controls', exact: true });
             observations.trustedDrop = await dropSample(page, panel, file, sample.length);
             await panel.getByText('Drum', { exact: true }).click();
             await editor.getByRole('button', { name: 'Close Sampler', exact: true }).press('Enter');
             await importControl(page, track, observer, observations);
+            await seedFirstPlay(page, track, observations);
         } else {
             const { trackId, deviceId } = observations;
             assert(trackId && deviceId);
@@ -410,6 +498,7 @@ async function drivePhase(
                 await card.waitFor({ state: 'visible' });
                 observations.reopenedDeviceId = cardDeviceId(await card.getAttribute('data-testid'));
             });
+            await observeFirstPlay(page, observer, observations);
         }
         observations.seekBeats[phase] = await seekBeyondControl(page);
         assert(observations.deviceId);
