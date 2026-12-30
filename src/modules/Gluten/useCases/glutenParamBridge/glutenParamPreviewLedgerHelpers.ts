@@ -48,6 +48,10 @@ function scheduledTruthMatches(scheduled: ScheduledMove): boolean {
     return Object.is(effectiveTruth(scheduled.owner, scheduled.paramId), scheduled.truthEncoded);
 }
 
+function entryHasCommitHolder(entry: ParameterEntry): boolean {
+    return entry.directHolders.size > 0 || entry.moves.some((move) => move.heldByCommits > 0);
+}
+
 function retireUnusedGestures(
     entries: ReadonlyMap<string, ParameterEntry>,
     gestureSources: Map<number, GestureSource>,
@@ -88,7 +92,7 @@ function overtakenGestureSources(
             if (entry === undefined) {
                 continue;
             }
-            if (entry.directHolders.size > 0 || entry.moves.some((move) => move.heldByCommits > 0)) {
+            if (entryHasCommitHolder(entry)) {
                 continue;
             }
             const latest = entry.moves.findLast((move) => move.preview !== undefined);
@@ -125,6 +129,7 @@ function refreshPreviewTruthBaselines(
 
 export const glutenParamPreviewLedgerHelpers = {
     effectiveTruth,
+    entryHasCommitHolder,
     latestScheduledMove,
     movesSurviveReplay,
     overtakenGestureSources,

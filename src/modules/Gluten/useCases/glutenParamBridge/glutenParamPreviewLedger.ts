@@ -442,12 +442,12 @@ function recordReplayTruthChanges(): void {
     const changed: GestureTarget[] = [];
     for (const [key, before] of truthBeforeReplay) {
         const encoded = effectiveTruth(before.owner, before.paramId);
-        if (Object.is(before.encoded, encoded)) {
+        const entry = entries.get(key);
+        if (Object.is(before.encoded, encoded) || (entry !== undefined && previewHelpers.entryHasCommitHolder(entry))) {
             continue;
         }
         before.encoded = encoded;
         truthRevisionCounter += 1;
-        const entry = entries.get(key);
         if (entry !== undefined) {
             entry.lastReplayRevision = truthRevisionCounter;
         }

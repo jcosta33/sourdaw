@@ -1121,6 +1121,90 @@ describe('Gluten parameter changes are undoable', () => {
         expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(false);
     });
 
+    it('keeps a newer Threshold preview when an older commit lands during an unrelated undo', async () => {
+        const depthBeforeRatio = undoDepth();
+        setGlutenParamWithAudio(DEVICE_ID, 'ratio', 8);
+        await vi.waitFor(() => {
+            expect(storedParam('ratio')).toBe(8);
+            expect(undoDepth()).toBe(depthBeforeRatio + 1);
+        });
+
+        const handlers = getArrangementHandlers();
+        const realHandler = handlers.setDeviceParameter;
+        const thresholdStarted = Promise.withResolvers<void>();
+        const thresholdGate = Promise.withResolvers<void>();
+        const undoStarted = Promise.withResolvers<void>();
+        const undoGate = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            setDeviceParameter: {
+                ...realHandler,
+                previewExecution: undefined,
+                execute: async (action, context) => {
+                    const transactionScope = captureAutomergeStorageTransactionScope();
+                    if (action.payload.paramId === 'threshold' && action.payload.value === -9) {
+                        thresholdStarted.resolve();
+                        await thresholdGate.promise;
+                    } else if (action.payload.paramId === 'ratio' && action.payload.value === 4) {
+                        undoStarted.resolve();
+                        await undoGate.promise;
+                    }
+                    return transactionScope(() => realHandler.execute(action, context));
+                },
+            },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+        await thresholdStarted.promise;
+        expect(storedThreshold()).toBe(-24);
+
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -20, true);
+        await flushRafBatch();
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+        expect(glutenPreviewLedger.hasCommitHolder(DEVICE_ID, 'threshold')).toBe(true);
+
+        const depthBeforeOlderCommit = undoDepth();
+        const undoPromise = undo();
+        await undoStarted.promise;
+        expect(undoNavigationStore.value?.active).toBeGreaterThan(0);
+        expect(storedThreshold()).toBe(-24);
+
+        thresholdGate.resolve();
+        await vi.waitFor(() => {
+            expect(storedThreshold()).toBe(-9);
+            expect(undoDepth()).toBe(depthBeforeOlderCommit + 1);
+        });
+        await flushRafBatch();
+        expect(undoNavigationStore.value?.active).toBeGreaterThan(0);
+        expect(glutenPreviewLedger.hasCommitHolder(DEVICE_ID, 'threshold')).toBe(true);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+
+        undoGate.resolve();
+        await undoPromise;
+        await vi.waitFor(() => {
+            expect(storedParam('ratio')).toBe(4);
+            expect(glutenPreviewLedger.hasCommitHolder(DEVICE_ID, 'threshold')).toBe(false);
+        });
+
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(storedThreshold()).toBe(-9);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+
+        setGlutenParamWithAudio(DEVICE_ID, 'ratio', 8);
+        await vi.waitFor(() => {
+            expect(storedParam('ratio')).toBe(8);
+        });
+
+        expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-20);
+        expect(storedThreshold()).toBe(-9);
+        expect(lastEngineWrite('threshold')).toBe(-20);
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+    });
+
     it('keeps a newer Threshold preview when undoing a pinned Amount replay leaves target truth unchanged', async () => {
         trackStore.set({
             tracks: [glutenBus({ amount: 80, threshold: -12, ratio: 3 })],
