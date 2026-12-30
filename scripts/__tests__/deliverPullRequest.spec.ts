@@ -11969,21 +11969,28 @@ describe('delivery author authentication', () => {
                 const [outcome] = await Promise.allSettled([coordinateDelivery(PR_NUMBER, dependencies)]);
                 const deliveryFailure = scenario === 'delivery failure';
                 const expectedDeliveryError = new Error('delivery refused');
-                const expectedOutcome = deliveryFailure
-                    ? { status: 'rejected', reason: expectedDeliveryError }
-                    : { status: 'fulfilled', value: undefined };
-                const expectedCleanupObservation = deliveryFailure
-                    ? undefined
-                    : { locked: false, primary: root, head: headSha, lastEvent: 'released' };
+                let expectedOutcome: PromiseSettledResult<void>;
+                let expectedCleanupObservation: typeof cleanupObserved;
+                if (deliveryFailure) {
+                    expectedOutcome = { status: 'rejected', reason: expectedDeliveryError };
+                    expectedCleanupObservation = undefined;
+                } else {
+                    expectedOutcome = { status: 'fulfilled', value: undefined };
+                    expectedCleanupObservation = { locked: false, primary: root, head: headSha, lastEvent: 'released' };
+                }
                 const cleanupWarnings = events.filter((event) => event.startsWith('Delivery completed; lane cleanup'));
                 const warning =
                     'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.';
+                const expectedCleanupWarnings: string[] = [];
+                if (cleanupFails === true) {
+                    expectedCleanupWarnings.push(warning);
+                }
 
                 expect(outcome).toEqual(expectedOutcome);
                 expect(cleanupObserved).toEqual(expectedCleanupObservation);
                 expect(mergedRecoveryObserved).toBe(scenario === 'already merged');
                 expect(events.includes('cleanup reported queued')).toBe(!deliveryFailure && reportedQueued);
-                expect(cleanupWarnings).toEqual(cleanupFails === true ? [warning] : []);
+                expect(cleanupWarnings).toEqual(expectedCleanupWarnings);
                 expect(events.join('\n')).not.toContain('private diagnostic');
                 expect(events.join('\n')).not.toContain('private accessor failure');
                 expect(events.join('\n')).not.toContain('PRIVATE_CODE');
