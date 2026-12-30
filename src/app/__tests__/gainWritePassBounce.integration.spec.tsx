@@ -31,6 +31,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (original) => {
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 type Lane = ReturnType<typeof gainLane>;
+type Tracks = NonNullable<typeof trackStore.value>['tracks'];
 
 function curve(points: Lane['points']) {
     return points.map(({ id: _id, ...point }) => point);
@@ -55,6 +56,14 @@ function rawCopiedLane(trackId: string) {
     return getCrdtDoc<{ automation: AutomationStoreState }>('root')?.automation.lanes.find(
         (lane) => lane.trackId === trackId
     );
+}
+
+function rawTracks(): Tracks {
+    const tracks = getCrdtDoc<{ tracks: { tracks: Tracks } }>('root')?.tracks.tracks;
+    if (!tracks) {
+        throw new Error('Expected the raw Bounce tracks.');
+    }
+    return structuredClone(tracks);
 }
 
 function expectValidProjectIdentity(): void {
@@ -112,6 +121,8 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
             throw new Error('Expected retained Gain sources before Bounce.');
         }
         expectValidProjectIdentity();
+        const tracksBefore = structuredClone(trackStore.value!.tracks);
+        expect(rawTracks()).toEqual(tracksBefore);
         resetHistory();
         vi.mocked(renderTrackSubgraphOffline).mockResolvedValueOnce(pcm);
 
@@ -126,6 +137,12 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
         if (!bounced) {
             throw new Error('Expected the real Bounce action to publish the new track.');
         }
+        const tracksAfter = structuredClone(trackStore.value!.tracks);
+        expect(rawTracks()).toEqual(tracksAfter);
+        expect(tracksAfter.find((track) => track.id === 'track')?.clips).toEqual(
+            tracksBefore.find((track) => track.id === 'track')?.clips.map((clip) => ({ ...clip, muted: true }))
+        );
+        expect(bounced.clips).toHaveLength(1);
         const copy = structuredClone(copiedLane(bounced.id));
         const copyComp = copy.writePassComp;
         if (!copyComp) {
@@ -188,6 +205,8 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
         });
         expect(rawCopiedLane(bounced.id)).toBeUndefined();
         expect(automationStore.value?.lanes.some((lane) => lane.trackId === bounced.id)).toBe(false);
+        expect(trackStore.value!.tracks).toEqual(tracksBefore);
+        expect(rawTracks()).toEqual(tracksBefore);
         expect(gainLane()).toEqual(source);
         expectValidProjectIdentity();
         await act(async () => {
@@ -195,6 +214,8 @@ describe('recorded Gain comp copied by the production keep-live Bounce action', 
         });
         expect(copiedLane(bounced.id)).toEqual(copy);
         expect(rawCopiedLane(bounced.id)).toEqual(copy);
+        expect(trackStore.value!.tracks).toEqual(tracksAfter);
+        expect(rawTracks()).toEqual(tracksAfter);
         await act(async () => {
             await redo();
         });

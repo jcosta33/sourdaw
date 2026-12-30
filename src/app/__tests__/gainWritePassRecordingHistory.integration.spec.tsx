@@ -290,6 +290,7 @@ describe('Gain Write recording ownership through production composition', () => 
         );
         const beforeGain = structuredClone(gainLane());
         let denyGain = false;
+        let rawAtFirstRefusal: ReturnType<typeof gainLane>['points'] | undefined | null = null;
         const refuseGainCandidate = (document: { readonly [key: string]: unknown }): void => {
             const state = document.automation;
             if (
@@ -307,12 +308,18 @@ describe('Gain Write recording ownership through production composition', () => 
                         'writePassComp' in lane
                 )
             ) {
+                if (rawAtFirstRefusal === null) {
+                    const committed = getCrdtDoc<{ automation: AutomationStoreState }>('root');
+                    rawAtFirstRefusal = structuredClone(
+                        committed?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points
+                    );
+                }
                 throw new AutomergeStorageWriteConflictError('Fixture refuses only the Gain compound candidate.');
             }
         };
         let releasedPoints: ReturnType<typeof gainLane>['points'] = [];
         let rawBeforeGain: ReturnType<typeof gainLane>['points'] | undefined;
-        let rawAfterRefusal: ReturnType<typeof gainLane>['points'] | undefined;
+        let rawBeforeStop: ReturnType<typeof gainLane>['points'] | undefined;
         let beforeStopNotices: Array<Parameters<typeof notifyUser>> = [];
         let gainBeforeStop: ReturnType<typeof gainLane> | undefined;
         try {
@@ -345,7 +352,7 @@ describe('Gain Write recording ownership through production composition', () => 
                 ],
                 () => {
                     const raw = getCrdtDoc<{ automation: AutomationStoreState }>('root');
-                    rawAfterRefusal = raw?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points;
+                    rawBeforeStop = raw?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points;
                     beforeStopNotices = vi.mocked(notifyUser).mock.calls.slice();
                     gainBeforeStop = structuredClone(gainLane());
                 },
@@ -381,7 +388,7 @@ describe('Gain Write recording ownership through production composition', () => 
             expect(releasedPoints).not.toEqual(beforeTouch);
             expect(rawBeforeGain).toEqual(beforeTouch);
             expect(beforeStopNotices).toContainEqual([expect.stringContaining('Press Stop again'), 'error']);
-            expect(rawAfterRefusal).toEqual(releasedPoints);
+            expect(rawAtFirstRefusal).toEqual(releasedPoints);
             expect(gainBeforeStop).toEqual(beforeGain);
             expect(releasedPoints).toEqual(
                 expect.arrayContaining([
@@ -389,13 +396,20 @@ describe('Gain Write recording ownership through production composition', () => 
                     expect.objectContaining({ beat: 6, value: expect.closeTo(0.6, 8) }),
                 ])
             );
+            expect(rawBeforeStop).toEqual([
+                ...releasedPoints.filter((point) => point.beat < 7),
+                { beat: 7, value: 0.6, curve: 'linear', tension: 0 },
+                { beat: 7, value: 0.2, curve: 'linear', tension: 0 },
+                ...releasedPoints.filter((point) => point.beat >= 7),
+            ]);
+            const settledTouchPoints = rawBeforeStop;
             expect(transportStore.value?.isPlaying).toBe(false);
             expect(automationStore.value!.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(
-                releasedPoints
+                settledTouchPoints
             );
             const rawAfterStop = getCrdtDoc<{ automation: AutomationStoreState }>('root');
             expect(rawAfterStop?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(
-                releasedPoints
+                settledTouchPoints
             );
             expect(gainLane()).toEqual(beforeGain);
             expect(rawGainLane()).toEqual(beforeGain);
@@ -417,11 +431,11 @@ describe('Gain Write recording ownership through production composition', () => 
                 await redo();
             });
             expect(automationStore.value!.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(
-                releasedPoints
+                settledTouchPoints
             );
             const rawAfterRedo = getCrdtDoc<{ automation: AutomationStoreState }>('root');
             expect(rawAfterRedo?.automation.lanes.find((lane) => lane.id === 'touch-ride')?.points).toEqual(
-                releasedPoints
+                settledTouchPoints
             );
             expect(rawGainLane()).toEqual(beforeGain);
         } finally {
