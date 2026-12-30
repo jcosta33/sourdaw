@@ -26,11 +26,7 @@ const ProofChainStage = ({
 
     return (
         <Row gap={1}>
-            <Stack
-                align="center"
-                gap={0.5}
-                className="px-2 py-1.5 rounded bg-surface-base/80 border border-border/30"
-            >
+            <Stack align="center" gap={0.5} className="px-2 py-1.5 rounded bg-surface-base/80 border border-border/30">
                 <span className="text-[9px] font-bold" style={{ color: MODULE_COLORS[moduleIdx] }}>
                     {moduleLabel}
                 </span>
