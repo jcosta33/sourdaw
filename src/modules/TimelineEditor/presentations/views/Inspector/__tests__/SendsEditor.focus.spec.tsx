@@ -198,6 +198,18 @@ describe('SendsEditor focus and presses', () => {
         expect(sendSlider()).toHaveFocus();
     });
 
+    it('moves focus to the add key when the row goes while its menu holds focus', () => {
+        writeProject([silentSend]);
+        render(<InspectedSends />);
+        act(() => sendSlider().focus());
+        fireEvent.keyDown(sendSlider(), { key: 'F10', shiftKey: true });
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Pre-fader' })).toHaveFocus();
+
+        act(() => writeProject([]));
+
+        expect(addKey()).toHaveFocus();
+    });
+
     it('leaves focus where it is when a send goes after its typed level has closed', async () => {
         writeProject([silentSend]);
         render(

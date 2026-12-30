@@ -44,11 +44,9 @@ export const useSendRowFocus = (rowKeys: readonly string[]) => {
         awaitRow: (rowKey: string | null): void => {
             awaitedRowRef.current = rowKey;
         },
-        noteFocus: (target: Element): void => {
-            focusedRowRef.current = target.closest<HTMLElement>('[data-send-row]')?.dataset.sendRow ?? null;
-        },
-        noteBlur: (): void => {
-            focusedRowRef.current = null;
+        /** A row's menu is drawn outside it, so each row reports for itself rather than being read off the page. */
+        noteFocusedRow: (rowKey: string | null): void => {
+            focusedRowRef.current = rowKey;
         },
         handleMenuCloseAutoFocus: (event: Event): void => {
             if (focusAwaitedRow()) {

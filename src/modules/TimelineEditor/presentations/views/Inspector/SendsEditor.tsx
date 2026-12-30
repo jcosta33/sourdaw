@@ -91,7 +91,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
     const { tracks: allTracks } = useTracks();
     const destinations = listSendDestinations(track.id, allTracks);
     const { fed, unfed } = splitDestinations(track, destinations);
-    const { addKeyRef, rowsRef, awaitRow, noteFocus, noteBlur, handleMenuCloseAutoFocus } = useSendRowFocus(
+    const { addKeyRef, rowsRef, awaitRow, noteFocusedRow, handleMenuCloseAutoFocus } = useSendRowFocus(
         fed.map((row) => row.key)
     );
     const feedsNoOtherBus = track.kind === 'bus' && destinations.length > 0 && fed.length === 0;
@@ -128,14 +128,16 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                 }
             />
             {fed.length > 0 ? (
-                <div
-                    ref={rowsRef}
-                    className="flex flex-col gap-3"
-                    onFocus={(event) => noteFocus(event.target)}
-                    onBlur={noteBlur}
-                >
+                <div ref={rowsRef} className="flex flex-col gap-3">
                     {fed.map((row) => (
-                        <SendRow key={row.key} rowKey={row.key} trackId={track.id} bus={row.bus} send={row.send} />
+                        <SendRow
+                            key={row.key}
+                            rowKey={row.key}
+                            trackId={track.id}
+                            bus={row.bus}
+                            send={row.send}
+                            onFocusChange={noteFocusedRow}
+                        />
                     ))}
                 </div>
             ) : null}

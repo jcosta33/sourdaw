@@ -18,6 +18,8 @@ type SendRowProps = {
     trackId: string;
     bus: Track;
     send: SendState;
+    /** The row's key while focus is in it or its menu, `null` when focus leaves. */
+    onFocusChange: (rowKey: string | null) => void;
 };
 
 /**
@@ -126,7 +128,7 @@ const SendSlider = ({ busName, level, onPreview, onCommit }: SendSliderProps): R
     </div>
 );
 
-export const SendRow = ({ rowKey, trackId, bus, send }: SendRowProps): ReactElement => {
+export const SendRow = ({ rowKey, trackId, bus, send, onFocusChange }: SendRowProps): ReactElement => {
     const gesture = useSendLevelGesture(trackId, bus.id, send);
     const menu = useSendMenu();
 
@@ -142,6 +144,8 @@ export const SendRow = ({ rowKey, trackId, bus, send }: SendRowProps): ReactElem
             className="group/send flex min-w-0 flex-col gap-[5px]"
             onContextMenu={menu.openAtPointer}
             onKeyDown={menu.openFromKeyboard}
+            onFocus={() => onFocusChange(rowKey)}
+            onBlur={() => onFocusChange(null)}
         >
             <div className="flex min-w-0 items-center">
                 <span className="min-w-0 truncate text-xs leading-4 text-text-primary" title={bus.name}>
