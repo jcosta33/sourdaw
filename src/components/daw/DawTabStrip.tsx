@@ -440,6 +440,15 @@ const useTabHandlers = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: st
     return { handleTabFocus, handleTabBlur: recovery.handleTabBlur, handleTabKeyDown };
 };
 
+// A supplied `aria-label` replaces the tab's content as its name, so a lit lamp's label has to be added to it.
+const tabAttributes = ({ attributes, lamp }: DawTabStripItem<string>): DawTabStripItem<string>['attributes'] => {
+    const suppliedName = attributes?.['aria-label'];
+    if (!lamp?.on || suppliedName === undefined) {
+        return attributes;
+    }
+    return { ...attributes, 'aria-label': `${suppliedName}, ${lamp.label}` };
+};
+
 type DawTabButtonProps = TabHandlers & {
     item: DawTabStripItem<string>;
     id: string;
@@ -491,7 +500,7 @@ const DawTabButton = ({
         onFocus={handleTabFocus}
         onBlur={handleTabBlur}
         onKeyDown={handleTabKeyDown}
-        {...item.attributes}
+        {...tabAttributes(item)}
     >
         <TabContent size={size} placement={placement} selected={selected} item={item} />
     </Button>

@@ -62,6 +62,8 @@ describe('DawPickButton', () => {
         render(<DawPickButton>Sub bass</DawPickButton>);
 
         expect(screen.getByText('Sub bass')).toHaveClass('truncate', 'min-w-0', 'leading-[1.3]');
+        // The value can only be cut if the button itself may shrink inside its parent.
+        expect(trigger()).toHaveClass('min-w-0', 'max-w-full');
     });
 
     it('draws a quieter chevron that the reader does not hear', () => {

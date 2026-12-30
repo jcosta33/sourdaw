@@ -901,6 +901,24 @@ describe('DawTabStrip lamp', () => {
         expect(lamp('Alpha')).toHaveClass('size-1', 'shrink-0', 'mr-[3px]');
     });
 
+    it.each([
+        { on: true, name: 'First letter, Modulated' },
+        { on: false, name: 'First letter' },
+    ])('names a tab that has its own aria-label "$name" with the lamp on: $on', ({ on, name }) => {
+        renderStrip({
+            items: [
+                {
+                    id: 'a',
+                    label: 'Alpha',
+                    lamp: { on, label: 'Modulated' },
+                    attributes: { 'aria-label': 'First letter' },
+                },
+            ],
+        });
+
+        expect(screen.getByRole('tab')).toHaveAccessibleName(name);
+    });
+
     it('lights the lamp amber while on and leaves it unlit while off, hidden from the reader', () => {
         const { rerender } = renderStrip({ items: lampItems(true) });
         expect(lamp(/^Alpha/u)).toHaveClass('daw-led', '[--lamp:var(--color-lamp)]');
@@ -913,7 +931,7 @@ describe('DawTabStrip lamp', () => {
     });
 
     it('tells off from on by shape under forced colours', () => {
-        renderStrip({ items: lampItems(false) });
+        const { rerender } = renderStrip({ items: lampItems(false) });
 
         // `daw-led` fills a lit lamp with Highlight; an unlit one is a ring.
         expect(lamp('Alpha')).toHaveClass(
@@ -921,6 +939,12 @@ describe('DawTabStrip lamp', () => {
             'forced-colors:border-[CanvasText]',
             'forced-colors:bg-[Canvas]'
         );
+
+        rerender({ items: lampItems(true) });
+        expect(lamp(/^Alpha/u)).toHaveClass('daw-led');
+        expect(lamp(/^Alpha/u)).not.toHaveClass('forced-colors:border');
+        expect(lamp(/^Alpha/u)).not.toHaveClass('forced-colors:border-[CanvasText]');
+        expect(lamp(/^Alpha/u)).not.toHaveClass('forced-colors:bg-[Canvas]');
     });
 
     it('draws no lamp on a tab that has none', () => {
