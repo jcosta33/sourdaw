@@ -7,6 +7,7 @@ import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumen
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -46,6 +47,7 @@ import {
     resetCrdtProjectAuthority,
     settledProjectRevisionMatchesLiveIgnoringSaveWrites,
 } from '#/modules/CrdtDocument/useCases';
+import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -162,6 +164,7 @@ beforeEach(async () => {
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
     setArrangementEventBus({ emit: async () => undefined });
+    setWorkspaceEventBus(createEventBus<Record<string, never>>());
     agentRunStore.set({ schemaVersion: 1, runs: [] });
     pendingActionConfirmationStore.set({ confirmations: [] });
     configureCommandBatchIdempotency({ canExecute: () => true });
