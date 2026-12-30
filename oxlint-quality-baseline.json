@@ -11844,7 +11844,7 @@
             "count": 2
         },
         "eslint/max-params": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/MIDI/useCases/webMidiInput/initWebMidi.ts": {
