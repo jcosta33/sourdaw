@@ -522,6 +522,7 @@ export const macroReplayRemapByActionType: {
     searchSamples: leaveReferencesUnmapped,
     createCompGroup: leaveReferencesUnmapped,
     togglePunchRecording: leaveReferencesUnmapped,
+    editLoopStationSlot: leaveReferencesUnmapped,
     toggleLoopRecord: leaveReferencesUnmapped,
     triggerScene: leaveReferencesUnmapped,
     nextSetlistItem: leaveReferencesUnmapped,

@@ -534,6 +534,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     searchSamples: readEffectDeclaredEdits,
     createCompGroup: readEffectDeclaredEdits,
     togglePunchRecording: readEffectDeclaredEdits,
+    editLoopStationSlot: readEffectDeclaredEdits,
     toggleLoopRecord: readEffectDeclaredEdits,
     triggerScene: readEffectDeclaredEdits,
     nextSetlistItem: readEffectDeclaredEdits,

@@ -75,9 +75,13 @@ vi.mock('../../../stores/yeastStore', () => ({
     getActiveYeastDeviceId: () => PANEL_DEVICE_ID,
     nonActiveYeastDeviceId: () => null,
     yeastDeviceIdsInProjectOrder: () => [PANEL_DEVICE_ID],
-    // Groove-assignment reconcile reads the union of every rack; the mocked
+    // Both whole-project rack readers see the union of every rack; the mocked
     // active rack is the only one these tests carry.
     readAllYeastRacks: () => [storeMock.yeastState ?? { processors: [], uiLevel: 1 }],
+    readAllYeastRackEntries: () => [
+        { deviceId: PANEL_DEVICE_ID, state: storeMock.yeastState ?? { processors: [], uiLevel: 1 } },
+    ],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 
 vi.mock('../../../engine/yeastRuntime', async (importOriginal) => ({

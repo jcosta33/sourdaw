@@ -34,6 +34,7 @@ import {
     newProject,
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { transportStore } from '#/modules/Transport/stores';
 import {
     type ConfirmPayload,
@@ -166,6 +167,42 @@ async function seedProject(stem: string, pitch: number): Promise<void> {
         },
         actionOptions
     );
+    flushAutomergeStorageWrites();
+}
+
+async function seedCommittedLoop(trackId: string): Promise<void> {
+    await executeAppAction(
+        {
+            type: 'addTrack',
+            payload: { id: trackId, name: 'Loop track', kind: 'audio', withoutDefaultDevice: true },
+        },
+        { skipMacroRecording: true, skipUndo: true }
+    );
+    flushAutomergeStorageWrites();
+    committedLoopStationStore.set({
+        slots: [
+            {
+                id: 'loop-1',
+                trackId,
+                row: 0,
+                column: 1,
+                lengthBeats: 4,
+                audioBufferId: 'loop-pcm',
+                layers: [
+                    {
+                        id: 'loop-pcm',
+                        layerIndex: 0,
+                        recordedAt: '2026-12-10T12:00:00.000Z',
+                        muted: false,
+                        volume: 1,
+                    },
+                ],
+                volume: 1,
+                quantize: false,
+                fadeBeats: 0.25,
+            },
+        ],
+    });
     flushAutomergeStorageWrites();
 }
 
@@ -366,6 +403,69 @@ describe('checkpoint project isolation', () => {
         expect.soft(after.identity).toEqual(before.identity);
         expect.soft(after.projection).toEqual(before.projection);
         expect.soft(after.selection).toEqual(before.selection);
+    });
+
+    it('refuses a checkpoint restore whose captured loop was since removed without writing or changing selection', async () => {
+        await activateProject('Loop restore');
+        await seedProject('loop-base', 60);
+        await seedCommittedLoop('track-loop');
+        const versionId = await createCheckpoint('Loop checkpoint');
+        committedLoopStationStore.set({ slots: [] });
+        flushAutomergeStorageWrites();
+        const before = captureProjectSurface();
+        notifications = [];
+
+        const outcome = await dispatchRestore(versionId);
+        const after = captureProjectSurface();
+
+        expect(outcome.committed).not.toHaveBeenCalled();
+        expect(after.revision).toBe(before.revision);
+        expect(after.documents).toEqual(before.documents);
+        expect(after.identity).toEqual(before.identity);
+        expect(after.projection).toEqual(before.projection);
+        expect(after.selection).toEqual(before.selection);
+        expect(notifications).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    level: 'warning',
+                    message:
+                        'This version cannot be restored because it would drop or orphan committed Loop Station loops.',
+                }),
+            ])
+        );
+    });
+
+    it('refuses a branch switch whose captured loop was since removed without writing or changing selection', async () => {
+        await activateProject('Loop branches');
+        await seedProject('loop-branch-base', 62);
+        await seedCommittedLoop('track-loop-branch');
+        await createCheckpoint('Loop branch checkpoint');
+        const mainBranchId = versionControlStore.value?.currentBranchId;
+        if (!mainBranchId) {
+            throw new Error('expected the main version branch');
+        }
+        await createBranch('Loop branch');
+        committedLoopStationStore.set({ slots: [] });
+        flushAutomergeStorageWrites();
+        const before = captureProjectSurface();
+        notifications = [];
+
+        expect(switchBranch(mainBranchId)).toBe(false);
+        await notificationBus.waitForIdle();
+        const after = captureProjectSurface();
+
+        expect(after.revision).toBe(before.revision);
+        expect(after.documents).toEqual(before.documents);
+        expect(after.identity).toEqual(before.identity);
+        expect(after.projection).toEqual(before.projection);
+        expect(after.selection).toEqual(before.selection);
+        expect(notifications).toEqual([
+            expect.objectContaining({
+                level: 'warning',
+                message:
+                    'This version cannot be restored because it would drop or orphan committed Loop Station loops.',
+            }),
+        ]);
     });
 
     it('still restores a checkpoint captured by the active project', async () => {

@@ -1,4 +1,6 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
+import { validateMidiOutputRoute } from '#/utils/midiOutputRouting';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { updateTrack } from '../../useCases/updateTrack';
@@ -26,18 +28,42 @@ function isVcaMidiOutputRefused(trackId: string, destinationTrackId: string | nu
     return tracks.find((candidate) => candidate.id === destinationTrackId)?.kind === 'vca';
 }
 
+function findRouteRefusal(action: Extract<AppAction, { type: 'setMidiOutput' }>): string | null {
+    if (isVcaMidiOutputRefused(action.payload.trackId, action.payload.destinationTrackId)) {
+        return null;
+    }
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const validation = validateMidiOutputRoute({
+        sourceTrackId: action.payload.trackId,
+        destinationTrackId: action.payload.destinationTrackId,
+        tracks,
+    });
+    return validation.ok ? null : validation.reason;
+}
+
 export const handleSetMidiOutput = createHandler<'setMidiOutput'>({
     canReportConflict: true,
     batchExecution: 'singleton',
     canReapplyAfterDivergence: (action) => action.payload.expectedMidiOutputTrackId !== undefined,
-    validate: (action) => matchesExpectedMidiOutput(action.payload.trackId, action.payload.expectedMidiOutputTrackId),
+    validate: (action) =>
+        matchesExpectedMidiOutput(action.payload.trackId, action.payload.expectedMidiOutputTrackId) &&
+        findRouteRefusal(action) === null,
+    validationRefusalReason: (action) => {
+        if (!matchesExpectedMidiOutput(action.payload.trackId, action.payload.expectedMidiOutputTrackId)) {
+            return null;
+        }
+        return findRouteRefusal(action);
+    },
     execute: (alpha) => {
         if (!matchesExpectedMidiOutput(alpha.payload.trackId, alpha.payload.expectedMidiOutputTrackId)) {
             return { status: 'conflict' };
         }
-        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);
-        if (!track || isVcaMidiOutputRefused(alpha.payload.trackId, alpha.payload.destinationTrackId)) {
+        if (isVcaMidiOutputRefused(alpha.payload.trackId, alpha.payload.destinationTrackId)) {
             return { status: 'no-write' };
+        }
+        const refusal = findRouteRefusal(alpha);
+        if (refusal !== null) {
+            return { status: 'conflict', reason: refusal };
         }
         updateTrack(alpha.payload.trackId, (candidate) => ({
             ...candidate,
@@ -80,6 +106,9 @@ export const handleSetMidiOutput = createHandler<'setMidiOutput'>({
         }
         if (isVcaMidiOutputRefused(action.payload.trackId, action.payload.destinationTrackId)) {
             return true;
+        }
+        if (findRouteRefusal(action) !== null) {
+            return false;
         }
         return (
             getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.midiOutputTrackId ===

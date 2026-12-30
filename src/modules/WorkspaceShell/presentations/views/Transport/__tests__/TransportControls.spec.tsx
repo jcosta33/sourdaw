@@ -280,13 +280,16 @@ describe('TransportControls', () => {
             { state: 'recording', anyTrackArmed: true, isRecording: true, drawn: false },
             { state: 'nothing armed', anyTrackArmed: false, isRecording: false, drawn: false },
         ])('is reached by the stylesheet armed edge when $state: $drawn', ({ anyTrackArmed, isRecording, drawn }) => {
-            // The default edge and the forced-colours one.
-            const armedRules = stylesheetRules().filter(({ declarations }) =>
-                declarations.some(
-                    ({ property, value }) =>
-                        (property === 'outline' && value === '1px solid var(--color-record-outline)') ||
-                        (property === 'border' && value === '2px solid CanvasText')
-                )
+            // The transport key's default edge and the forced-colours one.
+            const armedSelector = '.transport-bar__primary > [data-armed]';
+            const armedRules = stylesheetRules().filter(
+                ({ selector, declarations }) =>
+                    selector === armedSelector &&
+                    declarations.some(
+                        ({ property, value }) =>
+                            (property === 'outline' && value === '1px solid var(--color-record-outline)') ||
+                            (property === 'border' && value === '2px solid CanvasText')
+                    )
             );
             expect(armedRules).toHaveLength(2);
 

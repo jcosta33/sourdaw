@@ -38,7 +38,7 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult, uint32, FIDString,
-    FUnknown, IBStream, IPlugView, IPluginBaseTrait, TBool, TUID,
+    FUnknown, IBStream, IBStreamTrait, IPlugView, IPluginBaseTrait, TBool, TUID,
 };
 use vst3::{uid, Class, ComPtr, ComRef, ComWrapper};
 
@@ -155,9 +155,11 @@ fn current_thread_marker() -> usize {
 const DETECTOR_PROGRAMME_ROW: usize = 1;
 const KEY_A_ROW: usize = 2;
 const KEY_B_ROW: usize = 3;
+const SETTER_TRACE_TOKEN: &[u8] = b"sourdaw:vst3:setter-trace:v1";
 
 struct DetectorProbe {
     ui_thread: usize,
+    trace_state_setters: AtomicBool,
     active_buses: AtomicUsize,
     component_active: AtomicBool,
     setup_complete: AtomicBool,
@@ -195,6 +197,7 @@ impl Probe {
         Self {
             detector: detector.then(|| DetectorProbe {
                 ui_thread: current_thread_marker(),
+                trace_state_setters: AtomicBool::new(false),
                 active_buses: AtomicUsize::new(0),
                 component_active: AtomicBool::new(false),
                 setup_complete: AtomicBool::new(false),
@@ -228,6 +231,50 @@ impl Probe {
         self.detector
             .as_ref()
             .is_some_and(|detector| detector.ui_thread != current_thread_marker())
+    }
+
+    unsafe fn arm_setter_trace(&self, state: *mut IBStream) {
+        let Some(detector) = &self.detector else {
+            return;
+        };
+        if detector.trace_state_setters.load(Ordering::Relaxed) {
+            return;
+        }
+
+        // SAFETY: the setter's caller supplies a live stream for this call.
+        let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
+            return;
+        };
+        let mut token = [0u8; SETTER_TRACE_TOKEN.len() + 1];
+        let mut read = 0;
+        // SAFETY: the stack buffer is writable for its declared length.
+        let result =
+            unsafe { stream.read(token.as_mut_ptr().cast(), token.len() as int32, &mut read) };
+        if result == kResultOk
+            && read == SETTER_TRACE_TOKEN.len() as int32
+            && &token[..SETTER_TRACE_TOKEN.len()] == SETTER_TRACE_TOKEN
+        {
+            detector.trace_state_setters.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn record_state_setter(&self, operation: u8) {
+        let Some(detector) = &self.detector else {
+            return;
+        };
+        if !detector.trace_state_setters.load(Ordering::Relaxed) {
+            return;
+        }
+
+        let thread = if self.detector_on_wrong_thread() {
+            b'w'
+        } else {
+            b'o'
+        };
+        self.log
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .extend_from_slice(&[operation, thread]);
     }
 
     fn audio_bus_count(&self, direction: BusDirection) -> int32 {
@@ -564,7 +611,10 @@ impl IComponentTrait for Probe {
         kResultOk
     }
 
-    unsafe fn setState(&self, _state: *mut IBStream) -> tresult {
+    unsafe fn setState(&self, state: *mut IBStream) -> tresult {
+        // SAFETY: the host supplies a live stream for this setter.
+        unsafe { self.arm_setter_trace(state) };
+        self.record_state_setter(b'C');
         kResultOk
     }
 
@@ -853,10 +903,12 @@ impl Probe {
 
 impl IEditControllerTrait for Probe {
     unsafe fn setComponentState(&self, _state: *mut IBStream) -> tresult {
+        self.record_state_setter(b'V');
         kResultOk
     }
 
     unsafe fn setState(&self, _state: *mut IBStream) -> tresult {
+        self.record_state_setter(b'E');
         kResultOk
     }
 

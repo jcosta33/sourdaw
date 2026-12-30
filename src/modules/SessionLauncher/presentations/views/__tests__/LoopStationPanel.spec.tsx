@@ -40,12 +40,12 @@ const mocks = vi.hoisted(() => ({
     toggleArm: vi.fn(),
     toggleSync: vi.fn(),
     setFixedLoopLength: vi.fn((bars: number) => bars),
-    createSlot: vi.fn(),
+    createSlot: vi.fn().mockResolvedValue(undefined),
     triggerScene: vi.fn(),
     triggerSlot: vi.fn(),
     stopSlot: vi.fn(),
     undoLastLayer: vi.fn(),
-    clearSlot: vi.fn(),
+    clearSlot: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('#/infra/store/useStore', () => ({
@@ -456,6 +456,8 @@ describe('LoopStationPanel', () => {
             ).toBeInTheDocument();
             expect(screen.getByRole('button', { name: `Clear slot 1 on ${trackName}` })).toBeInTheDocument();
         }
+        fireEvent.click(screen.getByRole('button', { name: 'Clear slot 1 on Bass' }));
+        expect(mocks.clearSlot).toHaveBeenCalledExactlyOnceWith('slot-bass');
     });
 
     it('should clear all slots via stop-all', () => {

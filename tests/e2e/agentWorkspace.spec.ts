@@ -2,7 +2,7 @@ import { type Locator, type Page } from '@playwright/test';
 
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 import {
     createLoopbackAddTracksProposalToolCalls,
     startLoopbackOpenAiProvider,
@@ -317,7 +317,7 @@ test.describe('Prompt Bar provider route reporting', () => {
     });
 
     test('keeps Automatic local with a configured hosted provider after a Prompt Bar refusal', async ({ page }) => {
-        await page.getByTestId('toggle-preferences').click();
+        await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog');
         await expect(dialog).toBeVisible();
         await dialog.getByRole('button', { name: 'AI', exact: true }).click();

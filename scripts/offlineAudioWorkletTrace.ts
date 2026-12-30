@@ -55,7 +55,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isRelevantName(value: unknown): value is string {
-    return Object.values(OFFLINE_TRACE_EVENT_NAMES).some((name) => value === name);
+    return typeof value === 'string' && (Object.values(OFFLINE_TRACE_EVENT_NAMES) as readonly string[]).includes(value);
 }
 
 function parseRelevantEvent(value: Record<string, unknown>): TraceEvent | string {

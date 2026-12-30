@@ -165,6 +165,74 @@ export function registerCustomLane(primaryRoot: string, path: string): void {
     });
 }
 
+type RecordedLaneBinding = {
+    primaryRoot: string;
+    path: string;
+    checkout: string;
+    gitdir: string;
+    administration: string;
+};
+
+type CheckoutIdentity = [device: number, inode: number, birthtimeMs: number];
+
+function recordedLaneBinding(record: unknown): RecordedLaneBinding | undefined {
+    if (record === null || typeof record !== 'object' || !('binding' in record)) {
+        return undefined;
+    }
+    const binding = record.binding;
+    if (binding === null || typeof binding !== 'object') {
+        return undefined;
+    }
+    if (
+        !('primaryRoot' in binding) ||
+        typeof binding.primaryRoot !== 'string' ||
+        !('path' in binding) ||
+        typeof binding.path !== 'string' ||
+        !('checkout' in binding) ||
+        typeof binding.checkout !== 'string' ||
+        !('gitdir' in binding) ||
+        typeof binding.gitdir !== 'string' ||
+        !('administration' in binding) ||
+        typeof binding.administration !== 'string'
+    ) {
+        return undefined;
+    }
+    if (Object.keys(binding).length !== 5) {
+        return undefined;
+    }
+    return {
+        primaryRoot: binding.primaryRoot,
+        path: binding.path,
+        checkout: binding.checkout,
+        gitdir: binding.gitdir,
+        administration: binding.administration,
+    };
+}
+
+function parseCheckoutIdentity(value: unknown): CheckoutIdentity | undefined {
+    if (typeof value !== 'string') {
+        return undefined;
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(value);
+    } catch (error) {
+        if (error instanceof SyntaxError || error instanceof RangeError) {
+            return undefined;
+        }
+        throw error;
+    }
+    if (!Array.isArray(parsed) || parsed.length !== 3) {
+        return undefined;
+    }
+    const entries: unknown[] = parsed;
+    const [device, inode, birthtimeMs] = entries;
+    if (typeof device !== 'number' || typeof inode !== 'number' || typeof birthtimeMs !== 'number') {
+        return undefined;
+    }
+    return [device, inode, birthtimeMs];
+}
+
 export function readCustomLaneId(primaryRoot: string, path: string): string | undefined {
     const binding = customLaneBinding(primaryRoot, path);
     if (binding === undefined) {
@@ -175,13 +243,24 @@ export function readCustomLaneId(primaryRoot: string, path: string): string | un
         return undefined;
     }
     const record: unknown = JSON.parse(text);
+    const recordedBinding = recordedLaneBinding(record);
+    const recordedCheckout = parseCheckoutIdentity(recordedBinding?.checkout);
+    const liveCheckout = parseCheckoutIdentity(binding.checkout);
+    // Only the checkout mount device is tolerated; the administration identity stays exact.
     if (
         record === null ||
         typeof record !== 'object' ||
         !('id' in record) ||
         !isCustomLaneId(record.id) ||
-        !('binding' in record) ||
-        JSON.stringify(record.binding) !== JSON.stringify(binding) ||
+        recordedBinding === undefined ||
+        recordedCheckout === undefined ||
+        liveCheckout === undefined ||
+        recordedBinding.primaryRoot !== binding.primaryRoot ||
+        recordedBinding.path !== binding.path ||
+        recordedBinding.gitdir !== binding.gitdir ||
+        recordedBinding.administration !== binding.administration ||
+        recordedCheckout[1] !== liveCheckout[1] ||
+        recordedCheckout[2] !== liveCheckout[2] ||
         !safeExternalPath(primaryRoot, path)
     ) {
         fail(`explicit lane registration does not match the live worktree: ${path}`);

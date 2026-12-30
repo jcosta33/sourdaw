@@ -1,5 +1,5 @@
 //! The plugin's CLAP descriptor and the static, NUL-terminated C strings it
-//! points into. A real `.clap` bundle's descriptor must outlive every
+//! points into. A real CLAP bundle's descriptor must outlive every
 //! instance the factory creates, so every string here is `'static`.
 
 use clap_sys::plugin::clap_plugin_descriptor;
@@ -14,8 +14,8 @@ use std::ptr;
 pub(crate) static PLUGIN_ID: &[u8] = b"com.sourdaw.harness-tone\0";
 static PLUGIN_NAME: &[u8] = b"Sourdaw Harness Tone\0";
 static PLUGIN_VENDOR: &[u8] = b"Sourdaw\0";
-// Pinned to the crate's own `Cargo.toml` version rather than duplicated, so
-// the descriptor can never drift from the version cargo actually built.
+// Pinned to Cargo's own package version rather than duplicated, so the
+// descriptor can never drift from the version cargo actually built.
 static PLUGIN_VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
 static PLUGIN_DESCRIPTION: &[u8] =
     b"Self-sounding CLAP test plugin for the packaged-app latency harness.\0";
@@ -34,9 +34,8 @@ static FEATURE_STEREO: &[u8] = b"stereo\0";
 struct StaticCStrList<const N: usize>([*const c_char; N]);
 
 // SAFETY: every element of every `StaticCStrList` value is either null or the
-// `as_ptr()` of a `'static` byte string (see `FEATURES`), so the pointees are
-// immutable for the program's lifetime and shared reads from any thread
-// cannot race.
+// `as_ptr()` of a `'static` byte string, so the pointees are immutable for the
+// program's lifetime and shared reads from any thread cannot race.
 unsafe impl<const N: usize> Sync for StaticCStrList<N> {}
 
 static FEATURES: StaticCStrList<3> = StaticCStrList([

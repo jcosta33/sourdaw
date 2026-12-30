@@ -10,8 +10,7 @@
 //! that the plate is still ringing a second after the burst — which it is with
 //! the granular shifter deleted, since Shimmer sits inside a tank that has its
 //! own tail. The delta row at the bottom is what makes Amount a control here
-//! rather than a name; what the *interval* does is measured in
-//! `plate_shimmer_render_contract.rs`.
+//! rather than a name; this file makes no claim about the pitch interval.
 
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 

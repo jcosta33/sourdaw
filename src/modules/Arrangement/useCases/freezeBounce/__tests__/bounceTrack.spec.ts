@@ -184,6 +184,7 @@ function takeLaneWithSpanningTake(selected: boolean): TakeLane {
             ...createTake('clip-a', 'Spanning take', 0, 8),
             id: 'take-span',
             selected,
+            sourceOffsetBeats: 0,
             passAnchorSeconds: 0,
             passDepthSeconds: 0,
             passSourceEndSeconds: 1,
