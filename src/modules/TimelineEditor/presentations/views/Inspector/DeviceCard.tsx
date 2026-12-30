@@ -49,12 +49,18 @@ const REVEALED_CLASS_NAME =
 const CONCEALED_CLASS_NAME =
     'group-hover/device:opacity-0 group-has-[:focus-visible]/device:opacity-0 [@media(hover:none)]:opacity-100';
 
-function describeDeviceKind(deviceType: string, scannedFormat: string | undefined) {
-    const category = getPluginById(deviceType)?.category;
-    if (!category) {
+function describeDeviceKind(device: Device, scannedFormat: string | undefined) {
+    const descriptor = getPluginById(device.type);
+    if (!descriptor) {
         return { Icon: Plug, label: scannedFormat?.toUpperCase() ?? '' };
     }
-    return { Icon: CATEGORY_ICONS[category], label: `${category.charAt(0).toUpperCase()}${category.slice(1)}` };
+    const { category, name } = descriptor;
+    const Icon = CATEGORY_ICONS[category];
+    // A device still carrying its type's name would otherwise say it twice.
+    if (device.name === name) {
+        return { Icon, label: `${category.charAt(0).toUpperCase()}${category.slice(1)}` };
+    }
+    return { Icon, label: name };
 }
 
 function openDevice(event: MouseEvent, device: Device, onSelectDevice: (id: string) => void): void {
@@ -132,7 +138,7 @@ type DeviceOpenKeyProps = {
 };
 
 const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): ReactElement => {
-    const { Icon, label } = describeDeviceKind(device.type, slot.scannedFormat);
+    const { Icon, label } = describeDeviceKind(device, slot.scannedFormat);
     const quiet = device.bypassed || slot.unavailable;
 
     return (
@@ -162,7 +168,7 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
             </span>
             <span
                 className={cn(
-                    'shrink-0 text-right text-[11px] leading-[14px]',
+                    'max-w-[40%] shrink-0 truncate text-right text-[11px] leading-[14px]',
                     slot.editor ? 'min-w-[52px]' : 'min-w-[26px]',
                     quiet ? 'text-choice-idle' : 'text-text-secondary',
                     CONCEALED_CLASS_NAME

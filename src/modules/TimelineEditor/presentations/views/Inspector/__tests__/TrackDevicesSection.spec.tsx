@@ -12,6 +12,7 @@ type TestPlatformPlugin = {
 };
 
 type TestPluginDescriptor = {
+    name: string;
     category: 'instrument' | 'effect' | 'analyzer' | 'utility';
     hasCustomUI?: boolean;
 } | null;
@@ -356,7 +357,7 @@ describe('TrackDevicesSection', () => {
     });
 
     it('opens a custom device editor without pointer metadata for a detail-less activation', () => {
-        mockGetPluginById.mockReturnValue({ category: 'effect', hasCustomUI: true });
+        mockGetPluginById.mockReturnValue({ name: 'Compressor', category: 'effect', hasCustomUI: true });
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
 
         fireEvent.click(screen.getByText('Compressor'), { detail: 0 });
@@ -1095,10 +1096,28 @@ describe('TrackDevicesSection', () => {
         expect(screen.getByText('EQ')).toHaveClass('text-choice-idle');
     });
 
-    it('names each card with the kind the catalog gives its device', () => {
-        mockGetPluginById.mockReturnValue({ category: 'instrument' });
+    it('names each card with its device type, or the category where the device carries that name', () => {
+        mockGetPluginById.mockImplementation((id) => ({
+            name: id === 'builtin-eq' ? 'Parametric EQ' : 'Compressor',
+            category: 'effect',
+        }));
         render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
 
-        expect(within(screen.getByTestId('device-card-device-1')).getByText('Instrument')).toBeInTheDocument();
+        const compressor = within(screen.getByTestId('device-card-device-1'));
+        expect(compressor.getByText('Effect')).toBeInTheDocument();
+        expect(compressor.getAllByText('Compressor')).toHaveLength(1);
+        expect(within(screen.getByTestId('device-card-device-2')).getByText('Parametric EQ')).toBeInTheDocument();
+    });
+
+    it('names an external plugin card with its scanned format', () => {
+        mockScanState.mockReturnValue({ scannedPlugins: [{ id: 'path-hash', name: 'Format CLAP', format: 'clap' }] });
+        render(
+            <TrackDevicesSection
+                track={externalPluginTrack('path-hash', 'format-instance', 'Format CLAP')}
+                onSelectDevice={mockOnSelectDevice}
+            />
+        );
+
+        expect(within(screen.getByTestId('device-card-external-slot')).getByText('CLAP')).toBeInTheDocument();
     });
 });
