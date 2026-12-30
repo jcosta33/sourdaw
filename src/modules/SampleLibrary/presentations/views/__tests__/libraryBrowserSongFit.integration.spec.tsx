@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
@@ -30,10 +30,13 @@ const preview: LibraryPreview = {
     begin: () => null,
     prepareSync: () => null,
     stop: () => {},
+    auditioned: null,
+    playheadSeconds: () => null,
 };
 
+/** The row's own figure: the player below the list writes the same tempo and key. */
 function inkClassesOf(text: string): string[] {
-    return screen.getByText(text).className.split(/\s+/);
+    return within(screen.getByRole('listbox')).getByText(text).className.split(/\s+/);
 }
 
 function setMajorSongKey(keyRoot: number): void {

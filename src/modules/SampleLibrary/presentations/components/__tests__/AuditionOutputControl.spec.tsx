@@ -3,29 +3,29 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AuditionOutputControl } from '../AuditionOutputControl';
 
+function openMenu(name: string): void {
+    fireEvent.keyDown(screen.getByRole('button', { name }), { key: 'Enter' });
+}
+
 describe('AuditionOutputControl', () => {
     it('presents the supplied selection and reports the selected pair', () => {
         const onChange = vi.fn();
         render(<AuditionOutputControl output="main" availability="available" onChange={onChange} />);
-        const output = screen.getByRole('combobox', { name: 'Audition output' });
-        expect(output).toHaveValue('main');
-        fireEvent.change(output, { target: { value: 'cue' } });
+        openMenu('Audition output, Main 1/2');
+        expect(screen.getByRole('menuitemradio', { name: 'Main 1/2' })).toBeChecked();
+
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Cue 3/4' }));
+
         expect(onChange).toHaveBeenCalledExactlyOnceWith('cue');
     });
 
-    it('keeps unavailable Cue selected with a persistent native reason', () => {
-        render(<AuditionOutputControl output="cue" availability="native" onChange={vi.fn()} />);
-        const output = screen.getByRole('combobox', { name: 'Audition output' });
-        expect(output).toHaveValue('cue');
-        expect(screen.getByRole('option', { name: 'Cue 3/4' })).toBeDisabled();
-        expect(output).toHaveAccessibleDescription('Cue is unavailable while native playback owns the output.');
-    });
+    it('keeps unavailable Cue selected with its native reason in the item', () => {
+        const onChange = vi.fn();
+        render(<AuditionOutputControl output="cue" availability="native" onChange={onChange} />);
+        openMenu('Audition output, Cue 3/4');
+        const cue = screen.getByRole('menuitemradio', { name: /Cue 3\/4.*native playback owns the output/ });
 
-    it('names the output select as the control of its label', () => {
-        render(<AuditionOutputControl output="main" availability="available" onChange={vi.fn()} />);
-
-        const output = screen.getByRole('combobox', { name: 'Audition output' });
-        expect(output.id).not.toBe('');
-        expect(screen.getByText('Audition output')).toHaveAttribute('for', output.id);
+        expect(cue).toBeChecked();
+        expect(cue).toHaveAttribute('aria-disabled', 'true');
     });
 });

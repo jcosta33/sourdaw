@@ -7,7 +7,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isBrowserDecodeRisky, type Bpm, type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
 import { ensureFactorySampleBuffer } from '../../../useCases/ensureFactorySampleBuffer';
 import { readNativeLibrarySampleFile } from '../../../useCases/readNativeLibrarySampleFile';
-import { getSourceBpmStatus, type SourceBpmStatus } from '../../components/LibraryAuditionControls';
+import { getSourceBpmStatus, type SourceBpmStatus } from '../../components/sourceBpmStatus';
 import { beginLibraryRequest, stopLibraryRequest } from '../beginLibraryRequest';
 import { type LibraryPreview, type PreviewSchedule } from '../libraryPreviewTypes';
 import { useLibrarySourceBpmDrafts } from '../LibrarySourceBpmDrafts';

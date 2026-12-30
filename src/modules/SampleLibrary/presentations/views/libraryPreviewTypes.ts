@@ -15,4 +15,8 @@ export type LibraryPreview = {
     setGain: (gain: number) => void;
     prepareSync: (sourceBpm: number) => PreviewSchedule | null;
     stop: () => void;
+    /** The last audio a Library audition played, so its shape stays drawn after it ends. */
+    auditioned: { id: string; buffer: AudioBuffer } | null;
+    /** The seconds into the sounding buffer, or null when nothing is sounding. */
+    playheadSeconds: () => number | null;
 };

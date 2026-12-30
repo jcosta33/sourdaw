@@ -27,6 +27,7 @@ function Slider({
     step = 1,
     'aria-label': ariaLabel,
     'aria-labelledby': ariaLabelledBy,
+    'aria-valuetext': ariaValueText,
     ...props
 }: ComponentProps<typeof SliderPrimitive.Root> & {
     trackClassName?: string;
@@ -108,6 +109,7 @@ function Slider({
                     vertical={props.orientation === 'vertical'}
                     ariaLabel={ariaLabel}
                     ariaLabelledBy={ariaLabelledBy}
+                    ariaValueText={ariaValueText}
                 />
             ))}
         </SliderPrimitive.Root>
@@ -126,6 +128,7 @@ function SliderThumbNode({
     vertical,
     ariaLabel,
     ariaLabelledBy,
+    ariaValueText,
 }: {
     index: number;
     values: number[];
@@ -139,6 +142,7 @@ function SliderThumbNode({
     vertical: boolean;
     ariaLabel?: string;
     ariaLabelledBy?: string;
+    ariaValueText?: string;
 }) {
     const [isEditing, setIsEditing] = useState(false);
     const [editVal, setEditVal] = useState(String(values[index] ?? 0));
@@ -148,6 +152,7 @@ function SliderThumbNode({
             data-slot="slider-thumb"
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
+            aria-valuetext={ariaValueText}
             className={cn(
                 'group/thumb relative flex size-4 shrink-0 items-center justify-center cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50',
                 thumbClassName

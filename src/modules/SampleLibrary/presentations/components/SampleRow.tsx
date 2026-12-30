@@ -15,7 +15,7 @@ import { type SampleRecord, isBrowserDecodeRisky } from '../../models/LibraryTyp
 import { sampleKeyLabel } from '../../models/SampleKeyLabel';
 import { fitsSong, type SampleSongFit } from '../../models/SampleSongFit';
 
-import { sourceBpmMessage, type SourceBpmStatus } from './LibraryAuditionControls';
+import { sourceBpmMessage, type SourceBpmStatus } from './sourceBpmStatus';
 
 /** The preview glyphs: a play triangle and a stop square on the same 10-unit box. */
 const PLAY_PATH = 'M2 .8V9.2L9 5z';

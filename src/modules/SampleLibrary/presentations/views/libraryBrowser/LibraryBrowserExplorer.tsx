@@ -11,7 +11,6 @@ import { connectFolder } from '../../../useCases/connectFolder/connectFolder';
 import { findSimilarSamples } from '../../../useCases/findSimilarSamples';
 import { isNativeSampleLibraryRuntimeAvailable } from '../../../useCases/isNativeSampleLibraryRuntimeAvailable';
 import { toggleFavorite } from '../../../useCases/toggleFavorite';
-import { LibraryAuditionControls } from '../../components/LibraryAuditionControls';
 import { LibraryBrowserToolbar } from '../../components/LibraryBrowserToolbar';
 import { SampleRow } from '../../components/SampleRow';
 import { type LibraryPreview } from '../libraryPreviewTypes';
@@ -28,6 +27,7 @@ import {
     SpatialMapSection,
     LibraryStatusLine,
 } from './LibraryBrowserSections';
+import { LibraryPlayerSection } from './LibraryPlayerSection';
 import { useLibraryBrowserPreview, type LibraryBrowserPreviewController } from './useLibraryBrowserPreview';
 import { useSongFitReader } from './useSongFit';
 
@@ -64,39 +64,6 @@ function createAddToTrackHandler(sample: SampleRecord, onAddSample?: AddSamplePl
             libraryRootId: sample.libraryRootId,
         });
     };
-}
-
-function LibraryAuditionSection({
-    preview,
-    candidate,
-    previewController,
-}: {
-    preview: LibraryPreview;
-    candidate: SampleRecord | undefined;
-    previewController: LibraryBrowserPreviewController;
-}): ReactElement {
-    const handleSyncChange = (enabled: boolean): void => {
-        previewController.handleStopPreview();
-        previewController.setSyncToProjectTempo(enabled);
-    };
-    const handleSourceBpmChange = (sampleId: string, draft: string): void => {
-        if (candidate?.id === sampleId) {
-            previewController.writeSourceBpm(candidate, draft);
-        }
-    };
-    return (
-        <LibraryAuditionControls
-            auditionOutput={previewController.auditionOutput}
-            gain={preview.gain}
-            onGainChange={preview.setGain}
-            candidate={candidate}
-            syncToProjectTempo={previewController.syncToProjectTempo}
-            sourceBpm={previewController.sourceBpmDraft(candidate)}
-            sourceBpmStatus={previewController.sourceBpmStatus(candidate)}
-            onSyncChange={handleSyncChange}
-            onSourceBpmChange={handleSourceBpmChange}
-        />
-    );
 }
 
 type LibrarySampleListProps = {
@@ -269,47 +236,50 @@ function ActiveLibraryPanel({
     setActiveIndex,
     onAddSample,
 }: ActiveLibraryPanelProps): ReactElement {
+    const soundingSample = rootSamples.find(({ id }) => previewController.isAuditioning(id));
+    const playerSample = soundingSample ?? auditionCandidate;
+
     return (
         <Stack grow className="overflow-hidden">
-            {showMap ? (
-                <SpatialMapSection
-                    rootSamples={rootSamples}
-                    onPlaySample={(sample) => {
-                        void previewController.playSample(sample);
-                    }}
-                />
-            ) : null}
-            {folderView ? null : (
-                <LibraryStatusLine
-                    searchQuery={searchQuery}
-                    fileCount={visible.files.length}
-                    subfolderCount={visible.subfolders.length}
-                />
-            )}
-            <LibraryAuditionSection
-                preview={preview}
-                candidate={auditionCandidate}
-                previewController={previewController}
-            />
-            <div className="flex-1 overflow-y-auto px-1">
-                <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
-                {folderView ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
-                <LibrarySampleList
-                    shownFiles={shownFiles}
-                    listCursor={listCursor}
-                    listRef={listRef}
-                    setActiveIndex={setActiveIndex}
-                    previewController={previewController}
-                    syncToProjectTempo={previewController.syncToProjectTempo}
-                    showBrowserDecodeWarnings={showBrowserDecodeWarnings}
-                    onAddSample={onAddSample}
-                />
-                {visible.files.length > 500 ? (
-                    <div className="text-center py-2 text-[9px] text-muted-foreground/40">
-                        Showing first 500 of {visible.files.length} files
-                    </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+                {showMap ? (
+                    <SpatialMapSection
+                        rootSamples={rootSamples}
+                        onPlaySample={(sample) => {
+                            void previewController.playSample(sample);
+                        }}
+                    />
                 ) : null}
+                {folderView ? null : (
+                    <LibraryStatusLine
+                        searchQuery={searchQuery}
+                        fileCount={visible.files.length}
+                        subfolderCount={visible.subfolders.length}
+                    />
+                )}
+                <div className="px-1">
+                    <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
+                    {folderView ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
+                    <LibrarySampleList
+                        shownFiles={shownFiles}
+                        listCursor={listCursor}
+                        listRef={listRef}
+                        setActiveIndex={setActiveIndex}
+                        previewController={previewController}
+                        syncToProjectTempo={previewController.syncToProjectTempo}
+                        showBrowserDecodeWarnings={showBrowserDecodeWarnings}
+                        onAddSample={onAddSample}
+                    />
+                    {visible.files.length > 500 ? (
+                        <div className="text-center py-2 text-[9px] text-muted-foreground/40">
+                            Showing first 500 of {visible.files.length} files
+                        </div>
+                    ) : null}
+                </div>
             </div>
+            {playerSample ? (
+                <LibraryPlayerSection preview={preview} previewController={previewController} sample={playerSample} />
+            ) : null}
         </Stack>
     );
 }
@@ -365,7 +335,9 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                 />
             ) : null}
             {roots.length > 0 && activeRoot === undefined ? (
-                <LibraryRootsSection roots={roots} activeRootId={activeRootId} />
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                    <LibraryRootsSection roots={roots} activeRootId={activeRootId} />
+                </div>
             ) : null}
             {activeRoot ? (
                 <ActiveLibraryPanel
