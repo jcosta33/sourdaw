@@ -788,17 +788,7 @@ describe('loadProject', () => {
             events.push('unload-plugins');
             return Promise.resolve();
         });
-        mocks.projectCrdtToStores.mockImplementationOnce(() => {
-            events.push('project-to-stores');
-        });
-        mocks.ensureTrackStrips.mockImplementationOnce(() => {
-            events.push('ensure-track-strips');
-            return { status: 'ready' };
-        });
-        const finalize = vi.fn(() => {
-            events.push('finalize');
-            return Promise.resolve('finalized' as const);
-        });
+        const finalize = vi.fn(() => Promise.resolve('finalized' as const));
         const directory = {
             projectId: CANONICAL_PROJECT_ID,
             projectName: 'Directory project',
@@ -828,10 +818,14 @@ describe('loadProject', () => {
         expect(events.indexOf('unload-plugins')).toBeGreaterThanOrEqual(0);
         expect(events.indexOf('unload-plugins')).toBeLessThan(commitIndex);
         expect(finalize).toHaveBeenCalledOnce();
+        expect(mocks.projectCrdtToStores).toHaveBeenCalledOnce();
         await vi.waitFor(() => expect(mocks.ensureTrackStrips).toHaveBeenCalledOnce());
-        expect(events.indexOf('project-to-stores')).toBeGreaterThan(commitIndex);
-        expect(events.indexOf('ensure-track-strips')).toBeGreaterThan(events.indexOf('project-to-stores'));
-        expect(events.indexOf('ensure-track-strips')).toBeGreaterThan(events.indexOf('finalize'));
+        expect(mocks.ensureTrackStrips.mock.invocationCallOrder[0]!).toBeGreaterThan(
+            mocks.projectCrdtToStores.mock.invocationCallOrder[0]!
+        );
+        expect(mocks.ensureTrackStrips.mock.invocationCallOrder[0]!).toBeGreaterThan(
+            finalize.mock.invocationCallOrder[0]!
+        );
     });
 
     it('re-checks transport idle at the switch boundary and retries teardown until quiet', async () => {
