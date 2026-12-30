@@ -9,7 +9,6 @@ import { cargoMetadata } from './cargoMetadata.ts';
 import {
     buildDependencyLicenseArtifacts,
     DEPENDENCY_LICENSE_REPORT_PATH,
-    SERVER_THIRD_PARTY_NOTICES_PATH,
     type DependencyLicenseArtifacts,
 } from './dependencyLicenseReport.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
@@ -67,10 +66,8 @@ function readJson<TResult>(path: string): TResult {
 
 export function validateProjectLicense(root: string, cargo: CargoMetadata, inventoryContents?: string): string[] {
     const errors: string[] = [];
-    for (const path of ['LICENSE', 'server/LICENSE']) {
-        if (sha256(resolve(root, path)) !== PROJECT_APACHE_LICENSE_SHA256) {
-            errors.push(`${path}: Apache-2.0 text drifted`);
-        }
+    if (sha256(resolve(root, 'LICENSE')) !== PROJECT_APACHE_LICENSE_SHA256) {
+        errors.push('LICENSE: Apache-2.0 text drifted');
     }
     if (sha256(resolve(root, 'public/legal/Apache-2.0.txt')) !== DISTRIBUTED_APACHE_LICENSE_SHA256) {
         errors.push('public/legal/Apache-2.0.txt: Apache-2.0 text drifted');
@@ -78,10 +75,8 @@ export function validateProjectLicense(root: string, cargo: CargoMetadata, inven
     if (readFileSync(resolve(root, 'NOTICE'), 'utf8') !== PROJECT_NOTICE) {
         errors.push('NOTICE: project attribution drifted');
     }
-    for (const path of ['public/legal/SOURDAW-NOTICE.txt', 'server/NOTICE']) {
-        if (readFileSync(resolve(root, path), 'utf8') !== DISTRIBUTION_PROJECT_NOTICE) {
-            errors.push(`${path}: project attribution drifted`);
-        }
+    if (readFileSync(resolve(root, 'public/legal/SOURDAW-NOTICE.txt'), 'utf8') !== DISTRIBUTION_PROJECT_NOTICE) {
+        errors.push('public/legal/SOURDAW-NOTICE.txt: project attribution drifted');
     }
     if (sha256(resolve(root, 'public/legal/MI-PLAITS-DSP-RS-MIT.txt')) !== MI_PLAITS_DSP_RS_LICENSE_SHA256) {
         errors.push('public/legal/MI-PLAITS-DSP-RS-MIT.txt: upstream MIT license drifted');
@@ -93,15 +88,9 @@ export function validateProjectLicense(root: string, cargo: CargoMetadata, inven
         errors.push('public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt: original upstream MIT license drifted');
     }
 
-    const packageFiles = ['package.json', 'server/package.json', 'server/package-lock.json'];
-    for (const path of packageFiles) {
-        const metadata = readJson<{ license?: string; packages?: Record<string, { license?: string }> }>(
-            resolve(root, path)
-        );
-        const license = path.endsWith('package-lock.json') ? metadata.packages?.['']?.license : metadata.license;
-        if (license !== PROJECT_LICENSE_ID) {
-            errors.push(`${path}: license must be ${PROJECT_LICENSE_ID}`);
-        }
+    const packageMetadata = readJson<{ license?: string }>(resolve(root, 'package.json'));
+    if (packageMetadata.license !== PROJECT_LICENSE_ID) {
+        errors.push(`package.json: license must be ${PROJECT_LICENSE_ID}`);
     }
     for (const crate of cargo.packages) {
         if (crate.license !== PROJECT_LICENSE_ID) {
@@ -166,17 +155,6 @@ export function validateDependencyLicenseReport(root: string, expected: string):
     return [];
 }
 
-export function validateServerThirdPartyNotices(root: string, expected: string): string[] {
-    try {
-        if (readFileSync(resolve(root, SERVER_THIRD_PARTY_NOTICES_PATH), 'utf8') !== expected) {
-            return [`${SERVER_THIRD_PARTY_NOTICES_PATH}: third-party notices drifted`];
-        }
-    } catch {
-        return [`${SERVER_THIRD_PARTY_NOTICES_PATH}: third-party notices missing`];
-    }
-    return [];
-}
-
 export function checkProjectLicense(
     root: string,
     artifactBuilder: (root: string) => DependencyLicenseArtifacts = buildDependencyLicenseArtifacts,
@@ -190,7 +168,6 @@ export function checkProjectLicense(
     const errors = [
         ...validateProjectLicense(root, cargo, inventoryContents),
         ...validateDependencyLicenseReport(root, artifacts.report),
-        ...validateServerThirdPartyNotices(root, artifacts.serverNotices),
     ];
     if (errors.length > 0) {
         throw new Error(errors.join('\n'));

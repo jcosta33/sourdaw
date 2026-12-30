@@ -144,7 +144,7 @@ export function isScannedSource(path: string): boolean {
     if (path === DEPENDENCY_LICENSE_REPORT_PATH) {
         return false;
     }
-    if (!['crates/', 'electron/', 'public/', 'scripts/', 'server/', 'src/'].some((root) => path.startsWith(root))) {
+    if (!['crates/', 'electron/', 'public/', 'scripts/', 'src/'].some((root) => path.startsWith(root))) {
         return false;
     }
     if (path.includes('/__tests__/') || path.includes('/tests/') || /\.(spec|test)\./.test(path)) {

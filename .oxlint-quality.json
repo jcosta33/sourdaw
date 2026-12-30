@@ -134,7 +134,7 @@
         },
         {
             "files": ["**/*.{spec,test}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"],
-            "excludeFiles": ["**/*.e2e.spec.*", "tests/e2e/**", "server/**", "electron/out/**"],
+            "excludeFiles": ["**/*.e2e.spec.*", "tests/e2e/**", "electron/out/**"],
             "rules": {
                 "vitest/no-conditional-expect": "error",
                 "vitest/no-disabled-tests": "error",

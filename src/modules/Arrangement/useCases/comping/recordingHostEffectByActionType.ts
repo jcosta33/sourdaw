@@ -238,6 +238,7 @@ export const recordingHostEffectByActionType: {
     thinAutomation: leaveHosts,
     quantizeAutomation: leaveHosts,
     restoreAutomationLanePoints: leaveHosts,
+    recordHostedParameterTouch: leaveHosts,
     restoreAutomationPointPresence: leaveHosts,
     loadPreset: leaveHosts,
     restorePresetDeviceChain: leaveHosts,

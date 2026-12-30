@@ -280,7 +280,7 @@
     },
     "scripts/__tests__/oxlintPluginMigration.spec.ts": {
         "vitest/no-conditional-expect": {
-            "count": 8
+            "count": 6
         }
     },
     "scripts/__tests__/productionFaustProbe.spec.ts": {
@@ -553,11 +553,8 @@
         }
     },
     "scripts/checkVitestCollectionScope.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
         "sourdaw-craft/no-long-array-chain": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -882,14 +879,6 @@
     "scripts/workspaceManifestFingerprint.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
-        }
-    },
-    "server/__tests__/collab-server.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
         }
     },
     "src/app/__tests__/agentSourceExamples.spec.ts": {
@@ -7876,9 +7865,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 6
-        },
-        "vitest/no-conditional-expect": {
-            "count": 14
         }
     },
     "src/modules/AudioRendering/presentations/views/__tests__/exportStreamingMemory.spec.tsx": {
@@ -8344,9 +8330,6 @@
         }
     },
     "src/modules/Automation/useCases/automationRecording/recordAutomationValue.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         }

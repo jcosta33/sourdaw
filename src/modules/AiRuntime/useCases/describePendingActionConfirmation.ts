@@ -303,6 +303,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     thinAutomation: describeAsPlanned,
     quantizeAutomation: describeAsPlanned,
     restoreAutomationLanePoints: describeAsPlanned,
+    recordHostedParameterTouch: describeAsPlanned,
     restoreAutomationPointPresence: describeAsPlanned,
     loadPreset: describeAsPlanned,
     restorePresetDeviceChain: describeAsPlanned,

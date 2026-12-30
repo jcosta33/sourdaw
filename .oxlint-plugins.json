@@ -191,7 +191,6 @@
             "files": [
                 "scripts/**/*.{js,mjs,cjs}",
                 "tests/e2e/**/*.ts",
-                "server/**/*.ts",
                 "crates/daw-dsp/benches/wasm/**/*.{js,mjs,d.mts}"
             ],
             "env": {

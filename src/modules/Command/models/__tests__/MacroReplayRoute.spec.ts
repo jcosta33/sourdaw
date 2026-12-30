@@ -10,6 +10,10 @@ describe('macroReplayRouteByActionType', () => {
             'insertAutomationLanePoints',
             { kind: 'refuse', reason: 'Automation lane insertions are local edits.', precedence: 0 },
         ],
+        [
+            'recordHostedParameterTouch',
+            { kind: 'refuse', reason: 'Plugin Touch automation requires a live native gesture.', precedence: 0 },
+        ],
         ['setLevainIdentity', { kind: 'refuse', reason: 'Levain identity changes are local edits.', precedence: 1 }],
         [
             'setToasterMasterGain',
@@ -53,6 +57,7 @@ describe('macroReplayRouteByActionType', () => {
             'editTempoMap',
             'restoreTempoMapEdit',
             'insertAutomationLanePoints',
+            'recordHostedParameterTouch',
             'setLevainIdentity',
             'setToasterMasterGain',
             'editMidiNotes',

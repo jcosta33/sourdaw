@@ -44,6 +44,7 @@ pub(super) struct HostParamValueQueue {
     param_id: Cell<ParamID>,
     points: [Cell<(int32, ParamValue)>; MAX_QUEUE_POINTS],
     count: Cell<usize>,
+    origin: Cell<HostParameterOrigin>,
 }
 
 impl Default for HostParamValueQueue {
@@ -52,6 +53,7 @@ impl Default for HostParamValueQueue {
             param_id: Cell::new(0),
             points: std::array::from_fn(|_| Cell::new((0, 0.0))),
             count: Cell::new(0),
+            origin: Cell::new(HostParameterOrigin::Live),
         }
     }
 }
@@ -176,11 +178,25 @@ impl HostParameterChanges {
     /// parameter past `MAX_PARAMETER_QUEUES` is not staged, rather than the
     /// table grown on the audio thread, and `false` tells the caller so.
     pub(super) fn stage(&self, param_id: ParamID, sample_offset: u32, value: ParamValue) -> bool {
+        self.stage_with_origin(param_id, sample_offset, value, HostParameterOrigin::Live)
+    }
+
+    pub(super) fn stage_with_origin(
+        &self,
+        param_id: ParamID,
+        sample_offset: u32,
+        value: ParamValue,
+        origin: HostParameterOrigin,
+    ) -> bool {
         let Some(position) = self.queue_index_for(param_id) else {
             return false;
         };
         let offset = int32::try_from(sample_offset).unwrap_or(int32::MAX);
-        self.queues[position].push(offset, value);
+        let queue = &self.queues[position];
+        let point = queue.push(offset, value);
+        if point + 1 == queue.count.get() {
+            queue.origin.set(origin);
+        }
         true
     }
 
@@ -218,6 +234,13 @@ impl HostParameterChanges {
         self.queues[..self.used.get()]
             .iter()
             .filter_map(|queue| Some((queue.param_id.get(), queue.last_value()?)))
+    }
+
+    pub(super) fn origin(&self, param_id: ParamID) -> HostParameterOrigin {
+        self.queues[..self.used.get()]
+            .iter()
+            .find(|queue| queue.param_id.get() == param_id)
+            .map_or(HostParameterOrigin::Live, |queue| queue.origin.get())
     }
 
     /// Whether the value the list ends `param_id` on is `value`, at single

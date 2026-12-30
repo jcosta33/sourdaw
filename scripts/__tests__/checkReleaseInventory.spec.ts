@@ -5284,15 +5284,13 @@ describe('release inventory', () => {
 
     it('binds every dependency lock digest to its owning surface snapshot', () => {
         const value = inventory();
-        for (const id of ['javascript-dependencies', 'collaboration-server', 'rust-dependencies']) {
+        for (const id of ['javascript-dependencies', 'rust-dependencies']) {
             value.surfaces.push({ ...value.surfaces[0]!, id, digests: ['sha256:stale'] });
         }
 
         expect(validateReleaseInventory(value, snapshot())).toEqual(
             expect.arrayContaining([
                 `javascript-dependencies: digest must match pnpm-lock.yaml snapshot (sha256:${fixtureDigest})`,
-                `javascript-dependencies: digest must match server/package-lock.json snapshot (sha256:${fixtureDigest})`,
-                `collaboration-server: digest must match server/package-lock.json snapshot (sha256:${fixtureDigest})`,
                 `rust-dependencies: digest must match Cargo.lock snapshot (sha256:${fixtureDigest})`,
             ])
         );
@@ -5481,7 +5479,6 @@ describe('release inventory', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-release-inventory-'));
         mkdirSync(join(root, 'crates/plugin-host/src'), { recursive: true });
         mkdirSync(join(root, 'public'), { recursive: true });
-        mkdirSync(join(root, 'server'), { recursive: true });
         writeFileSync(
             join(root, 'crates/plugin-host/src/descriptor.rs'),
             'static URL: &[u8] = b"https://app.example.net\\0";\n'
@@ -5492,7 +5489,7 @@ describe('release inventory', () => {
             "export const api = 'https://public.example.net/v1'; // ROLAND\n"
         );
         writeFileSync(
-            join(root, 'server/index.js'),
+            join(root, 'scripts/runtime-probe.js'),
             "export const api = 'wss://server.example.net/socket';\nnew WebSocket(api);\n"
         );
 
@@ -5501,13 +5498,13 @@ describe('release inventory', () => {
                 'crates/plugin-host/src/descriptor.rs',
                 'index.html',
                 'public/runtime.js',
-                'server/index.js',
+                'scripts/runtime-probe.js',
             ]);
             expect(result.externalReferences).toEqual([
                 { file: 'crates/plugin-host/src/descriptor.rs', value: 'https://app.example.net' },
                 { file: 'public/runtime.js', value: 'https://public.example.net/v1' },
-                { file: 'server/index.js', value: 'runtime:WebSocket' },
-                { file: 'server/index.js', value: 'wss://server.example.net/socket' },
+                { file: 'scripts/runtime-probe.js', value: 'runtime:WebSocket' },
+                { file: 'scripts/runtime-probe.js', value: 'wss://server.example.net/socket' },
             ]);
             expect(result.markPaths).toEqual({ Roland: ['index.html', 'public/runtime.js'] });
         } finally {

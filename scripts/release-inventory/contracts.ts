@@ -11,8 +11,6 @@ export const RETENTION_CLASSES = [
 
 export const REQUIRED_SNAPSHOT_PATHS = [
     'package.json',
-    'server/package.json',
-    'server/package-lock.json',
     'pnpm-lock.yaml',
     'Cargo.toml',
     'Cargo.lock',
@@ -79,7 +77,6 @@ export const ADAPTED_MIT_LICENSE_SHA256 = 'b2ec3cd241dd660bd4de9f07dd94ecce3ee9c
 
 export const SNAPSHOT_DIGEST_SURFACES: Readonly<Record<string, readonly string[]>> = {
     'pnpm-lock.yaml': ['javascript-dependencies'],
-    'server/package-lock.json': ['javascript-dependencies', 'collaboration-server'],
     'Cargo.lock': ['rust-dependencies'],
 };
 
