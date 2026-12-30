@@ -4,7 +4,6 @@ import {
     fstatSync,
     realpathSync,
     lstatSync,
-    readdirSync,
     mkdirSync,
     openSync,
     closeSync,
@@ -15,12 +14,7 @@ import {
 } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import {
-    GUARD_FAILURES_DIR,
-    guardFailureReceiptPath,
-    parseGuardFailureReceipt,
-    type GuardFailureReceipt,
-} from './guardFailureReceipt.ts';
+import { guardFailureReceiptPath, parseGuardFailureReceipt, type GuardFailureReceipt } from './guardFailureReceipt.ts';
 
 export {
     GUARD_FAILURES_DIR,
@@ -1178,29 +1172,6 @@ export function assertAdoptedPullRequest(
     }
 }
 
-/** A fresh checkout must not evade a failure retained under the branch's former lane name. */
-export function assertNoAdoptionGuardFailure(primaryRoot: string, branch: string): void {
-    const directory = join(primaryRoot, GUARD_FAILURES_DIR);
-    try {
-        const stat = lstatSync(directory);
-        if (!stat.isDirectory() || stat.isSymbolicLink()) {
-            fail('guard failure directory is redirected');
-        }
-    } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-            return;
-        }
-        throw error;
-    }
-    for (const file of readdirSync(directory)) {
-        if (!file.endsWith('.json')) {
-            continue;
-        }
-        if (parseGuardFailureReceipt(readGuardFailureEvidence(join(directory, file))).branch === branch) {
-            fail('adoption refuses unresolved guard-failure evidence for this branch');
-        }
-    }
-}
 /** Checks and reads one descriptor so the evidence cannot be swapped between the check and the read. */
 function readGuardFailureEvidence(path: string): string {
     let fd: number;

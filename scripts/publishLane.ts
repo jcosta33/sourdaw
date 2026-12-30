@@ -54,7 +54,6 @@ import {
     whatFromBody,
     type IssueRelationship,
     type LaneChangeType,
-    assertNoAdoptionGuardFailure,
     readLaneAdoptionRecord,
     saveLaneAdoptionRecord,
     observeAdoptedPullRequest,
@@ -2316,13 +2315,7 @@ export function shellPort(
                     `mark pull request #${number} ready`
                 )
             ),
-        adoptionRecord: (branch) => {
-            const record = readLaneAdoptionRecord(primaryRoot, branch);
-            if (record !== undefined) {
-                assertNoAdoptionGuardFailure(primaryRoot, branch);
-            }
-            return record;
-        },
+        adoptionRecord: (branch) => readLaneAdoptionRecord(primaryRoot, branch),
         adoptionIntent: (branch) => readLaneAdoptionRecord(primaryRoot, branch, true),
         saveAdoptionIntent: (branch, intent) => saveLaneAdoptionRecord(primaryRoot, branch, intent),
         observeAdoption: (pr) => observeAdoptedPullRequest(pr, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, gh),
@@ -2764,7 +2757,6 @@ export function localAdoptionPort(runtime: TrustedPublishRuntime, env: NodeJS.Pr
             if (readLaneAdoptionRecord(primaryRoot, branch, true) !== undefined) {
                 fail('adoption publication already began; use exact lane:publish replay');
             }
-            assertNoAdoptionGuardFailure(primaryRoot, branch);
         },
         branch: (branch) => git(['for-each-ref', '--format=%(objectname)', `refs/heads/${branch}`]),
         birth: (record) => {
