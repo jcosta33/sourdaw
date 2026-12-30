@@ -7,8 +7,8 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
-import { registerLiveMidiInputPorts } from '#/app/registerLiveMidiInputPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerLiveMidiInputPorts } from '#/app/registerLiveMidiInputPorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
     configureAutomergeStoragePort,
