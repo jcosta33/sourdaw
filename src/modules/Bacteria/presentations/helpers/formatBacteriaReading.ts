@@ -47,42 +47,35 @@ function milliseconds(value: number, finest: number): string {
     return `${amount} ms`;
 }
 
-function format(value: number, reading: BacteriaReading, finest: number): string {
-    switch (reading) {
-        case 'share':
-            return `${digits(value * 100, 0, Math.max(0, finest - 2))}%`;
-        case 'signed-share':
-            return `${signed(digits(value * 100, 0, Math.max(0, finest - 2)))}%`;
-        case 'percent':
-            return `${digits(value, 0, finest)}%`;
-        case 'hertz':
-            return hertz(value, finest);
-        case 'signed-hertz': {
-            const text = hertz(value, finest);
-            if (value > 0) {
-                return `+${text}`;
-            }
-            return text.replace('-', '−');
-        }
-        case 'milliseconds':
-            return milliseconds(value, finest);
-        case 'per-second':
-            return `${digits(value, 0, finest)} /s`;
-        case 'semitones':
-            return `${signed(digits(value, 1, Math.max(1, finest)))} st`;
-        case 'divider':
-            return `${digits(value, 0, finest)}×`;
-        case 'plain':
-            return digits(value, 0, finest);
+function signedHertz(value: number, finest: number): string {
+    const text = hertz(value, finest);
+    if (value > 0) {
+        return `+${text}`;
     }
+    return text.replace('-', '−');
 }
+
+type Format = (value: number, finest: number) => string;
+
+const FORMATS: Readonly<Record<BacteriaReading, Format>> = {
+    share: (value, finest) => `${digits(value * 100, 0, Math.max(0, finest - 2))}%`,
+    'signed-share': (value, finest) => `${signed(digits(value * 100, 0, Math.max(0, finest - 2)))}%`,
+    percent: (value, finest) => `${digits(value, 0, finest)}%`,
+    hertz,
+    'signed-hertz': signedHertz,
+    milliseconds,
+    'per-second': (value, finest) => `${digits(value, 0, finest)} /s`,
+    semitones: (value, finest) => `${signed(digits(value, 1, Math.max(1, finest)))} st`,
+    divider: (value, finest) => `${digits(value, 0, finest)}×`,
+    plain: (value, finest) => digits(value, 0, finest),
+};
 
 /** The value as printed under its knob. */
 export function formatBacteriaReading(value: number, reading: BacteriaReading): string {
-    return format(value, reading, 0);
+    return FORMATS[reading](value, 0);
 }
 
 /** The value as a screen reader says it. A fine drag moves a tenth of the knob's step. */
 export function formatSpokenBacteriaReading(value: number, reading: BacteriaReading, step: number): string {
-    return format(value, reading, Math.ceil(-Math.log10(step / 10)));
+    return FORMATS[reading](value, Math.ceil(-Math.log10(step / 10)));
 }

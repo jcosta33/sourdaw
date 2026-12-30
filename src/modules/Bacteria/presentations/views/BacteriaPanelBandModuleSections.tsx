@@ -95,39 +95,33 @@ function TypeKeys<TValue extends string>({
 
 const ModuleTypeRow = ({ panel, band }: BandModuleProps): ReactElement => {
     const bandIndex = panel.state.activeBand;
-    switch (panel.moduleMeta.id) {
-        case 'distortion':
-            return (
-                <TypeKeys
-                    name="Drive type"
-                    narrowKeys
-                    choices={DISTORTION_CHOICES}
-                    chosen={band.distortionMode}
-                    onChoose={(value) => panel.choose({ bandIndex, key: 'distortionMode', value })}
-                />
-            );
-        case 'filter':
-            return (
-                <TypeKeys
-                    name="Filter type"
-                    choices={FILTER_CHOICES}
-                    chosen={band.filterMode}
-                    onChoose={(value) => panel.choose({ bandIndex, key: 'filterMode', value })}
-                />
-            );
-        case 'convolution':
-            return (
-                <TypeKeys name="Body" choices={BODY_CHOICES} chosen={band.convolutionIr} onChoose={panel.chooseBody} />
-            );
-        case 'chorus':
-        case 'phaser':
-        case 'granular':
-        case 'spectral':
-        case 'freqShift':
-        case 'lofi':
-            // Keeps the knobs at one height from module to module while the panel is wide.
-            return <div aria-hidden="true" className="hidden h-7 @xl/bacteria-controls:block" />;
+    const moduleId = panel.moduleMeta.id;
+    if (moduleId === 'distortion') {
+        return (
+            <TypeKeys
+                name="Drive type"
+                narrowKeys
+                choices={DISTORTION_CHOICES}
+                chosen={band.distortionMode}
+                onChoose={(value) => panel.choose({ bandIndex, key: 'distortionMode', value })}
+            />
+        );
     }
+    if (moduleId === 'filter') {
+        return (
+            <TypeKeys
+                name="Filter type"
+                choices={FILTER_CHOICES}
+                chosen={band.filterMode}
+                onChoose={(value) => panel.choose({ bandIndex, key: 'filterMode', value })}
+            />
+        );
+    }
+    if (moduleId === 'convolution') {
+        return <TypeKeys name="Body" choices={BODY_CHOICES} chosen={band.convolutionIr} onChoose={panel.chooseBody} />;
+    }
+    // Keeps the knobs at one height from module to module while the panel is wide.
+    return <div aria-hidden="true" className="hidden h-7 @xl/bacteria-controls:block" />;
 };
 
 /** The chosen module of the chosen band, drawn on the panel. */
