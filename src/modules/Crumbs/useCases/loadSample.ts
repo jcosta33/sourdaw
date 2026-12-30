@@ -154,28 +154,34 @@ function toSampleMeta(result: CrumbsLoadResult, filePath: string): SampleMeta {
     };
 }
 
-async function waitOutProjectRetirement(
-    instanceId: string,
-    isCurrentLoad: () => boolean,
-    ownsPublication: () => boolean
-): Promise<boolean> {
+type ProjectRetirementWaitInput = {
+    instanceId: string;
+    isCurrentOwner: () => boolean;
+    isCurrentLoad: () => boolean;
+    ownsPublication: () => boolean;
+    hasRetirementAdvanced: () => boolean;
+};
+
+async function waitOutProjectRetirement({
+    instanceId,
+    isCurrentOwner,
+    isCurrentLoad,
+    ownsPublication,
+    hasRetirementAdvanced,
+}: ProjectRetirementWaitInput): Promise<boolean> {
     while (isCrumbsProjectRetirementPending()) {
         await waitForCrumbsProjectRetirementChange();
-        if (!isCurrentLoad()) {
+        if (!isCurrentOwner() || hasRetirementAdvanced()) {
             if (ownsPublication()) {
                 setLoading(instanceId, false);
             }
             return false;
         }
     }
-    return true;
+    return isCurrentLoad() && !hasRetirementAdvanced();
 }
 
-async function followNativeCarrierOpening(
-    instanceId: string,
-    isCurrentLoad: () => boolean,
-    ownsPublication: () => boolean
-): Promise<boolean> {
+async function followNativeCarrierOpening(instanceId: string, ownsPublication: () => boolean): Promise<boolean> {
     const opening = currentNativeOpening(instanceId);
     if (opening && !(await opening)) {
         if (ownsPublication()) {
@@ -183,7 +189,7 @@ async function followNativeCarrierOpening(
         }
         return false;
     }
-    return isCurrentLoad();
+    return true;
 }
 
 export async function loadSampleFromPath(
@@ -200,10 +206,8 @@ export async function loadSampleFromPath(
     const startRetirementGeneration = readCrumbsProjectRetirementGeneration();
     const isCurrentOwner = (): boolean =>
         crumbsSampleProjectAccess.current === captureOwner && captureOwner(instanceId) === owner;
-    const isCurrentLoad = (): boolean =>
-        isCurrentOwner() &&
-        isLatestCrumbsSampleLoad(instanceId, sequence) &&
-        readCrumbsProjectRetirementGeneration() === startRetirementGeneration;
+    const isCurrentLoad = (): boolean => isCurrentOwner() && isLatestCrumbsSampleLoad(instanceId, sequence);
+    const hasRetirementAdvanced = (): boolean => readCrumbsProjectRetirementGeneration() !== startRetirementGeneration;
     let acceptedSample: SampleMeta | undefined;
     const ownsPublication = (): boolean =>
         isCurrentLoad() &&
@@ -211,11 +215,20 @@ export async function loadSampleFromPath(
     setLoading(instanceId, true);
 
     try {
-        const retirementSettled = await waitOutProjectRetirement(instanceId, isCurrentLoad, ownsPublication);
-        if (!retirementSettled || !isCurrentLoad()) {
+        const retirementSettled = await waitOutProjectRetirement({
+            instanceId,
+            isCurrentOwner,
+            isCurrentLoad,
+            ownsPublication,
+            hasRetirementAdvanced,
+        });
+        if (!retirementSettled) {
             return undefined;
         }
-        if (!(await followNativeCarrierOpening(instanceId, isCurrentLoad, ownsPublication))) {
+        if (!(await followNativeCarrierOpening(instanceId, ownsPublication))) {
+            return undefined;
+        }
+        if (!isCurrentLoad() || hasRetirementAdvanced()) {
             return undefined;
         }
         setLoading(instanceId, true);
