@@ -1,6 +1,5 @@
 //! Payload tests: conversion, wire shape and lossy batches.
 
-use super::support::*;
 use super::*;
 
 fn paired(events: Vec<PluginParameterEvent>, dropped: u32) -> PairedParameterEvents {
