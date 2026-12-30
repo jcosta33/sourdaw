@@ -34,7 +34,7 @@ export const InspectorDetailHeader = ({
             size="bare"
             className="-my-0.5 -ml-1 h-5 max-w-full gap-[5px] rounded-micro text-[11px] leading-4 text-text-tertiary hover:text-text-primary"
             onClick={onBack}
-            aria-label={backLabel}
+            aria-label={parentName === undefined ? backLabel : `${backLabel} ${parentName}`}
         >
             <ChevronLeft aria-hidden="true" className="size-3" />
             <span className="truncate">{parentName}</span>

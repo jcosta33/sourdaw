@@ -26,11 +26,11 @@ describe('InspectorDetailHeader — title and back label', () => {
 });
 
 describe('InspectorDetailHeader — back line with its parent', () => {
-    it('shows the parent name on the back button and keeps the back label as its name', () => {
+    it('names the back button with the parent name it shows', () => {
         render(<InspectorDetailHeader title="X" onBack={vi.fn()} backLabel="Back to track" parentName="Lead Vocal" />);
         const back = screen.getByRole('button');
         expect(back).toHaveTextContent('Lead Vocal');
-        expect(back).toHaveAccessibleName('Back to track');
+        expect(back).toHaveAccessibleName('Back to track Lead Vocal');
     });
 });
 
