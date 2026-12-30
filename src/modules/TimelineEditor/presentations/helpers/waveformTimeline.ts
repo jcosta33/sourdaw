@@ -43,8 +43,8 @@ export type PlacedMarker<Marker> = {
     beat: number;
     /** Where its recorded position is heard without the warp. */
     originalBeat: number;
-    /** The furthest warped file beat this pass still shows. */
-    pass: { id: PassId; originBeat: number; lastFileBeat: number };
+    /** The warped file beats this pass shows run from the first to the last. */
+    pass: { id: PassId; originBeat: number; firstFileBeat: number; lastFileBeat: number };
 };
 
 /** The waveform editor's axis: song beats, and the source second each one reads. */
@@ -113,8 +113,8 @@ function placeOnPasses<Marker extends BeatPair>(
     return passes.flatMap((pass) =>
         markers.flatMap((marker) => {
             const beat = pass.originBeat + marker.warpedBeat;
-            // A marker on the closing line of a pass stays in reach there.
-            const outsidePass = beat < pass.startBeat || beat > pass.endBeat + SAME_BEAT;
+            // A marker on the opening or closing line of a pass stays in reach there.
+            const outsidePass = beat < pass.startBeat - SAME_BEAT || beat > pass.endBeat + SAME_BEAT;
             if (outsidePass || beat < fromBeat || beat > toBeat) {
                 return [];
             }
@@ -123,7 +123,12 @@ function placeOnPasses<Marker extends BeatPair>(
                     marker,
                     beat,
                     originalBeat: pass.originalOriginBeat + marker.originalBeat,
-                    pass: { id: pass.id, originBeat: pass.originBeat, lastFileBeat: pass.endBeat - pass.originBeat },
+                    pass: {
+                        id: pass.id,
+                        originBeat: pass.originBeat,
+                        firstFileBeat: Math.max(0, pass.startBeat - pass.originBeat),
+                        lastFileBeat: pass.endBeat - pass.originBeat,
+                    },
                 },
             ];
         })

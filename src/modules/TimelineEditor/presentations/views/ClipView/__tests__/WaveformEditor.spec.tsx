@@ -2038,7 +2038,10 @@ describe('WaveformEditor', () => {
             expect(context.fillText).toHaveBeenCalledWith('3.1', expect.any(Number), expect.any(Number));
         });
 
-        const renderLoopWithMarker = (markers = [{ id: 'm1', originalBeat: 1, warpedBeat: 1 }]) => {
+        const renderLoopWithMarker = (
+            markers = [{ id: 'm1', originalBeat: 1, warpedBeat: 1 }],
+            clipOverrides: Partial<Clip> = {}
+        ) => {
             const context = stubCanvasContext();
             const markerLineXs: number[] = [];
             context.fillRect.mockImplementation((x: number, _y: number, width: number, height: number) => {
@@ -2047,7 +2050,7 @@ describe('WaveformEditor', () => {
                 }
             });
             sizeElements(400, 219);
-            showClipsInStore([audioClip({ endBeat: 8, loopEnabled: true, loopLength: 4 })]);
+            showClipsInStore([audioClip({ endBeat: 8, loopEnabled: true, loopLength: 4, ...clipOverrides })]);
             vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
             warpedWith(markers);
             render(<WaveformEditor {...defaultProps} />);
@@ -2155,6 +2158,38 @@ describe('WaveformEditor', () => {
                 clipId: 'clip-1',
                 markerId: 'm1',
                 warpedBeat: 3,
+            });
+        });
+
+        it('stops a drag at the start of a trimmed loop pass, where the marker can be picked up again', () => {
+            // One beat is cut from the head, so the second pass begins one file beat in.
+            const { canvas, markerLineXs } = renderLoopWithMarker(
+                [
+                    { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                    { id: 'm1', originalBeat: 2, warpedBeat: 2 },
+                ],
+                { audioOffsetSeconds: 0.5 }
+            );
+            vi.mocked(commitWarpMarkerBeatDrag).mockReturnValueOnce(new Promise(() => {}));
+
+            fireEvent.pointerDown(canvas, { clientX: 200, clientY: 60, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 0, clientY: 60, pointerId: 7 });
+            markerLineXs.length = 0;
+            fireEvent.pointerUp(canvas, { pointerId: 7 });
+
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenLastCalledWith({
+                clipId: 'clip-1',
+                markerId: 'm1',
+                warpedBeat: 1,
+            });
+            expect(markerLineXs).toContain(160);
+            fireEvent.pointerDown(canvas, { clientX: 160, clientY: 60, pointerId: 8 });
+            fireEvent.pointerMove(canvas, { clientX: 200, clientY: 60, pointerId: 8 });
+            fireEvent.pointerUp(canvas, { pointerId: 8 });
+            expect(vi.mocked(commitWarpMarkerBeatDrag)).toHaveBeenLastCalledWith({
+                clipId: 'clip-1',
+                markerId: 'm1',
+                warpedBeat: 2,
             });
         });
 
