@@ -131,6 +131,14 @@ describe('ChordTrackLane', () => {
         expect(getChordBlock()).toHaveClass(...FILLED_SHAPE_EDGE_CLASS_NAME.split(' '));
     });
 
+    it('gives a hovered chord block the ordinary hover tone rather than a brightness filter', () => {
+        renderChordLane();
+
+        const block = getChordBlock();
+        expect(block).toHaveClass('hover:bg-accent');
+        expect(block.className).not.toMatch(/brightness/u);
+    });
+
     it('shows a dashed box on a chord block focused by key under forced colours', () => {
         renderChordLane();
 
