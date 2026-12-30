@@ -1,7 +1,5 @@
 import { type ReactElement, useState } from 'react';
 
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
-
 import { type SampleRecord } from '../../../models/LibraryTypes';
 import { sampleKeyLabel } from '../../../models/SampleKeyLabel';
 import { describeSampleFit, describeSyncResult } from '../../../models/SamplePlayerText';
@@ -13,6 +11,7 @@ import { type LibraryPreview } from '../libraryPreviewTypes';
 
 import { type LibraryBrowserPreviewController } from './useLibraryBrowserPreview';
 import { usePlayhead } from './usePlayhead';
+import { useSampleOutline } from './useSampleOutline';
 import { useSongSetting } from './useSongFit';
 
 /** Says once why a chosen Cue stopped being usable; the words go when the player moves to another sample. */
@@ -44,9 +43,7 @@ export function LibraryPlayerSection({ preview, previewController, sample }: Lib
     const { songTempo, songKey } = useSongSetting();
     const seconds = usePlayhead(previewController.isAuditioning(sample.id) ? sample.id : null, preview.playheadSeconds);
     const cueNotice = useCueNotice(previewController.auditionOutput, sample.id);
-
-    const auditioned = preview.auditioned?.id === sample.id ? preview.auditioned.buffer : null;
-    const buffer = getCachedAudioBuffer({ bufferId: sample.id }) ?? auditioned;
+    const outline = useSampleOutline(sample.id, preview.auditioned);
 
     const sourceBpm = previewController.readSourceBpm(sample);
     let syncResult: string | undefined;
@@ -66,9 +63,9 @@ export function LibraryPlayerSection({ preview, previewController, sample }: Lib
         <LibrarySamplePlayer
             screen={{
                 sample: { id: sample.id, name: sample.displayName },
-                buffer,
+                outline,
                 seconds,
-                durationSec: buffer?.duration ?? sample.format.durationSec,
+                durationSec: outline?.durationSec ?? sample.format.durationSec,
                 keyLabel: storedKey === undefined ? undefined : sampleKeyLabel(storedKey),
                 sourceBpm: previewController.sourceBpmDraft(sample),
                 onSourceBpmCommit: (draft) => previewController.writeSourceBpm(sample, draft),
