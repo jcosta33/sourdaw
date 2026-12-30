@@ -10,10 +10,13 @@ const COLORS = [
     { value: '#eeddcc', label: 'Cream' },
 ] as const;
 
-const WITH_DEFAULT = [
-    { value: '', label: 'Default', paint: 'var(--color-muted)', isDefault: true },
-    ...COLORS,
-] as const;
+const WITH_DEFAULT = [{ value: '', label: 'Default', paint: 'var(--color-muted)' }, ...COLORS] as const;
+
+const MENU_GROUNDS = ['--surface-plate-top', '--surface-base', '--surface-overlay'];
+
+const EDGE_SHADOW = 'shadow-[inset_0_0_0_1px_var(--color-choice-idle)]';
+
+const RING_SHADOW = 'shadow-[inset_0_0_0_1.5px_var(--color-text-primary),inset_0_0_0_4px_var(--surface-base)]';
 
 /** The shadows a chip draws in its own pressed state, with the `aria-pressed` variants resolved. */
 const shadowsInForce = (chip: HTMLElement): string[] => {
@@ -22,6 +25,15 @@ const shadowsInForce = (chip: HTMLElement): string[] => {
         .split(' ')
         .filter((name) => name.startsWith(`${holds}shadow-`))
         .map((name) => name.slice(holds.length));
+};
+
+/** The token of the 1px line a chip draws at its edge. */
+const edgeToken = (chip: HTMLElement): string => {
+    const token = /1px_var\((--[\w-]+)\)/u.exec(shadowsInForce(chip).join(' '))?.[1];
+    if (!token) {
+        throw new Error(`no edge line on ${chip.outerHTML}`);
+    }
+    return token;
 };
 
 describe('DawSwatchRow', () => {
@@ -106,36 +118,42 @@ describe('DawSwatchRow', () => {
         expect(row).not.toHaveClass('flex-wrap');
     });
 
-    it('draws a thin inner line on the default chip alone, and only while it is not chosen', () => {
+    it('draws the thin edge line on every unchosen chip, and the ring in its place on the chosen one', () => {
         const { rerender } = render(<DawSwatchRow colors={WITH_DEFAULT} value="#112233" onChange={vi.fn()} />);
         const chip = (name: string): HTMLElement => screen.getByRole('button', { name });
 
-        expect(shadowsInForce(chip('Default'))).toEqual(['shadow-[inset_0_0_0_1px_var(--color-choice-idle)]']);
-        expect(shadowsInForce(chip('Cream'))).toEqual([]);
+        expect(shadowsInForce(chip('Default'))).toEqual([EDGE_SHADOW]);
+        expect(shadowsInForce(chip('Cream'))).toEqual([EDGE_SHADOW]);
+        expect(shadowsInForce(chip('Navy'))).toEqual([RING_SHADOW]);
 
         rerender(<DawSwatchRow colors={WITH_DEFAULT} value="" onChange={vi.fn()} />);
 
-        expect(shadowsInForce(chip('Default'))).toEqual([
-            'shadow-[inset_0_0_0_1.5px_var(--color-text-primary),inset_0_0_0_4px_var(--surface-base)]',
-        ]);
-        expect(shadowsInForce(chip('Navy'))).toEqual([]);
+        expect(shadowsInForce(chip('Default'))).toEqual([RING_SHADOW]);
+        expect(shadowsInForce(chip('Navy'))).toEqual([EDGE_SHADOW]);
     });
 
-    it.each(THEMES)('keeps the default chip’s line at 3:1 on its fill and the menu grounds in %s', (theme) => {
+    it.each(THEMES)('keeps every unchosen chip’s line at 3:1 on the menu grounds in %s', (theme) => {
+        render(<DawSwatchRow colors={WITH_DEFAULT} value={undefined} onChange={vi.fn()} />);
+
+        const faint = screen.getAllByRole('button').flatMap((chip) => {
+            const line = readThemeToken(theme, edgeToken(chip));
+            return MENU_GROUNDS.filter((ground) => contrastRatio(line, readThemeToken(theme, ground)) < 3);
+        });
+
+        expect(faint).toEqual([]);
+    });
+
+    it.each(THEMES)('keeps the line at 3:1 on the fill of the chip for no colour in %s', (theme) => {
         render(<DawSwatchRow colors={WITH_DEFAULT} value={undefined} onChange={vi.fn()} />);
         const chip = screen.getByRole('button', { name: 'Default' });
-        const lineToken = /1px_var\((--[\w-]+)\)/u.exec(shadowsInForce(chip).join(' '))?.[1];
         const fillPattern = /^color-mix\(in oklab, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\)$/u;
         const [, paint, share, edge] = fillPattern.exec(chip.style.backgroundColor) ?? [];
-        if (!lineToken || !paint || !share || !edge) {
-            throw new Error(`cannot read the line and fill of ${chip.outerHTML}`);
+        if (!paint || !share || !edge) {
+            throw new Error(`cannot read the fill of ${chip.outerHTML}`);
         }
         const fill = mixInOklab(readThemeToken(theme, paint), readThemeToken(theme, edge), Number(share) / 100);
-        const grounds = ['--surface-plate-top', '--surface-base', '--surface-overlay'];
-        const line = readThemeToken(theme, lineToken);
-        const against = [fill, ...grounds.map((ground) => readThemeToken(theme, ground))];
 
-        expect(against.filter((color) => contrastRatio(line, color) < 3)).toEqual([]);
+        expect(contrastRatio(readThemeToken(theme, edgeToken(chip)), fill)).toBeGreaterThanOrEqual(3);
     });
 
     it('does not accept styling', () => {

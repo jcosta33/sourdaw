@@ -102,7 +102,9 @@ describe('DawSwatchButton', () => {
 
     it('gives only a chosen chip of the swatch row the inner line and gap', () => {
         expect(rowChipClasses(true).join(' ')).toMatch(CHOSEN_SHADOW);
-        expect(rowChipClasses(false).filter((name) => name.startsWith('shadow-'))).toEqual([]);
+        expect(rowChipClasses(false).filter((name) => name.startsWith('shadow-'))).toEqual([
+            'shadow-[inset_0_0_0_1px_var(--color-choice-idle)]',
+        ]);
     });
 
     it.each([

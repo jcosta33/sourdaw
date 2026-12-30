@@ -12,7 +12,7 @@ import { isDefaultMarkerColor } from './rulerFlagLayout';
  * The other colours a marker gets unasked look neutral on the ruler, so none of them is offered.
  */
 const MARKER_SWATCHES: ComponentProps<typeof DawSwatchRow>['colors'] = [
-    { label: 'Default', value: MARKER_COLOR_PRESETS[0], paint: 'var(--color-text-secondary)', isDefault: true },
+    { label: 'Default', value: MARKER_COLOR_PRESETS[0], paint: 'var(--color-text-secondary)' },
     ...MARKER_COLOR_PRESETS.filter((color) => !isDefaultMarkerColor(color)).map((color) => ({
         label: `Set color ${resolveMarkerColorName(color) ?? color}`,
         value: color,
