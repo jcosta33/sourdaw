@@ -16,7 +16,6 @@ import { setStepProbability } from '../../../useCases/stepModifications/setStepP
 import { setStepRetrigger } from '../../../useCases/stepModifications/setStepRetrigger';
 import { StepSequencer } from '../../components/StepSequencer';
 
-import { FillHoldButton } from './FillHoldButton';
 import { SectionCard } from './panelControls';
 import { type ToasterPanelModel } from './useToasterPanel';
 
@@ -209,7 +208,6 @@ function FillTools({ panel }: PanelSectionProps): ReactElement {
 
     return (
         <SectionCard title="Fill tools" detail="Euclid stays playful instead of turning into a spreadsheet.">
-            <FillHoldButton key={panel.deviceId} deviceId={panel.deviceId} />
             <Row wrap gap={2}>
                 <Input
                     type="number"
