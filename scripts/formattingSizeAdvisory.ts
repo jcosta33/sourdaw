@@ -4,12 +4,20 @@ export function isFormattingTarget(path: string): boolean {
     return /^(?:src\/.+\.tsx?|(?:scripts|electron|tests\/e2e)\/.+\.ts)$/u.test(path);
 }
 
-export function shouldWarnFormattingGrowth(before: number | undefined, after: number | undefined): boolean {
-    if (after === undefined || after <= FORMAT_DIAGNOSTIC_BYTE_LIMIT) {
+export function shouldWarnFormattingGrowth(
+    before: string | undefined,
+    after: string | undefined,
+    readSizes: (objects: string[]) => Map<string, number | undefined>
+): boolean {
+    const sizes = readSizes([before, after].filter((value): value is string => value !== undefined));
+    const beforeSize = before === undefined ? undefined : sizes.get(before);
+    const afterSize = after === undefined ? undefined : sizes.get(after);
+    const limit = FORMAT_DIAGNOSTIC_BYTE_LIMIT;
+    if (afterSize === undefined || afterSize <= limit) {
         return false;
     }
-    if (before === undefined) {
+    if (beforeSize === undefined) {
         return true;
     }
-    return after > before;
+    return afterSize > beforeSize;
 }

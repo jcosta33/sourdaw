@@ -6,6 +6,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { afterEach, expect, it } from 'vitest';
 
 import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
+import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, isFormattingTarget, shouldWarnFormattingGrowth } from '../formattingSizeAdvisory.ts';
 
 const repository = resolve(import.meta.dirname, '../..');
 const entry = join(repository, 'scripts/prChangedFilePreflight.ts');
@@ -27,6 +28,53 @@ const HOSTED_FORMAT_ENTRY_PROCESSES = ENTRY_PROCESSES + 2;
 const HOSTED_FORMAT_CASE_TIMEOUT_MS = CASE_TIMEOUT_MS + 2 * SPAWN_CEILING_MS;
 // 26 processes: 6 fixture git, 3 run git and the two-batch entry's tree of 17.
 const TWO_BATCH_CASE_TIMEOUT_MS = 26 * SPAWN_CEILING_MS;
+
+function sizes(entries: Record<string, number | undefined>): (objects: string[]) => Map<string, number | undefined> {
+    return (objects) => new Map(objects.map((object) => [object, entries[object]]));
+}
+
+it('warns only for changed test blobs that cross the limit and grow', () => {
+    expect(
+        shouldWarnFormattingGrowth(
+            'before',
+            'after',
+            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 })
+        )
+    ).toBe(true);
+    expect(
+        shouldWarnFormattingGrowth(
+            'before',
+            'after',
+            sizes({ before: 1, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT })
+        )
+    ).toBe(false);
+    expect(
+        shouldWarnFormattingGrowth(
+            'before',
+            'after',
+            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 2, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 })
+        )
+    ).toBe(false);
+});
+
+it('warns for new oversized blobs and suppresses unavailable or unchanged sizes', () => {
+    expect(shouldWarnFormattingGrowth(undefined, 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(true);
+    expect(shouldWarnFormattingGrowth('same', 'same', sizes({ same: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(false);
+    expect(shouldWarnFormattingGrowth('before', 'after', sizes({ before: undefined, after: undefined }))).toBe(false);
+});
+
+it('uses byte counts for multibyte content and excludes production paths', () => {
+    expect(
+        shouldWarnFormattingGrowth(
+            'before',
+            'after',
+            sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 2 })
+        )
+    ).toBe(true);
+    expect(isFormattingTarget('scripts/__tests__/prChangedFilePreflight.spec.ts')).toBe(true);
+    expect(isFormattingTarget('src/production.ts')).toBe(true);
+    expect(isFormattingTarget('crates/native/src/production.rs')).toBe(false);
+});
 
 afterEach(() => {
     for (const root of roots.splice(0)) {

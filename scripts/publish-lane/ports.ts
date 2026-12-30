@@ -250,16 +250,12 @@ function createGitWritePort(
                     console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
                     console.log('Consider splitting independent changes.');
                 }
-                const names = spawnCapture(shell.executables.git, ['diff', '--name-only', '-z', `${base}...${head}`], {
-                    cwd: lane,
-                    env: tokenFreeGitEnv(shell.session.env),
-                });
-                const paths = names.split('\0').filter((path) => path.length > 0 && isFormattingTarget(path));
-                const warnings = paths.filter((path) => {
-                    const before = readBlobSize(lane, base, path, shell.executables.git);
-                    const after = readBlobSize(lane, head, path, shell.executables.git);
-                    return shouldWarnFormattingGrowth(before, after);
-                });
+                const warnings = result.rows
+                    .filter((row) => row.category === 'test' && isFormattingTarget(row.path))
+                    .filter((row) =>
+                        shouldWarnFormattingGrowth(row.old?.oid, row.next?.oid, (objects) => readBlobSizes(lane, objects, shell.executables.git))
+                    )
+                    .map((row) => row.path);
                 if (warnings.length > 0) {
                     console.log(`Formatting diagnostic advisory: ${warnings.join(', ')} exceed the 64 KiB suggestion limit.`);
                 }
@@ -296,17 +292,28 @@ function createGitWritePort(
     };
 }
 
-function readBlobSize(cwd: string, revision: string, path: string, git: string): number | undefined {
-    const result = spawnSync(git, ['cat-file', '-s', `${revision}:${path}`], {
+function readBlobSizes(cwd: string, objects: string[], git: string): Map<string, number | undefined> {
+    const sizes = new Map<string, number | undefined>();
+    if (objects.length === 0) {
+        return sizes;
+    }
+    const result = spawnSync(git, ['cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)'], {
         cwd,
         env: tokenFreeGitEnv(process.env),
         encoding: 'utf8',
+        input: `${objects.join('\n')}\n`,
     });
     if (result.status !== 0) {
-        return undefined;
+        return new Map();
     }
-    const size = Number(result.stdout.trim());
-    return Number.isSafeInteger(size) && size >= 0 ? size : undefined;
+    for (const line of result.stdout.trim().split(/\r?\n/u)) {
+        const [oid, type, rawSize] = line.split(/\s+/u);
+        if (oid && type === 'blob') {
+            const size = Number(rawSize);
+            sizes.set(oid, Number.isSafeInteger(size) && size >= 0 ? size : undefined);
+        }
+    }
+    return sizes;
 }
 
 function createGitHubReadPort(
