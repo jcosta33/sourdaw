@@ -348,4 +348,21 @@
     --color-screen-before-key: #66605a;
     --color-screen-reduction: #7c4a12;
     --screen-dim-alpha: 0.85;
+
+    --color-virtual-key-near-top: #d8d0c4;
+    --color-virtual-key-near-bottom: #e9e2d7;
+    --color-virtual-key-near-front: #a99f92;
+    --color-virtual-key-far-top: #aaa195;
+    --color-virtual-key-far-bottom: #bab1a5;
+    --color-virtual-key-far-front: #8d8478;
+    --color-virtual-key-gap: #4d443b;
+    --color-virtual-key-black: #1a1715;
+    --color-virtual-key-black-front: #3a3531;
+    --color-virtual-key-black-ink: #d8d2ca;
+    --color-virtual-key-held-ink: #fffaf2;
+    --color-virtual-key-held-mix: #2a1a0e;
+    --virtual-key-held-min-lightness: 0;
+    --virtual-key-held-max-lightness: 0.48;
+    /* Patina is too faint on the light slot. */
+    --color-virtual-key-velocity-fill: var(--color-control-fill-lavender);
 }
