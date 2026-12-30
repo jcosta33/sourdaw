@@ -161,6 +161,62 @@ it(
 );
 
 it(
+    'escapes supported format characters in oversized suggestion notices',
+    () => {
+        const f = fixture();
+        const formatCharacter = String.fromCodePoint(0x200b);
+        const filename = `src/oversized${formatCharacter}.ts`;
+        const source = `export const value = 1;${' '.repeat(65 * 1024)}\n`;
+        f.write(filename, source);
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stdout + result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain(`[warn] ${filename}`);
+        expect(output).toContain(
+            'Prettier suggestion omitted for "src/oversized\\u{200b}.ts": file exceeds the 64 KiB diagnostic input limit.'
+        );
+        expect(output).not.toContain(
+            `Prettier suggestion omitted for "${filename}": file exceeds the 64 KiB diagnostic input limit.`
+        );
+        expect(readFileSync(join(f.root, filename), 'utf8')).toBe(source);
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
+    'limits oversized hosted suggestion notices to three files',
+    () => {
+        const f = fixture();
+        const source = `export const value = 1;${' '.repeat(65 * 1024)}\n`;
+        const names = ['a', 'b', 'c', 'd'];
+        for (const name of names) {
+            f.write(`src/${name}.ts`, source);
+        }
+        const result = f.run(ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stdout + result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        for (const name of names) {
+            expect(output).toContain(`[warn] src/${name}.ts`);
+        }
+        expect(output.match(/Prettier suggestion omitted for /gu) ?? []).toHaveLength(3);
+        for (const name of names.slice(0, 3)) {
+            expect(output).toContain(
+                `Prettier suggestion omitted for "src/${name}.ts": file exceeds the 64 KiB diagnostic input limit.`
+            );
+        }
+        expect(output).not.toContain(
+            'Prettier suggestion omitted for "src/d.ts": file exceeds the 64 KiB diagnostic input limit.'
+        );
+        for (const name of names) {
+            expect(readFileSync(join(f.root, `src/${name}.ts`), 'utf8')).toBe(source);
+        }
+    },
+    CASE_TIMEOUT_MS
+);
+
+it(
     'keeps formatting diagnostics unchanged outside GitHub Actions',
     () => {
         const f = fixture();
@@ -278,7 +334,7 @@ it(
         const output = stripVTControlCharacters(result.stderr);
         const suggestions = output
             .split('\n')
-            .filter((line) => /^Prettier suggestion for |^ {2}(?:[-+]|@@|…|\[)/u.test(line));
+            .filter((line) => /^Prettier suggestion (?:omitted )?for |^ {2}(?:[-+]|@@|…|\[)/u.test(line));
         expect(result.error).toBeUndefined();
         expect(result.status, output).toBe(1);
         expect(output).toContain('[suggestion output truncated]');
