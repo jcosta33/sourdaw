@@ -27,15 +27,18 @@ const shadowsInForce = (chip: HTMLElement): string[] => {
 };
 
 /** The selector lists of the shipped rules that name `selector` and set `property`. */
-const rulesSetting = (selector: string, property: string): string[][] =>
-    stylesheetRules()
-        .map((rule) => ({ ...rule, selectors: rule.selector.split(',').map((part) => part.trim()) }))
-        .filter(
-            (rule) =>
-                rule.selectors.includes(selector) &&
-                rule.declarations.some((declaration) => declaration.property === property)
-        )
-        .map((rule) => rule.selectors);
+const rulesSetting = (selector: string, property: string): string[][] => {
+    const rules = stylesheetRules().map((rule) => ({
+        ...rule,
+        selectors: rule.selector.split(',').map((part) => part.trim()),
+    }));
+    const matching = rules.filter(
+        (rule) =>
+            rule.selectors.includes(selector) &&
+            rule.declarations.some((declaration) => declaration.property === property)
+    );
+    return matching.map((rule) => rule.selectors);
+};
 
 describe('DawSwatchRow', () => {
     it('presses only the chosen chip', () => {

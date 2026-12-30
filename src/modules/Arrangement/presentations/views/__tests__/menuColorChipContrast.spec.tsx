@@ -34,9 +34,16 @@ const CHIP_SETS: readonly ChipSet[] = [
 ];
 
 /** A colour as a theme paints it, with a token reference followed. */
-const themed = (theme: Theme, color: string): Rgba => {
+const resolveTokenReference = (theme: Theme, color: string): string => {
     const name = /^var\((--[\w-]+)\)$/u.exec(color)?.[1];
-    const parsed = parseCssColor(name === undefined ? color : readThemeToken(theme, name));
+    if (name === undefined) {
+        return color;
+    }
+    return readThemeToken(theme, name);
+};
+
+const themed = (theme: Theme, color: string): Rgba => {
+    const parsed = parseCssColor(resolveTokenReference(theme, color));
     if (!parsed) {
         throw new Error(`cannot read ${color}`);
     }
@@ -59,7 +66,10 @@ const numberOf = (theme: Theme, name: string): number => Number.parseFloat(readT
 const oklabLightness = ([red, green, blue]: Rgba): number => {
     const linear = (value: number): number => {
         const size = Math.abs(value);
-        return Math.sign(value) * (size <= 0.04045 ? size / 12.92 : ((size + 0.055) / 1.055) ** 2.4);
+        if (size <= 0.04045) {
+            return Math.sign(value) * (size / 12.92);
+        }
+        return Math.sign(value) * ((size + 0.055) / 1.055) ** 2.4;
     };
     const [r, g, b] = [linear(red), linear(green), linear(blue)];
     const long = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
@@ -110,10 +120,12 @@ const sectionFill = (theme: Theme, chip: HTMLElement): Rgba => {
     return mixOklab(signal, Number(share) / 100, themed(theme, `var(${line})`));
 };
 
-const chipFill = (theme: Theme, chip: HTMLElement): Rgba =>
-    chip.classList.contains('track-color-chip')
-        ? trackFill(theme, chip.style.getPropertyValue('--track-color'))
-        : sectionFill(theme, chip);
+const chipFill = (theme: Theme, chip: HTMLElement): Rgba => {
+    if (chip.classList.contains('track-color-chip')) {
+        return trackFill(theme, chip.style.getPropertyValue('--track-color'));
+    }
+    return sectionFill(theme, chip);
+};
 
 describe.each(THEMES)('menu colour chips in the %s theme', (theme) => {
     it.each(CHIP_SETS)('stand on the menu at 3:1 or better: $menu', ({ tone, colors }) => {
