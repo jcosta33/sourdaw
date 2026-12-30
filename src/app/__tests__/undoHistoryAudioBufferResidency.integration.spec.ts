@@ -2,6 +2,7 @@ import { IDBTransaction as FakeIDBTransaction } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import {
     configureAutomergeStoragePort,
@@ -68,6 +69,8 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
 import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
 import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
+
+fillCommittedLoopSlotsPort();
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

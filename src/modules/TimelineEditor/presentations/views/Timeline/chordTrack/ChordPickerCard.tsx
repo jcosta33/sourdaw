@@ -122,7 +122,7 @@ export const ChordPickerCard = ({
     return createPortal(
         <div
             ref={cardRef}
-            className="fixed z-50 w-48"
+            className="fixed z-50 w-80"
             role="presentation"
             onKeyDown={handleKeyDown}
             onBlur={handleBlur}

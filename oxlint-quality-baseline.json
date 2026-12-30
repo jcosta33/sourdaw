@@ -1061,7 +1061,7 @@
     },
     "src/components/ui/slider.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         }
     },
     "src/helpers/__tests__/offlineWorkletRenderHarness.ts": {
@@ -1474,11 +1474,6 @@
         }
     },
     "src/modules/AiRuntime/presentations/components/AgentRunDecisionControls.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/presentations/components/ChatComposer.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
         }
@@ -10278,11 +10273,6 @@
             "count": 1
         }
     },
-    "src/modules/Crust/presentations/components/CrustControlZone.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Crust/presentations/components/CrustGainStrip.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -10585,14 +10575,6 @@
             "count": 8
         }
     },
-    "src/modules/Fermenter/presentations/components/Oscilloscope.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Fermenter/presentations/components/__tests__/EffectsSection.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -10637,11 +10619,6 @@
     "src/modules/Fermenter/presentations/views/__tests__/fermenterPatchAuditionUndo.integration.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 8
-        }
-    },
-    "src/modules/Fermenter/repositories/fermenterPresets.ts": {
-        "eslint/max-params": {
-            "count": 1
         }
     },
     "src/modules/Fermenter/stores/__tests__/fermenterStore.spec.ts": {
@@ -12802,10 +12779,7 @@
     },
     "src/modules/Proof/presentations/views/ProofPanel.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/Proof/presentations/views/__tests__/ProofPanel.spec.tsx": {
@@ -13360,23 +13334,6 @@
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackClipsSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Inspector/TrackDevicesSection.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
         }
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackHeaderSection.tsx": {
@@ -15199,7 +15156,7 @@
     },
     "tests/e2e/crustPresetSelectTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 2
         }
     },
     "tests/e2e/deepInteractions.spec.ts": {
