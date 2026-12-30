@@ -9,9 +9,10 @@ import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { useFontRevision } from '#/components/useFontRevision';
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-import { visualizerFont } from './visualizerText';
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type ADSREnvelopeProps = {
     attack: number; // seconds (0–2)
@@ -114,6 +115,7 @@ export const ADSREnvelope = ({
     const gestureRef = useRef<EnvelopeGesture | null>(null);
     const isInteractive = !!onParamChange;
     const fontRevision = useFontRevision();
+    const themeRevision = useThemeRevision();
 
     // Store computed breakpoint positions for hit testing
     const breakpointsRef = useRef<{ id: BreakpointId; x: number; y: number }[]>([]);
@@ -239,7 +241,7 @@ export const ADSREnvelope = ({
         }
 
         // Phase labels
-        ctx.fillStyle = resolveToken('--color-text-disabled', '#3a3a3a');
+        ctx.fillStyle = visualizerLabelColor();
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'center';
 
@@ -263,19 +265,17 @@ export const ADSREnvelope = ({
         }
 
         // Sustain level label
-        ctx.fillStyle = `${accent}80`;
         ctx.font = visualizerFont('mono');
         ctx.textAlign = 'right';
         ctx.fillText(`${(sustain * 100).toFixed(0)}%`, width - pad, sustainLabelY(sustainY, height));
 
         // "drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
-            ctx.fillStyle = 'rgba(255,255,255,0.25)';
             ctx.font = visualizerFont('sans');
             ctx.textAlign = 'center';
             ctx.fillText('drag to adjust', width / 2, pad + 10);
         }
-    }, [attack, decay, sustain, release, color, width, height, isInteractive, fontRevision]);
+    }, [attack, decay, sustain, release, color, width, height, isInteractive, fontRevision, themeRevision]);
 
     useLayoutEffect(() => {
         const cancel = (): void => finishGesture(gestureRef, false);

@@ -299,7 +299,7 @@ describe('EQCurve', () => {
 
         fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
         expect(
-            textStyles.some((entry) => entry.text === 'MID · 632 Hz · +12.0 dB' && entry.fillStyle === '#1e1916')
+            textStyles.some((entry) => entry.text === 'MID · 632 Hz · +12.0 dB' && entry.fillStyle === '#4c4540')
         ).toBe(true);
 
         textStyles.length = 0;

@@ -1,7 +1,9 @@
 import { type ReactElement } from 'react';
 
-import { render } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { ADSREnvelope } from '../ADSREnvelope';
 import { CompressorCurve } from '../CompressorCurve';
@@ -83,5 +85,67 @@ describe('visualizerFont', () => {
         render(drawing);
 
         expect([...used].sort()).toEqual(fonts);
+    });
+});
+
+const LIGHT_LABEL = '#4c4540';
+const DARK_LABEL = '#c4bfb9';
+/** The EQ's band letters take their band's colour. */
+const BAND_LETTERS = new Set(['L', 'M', 'H']);
+const ALWAYS_DARK = new Set(['CompressorCurve', 'DistortionCurve', 'OscillatorWaveform']);
+
+describe('visualizer label colour', () => {
+    let styleEl: HTMLStyleElement;
+
+    beforeEach(() => {
+        styleEl = document.createElement('style');
+        styleEl.textContent = [
+            `:root { --color-text-secondary: ${LIGHT_LABEL}; }`,
+            `:root.dark { --color-text-secondary: ${DARK_LABEL}; }`,
+            `[data-surface-theme='dark'] { --color-text-secondary: ${DARK_LABEL}; }`,
+        ].join(' ');
+        document.head.append(styleEl);
+        resetResolvedTokenCache();
+    });
+
+    afterEach(() => {
+        styleEl.remove();
+        document.documentElement.classList.remove('dark');
+        resetResolvedTokenCache();
+        vi.restoreAllMocks();
+    });
+
+    const recordLabelColors = (): Set<string | CanvasGradient | CanvasPattern> => {
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const colors = new Set<string | CanvasGradient | CanvasPattern>();
+        vi.spyOn(ctx, 'fillText').mockImplementation((text) => {
+            if (!BAND_LETTERS.has(text)) {
+                colors.add(ctx.fillStyle);
+            }
+        });
+        const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
+        vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
+        return colors;
+    };
+
+    it.each(DRAWINGS)("writes $name's labels in the one colour for its ground", ({ name, drawing }) => {
+        const colors = recordLabelColors();
+
+        render(drawing);
+
+        const expected = ALWAYS_DARK.has(name) ? DARK_LABEL : LIGHT_LABEL;
+        expect([...colors]).toEqual([expected]);
+    });
+
+    it('repaints the ADSR labels when the theme changes', async () => {
+        const colors = recordLabelColors();
+        render(<ADSREnvelope attack={0.1} decay={0.2} sustain={0.5} release={0.3} />);
+        colors.clear();
+
+        document.documentElement.classList.add('dark');
+
+        await waitFor(() => {
+            expect([...colors]).toEqual([DARK_LABEL]);
+        });
     });
 });

@@ -24,7 +24,7 @@ import {
     MAX_FREQ,
     MIN_FREQ,
 } from './eqCurveGeometry';
-import { visualizerFont } from './visualizerText';
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type EQCurveProps = {
     lowGain: number;
@@ -92,7 +92,7 @@ const readEQCurvePalette = (): EQCurvePalette => ({
     bgTop: resolveToken('--color-bg-well', '#0e0c0b'),
     bgBottom: resolveToken('--color-bg-panelInset', '#070503'),
     accentCyan: resolveToken('--color-accent-cyan', '#7fb8c4'),
-    labelColor: resolveToken('--color-text-secondary', '#a3a3a3'),
+    labelColor: visualizerLabelColor(),
     valueColor: resolveToken('--color-text-primary', '#eaeaea'),
     gridColor: resolveToken('--color-meter-grid', 'rgba(255, 255, 255, 0.08)'),
     zeroLineColor: resolveToken('--color-meter-peakHold', 'rgba(255, 255, 255, 0.4)'),
@@ -316,7 +316,6 @@ const drawEQLabels = (
     }
 
     if (activeDrag) {
-        ctx.fillStyle = palette.valueColor;
         ctx.textAlign = 'left';
         ctx.fillText(
             `${activeDrag.band.toUpperCase()} · ${formatFreqHz(activeDrag.freq)} · ${formatDb(activeDrag.gain)}`,
@@ -324,7 +323,6 @@ const drawEQLabels = (
             12
         );
     } else if (isInteractive) {
-        ctx.fillStyle = palette.labelColor;
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'left';
         ctx.fillText('drag bands', 6, 12);

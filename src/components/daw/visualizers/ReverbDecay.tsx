@@ -11,7 +11,7 @@ import { type ClosedProps } from '#/components/closedProps';
 import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-import { visualizerFont } from './visualizerText';
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type ReverbDecayProps = {
     size: number; // 0–1, room size factor
@@ -50,7 +50,7 @@ const readReverbDecayPalette = (): ReverbDecayPalette => ({
     bgTop: resolveToken('--color-bg-well', '#0e0c0b'),
     bgBottom: resolveToken('--color-bg-panelInset', '#070503'),
     accentLavender: resolveToken('--color-accent-lavender', '#a89bc4'),
-    labelColor: resolveToken('--color-text-secondary', '#a3a3a3'),
+    labelColor: visualizerLabelColor(),
     gridColor: resolveToken('--color-meter-grid', 'rgba(255, 255, 255, 0.08)'),
 });
 

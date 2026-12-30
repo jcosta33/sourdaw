@@ -12,7 +12,7 @@ import { type ClosedProps } from '#/components/closedProps';
 import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-import { visualizerFont } from './visualizerText';
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type DelayTapsProps = {
     time: number; // ms, delay time
@@ -56,7 +56,7 @@ const readDelayTapsPalette = (): DelayTapsPalette => ({
     bgTop: resolveToken('--color-bg-well', '#0e0c0b'),
     bgBottom: resolveToken('--color-bg-panelInset', '#070503'),
     accentCyan: resolveToken('--color-accent-cyan', '#7fb8c4'),
-    labelColor: resolveToken('--color-text-secondary', '#a3a3a3'),
+    labelColor: visualizerLabelColor(),
     gridColor: resolveToken('--color-meter-grid', 'rgba(255, 255, 255, 0.08)'),
     dryBarColor: resolveToken('--color-meter-peakHold', 'rgba(255, 255, 255, 0.4)'),
 });

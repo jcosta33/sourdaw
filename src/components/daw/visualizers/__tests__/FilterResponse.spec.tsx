@@ -144,7 +144,7 @@ describe('FilterResponse', () => {
             { text: '100 Hz', fillStyle: '#4c4540' },
             { text: '1 kHz', fillStyle: '#4c4540' },
             { text: '10 kHz', fillStyle: '#4c4540' },
-            { text: 'LP', fillStyle: '#0f343a' },
+            { text: 'LP', fillStyle: '#4c4540' },
             { text: 'drag to adjust', fillStyle: '#4c4540' },
         ]);
         expect(textStyles.some((entry) => entry.fillStyle === '#383838')).toBe(false);
@@ -250,7 +250,7 @@ describe('FilterResponse', () => {
         fireEvent.pointerDown(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
         fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
 
-        expect(textStyles.some((entry) => entry.text === '632 Hz · Q 15.0' && entry.fillStyle === '#1e1916')).toBe(
+        expect(textStyles.some((entry) => entry.text === '632 Hz · Q 15.0' && entry.fillStyle === '#4c4540')).toBe(
             true
         );
 

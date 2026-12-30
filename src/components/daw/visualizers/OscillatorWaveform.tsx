@@ -11,7 +11,7 @@ import { type ClosedProps } from '#/components/closedProps';
 import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-import { visualizerFont } from './visualizerText';
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type OscillatorWaveformProps = {
     waveform: 'sine' | 'triangle' | 'sawtooth' | 'square';
@@ -166,14 +166,13 @@ export const OscillatorWaveform = ({
         ctx.fill();
 
         // Waveform label
-        ctx.fillStyle = `${accent}90`;
+        ctx.fillStyle = visualizerLabelColor(canvas);
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'right';
         const label = waveform.charAt(0).toUpperCase() + waveform.slice(1, 3).toUpperCase();
         ctx.fillText(label, width - pad, pad + 8);
 
         if (osc2Mix > 0 && osc2Waveform) {
-            ctx.fillStyle = `${accent2}90`;
             ctx.font = visualizerFont('mono');
             ctx.fillText(`+${(osc2Mix * 100).toFixed(0)}%`, width - pad, pad + 18);
         }
@@ -186,6 +185,7 @@ export const OscillatorWaveform = ({
             className="rounded border border-border/30"
             aria-label={`${waveform} oscillator waveform`}
             role="img"
+            data-surface-theme="dark"
         />
     );
 };

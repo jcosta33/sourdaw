@@ -14,7 +14,7 @@ import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { compressorOutputDb } from './compressorTransferCurve';
-import { visualizerFont } from './visualizerText';
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type CompressorCurveProps = {
     threshold: number; // dB, e.g. -20
@@ -222,8 +222,9 @@ export const CompressorCurve = ({
             ctx.stroke();
         }
 
-        // Labels — very dim
-        ctx.fillStyle = '#383838';
+        // Labels
+        const labelColor = visualizerLabelColor(canvas);
+        ctx.fillStyle = labelColor;
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'center';
         ctx.fillText('IN', width / 2, height - 1);
@@ -234,14 +235,13 @@ export const CompressorCurve = ({
         ctx.restore();
 
         // Ratio text
-        ctx.fillStyle = `${accentPeach}90`;
+        ctx.fillStyle = labelColor;
         ctx.font = visualizerFont('mono');
         ctx.textAlign = 'right';
         ctx.fillText(`${ratio.toFixed(1)}:1`, width - pad, height - pad - 2);
 
         // "drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
-            ctx.fillStyle = 'rgba(255,255,255,0.25)';
             ctx.font = visualizerFont('sans');
             ctx.textAlign = 'left';
             ctx.fillText('drag to adjust', pad, pad + 10);
@@ -329,6 +329,7 @@ export const CompressorCurve = ({
             style={{ width, height, cursor: isInteractive ? 'grab' : undefined }}
             className="rounded border border-border/30"
             aria-label="Compressor transfer curve"
+            data-surface-theme="dark"
             role="img"
             onPointerDown={isInteractive ? handlePointerDown : undefined}
             onPointerMove={isInteractive ? handlePointerMove : undefined}

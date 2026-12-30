@@ -11,7 +11,7 @@ import { type ClosedProps } from '#/components/closedProps';
 import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-import { visualizerFont } from './visualizerText';
+import { visualizerFont, visualizerLabelColor } from './visualizerText';
 
 type DistortionCurveProps = {
     drive: number; // 0–100
@@ -204,8 +204,8 @@ export const DistortionCurve = ({
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
-        // Labels — very dim
-        ctx.fillStyle = '#383838';
+        // Labels
+        ctx.fillStyle = visualizerLabelColor(canvas);
         ctx.font = visualizerFont('sans');
         // The curve runs bottom left to top right, so the labels take the other two corners.
         ctx.textAlign = 'right';
@@ -215,7 +215,6 @@ export const DistortionCurve = ({
 
         // "drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
-            ctx.fillStyle = 'rgba(255,255,255,0.25)';
             ctx.font = visualizerFont('sans');
             ctx.textAlign = 'center';
             ctx.fillText('drag to adjust', width / 2, pad + 10);
@@ -316,6 +315,7 @@ export const DistortionCurve = ({
             style={{ width, height, cursor: isInteractive ? 'grab' : undefined }}
             className="rounded border border-border/30"
             aria-label="Distortion transfer curve"
+            data-surface-theme="dark"
             role="img"
             onPointerDown={isInteractive ? handlePointerDown : undefined}
             onPointerMove={isInteractive ? handlePointerMove : undefined}
