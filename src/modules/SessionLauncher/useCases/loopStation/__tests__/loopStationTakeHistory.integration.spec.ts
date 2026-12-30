@@ -294,9 +294,45 @@ describe('Loop Station takes in app history', () => {
         expect(pad()).toMatchObject({ state: 'recording' });
         expect(committed()).toEqual([]);
         expect(notifications.notifyUser).toHaveBeenCalledWith(
-            'Finish or stop this loop’s recording before using Undo or Redo.',
+            'Finish or stop the loop recording in progress before using Undo or Redo.',
             'warning'
         );
+    });
+
+    it('keeps one slot’s take on app Undo while another slot is recording', async () => {
+        const other = { ...PAD, id: 'slot-b', row: 1 };
+        await executeUserAppAction({ type: 'editLoopStationSlot', payload: { kind: 'create', pad: other } });
+        await finishTake('take-1');
+        const dispose = vi.fn();
+        loopSlotAudio.set(other.id, { kind: 'capture', dispose, finish: vi.fn() });
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+
+        expect(committed()).toEqual([loopOf('take-1')]);
+        expect(dispose).not.toHaveBeenCalled();
+    });
+
+    it('keeps the undone take in Redo through Clear on the emptied slot', async () => {
+        await finishTake('take-1');
+        await undo();
+
+        await clearSlot(PAD.id);
+        await redo();
+
+        expect(committed()).toEqual([loopOf('take-1')]);
+    });
+
+    it('keeps the undone take in Redo through Clear on a first pass still recording', async () => {
+        await finishTake('take-1');
+        await undo();
+        const dispose = vi.fn();
+        loopSlotAudio.set(PAD.id, { kind: 'capture', dispose, finish: vi.fn() });
+
+        await clearSlot(PAD.id);
+        await redo();
+
+        expect(dispose).toHaveBeenCalledOnce();
+        expect(committed()).toEqual([loopOf('take-1')]);
     });
 
     it('leaves an overdub that is still recording alone on app Undo and Redo', async () => {

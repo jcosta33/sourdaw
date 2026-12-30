@@ -206,18 +206,19 @@ function restoreClearedPad(pad: LoopSlot, payload: Extract<Payload, { kind: 'res
     return stageSlotEdit(pad.id, payload.committed, projectCommittedLoopSlots);
 }
 
-/** Replayed history stops the slot's audio, which would discard what its recorder has heard. */
-function refuseReplayWhileRecording(
-    slotId: string,
-    replaysRecordedHistory: boolean | undefined
-): HandlerExecutionResult | null {
-    const owner = loopSlotAudio.get(slotId);
-    const isRecording = owner?.kind === 'capture' || owner?.overdub !== undefined;
+/**
+ * A finished recording drops Redo, so a take undone while any slot records could never come back.
+ * Replaying the recording slot would also discard what its recorder has heard.
+ */
+function refuseReplayWhileRecording(replaysRecordedHistory: boolean | undefined): HandlerExecutionResult | null {
+    const isRecording = [...loopSlotAudio.values()].some(
+        (owner) => owner.kind === 'capture' || owner.overdub !== undefined
+    );
     if (!replaysRecordedHistory || !isRecording) {
         return null;
     }
-    notifyUser('Finish or stop this loop’s recording before using Undo or Redo.', 'warning');
-    return { status: 'conflict', blocked: true, reported: true, reason: 'This loop slot is recording.' };
+    notifyUser('Finish or stop the loop recording in progress before using Undo or Redo.', 'warning');
+    return { status: 'conflict', blocked: true, reported: true, reason: 'A loop slot is recording.' };
 }
 
 function editExistingPad(
@@ -229,10 +230,6 @@ function editExistingPad(
     }
 
     const slotId = payload.kind === 'restore' ? payload.pad.id : payload.slotId;
-    const refusal = refuseReplayWhileRecording(slotId, replaysRecordedHistory);
-    if (refusal) {
-        return refusal;
-    }
     const pad = readPad(slotId);
     // Removing a pad must never take a recorded loop with it, so it expects none.
     const expectedBufferId = payload.kind === 'remove' ? undefined : payload.expectedBufferId;
@@ -253,6 +250,10 @@ export const handleEditLoopStationSlot = createHandler<'editLoopStationSlot'>({
     execute: ({ payload }, context) => {
         if (payload.kind === 'completeTake') {
             return completeTake(payload);
+        }
+        const refusal = refuseReplayWhileRecording(context?.replaysRecordedHistory);
+        if (refusal) {
+            return refusal;
         }
         if (payload.kind === 'create') {
             return createPad(payload.pad);

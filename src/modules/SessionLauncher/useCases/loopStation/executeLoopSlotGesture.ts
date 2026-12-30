@@ -9,8 +9,10 @@ export function executeLoopSlotGesture(
     function isCurrent(): boolean {
         return root === captureProjectRootIdentity();
     }
+    // A Clear with no take to bring back must not drop Redo.
+    const skipUndo = payload.kind === 'clear' && payload.expectedBufferId === undefined;
     return executeUserAppAction(
         { type: 'editLoopStationSlot', payload },
-        { skipUndo: false, skipMacroRecording: true, shouldExecute: isCurrent, shouldCommit: isCurrent }
+        { skipUndo, skipMacroRecording: true, shouldExecute: isCurrent, shouldCommit: isCurrent }
     );
 }
