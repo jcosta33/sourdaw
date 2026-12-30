@@ -80,8 +80,8 @@ export const TemplateGallery = ({
     className,
 }: TemplateGalleryProps): ReactElement => {
     const [category, setCategory] = useState<GalleryFilter>(initialCategory);
-    const idPrefix = useId();
-    const panelId = `${idPrefix}-panel`;
+    const tabsId = useId();
+    const panelId = `${tabsId}-panel`;
 
     const visible = category === 'all' ? templates : templates.filter((template) => template.category === category);
     const starters = visible.filter((template) => template.category !== 'demo');
@@ -99,7 +99,7 @@ export const TemplateGallery = ({
                 {heading}
                 <DawTabStrip
                     label="Template category"
-                    idPrefix={idPrefix}
+                    idPrefix={tabsId}
                     items={TEMPLATE_TABS}
                     activeId={category}
                     onChange={setCategory}
@@ -111,7 +111,7 @@ export const TemplateGallery = ({
             <div
                 id={panelId}
                 role="tabpanel"
-                aria-labelledby={getDawTabId(idPrefix, category)}
+                aria-labelledby={getDawTabId(tabsId, category)}
                 className="@container -mx-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2 [scrollbar-gutter:stable]"
             >
                 {starters.length > 0 ? (
