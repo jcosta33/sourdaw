@@ -105,7 +105,10 @@ describe('Bacteria saved crossover audio', () => {
         await import('../bacteriaProcessor');
         const wasmPath = resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm');
         const bytes = new Uint8Array(readFileSync(wasmPath));
-        vi.stubGlobal('fetch', vi.fn(async () => new Response(bytes)));
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response(bytes))
+        );
         vi.stubGlobal('AudioContext', createMockAudioContext);
         vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
         class LiveWorkletNode {
