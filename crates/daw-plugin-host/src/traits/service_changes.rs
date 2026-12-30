@@ -3,11 +3,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Out-of-service reason published when a plugin refuses to start processing.
-/// Both CLAP and VST3 pass the host's input through untouched on this path.
-pub const PROCESSING_START_REFUSED_REASON: &str =
-    "it refused to start processing; its blocks pass through unprocessed";
-
 /// A change in whether the host serves a hosted instance, published once per
 /// change by [`crate::traits::HostedPluginRuntime::take_service_change`].
 #[derive(Debug, Clone, PartialEq, Eq)]

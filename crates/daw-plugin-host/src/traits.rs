@@ -45,8 +45,12 @@ pub use processing_gate::ProcessingGate;
 pub use service_changes::{
     signal_pending_process_refusal, signal_pending_service_change,
     take_pending_process_refusal_signal, take_pending_service_change_signal, ServiceChange,
-    PROCESSING_START_REFUSED_REASON,
 };
+
+/// Out-of-service reason published when a plugin refuses to start processing.
+/// Both CLAP and VST3 pass the host's input through untouched on this path.
+pub const PROCESSING_START_REFUSED_REASON: &str =
+    "it refused to start processing; its blocks pass through unprocessed";
 
 #[cfg(test)]
 pub(crate) use service_changes::{service_change_hint_test_guard, PROCESS_REFUSAL_HINT_TEST_LOCK};
