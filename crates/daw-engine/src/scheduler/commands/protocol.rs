@@ -235,7 +235,6 @@ pub enum GraphCommand {
     /// A note is not chase state and is dropped. A device that receives no
     /// block drops it at the door, untracked. A chase arriving with the
     /// device's bank full is refused and counted as an event-buffer overflow.
-    // Slice C (#7685 follow-up): the 128-event bank truncates silently.
     ChaseMidi(usize, MidiNoteEvent),
     /// Let go the pedals and the wheel the player holds live on every hosted
     /// instrument, for the MIDI channels whose bit is set in `channels` (bit

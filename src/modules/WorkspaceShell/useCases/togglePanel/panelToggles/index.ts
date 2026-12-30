@@ -2,9 +2,9 @@
  * Panel toggle use cases — barrel.
  *
  * Each toggle/setter lives in its own per-use-case file beside this barrel
- * (the form callers import directly, e.g. `openMixer`). This index re-exports
- * every one of them so the package barrel resolves the same symbols. There is
- * exactly one body per function — this file declares none.
+ * (the form callers import directly). This index re-exports every one of them
+ * so the package barrel resolves the same symbols. There is exactly one body
+ * per function — this file declares none.
  *
  * The functions split into three structural groups:
  *
@@ -14,7 +14,7 @@
  *      a boolean field. (`toggleMixer`, `toggleSidebar`, …)
  *   3. **stateful transitions** — read current state and apply a
  *      non-trivial transform (`toggleTimeDisplayMode`, `toggleWorkspaceMode`,
- *      `toggleDualView`).
+ *      `toggleMixerSection`).
  */
 
 // ── Group 1: unconditional setters ──────────────────────────────────────
