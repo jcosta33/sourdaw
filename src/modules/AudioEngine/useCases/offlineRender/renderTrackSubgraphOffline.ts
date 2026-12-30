@@ -42,6 +42,7 @@ import { scheduleOfflineAdjustmentCurves } from './scheduleOfflineAdjustmentCurv
 import { scheduleOfflineTracksVcaAutomation } from './scheduleOfflineTracksVcaAutomation';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
 import { scheduleTrackClips } from './scheduleTrackClips';
+import { subgraphAudioTracks } from './subgraphAudioTracks';
 import { type OfflineScheduleTally, type OfflineTrackStrip, type PendingWorkletEvent } from './types';
 import { yieldToMain } from './yieldToMain';
 
@@ -49,15 +50,6 @@ type CapturedAdjustmentLayers = Pick<NonNullable<ReturnType<typeof captureOfflin
 
 function readAdjustmentLayers(captured: CapturedAdjustmentLayers | null) {
     return captured?.adjustmentLayers ?? readOfflineAdjustmentLayerSnapshot();
-}
-
-function audioRenderTracksFor(
-    renderTracks: readonly Track[],
-    targetTrackId: string,
-    midiOnlyTrackIds: readonly string[] | undefined
-): readonly Track[] {
-    const midiOnlyIds = new Set(midiOnlyTrackIds ?? []);
-    return renderTracks.filter((track) => track.id === targetTrackId || !midiOnlyIds.has(track.id));
 }
 
 type RenderTrackSubgraphOfflineInput = {
@@ -182,7 +174,7 @@ export async function renderTrackSubgraphOffline({
     }
 
     const sampleRate = getAudioContext().sampleRate;
-    const audioRenderTracks = audioRenderTracksFor(renderTracks, targetTrackId, midiOnlyTrackIds);
+    const audioRenderTracks = subgraphAudioTracks(renderTracks, targetTrackId, midiOnlyTrackIds);
     const { renderContext, historySeconds, historyFrameCount, outputFrameCount } = resolveHistoryAwareRenderContext(
         { durationBeats, startBeat, tailSeconds, sampleRate },
         source?.project
@@ -244,6 +236,7 @@ export async function renderTrackSubgraphOffline({
     const nativeBuffer = await renderNativeSubgraphOffline({
         targetTrackId,
         renderTracks,
+        midiOnlyTrackIds,
         printTrackIds,
         includeInserts,
         includeAutomation,

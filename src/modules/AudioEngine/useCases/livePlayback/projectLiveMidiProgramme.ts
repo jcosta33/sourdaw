@@ -142,6 +142,11 @@ export type LiveMidiSpan = Readonly<{ startSeconds: number; endSeconds: number }
 export type LiveMidiProgrammeInput = Readonly<{
     /** Every track and bus the session builds a strip for, in project order. */
     stripTracks: readonly Track[];
+    /**
+     * Whether a source track's mute withholds its routed MIDI. Isolated
+     * freeze/bounce renders pass false, matching their force-unmuted audio.
+     */
+    honorMuted?: boolean;
     /** The instances the native engine currently owns, from {@link readAttachedEngineInstanceIds}. */
     attachedInstanceIds: ReadonlySet<string>;
     /** The strips whose device chain the audio programme replaces with a bake. */
@@ -749,13 +754,14 @@ function isRoutedDestinationSourceTrack(
     candidate: Track,
     destinationTrack: Track,
     stripTracks: readonly Track[],
-    bakedStripIds: ReadonlySet<string>
+    bakedStripIds: ReadonlySet<string>,
+    honorMuted: boolean
 ): boolean {
     if (
         candidate.id === destinationTrack.id ||
         candidate.kind !== 'midi' ||
         candidate.disabled ||
-        candidate.muted ||
+        (honorMuted && candidate.muted) ||
         bakedStripIds.has(candidate.id)
     ) {
         return false;
@@ -772,14 +778,15 @@ function isRoutedDestinationSourceTrack(
 function collectDestinationSourceTracks(
     destinationTrack: Track,
     stripTracks: readonly Track[],
-    bakedStripIds: ReadonlySet<string>
+    bakedStripIds: ReadonlySet<string>,
+    honorMuted: boolean
 ): Track[] {
     const sourceTracks: Track[] = [];
     if (!destinationTrack.midiOutputTrackId) {
         sourceTracks.push(destinationTrack);
     }
     for (const candidate of stripTracks) {
-        if (isRoutedDestinationSourceTrack(candidate, destinationTrack, stripTracks, bakedStripIds)) {
+        if (isRoutedDestinationSourceTrack(candidate, destinationTrack, stripTracks, bakedStripIds, honorMuted)) {
             sourceTracks.push(candidate);
         }
     }
@@ -814,6 +821,7 @@ function projectDestinationClipNotes(
 
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {
     const { stripTracks, attachedInstanceIds, bakedStripIds, carriedStripIds, sampleRate, span } = input;
+    const honorMuted = input.honorMuted !== false;
 
     function projectBeatToSeconds(beat: number): number {
         return input.projectPpqEndpoints({
@@ -849,7 +857,7 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         }
         nativeVoicedStripIds.add(track.id);
 
-        const sourceTracks = collectDestinationSourceTracks(track, stripTracks, bakedStripIds);
+        const sourceTracks = collectDestinationSourceTracks(track, stripTracks, bakedStripIds, honorMuted);
         const { clips, notes } = projectDestinationClipNotes(
             sourceTracks,
             sink.device.type,

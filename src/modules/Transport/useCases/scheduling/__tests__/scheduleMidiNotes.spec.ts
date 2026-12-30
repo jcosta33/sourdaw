@@ -6632,6 +6632,36 @@ describe('scheduleMidiNotes', () => {
             expect(vi.mocked(scheduleFrozenTrack)).not.toHaveBeenCalled();
         });
 
+        it('keeps a frozen destination’s own buffer while suppressing its inbound routed MIDI', async () => {
+            const destinationNoteOn = vi.fn();
+            const source = midiTrack({
+                id: 'source',
+                clips: [midiClip()],
+                devices: [{ id: 'levain-source', type: 'levain' }],
+                midiOutputTrackId: 'destination',
+                freezeState: { status: 'frozen', frozenBufferId: 'frozen-source' },
+            });
+            const destination = midiTrack({
+                id: 'destination',
+                devices: [{ id: 'levain-destination', type: 'levain' }],
+                freezeState: { status: 'frozen', frozenBufferId: 'frozen-destination' },
+            });
+            engineStub.nodesFor = (trackId) =>
+                trackId === 'source'
+                    ? [levainNode('levain-source')]
+                    : [levainNode('levain-destination', destinationNoteOn)];
+            (trackStore as { value: unknown }).value = { tracks: [source, destination] };
+            (midiStore as { value: unknown }).value = {
+                notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.5, velocity: 100 }] },
+            };
+
+            await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+
+            expect(destinationNoteOn).not.toHaveBeenCalled();
+            const frozenTrackIds = vi.mocked(scheduleFrozenTrack).mock.calls.map(([track]) => track.id);
+            expect(frozenTrackIds).toEqual(['destination']);
+        });
+
         it('sounds a routed source on the destination pad of a Toaster host', async () => {
             const toasterNoteOn = vi.fn();
             const source = midiTrack({

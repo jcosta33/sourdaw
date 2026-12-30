@@ -9,7 +9,7 @@ import { type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 /** What the notes are projected from: the render's captured musical projections, not live stores. */
 export type NativeOfflineMidiSource = Omit<
     LiveMidiProgrammeInput,
-    'stripTracks' | 'attachedInstanceIds' | 'bakedStripIds' | 'carriedStripIds' | 'span'
+    'stripTracks' | 'attachedInstanceIds' | 'bakedStripIds' | 'carriedStripIds' | 'span' | 'honorMuted'
 >;
 
 type TargetNotesInput = Readonly<{
@@ -75,6 +75,8 @@ export function projectNativeOfflineMidiCommands(input: {
     stripTracks?: readonly Track[];
     hostedRuntime: NativeOfflineHostedRuntime;
     source: NativeOfflineMidiSource;
+    /** Whether a muted routed source withholds its notes; isolated freeze/bounce passes false. */
+    honorMuted?: boolean;
     /** Musical region end before tail; omitted for freeze/bounce subgraph renders. */
     regionEndSeconds?: number;
     /** Render duration (tail included), bounding the unbounded programme span. */
@@ -96,6 +98,7 @@ export function projectNativeOfflineMidiCommands(input: {
         attachedInstanceIds: hostedRuntime.loadedInstanceIds,
         bakedStripIds: new Set<string>(),
         carriedStripIds: new Set([track.id]),
+        honorMuted: input.honorMuted,
     };
     const programme = projectLiveMidiProgramme({
         ...programmeInput,
