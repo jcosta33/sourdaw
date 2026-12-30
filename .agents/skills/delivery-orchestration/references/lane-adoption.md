@@ -13,8 +13,7 @@ publisher and its complete verified dependency closure from one pinned
 `origin/main` snapshot. Physical primary publisher/common files can remain
 older; no primary fast-forward, file copy or installer is required. The stable
 primary launcher itself must still match its selected source pin, as every
-existing publication requires. A failed fresh fetch refuses rather than using
-an existing cached pin.
+existing publication requires. The launcher requires a successful fresh fetch.
 
 The local alternative accepts only the three shown flags. Combining them with
 an ordinary issue, lane selector, title, body or metadata option refuses. It
@@ -22,7 +21,7 @@ reads public PR state using the frozen reader executable and its existing
 reader credential, then creates local custody. It does not initialize an App
 session, read App role credentials, mint a new App token, push source or notes,
 or create/edit/label/review/close a PR. Normal publication remains a separate
-operation. Ordinary `lane:open` fetches `origin/main` through regular Git transport;
+operation. Ordinary `lane:open` fetches `origin/main` through regular Git transport.
 App authentication remains a separate operation.
 
 The snapshot entry verifies its defined executing source pin, primary cwd,
@@ -41,8 +40,8 @@ no adopted package, hook or filter code executes. The final checkout must be
 clean, author-locked and stamped with the App commit identity and current model.
 Dependencies are not installed; use the new checkout's own install when needed.
 Redirected installs, retained stack evidence and Git grafts/replacements refuse.
-Historical guard-failure receipts remain diagnostic records and do not block
-adoption or successor publication. Foreign and parent worktrees remain untouched.
+Historical guard-failure receipts serve as diagnostics for both adoption and
+successor publication. Foreign and parent worktrees remain untouched.
 
 The immutable `.agents/lane-adoptions/` receipt and native reflog explicitly
 record present custody, not original birth or historical stack association.
@@ -64,9 +63,9 @@ pnpm lane:publish --lane <absolute-adopted-lane>
 ```
 
 Before pushing, publication binds an immutable intent to the custody nonce,
-frozen old head and exact successor. All normal clean-work, real ancestry,
-canonical author checks remain; custody grants no author-exclusion
-base. The publisher may update only the original immutable PR and recorded base.
+frozen old head and exact successor. The publisher verifies clean work, ancestry
+and canonical author identity. Author exclusions come from the existing publication
+policy. The publisher may update only the original immutable PR and recorded base.
 Disappearance, closure, reuse, retargeting to another base branch, unexpected remote
 head or a second successor refuses. Movement of the base branch tip after
 adoption does not refuse (beyond the existing in-run `origin/main` check). It
@@ -86,9 +85,9 @@ fence: its local concurrency controls are the immutable journal, atomic
 reservations and Git worktree admission. Non-force push remains the source
 history boundary for ordinary publication.
 
-PR CI owns verification for delivery; historical guard receipts add no delivery
-gate. Custody grants no historical evidence, approval, Gate, delivery, finding
-closure or product acceptance. For cross-base supersession, retain the original base,
+PR CI provides verification for delivery. Custody grants no historical evidence,
+approval, Gate, delivery, finding closure or product acceptance. For cross-base
+supersession, retain the original base,
 add actual final-parent ancestry when necessary, and deliver the real main-based
 replacement through existing review and Gate controls before unchanged
 `pr:supersede` validates native completion, ancestry and total finding lineage.
