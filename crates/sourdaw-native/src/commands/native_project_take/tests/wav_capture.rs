@@ -21,9 +21,7 @@ impl Drop for ScopedCaptureFixture<'_> {
 
 #[test]
 fn wav_capture_writes_qualified_routes_and_refuses_loss_or_races() {
-    use crate::commands::filesystem::grant_registry::{
-        with_grants_for_test, FileGrant, GrantMode,
-    };
+    use crate::commands::filesystem::grant_registry::{with_grants_for_test, FileGrant, GrantMode};
     use std::time::{Duration, Instant};
 
     let root = std::env::temp_dir().join(format!("sourdaw-take-test-{}", uuid::Uuid::new_v4()));
@@ -233,8 +231,8 @@ fn wav_capture_writes_qualified_routes_and_refuses_loss_or_races() {
                 };
                 let path = refused_path.to_str().unwrap().to_owned();
                 let state_ref = &state;
-                let worker = scope
-                    .spawn(move || capture_project_take_to_wav(request(), path, state_ref));
+                let worker =
+                    scope.spawn(move || capture_project_take_to_wav(request(), path, state_ref));
                 let deadline = Instant::now() + Duration::from_secs(5);
                 while !worker.is_finished() && Instant::now() < deadline {
                     fixture.driver.service_owner_commands();

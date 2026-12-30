@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn grouped_tracks_share_one_qualified_input_and_keep_request_order() {
-    use daw_engine::{
-        GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection,
-    };
+    use daw_engine::{GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection};
 
     let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
     let epoch = engine.instance_id();
@@ -50,9 +48,7 @@ fn grouped_tracks_share_one_qualified_input_and_keep_request_order() {
 
 #[test]
 fn grouped_inputs_keep_track_and_stereo_order_across_skewed_blocks() {
-    use daw_engine::{
-        GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection,
-    };
+    use daw_engine::{GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection};
     let (engine, mut driver) =
         daw_engine::capture_lifecycle_fixture_at_rate(64, false, 44_100.0).unwrap();
     let epoch = engine.instance_id();
@@ -134,9 +130,7 @@ fn grouped_inputs_keep_track_and_stereo_order_across_skewed_blocks() {
 
 #[test]
 fn grouped_invalid_requests_are_rejected_before_opening() {
-    use daw_engine::{
-        GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection,
-    };
+    use daw_engine::{GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection};
     let (engine, driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
     let state = AppState::default();
     *state.engine.lock().unwrap() = Some(engine);
@@ -209,9 +203,7 @@ fn grouped_invalid_requests_are_rejected_before_opening() {
 
 #[test]
 fn grouped_32_mono_tracks_keep_order_on_two_inputs() {
-    use daw_engine::{
-        GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection,
-    };
+    use daw_engine::{GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection};
     let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
     let epoch = engine.instance_id();
     let state = AppState::default();
@@ -271,9 +263,7 @@ fn grouped_32_mono_tracks_keep_order_on_two_inputs() {
 
 #[test]
 fn grouped_unqualified_or_out_of_width_input_never_starts_streams() {
-    use daw_engine::{
-        GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection,
-    };
+    use daw_engine::{GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection};
     for (endpoint, channel, expected) in [
         ("missing", 0, ProjectTakeError::UnqualifiedClock),
         ("degraded", 0, ProjectTakeError::UnqualifiedClock),
@@ -309,9 +299,7 @@ fn grouped_unqualified_or_out_of_width_input_never_starts_streams() {
 
 #[test]
 fn grouped_cancel_stale_gap_and_overflow_refuse_then_reopen() {
-    use daw_engine::{
-        GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection,
-    };
+    use daw_engine::{GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection};
     let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
     let epoch = engine.instance_id();
     let state = AppState::default();
@@ -380,9 +368,7 @@ fn grouped_cancel_stale_gap_and_overflow_refuse_then_reopen() {
 
 #[test]
 fn grouped_refused_backend_starts_no_input() {
-    use daw_engine::{
-        GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection,
-    };
+    use daw_engine::{GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection};
     let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, true).unwrap();
     let state = AppState::default();
     *state.engine.lock().unwrap() = Some(engine);
@@ -404,9 +390,7 @@ fn grouped_refused_backend_starts_no_input() {
 
 #[test]
 fn grouped_partial_capture_refuses_stale_second_endpoint() {
-    use daw_engine::{
-        GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection,
-    };
+    use daw_engine::{GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection};
     let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
     let epoch = engine.instance_id();
     let state = AppState::default();
@@ -445,9 +429,7 @@ fn grouped_partial_capture_refuses_stale_second_endpoint() {
 
 #[test]
 fn grouped_and_legacy_take_share_the_same_busy_owner() {
-    use daw_engine::{
-        GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection,
-    };
+    use daw_engine::{GroupedProjectTakeRequest, GroupedProjectTakeRoute, ProjectTakeSelection};
     let (engine, mut driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
     let state = AppState::default();
     *state.engine.lock().unwrap() = Some(engine);
