@@ -48,7 +48,9 @@ async function importTrack(page: Page, index: number, name: string, buffer: Buff
 
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(tracks.getByRole('row')).toHaveCount(index);
-    await tracks.getByRole('row').nth(index - 1).click({ button: 'right' });
+    const track = tracks.getByRole('row').filter({ has: page.getByText(`Audio ${index}`, { exact: true }) });
+    await expect(track).toHaveCount(1);
+    await track.click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
     await (await chooser).setFiles({ name: `${name}.wav`, mimeType: 'audio/wav', buffer });
@@ -120,54 +122,72 @@ async function prepareMixer(page: Page): Promise<Locator> {
     await trim.getByRole('textbox').press('Enter');
     await expect(trim).toHaveAttribute('aria-valuenow', '100');
 
+    const readFixture = () =>
+        page.evaluate(async (entryPath) => {
+            const { arrangement, transport }: typeof import('./persistedHydrationEntry') = await import(entryPath);
+            const saved = arrangement.trackStore.value?.tracks ?? [];
+            const master = saved.find((track) => track.kind === 'master');
+            const bus = saved.find((track) => track.name === 'Bus 1');
+            const wet = saved.find((track) => track.name === 'Audio 1');
+            const dry = saved.find((track) => track.name === 'Audio 2');
+            const wetSend = wet?.sends.find((send) => send.busId === bus?.id);
+            return {
+                mainGain: transport.transportStore.value?.masterGain,
+                playing: transport.transportStore.value?.isPlaying,
+                looping: transport.transportStore.value?.isLooping,
+                wetSend: wetSend && { level: wetSend.level, preFader: wetSend.preFader },
+                drySendLevel: dry?.sends.find((send) => send.busId === bus?.id)?.level ?? 0,
+                master: master && { gain: master.gain, pan: master.pan, muted: master.muted },
+                tracks: ['Audio 1', 'Audio 2', 'Bus 1'].map((name) => {
+                    const track = saved.find((candidate) => candidate.name === name);
+                    return track && {
+                        name,
+                        gain: track.gain,
+                        pan: track.pan,
+                        muted: track.muted,
+                        toMaster: track.outputId === master?.id,
+                        clips: track.clips.map((clip) => ({ name: clip.name, startBeat: clip.startBeat })),
+                    };
+                }),
+            };
+        }, ENTRY);
+
     const send = wet.getByRole('slider', { name: 'Send to Bus 1', exact: true });
     await expect(send).toHaveAttribute('aria-valuenow', '0');
     await send.focus();
     await page.keyboard.press('End');
-    await expect(send).toHaveAttribute('aria-valuenow', '100');
+    await expect.poll(async () => (await readFixture()).wetSend).toEqual({ level: 1, preFader: false });
     await wet.getByRole('button', { name: 'Toggle send to Bus 1 pre-fader', exact: true }).click();
     await expect(wet.getByRole('button', { name: 'Toggle send to Bus 1 post-fader', exact: true })).toHaveText('PRE');
     await expect(dry.getByRole('slider', { name: 'Send to Bus 1', exact: true })).toHaveAttribute('aria-valuenow', '0');
 
-    const truth = await page.evaluate(async (entryPath) => {
-        const { arrangement, transport }: typeof import('./persistedHydrationEntry') = await import(entryPath);
-        const saved = arrangement.trackStore.value?.tracks ?? [];
-        const master = saved.find((track) => track.kind === 'master');
-        const bus = saved.find((track) => track.name === 'Bus 1');
-        const wet = saved.find((track) => track.name === 'Audio 1');
-        const dry = saved.find((track) => track.name === 'Audio 2');
-        const wetSend = wet?.sends.find((send) => send.busId === bus?.id);
-        return {
-            mainGain: transport.transportStore.value?.masterGain,
-            playing: transport.transportStore.value?.isPlaying,
-            looping: transport.transportStore.value?.isLooping,
-            wetSend: wetSend && { level: wetSend.level, preFader: wetSend.preFader },
-            drySendLevel: dry?.sends.find((send) => send.busId === bus?.id)?.level ?? 0,
-            master: master && { gain: master.gain, pan: master.pan, muted: master.muted },
-            tracks: ['Audio 1', 'Audio 2', 'Bus 1'].map((name) => {
-                const track = saved.find((candidate) => candidate.name === name);
-                return track && {
-                    name,
-                    gain: track.gain,
-                    pan: track.pan,
-                    muted: track.muted,
-                    toMaster: track.outputId === master?.id,
-                    clips: track.clips.map((clip) => ({ name: clip.name, startBeat: clip.startBeat })),
-                };
-            }),
-        };
-    }, ENTRY);
-    expect(truth.mainGain).toBe(100);
-    expect(truth.playing).toBe(false);
-    expect(truth.looping).toBe(false);
-    expect(truth.wetSend).toEqual({ level: 1, preFader: true });
-    expect(truth.drySendLevel).toBe(0);
-    expect(truth.master).toEqual({ gain: 1, pan: 0, muted: false });
-    expect(truth.tracks).toEqual([
-        { name: 'Audio 1', gain: 0, pan: 0, muted: false, toMaster: true, clips: [{ name: 'wet-tone', startBeat: 0 }] },
-        { name: 'Audio 2', gain: 1, pan: 0, muted: false, toMaster: true, clips: [{ name: 'dry-tone', startBeat: 0 }] },
-        { name: 'Bus 1', gain: 1, pan: 0, muted: false, toMaster: true, clips: [] },
-    ]);
+    await expect.poll(readFixture).toEqual({
+        mainGain: 100,
+        playing: false,
+        looping: false,
+        wetSend: { level: 1, preFader: true },
+        drySendLevel: 0,
+        master: { gain: 1, pan: 0, muted: false },
+        tracks: [
+            {
+                name: 'Audio 1',
+                gain: 0,
+                pan: 0,
+                muted: false,
+                toMaster: true,
+                clips: [{ name: 'wet-tone', startBeat: 0 }],
+            },
+            {
+                name: 'Audio 2',
+                gain: 1,
+                pan: 0,
+                muted: false,
+                toMaster: true,
+                clips: [{ name: 'dry-tone', startBeat: 0 }],
+            },
+            { name: 'Bus 1', gain: 1, pan: 0, muted: false, toMaster: true, clips: [] },
+        ],
+    });
     return bus;
 }
 
