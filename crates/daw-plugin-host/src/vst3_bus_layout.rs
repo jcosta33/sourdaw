@@ -21,8 +21,8 @@ mod negotiation;
 
 pub use crate::traits::AudioPortDirection as BusDirection;
 pub use geometry::{
-    arrangement_channels, host_arrangement, main_bus_candidates, silent_channel_flags,
-    BusGeometry, BusLayout, BusLayoutError, HOST_CHANNELS,
+    arrangement_channels, host_arrangement, main_bus_candidates, silent_channel_flags, BusGeometry,
+    BusLayout, BusLayoutError, HOST_CHANNELS,
 };
 
 pub(crate) use activation::activate_audio_buses;

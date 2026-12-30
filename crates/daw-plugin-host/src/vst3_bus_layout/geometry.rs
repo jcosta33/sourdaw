@@ -1,6 +1,6 @@
 use super::BusDirection;
-use vst3::Steinberg::Vst::{BusDirections_, SpeakerArr, SpeakerArrangement};
 use vst3::Steinberg::int32;
+use vst3::Steinberg::Vst::{BusDirections_, SpeakerArr, SpeakerArrangement};
 
 /// Channels the engine's plugin slots carry, and therefore the widest main bus
 /// this host can feed or take.
