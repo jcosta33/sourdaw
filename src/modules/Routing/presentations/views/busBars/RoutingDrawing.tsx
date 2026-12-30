@@ -55,8 +55,10 @@ const SendBlocks = ({
 }: DrawingProps & { line: RoutingLine; pointed: boolean }): ReactElement => {
     const x = layout.lineX.get(line.track.id) ?? 0;
     const outputBusId = line.end.kind === 'bus' ? line.end.id : null;
+    // A closed folder's tracks can send to the bus the folder outputs to, so its block is drawn there too.
+    const coveredBusId = line.kind === 'bundle' ? null : outputBusId;
     const sentBuses = model.buses.filter(
-        (bus) => bus.track.id !== outputBusId && bus.track.id !== line.track.id && line.sends.has(bus.track.id)
+        (bus) => bus.track.id !== coveredBusId && bus.track.id !== line.track.id && line.sends.has(bus.track.id)
     );
 
     const color = getLineColor(line.track.color);
@@ -94,6 +96,18 @@ const SendBlocks = ({
                                 width={9}
                                 height={1.5}
                                 className="fill-routing-floor"
+                            />
+                        ) : null}
+                        {bus.track.id === outputBusId ? (
+                            // The block would swallow the folder's output dot, so the dot is drawn again on it.
+                            <circle
+                                data-mark="output-on-send"
+                                data-line={line.track.id}
+                                cx={x}
+                                cy={base + 0.5}
+                                r={2.6}
+                                className="stroke-routing-floor"
+                                style={{ fill: color }}
                             />
                         ) : null}
                     </g>

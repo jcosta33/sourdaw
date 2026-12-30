@@ -303,6 +303,11 @@ describe('RoutingMatrix', () => {
         const outputCell = screen.getByRole('button', { name: 'Kick output routed to Drum Bus' });
         expect(findOutputRow('src-1')).toBe('bus-1');
         expect(findMarks('send', 'src-1')).toHaveLength(0);
+        expect(findMarks('output-on-send', 'src-1')).toHaveLength(0);
+        expect(outputCell).toHaveAttribute(
+            'title',
+            'Track output — routes to Drum Bus (change in the mixer I/O section)'
+        );
         expect(outputCell).toBeDisabled();
 
         fireEvent.click(outputCell);
@@ -445,6 +450,63 @@ describe('RoutingMatrix', () => {
         expect(output).toBeDisabled();
         fireEvent.click(output);
         expect(executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['one of its tracks sends', [0.5, 0], 'Send -6.0 dB from Clap only'],
+        ['its tracks send at several levels', [0.25, 0.5], 'Several levels: Hat -6.0 dB, Clap -12.0 dB'],
+    ] as const)('shows the send of a closed folder to its own output bus when %s', (_, levels, sent) => {
+        const [clapLevel, hatLevel] = levels;
+        mockTracks([
+            track({ id: 'kit', name: 'Kit', kind: 'folder', collapsed: true, outputId: 'bus-1' }),
+            track({
+                id: 'clap',
+                name: 'Clap',
+                kind: 'audio',
+                parentId: 'kit',
+                outputId: 'kit',
+                sends: [{ busId: 'bus-1', level: clapLevel, preFader: false }],
+            }),
+            track({
+                id: 'hat',
+                name: 'Hat',
+                kind: 'audio',
+                parentId: 'kit',
+                outputId: 'kit',
+                sends: [{ busId: 'bus-1', level: hatLevel, preFader: false }],
+            }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const held = `${sent}. Open the folder to change its sends`;
+        const place = screen.getByRole('button', { name: `Kit output routed to Drum Bus. ${held}` });
+        expect(place).toHaveAttribute(
+            'title',
+            `Track output — routes to Drum Bus (change in the mixer I/O section). ${held}`
+        );
+        expect(place).toBeDisabled();
+        fireEvent.click(place);
+        expect(executeAppAction).not.toHaveBeenCalled();
+        expect(findMarks('send', 'kit')).toHaveLength(1);
+        expect(findMarks('several-levels', 'kit')).toHaveLength(1);
+        expect(findMarks('output-on-send', 'kit')).toHaveLength(1);
+    });
+
+    it('says only where a closed folder outputs when none of its tracks sends there', () => {
+        mockTracks([
+            track({ id: 'kit', name: 'Kit', kind: 'folder', collapsed: true, outputId: 'bus-1' }),
+            track({ id: 'clap', name: 'Clap', kind: 'audio', parentId: 'kit', outputId: 'kit' }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const place = screen.getByRole('button', { name: 'Kit output routed to Drum Bus' });
+        expect(place).toHaveAttribute('title', 'Track output — routes to Drum Bus (change in the mixer I/O section)');
+        expect(findMarks('send', 'kit')).toHaveLength(0);
+        expect(findMarks('output-on-send', 'kit')).toHaveLength(0);
     });
 
     it('names who sends when the sending tracks agree and the others do not send', () => {

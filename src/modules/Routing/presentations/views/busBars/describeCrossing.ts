@@ -85,11 +85,17 @@ export function describeBundleMasterCrossing(line: RoutingLine): Crossing {
 
 /** A closed folder's crossing: it reports what its tracks do on this bus and changes nothing. */
 export function describeBundleCrossing({ line, bus }: { line: RoutingLine; bus: Track }): Crossing {
+    const send = line.sends.get(bus.id);
     if (line.end.kind === 'bus' && line.end.id === bus.id) {
-        return describeOutput(line.track, bus);
+        const output = describeOutput(line.track, bus);
+        if (!send) {
+            return output;
+        }
+        const sent = describeHeldSend(send);
+        return { ...output, label: `${output.label}. ${sent}`, title: `${output.title}. ${sent}` };
     }
 
-    const title = describeHeldSend(line.sends.get(bus.id));
+    const title = describeHeldSend(send);
     return { state: 'held', label: `${line.track.name} → ${bus.name}: ${title}`, title };
 }
 
