@@ -17,6 +17,7 @@ import { type PreferencesSection } from '../../events/PreferencesEvents';
 import { defaultPreferences, type Preferences } from '../../models/Preferences';
 import { preferencesStore } from '../../stores/preferencesStore';
 import { resetPreferences } from '../../useCases/resetPreferences';
+import { SHORTCUT_PREFERENCES_LABELS } from '../../useCases/shortcutPreferencesLabels';
 import { updatePreferences } from '../../useCases/updatePreferences';
 
 import { AiSection } from './preferences/AiSection';
@@ -61,7 +62,7 @@ const NAV_ITEMS: NavItem[] = [
     { id: 'midi', label: 'MIDI', icon: <KeyboardMusic className="size-3.5" /> },
     { id: 'performance', label: 'Performance', icon: <Cpu className="size-3.5" /> },
     { id: 'ai', label: 'AI', icon: <Sparkles className="size-3.5" /> },
-    { id: 'shortcuts', label: 'Shortcuts', icon: <Keyboard className="size-3.5" /> },
+    { id: 'shortcuts', label: SHORTCUT_PREFERENCES_LABELS.section, icon: <Keyboard className="size-3.5" /> },
 ];
 
 // ── Section props ─────────────────────────────────────────────────────
@@ -103,7 +104,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                     <DawSideRail className="w-[180px] overflow-y-auto p-3">
                         <Stack as="nav" aria-label="Preferences sections" gap={0.5} className="h-max min-h-full">
                             <DialogHeader className="mb-3 pt-2">
-                                <DialogTitle>Preferences</DialogTitle>
+                                <DialogTitle>{SHORTCUT_PREFERENCES_LABELS.dialog}</DialogTitle>
                             </DialogHeader>
                             {NAV_ITEMS.map((item) => (
                                 <Button
