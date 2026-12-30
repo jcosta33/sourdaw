@@ -86,6 +86,7 @@ unsafe extern "C" fn push(
 #[derive(Default)]
 struct HostState {
     requests: Cell<usize>,
+    callbacks: AtomicUsize,
     calls: RefCell<Vec<String>>,
     allow_fd: Cell<bool>,
     allow_timer: Cell<bool>,
@@ -103,6 +104,13 @@ unsafe extern "C" fn request(host: *const clap_host) {
     // SAFETY: this callback receives the boxed test host.
     let state = unsafe { host_state(host) };
     state.requests.set(state.requests.get() + 1);
+}
+
+unsafe extern "C" fn request_callback(host: *const clap_host) {
+    // SAFETY: this callback receives the boxed test host.
+    unsafe { host_state(host) }
+        .callbacks
+        .fetch_add(1, Ordering::Relaxed);
 }
 
 unsafe extern "C" fn register_fd(host: *const clap_host, fd: i32, flags: u32) -> bool {
@@ -200,7 +208,7 @@ impl Plugin {
             get_extension: Some(host_extension),
             request_restart: None,
             request_process: None,
-            request_callback: None,
+            request_callback: Some(request_callback),
         });
         // SAFETY: the static factory, boxed host and terminated plugin id remain live.
         let raw = unsafe { FACTORY.create_plugin.unwrap()(&FACTORY, &*host, id.as_ptr().cast()) };
@@ -219,6 +227,13 @@ impl Plugin {
     fn instance(&self) -> &crate::instance::Instance {
         // SAFETY: this fixture owns the live factory-created plugin.
         unsafe { instance_from_plugin(self.raw) }.unwrap()
+    }
+
+    fn on_main_thread(&self) {
+        // SAFETY: the fixture retains its live factory-created plugin.
+        let callbacks = unsafe { &*self.raw };
+        // SAFETY: the host delivers the notification on its main thread.
+        unsafe { callbacks.on_main_thread.unwrap()(self.raw) };
     }
 
     fn gesture(&self) -> &Gesture {
@@ -296,10 +311,12 @@ fn process_and_inactive_flush_emit_once_and_rejection_keeps_value_at_front() {
     plugin.process(&mut sink);
     assert_eq!(sink.events, [Observed::Begin]);
     assert_eq!(plugin.instance().tone.level(), 0.25);
+    assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 1);
     sink.accept = 1;
     plugin.flush(&mut sink, ptr::null());
     assert_eq!(plugin.instance().tone.level(), 0.375);
     assert_eq!(sink.events, [Observed::Begin, Observed::Value(0.375)]);
+    assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 1);
     sink.accept = usize::MAX;
     plugin.flush(&mut sink, ptr::null());
     assert_eq!(
@@ -405,7 +422,7 @@ fn host_input_never_echoes_inside_or_outside_an_editor_bracket_and_instances_are
 }
 
 #[test]
-fn setup_rolls_back_and_close_retains_terminal_output_until_retry_then_reopens_fresh() {
+fn setup_rolls_back_and_detached_refusal_retries_without_timer_or_fd() {
     let plugin = Plugin::new(GESTURE_PLUGIN_ID);
     let gesture = plugin.gesture();
     plugin.state.allow_fd.set(false);
@@ -421,30 +438,83 @@ fn setup_rolls_back_and_close_retains_terminal_output_until_retry_then_reopens_f
     // SAFETY: main-thread close uses this live factory-created instance.
     unsafe { close(plugin.raw, false) };
     assert_eq!(gesture.fd.get(), None);
-    assert_eq!(gesture.timer.get(), Some(1));
-    // SAFETY: a retired fd callback is still given a live plugin, and must do nothing.
-    unsafe { on_fd(plugin.raw, 53, CLAP_POSIX_FD_READ) };
-    let requests = plugin.state.requests.get();
-    // SAFETY: the matching timer retries pending output without an editor.
-    unsafe { on_timer(plugin.raw, 1) };
-    assert_eq!(plugin.state.requests.get(), requests + 1);
-    let mut sink = Sink::new(usize::MAX);
-    plugin.flush(&mut sink, ptr::null());
-    // SAFETY: the next timer observation cancels after output has drained.
-    unsafe { on_timer(plugin.raw, 1) };
     assert_eq!(gesture.timer.get(), None);
-    assert!(gesture.attach(54));
-    assert_eq!(gesture.timer.get(), Some(2));
+    assert!(plugin
+        .state
+        .calls
+        .borrow()
+        .ends_with(&["fd-53".to_string(), "timer-1".to_string()]));
     let requests = plugin.state.requests.get();
-    // SAFETY: the old timer is stale after the new registration.
+    // SAFETY: both retired editor registrations must be inert after close.
+    unsafe { on_fd(plugin.raw, 53, CLAP_POSIX_FD_READ) };
+    // SAFETY: this timer was unregistered when the editor closed.
     unsafe { on_timer(plugin.raw, 1) };
     assert_eq!(plugin.state.requests.get(), requests);
-    assert!(gesture.begin(0.875));
-    // SAFETY: close during the second drag terminates it once.
-    unsafe { close(plugin.raw, false) };
-    // SAFETY: repeated close cannot emit a second terminal pair.
-    unsafe { close(plugin.raw, false) };
+    let mut sink = Sink::new(3);
+
     plugin.flush(&mut sink, ptr::null());
+
+    assert_eq!(
+        sink.events,
+        [Observed::Begin, Observed::Value(0.625), Observed::Value(0.625)]
+    );
+    assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 1);
+    assert!(gesture.pending());
+    plugin.flush(&mut sink, ptr::null());
+    assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 1);
+    assert_eq!(sink.events.len(), 3);
+    plugin.on_main_thread();
+    assert_eq!(plugin.state.requests.get(), requests + 1);
+    plugin.on_main_thread();
+    assert_eq!(plugin.state.requests.get(), requests + 1);
+    plugin.flush(&mut sink, ptr::null());
+    assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 2);
+    plugin.on_main_thread();
+    assert_eq!(plugin.state.requests.get(), requests + 2);
+    sink.accept = usize::MAX;
+    plugin.flush(&mut sink, ptr::null());
+    assert_eq!(sink.events.last(), Some(&Observed::End));
+    assert_eq!(sink.events.len(), 4);
+    plugin.on_main_thread();
+    plugin.flush(&mut sink, ptr::null());
+    assert_eq!(plugin.state.requests.get(), requests + 2);
+    assert_eq!(sink.events.len(), 4);
+    assert_eq!(gesture.fd.get(), None);
+    assert_eq!(gesture.timer.get(), None);
+}
+
+#[test]
+fn reopening_suppresses_old_callback_and_preserves_both_brackets() {
+    let plugin = Plugin::new(GESTURE_PLUGIN_ID);
+    let gesture = plugin.gesture();
+    assert!(gesture.attach(53));
+    assert!(gesture.begin(0.625));
+    // SAFETY: close queues one terminal pair on the live main-thread instance.
+    unsafe { close(plugin.raw, false) };
+    let mut sink = Sink::new(0);
+    plugin.flush(&mut sink, ptr::null());
+    assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 1);
+    assert!(gesture.attach(54));
+    assert!(gesture.begin(0.875));
+    let requests = plugin.state.requests.get();
+    plugin.flush(&mut sink, ptr::null());
+    assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 1);
+
+    plugin.on_main_thread();
+
+    assert_eq!(plugin.state.requests.get(), requests);
+    assert!(sink.events.is_empty());
+    // SAFETY: old editor notifications cannot access the new editor registrations.
+    unsafe { on_fd(plugin.raw, 53, CLAP_POSIX_FD_READ) };
+    // SAFETY: the old timer id has been retired.
+    unsafe { on_timer(plugin.raw, 1) };
+    assert_eq!(plugin.state.requests.get(), requests);
+    // SAFETY: close the second drag and then repeat the close to test idempotence.
+    unsafe { close(plugin.raw, false) };
+    // SAFETY: repeating close must not add a second end.
+    unsafe { close(plugin.raw, false) };
+    sink.accept = usize::MAX;
+    plugin.process(&mut sink);
     assert_eq!(
         sink.events,
         [
@@ -458,11 +528,80 @@ fn setup_rolls_back_and_close_retains_terminal_output_until_retry_then_reopens_f
             Observed::End
         ]
     );
-    // SAFETY: plugin destruction cancels the timer even if the last callback has not run.
+}
+
+#[test]
+fn destruction_retires_pending_output_and_callback_without_host_resurrection() {
+    let plugin = Plugin::new(GESTURE_PLUGIN_ID);
+    let gesture = plugin.gesture();
+    assert!(gesture.attach(61));
+    assert!(gesture.begin(0.5));
+    // SAFETY: normal close leaves the rejected output available for retry.
+    unsafe { close(plugin.raw, false) };
+    let mut sink = Sink::new(0);
+    plugin.flush(&mut sink, ptr::null());
+    assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 1);
+    let requests = plugin.state.requests.get();
+    // SAFETY: retire without freeing so the test can inspect stale callback effects.
     unsafe { close(plugin.raw, true) };
+
+    plugin.on_main_thread();
+    sink.accept = usize::MAX;
+    plugin.flush(&mut sink, ptr::null());
+
+    assert_eq!(plugin.state.requests.get(), requests);
+    assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 1);
+    assert!(sink.events.is_empty());
+    assert!(!gesture.pending());
+    assert!(!gesture.begin(0.875));
+    assert!(!gesture.attach(62));
+    assert_eq!(gesture.fd.get(), None);
     assert_eq!(gesture.timer.get(), None);
-    let calls = plugin.state.calls.borrow();
-    assert!(calls.ends_with(&["fd-54".to_string(), "timer-2".to_string()]));
+}
+
+#[test]
+fn a_sibling_flush_cannot_drain_another_instances_pending_bracket() {
+    let plugin = Plugin::new(GESTURE_PLUGIN_ID);
+    let sibling = Plugin::new(GESTURE_PLUGIN_ID);
+    assert!(plugin.gesture().begin(0.375));
+    plugin.gesture().finish();
+    let mut sink = Sink::new(usize::MAX);
+
+    sibling.flush(&mut sink, ptr::null());
+
+    assert!(sink.events.is_empty());
+    assert_eq!(sibling.instance().tone.level(), 0.25);
+    assert!(plugin.gesture().pending());
+    plugin.flush(&mut sink, ptr::null());
+    assert_eq!(
+        sink.events,
+        [
+            Observed::Begin,
+            Observed::Value(0.375),
+            Observed::Value(0.375),
+            Observed::End
+        ]
+    );
+}
+
+#[test]
+fn idle_expose_uses_host_level_while_queued_and_live_gestures_keep_their_preview() {
+    let plugin = Plugin::new(GESTURE_PLUGIN_ID);
+    let gesture = plugin.gesture();
+    let tone = &plugin.instance().tone;
+    tone.set_level(0.8125);
+    assert_eq!(gesture.display_level(tone), 0.8125);
+    assert!(gesture.begin(0.375));
+    assert_eq!(gesture.display_level(tone), 0.375);
+    let mut sink = Sink::new(usize::MAX);
+    plugin.flush(&mut sink, ptr::null());
+    tone.set_level(0.875);
+    assert_eq!(gesture.display_level(tone), 0.375);
+    gesture.finish();
+    assert_eq!(gesture.display_level(tone), 0.375);
+    plugin.flush(&mut sink, ptr::null());
+    tone.set_level(0.625);
+    assert_eq!(gesture.display_level(tone), 0.625);
 }
 
 #[test]
@@ -543,4 +682,20 @@ fn setup_without_a_host_and_invalid_fd_are_clean_refusals() {
     let plugin = Plugin::new(GESTURE_PLUGIN_ID);
     assert!(!plugin.gesture().attach(-1));
     assert!(plugin.state.calls.borrow().is_empty());
+}
+
+#[test]
+fn editor_setup_refuses_a_host_without_the_independent_callback_capability() {
+    let plugin = Plugin::new(GESTURE_PLUGIN_ID);
+    let host = clap_host {
+        request_callback: None,
+        ..*plugin._host
+    };
+    let gesture = Gesture::new(&host);
+
+    assert!(!gesture.attach(81));
+
+    assert!(plugin.state.calls.borrow().is_empty());
+    assert_eq!(gesture.fd.get(), None);
+    assert_eq!(gesture.timer.get(), None);
 }

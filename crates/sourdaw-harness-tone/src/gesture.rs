@@ -19,7 +19,7 @@ use std::cell::Cell;
 use std::ffi::{c_void, CStr};
 use std::mem::size_of;
 use std::ptr;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 const CAPACITY: usize = 32;
 const BEGIN: u64 = u64::MAX;
@@ -27,6 +27,10 @@ const END: u64 = u64::MAX - 1;
 
 pub(crate) struct Gesture {
     host: *const clap_host,
+    request_callback: Option<unsafe extern "C" fn(*const clap_host)>,
+    detached: AtomicBool,
+    callback_pending: AtomicBool,
+    retired: AtomicBool,
     slots: [AtomicU64; CAPACITY],
     written: AtomicUsize,
     read: AtomicUsize,
@@ -39,8 +43,14 @@ pub(crate) struct Gesture {
 
 impl Gesture {
     pub(crate) fn new(host: *const clap_host) -> Self {
+        // SAFETY: a non-null factory host remains immutable and live until destruction.
+        let request_callback = unsafe { host.as_ref() }.and_then(|host| host.request_callback);
         Self {
             host,
+            request_callback,
+            detached: AtomicBool::new(true),
+            callback_pending: AtomicBool::new(false),
+            retired: AtomicBool::new(false),
             slots: std::array::from_fn(|_| AtomicU64::new(0)),
             written: AtomicUsize::new(0),
             read: AtomicUsize::new(0),
@@ -64,7 +74,7 @@ impl Gesture {
     }
 
     pub(crate) fn begin(&self, level: f64) -> bool {
-        if self.dragging.get() || self.remaining() < 4 {
+        if self.retired.load(Ordering::Acquire) || self.dragging.get() || self.remaining() < 4 {
             return false;
         }
         self.dragging.set(true);
@@ -93,8 +103,36 @@ impl Gesture {
         self.push(END);
     }
 
-    pub(crate) fn latest_level(&self) -> f64 {
-        self.latest.get()
+    pub(crate) fn display_level(&self, tone: &Tone) -> f64 {
+        if self.dragging.get() || self.pending() {
+            return self.latest.get();
+        }
+        tone.level()
+    }
+
+    fn request_detached_retry(&self) {
+        if self.retired.load(Ordering::Acquire) || !self.detached.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(request) = self.request_callback else {
+            return;
+        };
+        if !self.callback_pending.swap(true, Ordering::AcqRel) {
+            // SAFETY: the cached host callback only publishes a main-thread notification.
+            unsafe { request(self.host) };
+        }
+    }
+
+    pub(crate) fn on_main_thread(&self) {
+        if !self.callback_pending.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        if !self.retired.load(Ordering::Acquire)
+            && self.detached.load(Ordering::Acquire)
+            && self.pending()
+        {
+            self.request_flush();
+        }
     }
 
     fn pending(&self) -> bool {
@@ -122,7 +160,11 @@ impl Gesture {
     }
 
     pub(crate) fn attach(&self, fd: i32) -> bool {
-        if fd < 0 || self.fd.get().is_some() {
+        if self.retired.load(Ordering::Acquire)
+            || self.request_callback.is_none()
+            || fd < 0
+            || self.fd.get().is_some()
+        {
             return false;
         }
         // SAFETY: these are the matching CLAP host extension types.
@@ -166,6 +208,8 @@ impl Gesture {
         self.cancel_timer();
         self.fd.set(Some(fd));
         self.timer.set(Some(timer));
+        self.detached.store(false, Ordering::Release);
+        self.callback_pending.store(false, Ordering::Release);
         true
     }
 
@@ -198,6 +242,9 @@ impl Gesture {
     }
 
     pub(crate) unsafe fn drain(&self, tone: &Tone, output: *const clap_output_events) {
+        if self.retired.load(Ordering::Acquire) {
+            return;
+        }
         // SAFETY: a non-null output list is live for the process/flush call.
         let Some(events) = (unsafe { output.as_ref() }) else {
             return;
@@ -240,6 +287,7 @@ impl Gesture {
                 accepted
             };
             if !accepted {
+                self.request_detached_retry();
                 break;
             }
             read = read.wrapping_add(1);
@@ -266,16 +314,25 @@ pub(crate) unsafe fn close(plugin: *const clap_plugin, destroying: bool) {
     let Some(gesture) = &instance.gesture else {
         return;
     };
+    gesture.detached.store(true, Ordering::Release);
+    if destroying {
+        gesture.retired.store(true, Ordering::Release);
+        gesture.callback_pending.store(false, Ordering::Release);
+        gesture.dragging.set(false);
+        gesture
+            .read
+            .store(gesture.written.load(Ordering::Acquire), Ordering::Release);
+    }
     gesture.detach_fd();
-    gesture.finish();
-    if !destroying && gesture.pending() {
-        gesture.request_flush();
+    gesture.cancel_timer();
+    if !destroying {
+        gesture.finish();
     }
     if let Ok(mut editor) = instance.editor.lock() {
         *editor = None;
     }
-    if destroying || !gesture.pending() {
-        gesture.cancel_timer();
+    if !destroying && gesture.pending() {
+        gesture.request_flush();
     }
 }
 
@@ -289,13 +346,11 @@ unsafe fn pump(plugin: *const clap_plugin) {
     };
     if let Ok(mut editor) = instance.editor.lock() {
         if let Some(editor) = editor.as_mut() {
-            editor.pump(gesture);
+            editor.pump(gesture, &instance.tone);
         }
     }
     if gesture.pending() {
         gesture.request_flush();
-    } else if gesture.fd.get().is_none() {
-        gesture.cancel_timer();
     }
 }
 

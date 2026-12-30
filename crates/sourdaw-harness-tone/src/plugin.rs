@@ -156,9 +156,17 @@ pub(crate) unsafe extern "C" fn reset(plugin: *const clap_plugin) {
     }
 }
 
-/// No main-thread work queued by this plugin, so there is nothing to react
-/// to when the host invites it to run some.
-pub(crate) unsafe extern "C" fn on_main_thread(_plugin: *const clap_plugin) {}
+pub(crate) unsafe extern "C" fn on_main_thread(plugin: *const clap_plugin) {
+    #[cfg(target_os = "linux")]
+    // SAFETY: the host delivers this notification on a live plugin's main thread.
+    if let Some(instance) = unsafe { instance_from_plugin(plugin) } {
+        if let Some(gesture) = &instance.gesture {
+            gesture.on_main_thread();
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = plugin;
+}
 
 /// # Safety
 /// `plugin` must point to a live instance created by this factory.

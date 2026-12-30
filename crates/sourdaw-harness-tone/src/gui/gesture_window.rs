@@ -1,5 +1,6 @@
 use super::*;
 use crate::gesture::Gesture;
+use crate::tone::Tone;
 
 type GetFd = unsafe extern "C" fn(*mut c_void) -> c_int;
 type Poll = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
@@ -189,7 +190,7 @@ fn pointer(gesture: &Gesture, window: u32, event: &PointerEvent) {
 }
 
 impl Editor {
-    pub(crate) fn pump(&mut self, gesture: &Gesture) {
+    pub(crate) fn pump(&mut self, gesture: &Gesture, tone: &Tone) {
         let Some(control) = &self.gesture else {
             return;
         };
@@ -208,13 +209,13 @@ impl Editor {
             if bytes[0] == 12 {
                 let exposed = u32::from_ne_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
                 if exposed == window {
-                    control.draw(self, gesture.latest_level());
+                    control.draw(self, gesture.display_level(tone));
                 }
             } else if matches!(bytes[0], 4..=6) {
                 // SAFETY: these three core pointer events share `PointerEvent`'s wire layout.
                 let pointer_event = unsafe { &*event.as_ptr().cast::<PointerEvent>() };
                 pointer(gesture, window, pointer_event);
-                control.draw(self, gesture.latest_level());
+                control.draw(self, gesture.display_level(tone));
             }
             // SAFETY: this poll returned an allocation owned by this caller.
             unsafe { free(event.as_ptr()) };
