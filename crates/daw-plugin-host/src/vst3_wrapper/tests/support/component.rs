@@ -426,8 +426,10 @@ pub(in crate::vst3_wrapper::tests) unsafe fn fake_process(
     if !notes.is_empty() {
         let mut results = state.output_note_results.lock().expect("output results");
         results.clear();
-        // SAFETY: `data` is live and its output list is null or live for this call.
-        let events = unsafe { ComRef::from_raw((*data).outputEvents) };
+        // SAFETY: `data` points to the host's live process data for this call.
+        let output_events = unsafe { (*data).outputEvents };
+        // SAFETY: the output list is null or live for this call.
+        let events = unsafe { ComRef::from_raw(output_events) };
         for note in notes.iter() {
             // SAFETY: the ABI event is plain C data with valid zeroed fields.
             let mut event: Event = unsafe { std::mem::zeroed() };
