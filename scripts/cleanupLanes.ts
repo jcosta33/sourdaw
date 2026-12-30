@@ -226,9 +226,11 @@ function writeRecord(directory: string, record: CleanupRecord): void {
 }
 
 function protectedReplacedIdentity(record: CleanupRecord): boolean {
+    const supportedAdministrationDetail =
+        `${REPLACED_IDENTITY_REASON}: cannot locate the administration directory of the absent worktree ${record.identity.path}`;
     return (
         record.status === 'protected' &&
-        (record.reason === REPLACED_IDENTITY_REASON || record.reason.startsWith(`${REPLACED_IDENTITY_REASON}: `))
+        (record.reason === REPLACED_IDENTITY_REASON || record.reason === supportedAdministrationDetail)
     );
 }
 
@@ -267,6 +269,21 @@ export function reconcileCleanupRecord(port: CleanupPort, key: string): CleanupO
         const registered = port.removal.worktrees();
         if (registered[0]?.path !== primaryRoot) {
             throw new LaneSafetyRefusal('cleanup primary does not match the live worktree registry');
+        }
+        try {
+            if (!removedWorktreeAbsent(record, port)) {
+                return {
+                    ...reconciliationOutcome(record),
+                    status: 'protected',
+                    reason: 'path is live or registered; custody preserved',
+                };
+            }
+        } catch (error) {
+            return {
+                ...reconciliationOutcome(record),
+                status: 'protected',
+                reason: `terminal reconciliation refused: ${cleanupFailureReason(error)}`,
+            };
         }
         try {
             if (!removedWorktreeAbsent(record, port)) {

@@ -241,7 +241,7 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
         const f = fixture();
         try {
             const seeded = seedProtectedReplacement(f, {
-                reason: 'queued worktree identity was replaced; old bookkeeping authority retired without proof',
+                reason: 'queued worktree identity was replaced; inspection failed (private details withheld)',
             });
             const before = readFileSync(seeded.path);
 
@@ -252,6 +252,24 @@ describe('automatic lane cleanup', { timeout: 30_000 }, () => {
                 reason: 'record is not an eligible replaced identity',
             });
             expect(readFileSync(seeded.path)).toEqual(before);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('accepts the supported absent-administration replacement reason', () => {
+        const f = fixture();
+        try {
+            const reason =
+                'queued worktree identity was replaced; old bookkeeping authority retired: ' +
+                `cannot locate the administration directory of the absent worktree ${f.lane}`;
+            const seeded = seedProtectedReplacement(f, {
+                reason,
+            });
+            f.git(['worktree', 'unlock', f.lane]);
+            f.git(['worktree', 'remove', f.lane]);
+
+            expect(reconcileCleanupRecord(f.port, seeded.key)).toMatchObject({ status: 'reconciled' });
         } finally {
             f.dispose();
         }
