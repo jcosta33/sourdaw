@@ -85,6 +85,8 @@ describe('a motion pad drag inside its device window', () => {
     });
 
     it('takes the first Escape for the drag and leaves the second to close the window', () => {
+        // The pad's write leaves on the next frame for command handlers this case does not register; hold the frame.
+        vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(1);
         const onClose = vi.fn();
         render(<DeviceWindow onClose={onClose} />);
         const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });

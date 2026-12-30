@@ -7,8 +7,10 @@
  * grid is cached on a hidden canvas and bitblitted onto the main canvas, and
  * the exposed synchronous `draw()` lets interaction handlers request an
  * immediate repaint without waiting for the next tick. The grid canvas stays in
- * the document so the ruler's text measures like page text, and is removed when
- * the editor unmounts.
+ * the document and is removed when the editor unmounts.
+ *
+ * The ruler has a canvas of its own, so that it can stay at the top of the view
+ * while the rows scroll; it is repainted for a new grid or horizontal offset.
  *
  * ## The canvas covers the viewport, not the arrangement
  *
@@ -41,6 +43,7 @@ import { useThemeRevision } from '#/components/useThemeRevision';
 
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 import { type PianoRollLassoPath } from '../helpers/pianoRollConstants';
+import { type PianoRollPointed } from '../helpers/pianoRollPointedSignal';
 import {
     type PianoRollFrameState,
     type PianoRollRendererCacheRefs,
@@ -141,6 +144,8 @@ function usePianoRollRendererCache(deps: RendererDeps, fontRevision: number): Pi
     const prevLassoLengthRef = useRef(0);
     const prevGhostRef = useRef<boolean | null>(null);
     const prevScrollRef = useRef<number | null>(null);
+    const prevPointedRef = useRef<PianoRollPointed | null>(null);
+    const rulerScrollRef = useRef<number | null>(null);
 
     // The grid canvas sits in the document, so it leaves with the editor. Not
     // part of the draw loop's effect, which also reruns when a font arrives.
@@ -152,7 +157,7 @@ function usePianoRollRendererCache(deps: RendererDeps, fontRevision: number): Pi
         };
     }, []);
 
-    // The cached grid draws bar numbers, so a font that arrived since it was built must rebuild it.
+    // The ruler draws bar numbers with the grid, so a font that arrived since then must rebuild both.
     // Declared before the draw loop's effect, so the key is cleared by the time that one repaints.
     useEffect(() => {
         gridCacheKeyRef.current = '';
@@ -173,6 +178,8 @@ function usePianoRollRendererCache(deps: RendererDeps, fontRevision: number): Pi
             prevLassoLengthRef,
             prevGhostRef,
             prevScrollRef,
+            prevPointedRef,
+            rulerScrollRef,
         },
     };
 }
