@@ -2,6 +2,7 @@ use crate::parameter_events::PluginParameterEvent;
 use crate::traits::{HostParameterUpdate, PluginHostRequest};
 use crate::vst3_host::{Vst3AttributeList, Vst3HostContext, Vst3HostState, MAX_PARAMETER_GESTURES};
 use std::sync::{Arc, Mutex};
+use vst3::com_scrape_types::Unknown;
 use vst3::Steinberg::Vst::{IComponentHandler, IComponentHandler2};
 use vst3::{ComPtr, Interface};
 

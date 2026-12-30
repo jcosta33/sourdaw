@@ -454,3 +454,11 @@ impl Vst3HostState {
         self.deferred.take()
     }
 }
+
+impl Drop for Vst3HostState {
+    fn drop(&mut self) {
+        // Undelivered messages still hold a reference each. Taking them here
+        // releases those references rather than leaking one per message.
+        let _ = self.deferred.take();
+    }
+}
