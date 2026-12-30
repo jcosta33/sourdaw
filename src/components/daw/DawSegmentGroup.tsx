@@ -30,11 +30,13 @@ type DawSegmentGroupProps<Value extends string> = ClosedProps<{
     fit?: DawSegmentFit;
 }>;
 
-const GROUP_CLASS_NAME = cn('flex h-[26px]', KEY_GROUP_LINE_CLASS_NAME);
+const GROUP_CLASS_NAME = cn('h-[26px]', KEY_GROUP_LINE_CLASS_NAME);
 
+// Equal shares come from grid columns: as flex items, a part's padding counts towards its share, so a part
+// inside a bare wrapper would come out narrower than its neighbours.
 const FIT_CLASS_NAMES: Record<DawSegmentFit, { group: string; slot: string; part: string }> = {
-    share: { group: '', slot: 'flex-1', part: 'px-1' },
-    content: { group: 'w-fit max-w-full', slot: 'flex-initial', part: 'px-[10px]' },
+    share: { group: 'grid grid-flow-col auto-cols-[minmax(0,1fr)]', slot: '', part: 'px-1' },
+    content: { group: 'flex w-fit max-w-full', slot: 'flex-initial', part: 'px-[10px]' },
 };
 
 const PART_CLASS_NAME = cn(

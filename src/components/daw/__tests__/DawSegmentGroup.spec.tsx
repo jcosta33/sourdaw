@@ -179,19 +179,25 @@ describe('DawSegmentGroup icons', () => {
 });
 
 describe('DawSegmentGroup fit', () => {
-    it('gives the parts equal shares by default', () => {
-        render(<Harness onChange={vi.fn()} />);
+    it('gives the parts equal columns by default, explained parts included', () => {
+        renderRefused({ value: 'original' });
 
-        expect(screen.getByRole('radiogroup')).not.toHaveClass('w-fit');
-        expect(radio('Original')).toHaveClass('flex-1', 'px-1');
+        const group = screen.getByRole('radiogroup');
+
+        expect(group).toHaveClass('grid', 'grid-flow-col', 'auto-cols-[minmax(0,1fr)]');
+        expect(group).not.toHaveClass('flex', 'w-fit');
+        expect(radio('Original')).toHaveClass('px-1');
+        expect(radio('Original')).not.toHaveClass('flex-initial');
+        expect(radio('Denoised').parentElement).not.toHaveClass('flex-initial');
+        expect(radio('Denoised').parentElement?.parentElement).toBe(group);
     });
 
     it('makes each part as wide as its label and the group no wider than its parts', () => {
         renderRefused({ value: 'original', fit: 'content' });
 
-        expect(screen.getByRole('radiogroup')).toHaveClass('w-fit');
+        expect(screen.getByRole('radiogroup')).toHaveClass('flex', 'w-fit');
+        expect(screen.getByRole('radiogroup')).not.toHaveClass('grid');
         expect(radio('Difference')).toHaveClass('flex-initial', 'px-[10px]');
-        expect(radio('Difference')).not.toHaveClass('flex-1');
         expect(radio('Denoised')).toHaveClass('px-[10px]');
         expect(radio('Denoised').parentElement).toHaveClass('flex-initial');
     });
