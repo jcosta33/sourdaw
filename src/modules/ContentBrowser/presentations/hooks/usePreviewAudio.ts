@@ -11,6 +11,7 @@ import {
 import { auditionOutputStore } from '#/modules/ControlRoom/stores';
 import { prepareTempoSyncedPreview } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { readSampleOutline, type SampleOutline } from '#/utils/sampleOutline';
 
 import { renderPresetPreview } from '../../useCases/renderPresetPreview';
 
@@ -45,7 +46,7 @@ type LibraryPreviewHandle = Pick<PreviewHandle, 'playingId' | 'stop'> & {
         playFile: PreviewHandle['playFile'];
         stop: () => void;
     } | null;
-    auditioned: { id: string; buffer: AudioBuffer } | null;
+    auditioned: SampleOutline | null;
     playheadSeconds: () => number | null;
 };
 
@@ -69,7 +70,7 @@ const DEFAULT_PREVIEW_GAIN = 0.7;
 type PreviewState = {
     requestRef: RefObject<PreviewRequest | 'unmounted' | null>;
     setPlayingId: (id: string | null) => void;
-    setAuditioned?: (auditioned: LibraryPreviewHandle['auditioned']) => void;
+    outline?: { jobRef: RefObject<AudioPreviewIntent | null>; publish: (outline: SampleOutline) => void };
 };
 type PreviewFailure = (owner: Owner, error: unknown) => void;
 
@@ -209,6 +210,27 @@ function resumePreviewContext(
     return resuming;
 }
 
+/**
+ * Reads what a waveform needs from the decoded audio, so nothing keeps the audio. The read holds an intent of its
+ * own: it outlasts a preview that is stopped or plays out, and an engine reset still ends it.
+ */
+function readAuditionedOutline(outline: PreviewState['outline'], id: string, buffer: AudioBuffer): void {
+    if (!outline) {
+        return;
+    }
+    outline.jobRef.current?.release();
+    const job = beginAudioPreviewIntent();
+    outline.jobRef.current = job;
+    void readSampleOutline(id, buffer, job.signal)
+        .then((read) => {
+            if (read) {
+                outline.publish(read);
+            }
+        })
+        .catch((error: unknown) => logger.warn(new Error('Could not read the sample outline', { cause: error })))
+        .finally(() => job.release());
+}
+
 function startPreviewBuffer(
     state: PreviewState,
     owner: Owner,
@@ -252,7 +274,7 @@ function startPreviewBuffer(
     owner.playheadSeconds = playback.playheadSeconds;
     if (libraryGainRef) {
         owner.setGain = playback.setGain;
-        state.setAuditioned?.({ id, buffer });
+        readAuditionedOutline(state.outline, id, buffer);
     }
     if (isCurrentPreview(state, owner)) {
         state.setPlayingId(id);
@@ -409,6 +431,7 @@ async function playPreviewFile(
 }
 
 function unmountPreview(state: PreviewState): void {
+    state.outline?.jobRef.current?.release();
     const request = state.requestRef.current;
     state.requestRef.current = 'unmounted';
     if (request && request !== 'unmounted') {
@@ -443,6 +466,8 @@ function beginLibraryPreview(
         route = 'cue';
         owner.intent = { ...original, isCurrent: () => audioEngine.isCuePreviewCurrent(original) };
     }
+    // An audition that was admitted makes the one before it stale, whether or not it ever sounds.
+    state.outline?.jobRef.current?.release();
     return {
         signal: owner.intent.signal,
         isCurrent: () => isCurrentPreview(state, owner),
@@ -457,14 +482,16 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
     const [playingId, setPlayingId] = useState<string | null>(null);
     const [gain, setGain] = useState(DEFAULT_PREVIEW_GAIN);
     const libraryGainRef = useRef(gain);
-    const [auditioned, setAuditioned] = useState<LibraryPreviewHandle['auditioned']>(null);
+    const [auditioned, setAuditioned] = useState<SampleOutline | null>(null);
+    const outlineJobRef = useRef<AudioPreviewIntent | null>(null);
     useEffect(() => {
         if (requestRef.current === 'unmounted') {
             requestRef.current = null;
         }
-        return () => unmountPreview({ requestRef, setPlayingId });
+        return () =>
+            unmountPreview({ requestRef, setPlayingId, outline: { jobRef: outlineJobRef, publish: setAuditioned } });
     }, []);
-    const state = { requestRef, setPlayingId, setAuditioned };
+    const state = { requestRef, setPlayingId, outline: { jobRef: outlineJobRef, publish: setAuditioned } };
     useEffect(() => {
         let previous = auditionOutputStore.value;
         return auditionOutputStore.subscribe((next) => {
@@ -504,6 +531,10 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
         playTone: (id, frequency, durationSec) =>
             playPreviewTone({ requestRef, setPlayingId }, id, frequency, durationSec),
         playFile: (id, file, schedule) => playPreviewFile({ requestRef, setPlayingId }, id, file, { schedule }),
-        stop: () => stopPreview({ requestRef, setPlayingId }),
+        // Leaving the tab also gives up a read that a Library stop left running.
+        stop: () => {
+            outlineJobRef.current?.release();
+            stopPreview({ requestRef, setPlayingId });
+        },
     };
 };

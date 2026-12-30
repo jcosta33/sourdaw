@@ -368,7 +368,6 @@ describe('LibraryBrowser', () => {
         const oneShot = screen.getByRole('option', { name: 'Sample B one shot' });
         expect(oneShot).toHaveFocus();
         expect(oneShot).toHaveAccessibleDescription(/source BPM.*unknown/i);
-        // The player stays with the first sample until its scheduled preview has been handed over.
         const player = await screen.findByRole('group', { name: 'Player, B one shot' });
         expect(player).toHaveTextContent(/source BPM is unknown/i);
         expect(sourceBpmFigure()).toHaveAccessibleName('Source BPM unknown, type to change');
@@ -402,13 +401,14 @@ describe('LibraryBrowser', () => {
         await screen.findByRole('group', { name: 'Player, B one shot' });
         expect(sourceBpmFigure()).toHaveAccessibleName('Source BPM unknown, type to change');
         toggleSync();
-        expect(screen.getByRole('button', { name: 'Play C rhythm' })).not.toHaveAttribute('tabindex', '-1');
+        expect(screen.getByRole('button', { name: 'Play B one shot' })).not.toHaveAttribute('tabindex', '-1');
+        expect(screen.getByRole('button', { name: 'Play C rhythm' })).toHaveAttribute('tabindex', '-1');
         fireEvent.keyDown(oneShot, { key: ' ' });
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
         expect(mocks.preview.prepareSync).toHaveBeenCalledTimes(2);
     });
 
-    it('keeps the selected Raw candidate when an earlier row action receives focus', () => {
+    it('moves the cursor to the row whose action receives focus with Sync off', () => {
         const state = createLibraryState({
             provider: 'browser',
             ext: 'wav',
@@ -429,10 +429,15 @@ describe('LibraryBrowser', () => {
         const lastRow = screen.getByRole('option', { name: 'Sample C' });
         expect(lastRow).toHaveFocus();
         const earlierAction = screen.getByRole('button', { name: 'Play B' });
-        expect(earlierAction).not.toHaveAttribute('tabindex', '-1');
+        expect(earlierAction).toHaveAttribute('tabindex', '-1');
+        expect(screen.getByRole('button', { name: 'Play C' })).not.toHaveAttribute('tabindex', '-1');
         act(() => earlierAction.focus());
-        expect(lastRow).toHaveAttribute('tabindex', '0');
-        expect(lastRow).toHaveAttribute('aria-selected', 'true');
+        const focusedRow = screen.getByRole('option', { name: 'Sample B' });
+        expect(focusedRow).toHaveAttribute('tabindex', '0');
+        expect(focusedRow).toHaveAttribute('aria-selected', 'true');
+        expect(lastRow).toHaveAttribute('tabindex', '-1');
+        expect(earlierAction).not.toHaveAttribute('tabindex', '-1');
+        expect(screen.getByRole('group', { name: 'Player, B' })).toBeInTheDocument();
     });
 
     it('drags only the row’s own Sync tempo and preserves a deliberate Raw drag', () => {

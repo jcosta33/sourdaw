@@ -1,5 +1,8 @@
 export type SourceBpmStatus = 'unknown' | 'invalid' | undefined;
 
+export const SOURCE_BPM_PROMPT = 'Enter a source BPM, 20 to 400';
+export const SOURCE_BPM_SHORT_PROMPT = 'Enter a BPM, 20 to 400';
+
 export function getSourceBpmStatus(enabled: boolean, draft: string, bpm: number | undefined): SourceBpmStatus {
     if (!enabled || bpm !== undefined) {
         return undefined;
@@ -13,6 +16,21 @@ export function sourceBpmMessage(status: SourceBpmStatus): string | undefined {
     }
     if (status === 'invalid') {
         return 'Source BPM is invalid. Enter a BPM from 20 to 400, or turn off Sync for Raw.';
+    }
+    return undefined;
+}
+
+/** What the player says of a source BPM it cannot use: an invalid draft always, a missing one once Sync needs it. */
+export function describeSourceBpmProblem(
+    status: SourceBpmStatus,
+    draft: string,
+    bpm: number | undefined
+): string | undefined {
+    if (status !== undefined) {
+        return sourceBpmMessage(status);
+    }
+    if (draft !== '' && bpm === undefined) {
+        return SOURCE_BPM_PROMPT;
     }
     return undefined;
 }

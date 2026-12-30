@@ -27,6 +27,21 @@ describe('DeviceKnob', () => {
         expect(screen.getByText('4.0:1')).toHaveClass('mt-0.5', 'whitespace-nowrap', 'font-mono', 'tabular-nums');
     });
 
+    it('draws a card knob at 36px with its lines set closer', () => {
+        render(<DeviceKnob size="card" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} />);
+
+        expect(knob().querySelector('[style*="conic-gradient"]')).toHaveStyle({ width: '36px', height: '36px' });
+        expect(screen.getByText('Ratio')).toHaveClass('mt-[5px]', 'leading-[14px]', 'text-[11px]');
+        expect(screen.getByText('4.0:1')).toHaveClass('mt-px', 'leading-[14px]', 'text-[11px]');
+    });
+
+    it.each(['panel-xs', 'panel-sm', 'panel', 'panel-lg'] as const)('keeps the line spacing of the %s size', (size) => {
+        render(<DeviceKnob size={size} name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} />);
+
+        expect(screen.getByText('Ratio')).toHaveClass('mt-[7px]', 'leading-[13px]');
+        expect(screen.getByText('4.0:1')).toHaveClass('mt-0.5', 'leading-[13px]');
+    });
+
     it('draws the knob at the panel size it is given', () => {
         render(<DeviceKnob size="panel-lg" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} />);
 
@@ -179,7 +194,7 @@ describe('DeviceKnob', () => {
                 <DeviceKnob {...base} className="p-4" />
                 {/* @ts-expect-error the name is the only label */}
                 <DeviceKnob {...base} label="Other" />
-                {/* @ts-expect-error only the panel sizes take a name and value */}
+                {/* @ts-expect-error only the device sizes take a name and value */}
                 <DeviceKnob {...base} size="md" />
             </>
         );

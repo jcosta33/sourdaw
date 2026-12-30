@@ -35,6 +35,8 @@ type SampleRowProps = {
     /** Asks for the peaks once the row is seen. */
     peaksRequest?: VisibleRequest;
     isPlaying: boolean;
+    /** The player under the list shows this sample's figures. */
+    isShownInPlayer: boolean;
     sourceBpmStatus?: SourceBpmStatus;
     onFocus?: () => void;
     actionTabIndex?: number;
@@ -329,12 +331,37 @@ function sampleRowName(sample: SampleRecord, songFit: SampleSongFit): string {
     return parts.filter(Boolean).join(', ');
 }
 
+function rowFillClassName(isOn: boolean): string {
+    if (isOn) {
+        return 'bg-choice-fill daw-forced-on';
+    }
+    return 'hover:bg-choice-fill-hover';
+}
+
+type SampleRowNameProps = {
+    name: string;
+    peaks: readonly number[] | undefined;
+    peaksRequest: VisibleRequest | undefined;
+    playing: boolean;
+};
+
+function SampleRowName({ name, peaks, peaksRequest, playing }: SampleRowNameProps): ReactElement {
+    const ref = useFirstVisible<HTMLSpanElement>(peaksRequest);
+    return (
+        <span ref={ref} className="mr-1 min-w-0 flex-1">
+            <span className="block truncate text-xs text-foreground">{name}</span>
+            {peaks ? <SampleWaveform size="row" peaks={peaks} playing={playing} /> : null}
+        </span>
+    );
+}
+
 export const SampleRow = ({
     sample,
     songFit,
     peaks,
     peaksRequest,
     isPlaying,
+    isShownInPlayer,
     sourceBpmStatus,
     onFocus,
     actionTabIndex,
@@ -349,20 +376,22 @@ export const SampleRow = ({
     tabIndex = -1,
     onKeyDown,
 }: SampleRowProps): ReactElement => {
-    const nameRef = useFirstVisible<HTMLSpanElement>(peaksRequest);
     const descriptionId = useId();
     const description = sourceBpmMessage(sourceBpmStatus);
+    const isCursor = tabIndex === 0;
+    const fillClassName = rowFillClassName(isPlaying || isShownInPlayer);
+
     return (
         <Row
             gap={1}
             className={cn(
-                'h-11 rounded px-1 hover:bg-choice-fill-hover relative cursor-grab active:cursor-grabbing group',
-                isPlaying && 'bg-choice-fill',
+                'h-11 rounded px-1 relative cursor-grab active:cursor-grabbing group',
+                fillClassName,
                 FOCUS_ROW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME
             )}
             role="option"
-            aria-selected={tabIndex === 0}
+            aria-selected={isCursor}
             aria-describedby={description ? descriptionId : undefined}
             onFocus={onFocus}
             aria-label={sampleRowName(sample, songFit)}
@@ -387,10 +416,7 @@ export const SampleRow = ({
                 onStop={onStop}
             />
 
-            <span ref={nameRef} className="mr-1 min-w-0 flex-1">
-                <span className="block truncate text-xs text-foreground">{sample.displayName}</span>
-                {peaks ? <SampleWaveform size="row" peaks={peaks} playing={isPlaying} /> : null}
-            </span>
+            <SampleRowName name={sample.displayName} peaks={peaks} peaksRequest={peaksRequest} playing={isPlaying} />
 
             {showBrowserDecodeWarnings && isBrowserDecodeRisky(sample.ext) ? (
                 <SampleRowDecodeWarning ext={sample.ext} />

@@ -23,7 +23,11 @@ function describeTempo(sourceBpm: number, songTempo: number): string {
     if (difference === 0) {
         return 'Same tempo';
     }
-    return difference < 0 ? `${-difference} BPM slower` : `${difference} BPM faster`;
+    if (difference > 0) {
+        return `${difference} BPM faster`;
+    }
+    const shortfall = -difference;
+    return `${shortfall} BPM slower`;
 }
 
 export function describeSampleFit({
@@ -35,21 +39,39 @@ export function describeSampleFit({
     songTempo: number;
     keyRelation: KeyRelation | undefined;
 }): SampleFitText {
-    const words = keyRelation === undefined ? undefined : KEY_WORDS[keyRelation];
-    return {
-        key: words?.key,
-        keyRest: words?.keyRest,
-        tempo: sourceBpm === undefined ? undefined : describeTempo(sourceBpm, songTempo),
-    };
+    let words: (typeof KEY_WORDS)[KeyRelation] | undefined;
+    if (keyRelation !== undefined) {
+        words = KEY_WORDS[keyRelation];
+    }
+    let tempo: string | undefined;
+    if (sourceBpm !== undefined) {
+        tempo = describeTempo(sourceBpm, songTempo);
+    }
+    return { key: words?.key, keyRest: words?.keyRest, tempo };
+}
+
+function formatSongTempo(songTempo: number): string {
+    if (Number.isInteger(songTempo)) {
+        return String(songTempo);
+    }
+    return songTempo.toFixed(1);
+}
+
+function formatShift(semitones: number): string {
+    if (semitones === 0) {
+        return '0.0';
+    }
+    const figure = semitones.toFixed(1);
+    if (semitones > 0) {
+        return `+${figure}`;
+    }
+    return figure;
 }
 
 /** What Sync does to a sample: the tempo it plays at and how far that moves its pitch. */
 export function describeSyncResult(sourceBpm: number, songTempo: number): string {
-    const tempo = Number.isInteger(songTempo) ? String(songTempo) : songTempo.toFixed(1);
     const semitones = Math.round(SEMITONES_PER_OCTAVE * Math.log2(songTempo / sourceBpm) * 10) / 10;
-    const sign = semitones > 0 ? '+' : '';
-    const shift = semitones === 0 ? '0.0' : `${sign}${semitones.toFixed(1)}`;
-    return `${tempo} BPM, ${shift} semitones`;
+    return `${formatSongTempo(songTempo)} BPM, ${formatShift(semitones)} semitones`;
 }
 
 /** Minutes, seconds and tenths, as `0:03.1`. */

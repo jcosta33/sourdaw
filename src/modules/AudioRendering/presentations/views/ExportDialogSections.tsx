@@ -1,11 +1,9 @@
 import { type ReactElement, useId } from 'react';
 
-import { Stack } from '#/components/layout';
-
 import { ExportDialogStatusSection, ToasterPatternsNotice } from './ExportDialogChrome';
-import { DeliveryTargetsSection, FormatsSection, LoudnessReportsSection } from './ExportDialogDeliverySections';
+import { DeliveryTargetsSection } from './ExportDialogDeliverySections';
 import { DEFAULT_EXPORT_TAIL_SECONDS } from './exportDialogDraft';
-import { FidelitySection } from './ExportDialogFidelitySection';
+import { IngredientsSection } from './ExportDialogIngredientsSection';
 import { ExportDialogRangeRow } from './ExportDialogRangeRow';
 import { type ExportDialogSessionView } from './exportDialogSessionTypes';
 import { ExportTailNotice } from './ExportDialogTailLabel';
@@ -26,14 +24,8 @@ export type ExportDialogSectionsProps = {
 /** Delivery targets beside ingredients, stacked once the window is too narrow for both. */
 const ExportDialogColumns = ({ draft, exporting }: { draft: ExportDialogDraftModel; exporting: boolean }) => (
     <div className="mt-2 grid shrink-0 grid-cols-1 items-start gap-x-5 gap-y-4 @min-[732px]:grid-cols-[216px_minmax(0,1fr)]">
-        <Stack gap={4}>
-            <DeliveryTargetsSection draft={draft} exporting={exporting} />
-            <LoudnessReportsSection draft={draft} exporting={exporting} />
-        </Stack>
-        <Stack gap={4} className="min-w-0">
-            <FormatsSection draft={draft} exporting={exporting} />
-            <FidelitySection draft={draft} exporting={exporting} />
-        </Stack>
+        <DeliveryTargetsSection draft={draft} exporting={exporting} />
+        <IngredientsSection draft={draft} exporting={exporting} />
     </div>
 );
 

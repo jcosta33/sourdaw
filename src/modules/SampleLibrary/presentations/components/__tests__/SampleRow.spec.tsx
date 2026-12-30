@@ -35,6 +35,7 @@ function focusClassesOf(element: Element | null, ignored: readonly string[] = []
 
 const baseProps = {
     songFit: { tempoFits: false, keyFits: false },
+    isShownInPlayer: false,
     showBrowserDecodeWarnings: false,
     onPlay: vi.fn(),
     onStop: vi.fn(),

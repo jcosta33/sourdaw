@@ -15,6 +15,8 @@ type SamplePlayerControlsProps = {
     output: ComponentProps<typeof AuditionOutputControl>;
     gain: number;
     onGainChange: (gain: number) => void;
+    /** The element that says why the source BPM cannot be used. */
+    sourceBpmProblemId: string | undefined;
 };
 
 export function SamplePlayerControls({
@@ -24,9 +26,16 @@ export function SamplePlayerControls({
     output,
     gain,
     onGainChange,
+    sourceBpmProblemId,
 }: SamplePlayerControlsProps): ReactElement {
     const syncNoteId = useId();
+    const syncResultId = useId();
+    const syncDescriptionIds = [syncNoteId, syncResultId, sourceBpmProblemId].filter((id) => id !== undefined);
     const level = Math.round(gain * 100);
+    let levelText = `${level}%`;
+    if (level === 0) {
+        levelText = 'Silent';
+    }
 
     return (
         <>
@@ -37,7 +46,7 @@ export function SamplePlayerControls({
                     active={sync}
                     aria-pressed={sync}
                     aria-label="Sync to project tempo"
-                    aria-describedby={syncNoteId}
+                    aria-describedby={syncDescriptionIds.join(' ')}
                     title={SYNC_NOTE}
                     onClick={() => onSyncChange(!sync)}
                 >
@@ -47,6 +56,7 @@ export function SamplePlayerControls({
                     {SYNC_NOTE}
                 </span>
                 <span
+                    id={syncResultId}
                     className="truncate text-[11px] leading-[14px] text-text-secondary tabular-nums"
                     title={syncResult}
                 >
@@ -57,7 +67,7 @@ export function SamplePlayerControls({
                 <AuditionOutputControl {...output} />
                 <Slider
                     aria-label="Audition level"
-                    aria-valuetext={level === 0 ? 'Silent' : `${level}%`}
+                    aria-valuetext={levelText}
                     min={0}
                     max={100}
                     step={1}

@@ -1,7 +1,9 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { vi } from 'vitest';
 
-import { type PeaksWorkerRequest, readSamplePeaks } from '../models/SamplePeaks';
+import { readSamplePeaks } from '#/utils/sampleOutline';
+
+import { type PeaksWorkerRequest } from '../models/SamplePeaks';
 
 export type DecodedSound = Pick<AudioBuffer, 'numberOfChannels' | 'getChannelData'>;
 
@@ -11,13 +13,14 @@ export function createSound(level: number): DecodedSound {
 }
 
 class PeaksWorkerDouble {
-    onmessage: ((event: { data: number[][] }) => void) | null = null;
+    onmessage: ((event: { data: (number[] | null)[] }) => void) | null = null;
     onerror: (() => void) | null = null;
     onmessageerror: (() => void) | null = null;
 
-    postMessage(request: PeaksWorkerRequest): void {
-        const data = request.sounds.map((channels) => readSamplePeaks(channels, request.count));
-        queueMicrotask(() => this.onmessage?.({ data }));
+    postMessage({ sounds, count }: PeaksWorkerRequest): void {
+        const { signal } = new AbortController();
+        const reading = Promise.all(sounds.map((channels) => readSamplePeaks(() => channels, count, signal)));
+        void reading.then((data) => this.onmessage?.({ data }));
     }
 
     terminate(): void {}

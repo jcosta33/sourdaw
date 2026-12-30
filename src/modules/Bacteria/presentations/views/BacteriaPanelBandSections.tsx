@@ -1,86 +1,13 @@
 import { type ReactElement } from 'react';
 
-import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { Row, Stack } from '#/components/layout';
 
-import { CrossoverDisplay } from '../components/CrossoverDisplay';
-import { FitRendererWidth } from '../components/FitRendererWidth';
-import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { type BacteriaPanelModel } from '../hooks/useBacteriaPanel';
 
 import { BandModuleControls } from './BacteriaPanelBandModuleSections';
-import { BandStrips, BChip, EFFECT_MODULES, K, SectionHeader } from './BacteriaPanelParts';
+import { BChip, EFFECT_MODULES, K, SectionHeader } from './BacteriaPanelParts';
 
 type BandsSectionProps = { panel: BacteriaPanelModel };
-
-const BandsMutationDeck = ({ panel }: BandsSectionProps): ReactElement => {
-    const { state } = panel;
-    const { moduleMeta } = panel;
-    return (
-        <Stack gap={3} className="bacteria-window p-3">
-            <SectionHeader
-                eyebrow="Mutation deck"
-                title={moduleMeta.label}
-                description={moduleMeta.hint}
-                detail={`Band ${state.activeBand + 1}`}
-            />
-            <FitRendererWidth maxWidth={560}>
-                {(width) => (
-                    <SpectrumAnalyzer
-                        width={width}
-                        height={88}
-                        crossoverFreqs={[
-                            state.patch.crossoverFreq1,
-                            state.patch.crossoverFreq2,
-                            state.patch.crossoverFreq3,
-                            state.patch.crossoverFreq4,
-                            state.patch.crossoverFreq5,
-                        ]}
-                        bandCount={state.patch.bandCount}
-                        showHeatmap
-                    />
-                )}
-            </FitRendererWidth>
-            <CrossoverDisplay
-                bandCount={state.patch.bandCount}
-                crossoverFreqs={[
-                    state.patch.crossoverFreq1,
-                    state.patch.crossoverFreq2,
-                    state.patch.crossoverFreq3,
-                    state.patch.crossoverFreq4,
-                    state.patch.crossoverFreq5,
-                ]}
-                crossoverMode={state.patch.crossoverMode}
-                activeBand={state.activeBand}
-                onBandSelect={panel.setActiveBand}
-                onCrossoverChange={panel.setCrossoverFreq}
-            />
-        </Stack>
-    );
-};
-
-const BandsStripTray = ({ panel }: BandsSectionProps): ReactElement => {
-    const { state } = panel;
-    return (
-        <Stack grow gap={3} className="bacteria-window min-h-0 p-3">
-            <Row justify="between" gap={3}>
-                <Stack gap={1}>
-                    <div className="text-micro uppercase tracking-[0.24em] text-muted-foreground">Band broth</div>
-                    <div className="text-[12px] font-medium text-foreground">Zoomed strips</div>
-                </Stack>
-                <DawPluginLed tone="mint">{state.patch.globalRouting.replace('-', ' ')}</DawPluginLed>
-            </Row>
-            <BandStrips state={state} onSelectBand={panel.setActiveBand} onParamChange={panel.setBandParamFromStrip} />
-        </Stack>
-    );
-};
-
-export const BandsHero = ({ panel }: BandsSectionProps): ReactElement => (
-    <Stack gap={2} className="gap-2.5 p-2.5">
-        <BandsMutationDeck panel={panel} />
-        <BandsStripTray panel={panel} />
-    </Stack>
-);
 
 const BandsModulePicker = ({ panel }: BandsSectionProps): ReactElement => (
     <Stack gap={3} className="bacteria-window p-3">

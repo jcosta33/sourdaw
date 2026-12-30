@@ -1,4 +1,4 @@
-import { readBufferChannels } from '../../models/SamplePeaks';
+import { readBufferChannels } from '#/utils/sampleOutline';
 
 const DECODE_SAMPLE_RATE = 44_100;
 

@@ -1,5 +1,7 @@
 import { type ReactElement } from 'react';
 
+import { type SampleOutline } from '#/utils/sampleOutline';
+
 import { formatPlayTime } from '../../models/SamplePlayerText';
 
 import { SampleWaveform } from './SampleWaveform';
@@ -7,8 +9,8 @@ import { SourceBpmField } from './SourceBpmField';
 
 type SamplePlayerScreenProps = {
     sample: { id: string; name: string };
-    /** Undefined until the sample's audio has been decoded. */
-    buffer: AudioBuffer | null;
+    /** Null until the sample's audio has been read. */
+    outline: SampleOutline | null;
     seconds: number;
     durationSec: number | undefined;
     keyLabel: { symbol: string; spoken: string } | undefined;
@@ -22,7 +24,7 @@ const CAPTION_CLASS_NAME = 'block text-[11px] leading-[14px] text-screen-label';
 
 export function SamplePlayerScreen({
     sample,
-    buffer,
+    outline,
     seconds,
     durationSec,
     keyLabel,
@@ -30,17 +32,23 @@ export function SamplePlayerScreen({
     onSourceBpmCommit,
     sourceBpmDescribedBy,
 }: SamplePlayerScreenProps): ReactElement {
-    const total = durationSec === undefined ? '-' : formatPlayTime(durationSec);
-    const played = durationSec ? Math.min(1, seconds / durationSec) : 0;
+    let total = '-';
+    let played = 0;
+    if (durationSec !== undefined) {
+        total = formatPlayTime(durationSec);
+    }
+    if (durationSec) {
+        played = Math.min(1, seconds / durationSec);
+    }
 
     return (
         <div className="daw-screen rounded pt-2 pb-[9px] text-screen-lit">
-            {buffer ? (
+            {outline ? (
                 <SampleWaveform
                     size="player"
-                    buffer={buffer}
+                    peaks={outline.peaks}
                     played={played}
-                    label={`${sample.name}, ${seconds.toFixed(1)} of ${buffer.duration.toFixed(1)} seconds played`}
+                    label={`${sample.name}, ${seconds.toFixed(1)} of ${outline.durationSec.toFixed(1)} seconds played`}
                 />
             ) : (
                 <div className="h-12" />

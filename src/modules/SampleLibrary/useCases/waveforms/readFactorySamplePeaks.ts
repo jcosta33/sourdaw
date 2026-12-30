@@ -1,7 +1,8 @@
 import { getAudioContext, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { renderFactorySamples } from '#/modules/FactorySynthesis/useCases';
+import { readBufferChannels } from '#/utils/sampleOutline';
 
-import { ROW_PEAK_COUNT, readBufferChannels } from '../../models/SamplePeaks';
+import { ROW_PEAK_COUNT } from '../../models/SamplePeaks';
 import { reduceSamplePeaks } from '../../repositories/libraryPeaks/reduceSamplePeaks';
 
 // One render serves every factory row, and only its peaks are kept.
