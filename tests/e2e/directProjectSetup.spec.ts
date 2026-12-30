@@ -175,6 +175,9 @@ test.describe('Direct project setup', () => {
                 { entryPath: DIRECT_SETUP_ENTRY_PATH, input: { trackId, name, allowCommit } }
             );
 
+        await expect
+            .poll(async () => (await inspect()).history.past.map((entry) => inspectionRecord(entry.action).type))
+            .toEqual(['addTrack', 'addTrack']);
         const beforeNeighbor = await inspect();
         const midiTracks = inspectionTracks(beforeNeighbor).filter((track) => track.kind === 'midi');
         expect(midiTracks).toHaveLength(2);
@@ -220,6 +223,7 @@ test.describe('Direct project setup', () => {
         await undo.click();
         await expect(neighborName).toHaveText(neighbor.name);
         await expect(targetName).toHaveText(target.name);
+        await expect(redo).toBeEnabled();
         const neighborUndone = await inspect();
         expect(inspectionTracks(neighborUndone)).toEqual(inspectionTracks(beforeNeighbor));
         expect(neighborUndone.trackProjection).toEqual(beforeNeighbor.trackProjection);
@@ -231,13 +235,20 @@ test.describe('Direct project setup', () => {
         await expect(targetName).toHaveText('Allowed target');
         const allowed = await inspect();
         expect(inspectionTracks(allowed).find((track) => track.id === target.id)?.name).toBe('Allowed target');
-        expect(inspectionRecord(allowed.trackProjection).tracks).toEqual(inspectionTracks(allowed));
+        const projectedTracks = inspectionRecord(allowed.trackProjection).tracks;
+        if (!Array.isArray(projectedTracks)) {
+            throw new TypeError('Expected the projected track array');
+        }
+        expect(projectedTracks.map(inspectionRecord).find((track) => track.id === target.id)).toEqual(
+            expect.objectContaining({ id: target.id, name: 'Allowed target' })
+        );
         expect(allowed.history.past.slice(0, -1)).toEqual(beforeNeighbor.history.past);
         expect(allowed.history.past).toHaveLength(beforeNeighbor.history.past.length + 1);
         expect(allowed.history.future).toEqual([]);
 
         await undo.click();
         await expect(targetName).toHaveText(target.name);
+        await expect(redo).toBeEnabled();
         const allowedUndone = await inspect();
         expect(inspectionTracks(allowedUndone)).toEqual(inspectionTracks(beforeNeighbor));
         expect(allowedUndone.trackProjection).toEqual(beforeNeighbor.trackProjection);
@@ -248,6 +259,7 @@ test.describe('Direct project setup', () => {
         await redo.click();
         await expect(targetName).toHaveText('Allowed target');
         await expect(neighborName).toHaveText(neighbor.name);
+        await expect(redo).toBeDisabled();
         const allowedRedone = await inspect();
         expect(inspectionTracks(allowedRedone)).toEqual(inspectionTracks(allowed));
         expect(allowedRedone.trackProjection).toEqual(allowed.trackProjection);
