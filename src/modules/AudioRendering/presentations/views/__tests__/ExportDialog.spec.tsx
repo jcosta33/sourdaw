@@ -1968,7 +1968,7 @@ describe('ExportDialog', () => {
             expect(name).toHaveClass('text-label-unavailable');
         }
         finishRestore?.();
-        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(mocks.exportStems).toHaveBeenCalledTimes(1));
     });
 
     describe('the Whole project range', () => {
