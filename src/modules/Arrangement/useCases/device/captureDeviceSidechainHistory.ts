@@ -37,6 +37,7 @@ type CandidatePublicationInput = {
     target: Target;
     expected: ReturnType<typeof readStagedCandidate> | undefined;
     restoredRoutes: readonly SidechainRouteSnapshot[] | undefined;
+    validatesRecordedTarget: boolean;
     trackObjectId: string | undefined;
     recordReplacement: RecordReplacementOwner | undefined;
 };
@@ -238,16 +239,27 @@ function readCandidateStockRows(document: Readonly<Record<string, unknown>>) {
 
 function validateRestoredRoutes(
     document: Readonly<Record<string, unknown>>,
-    declared: readonly SidechainRouteSnapshot[] | undefined
+    declared: readonly SidechainRouteSnapshot[] | undefined,
+    target: Target,
+    validatesRecordedTarget: boolean
 ): string | null {
-    if (!declared || declared.length === 0) {
+    if (!declared || (declared.length === 0 && !validatesRecordedTarget)) {
         return null;
     }
     const candidateRows = readCandidateStockRows(document);
     if (!candidateRows) {
         return 'The restored sidechain routing dependencies are unreadable';
     }
-    const surviving = candidateRows.filter((candidate) => declared.some((route) => route.id === candidate.id));
+    const surviving = candidateRows.filter((candidate) => {
+        if (declared.some((route) => route.id === candidate.id)) {
+            return true;
+        }
+        return (
+            validatesRecordedTarget &&
+            candidate.targetTrackId === target.trackId &&
+            candidate.targetDeviceId === target.deviceId
+        );
+    });
     if (surviving.length === 0) {
         return null;
     }
@@ -269,6 +281,7 @@ function validateCandidatePublication({
     target,
     expected,
     restoredRoutes,
+    validatesRecordedTarget,
     trackObjectId,
     recordReplacement,
 }: CandidatePublicationInput): string | null {
@@ -276,7 +289,7 @@ function validateCandidatePublication({
     if (!expected || !candidate || !valuesEqual(expected, candidate)) {
         return 'The device sidechain edit did not reach its recorded owners';
     }
-    const routeRefusal = validateRestoredRoutes(document, restoredRoutes);
+    const routeRefusal = validateRestoredRoutes(document, restoredRoutes, target, validatesRecordedTarget);
     if (routeRefusal) {
         return routeRefusal;
     }
@@ -286,7 +299,8 @@ function validateCandidatePublication({
 export function captureDeviceSidechainHistory(
     target: Target,
     isHistoryCurrent?: () => boolean,
-    restoredRoutes?: readonly SidechainRouteSnapshot[]
+    restoredRoutes?: readonly SidechainRouteSnapshot[],
+    validatesRecordedTarget = false
 ) {
     const root = getCrdtDoc('root');
     const identity = captureProjectRootIdentity();
@@ -340,6 +354,7 @@ export function captureDeviceSidechainHistory(
                     target,
                     expected,
                     restoredRoutes,
+                    validatesRecordedTarget,
                     trackObjectId: source.owner?.trackObjectId,
                     recordReplacement,
                 });

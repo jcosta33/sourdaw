@@ -134,7 +134,12 @@ function captureSidechainRestoreValidation(action: RestoreDeviceAction, context:
         return undefined;
     }
     const target = { trackId: action.payload.trackId, deviceId: action.payload.deviceSnapshot.id };
-    const guard = captureDeviceSidechainHistory(target, undefined, action.payload.sidechainRouteSnapshots);
+    const guard = captureDeviceSidechainHistory(
+        target,
+        undefined,
+        action.payload.sidechainRouteSnapshots,
+        context?.replaysRecordedHistory === true
+    );
     const { removedOwner } = action.payload;
     const rebind = context?.rebindDeviceHistory;
     if (!removedOwner || !rebind) {
