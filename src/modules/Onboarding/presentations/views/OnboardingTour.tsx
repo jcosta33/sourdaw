@@ -231,7 +231,7 @@ const TourCard = ({ spotlight, viewport, children }: TourCardProps): ReactElemen
     const cardRef = useRef<HTMLDivElement>(null);
     const [size, setSize] = useState<Size>({ width: 0, height: 0 });
 
-    // The height follows the step's text, so every render measures before it is painted.
+    // The step's text and the window decide the card's size, so a change to either is measured before it is painted.
     useLayoutEffect(() => {
         if (cardRef.current === null) {
             return;
@@ -240,7 +240,7 @@ const TourCard = ({ spotlight, viewport, children }: TourCardProps): ReactElemen
         if (width !== size.width || height !== size.height) {
             setSize({ width, height });
         }
-    });
+    }, [children, viewport, size.width, size.height]);
 
     return (
         <div
