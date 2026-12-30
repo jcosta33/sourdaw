@@ -422,8 +422,8 @@ describe('master native analysis selection and pump', () => {
         mocks.readPcm.mockImplementationOnce((_maxFrames: number, left: Float32Array, right: Float32Array) =>
             Promise.resolve(writePcmResult(left, right, 4, 48_000, 0.125))
         );
-        const { getNativeMasterDisplayAnalysers, hasRecentNativeMasterPcm } =
-            await import('../nativeMasterDisplayFeed');
+        const { getNativeMasterDisplayAnalysers } = await import('../nativeMasterDisplayFeed');
+        const { hasRecentNativeMasterPcm } = await import('../hasRecentNativeMasterPcm');
 
         expect(getNativeMasterDisplayAnalysers()).toBe(composite);
         expect(hasRecentNativeMasterPcm()).toBe(false);
@@ -475,8 +475,8 @@ describe('master native analysis selection and pump', () => {
         mocks.readPcm.mockImplementationOnce((_maxFrames: number, left: Float32Array, right: Float32Array) =>
             Promise.resolve(writePcmResult(left, right, 4, 48_000, 0.125))
         );
-        const { getNativeMasterDisplayAnalysers, hasRecentNativeMasterPcm } =
-            await import('../nativeMasterDisplayFeed');
+        const { getNativeMasterDisplayAnalysers } = await import('../nativeMasterDisplayFeed');
+        const { hasRecentNativeMasterPcm } = await import('../hasRecentNativeMasterPcm');
         getNativeMasterDisplayAnalysers();
         const header = leftRingHeader(composite.ring);
         await driveTicksUntil(lastTick(), () => Atomics.load(header, 0) === 4);

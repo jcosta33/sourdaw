@@ -15,7 +15,6 @@ import { readAudioEngine } from './readAudioEngine';
 const NATIVE_MASTER_PCM_FEED_ID = 'audio-engine/native-master-pcm-display';
 const MAX_POLL_FRAMES = 8_192;
 const PUMP_IDLE_TIMEOUT_MS = 250;
-const PCM_RECENT_MS = 250;
 const RESET_WARN_INTERVAL_MS = 10_000;
 
 function isPumpIdle(): boolean {
@@ -192,14 +191,6 @@ function startPump(composite: MasterDisplayAnalysers): void {
     composite.ring.flush();
     state.lastPcmWriteAt = null;
     animationScheduler.register(NATIVE_MASTER_PCM_FEED_ID, pollMasterPcmOnce);
-}
-
-/**
- * Whether native PCM was lately written towards the composite. Until it is, after a start or a flush,
- * the composite's analysers hear nothing of the native output.
- */
-export function hasRecentNativeMasterPcm(): boolean {
-    return state.lastPcmWriteAt !== null && performance.now() - state.lastPcmWriteAt <= PCM_RECENT_MS;
 }
 
 /**

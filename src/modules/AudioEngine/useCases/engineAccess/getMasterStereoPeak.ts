@@ -4,7 +4,8 @@ import { readNativeEngineMasterPeak } from '../livePlayback/readNativeEngineMast
 
 import { createMeterFrameReader } from './createMeterFrameReader';
 import { getMasterPeakLevel } from './getMasterPeakLevel';
-import { getNativeMasterDisplayAnalysers, hasRecentNativeMasterPcm } from './nativeMasterDisplayFeed';
+import { hasRecentNativeMasterPcm } from './hasRecentNativeMasterPcm';
+import { getNativeMasterDisplayAnalysers } from './nativeMasterDisplayFeed';
 import { readAudioEngine } from './readAudioEngine';
 
 type MasterStereoPeak = { left: number; right: number };

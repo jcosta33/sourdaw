@@ -57,6 +57,9 @@ const feed = vi.hoisted(() => ({ composite: null as unknown, pcmRecent: false })
 
 vi.mock('../nativeMasterDisplayFeed', () => ({
     getNativeMasterDisplayAnalysers: () => feed.composite,
+}));
+
+vi.mock('../hasRecentNativeMasterPcm', () => ({
     hasRecentNativeMasterPcm: () => feed.pcmRecent,
 }));
 
