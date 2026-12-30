@@ -9,7 +9,7 @@ import { tokenSource } from '#/styles/tokenSource';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DevicePanelGallery } from './ControlGalleryDevicePanel';
-import { LedGallery, SliderGallery } from './ControlGalleryLevels';
+import { InfoTipGallery, LedGallery, SliderGallery } from './ControlGalleryLevels';
 import { GallerySection } from './ControlGallerySection';
 import { SidebarControlGallery } from './ControlGallerySidebar';
 import { SWATCHES } from './controlGallerySwatches';
@@ -561,6 +561,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <FaderGallery />
                 <ToggleGallery />
                 <ChoiceBoxGallery />
+                <InfoTipGallery />
                 <ButtonGallery />
                 <KeySlotGallery />
                 <RowGallery />

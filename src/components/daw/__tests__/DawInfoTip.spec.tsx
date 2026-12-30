@@ -1,0 +1,246 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
+import { TooltipProvider } from '#/components/ui/tooltip';
+
+import { DawInfoTip } from '../DawInfoTip';
+
+// The shared setup stubs the tooltip out; these cases observe the real one.
+vi.unmock('#/components/ui/tooltip');
+
+const FACT = 'Lossy, smaller files.';
+/** Longer than any case runs, so a tip that opens was not opened by hover. */
+const NEVER_BY_HOVER = 60_000;
+
+const tip = <DawInfoTip about="Ogg">{FACT}</DawInfoTip>;
+const icon = () => screen.getByRole('button', { name: 'About Ogg' });
+const shown = () => screen.queryByRole('tooltip');
+
+function renderTip(ui = tip, delayDuration = NEVER_BY_HOVER) {
+    return render(<TooltipProvider delayDuration={delayDuration}>{ui}</TooltipProvider>);
+}
+
+/** The layer that closes the tip on a press or Escape starts listening a task after it opens. */
+const nextTask = () => act(() => vi.advanceTimersByTimeAsync(0));
+
+/** The events a browser sends for a mouse press on a button, in its order. */
+function press(target: HTMLElement): void {
+    const mouse = { pointerType: 'mouse', pointerId: 1 };
+    fireEvent.pointerMove(target, mouse);
+    fireEvent.pointerDown(target, mouse);
+    fireEvent.mouseDown(target);
+    act(() => target.focus());
+    fireEvent.pointerUp(target, mouse);
+    fireEvent.mouseUp(target);
+    fireEvent.click(target, { detail: 1 });
+}
+
+/** The events a browser sends for a tap, in its order. */
+function tap(target: HTMLElement): void {
+    const finger = { pointerType: 'touch', pointerId: 2 };
+    fireEvent.pointerDown(target, finger);
+    fireEvent.pointerUp(target, finger);
+    fireEvent.pointerLeave(target, finger);
+    fireEvent.mouseDown(target);
+    act(() => target.focus());
+    fireEvent.mouseUp(target);
+    fireEvent.click(target, { detail: 1 });
+}
+
+async function hover(target: HTMLElement): Promise<void> {
+    fireEvent.pointerMove(target, { pointerType: 'mouse' });
+    await screen.findByRole('tooltip');
+}
+
+/** The pointer leaves the icon and then moves far from both it and the tip. */
+function moveAway(target: HTMLElement): void {
+    fireEvent.pointerLeave(target, { pointerType: 'mouse', clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(document.body, { pointerType: 'mouse', clientX: 900, clientY: 10 });
+}
+
+function tabTo(target: HTMLElement): void {
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => target.focus());
+}
+
+describe('DawInfoTip', () => {
+    // Fake timeouts that still pass with real time, so the queries' own waiting keeps working.
+    beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('is a plain button named for what it is about, with no tip until asked', () => {
+        renderTip();
+
+        expect(icon()).toHaveAttribute('type', 'button');
+        expect(shown()).toBeNull();
+        expect(icon()).not.toHaveAccessibleDescription();
+    });
+
+    it('opens on hover and closes when the pointer moves away', async () => {
+        renderTip(tip, 0);
+
+        await hover(icon());
+        expect(shown()).toHaveTextContent(FACT);
+
+        moveAway(icon());
+        expect(shown()).toBeNull();
+    });
+
+    it('opens on keyboard focus and closes when focus moves on', () => {
+        renderTip(
+            <>
+                {tip}
+                <button type="button">Next</button>
+            </>
+        );
+
+        const next = screen.getByRole('button', { name: 'Next' });
+        tabTo(icon());
+        expect(shown()).toHaveTextContent(FACT);
+        expect(icon()).toHaveAccessibleDescription(FACT);
+
+        act(() => next.focus());
+        expect(shown()).toBeNull();
+
+        press(icon());
+        act(() => next.focus());
+        expect(shown()).toBeNull();
+    });
+
+    it('opens on a mouse press, and stays open when the pointer moves away', () => {
+        renderTip();
+
+        press(icon());
+        moveAway(icon());
+
+        expect(shown()).toHaveTextContent(FACT);
+        expect(icon()).toHaveAccessibleDescription(FACT);
+    });
+
+    it('opens on a tap and stays open', async () => {
+        renderTip();
+
+        tap(icon());
+        await nextTask();
+
+        expect(shown()).toHaveTextContent(FACT);
+    });
+
+    it('keeps a tip that hover opened showing while it is pressed, and after', async () => {
+        renderTip(tip, 0);
+        await hover(icon());
+        await nextTask();
+
+        fireEvent.pointerDown(icon(), { pointerType: 'mouse', pointerId: 1 });
+        expect(shown()).not.toBeNull();
+
+        fireEvent.pointerUp(icon(), { pointerType: 'mouse', pointerId: 1 });
+        fireEvent.click(icon(), { detail: 1 });
+        moveAway(icon());
+        expect(shown()).toHaveTextContent(FACT);
+    });
+
+    it('closes on a second press', async () => {
+        renderTip();
+        press(icon());
+        await nextTask();
+
+        press(icon());
+
+        expect(shown()).toBeNull();
+    });
+
+    it('toggles on the click that Enter and Space send, and leaves the keys themselves alone', () => {
+        renderTip();
+        tabTo(icon());
+        fireEvent.click(icon());
+        expect(shown()).not.toBeNull();
+
+        expect(fireEvent.keyDown(icon(), { key: 'Enter' })).toBe(true);
+        fireEvent.click(icon());
+        expect(shown()).toBeNull();
+
+        expect(fireEvent.keyDown(icon(), { key: ' ' })).toBe(true);
+        fireEvent.click(icon());
+        expect(shown()).toHaveTextContent(FACT);
+    });
+
+    it('closes on a press elsewhere that leaves focus where it is', async () => {
+        renderTip(
+            <>
+                {tip}
+                <p>Elsewhere</p>
+            </>
+        );
+        press(icon());
+        await nextTask();
+
+        fireEvent.pointerDown(screen.getByText('Elsewhere'), { pointerType: 'mouse' });
+
+        expect(shown()).toBeNull();
+        expect(icon()).toHaveFocus();
+    });
+
+    it('closes on Escape before the dialog it stands in does, keeping focus', async () => {
+        const onOpenChange = vi.fn();
+        renderTip(
+            <Dialog open onOpenChange={onOpenChange}>
+                <DialogContent aria-describedby={undefined}>
+                    <DialogTitle>Export</DialogTitle>
+                    <button type="button">First</button>
+                    {tip}
+                </DialogContent>
+            </Dialog>
+        );
+        await nextTask();
+        press(icon());
+        await nextTask();
+
+        fireEvent.keyDown(icon(), { key: 'Escape' });
+
+        expect(shown()).toBeNull();
+        expect(onOpenChange).not.toHaveBeenCalled();
+        expect(icon()).toHaveFocus();
+
+        fireEvent.keyDown(icon(), { key: 'Escape' });
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('does not choose the radio whose label it stands in', () => {
+        renderTip(
+            <label>
+                <input type="radio" name="format" />
+                Ogg format {tip}
+            </label>
+        );
+
+        press(icon());
+        expect(screen.getByRole('radio')).not.toBeChecked();
+
+        fireEvent.click(screen.getByText('Ogg format', { exact: false }));
+        expect(screen.getByRole('radio')).toBeChecked();
+    });
+
+    it('keeps a press on the icon or on the tip text from reaching a clickable row', () => {
+        const chooseRow = vi.fn();
+        renderTip(
+            <div role="row" tabIndex={0} onClick={chooseRow} onKeyDown={() => {}}>
+                {tip}
+            </div>
+        );
+
+        press(icon());
+        const text = screen.getByRole('tooltip');
+        // A prevented pointer press leaves focus on the icon, whose blur would close the tip.
+        expect(fireEvent.pointerDown(text, { pointerType: 'mouse' })).toBe(false);
+        fireEvent.click(text);
+
+        expect(chooseRow).not.toHaveBeenCalled();
+        expect(shown()).toHaveTextContent(FACT);
+    });
+});
