@@ -16,6 +16,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
+import { MENU_READABLE_TEXT_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
@@ -704,6 +705,13 @@ describe.each(THEMES)('unavailable label contrast in %s', (theme) => {
 
         expect(asLoud).toEqual([]);
         expect(shortfalls(theme, unavailable, grounds, 3)).toEqual([]);
+    });
+
+    it('keeps what stays readable in an unavailable menu entry at 4.5:1 or better on the menu', () => {
+        expect(MENU_READABLE_TEXT_CLASS_NAME.split(' ')).toContain('text-text-secondary!');
+        const readable = tokenColor(theme, '--color-text-secondary');
+
+        expect(shortfalls(theme, readable, choiceGrounds(theme), 4.5)).toEqual([]);
     });
 });
 

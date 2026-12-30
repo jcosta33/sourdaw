@@ -18,7 +18,7 @@ import { pluginScanStore, defaultPluginScanState } from '#/modules/PluginHost/st
 import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
 import { getPlatformCapabilities, DISABLED_REASONS } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
-import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
+import { MENU_PANEL_CLASS_NAME, MENU_READABLE_TEXT_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { menuBtnClass } from '#/utils/UI/contextMenuStyles';
 
 type BuiltinDeviceItemsProps = {
@@ -58,7 +58,9 @@ const ExternalDeviceItems = ({ trackId }: { trackId: string }): ReactElement => 
                     <DawMenuDisabledRow
                         icon={<Monitor className="size-3 shrink-0 text-label-unavailable" aria-hidden="true" />}
                     >
-                        {hasNativePlugins ? 'No plugins found — scan first' : 'Desktop app required'}
+                        <span className={MENU_READABLE_TEXT_CLASS_NAME}>
+                            {hasNativePlugins ? 'No plugins found — scan first' : 'Desktop app required'}
+                        </span>
                     </DawMenuDisabledRow>
                 </TooltipTrigger>
                 <TooltipContent side="left">
