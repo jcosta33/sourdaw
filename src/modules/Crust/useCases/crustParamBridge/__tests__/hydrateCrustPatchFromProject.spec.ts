@@ -122,6 +122,22 @@ describe('hydrateCrustPatchFromProject disclosure', () => {
         });
     });
 
+    it('restores sparse choices and switches when peer state removes their saved values', () => {
+        setCrustParam('a', 'style', 'loud');
+        setCrustParam('a', 'algorithm', 'wall');
+        setCrustParam('a', 'satAlgorithm', 'tape');
+        setCrustParam('a', 'attackAuto', false);
+
+        hydrateCrustPatchFromProject('a');
+
+        expect(getCrustState('a').patch).toMatchObject({
+            style: DEFAULT_CRUST_PATCH.style,
+            algorithm: DEFAULT_CRUST_PATCH.algorithm,
+            satAlgorithm: DEFAULT_CRUST_PATCH.satAlgorithm,
+            attackAuto: DEFAULT_CRUST_PATCH.attackAuto,
+        });
+    });
+
     it('preserves an explicitly owned sparse preview while hydrating other defaults', () => {
         setCrustParam('a', 'ceiling', -9);
         hydrateCrustPatchFromProject('a', new Map([['gain', 6]]));
