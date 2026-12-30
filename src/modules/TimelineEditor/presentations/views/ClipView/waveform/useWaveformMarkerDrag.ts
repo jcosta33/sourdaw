@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { addManualWarpMarker, removeWarpMarker } from '#/modules/Arrangement/useCases';
+import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { watchDragEscape } from '../../../helpers/watchDragEscape';
 import { MARKER_REACH } from '../../../helpers/waveformGrips';
@@ -27,6 +28,7 @@ type HeldPass = PlacedMarker<WaveformWarpState['markers'][number]>['pass'];
 
 type WaveformMarkerDragState = {
     id: string;
+    pointerId: number;
     startX: number;
     held: HeldPass;
     warpedBeat: number | null;
@@ -87,6 +89,12 @@ const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: Poin
     if (event.button !== 0) {
         return;
     }
+    // A grip's drag keeps the editor to itself; a press on another marker still takes over from a marker's.
+    if (context.draggingMarkerRef.current === null && isDragGestureActive()) {
+        // Nor may the press move the focus, which would end the grip's drag.
+        event.preventDefault();
+        return;
+    }
     // Only the double-click that closes a drag is ignored, so every new press starts afresh.
     context.didDragRef.current = false;
     const pointer = readPointer(context.canvasRef.current, event);
@@ -100,7 +108,8 @@ const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: Poin
     const { id } = hit.marker;
     context.leftBeatRef.current -= context.shiftBeats;
     context.markerDrag.begin(id);
-    context.draggingMarkerRef.current = { id, startX: pointer.x, held: hit.pass, warpedBeat: null };
+    const { pointerId } = event;
+    context.draggingMarkerRef.current = { id, pointerId, startX: pointer.x, held: hit.pass, warpedBeat: null };
     context.setHeld(hit.pass);
     (event.target as HTMLCanvasElement).setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -110,14 +119,15 @@ const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: Poin
 
 const handleMarkerPointerMove = (context: WaveformMarkerDragContext, event: PointerEvent<HTMLCanvasElement>): void => {
     const drag = context.draggingMarkerRef.current;
-    if (!drag) {
+    if (!drag || drag.pointerId !== event.pointerId) {
         return;
     }
     const { x } = readPointer(context.canvasRef.current, event);
     if (Math.abs(x - drag.startX) > DRAG_THRESHOLD) {
         context.didDragRef.current = true;
     }
-    if (context.didDragRef.current) {
+    // A drag that has moved keeps following, even when a second press has started the double-click test afresh.
+    if (context.didDragRef.current || drag.warpedBeat !== null) {
         const pointedBeat = beatUnder(context, context.leftBeatRef.current, x) - drag.held.originBeat;
         const newBeat = Math.max(drag.held.firstFileBeat, Math.min(drag.held.lastFileBeat, pointedBeat));
         drag.warpedBeat = newBeat;
@@ -164,6 +174,9 @@ const finishMarkerDrag = (context: WaveformMarkerDragContext): void => {
     context.markerDrag.release(drag.id);
 };
 
+const isDragPointer = (context: WaveformMarkerDragContext, event: PointerEvent<HTMLCanvasElement>): boolean =>
+    context.draggingMarkerRef.current?.pointerId === event.pointerId;
+
 const handleMarkerDoubleClick = (context: WaveformMarkerDragContext, event: MouseEvent<HTMLCanvasElement>): void => {
     const pointer = readPointer(context.canvasRef.current, event);
     if (!context.warpState.enabled || context.didDragRef.current || !pointer.inWave) {
@@ -188,8 +201,8 @@ export const useWaveformMarkerDrag = (
     isDraggingMarker: boolean;
     handlePointerDown: (event: PointerEvent<HTMLCanvasElement>) => void;
     handlePointerMove: (event: PointerEvent<HTMLCanvasElement>) => void;
-    finishMarkerDrag: () => void;
-    cancelMarkerDrag: () => void;
+    finishMarkerDrag: (event: PointerEvent<HTMLCanvasElement>) => void;
+    cancelMarkerDrag: (event: PointerEvent<HTMLCanvasElement>) => void;
     handleDoubleClick: (event: MouseEvent<HTMLCanvasElement>) => void;
 } => {
     const { clipId, timeline } = options;
@@ -229,8 +242,16 @@ export const useWaveformMarkerDrag = (
         isDraggingMarker: held !== null,
         handlePointerDown: (event) => handleMarkerPointerDown(context, event),
         handlePointerMove: (event) => handleMarkerPointerMove(context, event),
-        finishMarkerDrag: () => finishMarkerDrag(context),
-        cancelMarkerDrag: () => cancelMarkerDrag(context),
+        finishMarkerDrag: (event) => {
+            if (isDragPointer(context, event)) {
+                finishMarkerDrag(context);
+            }
+        },
+        cancelMarkerDrag: (event) => {
+            if (isDragPointer(context, event)) {
+                cancelMarkerDrag(context);
+            }
+        },
         handleDoubleClick: (event) => handleMarkerDoubleClick(context, event),
     };
 };

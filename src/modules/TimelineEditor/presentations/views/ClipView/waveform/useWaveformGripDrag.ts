@@ -3,6 +3,7 @@ import { type KeyboardEvent, type PointerEvent, type RefObject, useEffect, useRe
 import { type Clip } from '#/modules/Arrangement/stores';
 import { getClipEndLimit } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { watchDragEscape } from '../../../helpers/watchDragEscape';
 import {
@@ -103,7 +104,8 @@ const handlePointerDown = (
     }
     // Before the second pointer is turned away, so that it takes no focus from the dragged grip.
     event.preventDefault();
-    if (context.dragRef.current) {
+    // One drag at a time: a marker's drag is as live as a grip's.
+    if (context.dragRef.current || isDragGestureActive()) {
         return;
     }
     const point = readPoint(context, event);
@@ -220,6 +222,8 @@ export type WaveformGripDrag = {
     cancelPointer: (event: PointerEvent<HTMLElement>) => void;
     handleBlur: (kind: GripKind) => void;
     handleKeyDown: (kind: GripKind, event: KeyboardEvent<HTMLElement>) => boolean;
+    /** Gives up whatever drag there is, without an edit. */
+    end: () => void;
 };
 
 export const useWaveformGripDrag = (options: UseWaveformGripDragOptions): WaveformGripDrag => {
@@ -263,5 +267,6 @@ export const useWaveformGripDrag = (options: UseWaveformGripDragOptions): Wavefo
         cancelPointer: (event) => cancelPointer(context, event),
         handleBlur: (kind) => handleBlur(context, kind),
         handleKeyDown: (kind, event) => handleKeyDown(context, kind, event),
+        end: () => showDrag(context, null),
     };
 };

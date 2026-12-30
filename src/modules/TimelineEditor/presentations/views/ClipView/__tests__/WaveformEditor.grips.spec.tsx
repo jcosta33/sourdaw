@@ -386,12 +386,88 @@ describe('WaveformEditor grips', () => {
         });
         renderClip();
         const canvas = screen.getByLabelText('Waveform editor');
+        // The edge grip keeps to its drawn box, so its margin lies over none of the marker's reach.
+        expect(pressBox('Clip start')).toEqual(['160px', '84px', '4px', '22px']);
 
         fireEvent.pointerDown(canvas, { clientX: 4 * BEAT, clientY: 22, pointerId: POINTER });
         fireEvent.pointerMove(canvas, { clientX: 5 * BEAT, clientY: 22, pointerId: POINTER });
         fireEvent.pointerUp(canvas, { pointerId: POINTER });
 
         expect(commitWarpMarkerBeatDrag).toHaveBeenCalledWith({ clipId: 'clip-a', markerId: 'm1', warpedBeat: 1 });
+    });
+
+    it('takes no marker press while a grip is dragged', () => {
+        warpAt(true, [4]);
+        renderClip();
+        const canvas = screen.getByLabelText('Waveform editor');
+
+        const element = dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+        fireEvent.pointerDown(canvas, { clientX: 8 * BEAT, clientY: 60, pointerId: 8 });
+        fireEvent.pointerMove(canvas, { clientX: 9 * BEAT, clientY: 60, pointerId: 8 });
+        fireEvent.pointerUp(canvas, { pointerId: 8 });
+        release(element);
+
+        expect(commitWarpMarkerBeatDrag).not.toHaveBeenCalled();
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 2 })]);
+    });
+
+    it('takes no grip press while a marker is dragged', () => {
+        warpAt(true, [4]);
+        renderClip();
+        const canvas = screen.getByLabelText('Waveform editor');
+
+        fireEvent.pointerDown(canvas, { clientX: 8 * BEAT, clientY: 60, pointerId: 8 });
+        fireEvent.pointerMove(canvas, { clientX: 9 * BEAT, clientY: 60, pointerId: 8 });
+        release(dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y));
+        fireEvent.pointerUp(canvas, { pointerId: 8 });
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a marker drag to its own pointer', () => {
+        warpAt(true, [4]);
+        renderClip();
+        const canvas = screen.getByLabelText('Waveform editor');
+        const other = { clientX: 2 * BEAT, clientY: 60, pointerId: 9 };
+
+        fireEvent.pointerDown(canvas, { clientX: 8 * BEAT, clientY: 60, pointerId: 8 });
+        fireEvent.pointerMove(canvas, { clientX: 9 * BEAT, clientY: 60, pointerId: 8 });
+        fireEvent.pointerMove(canvas, other);
+        fireEvent.pointerCancel(canvas, other);
+        fireEvent.lostPointerCapture(canvas, other);
+        fireEvent.pointerUp(canvas, other);
+        expect(commitWarpMarkerBeatDrag).not.toHaveBeenCalled();
+        // Its press beside every marker takes nothing over, and the drag still follows back to where it began.
+        fireEvent.pointerDown(canvas, other);
+        fireEvent.pointerMove(canvas, { clientX: 8 * BEAT, clientY: 60, pointerId: 8 });
+        fireEvent.pointerUp(canvas, { pointerId: 8 });
+
+        expect(commitWarpMarkerBeatDrag).toHaveBeenCalledExactlyOnceWith({
+            clipId: 'clip-a',
+            markerId: 'm1',
+            warpedBeat: 4,
+        });
+    });
+
+    it('ends a drag whose grips are taken away, without an edit', () => {
+        renderClip();
+        const buffer = getCachedAudioBuffer({ bufferId: 'buf-a' });
+        dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+
+        // The cache announces nothing, so a tempo change is what has the editor read it again.
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
+        act(() => transportStore.set({ ...defaultTransportState, tempo: 90 }));
+        expect(screen.queryByRole('slider', { name: 'Fade in length' })).not.toBeInTheDocument();
+        expect(document.documentElement).not.toHaveAttribute('data-drag-gesture-active');
+        expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(buffer);
+        act(() => transportStore.set(defaultTransportState));
+        release(grip('Fade in length'));
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+
+        release(dragTo('Fade in length', 5 * BEAT, 7 * BEAT, FADE_Y));
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 3 })]);
     });
 
     it('takes a press in a margin around each drawn grip', () => {

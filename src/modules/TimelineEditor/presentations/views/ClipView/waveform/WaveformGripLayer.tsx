@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactElement, useEffect, useRef } from 'react';
+import { type MouseEvent, type ReactElement, useEffect, useEffectEvent, useRef } from 'react';
 
 import { useFontRevision } from '#/components/useFontRevision';
 import { type Clip } from '#/modules/Arrangement/stores';
@@ -195,6 +195,13 @@ const DragReadout = (props: DragReadoutProps): ReactElement | null => {
     );
 };
 
+/** Ends the drag when the grips are taken away: nothing would be left to hear its release. */
+const EndDragWithGrips = ({ end }: { end: () => void }): null => {
+    const endOnUnmount = useEffectEvent(end);
+    useEffect(() => () => endOnUnmount(), []);
+    return null;
+};
+
 type WaveformGripLayerInput = Pick<
     WaveformGripLayerProps,
     'grips' | 'beatWidth' | 'height' | 'warp' | 'onContextMenu'
@@ -233,6 +240,7 @@ export const WaveformGripLayer = (input: WaveformGripLayerInput): ReactElement |
             ))}
             {GRIP_KINDS.map((kind) => <Grip key={kind} {...props} kind={kind} layout={layout} />)}
             <DragReadout {...props} layout={layout} labelled={labels.map((label) => label.kind)} />
+            <EndDragWithGrips end={grips.end} />
         </>
     );
 };
