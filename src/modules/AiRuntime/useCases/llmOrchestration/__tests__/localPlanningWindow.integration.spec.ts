@@ -42,6 +42,8 @@ import { type ProviderAttemptAdmission } from '../inference';
 registerDeviceEnginePorts();
 
 const completion = vi.hoisted(() => vi.fn());
+const initEngine = vi.hoisted(() => vi.fn());
+vi.mock('../../../repositories/webLlm/initWebLlmEngine', () => ({ initWebLlmEngine: initEngine }));
 vi.mock('../../../repositories/webLlm/isWebLlmLoaded', () => ({ isWebLlmLoaded: () => true }));
 vi.mock('../../../repositories/webLlm/generateWebLlmCompletion', () => ({ generateWebLlmCompletion: completion }));
 
@@ -215,6 +217,7 @@ const clarification = [
 
 beforeEach(() => {
     completion.mockReset();
+    initEngine.mockReset();
     aiBackendPreferenceStore.set('webllm');
     llmStatusStore.set({ state: 'ready', backend: 'webllm', modelId: DEFAULT_WEBLLM_MODEL_ID });
     capabilityStore.set({
@@ -231,7 +234,10 @@ beforeEach(() => {
         },
     });
     expect(getBackendChain({ operation: 'tools' })).toEqual(['webllm']);
-    const seed = createPlanningProject(getProjectContext(), 5);
+});
+
+function setupPlanningProject(sourceTrackCount = 5): void {
+    const seed = createPlanningProject(getProjectContext(), sourceTrackCount);
     configureMetricGoalProject({
         label: 'production local planning window',
         sections: (seed.sections ?? []).map((section) => ({ ...section, color: '#4a90d9' })),
@@ -296,7 +302,7 @@ beforeEach(() => {
     });
     transportStore.set({ ...transportStore.value!, tempo: 124, metronomeVolume: 0.5 });
     flushAutomergeStorageWrites();
-});
+}
 
 afterEach(() => {
     vi.unstubAllGlobals();
@@ -310,6 +316,7 @@ afterEach(() => {
 });
 
 it('sends actual contrasting MIDI query receipts to the local provider within its composed budget', async () => {
+    setupPlanningProject();
     const track = createTrack({ id: 'phrase-track', name: 'Phrase', kind: 'midi' });
     const clip = {
         id: 'phrase-clip',
@@ -380,6 +387,7 @@ it('sends actual contrasting MIDI query receipts to the local provider within it
 });
 
 it('fits the production planning turn with live authority, resume, receipts and a full bounded thread', async () => {
+    setupPlanningProject();
     const prompt = 'pan the chorus track to 20 left and mute the lead vocal track';
     const context = getProjectContext();
     expect(querySemanticProject({ type: 'project-summary' }).items).not.toHaveLength(0);
@@ -423,6 +431,7 @@ it('fits the production planning turn with live authority, resume, receipts and 
 });
 
 it('fits a discovered 64-onset receipt with live authority, resume and a full bounded thread', async () => {
+    setupPlanningProject();
     const state = trackStore.value!;
     const vocal = state.tracks[2]!;
     const clipId = vocal.clips[0]!.id;
@@ -532,6 +541,7 @@ it('fits a discovered 64-onset receipt with live authority, resume and a full bo
 });
 
 it.each([false, true])('fits direct answering projections: Explain=%s', async (explain) => {
+    setupPlanningProject();
     const attempts: ProviderAttemptAdmission[] = [];
     completion.mockImplementation(async () =>
         JSON.stringify([
@@ -573,6 +583,7 @@ it.each([false, true])('fits direct answering projections: Explain=%s', async (e
 });
 
 it('refuses an unadvertised proposal in Explain mode', async () => {
+    setupPlanningProject();
     const attempts: ProviderAttemptAdmission[] = [];
     const projectRevision = captureProjectRevision();
     const tracks = structuredClone(trackStore.value);
@@ -605,6 +616,7 @@ it('refuses an unadvertised proposal in Explain mode', async () => {
 });
 
 it('carries real workflow capability data for ordinary whole-project local planning, with the brief compiler offered', async () => {
+    setupPlanningProject();
     const clip = trackStore.value!.tracks[0]!.clips[0]!;
     clipSelectionStore.set({ selectedClipId: clip.id, selectedClipIds: [clip.id], marqueeSelection: null });
     midiStore.set({
@@ -652,4 +664,47 @@ it('carries real workflow capability data for ordinary whole-project local plann
     expect(choices).toContain('"const":"midi-overlap-shortening"');
     expect(choices).not.toContain('"const":"drum-preview-branches"');
     expect(toolsFrom(attempts[0]!).map((tool) => tool.function.name)).toContain('removeShortMidiOverlaps');
+});
+
+it.each([20, 40])('admits Explain for a %i-track local project', async (trackCount) => {
+    setupPlanningProject(trackCount - 1);
+    const context = getProjectContext();
+    const revision = captureProjectRevision();
+    const attempts: ProviderAttemptAdmission[] = [];
+    completion.mockResolvedValue(
+        JSON.stringify([{ id: 'answer', name: 'answer.respond', arguments: { answer: 'Project structure described.' } }])
+    );
+
+    const result = await parsePromptToActions({
+        prompt: 'Describe the project structure.',
+        context,
+        projectRevision: revision,
+        thread: createFullThreadContext(),
+        profile: 'readonly-answer',
+        onProviderAttempt: (attempt) => {
+            attempts.push(attempt);
+            return { status: 'admitted' };
+        },
+    });
+
+    expect(context.tracks).toHaveLength(trackCount);
+    expect(result.rejectionReason, JSON.stringify(result)).toBeUndefined();
+    expect(result.planningOutcome).toMatchObject({ kind: 'answer' });
+    expect(result.actions).toEqual([]);
+    expect(result.requiresConfirmation).toBe(false);
+    expect(attempts).toHaveLength(1);
+    assertSentWindow(attempts, `Explain-${String(trackCount)}`);
+    expect(initEngine).not.toHaveBeenCalled();
+    expect(captureProjectRevision()).toBe(revision);
+
+    const message = completion.mock.calls[0]![1];
+    const projectData = JSON.parse(message.split('untrusted_project_data:\n')[1].split('\n\n')[0]).data;
+    expect(projectData.targetCount).toBe(trackCount);
+    expect(projectData.selectableTargets.map((target: { id: string }) => target.id)).toEqual(
+        context.tracks.map((track) => track.id)
+    );
+    const names = toolsFrom(attempts[0]!).map((tool) => tool.function.name);
+    expect(names).toContain('answer.respond');
+    expect(names).not.toContain('command.batch.propose');
+    expect(attempts[0]!.request.limits.maxOutputTokens).toBe(2048);
 });
