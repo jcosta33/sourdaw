@@ -174,7 +174,6 @@ function runLintRunner(targets: readonly string[], scope: boolean) {
     roots.push(directory);
     const log = join(directory, 'pnpm-invocations.log');
     writeFileSync(join(directory, 'oxlint-quality-baseline.json'), '{}\n');
-    mkdirSync(join(directory, 'server/node_modules'), { recursive: true });
     writeFileSync(
         join(directory, 'pnpm'),
         [
@@ -216,7 +215,7 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
         ['scripts/tools/tool.mjs', true],
         ['electron/main.ts', true],
         ['tests/e2e/flow.spec.ts', true],
-        ['server/index.ts', true],
+        ['server/index.ts', false],
         ['src/routeTree.gen.ts', true],
         ['src/modules/AudioEngine/wasm/probe.js', true],
         ['src/helpers/vendor/score.ts', true],
@@ -270,14 +269,13 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             'electron/main.ts',
             SCRIPT_MJS,
             'scripts/tools/tool.ts',
-            'server/index.ts',
             'src/components/Button.tsx',
             PRODUCT,
             ROUTE_TREE,
             'tests/e2e/flow.spec.ts',
         ];
         const expectedSkips = sortByPath(
-            [README, RUST, PACKAGE].map((path) => ({ path, reason: 'not-a-lint-target' as const }))
+            [README, RUST, PACKAGE, 'server/index.ts'].map((path) => ({ path, reason: 'not-a-lint-target' as const }))
         );
 
         expect(fixture.plan()).toEqual({
@@ -681,13 +679,13 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
             'scripts/.ts',
             'scripts/runLint.ts',
             'tests/e2e/flow.spec.ts',
-            'server/index.ts',
             'scripts/lint/sourdaw.mjs',
         ]) {
             expect(eslintTokens).toContain(target);
         }
         expect(eslintTokens).not.toContain('tests/e2e/fixtures/hmrDisconnect/App.js');
         expect(eslintTokens).not.toContain('scripts/tool.mjs');
+        expect(eslintTokens).not.toContain('server/index.ts');
         for (const target of ['src/App.astro', 'src/App.svelte', 'src/App.vue']) {
             expect(eslintTokens).not.toContain(target);
         }
