@@ -65,15 +65,17 @@ function TypeKeys<TValue extends string>({
     choices,
     chosen,
     onChoose,
+    narrowKeys,
 }: {
     name: string;
     choices: ReadonlyArray<{ id: TValue; label: string }>;
     chosen: TValue;
     onChoose: (value: TValue) => void;
+    narrowKeys?: boolean;
 }): ReactElement {
     return (
         <div className="max-w-[566px]">
-            <DawKeySlot size="panel" role="group" aria-label={name}>
+            <DawKeySlot size="panel" role="group" aria-label={name} narrowKeys={narrowKeys}>
                 {choices.map((choice) => (
                     <Button
                         key={choice.id}
@@ -98,6 +100,7 @@ const ModuleTypeRow = ({ panel, band }: BandModuleProps): ReactElement => {
             return (
                 <TypeKeys
                     name="Drive type"
+                    narrowKeys
                     choices={DISTORTION_CHOICES}
                     chosen={band.distortionMode}
                     onChoose={(value) => panel.choose({ bandIndex, key: 'distortionMode', value })}
@@ -134,7 +137,7 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
     const bandIndex = panel.state.activeBand;
     return (
         <div role="group" aria-label={`Band ${bandIndex + 1} ${label}`} className="flex flex-col gap-3 px-1 py-2">
-            <div className="flex items-center gap-2.5">
+            <div className="flex max-w-[566px] items-center gap-2.5">
                 <SwitchKey panel={panel} band={band} switchKey={switchKey} label={label} className="min-w-24" />
                 <span className="text-xs text-text-tertiary">Band {bandIndex + 1}</span>
                 {freezeKey === undefined ? null : (
@@ -142,7 +145,7 @@ export const BandModuleControls = ({ panel, band }: BandModuleProps): ReactEleme
                 )}
             </div>
             <ModuleTypeRow panel={panel} band={band} />
-            <div className="flex flex-wrap gap-x-[46px] gap-y-3">
+            <div className="flex flex-wrap gap-x-[46px] gap-y-3 pt-2 @xl/bacteria-controls:pt-[23px]">
                 {knobs.map((knobKey) => (
                     <BacteriaBandKnob
                         key={`${panel.deviceId}:band${bandIndex}_${knobKey}`}
