@@ -272,9 +272,12 @@ for (const theme of ['light', 'dark']) {
             ];
             for (const [index, strip] of strips.entries()) {
                 await expect(strip).toBeVisible();
-                await strip.click({ position: { x: 5, y: 5 } });
-                await expect(strip).toHaveAttribute('aria-selected', 'true');
+                const peer = strips[index === 0 ? 1 : 0];
+                await peer.click({ position: { x: 5, y: 5 } });
+                await expect(peer).toHaveAttribute('aria-selected', 'true');
+                await expect(strip).toHaveAttribute('aria-selected', 'false');
                 await expect.poll(() => strip.evaluate((element) => element.matches(':focus-visible'))).toBe(false);
+                await page.mouse.move(0, 0);
 
                 const box = await strip.boundingBox();
                 if (!box) {
@@ -287,6 +290,12 @@ for (const theme of ['light', 'dark']) {
                     height: Math.floor(box.height * 0.4),
                 };
                 const screenshot = { clip, animations: 'disabled' as const, style: HIDE_TOOLTIP };
+                const unselected = await page.screenshot(screenshot);
+                await strip.click({ position: { x: 5, y: 5 } });
+                await expect(strip).toHaveAttribute('aria-selected', 'true');
+                await expect.poll(() => strip.evaluate((element) => element.matches(':focus-visible'))).toBe(false);
+                await page.mouse.move(0, 0);
+                expect(await strip.boundingBox()).toEqual(box);
                 const selected = await page.screenshot(screenshot);
                 const selectedStrip = await strip.screenshot({ animations: 'disabled', style: HIDE_TOOLTIP });
 
@@ -299,23 +308,34 @@ for (const theme of ['light', 'dark']) {
 
                 const focused = await page.screenshot(screenshot);
                 const focusedStrip = await strip.screenshot({ animations: 'disabled', style: HIDE_TOOLTIP });
+                expect(await strip.boundingBox()).toEqual(box);
+                const baseline = await readScreenshot(strip, unselected);
                 const before = await readScreenshot(strip, selected);
                 const after = await readScreenshot(strip, focused);
                 const focusColumns = forcedColors === 'active' ? [2, 3] : [0];
+                const selectionColumns = forcedColors === 'active' ? [0, 1] : [4, 5];
                 let contrastingRows = 0;
+                let selectedPaintRows = 0;
                 let unchangedSelectionPixels = 0;
                 let minimumContrast = Infinity;
                 for (let y = 0; y < clip.height; y += 1) {
-                    if (forcedColors === 'active') {
-                        for (const x of [0, 1]) {
-                            const offset = (y * after.width + x) * 4;
-                            const unchanged = [0, 1, 2, 3].every(
-                                (channel) => before.pixels[offset + channel] === after.pixels[offset + channel]
+                    let selectionDifference = 0;
+                    for (const x of selectionColumns) {
+                        const offset = (y * after.width + x) * 4;
+                        for (const channel of [0, 1, 2]) {
+                            selectionDifference += Math.abs(
+                                before.pixels[offset + channel] - baseline.pixels[offset + channel]
                             );
-                            if (unchanged) {
-                                unchangedSelectionPixels += 1;
-                            }
                         }
+                        const unchanged = [0, 1, 2, 3].every(
+                            (channel) => before.pixels[offset + channel] === after.pixels[offset + channel]
+                        );
+                        if (unchanged) {
+                            unchangedSelectionPixels += 1;
+                        }
+                    }
+                    if (selectionDifference > 24) {
+                        selectedPaintRows += 1;
                     }
                     let rowContrast = 1;
                     for (const x of focusColumns) {
@@ -342,6 +362,8 @@ for (const theme of ['light', 'dark']) {
                     body: JSON.stringify({
                         clip,
                         focusColumns,
+                        selectionColumns,
+                        selectedPaintRows,
                         contrastingRows,
                         coverage,
                         minimumContrast,
@@ -353,8 +375,13 @@ for (const theme of ['light', 'dark']) {
                     forcedColors === 'active' ? 0.3 : 0.8
                 );
                 expect(minimumContrast, `${name} painted focus edge contrast`).toBeGreaterThanOrEqual(3);
+                expect(selectedPaintRows / clip.height, `${name} selection paint differs from unselected`).toBeGreaterThanOrEqual(
+                    0.8
+                );
+                expect(unchangedSelectionPixels, `${name} selection paint retained`).toBe(
+                    clip.height * selectionColumns.length
+                );
                 if (forcedColors === 'active') {
-                    expect(unchangedSelectionPixels, `${name} outer selection paint retained`).toBe(clip.height * 2);
                     expect(coverage, `${name} dashed focus gaps remain visible`).toBeLessThan(0.9);
                 }
             }
