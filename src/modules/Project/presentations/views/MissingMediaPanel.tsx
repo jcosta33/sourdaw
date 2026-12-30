@@ -205,9 +205,7 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
                         <p className="mt-2 text-caption leading-[15px] text-text-tertiary">{referenceNote}</p>
                     ) : null}
                     {/* The side padding holds a key's focus ring, which the scrolling list would cut off. */}
-                    <ul
-                        className="-mx-1 mt-3 flex max-h-64 flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-0.5"
-                    >
+                    <ul className="-mx-1 mt-3 flex max-h-64 flex-col gap-3 overflow-y-auto overscroll-contain px-1 py-0.5">
                         {items.map((item) => (
                             <MissingMediaRow
                                 key={rowKey(item)}
