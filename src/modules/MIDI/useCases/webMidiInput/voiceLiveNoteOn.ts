@@ -28,8 +28,10 @@ type LiveNoteOnDependencies = Pick<
     | 'getSynthParamsForTrack'
     | 'scheduleDrumKitNote'
     | 'scheduleKitNote'
-    | 'scheduleNote'
 > & {
+    scheduleNote: (
+        ...args: Parameters<typeof midiMessageHandlerDependencies.scheduleNote>
+    ) => ReturnType<typeof midiMessageHandlerDependencies.scheduleNote> | null;
     eventBus: Pick<InstanceType<(typeof midiMessageHandlerDependencies)['eventBus']>, 'emit'>;
 };
 
