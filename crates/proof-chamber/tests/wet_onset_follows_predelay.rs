@@ -11,12 +11,9 @@
 
 use proof_chamber::ProofChamberInstance;
 
-/// Both supported rates, compared in seconds so a buffer length tied to one
-/// rate cannot agree at both.
 const SAMPLE_RATES: [f32; 2] = [44_100.0, 48_000.0];
 const BLOCK: usize = 128;
 
-/// Length of the exciting burst, in samples.
 const BURST_FRAMES: usize = 512;
 const BURST_LEVEL: f32 = 0.8;
 
@@ -31,12 +28,14 @@ const AUDIBILITY_FRACTION: f32 = 1e-3;
 /// Silence an engine may add on top of its Pre-Delay before it must sound.
 const MAX_BUILD_UP_MS: f32 = 20.0;
 
-/// Window length of the RMS envelope the interior-hole test measures.
 const ENVELOPE_WINDOW_MS: f32 = 5.0;
 
-/// How far below its own peak a sounding tail's RMS envelope may dip before the
-/// dip is a hole.
+/// Maximum dip below the envelope peak for a sounding window; deeper windows
+/// count as holes.
 const HOLE_FLOOR_DB: f32 = -120.0;
+
+/// The loop's IIR tail rings down to about this level without reaching exact zero.
+const IIR_RINGDOWN_FLOOR: f32 = 1e-18;
 
 /// How far apart the same onset may land on the clock at two sample rates.
 const CROSS_RATE_TOLERANCE_MS: f32 = 0.1;
@@ -46,8 +45,8 @@ const FDN_8: f32 = 1.0;
 const FDN_16: f32 = 2.0;
 const SPRING: f32 = 3.0;
 
-/// Algorithms expected to sound as soon as their Pre-Delay expires. Reverse
-/// fills a buffer and plays it backwards, so it starts late by design.
+/// Algorithms whose onset must follow their Pre-Delay. Reverse fills a buffer
+/// and plays it backwards, so it starts late by design.
 const PROMPT_ENGINES: [(f32, &str); 4] = [
     (PLATE, "Plate"),
     (FDN_8, "FDN-8"),
@@ -56,8 +55,8 @@ const PROMPT_ENGINES: [(f32, &str); 4] = [
 ];
 
 /// Algorithms whose tail must remain continuous once it starts. Spring's tail
-/// repeats with gaps between the repeats, and Reverse's 25 ms output is shorter
-/// than the dip window.
+/// repeats with gaps between the repeats, and Reverse's 25 ms output has no
+/// interior tail.
 const CONTINUOUS_ENGINES: [(f32, &str); 3] = [
     (PLATE, "Plate"),
     (FDN_8, "FDN-8"),
@@ -84,8 +83,6 @@ impl Render {
         [("left", &self.left), ("right", &self.right)]
     }
 
-    /// Seconds, so two rates can be compared against one another rather than
-    /// each against its own sample count.
     fn seconds(&self, samples: usize) -> f32 {
         samples as f32 / self.sample_rate
     }
@@ -169,9 +166,6 @@ fn last_sounding(channel: &[f32], floor: f32) -> Option<usize> {
     channel.iter().rposition(|s| s.abs() > floor)
 }
 
-/// RMS in fixed-length windows: a tail crosses zero every cycle, so sustained
-/// window level shows whether it is still sounding. The window is a duration,
-/// so it covers the same time span at every rate.
 fn rms_envelope(channel: &[f32], sample_rate: f32) -> Vec<f32> {
     let window = (ENVELOPE_WINDOW_MS / 1000.0 * sample_rate) as usize;
     channel
@@ -239,7 +233,6 @@ fn every_prompt_engine_starts_within_its_build_up_after_the_predelay() {
     }
 }
 
-/// The same onset must land within the cross-rate tolerance at both sample rates.
 #[test]
 fn onset_lands_at_the_same_time_on_the_clock_at_every_rate() {
     for (algorithm, name) in PROMPT_ENGINES {
@@ -361,9 +354,9 @@ fn no_engine_goes_silent_in_the_middle_of_its_own_tail() {
                     assert!(
                         last > first + 4,
                         "{name} {side} at {sample_rate} Hz, predelay \
-                         {predelay_ms} ms sounds for {} windows, which must \
-                         exceed the 4-window interior between first ({first}) and \
-                         last ({last}) so a dip can be measured inside the tail",
+                         {predelay_ms} ms: sounding window span is {} (first \
+                         {first}, last {last}); it must exceed 4 so an interior \
+                         dip can be measured",
                         last - first
                     );
 
@@ -382,9 +375,9 @@ fn no_engine_goes_silent_in_the_middle_of_its_own_tail() {
                         dip > HOLE_FLOOR_DB,
                         "{name} {side} at {sample_rate} Hz, predelay \
                          {predelay_ms} ms: quietest window at {:.3} s is {dip:.1} \
-                         dB below the envelope peak, above the {HOLE_FLOOR_DB:.1} \
-                         dB hole floor; the tail's last sounding window is at \
-                         {:.3} s",
+                         dB below the envelope peak, which must remain above the \
+                         {HOLE_FLOOR_DB:.1} dB hole floor; the tail's last \
+                         sounding window is at {:.3} s",
                         quietest as f32 * ENVELOPE_WINDOW_MS / 1000.0,
                         last as f32 * ENVELOPE_WINDOW_MS / 1000.0
                     );
@@ -417,7 +410,7 @@ fn measurements_detect_a_punched_tail_and_a_late_onset() {
 
     let mut punched = intact.clone();
     for sample in punched.iter_mut().take(24_000).skip(12_000) {
-        *sample = 1e-18;
+        *sample = IIR_RINGDOWN_FLOOR;
     }
     let holed = rms_envelope(&punched, 48_000.0);
     let holed_peak = holed.iter().fold(0.0_f32, |a, b| a.max(*b));
@@ -439,8 +432,9 @@ fn measurements_detect_a_punched_tail_and_a_late_onset() {
     let holed_dip = holed[..=holed_last].iter().fold(f32::MAX, |a, b| a.min(*b));
     assert!(
         db_below(holed_dip, holed_peak) < HOLE_FLOOR_DB,
-        "the quarter-second punch to 1e-18 in the 48 kHz tail measures {:.1} dB \
-         below its peak, which must fall below the {HOLE_FLOOR_DB:.1} dB hole floor",
+        "the quarter-second punch to {IIR_RINGDOWN_FLOOR:e} in the 48 kHz tail \
+         measures {:.1} dB below its peak, which must fall below the \
+         {HOLE_FLOOR_DB:.1} dB hole floor",
         db_below(holed_dip, holed_peak)
     );
 

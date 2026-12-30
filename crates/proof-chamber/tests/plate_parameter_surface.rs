@@ -20,8 +20,8 @@ const DEFAULT_SATURATION_CURVE: f32 = 0.0;
 
 const STIMULUS_FRAMES: usize = 4_000;
 const STIMULUS_HZ: f32 = 220.0;
-/// High enough that the saturation curves separate instead of sharing their
-/// near-linear response to a small signal.
+/// Drives the Plate out of its small-signal region so parameter changes and
+/// the saturation curves are observable.
 const STIMULUS_AMPLITUDE: f32 = 0.9;
 
 const RENDER_FRAMES: usize = 96_000;
@@ -126,12 +126,12 @@ fn shape(output: &[f32]) -> RenderShape {
     RenderShape { peak, rms, onset }
 }
 
-/// Level tolerance in dB for the amplitude scalars: wide enough for platform
-/// math differences, tight enough to catch an audible level change.
+/// Peak and RMS level tolerance in dB: wide enough for platform math
+/// differences, tight enough to catch an audible level change.
 const SHAPE_LEVEL_TOLERANCE_DB: f32 = 0.1;
 
 /// Onset tolerance in samples: platform math may move the first audible sample
-/// by a few samples, while a Pre-Delay or scheduling fault moves it by thousands.
+/// by a few samples.
 const SHAPE_ONSET_TOLERANCE: usize = 4;
 
 fn assert_shape(actual: &RenderShape, expected: &RenderShape, label: &str) {
@@ -157,8 +157,8 @@ fn assert_shape(actual: &RenderShape, expected: &RenderShape, label: &str) {
         actual.onset.abs_diff(expected.onset) <= SHAPE_ONSET_TOLERANCE,
         "{label}: first sample above 1e-6 at {} against pinned {} ({} samples); \
          tolerance {SHAPE_ONSET_TOLERANCE} samples",
-        expected.onset,
         actual.onset,
+        expected.onset,
         actual.onset.abs_diff(expected.onset)
     );
 }
@@ -200,7 +200,6 @@ fn early_late_moves_energy_from_the_tank_into_the_reflections() {
          tail RMS {early_tail:e}"
     );
 
-    // The early-reflection span shows the opposite relationship.
     let early_head = early_rms(&all_early);
     let late_head = early_rms(&all_late);
     assert!(
@@ -212,8 +211,6 @@ fn early_late_moves_energy_from_the_tank_into_the_reflections() {
 
 #[test]
 fn early_late_is_monotone_across_its_interior() {
-    // Interior settings distinguish a continuous control from an
-    // endpoint-only switch.
     let mut previous = tail_rms(&render(&[("early_late", 0.2)]));
     for step in [0.4_f32, 0.6, 0.8] {
         let current = tail_rms(&render(&[("early_late", step)]));
@@ -237,7 +234,6 @@ fn early_late_defaults_to_the_documented_value() {
         max_delta(&untouched, &explicit)
     );
 
-    // The default must differ from an endpoint for this parity to be informative.
     let extreme = render(&[("early_late", 1.0)]);
     assert!(
         !identical(&untouched, &extreme),
@@ -314,8 +310,6 @@ fn every_saturation_curve_renders_differently() {
     let chebyshev = render_with_curve(1.0);
     let hard_clip = render_with_curve(2.0);
 
-    // All three pairs distinguish a selected curve from one whose index is
-    // clamped to 1.
     for (left, right, names) in [
         (&tanh, &chebyshev, "tanh vs chebyshev"),
         (&chebyshev, &hard_clip, "chebyshev vs hard clip"),
@@ -332,8 +326,6 @@ fn every_saturation_curve_renders_differently() {
 
 #[test]
 fn saturation_curve_does_nothing_while_saturation_is_off() {
-    // The saturation switch gates the curve selection, so a disabled
-    // saturation path must ignore the curve.
     let off_tanh = render(&[
         ("saturation", 0.0),
         ("decay", 0.9),
@@ -366,8 +358,6 @@ fn saturation_curve_defaults_to_tanh() {
 
 #[test]
 fn density_renders_differently_at_interior_settings() {
-    // Interior settings distinguish a continuous density control from an
-    // endpoint-only switch.
     let sparse = render(&[("density", 0.25)]);
     let middle = render(&[("density", 0.5)]);
     let dense = render(&[("density", 0.75)]);
@@ -404,8 +394,6 @@ fn density_defaults_to_full_cross_coupling() {
 
 #[test]
 fn size_renders_differently_at_interior_settings() {
-    // Interior settings distinguish a continuous room-size control from an
-    // endpoint-only switch.
     let small = render(&[("size", 0.25)]);
     let middle = render(&[("size", 0.5)]);
     let large = render(&[("size", 0.75)]);
@@ -470,8 +458,6 @@ fn size_reset_restores_the_documented_default() {
 
 #[test]
 fn gravity_renders_differently_at_interior_settings() {
-    // Interior points on both sides of the default distinguish a continuous
-    // tilt from an endpoint-only or one-sided response.
     let swell = render(&[("gravity", -0.5)]);
     let low = render(&[("gravity", 0.0)]);
     let default_side = render(&[("gravity", 0.5)]);
@@ -580,8 +566,6 @@ fn the_plate_advertises_early_late_saturation_type_and_density() {
 
 #[test]
 fn freeze_clearing_restores_shimmer_without_resending_shimmer() {
-    // Shimmer is derived from shimmer && !freeze at process time, so clearing
-    // freeze resumes it without another shimmer write.
     let shimmer_on = render(&[
         ("shimmer", 1.0),
         ("shimmer_amount", 0.9),
@@ -617,8 +601,6 @@ fn freeze_clearing_restores_shimmer_without_resending_shimmer() {
 
 #[test]
 fn streaming_freeze_cycle_restores_shimmer_tail_without_resending_shimmer() {
-    // Toggling freeze off during streaming must resume shimmer bit-identically
-    // to an explicit shimmer write and audibly differ from shimmer being off.
     let mut instance_resumed = ProofChamberInstance::new(SAMPLE_RATE);
     instance_resumed.set_param("algorithm", PLATE);
     instance_resumed.set_param("mix", 1.0);
@@ -684,12 +666,13 @@ fn streaming_freeze_cycle_restores_shimmer_tail_without_resending_shimmer() {
 
 #[test]
 fn freeze_disables_shimmer_while_frozen() {
-    // Freeze must suppress shimmer so recirculating audio does not pitch-shift
-    // in the lossless freeze loop.
+    // Freeze is a lossless loop, so shimmer must not pitch-shift audio
+    // recirculating inside it.
     let mut instance_shimmer = ProofChamberInstance::new(SAMPLE_RATE);
     instance_shimmer.set_param("algorithm", PLATE);
     instance_shimmer.set_param("mix", 1.0);
-    // Both instances render the initial stimulus with shimmer off.
+    // Both instances start with shimmer off so the tank state entering the
+    // comparison matches.
     instance_shimmer.set_param("shimmer", 0.0);
     instance_shimmer.set_param("shimmer_amount", 0.9);
     instance_shimmer.set_param("shimmer_pitch", 0.8);
