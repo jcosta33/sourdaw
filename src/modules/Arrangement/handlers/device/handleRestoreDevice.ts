@@ -28,6 +28,13 @@ type RestoredDevice = Exclude<ReturnType<typeof restoreDevice>, string>;
 type SidechainRestoreEffects =
     | { status: 'ready'; afterCommit: HandlerAfterCommit[]; afterAmbiguousCommit: HandlerAfterCommit[] }
     | { status: 'conflict' };
+type RestorationCompletionInput = {
+    action: RestoreDeviceAction;
+    context: HandlerValidationContext | undefined;
+    outcome: RestoredDevice;
+    commitValidation: HandlerCommitValidation | undefined;
+    runtimeAuthority: ReturnType<typeof captureTrackRemovalRuntimeAuthority>;
+};
 
 function restoreDeviceGuardMatches(action: RestoreDeviceAction, context?: HandlerValidationContext): boolean {
     let currentTrack = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
@@ -182,13 +189,13 @@ function stageSidechainRestoreEffects(
     return { status: 'ready', afterCommit, afterAmbiguousCommit };
 }
 
-function completeRestorationResult(
-    action: RestoreDeviceAction,
-    context: HandlerValidationContext | undefined,
-    outcome: RestoredDevice,
-    commitValidation: HandlerCommitValidation | undefined,
-    runtimeAuthority: ReturnType<typeof captureTrackRemovalRuntimeAuthority>
-): HandlerExecutionResult {
+function completeRestorationResult({
+    action,
+    context,
+    outcome,
+    commitValidation,
+    runtimeAuthority,
+}: RestorationCompletionInput): HandlerExecutionResult {
     const finalizeDevice = forgettingDiscardedPluginStates(context?.undoEntryId, outcome.afterCommit);
     const routes = action.payload.sidechainRouteSnapshots;
     if (routes === undefined) {
@@ -240,7 +247,7 @@ function executeDeviceRestoration(
     if (outcome === 'conflict') {
         return { status: 'conflict' };
     }
-    return completeRestorationResult(action, context, outcome, commitValidation, runtimeAuthority);
+    return completeRestorationResult({ action, context, outcome, commitValidation, runtimeAuthority });
 }
 
 export const handleRestoreDevice = createHandler<'restoreDevice'>({
