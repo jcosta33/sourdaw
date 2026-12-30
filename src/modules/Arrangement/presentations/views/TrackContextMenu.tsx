@@ -1,5 +1,6 @@
 import { type ReactElement, type MouseEvent, type ReactNode, useState, useRef, useEffect } from 'react';
 
+import { NAMED_TRACK_COLORS } from '#/components/daw/colorPresets';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
@@ -9,7 +10,6 @@ import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../models/Track';
@@ -41,6 +41,8 @@ const TRACK_KIND_NAME: Record<Track['kind'], string> = {
     folder: 'Folder',
     vca: 'VCA',
 };
+
+const TRACK_COLOR_SWATCHES = NAMED_TRACK_COLORS.map(({ name, value }) => ({ value, label: `Set color ${name}` }));
 
 /** Only an audio track takes an input device. */
 function getAudioInputItems(track: Track, open: () => void): MenuItem[] {
@@ -419,7 +421,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                 <DawMenuMutedRow>Track Color</DawMenuMutedRow>
                 <div className="pl-[26px] pr-2">
                     <DawSwatchRow
-                        colors={TRACK_COLOR_PRESETS.map((color) => ({ value: color, label: 'Set color' }))}
+                        colors={TRACK_COLOR_SWATCHES}
                         value={track.color}
                         onChange={(color) => {
                             void executeUserAppAction({

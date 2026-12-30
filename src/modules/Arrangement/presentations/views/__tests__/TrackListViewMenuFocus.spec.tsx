@@ -795,7 +795,7 @@ describe.each([
             () => {
                 press(screen.getByRole('menuitem', { name: 'Track Color' }));
                 expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
-                press(screen.getAllByRole('button', { name: 'Set color' })[0]!);
+                press(screen.getByRole('button', { name: 'Set color steel blue' }));
             },
         ],
         [

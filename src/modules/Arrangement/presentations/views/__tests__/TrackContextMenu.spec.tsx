@@ -362,7 +362,7 @@ describe('TrackContextMenu', () => {
         fireEvent.click(colorButton);
         expect(screen.getByText('Track Color')).toBeInTheDocument();
         expect(screen.queryByRole('menuitem', { name: 'Track Color' })).not.toBeInTheDocument();
-        expect(screen.getAllByRole('button', { name: 'Set color' })).toHaveLength(TRACK_COLOR_PRESETS.length);
+        expect(screen.getAllByRole('button', { name: /^Set color / })).toHaveLength(TRACK_COLOR_PRESETS.length);
     });
 
     it('should show input monitoring options for audio/midi tracks', () => {
@@ -1179,14 +1179,14 @@ describe('TrackContextMenu', () => {
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText('Track Color'));
 
-        const chips = screen.getAllByRole('button', { name: 'Set color' });
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
 
         expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual(
             TRACK_COLOR_PRESETS.map((_, index) => String(index === own))
         );
     });
 
-    it('applies a color from the color picker', () => {
+    it('names each color chip apart', () => {
         renderWithTooltip(
             <TrackContextMenu track={mockTrack}>
                 <div data-testid="track">Track Content</div>
@@ -1194,11 +1194,43 @@ describe('TrackContextMenu', () => {
         );
         fireEvent.contextMenu(screen.getByTestId('track'));
         fireEvent.click(screen.getByText('Track Color'));
-        const swatches = screen.getAllByRole('button', { name: 'Set color' });
-        fireEvent.click(swatches[0]!);
-        expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledWith({
+
+        const chips = screen.getAllByRole('button', { name: /^Set color / });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+            'Set color steel blue',
+            'Set color muted coral',
+            'Set color sage green',
+            'Set color dusty amber',
+            'Set color muted plum',
+            'Set color dusty rose',
+            'Set color slate teal',
+            'Set color warm terracotta',
+            'Set color muted mint',
+            'Set color muted indigo',
+            'Set color olive sage',
+            'Set color muted brick',
+        ]);
+    });
+
+    it.each([
+        { name: 'steel blue', color: 'oklch(0.42 0.07 250)' },
+        { name: 'muted coral', color: 'oklch(0.40 0.07 20)' },
+        { name: 'muted brick', color: 'oklch(0.40 0.07 0)' },
+    ])('writes $color when the $name chip is picked', ({ name, color }) => {
+        renderWithTooltip(
+            <TrackContextMenu track={mockTrack}>
+                <div data-testid="track">Track Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        fireEvent.click(screen.getByText('Track Color'));
+
+        fireEvent.click(screen.getByRole('button', { name: `Set color ${name}` }));
+
+        expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledExactlyOnceWith({
             type: 'setTrackColor',
-            payload: { trackId: 'track1', color: expect.any(String) },
+            payload: { trackId: 'track1', color },
         });
     });
 
