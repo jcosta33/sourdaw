@@ -258,8 +258,16 @@ function readSelectionChange({ laneId, fromBeat, toBeat, selectedPoints }: Selec
     return change;
 }
 
-function changeSelection(setSelectedPoints: SetStateFn<number[]>, { added, removed }: SelectionChange): void {
+/** Changes nothing when the beat the point is leaving has been deselected, so a cleared selection stays clear. */
+function changeSelection(
+    setSelectedPoints: SetStateFn<number[]>,
+    leavingBeat: number,
+    { added, removed }: SelectionChange
+): void {
     setSelectedPoints((selected) => {
+        if (!selected.includes(leavingBeat)) {
+            return selected;
+        }
         const kept = selected.filter((beat) => beat !== removed);
         if (added === null || kept.includes(added)) {
             return kept;
@@ -295,7 +303,7 @@ function pushPointMoveUndo({
     const finalBeat = finalPoint.beat;
     const finalValue = finalPoint.value;
     const selectionChange = readSelectionChange({ laneId, fromBeat: origBeat, toBeat: finalBeat, selectedPoints });
-    changeSelection(setSelectedPoints, selectionChange);
+    changeSelection(setSelectedPoints, origBeat, selectionChange);
     pushUndoEntry(
         'Move automation point',
         () => {
@@ -304,7 +312,7 @@ function pushPointMoveUndo({
             }
             if (updateAutomationPoint(laneId, finalBeat, origValue, origBeat, capturedId)) {
                 const { added, removed } = selectionChange;
-                changeSelection(setSelectedPoints, { added: removed, removed: added });
+                changeSelection(setSelectedPoints, finalBeat, { added: removed, removed: added });
             }
         },
         () => {
@@ -312,7 +320,7 @@ function pushPointMoveUndo({
                 return;
             }
             if (updateAutomationPoint(laneId, origBeat, finalValue, finalBeat, capturedId)) {
-                changeSelection(setSelectedPoints, selectionChange);
+                changeSelection(setSelectedPoints, origBeat, selectionChange);
             }
         }
     );

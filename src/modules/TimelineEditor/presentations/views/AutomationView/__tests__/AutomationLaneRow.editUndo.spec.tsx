@@ -399,6 +399,23 @@ describe('AutomationLaneRow edit history', () => {
             expect(screen.getByText('2 sel')).toBeInTheDocument();
         });
 
+        it.each([
+            { name: 'alone', selected: [0] },
+            { name: 'onto an already selected beat', selected: [0, 1] },
+        ])('stays cleared through undo of a move $name', async ({ selected }) => {
+            const container = renderLane(movePoints());
+            for (const index of selected) {
+                toggleSelection(container, index);
+            }
+            dropOntoSecondPoint(container);
+            fireEvent.keyDown(screen.getByRole('group', { name: 'Pan automation lane' }), { key: 'Escape' });
+
+            await undoLast();
+            pressDelete();
+
+            expect(storedPoints().map((point) => point.id)).toEqual(['moved', 'stays']);
+        });
+
         it('keeps the other half of a jump selected', () => {
             const partner: AutomationPoint = { id: 'partner', beat: 2, value: 0.9, curve: 'linear', tension: 0 };
             const container = renderLane(movePoints().toSpliced(1, 0, partner));
