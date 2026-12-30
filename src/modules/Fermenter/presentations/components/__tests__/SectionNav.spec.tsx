@@ -22,6 +22,15 @@ function renderSectionNav(active: FermenterSection, onChange = vi.fn()) {
     return render(<SectionNav active={active} onChange={onChange} idPrefix={ID_PREFIX} panelId={PANEL_ID} />);
 }
 
+/** The pressed-in shape of a chosen tab, which the shared strip draws inside the taller tab. */
+function shapeOf(tab: HTMLElement): HTMLElement {
+    const shape = tab.querySelector<HTMLElement>('[data-slot="tab-shape"]');
+    if (!shape) {
+        throw new Error('Expected the tab to draw its shape');
+    }
+    return shape;
+}
+
 describe('SectionNav', () => {
     it('exposes a named tablist with exactly the active section selected', () => {
         renderSectionNav('filter');
@@ -36,60 +45,14 @@ describe('SectionNav', () => {
         }
     });
 
-    it('keeps each selected section’s accent styling', () => {
-        const accents: Record<FermenterSection, string> = {
-            osc: 'lavender',
-            filter: 'cyan',
-            env: 'mint',
-            mod: 'peach',
-            fx: 'lavender',
-            layers: 'mint',
-            flow: 'cyan',
-            scene: 'lavender',
-            spectrum: 'peach',
-        };
-
-        for (const [section, label] of SECTION_LABELS) {
-            const { unmount } = renderSectionNav(section);
-            expect(screen.getByRole('tab', { name: label })).toHaveClass(
-                `[--key-light:var(--color-accent-${accents[section]})]`,
-                'text-key-label'
-            );
-            for (const [unselectedSection, unselectedLabel] of SECTION_LABELS) {
-                if (unselectedSection === section) {
-                    continue;
-                }
-                const unselectedTab = screen.getByRole('tab', { name: unselectedLabel });
-                expect(unselectedTab).not.toHaveClass(
-                    `[--key-light:var(--color-accent-${accents[unselectedSection]})]`
-                );
-                expect(unselectedTab).not.toHaveClass('text-key-label');
-                expect(unselectedTab).toHaveClass('text-choice-idle');
-            }
-            unmount();
-        }
-    });
-
-    it('sizes every section tab to the metadata text and tight padding', () => {
-        renderSectionNav('osc');
-
-        for (const [, label] of SECTION_LABELS) {
-            expect(screen.getByRole('tab', { name: label })).toHaveClass(
-                'h-6',
-                'px-1',
-                'py-0.5',
-                'text-[length:var(--text-metadata)]'
-            );
-        }
-    });
-
-    it('keeps the selected label its lit colour on hover while unselected tabs use foreground hover text', () => {
+    it('gives every section the shared chosen and idle looks, with no colour of its own', () => {
         for (const [section, label] of SECTION_LABELS) {
             const { unmount } = renderSectionNav(section);
             const selectedTab = screen.getByRole('tab', { name: label });
             expect(selectedTab).toHaveAttribute('aria-selected', 'true');
-            expect(selectedTab).toHaveClass('hover:text-key-label');
-            expect(selectedTab).not.toHaveClass('hover:text-choice');
+            expect(selectedTab).toHaveClass('text-choice');
+            expect(shapeOf(selectedTab)).toHaveClass('daw-recess', 'daw-forced-on');
+            expect(selectedTab.outerHTML).not.toMatch(/key-light|key-label|accent-/u);
 
             for (const [unselectedSection, unselectedLabel] of SECTION_LABELS) {
                 if (unselectedSection === section) {
@@ -97,8 +60,10 @@ describe('SectionNav', () => {
                 }
                 const unselectedTab = screen.getByRole('tab', { name: unselectedLabel });
                 expect(unselectedTab).toHaveAttribute('aria-selected', 'false');
-                expect(unselectedTab).toHaveClass('hover:text-choice');
-                expect(unselectedTab).not.toHaveClass('hover:text-key-label');
+                expect(unselectedTab).toHaveClass('text-choice-idle', 'hover:text-choice');
+                expect(unselectedTab).not.toHaveClass('daw-recess');
+                expect(shapeOf(unselectedTab)).not.toHaveClass('daw-recess');
+                expect(unselectedTab.outerHTML).not.toMatch(/key-light|key-label|accent-/u);
             }
             unmount();
         }
