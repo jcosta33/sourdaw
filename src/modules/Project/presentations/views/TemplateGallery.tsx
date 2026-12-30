@@ -60,7 +60,6 @@ type TemplateGalleryProps = {
     disabled?: boolean;
     /** Sits on the left of the tabs row. */
     heading?: ReactNode;
-    headerClassName?: string;
     /** How many templates stand side by side when there is room. */
     templatesAcross?: Columns;
     className?: string;
@@ -72,7 +71,6 @@ export const TemplateGallery = ({
     initialCategory = 'all',
     disabled = false,
     heading,
-    headerClassName,
     templatesAcross = 5,
     className,
 }: TemplateGalleryProps): ReactElement => {
@@ -86,12 +84,8 @@ export const TemplateGallery = ({
 
     return (
         <div className={cn('@container flex min-h-0 flex-col', className)}>
-            <div
-                className={cn(
-                    'flex flex-col items-start gap-3 @min-[620px]:flex-row @min-[620px]:items-center',
-                    headerClassName
-                )}
-            >
+            {/* The row keeps the scroll area's gutter, so the tabs and the cards end on the same line. */}
+            <div className="-m-2 flex shrink-0 flex-col items-start gap-3 overflow-hidden p-2 [scrollbar-gutter:stable] @min-[620px]:flex-row @min-[620px]:items-center">
                 {heading}
                 <DawTabStrip
                     label="Template category"

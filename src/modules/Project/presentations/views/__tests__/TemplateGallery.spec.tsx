@@ -131,6 +131,14 @@ describe('TemplateGallery', () => {
         expect(screen.getByRole('tabpanel')).toHaveClass('overflow-x-hidden', 'overflow-y-auto');
     });
 
+    it('reserves the same scrollbar gutter for the tabs row as for the card area', () => {
+        render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} heading={<h2>New project</h2>} />);
+
+        const tabsRow = screen.getByRole('heading', { name: 'New project' }).parentElement;
+        expect(tabsRow).toHaveClass('[scrollbar-gutter:stable]');
+        expect(screen.getByRole('tabpanel')).toHaveClass('[scrollbar-gutter:stable]');
+    });
+
     it('renders cards as native buttons that can wrap their short text', () => {
         render(<TemplateGallery templates={TEMPLATES} onSelect={vi.fn()} />);
 

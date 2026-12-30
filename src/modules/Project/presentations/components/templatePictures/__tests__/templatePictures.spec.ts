@@ -100,10 +100,19 @@ describe('template pictures', () => {
         expect(getTemplatePicture('pop-song')?.summary).toContain('100 BPM');
     });
 
-    it('draws Concrete Pulse at the demo tempo with its four-on-the-floor kick and two bars of its sequence', () => {
+    it.each([
+        ['demo-nebula-drift', 8],
+        ['demo-concrete-pulse', 11],
+        ['demo-glass-canopy', 10],
+        ['demo-amber-crumb', 9],
+    ])('draws %s with %i lanes', (id, count) => {
+        expect(getTemplatePicture(id)?.lanes).toHaveLength(count);
+    });
+
+    it('draws Concrete Pulse at the demo tempo with its four-on-the-floor kick and its repeating pulse figure', () => {
         const picture = getTemplatePicture('demo-concrete-pulse');
         const lanes = picture?.lanes ?? [];
-        const bar = [65, 60, 63, 65, 68, 72, 65, 63, 60, 68, 65, 61, 63, 60, 63, 68];
+        const figure = [60, 67, 63, 70, 60, 72, 67, 63];
 
         expect(picture?.summary).toContain('132 BPM');
         expect(lanes.find((lane) => lane.track === 'Kick')).toMatchObject({
@@ -112,7 +121,7 @@ describe('template pictures', () => {
         });
         expect(lanes.find((lane) => lane.track === 'Hypnotic Sequence')).toMatchObject({
             kind: 'notes',
-            notes: [...bar, ...bar].map((pitch, step) => [step / 4, 0.2, pitch]),
+            notes: Array.from({ length: 32 }, (_, step) => [step / 4, 0.2, figure[step % figure.length]]),
         });
     });
 });

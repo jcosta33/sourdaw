@@ -26,6 +26,7 @@
     --color-picture-mix: #fff0d6;
     --color-picture-beat: rgb(255 240 218 / 0.09);
     --picture-tint: 13%;
+    --shadow-picture: var(--shadow-recess);
 
     /* Text */
     --color-text-primary: #f0ece7;

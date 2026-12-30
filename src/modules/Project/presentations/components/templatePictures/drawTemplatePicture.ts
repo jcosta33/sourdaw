@@ -170,17 +170,6 @@ function drawLane(lane: TemplatePictureLane, area: LaneArea): PictureMark[] {
     }
 }
 
-/** A demo has so many tracks that the usual air between lanes would leave none for the lanes. */
-function laneGap(laneCount: number): number {
-    if (laneCount > 20) {
-        return 1;
-    }
-    if (laneCount > 9) {
-        return 4;
-    }
-    return 6;
-}
-
 /** Thin lines at beats 2, 4 and 6; none on the first beat. */
 export function drawBeatLines(size: PictureSize): string {
     const x = beatToX(size);

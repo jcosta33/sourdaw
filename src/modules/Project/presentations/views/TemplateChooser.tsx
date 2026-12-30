@@ -295,9 +295,8 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
                             onSelect={handleSelect}
                             disabled={isLoading}
                             heading={header}
-                            headerClassName="pr-8"
                             templatesAcross={4}
-                            className="flex-1"
+                            className="flex-1 pr-4"
                         />
 
                         <p className="text-center text-[11px] leading-[15px] text-text-tertiary">
