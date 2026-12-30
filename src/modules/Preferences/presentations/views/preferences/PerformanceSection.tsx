@@ -10,6 +10,7 @@ import {
     DEFAULT_AUDIO_LATENCY_PROFILE,
     isAudioLatencyProfile,
 } from '../../../models/Preferences';
+import { AUDIO_PROCESSING_PROFILE_GUIDANCE } from '../../../useCases/audioProcessingProfileGuidance';
 import { PreferencesPage } from '../PreferencesPage';
 import { FieldGroup } from '../preferencesShared';
 
@@ -35,8 +36,8 @@ export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElemen
     };
 
     return (
-        <PreferencesPage icon={<Cpu className="size-4" />} title="Performance">
-            <FieldGroup label="Audio Processing Profile">
+        <PreferencesPage icon={<Cpu className="size-4" />} title={AUDIO_PROCESSING_PROFILE_GUIDANCE.section}>
+            <FieldGroup label={AUDIO_PROCESSING_PROFILE_GUIDANCE.field}>
                 <DawCompactSelect
                     value={selectedProfile}
                     onChange={handleProfileChange}
@@ -51,7 +52,8 @@ export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElemen
                     ))}
                 </DawCompactSelect>
                 <p className="text-caption leading-relaxed text-text-tertiary">
-                    {profileDescription} Chrome chooses the actual device latency. Takes effect after reloading Sourdaw.
+                    {profileDescription} Chrome chooses the actual device latency.{' '}
+                    {AUDIO_PROCESSING_PROFILE_GUIDANCE.reloadNotice}
                 </p>
             </FieldGroup>
         </PreferencesPage>

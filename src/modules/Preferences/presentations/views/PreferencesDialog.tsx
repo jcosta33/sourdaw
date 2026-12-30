@@ -15,6 +15,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type PreferencesSection } from '../../events/PreferencesEvents';
 import { defaultPreferences, type Preferences } from '../../models/Preferences';
+import { AUDIO_PROCESSING_PROFILE_GUIDANCE } from '../../useCases/audioProcessingProfileGuidance';
 import { preferencesStore } from '../../stores/preferencesStore';
 import { resetPreferences } from '../../useCases/resetPreferences';
 import { updatePreferences } from '../../useCases/updatePreferences';
@@ -59,7 +60,7 @@ const NAV_ITEMS: NavItem[] = [
     { id: 'layout', label: 'Layout', icon: <LayoutTemplate className="size-3.5" /> },
     { id: 'audio', label: 'Audio', icon: <AudioLines className="size-3.5" /> },
     { id: 'midi', label: 'MIDI', icon: <KeyboardMusic className="size-3.5" /> },
-    { id: 'performance', label: 'Performance', icon: <Cpu className="size-3.5" /> },
+    { id: 'performance', label: AUDIO_PROCESSING_PROFILE_GUIDANCE.section, icon: <Cpu className="size-3.5" /> },
     { id: 'ai', label: 'AI', icon: <Sparkles className="size-3.5" /> },
     { id: 'shortcuts', label: 'Shortcuts', icon: <Keyboard className="size-3.5" /> },
 ];
