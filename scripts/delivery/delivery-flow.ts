@@ -68,6 +68,7 @@ type OpenDeliveryPreparation = {
     dependents: StackedPullRequest[];
     finalFetchArmedAuthority: CurrentPersistedPreparedDeliveryReceiptAuthority;
     initialTrackerTarget: number | undefined;
+    manualTestReport: ManualTestReport | undefined;
     preparedPostMergeValidation: PersistedPreparedPostMergeValidation;
     pair: DeliveryPair;
     receipt: DeliveryReceiptComment;
@@ -338,6 +339,7 @@ function prepareOpenDelivery(
         dependents,
         finalFetchArmedAuthority,
         initialTrackerTarget,
+        manualTestReport,
         pair,
         preparedPostMergeValidation,
         receipt,
@@ -396,8 +398,7 @@ function prepareFinalDeliveryAfterFetch(
     finalSnapshot: PullRequestSnapshot,
     prepared: OpenDeliveryPreparation,
     port: DeliveryPort,
-    ciAdmissionMode: CiAdmissionMode,
-    manualTestReport?: ManualTestReport
+    ciAdmissionMode: CiAdmissionMode
 ): StableFinalDelivery {
     restorePreArmedDeliveryReceiptAuthority(
         number,
@@ -426,13 +427,8 @@ function prepareFinalDeliveryAfterFetch(
         validateDependent(port.pullRequest(dependent.number), dependent);
     }
 
-    const finalReceipt = ensureDeliveryReceipt(
-        finalSnapshot,
-        finalTrackerTarget,
-        port,
-        ciAdmissionMode,
-        manualTestReport
-    );
+    const report = prepared.manualTestReport;
+    const finalReceipt = ensureDeliveryReceipt(finalSnapshot, finalTrackerTarget, port, ciAdmissionMode, report);
     const finalReceiptPayload = assertDeliveryReceiptForHead(finalReceipt, finalSnapshot);
     const preMergeArmedAuthority = preparedDeliveryReceiptAuthority(
         finalReceipt,
@@ -456,8 +452,7 @@ function prepareStableFinalDelivery(
     finalSnapshot: PullRequestSnapshot,
     prepared: OpenDeliveryPreparation,
     port: DeliveryPort,
-    ciAdmissionMode: CiAdmissionMode,
-    manualTestReport?: ManualTestReport
+    ciAdmissionMode: CiAdmissionMode
 ): StableFinalDelivery {
     return withRestorablePreArmedDeliveryReceiptAuthority(
         number,
@@ -465,16 +460,7 @@ function prepareStableFinalDelivery(
         prepared.finalFetchArmedAuthority,
         port,
         () => shouldRestorePreArmedDeliveryReceiptAuthorityAfterFinalObservation(finalSnapshot),
-        () =>
-            prepareFinalDeliveryAfterFetch(
-                number,
-                initial,
-                finalSnapshot,
-                prepared,
-                port,
-                ciAdmissionMode,
-                manualTestReport
-            )
+        () => prepareFinalDeliveryAfterFetch(number, initial, finalSnapshot, prepared, port, ciAdmissionMode)
     );
 }
 
@@ -565,15 +551,7 @@ function deliverOpenPullRequest(
     if (finalSnapshot.state === PR_STATE.MERGED) {
         return deliverMergedDuringDelivery(number, finalSnapshot, prepared, port, tracker);
     }
-    const finalDelivery = prepareStableFinalDelivery(
-        number,
-        initial,
-        finalSnapshot,
-        prepared,
-        port,
-        ciAdmissionMode,
-        manualTestReport
-    );
+    const finalDelivery = prepareStableFinalDelivery(number, initial, finalSnapshot, prepared, port, ciAdmissionMode);
     return finishOpenDelivery(number, finalSnapshot, finalDelivery, port, tracker, markRemoteMutationKnownAbsent);
 }
 

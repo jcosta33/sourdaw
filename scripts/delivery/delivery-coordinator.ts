@@ -5,8 +5,8 @@ import {
     sweepLedgerMeasurementRefsAfterDelivery,
 } from '../deliverLedgerMeasurement.ts';
 import { ledgerMeasurementRefShellPort } from '../deliverLedgerMeasurementShell.ts';
-import { type ManualTestReport } from '../deliveryReceipt.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from '../deliveryGit.ts';
+import { type ManualTestReport } from '../deliveryReceipt.ts';
 import {
     classifiedDeliveryPort,
     classifyDeliveryTarget,
