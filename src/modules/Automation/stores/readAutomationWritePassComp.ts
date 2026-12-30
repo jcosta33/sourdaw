@@ -37,6 +37,26 @@ function retainedPasses(states: AutomationWritePassComp[], selected: AutomationW
     });
 }
 
+function parseCandidate(candidate: unknown, isPoint: (point: unknown) => point is AutomationPoint) {
+    if (!isAutomationWritePassComp(candidate, isPoint)) {
+        throw new Error('A recorded automation pass conflict contains invalid source data.');
+    }
+    return candidate;
+}
+
+export function validateAutomationWritePassCompConflicts(
+    lane: Readonly<{ writePassComp?: unknown }>,
+    isPoint: (point: unknown) => point is AutomationPoint
+): void {
+    if (typeof getObjectId(lane) !== 'string') {
+        return;
+    }
+    const conflicts = getConflicts(lane, 'writePassComp');
+    for (const candidate of Object.values(conflicts ?? {})) {
+        parseCandidate(candidate, isPoint);
+    }
+}
+
 function readCandidateStates(
     lane: Readonly<Record<string, unknown>>,
     isPoint: (point: unknown) => point is AutomationPoint
@@ -51,10 +71,7 @@ function readCandidateStates(
         .map(([, value]) => value);
     const states: AutomationWritePassComp[] = [];
     for (const candidate of candidates) {
-        if (!isAutomationWritePassComp(candidate, isPoint)) {
-            throw new Error('A recorded automation pass conflict contains invalid source data.');
-        }
-        states.push(detachAutomergeJsonValue(candidate));
+        states.push(detachAutomergeJsonValue(parseCandidate(candidate, isPoint)));
     }
     return states;
 }

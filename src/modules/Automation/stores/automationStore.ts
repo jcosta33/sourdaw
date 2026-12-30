@@ -11,6 +11,7 @@ import {
 import { isAutomationWritePassComp } from '../services/isAutomationWritePassComp';
 
 import { createAutomationWritePassStorageHooks } from './createAutomationWritePassStorageHooks';
+import { validateAutomationWritePassCompConflicts } from './readAutomationWritePassComp';
 
 export type { AutomationCurveType, AutomationLane };
 
@@ -457,11 +458,16 @@ function is_exact_automation_store_state(value: unknown): value is AutomationSto
 }
 
 export function sanitize_automation_store_state(value: unknown): AutomationStoreState {
+    const lanes = get_lane_values(value);
+    for (const lane of lanes ?? []) {
+        if (is_valid_automation_lane(lane)) {
+            validateAutomationWritePassCompConflicts(lane, is_exact_automation_point);
+        }
+    }
     if (is_exact_automation_store_state(value)) {
         return value;
     }
 
-    const lanes = get_lane_values(value);
     if (lanes === null) {
         return defaultAutomationStoreState;
     }
