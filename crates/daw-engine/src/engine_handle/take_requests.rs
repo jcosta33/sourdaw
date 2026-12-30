@@ -1,5 +1,9 @@
 use crate::project_take;
+use crate::validate_project_take;
+use crate::validate_project_take_window;
 use crate::EngineHandle;
+use crate::GROUPED_TAKE_MAX_CHANNELS;
+use crate::PROJECT_TAKE_MAX_ENDPOINTS;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -115,44 +119,6 @@ impl Drop for ProjectTakeTicket {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
     }
-}
-
-const PROJECT_TAKE_MAX_ENDPOINTS: usize = 2;
-const GROUPED_TAKE_MAX_CHANNELS: usize = 32;
-const PROJECT_TAKE_MAX_FRAMES: u32 = 65_536;
-const MAX_SAFE_JS_INTEGER: u64 = 9_007_199_254_740_991;
-
-fn validate_project_take_window(
-    first_frame: u64,
-    frame_count: u32,
-) -> Result<(), ProjectTakeError> {
-    if frame_count == 0
-        || frame_count > PROJECT_TAKE_MAX_FRAMES
-        || first_frame
-            .checked_add(u64::from(frame_count))
-            .is_none_or(|end| end > MAX_SAFE_JS_INTEGER)
-    {
-        return Err(ProjectTakeError::InvalidRequest);
-    }
-    Ok(())
-}
-
-fn validate_project_take(request: &ProjectTakeRequest) -> Result<(), ProjectTakeError> {
-    validate_project_take_window(request.first_frame, request.frame_count)?;
-    if request.endpoints.is_empty() || request.endpoints.len() > PROJECT_TAKE_MAX_ENDPOINTS {
-        return Err(ProjectTakeError::InvalidRequest);
-    }
-    for (index, endpoint) in request.endpoints.iter().enumerate() {
-        if endpoint.endpoint.is_empty()
-            || endpoint.left == endpoint.right
-            || request.endpoints[..index]
-                .iter()
-                .any(|previous| previous.endpoint == endpoint.endpoint)
-        {
-            return Err(ProjectTakeError::InvalidRequest);
-        }
-    }
-    Ok(())
 }
 
 impl EngineHandle {
