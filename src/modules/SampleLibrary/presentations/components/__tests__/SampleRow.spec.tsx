@@ -89,8 +89,8 @@ describe('SampleRow — fit with the song', () => {
     });
 
     it.each([
-        { tempoFits: true, keyFits: false, tempoInk: 'text-foreground', keyInk: 'text-muted-foreground' },
-        { tempoFits: false, keyFits: true, tempoInk: 'text-muted-foreground', keyInk: 'text-foreground' },
+        { tempoFits: true, keyFits: false, tempoInk: 'text-foreground', keyInk: 'text-text-tertiary' },
+        { tempoFits: false, keyFits: true, tempoInk: 'text-text-tertiary', keyInk: 'text-foreground' },
     ])('draws what fits in full ink and the rest dim: %o', ({ tempoFits, keyFits, tempoInk, keyInk }) => {
         render(<SampleRow sample={analysed} isPlaying={false} {...baseProps} songFit={{ tempoFits, keyFits }} />);
         expect(screen.getByText('132').className.split(/\s+/)).toContain(tempoInk);

@@ -22,7 +22,7 @@ const PLAY_PATH = 'M2 .8V9.2L9 5z';
 const STOP_PATH = 'M1.5 1.5h7v7h-7z';
 
 const FIT_TEXT_CLASS_NAME = 'text-foreground';
-const NO_FIT_TEXT_CLASS_NAME = 'text-muted-foreground';
+const NO_FIT_TEXT_CLASS_NAME = 'text-text-tertiary';
 
 type SampleRowProps = {
     sample: SampleRecord;
@@ -147,7 +147,7 @@ const SampleRowFavoriteButton = ({
             onToggleFavorite();
         }}
     >
-        <Star className={cn('size-3', favorite ? 'text-amber-400 fill-amber-400' : 'text-muted-foreground')} />
+        <Star className={cn('size-3', favorite ? 'text-lit fill-lit' : 'text-muted-foreground')} />
     </Button>
 );
 
@@ -265,7 +265,7 @@ const SampleRowActions = ({
  */
 const SampleRowDecodeWarning = ({ ext }: { ext: string }): ReactElement => (
     <span title={`${ext.toUpperCase()} may not preview in your browser`} className="shrink-0">
-        <AlertTriangle className="size-2.5 text-amber-500/70" />
+        <AlertTriangle className="size-2.5 text-state-warning" />
     </span>
 );
 

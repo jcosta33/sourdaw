@@ -85,8 +85,8 @@ describe('Library rows follow the song', () => {
     it('re-marks a row when the song tempo, key or tempo map changes', async () => {
         render(<LibraryBrowser preview={preview} />, { wrapper: LibrarySourceBpmDraftsProvider });
 
-        expect(inkClassesOf('132')).toContain('text-muted-foreground');
-        expect(inkClassesOf('Am')).toContain('text-muted-foreground');
+        expect(inkClassesOf('132')).toContain('text-text-tertiary');
+        expect(inkClassesOf('Am')).toContain('text-text-tertiary');
         expect(screen.queryByRole('img', { name: TICK_NAME })).toBeNull();
 
         act(() => transportStore.set({ ...defaultTransportState, tempo: 132 }));
@@ -99,7 +99,7 @@ describe('Library rows follow the song', () => {
 
         act(() => tempoMapStore.set({ changes: [{ id: 'c1', beat: 0, tempo: 90, curve: 'instant' }] }));
         await waitFor(() => expect(screen.queryByRole('img', { name: TICK_NAME })).toBeNull());
-        expect(inkClassesOf('132')).toContain('text-muted-foreground');
+        expect(inkClassesOf('132')).toContain('text-text-tertiary');
         expect(inkClassesOf('Am')).toContain('text-foreground');
     });
 });
