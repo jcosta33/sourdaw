@@ -14,6 +14,15 @@ async function readMeters(controls: Locator): Promise<{ input: number; output: n
     return { input, output };
 }
 
+function buildToneWithSilence(): Buffer {
+    const wav = buildSineWav(30);
+    const headerBytes = 44;
+    const sampleRate = 44100;
+    const bytesPerSample = 2;
+    wav.fill(0, headerBytes + 15 * sampleRate * bytesPerSample);
+    return wav;
+}
+
 async function importToneOnAudioTrack(page: Page): Promise<void> {
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     const rows = tracks.locator('[data-track-id]');
@@ -36,7 +45,7 @@ async function importToneOnAudioTrack(page: Page): Promise<void> {
     await row.click({ button: 'right' });
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /Import Audio/i }).click();
-    await (await chooser).setFiles({ name: 'bacteria-tone.wav', mimeType: 'audio/wav', buffer: buildSineWav(20) });
+    await (await chooser).setFiles({ name: 'bacteria-tone.wav', mimeType: 'audio/wav', buffer: buildToneWithSilence() });
     await row.click();
 }
 
@@ -63,21 +72,31 @@ test('Bacteria input and output meters follow a playing track and output trim', 
         }, { timeout: 6000 })
         .toBe(true);
 
+    const beforeTrim = await readMeters(controls);
+    expect(beforeTrim.input).toBeGreaterThan(-30);
+    expect(beforeTrim.output).toBeGreaterThan(-30);
+
     await output.focus();
     await page.keyboard.press('Home');
     await expect(output).toHaveAttribute('aria-valuenow', '-24');
     await expect
         .poll(async () => {
             const levels = await readMeters(controls);
-            return levels.input > -30 && levels.output < levels.input - 12 && levels.output > -60;
+            return (
+                levels.input > -30 &&
+                Math.abs(levels.input - beforeTrim.input) < 3 &&
+                levels.output < beforeTrim.output - 12 &&
+                levels.output < levels.input - 12 &&
+                levels.output > -60
+            );
         }, { timeout: 5000 })
         .toBe(true);
 
-    await page.getByTestId('transport-stop').click();
     await expect
         .poll(async () => {
             const levels = await readMeters(controls);
             return levels.input < -60 && levels.output < -60;
-        }, { timeout: 10000 })
+        }, { timeout: 25000 })
         .toBe(true);
+    await page.getByTestId('transport-stop').click();
 });
