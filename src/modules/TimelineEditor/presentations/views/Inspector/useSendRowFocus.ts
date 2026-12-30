@@ -1,0 +1,56 @@
+import { useLayoutEffect, useRef } from 'react';
+
+/**
+ * Moves focus with the sends: to a send chosen from the add menu once its row
+ * exists, and to the add key when the row holding focus goes. Rows carry their
+ * key in `data-send-row`.
+ */
+export const useSendRowFocus = (rowKeys: readonly string[]) => {
+    const addKeyRef = useRef<HTMLButtonElement>(null);
+    const rowsRef = useRef<HTMLDivElement>(null);
+    const awaitedRowRef = useRef<string | null>(null);
+    const focusedRowRef = useRef<string | null>(null);
+
+    const focusAwaitedRow = (): boolean => {
+        const rows = rowsRef.current?.querySelectorAll<HTMLElement>('[data-send-row]') ?? [];
+        for (const row of rows) {
+            if (row.dataset.sendRow === awaitedRowRef.current) {
+                awaitedRowRef.current = null;
+                row.querySelector<HTMLElement>('[role="slider"]')?.focus();
+                return true;
+            }
+        }
+        return false;
+    };
+
+    useLayoutEffect(() => {
+        const focused = focusedRowRef.current;
+        if (focused !== null && !rowKeys.includes(focused)) {
+            focusedRowRef.current = null;
+            addKeyRef.current?.focus();
+        }
+        // The closed menu has handed focus back to the add key and the row arrived after it.
+        if (document.activeElement === addKeyRef.current) {
+            focusAwaitedRow();
+        }
+    });
+
+    return {
+        addKeyRef,
+        rowsRef,
+        awaitRow: (rowKey: string | null): void => {
+            awaitedRowRef.current = rowKey;
+        },
+        noteFocus: (target: Element): void => {
+            focusedRowRef.current = target.closest<HTMLElement>('[data-send-row]')?.dataset.sendRow ?? null;
+        },
+        noteBlur: (): void => {
+            focusedRowRef.current = null;
+        },
+        handleMenuCloseAutoFocus: (event: Event): void => {
+            if (focusAwaitedRow()) {
+                event.preventDefault();
+            }
+        },
+    };
+};

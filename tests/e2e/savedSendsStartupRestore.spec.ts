@@ -10,6 +10,7 @@ const SOURCES = [
     { name: 'Audio 2', position: 70, tap: 'POST' },
     { name: 'Audio 3', position: 0, tap: 'POST' },
 ] as const;
+const INSPECTOR_TAP_LABELS = { PRE: 'Pre', POST: 'Post' } as const;
 
 async function addAudioTrack(page: Page, count: number): Promise<void> {
     await page.keyboard.press(`${MOD}+k`);
@@ -78,11 +79,13 @@ async function expectSend(page: Page, id: string, position: number, tap: 'PRE' |
 
     await selectSource(page, id);
     const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-    await expect(inspector.getByRole('slider', { name: 'Send to Bus 1', exact: true })).toHaveAttribute(
-        'aria-valuenow',
-        String(position)
-    );
-    await expect(inspector.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ })).toHaveText(tap);
+    await expect(inspector.getByRole('button', { name: 'Add send', exact: true })).toBeVisible();
+    // A source left at zero was never sent, so the Inspector lists no send for it.
+    const inspectorTaps = position === 0 ? [] : [INSPECTOR_TAP_LABELS[tap]];
+    const slider = inspector.getByRole('slider', { name: 'Send to Bus 1', exact: true });
+    await expect(slider).toHaveCount(inspectorTaps.length);
+    await expect(slider.and(inspector.locator(`[aria-valuenow="${position}"]`))).toHaveCount(inspectorTaps.length);
+    await expect(inspector.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ })).toHaveText(inspectorTaps);
 }
 
 test('startup reload restores distinct saved send levels and pre/post settings on the same tracks', async ({
