@@ -249,6 +249,43 @@ fn device_type_in_module_source(source: &str) -> Option<String> {
     None
 }
 
+/// Production Rust files under one module directory, in stable path order.
+///
+/// A device's binding, instance type and render export can live in owner
+/// submodules, so the census reads the whole tree without test-only source.
+fn production_rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
+    let entries = std::fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("{} must be readable: {error}", directory.display()));
+    for entry in entries {
+        let entry = entry.expect("directory entry must be readable");
+        let path = entry.path();
+        let file_type = entry.file_type().unwrap_or_else(|error| {
+            panic!("{} file type must be readable: {error}", path.display())
+        });
+        if file_type.is_dir() {
+            if entry.file_name() != "tests" {
+                production_rust_files(&path, files);
+            }
+            continue;
+        }
+        if path.extension().is_some_and(|extension| extension == "rs")
+            && entry.file_name() != "tests.rs"
+        {
+            files.push(path);
+        }
+    }
+    files.sort();
+}
+
+/// A module's production fragments as one source view, each on its own lines.
+fn aggregate_module_sources(sources: impl IntoIterator<Item = impl AsRef<str>>) -> String {
+    sources
+        .into_iter()
+        .map(|source| source.as_ref().to_owned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn devices_in_crate(src: &Path) -> Vec<Device> {
     let mut found = Vec::new();
     let entries = std::fs::read_dir(src).expect("crates/daw-dsp/src must be readable");
@@ -261,12 +298,18 @@ fn devices_in_crate(src: &Path) -> Vec<Device> {
         {
             continue;
         }
-        let module_path = entry.path().join("mod.rs");
-        if !module_path.exists() {
+        let module_dir = entry.path();
+        if !module_dir.join("mod.rs").exists() {
             continue;
         }
-        let source = std::fs::read_to_string(&module_path)
-            .unwrap_or_else(|error| panic!("{} must be readable: {error}", module_path.display()));
+        let mut files = Vec::new();
+        production_rust_files(&module_dir, &mut files);
+        let fragments = files.iter().map(|path| {
+            std::fs::read_to_string(path).unwrap_or_else(|error| {
+                panic!("{} must be readable: {error}", path.display())
+            })
+        });
+        let source = aggregate_module_sources(fragments);
         if let Some(type_name) = device_type_in_module_source(&source) {
             found.push(Device {
                 module: entry
@@ -427,7 +470,7 @@ fn grand_boule_remains_in_the_native_cost_bench() {
 /// forever.
 #[cfg(test)]
 mod the_extractor_can_go_red {
-    use super::{device_is_covered, device_type_in_module_source};
+    use super::{aggregate_module_sources, device_is_covered, device_type_in_module_source};
 
     const WASM_DEVICE: &str = r#"
         use wasm_bindgen::prelude::*;
@@ -449,6 +492,25 @@ mod the_extractor_can_go_red {
             device_type_in_module_source(WASM_DEVICE).as_deref(),
             Some("SourdoughInstance"),
             "the extractor must find a device that has both a wasm binding and a render export"
+        );
+    }
+
+    #[test]
+    fn a_device_in_an_owner_submodule_is_recognised_through_its_module_root() {
+        const OWNER_ROOT: &str = r#"
+            mod instance;
+            pub use instance::SourdoughInstance;
+        "#;
+        assert_eq!(
+            device_type_in_module_source(OWNER_ROOT),
+            None,
+            "the root alone only declares its owner and cannot be a device"
+        );
+        let source = aggregate_module_sources([OWNER_ROOT, WASM_DEVICE]);
+        assert_eq!(
+            device_type_in_module_source(&source).as_deref(),
+            Some("SourdoughInstance"),
+            "a binding in an owner submodule must be found through the module's production source"
         );
     }
 
