@@ -110,7 +110,9 @@ async function completeExport(dialog: Locator): Promise<void> {
     await expect(dialog).toBeHidden({ timeout: 10_000 });
 }
 
-test('cancelled WAV replacement preserves the completed destination and a new loop retry replaces it', async ({ page }) => {
+test('cancelled WAV replacement preserves the completed destination and a new loop retry replaces it', async ({
+    page,
+}) => {
     test.setTimeout(COMPLETION_TIMEOUT_MS * 3 + 60_000);
     const directory = `wav-replacement-${randomUUID()}`;
     await setupWorkspace(page);
@@ -195,9 +197,30 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
                 payload: { trackId, gain: 1, expectedGain: track.gain },
             });
             const ranges = [
-                { startBeat: 0, endBeat: 1, levels: [[0.08, -0.04], [-0.04, 0.08]] },
-                { startBeat: 1, endBeat: 3, levels: [[0.14, 0.07], [-0.07, -0.14]] },
-                { startBeat: 3, endBeat: 6, levels: [[-0.06, 0.12], [0.1, -0.05]] },
+                {
+                    startBeat: 0,
+                    endBeat: 1,
+                    levels: [
+                        [0.08, -0.04],
+                        [-0.04, 0.08],
+                    ],
+                },
+                {
+                    startBeat: 1,
+                    endBeat: 3,
+                    levels: [
+                        [0.14, 0.07],
+                        [-0.07, -0.14],
+                    ],
+                },
+                {
+                    startBeat: 3,
+                    endBeat: 6,
+                    levels: [
+                        [-0.06, 0.12],
+                        [0.1, -0.05],
+                    ],
+                },
             ] as const;
             for (const [index, range] of ranges.entries()) {
                 const buffer = new AudioBuffer({
@@ -231,7 +254,10 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
         let dialog = await configureDialog(page, 0, 1);
         await completeExport(dialog);
         const original = await readDestination(page, directory);
-        expectSignedWindows(original, 24_000, [[0.08, -0.04], [-0.04, 0.08]]);
+        expectSignedWindows(original, 24_000, [
+            [0.08, -0.04],
+            [-0.04, 0.08],
+        ]);
         await expectOnlyDestination(page, directory);
 
         async function setLoop(startBeat: number, endBeat: number): Promise<void> {
@@ -269,7 +295,10 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
         await completeExport(dialog);
         const replacement = await readDestination(page, directory);
         expect(replacement).not.toEqual(original);
-        expectSignedWindows(replacement, 72_000, [[-0.06, 0.12], [0.1, -0.05]]);
+        expectSignedWindows(replacement, 72_000, [
+            [-0.06, 0.12],
+            [0.1, -0.05],
+        ]);
         await expectOnlyDestination(page, directory);
         const proof = await readProof(page);
         expect(proof.picks).toHaveLength(3);
