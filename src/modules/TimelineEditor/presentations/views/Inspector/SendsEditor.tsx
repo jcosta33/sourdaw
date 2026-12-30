@@ -18,6 +18,7 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { useTracks } from '../../hooks/useTracks';
 
 import { AddSendMenu } from './AddSendMenu';
+import { claimRemoveKey } from './claimRemoveKey';
 import { SendRow } from './SendRow';
 import { awaitCreatedBus, stopAwaitingCreatedBus, useSendRowFocus } from './useSendRowFocus';
 
@@ -87,6 +88,13 @@ function getEmptySendState(trackId: string, tracks: readonly Track[]): { title: 
         description: 'Existing buses would create a routing loop. Create a new bus to add a send.',
     };
 }
+
+const CreateBusKey = ({ onCreateBus }: { onCreateBus: (byKeyboard: boolean) => void }): ReactElement => (
+    <Button variant="default" size="xs" onClick={(event) => onCreateBus(event.detail === 0)} onKeyDown={claimRemoveKey}>
+        <Plus className="size-3 mr-1" />
+        Create Bus
+    </Button>
+);
 
 export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
     const { tracks: allTracks } = useTracks();
@@ -167,12 +175,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                     compact
                     plain
                     {...getEmptySendState(track.id, allTracks)}
-                    action={
-                        <Button variant="default" size="xs" onClick={(event) => createBus(event.detail === 0)}>
-                            <Plus className="size-3 mr-1" />
-                            Create Bus
-                        </Button>
-                    }
+                    action={<CreateBusKey onCreateBus={createBus} />}
                 />
             ) : null}
         </div>

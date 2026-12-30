@@ -1,8 +1,8 @@
 import { type KeyboardEvent } from 'react';
 
 /**
- * Keeps an unmodified Delete or Backspace on a row from the app, whose own Delete takes the selected clips,
- * and runs the row's removal, where it has one, once per press.
+ * Keeps an unmodified Delete or Backspace on a row, or on the key that adds one, from the app, whose own
+ * Delete takes the selected clips. Runs the row's removal, where it has one, once per press.
  */
 export function claimRemoveKey(event: KeyboardEvent, remove?: () => void): void {
     const isDeletion = event.key === 'Delete' || event.key === 'Backspace';

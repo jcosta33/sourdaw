@@ -16,6 +16,8 @@ import { menuBtnClass } from '#/utils/UI/contextMenuStyles';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
+import { claimRemoveKey } from './claimRemoveKey';
+
 type AddSendMenuProps = {
     ref: Ref<HTMLButtonElement>;
     /** Buses the track can feed and does not feed yet. */
@@ -54,6 +56,7 @@ export const AddSendMenu = ({
                     ref={ref}
                     size="icon-sm"
                     aria-label="Add send"
+                    onKeyDown={claimRemoveKey}
                     onBlur={(event) => {
                         // Opening the menu takes focus into it, which is not leaving the key.
                         if (event.currentTarget.getAttribute('aria-expanded') !== 'true') {

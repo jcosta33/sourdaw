@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
@@ -29,7 +30,12 @@ import {
     prepareAutomationTimeStateRestore,
 } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory, resetActionReplayAuthority, setActionHistoryMetadataPort } from '#/modules/Command/useCases';
+import {
+    clearUndoHistory,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+    setCommandEventBus,
+} from '#/modules/Command/useCases';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import {
     createCrdtDoc,
@@ -98,6 +104,19 @@ const button = (name: string): HTMLElement => screen.getByRole('button', { name 
 const sendLevel = (): HTMLElement => screen.getByRole('slider', { name: 'Send to Verb' });
 const deviceRow = (): HTMLElement => screen.getByRole('group', { name: 'EQ device' });
 
+function keysTrack(sends: Track['sends']): Track {
+    return {
+        ...createTrack({ id: TRACK_ID, name: 'Keys', kind: 'audio' }),
+        clips: [clip],
+        devices: [eq, distortion],
+        sends,
+    };
+}
+
+function showTracks(tracks: Track[]): void {
+    setTrackStoreState({ ...defaultTrackState, selectedTrackId: TRACK_ID, tracks });
+}
+
 /** Returns `false` when something claimed the key. */
 function press(target: HTMLElement, init: KeyboardEventInit): boolean {
     act(() => target.focus());
@@ -111,15 +130,19 @@ const deviceRowTargets = [
     { what: 'its remove key', find: () => button('Remove EQ') },
 ];
 
-const sendRowTargets = [
+const nothingToRemoveTargets = [
     { what: 'the send level', find: sendLevel },
     { what: 'the pre/post key', find: () => button('Toggle send to Verb pre-fader') },
+    { what: 'the add send key', find: () => button('Add send') },
+    { what: 'the add device key', find: () => button('Add device') },
 ];
 
 describe('the Inspector rows under the app Delete shortcut', () => {
     beforeEach(() => {
         togglePlayback.mockClear();
         fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        setCommandEventBus({ emit: () => Promise.resolve() });
         fillAudioEngineToken();
         Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();
@@ -161,20 +184,11 @@ describe('the Inspector rows under the app Delete shortcut', () => {
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
         projectLoadFailureStore.set(null);
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
-        setTrackStoreState({
-            ...defaultTrackState,
-            selectedTrackId: TRACK_ID,
-            tracks: [
-                {
-                    ...createTrack({ id: TRACK_ID, name: 'Keys', kind: 'audio' }),
-                    clips: [clip],
-                    devices: [eq, distortion],
-                    sends: [send],
-                },
-                createTrack({ id: 'verb', name: 'Verb', kind: 'bus' }),
-                createTrack({ id: 'master', name: 'Master', kind: 'master' }),
-            ],
-        });
+        showTracks([
+            keysTrack([send]),
+            createTrack({ id: 'verb', name: 'Verb', kind: 'bus' }),
+            createTrack({ id: 'master', name: 'Master', kind: 'master' }),
+        ]);
         flushAutomergeStorageWrites();
         clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipIds: [CLIP_ID] });
         render(
@@ -206,12 +220,36 @@ describe('the Inspector rows under the app Delete shortcut', () => {
             expect(clipIds()).toEqual([CLIP_ID]);
         });
 
-        it.each(sendRowTargets)('does nothing on $what', ({ find }) => {
+        it.each(nothingToRemoveTargets)('does nothing on $what', ({ find }) => {
             const unclaimed = press(find(), { key });
 
             expect(unclaimed).toBe(false);
             expect(selectedClips()).toEqual([CLIP_ID]);
             expect(inspectedTrack()?.sends).toEqual([send]);
+            expect(deviceIds()).toEqual([eq.id, distortion.id]);
+        });
+
+        it('does nothing on Create Bus, shown where there is no bus to send to', () => {
+            act(() => showTracks([keysTrack([])]));
+
+            const unclaimed = press(button('Create Bus'), { key });
+
+            expect(unclaimed).toBe(false);
+            expect(selectedClips()).toEqual([CLIP_ID]);
+        });
+
+        it('keeps the clips on a second press once the last device is removed', async () => {
+            press(button('Open EQ'), { key });
+            await waitFor(() => expect(undoStore.value?.past).toHaveLength(1));
+            press(button('Open Distortion'), { key });
+            await waitFor(() => expect(button('Add device')).toHaveFocus());
+
+            const unclaimed = fireEvent.keyDown(button('Add device'), { key });
+
+            expect(unclaimed).toBe(false);
+            expect(selectedClips()).toEqual([CLIP_ID]);
+            expect(clipIds()).toEqual([CLIP_ID]);
+            expect(deviceIds()).toEqual([]);
         });
 
         it('still deletes the selected clips away from the rows', async () => {
