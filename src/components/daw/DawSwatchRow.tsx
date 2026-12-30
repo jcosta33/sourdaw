@@ -36,9 +36,9 @@ const trackColorStyle = (color: string): CSSProperties & { '--track-color': stri
 /** How each tone fills a chip from a colour. */
 const CHIP_TONES: Record<ChipTone, { className: string; style: (color: string) => CSSProperties }> = {
     track: { className: 'track-color-chip', style: trackColorStyle },
+    // At the share a section's own line keeps, a chip is too dim to stand on the menu in dark.
     section: {
-        className:
-            'bg-[color:color-mix(in_oklab,var(--signal)_var(--timeline-section-line-mix),var(--color-timeline-section-line))]',
+        className: 'bg-[color:color-mix(in_oklab,var(--signal)_85%,var(--color-timeline-section-line))]',
         style: signalColorStyle,
     },
 };

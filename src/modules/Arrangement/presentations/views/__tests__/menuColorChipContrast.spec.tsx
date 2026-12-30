@@ -101,15 +101,13 @@ const trackFill = (theme: Theme, color: string): Rgba => {
 
 const sectionFill = (theme: Theme, chip: HTMLElement): Rgba => {
     const [, share, line] =
-        /bg-\[color:color-mix\(in_oklab,var\(--signal\)_var\((--[\w-]+)\),var\((--[\w-]+)\)\)\]/u.exec(
-            chip.className
-        ) ?? [];
+        /bg-\[color:color-mix\(in_oklab,var\(--signal\)_(\d+)%,var\((--[\w-]+)\)\)\]/u.exec(chip.className) ?? [];
     if (!share || !line) {
         throw new Error(`no fill on ${chip.outerHTML}`);
     }
 
     const signal = themed(theme, chip.style.getPropertyValue('--signal'));
-    return mixOklab(signal, numberOf(theme, share) / 100, themed(theme, `var(${line})`));
+    return mixOklab(signal, Number(share) / 100, themed(theme, `var(${line})`));
 };
 
 const chipFill = (theme: Theme, chip: HTMLElement): Rgba =>

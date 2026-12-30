@@ -13,8 +13,7 @@ const COLORS = [
 
 const WITH_DEFAULT = [{ value: '', label: 'Default', paint: 'var(--color-muted)' }, ...COLORS] as const;
 
-const SECTION_FILL_CLASS =
-    'bg-[color:color-mix(in_oklab,var(--signal)_var(--timeline-section-line-mix),var(--color-timeline-section-line))]';
+const SECTION_FILL_CLASS = 'bg-[color:color-mix(in_oklab,var(--signal)_85%,var(--color-timeline-section-line))]';
 
 const RING_SHADOW = 'shadow-[inset_0_0_0_1.5px_var(--color-text-primary),inset_0_0_0_4px_var(--surface-base)]';
 
@@ -144,7 +143,7 @@ describe('DawSwatchRow', () => {
         ]);
     });
 
-    it('fills a section chip with the tone of a section’s top line', () => {
+    it('fills a section chip with its lifted colour, taken toward the section line', () => {
         render(<DawSwatchRow colors={COLORS} value={undefined} onChange={vi.fn()} tone="section" />);
         const chip = screen.getByRole('button', { name: 'Navy' });
 
