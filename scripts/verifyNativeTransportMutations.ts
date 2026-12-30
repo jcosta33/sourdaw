@@ -7,8 +7,9 @@ import { NativeCommandOwnershipError, runCommand, type NativeTestResult } from '
 
 export { NativeCommandOwnershipError, runCommand, type NativeTestResult } from './nativeCommand.ts';
 
-const SOURCE = 'crates/sourdaw-native/src/commands/engine_transport.rs';
-const PREFIX = 'commands::engine_transport::tests::';
+const SOURCE = 'crates/sourdaw-native/src/commands/engine_transport/maps.rs';
+const TEST_SOURCE = 'crates/sourdaw-native/src/commands/engine_transport/tests/projection.rs';
+const PREFIX = 'commands::engine_transport::tests::projection::';
 const BUILD_TIMEOUT_MS = 600_000;
 type TransportMutation = {
     name: string;
@@ -122,18 +123,18 @@ export function assertNativeWarmGraph(candidate: string, warm: string): void {
 
 export function mutateTransportSource(source: string, mutation: string): string {
     const selected = MUTATIONS.find((entry) => entry.name === mutation);
-    const boundary = source.indexOf('#[cfg(test)]');
-    if (selected === undefined || boundary < 0) {
-        throw new Error('Unknown mutation or missing owning test boundary');
+    if (selected === undefined) {
+        throw new Error('Unknown mutation');
     }
-    let production = source.slice(0, boundary);
+    const boundary = source.indexOf('#[cfg(test)]');
+    let production = boundary >= 0 ? source.slice(0, boundary) : source;
     for (const [from, to] of selected.replacements) {
         if (production.split(from).length !== 2) {
             throw new Error(`Mutation ${mutation}: source anchor must occur exactly once`);
         }
         production = production.replace(from, to);
     }
-    return production + source.slice(boundary);
+    return boundary >= 0 ? production + source.slice(boundary) : production;
 }
 
 export function assertNativeTestResult(result: NativeTestResult, spec: string, panic?: string): void {
@@ -227,11 +228,13 @@ async function prepareNativeBuild(input: {
 /** This runner owns only the fixed transport contract; the host supplies isolated exact-head source. */
 export async function verifyTransportMutations(options: {
     sourcePath: string;
+    testSourcePath: string;
     evidencePath: string;
     build: (timeoutMs: number) => Promise<NativeTestResult>;
     runCase: (spec: string) => Promise<NativeTestResult>;
 }): Promise<{ sourceDigest: string; restoredDigest: string; builds: BuildRecord[]; cases: CaseRecord[] }> {
     const original = readFileSync(options.sourcePath, 'utf8');
+    const testSource = readFileSync(options.testSourcePath, 'utf8');
     const cases: CaseRecord[] = [];
     const builds: BuildRecord[] = [];
     let ownershipFailure: NativeCommandOwnershipError | undefined;
@@ -247,7 +250,7 @@ export async function verifyTransportMutations(options: {
     const allCases = MUTATIONS.flatMap((entry) => entry.cases);
     mkdirSync(options.evidencePath, { recursive: true });
     for (const [spec] of allCases) {
-        if (!original.includes(`fn ${spec}()`)) {
+        if (!testSource.includes(`fn ${spec}()`)) {
             throw new Error(`Missing owning case: ${spec}`);
         }
     }
@@ -353,7 +356,7 @@ async function hasFeatureTransportChanges(git: GitCommand, base: string, head: s
     if (!/^[a-f0-9]{40}$/u.test(featureBase)) {
         throw new Error('Expected one immutable merge base for native source scope');
     }
-    return (await git('diff', '--name-only', featureBase, head, '--', SOURCE)) !== '';
+    return (await git('diff', '--name-only', featureBase, head, '--', SOURCE.replace('/maps.rs', '*'))) !== '';
 }
 
 async function nativeGraphDigest(git: GitCommand, sha: string): Promise<string> {
@@ -394,7 +397,7 @@ async function proveIsolatedTransport(context: {
     record.sourceBlob = await git('rev-parse', `${head}:${SOURCE}`);
     const original = readFileSync(sourcePath, 'utf8');
     record.sourceDigest = digest(original);
-    record.testDigest = digest(original.slice(original.indexOf('#[cfg(test)]')));
+    record.testDigest = digest(readFileSync(join(candidate, TEST_SOURCE), 'utf8'));
     const toolchain = await runCommand('rustc', ['-vV'], candidate, env);
     if (toolchain.code !== 0 || toolchain.failure !== undefined || toolchain.signal !== null) {
         throw new Error('Pinned native toolchain unavailable');
@@ -419,6 +422,7 @@ async function proveIsolatedTransport(context: {
     }
     const proof = await verifyTransportMutations({
         sourcePath,
+        testSourcePath: join(candidate, TEST_SOURCE),
         evidencePath,
         build: (timeoutMs) =>
             runCommand(
