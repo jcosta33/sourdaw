@@ -69,8 +69,86 @@ type FixtureManifest = {
     fixtures: FixtureEntry[];
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFixtureCodec(value: unknown): value is FixtureCodec {
+    return value === 'rust' || value === 'typescript';
+}
+
+function isByte(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 255;
+}
+
+function isStringTuple(value: unknown): value is [string, string] {
+    return Array.isArray(value) && value.length === 2 && value.every((item) => typeof item === 'string');
+}
+
+function isCanonicalAutomerge(value: unknown): value is CanonicalAutomerge {
+    if (!isRecord(value)) {
+        return false;
+    }
+    const { actors, fields } = value;
+    return (
+        isRecord(actors) &&
+        typeof actors.rust === 'string' &&
+        typeof actors.typescript === 'string' &&
+        Array.isArray(fields) &&
+        fields.every(isStringTuple)
+    );
+}
+
+function isCanonicalDocument(value: unknown): value is CanonicalDocument {
+    if (!isRecord(value)) {
+        return false;
+    }
+    if (typeof value.id !== 'string') {
+        return false;
+    }
+    if (value.bytes !== undefined && !(Array.isArray(value.bytes) && value.bytes.every(isByte))) {
+        return false;
+    }
+    if (value.automerge !== undefined && !isCanonicalAutomerge(value.automerge)) {
+        return false;
+    }
+    return true;
+}
+
+function isCanonicalBundle(value: unknown): value is CanonicalBundle {
+    return (
+        isRecord(value) &&
+        typeof value.name === 'string' &&
+        Array.isArray(value.documents) &&
+        value.documents.every(isCanonicalDocument)
+    );
+}
+
+function isFixtureEntry(value: unknown): value is FixtureEntry {
+    return (
+        isRecord(value) &&
+        typeof value.name === 'string' &&
+        typeof value.bundle === 'string' &&
+        isFixtureCodec(value.writtenBy)
+    );
+}
+
+function isFixtureManifest(value: unknown): value is FixtureManifest {
+    return (
+        isRecord(value) &&
+        Array.isArray(value.bundles) &&
+        value.bundles.every(isCanonicalBundle) &&
+        Array.isArray(value.fixtures) &&
+        value.fixtures.every(isFixtureEntry)
+    );
+}
+
 function readFixtureManifest(): FixtureManifest {
-    return JSON.parse(readFileSync(fixturePath('manifest.json'), 'utf8')) as FixtureManifest;
+    const parsed: unknown = JSON.parse(readFileSync(fixturePath('manifest.json'), 'utf8'));
+    if (!isFixtureManifest(parsed)) {
+        throw new TypeError(`Invalid .sdaw fixture manifest: ${fixturePath('manifest.json')}`);
+    }
+    return parsed;
 }
 
 /**
