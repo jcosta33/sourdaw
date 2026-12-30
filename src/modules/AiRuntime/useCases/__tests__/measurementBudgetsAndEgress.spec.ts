@@ -1901,7 +1901,7 @@ describe('Clip Gain navigation on the hosted wire', () => {
         expect(agentRunStore.value?.runs.at(-1)).toMatchObject({ mode, phase: 'completed' });
         expect(chatStore.value?.messages.at(-1)).toMatchObject({ role: 'assistant', content: reply });
         expect(chatStore.value?.messages.at(-1)?.error).toBeUndefined();
-        expect(pendingActionConfirmationStore.value.confirmations).toEqual([]);
+        expect(pendingActionConfirmationStore.value?.confirmations).toEqual([]);
         expect(captureProjectRevision()).toBe(revision);
     });
 });

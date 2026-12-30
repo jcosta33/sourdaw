@@ -9,7 +9,13 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
-import { getClipEndLimit, setClipColor, renameClip, setClipFollowAction } from '#/modules/Arrangement/useCases';
+import {
+    CLIP_GAIN_CONTROL_LABELS,
+    getClipEndLimit,
+    setClipColor,
+    renameClip,
+    setClipFollowAction,
+} from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { formatMusicalLength, formatMusicalPosition } from '#/modules/Transport/useCases';
 import { dbToGain, formatGainDb, gainToDb, SEND_MIN_DB } from '#/utils/audioLevelLaw';
@@ -364,11 +370,11 @@ export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspecto
             ) : null}
             <Separator />
             <section>
-                <DawHeaderBand compact placement="inPanel" title="Gain" />
+                <DawHeaderBand compact placement="inPanel" title={CLIP_GAIN_CONTROL_LABELS.section} />
                 <div>
                     <ControlHeader
                         className="mb-1"
-                        label="Clip Gain"
+                        label={CLIP_GAIN_CONTROL_LABELS.control}
                         value={gainDragDb === null ? `${formatGainDb(clip.gain)} dB` : `${gainDragDb.toFixed(1)} dB`}
                         valueClassName="text-foreground"
                     />
