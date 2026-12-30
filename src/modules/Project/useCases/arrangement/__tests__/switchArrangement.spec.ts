@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
+import { configureProjectCommittedLoopSlots } from '#/app/configureProjectCommittedLoopSlots';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -21,11 +22,9 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { isTransportIdle } from '#/modules/Transport/useCases';
 
-import { committedLoopSlotsPort } from '../../../ports/committedLoopSlotsPort';
 import { type ArrangementSnapshot, arrangementStore } from '../../../stores/arrangementStore';
 import { missingMediaStore } from '../../../stores/missingMediaStore';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
@@ -160,10 +159,7 @@ describe('switchArrangement', () => {
         removeCrdtDoc('root');
     });
     beforeEach(() => {
-        committedLoopSlotsPort.configure({
-            read: () => committedLoopStationStore.value?.slots ?? [],
-            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
-        });
+        configureProjectCommittedLoopSlots();
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         fillTransportRegisteredPorts();

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { configureProjectCommittedLoopSlots } from '#/app/configureProjectCommittedLoopSlots';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
@@ -46,10 +47,8 @@ import {
     resetCrdtProjectAuthority,
     sessionUndoWitnessStampPort,
 } from '#/modules/CrdtDocument/useCases';
-import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { isRecord } from '#/utils/structuralEquality';
 
-import { committedLoopSlotsPort } from '../../ports/committedLoopSlotsPort';
 import { arrangementStore } from '../../stores/arrangementStore';
 import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
 import { locateMissingMedia } from '../locateMissingMedia';
@@ -57,10 +56,7 @@ import { runProjectLoadTransaction } from '../projectPersistence/helpers/runProj
 import { setProjectIdentityTransitionDependencies } from '../projectPersistence/projectIdentityTransitionDependencies';
 
 beforeEach(() => {
-    committedLoopSlotsPort.configure({
-        read: () => committedLoopStationStore.value?.slots ?? [],
-        subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
-    });
+    configureProjectCommittedLoopSlots();
     fillCommandRegisteredPorts();
     fillCrdtDocumentRegisteredPorts();
 });

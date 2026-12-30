@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { configureProjectCommittedLoopSlots } from '#/app/configureProjectCommittedLoopSlots';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
     configureAutomergeStoragePort,
@@ -27,10 +28,8 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { committedLoopSlotsPort } from '../../ports/committedLoopSlotsPort';
 import { pickFiles } from '../../repositories/nativeFileDialog/pickFiles';
 import { type ArrangementSnapshot, arrangementStore } from '../../stores/arrangementStore';
 import { missingMediaStore } from '../../stores/missingMediaStore';
@@ -110,10 +109,7 @@ function rawClip(id = 'clip-a'): Clip {
 
 describe('missing-media recovery through real CRDT and Command', () => {
     beforeEach(async () => {
-        committedLoopSlotsPort.configure({
-            read: () => committedLoopStationStore.value?.slots ?? [],
-            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
-        });
+        configureProjectCommittedLoopSlots();
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         vi.clearAllMocks();

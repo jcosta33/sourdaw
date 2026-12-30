@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { configureProjectCommittedLoopSlots } from '#/app/configureProjectCommittedLoopSlots';
+
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getCachedAudioBuffer: vi.fn(),
@@ -81,14 +83,38 @@ function setTracks(tracks: Track[]): void {
     });
 }
 
+function makeLoopSnapshot() {
+    return {
+        slots: [
+            {
+                id: 'loop-slot',
+                trackId: 'track-1',
+                row: 2,
+                column: 0,
+                lengthBeats: 4,
+                audioBufferId: 'missing-loop',
+                layers: [
+                    {
+                        id: 'missing-loop',
+                        layerIndex: 0,
+                        recordedAt: '2026-01-01T00:00:00.000Z',
+                        muted: false,
+                        volume: 1,
+                    },
+                ],
+                volume: 1,
+                quantize: true,
+                fadeBeats: 0,
+            },
+        ],
+    };
+}
+
 describe('initMissingMediaTracking', () => {
     let unsubscribe: () => void;
 
     beforeEach(() => {
-        committedLoopSlotsPort.configure({
-            read: () => committedLoopStationStore.value?.slots ?? [],
-            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
-        });
+        configureProjectCommittedLoopSlots();
         vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
         projectStore.set({
             ...structuredClone(defaultProjectStoreState),
@@ -111,30 +137,7 @@ describe('initMissingMediaTracking', () => {
     });
 
     it('restores a sole loop row when an empty committed-slot projection is rolled back', () => {
-        const snapshot = {
-            slots: [
-                {
-                    id: 'loop-slot',
-                    trackId: 'track-1',
-                    row: 2,
-                    column: 0,
-                    lengthBeats: 4,
-                    audioBufferId: 'missing-loop',
-                    layers: [
-                        {
-                            id: 'missing-loop',
-                            layerIndex: 0,
-                            recordedAt: '2026-01-01T00:00:00.000Z',
-                            muted: false,
-                            volume: 1,
-                        },
-                    ],
-                    volume: 1,
-                    quantize: true,
-                    fadeBeats: 0,
-                },
-            ],
-        };
+        const snapshot = makeLoopSnapshot();
         setTracks([makeTrack({ id: 'track-1', name: 'Loops' })]);
         committedLoopStationStore.set(snapshot);
         const row = {
@@ -317,9 +320,10 @@ describe('initMissingMediaTracking', () => {
 
         unsubscribe();
         setTracks([makeTrack({ id: 'track-1', name: 'Vocals', clips: [{ ...clip, name: 'After Unsub' }] })]);
-        committedLoopStationStore.set({ slots: [] });
+        committedLoopStationStore.set(makeLoopSnapshot());
 
         expect(missingMediaStore.value?.items[0]?.label).toBe('Take 1');
+        expect(missingMediaStore.value?.items).toHaveLength(1);
     });
 
     it('clears shared-session missing media without reading the slot provider or audio cache', () => {

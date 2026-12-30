@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
+import { configureProjectCommittedLoopSlots } from '#/app/configureProjectCommittedLoopSlots';
 
 /**
  * The load-side gate for absent audio.
@@ -223,7 +223,6 @@ vi.mock('../helpers/resetModuleStoresToDefault', () => ({ resetModuleStoresToDef
 vi.mock('../helpers/stopActiveAutoSave', () => ({ stopActiveAutoSave: vi.fn() }));
 vi.mock('../helpers/autoSaveHandle', () => ({ setAutoSaveHandle: vi.fn() }));
 
-import { committedLoopSlotsPort } from '../../../ports/committedLoopSlotsPort';
 import { defaultMissingMediaStoreState, missingMediaStore } from '../../../stores/missingMediaStore';
 import { loadProject } from '../loadProject';
 import { setProjectIdentityTransitionDependencies } from '../projectIdentityTransitionDependencies';
@@ -288,10 +287,7 @@ function resolveAllExcept(absentIds: string[]): void {
 
 describe('missing media on project load', () => {
     beforeEach(() => {
-        committedLoopSlotsPort.configure({
-            read: () => committedLoopStationStore.value?.slots ?? [],
-            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
-        });
+        configureProjectCommittedLoopSlots();
         vi.clearAllMocks();
         mocks.loadCrdtProject.mockResolvedValue(true);
         mocks.persistCrdtProject.mockResolvedValue(undefined);

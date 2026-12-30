@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { configureProjectCommittedLoopSlots } from '#/app/configureProjectCommittedLoopSlots';
+
 const notifyUser = vi.fn();
 
 const trackStoreMock = vi.hoisted(() => ({
@@ -23,9 +25,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 
 import { type Clip, type Track, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
-import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 
-import { committedLoopSlotsPort } from '../../../../ports/committedLoopSlotsPort';
 import { defaultMissingMediaStoreState, missingMediaStore } from '../../../../stores/missingMediaStore';
 import { verifyAudioBufferReferences } from '../verifyAudioBufferReferences';
 
@@ -91,10 +91,7 @@ function makeTrackState(tracks: Track[]): TrackStoreState {
 
 describe('verifyAudioBufferReferences', () => {
     beforeEach(() => {
-        committedLoopSlotsPort.configure({
-            read: () => committedLoopStationStore.value?.slots ?? [],
-            subscribe: (refresh) => committedLoopStationStore.subscribe(refresh),
-        });
+        configureProjectCommittedLoopSlots();
         notifyUser.mockClear();
         vi.mocked(getCachedAudioBuffer).mockReset();
         trackStoreMock.value = null;
