@@ -1,16 +1,15 @@
 //! Root-document key names for the native Automerge project bundle.
 //!
 //! This file owns the **root** document's field names only — the keys
-//! `DocumentStore` writes when it creates a project. Track and clip field
-//! names, including the track's `automationMode`, are defined by TypeScript's
-//! `serializeArrangementTracks` writer and read back by its
-//! `hydrateArrangementTracks` inverse. Project automation lanes belong to the
-//! TypeScript `ProjectAutomation` shape, written and read by
-//! `captureProjectSnapshot` / `hydrateArrangementStoreFromProjectData`. Rust
-//! mirrors none of these names: a Rust copy would be a second definition that
-//! nothing ties to the TypeScript owners, so a rename on either side would keep
-//! compiling and surface only when a user opens a shared project and finds
-//! fields missing.
+//! `DocumentStore` writes when it creates a project. The track, clip, and
+//! automation shapes are TypeScript-owned: the root slots come from the
+//! `trackStore`, `arrangementStore`, and `automationStore` stores (their
+//! `Track`, `ProjectTrack`, and `AutomationStoreState` types), while the
+//! portable project-data shape is mapped by `serializeArrangementTracks` /
+//! `hydrateArrangementTracks` and `ProjectAutomation`. Rust mirrors none of
+//! these names: a Rust copy would be a second definition that nothing ties to
+//! the TypeScript owners, so a rename on either side would keep compiling and
+//! surface only when a user opens a shared project and finds fields missing.
 //!
 //! A constant belongs here when native Rust code writes or reads that key. Add
 //! nothing on speculation.
@@ -27,14 +26,16 @@ pub const KEY_SAMPLE_RATE: &str = "sampleRate";
 pub const KEY_CREATED_AT: &str = "createdAt";
 pub const KEY_UPDATED_AT: &str = "updatedAt";
 
-/// Map of track ID → { ref: DocId, orderKey: String }
+/// Project track state.
 pub const KEY_TRACKS: &str = "tracks";
 
-/// Map of connection ID → connection data
+/// Routing configuration.
 pub const KEY_ROUTING: &str = "routing";
+
+/// Map of connection ID → connection data.
 pub const KEY_CONNECTIONS: &str = "connections";
 
-/// Map of marker ID → marker data
+/// Project markers and arrangement sections.
 pub const KEY_MARKERS: &str = "markers";
 
 /// Map of asset hash → asset metadata

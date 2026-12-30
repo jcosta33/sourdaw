@@ -32,7 +32,7 @@ const SDAW_DECODE_LIMITS: SdawDecodeLimits = SdawDecodeLimits {
 /// Why `decode_sdaw` refused a byte buffer.
 ///
 /// `Display` is the message the renderer receives through the collaboration
-/// bundle commands, so rewording a variant changes the error the user sees.
+/// bundle commands; rewording a variant changes that message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SdawDecodeError {
     /// The container is larger than the container byte budget.
@@ -219,7 +219,7 @@ impl std::error::Error for SdawDecodeError {}
 /// Why saving or loading an .sdaw file failed.
 ///
 /// `Display` is the message the renderer receives through the collaboration
-/// bundle commands, so rewording a variant changes the error the user sees.
+/// bundle commands; rewording a variant changes that message.
 #[derive(Debug)]
 pub enum SdawFileError {
     /// The destination path has no UTF-8 file name to derive a temp name from.
@@ -1390,8 +1390,7 @@ mod conformance_tests {
     /// per record, so a defect that only manifests for multi-document bundles still
     /// reaches the fixture and still reaches `decodeSdawFile`.
     ///
-    /// This canonicalises the fixture only. `encode_sdaw` is untouched, and whether
-    /// it should sort remains an open decision.
+    /// This canonicalises the fixture only; `encode_sdaw` is untouched.
     fn encode_sdaw_sorted(bundle: &HashMap<DocId, Vec<u8>>) -> Vec<u8> {
         let encoded = encode_sdaw(bundle);
         // Canonicalising order is a fixture convenience, not a validity check. If the
@@ -1543,7 +1542,7 @@ mod conformance_tests {
     }
 
     #[test]
-    fn the_fixture_manifest_pins_every_canonical_bundle_and_its_fixtures() {
+    fn the_fixture_manifest_pins_the_bundle_inventory_and_fixture_mapping() {
         let manifest = fixture_manifest();
 
         let mut bundles: Vec<&str> = manifest
