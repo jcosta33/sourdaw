@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { addManualWarpMarker, removeWarpMarker } from '#/modules/Arrangement/useCases';
+import { isMacPlatform } from '#/utils/platformCapabilities';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { watchDragEscape } from '../../../helpers/watchDragEscape';
@@ -87,15 +88,16 @@ const hitTestWaveformMarker = (
 
 const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: PointerEvent<HTMLCanvasElement>): void => {
     // A grip's drag keeps the editor to itself; a press on another marker still takes over from a marker's.
-    // No other button starts anything during either drag.
+    // No press that asks for the context menu starts anything; on macOS a Ctrl+left press is one.
+    const isSecondary = event.button !== 0 || (event.ctrlKey && isMacPlatform());
     const isDragLive = isDragGestureActive();
     const isGripDragLive = isDragLive && context.draggingMarkerRef.current === null;
-    if (isGripDragLive || (isDragLive && event.button !== 0)) {
+    if (isGripDragLive || (isDragLive && isSecondary)) {
         // Nor may the press move the focus, which would end a grip's drag.
         event.preventDefault();
         return;
     }
-    if (event.button !== 0) {
+    if (isSecondary) {
         return;
     }
     // Only the double-click that closes a drag is ignored, so every new press starts afresh.
@@ -211,6 +213,9 @@ export const useWaveformMarkerDrag = (
     finishMarkerDrag: (event: PointerEvent<HTMLCanvasElement>) => void;
     cancelMarkerDrag: (event: PointerEvent<HTMLCanvasElement>) => void;
     handleDoubleClick: (event: MouseEvent<HTMLCanvasElement>) => void;
+    hasMoved: () => boolean;
+    /** Gives up whatever drag there is, without an edit. */
+    end: () => void;
 } => {
     const { clipId, timeline } = options;
     const draggingMarkerRef = useRef<WaveformMarkerDragState | null>(null);
@@ -260,5 +265,12 @@ export const useWaveformMarkerDrag = (
             }
         },
         handleDoubleClick: (event) => handleMarkerDoubleClick(context, event),
+        // The dragged beat is set only once the pointer has passed the drag threshold.
+        hasMoved: () => draggingMarkerRef.current !== null && draggingMarkerRef.current.warpedBeat !== null,
+        end: () => {
+            if (draggingMarkerRef.current !== null) {
+                cancelMarkerDrag(context);
+            }
+        },
     };
 };

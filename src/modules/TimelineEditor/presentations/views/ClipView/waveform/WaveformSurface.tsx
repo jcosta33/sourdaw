@@ -4,6 +4,7 @@ import { buildWaveformTimeline, type WaveformTimelineInput } from '../../../help
 import { type useWarpMarkerDragPreview } from '../../../hooks/useWarpMarkerDragPreview';
 import { type WaveformSourceAudio } from '../../../renderers/waveform/waveformScene';
 
+import { openUnlessDragged } from './openUnlessDragged';
 import { type useWaveformAudioDrop } from './useWaveformAudioDrop';
 import { useWaveformEditorRenderer } from './useWaveformEditorRenderer';
 import { useWaveformGripDrag } from './useWaveformGripDrag';
@@ -92,6 +93,8 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
         shiftBeats: markerDrag.shiftBeats,
     });
 
+    const openMenu = (event: MouseEvent<HTMLElement>) => openUnlessDragged(event, [grips, markerDrag], onContextMenu);
+
     return (
         <div
             className="relative flex min-h-0 flex-1"
@@ -108,7 +111,7 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
                 hasAudio={source.buffer !== null}
                 canvasRef={canvasRef}
                 markerDrag={markerDrag}
-                onContextMenu={onContextMenu}
+                onContextMenu={openMenu}
                 size={viewport.size}
                 layerRef={layerRef}
             >
@@ -119,7 +122,7 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
                     width={viewport.size.width}
                     height={viewport.size.height}
                     warp={{ ...warpState, timeline }}
-                    onContextMenu={onContextMenu}
+                    onContextMenu={openMenu}
                 />
             </WaveformCanvasArea>
             {drop.isDragging ? <DropFill /> : null}

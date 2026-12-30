@@ -182,7 +182,15 @@ const emptiedAt = (element: HTMLElement, offset: number): boolean => {
     return past + 0.01 > 0;
 };
 
+/** A grip and a warp marker at beat 4 of the clip, each with where a press lands on it. */
+const MENU_PRESSES = [
+    { pressed: 'a grip', find: () => grip('Fade in length'), x: 5 * BEAT, y: FADE_Y },
+    { pressed: 'a marker', find: () => screen.getByLabelText('Waveform editor'), x: 8 * BEAT, y: 60 },
+];
+
 describe('WaveformEditor grips', () => {
+    let platform: { mockRestore: () => void } | undefined;
+
     beforeEach(() => {
         vi.clearAllMocks();
         glyphWidth = 6;
@@ -204,6 +212,7 @@ describe('WaveformEditor grips', () => {
     });
 
     afterEach(() => {
+        platform?.mockRestore();
         restore(HTMLCanvasElement.prototype, 'getContext', original_get_context);
         restore(HTMLElement.prototype, 'clientWidth', original_client_width);
         restore(HTMLElement.prototype, 'clientHeight', original_client_height);
@@ -532,6 +541,56 @@ describe('WaveformEditor grips', () => {
         fireEvent.pointerUp(canvas, { pointerId: 8 });
 
         expect(commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(MENU_PRESSES)('opens the menu on a macOS Ctrl+left press on $pressed, starting no drag', (row) => {
+        const { x, y } = row;
+        platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+        warpAt(true, [4]);
+        renderClip();
+        const target = row.find();
+        const press = { button: 0, ctrlKey: true, clientX: x, clientY: y, pointerId: POINTER };
+
+        fireEvent.pointerDown(target, press);
+        fireEvent.contextMenu(target, press);
+        fireEvent.pointerMove(target, { ...press, clientX: x + BEAT });
+        fireEvent.pointerUp(target, press);
+
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        expect(document.documentElement).not.toHaveAttribute('data-drag-gesture-active');
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(commitWarpMarkerBeatDrag).not.toHaveBeenCalled();
+    });
+
+    it.each(MENU_PRESSES)('opens the menu on a long press on $pressed and gives the drag up', (row) => {
+        const { x, y } = row;
+        warpAt(true, [4]);
+        renderClip();
+        const target = row.find();
+        const press = { clientX: x, clientY: y, pointerId: POINTER };
+
+        fireEvent.pointerDown(target, press);
+        fireEvent.contextMenu(target, press);
+
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        expect(document.documentElement).not.toHaveAttribute('data-drag-gesture-active');
+        fireEvent.pointerMove(target, { ...press, clientX: x + BEAT });
+        fireEvent.pointerUp(target, press);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(commitWarpMarkerBeatDrag).not.toHaveBeenCalled();
+    });
+
+    it('drags with Ctrl held where Ctrl+left is no right press', () => {
+        platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32');
+        renderClip();
+        const element = grip('Fade in length');
+        const press = { button: 0, ctrlKey: true, clientX: 5 * BEAT, clientY: FADE_Y, pointerId: POINTER };
+
+        fireEvent.pointerDown(element, press);
+        fireEvent.pointerMove(element, { ...press, clientX: 6 * BEAT });
+        release(element);
+
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 2 })]);
     });
 
     it('adds and removes no marker on a double-click while a grip is dragged', () => {

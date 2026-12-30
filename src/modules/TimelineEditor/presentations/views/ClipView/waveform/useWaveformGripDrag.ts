@@ -3,6 +3,7 @@ import { type KeyboardEvent, type PointerEvent, type RefObject, useEffect, useRe
 import { type Clip } from '#/modules/Arrangement/stores';
 import { getClipEndLimit } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { isMacPlatform } from '#/utils/platformCapabilities';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { watchDragEscape } from '../../../helpers/watchDragEscape';
@@ -120,7 +121,9 @@ const handlePointerDown = (
         event.preventDefault();
         return;
     }
-    if (!clip || !trackRef.current || event.button !== 0) {
+    // On macOS a Ctrl+left press asks for the context menu, as a right press does.
+    const isSecondary = event.button !== 0 || (event.ctrlKey && isMacPlatform());
+    if (!clip || !trackRef.current || isSecondary) {
         return;
     }
     event.preventDefault();
@@ -238,6 +241,7 @@ export type WaveformGripDrag = {
     cancelPointer: (event: PointerEvent<HTMLElement>) => void;
     handleBlur: (kind: GripKind) => void;
     handleKeyDown: (kind: GripKind, event: KeyboardEvent<HTMLElement>) => boolean;
+    hasMoved: () => boolean;
     /** Gives up whatever drag there is, without an edit. */
     end: () => void;
 };
@@ -283,6 +287,7 @@ export const useWaveformGripDrag = (options: UseWaveformGripDragOptions): Wavefo
         cancelPointer: (event) => cancelPointer(context, event),
         handleBlur: (kind) => handleBlur(context, kind),
         handleKeyDown: (kind, event) => handleKeyDown(context, kind, event),
+        hasMoved: () => dragRef.current?.moved === true,
         end: () => showDrag(context, null),
     };
 };

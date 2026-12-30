@@ -10,7 +10,6 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
-import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 import { menuBtnClass, menuSepClass } from '#/utils/UI/contextMenuStyles';
 
 import { type WaveformMenu, type WaveformMenuPosition } from './waveformModel';
@@ -83,10 +82,6 @@ export const useWaveformContextMenu = (): {
     }, [menu]);
     const openContextMenu = (event: MouseEvent<HTMLElement>): void => {
         event.preventDefault();
-        // The menu would take the focus from a dragged grip, which ends its drag.
-        if (isDragGestureActive()) {
-            return;
-        }
         setMenu({ x: event.clientX, y: event.clientY });
     };
     const closeContextMenu = (): void => {
