@@ -1200,6 +1200,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance: 0 in code, was 2 — the Enable Pitch Editor button
         // now dispatches through `executeAddDeviceAction`; no compiler named.
         // 'src/modules/TimelineEditor/presentations/views/ClipView/KneadEditor.tsx': removed (0),
+        // Count provenance: new file entry, measured 2 — the `compileReorderDevicesAction`
+        // import and its call on a device card drop. The compiled action is committed
+        // through executeUserAppAction; no device write.
+        'src/modules/TimelineEditor/presentations/views/Inspector/DeviceCard.tsx': 2,
         // Count provenance: new file entry, measured 2 — the `compileSendPreFaderAction`
         // import and its call for a row's Pre-fader toggle; level commits go
         // through `commitSendLevel`. The compiled send action is committed
@@ -1210,7 +1214,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // single call for adding a send. The compiled send action is committed
         // through executeAppAction; no store or device write.
         'src/modules/TimelineEditor/presentations/views/Inspector/SendsEditor.tsx': 2,
-        'src/modules/TimelineEditor/presentations/views/Inspector/TrackDevicesSection.tsx': 2,
         'src/modules/Toaster/useCases/compileToasterTrackStackActions.ts': 3,
         'src/modules/Toaster/useCases/index.ts': 2,
     },
