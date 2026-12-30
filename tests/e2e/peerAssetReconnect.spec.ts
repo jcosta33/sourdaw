@@ -180,7 +180,11 @@ async function join(host: Page, guest: Page) {
             const current = await state(page);
             return [current.status, current.peers, current.session, current.project, current.rawProject];
         }, { timeout: 38_000 }).toEqual(['connected', 1, expected.session, expected.project, expected.project]);
-        await page.getByTestId('toggle-collaboration').click();
+        const dialog = page.getByRole('dialog', { name: 'Collaborate' });
+        if (await dialog.isVisible()) {
+            await page.getByTestId('toggle-collaboration').click();
+        }
+        await expect(dialog).toBeHidden();
     }
     return expected;
 }
@@ -222,6 +226,9 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
             const imported = await state(host, true);
             expect(imported.raw).toEqual(imported.projected);
             expect(imported.raw[0]).toMatchObject({ assetHash: HASH });
+            expect(imported.raw[0].id).toBeTruthy();
+            expect(imported.raw[0].audioBufferId).toBeTruthy();
+            expect(imported.wavDigest).toBe(DIGEST);
             expect(imported.pcm).toEqual({ frames: FRAMES, rate: RATE, channels: 1, maxError: 0 });
             await expect.poll(async () => {
                 const current = await state(guest);
@@ -239,7 +246,15 @@ test('guest resumes only the missing asset chunk after Leave and rejoin to the l
             const guestPanel = await panel(guest);
             await guestPanel.getByRole('button', { name: 'Leave Session', exact: true }).click();
             await expect.poll(async () => (await state(guest)).status).toBe('disconnected');
-            await guest.getByTestId('toggle-collaboration').click();
+            expect(await state(guest)).toMatchObject({
+                project: initial.project, rawProject: initial.project,
+                raw: imported.raw, projected: imported.projected, bytes: null, pcm: null,
+            });
+            const remainingPanel = guest.getByRole('dialog', { name: 'Collaborate' });
+            if (await remainingPanel.isVisible()) {
+                await guest.getByTestId('toggle-collaboration').click();
+            }
+            await expect(remainingPanel).toBeHidden();
             await expect.poll(async () => (await state(host)).peers).toBe(0);
             expect(await state(host)).toMatchObject({ session: initial.session, project: initial.project, raw: imported.raw });
             await join(host, guest);
