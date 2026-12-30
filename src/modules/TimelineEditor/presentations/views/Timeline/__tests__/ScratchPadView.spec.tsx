@@ -174,6 +174,16 @@ describe('ScratchPadView', () => {
         expect(onToggle).toHaveBeenCalled();
     });
 
+    it('uses the inline focus treatment when editing a section name', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.doubleClick(screen.getByText('Verse'));
+
+        const input = screen.getByRole('textbox');
+        expect(input).toHaveFocus();
+        expect(input).toHaveClass('focus-visible:not-aria-invalid:border-ring', 'focus-visible:daw-forced-focus');
+    });
+
     it('renames a section on double-click + Enter, focusing the input', () => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useState, useTransition } from 'react';
+import { useEffect } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -19,7 +19,6 @@ import {
 import { applyBacteriaMorphWithAudio } from '../../useCases/bacteriaParamBridge/applyBacteriaMorph';
 import { captureBacteriaSnapshot } from '../../useCases/bacteriaParamBridge/captureBacteriaSnapshot';
 import { chooseBacteriaBodyWithAudio } from '../../useCases/bacteriaParamBridge/chooseBacteriaBodyWithAudio';
-import { selectBacteriaFactoryPreset } from '../../useCases/bacteriaParamBridge/selectBacteriaFactoryPreset';
 import { setBacteriaBandParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaBandParamWithAudio';
 import { setBacteriaModAssignmentsWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaModAssignmentsWithAudio';
 import { setBacteriaParamWithAudio } from '../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -30,7 +29,6 @@ import {
     isBandBooleanKey,
     type NumericBandKey,
     type NumericGlobalKey,
-    type Task,
 } from '../views/BacteriaPanelParts';
 
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
@@ -59,80 +57,6 @@ function useBacteriaPanelState(deviceId: string): BacteriaState {
     }, [deviceId, projectParameterValues, projectDeviceState]);
 
     return state;
-}
-
-function useBacteriaPanelUi() {
-    const [presetQuery, setPresetQuery] = useState('');
-    const [presetCategory, setPresetCategory] = useState('All');
-    const [, startFilterTransition] = useTransition();
-    const instanceId = useId();
-    const pickerId = `${instanceId}-picker`;
-    const searchInputId = `${instanceId}-search`;
-    const [task, setTask] = useState<Task>('Morph');
-    const [pickerOpen, setPickerOpen] = useState(false);
-
-    const closePicker = (): void => {
-        document.getElementById(searchInputId)?.focus();
-        setPresetQuery('');
-        setPresetCategory('All');
-        setPickerOpen(false);
-    };
-
-    const openPicker = (): void => {
-        setPickerOpen(true);
-    };
-
-    const changePresetQuery = (value: string): void => {
-        setPickerOpen(true);
-        setPresetQuery(value);
-    };
-
-    const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-        if (event.key !== 'Escape' || !pickerOpen) {
-            return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        setPresetQuery('');
-        setPresetCategory('All');
-        setPickerOpen(false);
-    };
-
-    const handlePresetRailKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
-        if (event.key !== 'Escape') {
-            return;
-        }
-        event.stopPropagation();
-        closePicker();
-    };
-
-    const selectTask = (entry: Task): void => {
-        setTask(entry);
-        setPresetQuery('');
-        setPresetCategory('All');
-        setPickerOpen(false);
-    };
-
-    const changePresetCategory = (value: string): void => {
-        startFilterTransition(() => setPresetCategory(value));
-    };
-
-    return {
-        presetQuery,
-        presetCategory,
-        task,
-        pickerOpen,
-        instanceId,
-        pickerId,
-        searchInputId,
-        closePicker,
-        openPicker,
-        changePresetQuery,
-        handleSearchKeyDown,
-        handlePresetRailKeyDown,
-        selectTask,
-        changePresetCategory,
-    };
 }
 
 function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState) {
@@ -191,7 +115,7 @@ function createBacteriaPanelParamActions(deviceId: string, state: BacteriaState)
     };
 }
 
-function createBacteriaPanelDeviceActions(deviceId: string, state: BacteriaState, closePicker: () => void) {
+function createBacteriaPanelDeviceActions(deviceId: string, state: BacteriaState) {
     const setActiveBand = (index: number): void => {
         setBacteriaActiveBand(deviceId, index);
     };
@@ -206,11 +130,6 @@ function createBacteriaPanelDeviceActions(deviceId: string, state: BacteriaState
 
     const captureSnapshot = (cornerIndex: number): void => {
         captureBacteriaSnapshot(deviceId, cornerIndex);
-    };
-
-    const selectPreset = (presetId: string): void => {
-        void selectBacteriaFactoryPreset(deviceId, presetId);
-        closePicker();
     };
 
     const addModAssignment = (assignment: BacteriaModAssignment): void => {
@@ -229,7 +148,6 @@ function createBacteriaPanelDeviceActions(deviceId: string, state: BacteriaState
         setActiveModule,
         applyMorph,
         captureSnapshot,
-        selectPreset,
         addModAssignment,
         removeModAssignment,
     };
@@ -237,16 +155,14 @@ function createBacteriaPanelDeviceActions(deviceId: string, state: BacteriaState
 
 export function useBacteriaPanel(deviceId: string) {
     const state = useBacteriaPanelState(deviceId);
-    const ui = useBacteriaPanelUi();
     const paramActions = createBacteriaPanelParamActions(deviceId, state);
-    const deviceActions = createBacteriaPanelDeviceActions(deviceId, state, ui.closePicker);
+    const deviceActions = createBacteriaPanelDeviceActions(deviceId, state);
     const moduleMeta = getModuleMeta(state.activeModule);
 
     return {
         deviceId,
         state,
         moduleMeta,
-        ...ui,
         ...paramActions,
         ...deviceActions,
     };

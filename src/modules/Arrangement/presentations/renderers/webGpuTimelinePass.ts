@@ -7,7 +7,7 @@ import { getRenderedTrackExtent, VARIATION_LANE_HEIGHT } from '../../models/Time
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
 import { thinMarkPixels } from './clipAppearance';
-import { CLIP_LABEL_FONT } from './clipLabel';
+import { getClipLabelFont } from './clipLabel';
 import { getPlayheadShape } from './playheadShape';
 import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
 import { type TimelinePalette } from './timelinePalette';
@@ -104,7 +104,7 @@ function drawRows({ batch, model, palette, size, addLabel }: DrawRowsInput): voi
         if (track.id === hintTrackId) {
             addLabel({
                 text: EMPTY_TRACK_HINT,
-                font: CLIP_LABEL_FONT,
+                font: getClipLabelFont(),
                 fill: palette.textTertiary.css,
                 xCssPx: 8,
                 baselineYCssPx: topCss + track.height / 2 + 4,
@@ -121,7 +121,7 @@ function drawRows({ batch, model, palette, size, addLabel }: DrawRowsInput): voi
             batch.rect(0, laneBottom - thinMarkPixels(dpr), width, laneBottom);
             addLabel({
                 text: lane.name,
-                font: CLIP_LABEL_FONT,
+                font: getClipLabelFont(),
                 fill: palette.textTertiary.css,
                 xCssPx: 4,
                 baselineYCssPx: laneTop / dpr + 16,

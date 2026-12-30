@@ -86,7 +86,7 @@ export const SplitHero = ({ panel }: StageSectionProps): ReactElement => (
     </Stack>
 );
 
-const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactElement => {
+export const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactElement => {
     const { state } = panel;
     return (
         <Stack gap={3} className="bacteria-window p-3">
@@ -140,7 +140,7 @@ const SplitCrossoverControls = ({ panel }: StageSectionProps): ReactElement => {
     );
 };
 
-const SplitModulationDock = ({ panel }: StageSectionProps): ReactElement => (
+export const ModulationDockSection = ({ panel }: StageSectionProps): ReactElement => (
     <Stack grow gap={2} className="bacteria-window min-w-0 p-3">
         <SectionHeader
             eyebrow="Modulation"
@@ -153,13 +153,6 @@ const SplitModulationDock = ({ panel }: StageSectionProps): ReactElement => (
             onAssignmentAdd={panel.addModAssignment}
             onAssignmentRemove={panel.removeModAssignment}
         />
-    </Stack>
-);
-
-export const SplitDeck = ({ panel }: StageSectionProps): ReactElement => (
-    <Stack gap={2.5} className="p-2.5">
-        <SplitCrossoverControls panel={panel} />
-        <SplitModulationDock panel={panel} />
     </Stack>
 );
 

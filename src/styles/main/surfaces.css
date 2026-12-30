@@ -238,3 +238,29 @@
     background-color: var(--color-screen);
     --tw-shadow: var(--shadow-screen);
 }
+
+/* The keys beside a piano roll. They picture an instrument, so they look the same in both themes and
+   under forced colours. */
+@utility piano-key-white {
+    forced-color-adjust: none;
+    background: linear-gradient(90deg, #b3a99b, #c9bfb1);
+    border-bottom: 1px solid #15100d;
+}
+
+@utility piano-key-black {
+    forced-color-adjust: none;
+    background: linear-gradient(90deg, #141211 62%, #a89e91 62%);
+    border-bottom: 1px solid #15100d;
+}
+
+@utility piano-key-name {
+    forced-color-adjust: none;
+    color: #2a211a;
+}
+
+/* A black key's name can reach over the key's dark part, so it brings the key's light part with it. */
+@utility piano-key-name-on-black {
+    forced-color-adjust: none;
+    color: #2a211a;
+    background-color: #a89e91;
+}

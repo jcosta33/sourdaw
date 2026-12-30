@@ -1,7 +1,7 @@
 import { FADER_MAX_GAIN } from '../../src/utils/audioLevelLaw';
 
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_from_template, launch_new_project, open_browser_project_settings, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -24,9 +24,9 @@ test.describe('Browser tabs deep', () => {
         expect(await browser.getByRole('button').count()).toBeGreaterThan(5);
     });
 
-    test('Project tab shows project metadata', async ({ page }) => {
+    test('Project Settings view shows project metadata', async ({ page }) => {
         const browser = page.getByRole('complementary', { name: 'Browser panel' });
-        await browser.getByRole('tab', { name: 'Project', exact: true }).click();
+        await open_browser_project_settings(page);
         await expect(browser.getByText(/PROJECT META|Name|Created/i).first()).toBeVisible({ timeout: 5000 });
     });
 
