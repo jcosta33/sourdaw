@@ -213,11 +213,11 @@ export const DistortionCurve = ({
         ctx.textAlign = 'left';
         ctx.fillText('Out', pad, pad + 1);
 
-        // "drag to adjust" hint
+        // "Drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
             ctx.font = visualizerFont('sans');
             ctx.textAlign = 'center';
-            ctx.fillText('drag to adjust', width / 2, pad + 10);
+            ctx.fillText('Drag to adjust', width / 2, pad + 10);
         }
     }, [drive, mix, width, height, _tone, isInteractive, fontRevision]);
 

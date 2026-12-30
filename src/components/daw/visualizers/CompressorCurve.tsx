@@ -240,11 +240,11 @@ export const CompressorCurve = ({
         ctx.textAlign = 'right';
         ctx.fillText(`${ratio.toFixed(1)}:1`, width - pad, height - pad - 2);
 
-        // "drag to adjust" hint
+        // "Drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
             ctx.font = visualizerFont('sans');
             ctx.textAlign = 'left';
-            ctx.fillText('drag to adjust', pad, pad + 10);
+            ctx.fillText('Drag to adjust', pad, pad + 10);
         }
     }, [threshold, ratio, knee, makeup, width, height, isInteractive, fontRevision]);
 

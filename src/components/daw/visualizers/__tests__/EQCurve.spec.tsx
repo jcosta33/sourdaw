@@ -212,7 +212,7 @@ describe('EQCurve', () => {
         expect(renderedTexts).toContain('+12');
         expect(renderedTexts).toContain('0 dB');
         expect(renderedTexts).toContain('-12');
-        expect(renderedTexts).toContain('drag bands');
+        expect(renderedTexts).toContain('Drag bands');
 
         expect(textStyles.find((entry) => entry.text === 'L')?.fillStyle).toBe('#b5560f');
         expect(textStyles.find((entry) => entry.text === 'M')?.fillStyle).toBe('#0f343a');
@@ -243,7 +243,7 @@ describe('EQCurve', () => {
 
             render(<EQCurve {...baseEqProps} width={320} height={140} onParamChange={vi.fn()} />);
             expect(addColorStopCalls[0]).toEqual([0, '#dfd9d0']);
-            expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#4c4540');
+            expect(textStyles.find((entry) => entry.text === 'Drag bands')?.fillStyle).toBe('#4c4540');
 
             addColorStopCalls.length = 0;
             textStyles.length = 0;
@@ -254,7 +254,7 @@ describe('EQCurve', () => {
             await waitFor(() => {
                 expect(addColorStopCalls[0]).toEqual([0, '#0e0c0b']);
                 expect(addColorStopCalls[1]).toEqual([1, '#070503']);
-                expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#a3a3a3');
+                expect(textStyles.find((entry) => entry.text === 'Drag bands')?.fillStyle).toBe('#a3a3a3');
                 expect(textStyles.find((entry) => entry.text === 'L')?.fillStyle).toBe('#f1a54b');
             });
         } finally {
@@ -292,7 +292,7 @@ describe('EQCurve', () => {
         textStyles.length = 0;
         fireEvent.pointerUp(canvas, { pointerId: 1 });
         expect(onActiveBandChange).toHaveBeenLastCalledWith(null);
-        expect(textStyles.some((entry) => entry.text === 'drag bands' && entry.fillStyle === '#4c4540')).toBe(true);
+        expect(textStyles.some((entry) => entry.text === 'Drag bands' && entry.fillStyle === '#4c4540')).toBe(true);
     });
 
     it('flips band labels below the dot when high boost puts the dot near the top edge', () => {
@@ -376,7 +376,7 @@ describe('EQCurve', () => {
             texts.length = 0;
             fireEvent[eventType](canvas, { pointerId: 1 });
             expect(onActiveBandChange).toHaveBeenLastCalledWith(null);
-            expect(texts).toContain('drag bands');
+            expect(texts).toContain('Drag bands');
         }
     );
 

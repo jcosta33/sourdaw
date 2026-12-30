@@ -199,7 +199,7 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
         <Stack gap={2.5} className="p-2.5">
             <Stack gap={3} className="bacteria-window p-3">
                 <SectionHeader eyebrow="Global" title="Routing mode" description="Choose how the bands combine." />
-                <Row wrap gap={2}>
+                <Row wrap gap={2} role="group" aria-label="Routing mode">
                     {ROUTING_MODES.map((mode) => (
                         <BChip
                             key={mode}
@@ -223,7 +223,7 @@ export const RouteDeck = ({ panel }: StageSectionProps): ReactElement => {
                     {Array.from({ length: state.patch.bandCount }, (_, index) => (
                         <Row key={index} justify="between" wrap gap={3} className="bacteria-window px-3 py-2">
                             <span className="text-compact font-medium text-foreground">Band {index + 1}</span>
-                            <Row wrap gap={1}>
+                            <Row wrap gap={1} role="group" aria-label={`Band ${index + 1} routing`}>
                                 {ROUTING_MODES.map((mode) => (
                                     <BChip
                                         key={mode}

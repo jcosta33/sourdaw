@@ -16,33 +16,39 @@ test('Bacteria routing shows the selected signal path and stored lane override',
     await page.getByRole('menuitem', { name: 'Bacteria', exact: true }).click();
     await inspector.getByRole('button', { name: 'Bypass Bacteria' }).waitFor();
     await inspector.getByText('Bacteria', { exact: true }).first().click();
-    await expect(page.getByRole('button', { name: 'Serial', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const globalRouting = page.getByRole('group', { name: 'Routing mode', exact: true });
+    await expect(globalRouting.getByRole('button', { name: 'Serial', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+    );
     const transport = page.getByRole('group', { name: 'Playback controls' });
     await expect(transport.getByRole('button', { name: 'Play', exact: true })).toHaveCount(1);
     await expect(transport.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
     const graph = page.getByRole('img', { name: 'Bacteria signal routing' });
     await expect(graph.locator('g').getByText('Band 1', { exact: true })).toBeVisible();
     await expect(graph.locator('path')).toHaveCount(2);
-    await page.getByRole('button', { name: 'Mid/side', exact: true }).click();
+    await globalRouting.getByRole('button', { name: 'Mid/side', exact: true }).click();
     await expect(graph.locator('g').getByText('Direct Side', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '6 bands', exact: true }).click();
     const band6 = graph.locator('g').filter({ has: page.getByText('Band 6', { exact: true }) });
     await expect(band6.getByText('Band 6', { exact: true })).toBeVisible();
     await expect(band6.getByText('Unused', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Parallel', exact: true }).click();
+    await globalRouting.getByRole('button', { name: 'Parallel', exact: true }).click();
     await expect(graph.locator('g').getByText('Crossover', { exact: true })).toBeVisible();
     await expect(graph.locator('g').getByText('Sum', { exact: true })).toBeVisible();
     const before = await graph.locator('path').evaluateAll((paths) => paths.map((path) => path.getAttribute('d')));
     const overrides = page.getByText('Lane overrides', { exact: true }).locator('..').locator('..').locator('..');
     await expect(overrides).toContainText('Stored only');
     const override = overrides
-        .getByText('Band 1', { exact: true })
-        .locator('..')
+        .getByRole('group', { name: 'Band 1 routing', exact: true })
         .getByRole('button', { name: 'M/S', exact: true });
     await expect(override).toHaveAttribute('aria-pressed', 'false');
     await override.click();
     await expect(override).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: 'Parallel', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(globalRouting.getByRole('button', { name: 'Parallel', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+    );
     await expect
         .poll(() => graph.locator('path').evaluateAll((paths) => paths.map((path) => path.getAttribute('d'))))
         .toEqual(before);

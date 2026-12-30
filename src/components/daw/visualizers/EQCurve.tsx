@@ -331,7 +331,7 @@ const drawEQLabels = (
     } else if (isInteractive) {
         ctx.font = visualizerFont('sans');
         ctx.textAlign = 'left';
-        ctx.fillText('drag bands', 6, 12);
+        ctx.fillText('Drag bands', 6, 12);
     }
 };
 

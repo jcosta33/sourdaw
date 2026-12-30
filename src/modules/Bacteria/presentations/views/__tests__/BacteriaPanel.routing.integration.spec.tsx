@@ -7,7 +7,7 @@ import { spy } from '#/infra/di/testing/spy';
 import { type Device, trackStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
 
-import { bacteriaStore } from '../../../stores/bacteriaStore';
+import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
 import { bacteriaParamBridgeDependencies } from '../../../useCases/bacteriaParamBridge/bacteriaParamBridgeDependencies';
 import { paramBatcher } from '../../../useCases/bacteriaParamBridge/helpers';
 import { setBacteriaParamWithAudio } from '../../../useCases/bacteriaParamBridge/setBacteriaParamWithAudio';
@@ -140,5 +140,20 @@ describe('Bacteria crossover and band routing', () => {
         expect(bass.getByRole('button', { name: 'Mid/side' })).toHaveAttribute('aria-pressed', 'false');
         await flushScheduledWrites();
         expect(ports.updateDeviceParam.mock.calls).toEqual([[TRACK_ID, DEVICE_ID, 'band1_routingMode', 2]]);
+    });
+
+    it('names the global routing chips apart from a band’s, and a band chip leaves the global routing alone', async () => {
+        const { bass } = renderPanels();
+        const global = within(bass.getByRole('group', { name: 'Routing mode' }));
+        const band1 = within(bass.getByRole('group', { name: 'Band 1 routing' }));
+
+        expect(global.getAllByRole('button', { name: 'Serial' })).toHaveLength(1);
+
+        fireEvent.click(band1.getByRole('button', { name: 'Parallel' }));
+
+        expect(getBacteriaState(DEVICE_ID).patch.bands[0]?.routingMode).toBe('parallel');
+        expect(getBacteriaState(DEVICE_ID).patch.globalRouting).toBe('serial');
+        await flushScheduledWrites();
+        expect(ports.updateDeviceParam.mock.calls).toEqual([[TRACK_ID, DEVICE_ID, 'band0_routingMode', 1]]);
     });
 });
