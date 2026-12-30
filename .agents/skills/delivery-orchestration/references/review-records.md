@@ -9,9 +9,13 @@ binds the PR, base branch, merge base and head. Re-prepare when the head or merg
 
 Write `review.json` in the bundle. An approval carries `format: "compact-v1"`, `event: "APPROVE"`,
 a short public `body`, an empty `comments` array and head-bound `evidence` with `headSha` and
-`claims` entries (`observable`, `verification`, `observed`). A request for changes carries
-`event: "REQUEST_CHANGES"`, a public body and changed-line `comments` with `path`, `line`, `side`,
-`defect`, `consequence` and `done`. Keep recorded text bounded, single-line and free of credentials.
+`claims` entries (`observable`, `verification`, `observed`). The public approval body is limited
+to 600 Unicode code points. A request for changes carries `event: "REQUEST_CHANGES"`, a public body
+and changed-line `comments` with `path`, `line`, `side`, `defect`, `consequence` and `done`.
+Each composed inline comment must be one line and no more than 600 UTF-8 bytes; this byte limit
+applies to the composed `defect`, `consequence` and `done` text, not to the request's top-level
+body. Keep recorded text bounded and free of credentials. `APPROVE` must have no inline comments;
+`REQUEST_CHANGES` must have at least one changed-line comment and must not carry approval evidence.
 Do not include reviewer dispatch metadata. Independence is an operator duty, not an App assertion.
 
 From the primary run `pnpm review:publish <pr>`. Before a fresh POST it verifies the live head,
