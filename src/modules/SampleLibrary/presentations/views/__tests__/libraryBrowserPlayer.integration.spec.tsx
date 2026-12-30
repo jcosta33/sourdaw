@@ -7,7 +7,14 @@ import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/
 import { type SampleOutline } from '#/utils/sampleOutline';
 
 import { makeMusicalKey, toBpm, type SampleRecord } from '../../../models/LibraryTypes';
-import { defaultLibraryState, libraryStore, setCurrentFolder, setSearchQuery } from '../../../stores/libraryStore';
+import {
+    defaultLibraryState,
+    libraryStore,
+    removeLibraryRoot,
+    setActiveRoot,
+    setCurrentFolder,
+    setSearchQuery,
+} from '../../../stores/libraryStore';
 import { LibraryBrowser } from '../LibraryBrowser';
 import { type LibraryPreview } from '../libraryPreviewTypes';
 import { LibrarySourceBpmDraftsProvider } from '../LibrarySourceBpmDrafts';
@@ -680,6 +687,53 @@ describe('Library sample player', () => {
         const scroller = screen.getByRole('listbox', { name: 'Samples' }).parentElement?.parentElement;
 
         expect(scroller).toHaveClass('overflow-x-hidden');
+    });
+
+    function connectSecondFolder(): void {
+        const library = libraryStore.value!;
+        libraryStore.set({
+            ...library,
+            roots: [...library.roots, { ...library.roots[0]!, id: 'root2', name: 'Drums' }],
+            samples: [...library.samples, { ...createSample('sample4', 'Kick', undefined), libraryRootId: 'root2' }],
+        });
+    }
+
+    it('keeps the picked sample, with its figures and its source BPM, while another connected folder is open', () => {
+        connectSecondFolder();
+        renderLibrary(createPreview().preview);
+        fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+
+        act(() => setActiveRoot(null));
+        act(() => setActiveRoot('root2'));
+
+        expect(screen.getByRole('group', { name: 'Player, Loop' })).toBeInTheDocument();
+        expect(row('Kick')).not.toHaveClass('bg-choice-fill');
+        expect(screen.getByText('136 BPM, +0.5 semitones')).toBeInTheDocument();
+        enterSourceBpm('100', 'Enter');
+        act(() => setActiveRoot('root1'));
+        expect(sourceBpmFigure()).toHaveTextContent('100');
+        expect(row('Loop')).toHaveClass('bg-choice-fill');
+    });
+
+    it('shows the sample at the cursor once the folder of the picked one is disconnected', () => {
+        connectSecondFolder();
+        renderLibrary(createPreview().preview);
+        fireEvent.click(screen.getByRole('button', { name: 'Play Loop' }));
+        act(() => setActiveRoot('root2'));
+
+        act(() => removeLibraryRoot('root1'));
+
+        expect(screen.getByRole('group', { name: 'Player, Kick' })).toBeInTheDocument();
+    });
+
+    it('titles the fit line with all its words, the ones a narrow player drops included', () => {
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), keyRoot: 9, scaleName: 'minor' });
+        renderLibrary(createPreview().preview);
+
+        expect(screen.getByTitle('Same key as the song, 4 BPM slower')).toHaveTextContent('Same key');
+
+        enterSourceBpm('401', 'Enter');
+        expect(within(fitLine()!).getByText(SHORT_PROMPT)).toHaveAttribute('title', SHORT_PROMPT);
     });
 
     it('draws no waveform until the sample has audio', () => {

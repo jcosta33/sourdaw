@@ -14,15 +14,23 @@ type FitLineProps = {
 
 function FitLine({ fit, sourceBpmProblem }: FitLineProps): ReactElement {
     if (sourceBpmProblem !== undefined) {
-        return <span aria-hidden="true">{SOURCE_BPM_SHORT_PROMPT}</span>;
+        return (
+            <span aria-hidden="true" title={SOURCE_BPM_SHORT_PROMPT}>
+                {SOURCE_BPM_SHORT_PROMPT}
+            </span>
+        );
     }
+    const separator = fit.key && fit.tempo ? ', ' : '';
+    // The line truncates and drops words in a narrow player, so its title keeps them all.
+    const wholeText = `${fit.key ?? ''}${fit.keyRest ?? ''}${separator}${fit.tempo ?? ''}`;
+
     return (
-        <>
+        <span title={wholeText}>
             {fit.key}
             <span className="hidden @min-[296px]:inline">{fit.keyRest}</span>
-            {fit.key && fit.tempo ? ', ' : null}
+            {separator}
             {fit.tempo}
-        </>
+        </span>
     );
 }
 

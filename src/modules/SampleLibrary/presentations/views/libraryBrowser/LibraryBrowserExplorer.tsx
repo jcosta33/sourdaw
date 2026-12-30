@@ -309,7 +309,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
     const rootSamples = activeRootId ? samples.filter((sample) => sample.libraryRootId === activeRootId) : [];
     const visible = deriveVisibleLibraryEntries({ rootSamples, currentFolder, searchQuery, favoritesOnly });
     const shownFiles = visible.files.slice(0, 500);
-    const { listCursor, playerSample, moveCursor, pickSample } = useLibraryPick({ rootSamples, shownFiles });
+    const { listCursor, playerSample, moveCursor, pickSample } = useLibraryPick({ samples, shownFiles });
     const nativeRuntimeAvailable = isNativeSampleLibraryRuntimeAvailable();
     const previewController = useLibraryBrowserPreview({
         preview,
