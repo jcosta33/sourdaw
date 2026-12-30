@@ -3,6 +3,7 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
+import { createAppActionCommittedError } from '#/modules/Command/useCases';
 
 import { MidiFxSection } from '../MidiFxSection';
 
@@ -11,7 +12,10 @@ import type { Track } from '../../../../models/TrackViewTypes';
 const mocks = vi.hoisted(() => ({
     previewMidiFxParam: vi.fn(() => true),
     executeUserAppAction: vi.fn(() => Promise.resolve()),
+    notifyUser: vi.fn(),
 }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
@@ -368,6 +372,38 @@ describe('MidiFxSection', () => {
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'removeMidiFx',
             payload: { trackId: 'track-1', fxId: 'fx1' },
+        });
+    });
+
+    it.each([
+        {
+            entry: 'Remove',
+            failure: new Error('The storage refused the write.'),
+            message: 'The MIDI effect could not be removed from the project.',
+            level: 'error',
+        },
+        {
+            entry: 'Bypass',
+            failure: createAppActionCommittedError({ actionType: 'bypassMidiFx', cause: new Error('receipt') }),
+            message: 'The MIDI effect bypass was changed in the project, but completion needs attention.',
+            level: 'warning',
+        },
+    ])('tells the person when $entry fails', async ({ entry, failure, message, level }) => {
+        vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+        mocks.executeUserAppAction.mockRejectedValue(failure);
+        render(
+            <MidiFxSection
+                track={makeTrack({
+                    midiFx: [{ id: 'fx1', name: 'Arpeggiator', type: 'arp', bypassed: false, parameterValues: {} }],
+                })}
+            />
+        );
+
+        fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: entry }));
+
+        await vi.waitFor(() => {
+            expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(message, level);
         });
     });
 

@@ -42,6 +42,18 @@ async function reorderDevice(trackId: string, deviceId: string, targetDeviceId: 
     }
 }
 
+async function setDeviceBypass(deviceId: string, bypassed: boolean): Promise<void> {
+    try {
+        await executeUserAppAction({ type: 'bypassDevice', payload: { deviceId, bypassed } });
+    } catch (error) {
+        if (isAppActionCommittedError(error)) {
+            notifyUser('The device bypass was changed in the project, but completion needs attention.', 'warning');
+            return;
+        }
+        notifyUser('The device bypass could not be changed in the project.', 'error');
+    }
+}
+
 function deviceDragProps(
     trackId: string,
     deviceId: string
@@ -88,13 +100,8 @@ const DeviceRow = (row: DeviceRowProps): ReactElement => {
         openInspector();
     };
 
-    // Route through the action boundary so the bypass lands in one Automerge
-    // transaction and is undoable.
     const toggleBypass = (): void => {
-        void executeUserAppAction({
-            type: 'bypassDevice',
-            payload: { deviceId: device.id, bypassed: !device.bypassed },
-        });
+        void setDeviceBypass(device.id, !device.bypassed);
     };
 
     const remove = (): Promise<unknown> => executeRemoveDeviceAction(device.id);

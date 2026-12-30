@@ -1403,6 +1403,26 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             expect(storedInsertNames()).toEqual(['Chorus', 'Delay']);
         });
 
+        it('warns when a bypass fails after it is committed', async () => {
+            render(<MixerStripRow />);
+            macroStore.set({ macros: [], recording: true, currentRecording: [] });
+            const macroWrite = vi.spyOn(macroStore, 'set').mockImplementationOnce(() => {
+                throw new Error('The macro recorder refused the step.');
+            });
+
+            fireEvent.doubleClick(insertRow('Delay'));
+
+            await vi.waitFor(() => {
+                expect(notify).toHaveBeenCalledExactlyOnceWith('ui.notify', {
+                    message: 'The device bypass was changed in the project, but completion needs attention.',
+                    level: 'warning',
+                    action: undefined,
+                });
+            });
+            expect(storedInserts()[0]).toEqual({ name: 'Delay', bypassed: true });
+            macroWrite.mockRestore();
+        });
+
         it('bypasses an insert in one undo step on a double click of its row', async () => {
             render(<MixerStripRow />);
 
