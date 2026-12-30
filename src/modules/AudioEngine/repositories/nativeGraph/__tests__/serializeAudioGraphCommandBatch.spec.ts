@@ -452,6 +452,54 @@ describe('serializeAudioGraphCommandBatch', () => {
         expect(Object.keys(sent)).toEqual(['kind', 'trackId', 'deviceId', 'note', 'velocity', 'channel', 'isNoteOn']);
     });
 
+    it('carries a live note source voice identity only when one is supplied', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'send-midi-note',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    note: 60,
+                    velocity: 100,
+                    channel: 5,
+                    voiceId: 77,
+                    isNoteOn: true,
+                },
+                {
+                    kind: 'send-midi-note',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    note: 60,
+                    velocity: 0,
+                    channel: 5,
+                    isNoteOn: false,
+                },
+            ],
+        });
+
+        expect(wire.commands).toEqual([
+            {
+                kind: 'send-midi-note',
+                trackId: 'track-1',
+                deviceId: 'dev-plugin',
+                note: 60,
+                velocity: 100,
+                channel: 5,
+                voiceId: 77,
+                isNoteOn: true,
+            },
+            {
+                kind: 'send-midi-note',
+                trackId: 'track-1',
+                deviceId: 'dev-plugin',
+                note: 60,
+                velocity: 0,
+                channel: 5,
+                isNoteOn: false,
+            },
+        ]);
+        expect(wire.commands[1]).not.toHaveProperty('voiceId');
+    });
+
     /**
      * A live channel message and a chased one are the same payload under two
      * kinds the engine routes differently: the live one lands at the block

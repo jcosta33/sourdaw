@@ -88,7 +88,14 @@ export class NativeDspDeviceStrategy implements AudioDeviceStrategy {
         if (hasNoteExpressionSurface(dspNode)) {
             const expressionNode = dspNode;
             this.noteExpression = ({ noteOrPad, channel, bendSemitones, pressure, slide, sampleFrame }) => {
-                expressionNode.noteExpression(noteOrPad, channel, bendSemitones, pressure, slide, sampleFrame);
+                expressionNode.noteExpression({
+                    note: noteOrPad,
+                    channel,
+                    bendSemitones,
+                    pressure,
+                    slide,
+                    sampleFrame,
+                });
             };
         }
     }

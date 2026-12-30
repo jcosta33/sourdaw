@@ -7,13 +7,17 @@
 export type WebMidiInstrumentDeviceNode = {
     deviceId?: string;
     type?: string;
-    toasterControls?: { noteOff: (pad: number, sampleFrame?: number) => void };
-    fermenterControls?: { noteOff: (note: number, sampleFrame?: number) => void };
-    grandBouleControls?: {
-        noteOff: (midiNote: number, sampleFrame?: number, releaseVelocity?: number) => void;
+    toasterControls?: {
+        noteOff: (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
     };
-    levainControls?: { noteOff: (note: number, sampleFrame?: number) => void };
-    crumbsControls?: { noteOff: (note: number, sampleFrame?: number) => void };
+    fermenterControls?: { noteOff: (note: number, sampleFrame?: number, channel?: number) => void };
+    grandBouleControls?: {
+        noteOff: (midiNote: number, sampleFrame?: number, releaseVelocity?: number, channel?: number) => void;
+    };
+    levainControls?: { noteOff: (note: number, sampleFrame?: number, channel?: number) => void };
+    crumbsControls?: {
+        noteOff: (note: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
+    };
 };
 
 export type WebMidiInstrumentStrip = {
@@ -23,5 +27,11 @@ export type WebMidiInstrumentStrip = {
 export type GetWebMidiTrackStrip = (trackId: string) => WebMidiInstrumentStrip | undefined;
 
 /** Release one voice a native live session is holding; the engine addresses it by strip and device. */
-export type NativeLiveNoteRelease = Readonly<{ trackId: string; deviceId: string; note: number; channel: number }>;
+export type NativeLiveNoteRelease = Readonly<{
+    trackId: string;
+    deviceId: string;
+    note: number;
+    channel: number;
+    voiceId?: number;
+}>;
 export type ReleaseNativeLiveNote = (release: NativeLiveNoteRelease) => void;

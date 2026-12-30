@@ -328,6 +328,31 @@ describe('createToasterNode', () => {
         });
     });
 
+    it('sends the channel and source voice identity when a live voice owns the hit', async () => {
+        const node = await createToasterNode(makeCtx());
+        postMessage.mockClear();
+
+        node.noteOn(1, 100, 60, { sampleFrame: 0, channel: 3, voiceId: 41 });
+        node.noteOff(1, 960, 3, 41);
+
+        expect(postMessage).toHaveBeenNthCalledWith(1, {
+            type: 'noteOn',
+            pad: 1,
+            velocity: 100,
+            note: 60,
+            sampleFrame: 0,
+            channel: 3,
+            voiceId: 41,
+        });
+        expect(postMessage).toHaveBeenNthCalledWith(2, {
+            type: 'noteOff',
+            pad: 1,
+            sampleFrame: 960,
+            channel: 3,
+            voiceId: 41,
+        });
+    });
+
     it('keeps private worklet outputs connected when the parent output is rebuilt', async () => {
         const node = await createToasterNode(makeCtx());
         const dest = {} as AudioNode;

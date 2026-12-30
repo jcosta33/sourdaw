@@ -6,7 +6,7 @@ export type CreateWithheldDeviceStrategyInput = {
      * instrument. It must be the withheld device's own family verdict, not a
      * constant: a withheld *effect* that claimed the track's notes would
      * swallow them and leave the real instrument behind it silent, which is
-     * the MD-4 defect `acceptsNotes` exists to prevent.
+     * the defect `acceptsNotes` exists to prevent.
      */
     acceptsNotes: boolean;
 };

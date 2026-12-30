@@ -122,6 +122,8 @@ export type AudioGraphSendMidiNoteCommand = Readonly<{
     velocity: number;
     /** `0` through `15`. */
     channel: number;
+    /** Source-owned voice identity for destinations that allocate beyond the MIDI channel/pitch pair. */
+    voiceId?: number;
     isNoteOn: boolean;
 }>;
 

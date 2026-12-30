@@ -320,6 +320,7 @@ pub(in crate::commands::graph) fn map_command(
             note,
             velocity,
             channel,
+            voice_id,
             is_note_on,
         } => {
             let ctx = MappingContext {
@@ -333,7 +334,7 @@ pub(in crate::commands::graph) fn map_command(
                 touched,
             };
             midi_scheduling::send_midi_note(
-                ctx, track_id, device_id, note, velocity, channel, is_note_on,
+                ctx, track_id, device_id, note, velocity, channel, is_note_on, voice_id,
             )
         }
         GraphCommandPayload::SendMidiChannel {

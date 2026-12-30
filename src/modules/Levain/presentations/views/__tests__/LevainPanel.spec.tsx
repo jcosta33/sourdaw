@@ -7,7 +7,6 @@ import { setLevainParamWithAudio } from '../../../useCases/levainParamBridge/set
 import { setMacroWithAudio } from '../../../useCases/levainParamBridge/setMacroWithAudio';
 import { loadInstrument } from '../../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../../useCases/selectLevainArticulation';
-import { setLevainPanelUiLevel } from '../../../useCases/setLevainPanelUiLevel';
 import { LevainPanel } from '../LevainPanel';
 
 // Mutable state the mocked store returns, keyed by deviceId. Tests tweak it
@@ -93,8 +92,6 @@ vi.mock('../../../stores/levainStore', async (importOriginal) => ({
     setCurrentArticulation: vi.fn(),
     updateMicPosition: vi.fn(),
 }));
-
-vi.mock('../../../useCases/setLevainPanelUiLevel', () => ({ setLevainPanelUiLevel: vi.fn() }));
 
 vi.mock('../../../useCases/selectLevainArticulation', () => ({ selectLevainArticulation: vi.fn() }));
 
@@ -445,7 +442,6 @@ it.each([1, 6])('reaches every section and keeps the original macro routes at le
     fireEvent.click(screen.getByRole('button', { name: 'Select Close mic' }));
     expect(screen.getByRole('region', { name: 'Mics' })).toHaveTextContent('Selected micClose');
     expect(sendMicParamToEngine).not.toHaveBeenCalled();
-    expect(setLevainPanelUiLevel).not.toHaveBeenCalled();
     expect(selectLevainArticulation).not.toHaveBeenCalled();
     expect(setLevainParamWithAudio).not.toHaveBeenCalled();
     expect(loadInstrument).not.toHaveBeenCalled();

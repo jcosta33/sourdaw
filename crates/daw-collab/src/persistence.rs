@@ -16,24 +16,27 @@ pub use format::{decode_sdaw, encode_sdaw};
 ///
 /// The replacement is atomic: the bundle is CRDT project history — user data
 /// with no reconstructible source — so a truncated or partial file is data
-/// loss, not a retryable error. See `replace_file_atomically` for how that is
-/// guaranteed.
+/// loss, not a retryable error.
 pub fn save_sdaw_bundle(
     bundle: &HashMap<DocId, Vec<u8>>,
     path: &Path,
 ) -> Result<(), SdawFileError> {
     let encoded = encode_sdaw(bundle);
-    replace_file_atomically(path, |file| {
+    replace_sdaw_file_atomically(path, |file| {
         file.write_all(&encoded).map_err(SdawFileError::Write)
     })
 }
 
 /// Replace the .sdaw file at `path` with whatever `write` produces, atomically.
 ///
-/// Duplicated from the native filesystem command helper rather than shared:
-/// the native crate depends on this one, so importing it here would be a
-/// cycle, and the crate both depend on is domain schema with no filesystem
-/// role. Keep the two in step when the contract changes.
+/// `sourdaw-native`'s `replace_file_atomically` and
+/// `sync_parent_directory_best_effort` implement the same protocol for exported
+/// files. This crate duplicates that protocol instead of sharing it:
+/// `sourdaw-native` depends on `daw-collab`, so calling those helpers from here
+/// would be a dependency cycle, and the shared workspace crate `daw-core` owns
+/// core audio domain primitives rather than filesystem work. No compiler or test
+/// compares the two copies, so a change to the protocol must be made on both
+/// sides.
 ///
 /// Writing straight to `path` truncates it before the replacement bytes are
 /// durable, so a disk-full failure or a crash mid-write leaves the only copy of
@@ -55,7 +58,7 @@ pub fn save_sdaw_bundle(
 /// * On Unix the parent directory is synced after the rename, best effort, so
 ///   the rename itself — not just the file's data — survives a crash.
 /// * Any failure removes the temp file and leaves `path` exactly as it was.
-fn replace_file_atomically(
+fn replace_sdaw_file_atomically(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> Result<(), SdawFileError>,
 ) -> Result<(), SdawFileError> {
@@ -83,7 +86,7 @@ fn replace_file_atomically(
                 let _ = std::fs::remove_file(&temp_path);
                 SdawFileError::MoveIntoPlace(e)
             })?;
-            sync_parent_directory_best_effort(path);
+            sync_sdaw_parent_directory_best_effort(path);
             Ok(())
         }
         Err(error) => {
@@ -103,7 +106,7 @@ fn replace_file_atomically(
 /// weakens crash-durability back to the level of every unsynced rename, never
 /// the file's contents.
 #[cfg(unix)]
-fn sync_parent_directory_best_effort(path: &Path) {
+fn sync_sdaw_parent_directory_best_effort(path: &Path) {
     if let Some(parent) = path.parent() {
         if let Ok(directory) = std::fs::File::open(parent) {
             let _ = directory.sync_all();
@@ -112,7 +115,7 @@ fn sync_parent_directory_best_effort(path: &Path) {
 }
 
 #[cfg(not(unix))]
-fn sync_parent_directory_best_effort(_path: &Path) {}
+fn sync_sdaw_parent_directory_best_effort(_path: &Path) {}
 
 /// Load a document bundle from an .sdaw file on disk.
 pub fn load_sdaw_bundle(path: &Path) -> Result<HashMap<DocId, Vec<u8>>, SdawFileError> {
@@ -234,7 +237,7 @@ mod tests {
         let previous = encoded_bundle(&[("root", &[1, 2, 3, 4])]);
         std::fs::write(&destination, &previous).expect("pre-existing bundle should be written");
 
-        let error = replace_file_atomically(&destination, |file| {
+        let error = replace_sdaw_file_atomically(&destination, |file| {
             // Real bytes reach the temp file before the injected failure,
             // mirroring an I/O fault partway through a save.
             file.write_all(b"partial bytes")
@@ -268,7 +271,7 @@ mod tests {
         let dir = TempBundleDir::create("failure-missing");
         let destination = dir.path("project.sdaw");
 
-        let error = replace_file_atomically(&destination, |file| {
+        let error = replace_sdaw_file_atomically(&destination, |file| {
             file.write_all(b"partial").map_err(SdawFileError::Write)?;
             Err(SdawFileError::Write(std::io::Error::other(
                 "injected write failure",

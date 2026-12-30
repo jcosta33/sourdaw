@@ -37,6 +37,7 @@ import {
     GRAND_BOULE_SLEEP_HEAD_IDX,
     GRAND_BOULE_SYNC_INT_COUNT,
 } from '../models/GrandBouleRingProtocol';
+import { type NoteExpressionRequest } from '../models/NoteInputRequests';
 import grandBouleOfflineProcessorUrl from '../worklets/grandBouleOfflineProcessor.ts?worker&url';
 import grandBouleProcessorUrl from '../worklets/grandBouleProcessor.ts?worker&url';
 
@@ -64,14 +65,7 @@ export type GrandBouleNodeResult = {
      * expression registry advertises pitch bend alone for this device, so the
      * editor never offers them.
      */
-    noteExpression: (
-        midiNote: number,
-        channel: number,
-        bendSemitones: number,
-        pressure: number,
-        slide: number,
-        sampleFrame?: number
-    ) => void;
+    noteExpression: (request: NoteExpressionRequest) => void;
     setParam: (name: string, value: number, sampleFrame?: number) => void;
     acceptsScheduledParam?: (name: string) => boolean;
     scheduleParam?: (name: string, segments: readonly OfflineAutomationSegment[]) => void;
@@ -652,14 +646,7 @@ export async function createGrandBouleNode(
                 channel,
             });
         },
-        noteExpression(
-            midiNote: number,
-            channel: number,
-            bendSemitones: number,
-            pressure: number,
-            slide: number,
-            sampleFrame?: number
-        ) {
+        noteExpression({ note: midiNote, channel, bendSemitones, pressure, slide, sampleFrame }) {
             if (midiNote < 0 || midiNote > 127) {
                 return;
             }
