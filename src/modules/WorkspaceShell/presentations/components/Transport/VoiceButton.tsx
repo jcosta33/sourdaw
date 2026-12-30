@@ -142,7 +142,7 @@ export const VoiceButton = ({
                     className={cn(
                         'transition-all',
                         active &&
-                            'text-[var(--color-state-danger)] ring-1 ring-[var(--color-state-danger)]/40 bg-[var(--color-state-danger)]/10'
+                            'text-[var(--color-state-danger)] [--lamp:var(--color-state-danger)] ring-1 ring-[var(--color-state-danger)]/40 bg-[var(--color-state-danger)]/10'
                     )}
                 >
                     <Mic className={cn('size-3.5', active && 'animate-pulse')} aria-hidden="true" />
