@@ -15,7 +15,7 @@ import {
 } from '#/modules/Grinder/useCases';
 
 import { importWorkletProcessor } from '../testing/importWorkletProcessor';
-import { GrinderInstance } from '../wasm/daw_dsp.js';
+import { GrinderInstance, initSync } from '../wasm/daw_dsp.js';
 import { createNullTestRenderHarness, type HarnessRenderContext } from '../useCases/offlineRender/__tests__/nullTestRenderHarness';
 
 const mocks = vi.hoisted(() => ({ pickFiles: vi.fn(), persist: vi.fn(), resolveContext: vi.fn(), scheduleClips: vi.fn() }));
@@ -78,6 +78,53 @@ function captureFile(name: string, swap: boolean): File {
 
 const wasmModule = new WebAssembly.Module(readFileSync(resolve('public/wasm/daw-dsp/daw_dsp_bg.wasm')));
 const harness = createNullTestRenderHarness();
+
+function reference(parameters: Record<string, number>, modelJson: string): Float32Array {
+    const wasm = initSync({ module: wasmModule });
+    const instance = new GrinderInstance(RATE);
+    try {
+        for (const [key, value] of Object.entries(parameters)) {
+            instance.set_param(key, value);
+        }
+        instance.load_neural_model(modelJson);
+        const result = new Float32Array(SIGNAL_BLOCKS * BLOCK);
+        for (let block = 0; block < WARMUP_BLOCKS + SIGNAL_BLOCKS; block++) {
+            const left = new Float32Array(wasm.memory.buffer, instance.get_input_left_ptr(), BLOCK);
+            const right = new Float32Array(wasm.memory.buffer, instance.get_input_right_ptr(), BLOCK);
+            for (let frame = 0; frame < BLOCK; frame++) {
+                const time = (block * BLOCK + frame) / RATE;
+                const sample = 0.04 * Math.sin(2 * Math.PI * 173 * time) + 0.02 * Math.sin(2 * Math.PI * 431 * time);
+                left[frame] = sample;
+                right[frame] = sample;
+            }
+            const pointer = instance.process(BLOCK);
+            if (block >= WARMUP_BLOCKS) {
+                const output = new Float32Array(wasm.memory.buffer, pointer, BLOCK);
+                result.set(output, (block - WARMUP_BLOCKS) * BLOCK);
+            }
+        }
+        return result;
+    } finally {
+        instance.free();
+    }
+}
+
+function fingerprintError(actual: Float32Array, expected: Float32Array): number {
+    let dot = 0;
+    let actualEnergy = 0;
+    let expectedEnergy = 0;
+    for (let index = 0; index < actual.length; index++) {
+        const a = actual[index] ?? 0;
+        const b = expected[index] ?? 0;
+        dot += a * b;
+        actualEnergy += a * a;
+        expectedEnergy += b * b;
+    }
+    if (actualEnergy === 0 || expectedEnergy === 0) {
+        throw new Error('Silent Grinder fingerprint');
+    }
+    return 1 - dot / Math.sqrt(actualEnergy * expectedEnergy);
+}
 
 async function render(parameters: Record<string, number>) {
     const track = {
@@ -144,6 +191,7 @@ describe('Grinder imported capture offline PCM', () => {
             });
 
             const outputs: Float32Array[] = [];
+            const references: Float32Array[] = [];
             for (const entry of [first, second]) {
                 const parameters: Record<string, number> = {};
                 injectDependencies(loadGrinderPatchWithAudio, {
@@ -177,6 +225,7 @@ describe('Grinder imported capture offline PCM', () => {
                     version: model.version,
                     sample_rate: model.sampleRate,
                 });
+                references.push(reference(parameters, expectedModel));
                 const loadModel = vi.spyOn(GrinderInstance.prototype, 'load_neural_model');
                 let buffer: AudioBuffer;
                 try {
@@ -201,6 +250,12 @@ describe('Grinder imported capture offline PCM', () => {
             const difference = a.reduce((sum, sample, index) => sum + (sample - b[index]!) ** 2, 0);
             expect(energy).toBeGreaterThan(0);
             expect(difference).toBeGreaterThan(1e-12);
+            const [referenceA, referenceB] = references;
+            if (!referenceA || !referenceB) {
+                throw new Error('Missing independent Grinder references');
+            }
+            expect(fingerprintError(a, referenceA)).toBeLessThan(fingerprintError(a, referenceB));
+            expect(fingerprintError(b, referenceB)).toBeLessThan(fingerprintError(b, referenceA));
         } finally {
             vi.unstubAllGlobals();
             grinderNeuralLibraryStore.set(previousLibrary);
