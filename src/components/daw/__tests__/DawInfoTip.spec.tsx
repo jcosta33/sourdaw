@@ -24,26 +24,24 @@ function renderTip(ui = tip, delayDuration = NEVER_BY_HOVER) {
 /** The layer that closes the tip on a press or Escape starts listening a task after it opens. */
 const nextTask = () => act(() => vi.advanceTimersByTimeAsync(0));
 
-/** The events a browser sends for a mouse press on a button, in its order. */
+/** The events of a mouse press, in order, from a browser that does not focus a clicked button. */
 function press(target: HTMLElement): void {
     const mouse = { pointerType: 'mouse', pointerId: 1 };
     fireEvent.pointerMove(target, mouse);
     fireEvent.pointerDown(target, mouse);
     fireEvent.mouseDown(target);
-    act(() => target.focus());
     fireEvent.pointerUp(target, mouse);
     fireEvent.mouseUp(target);
     fireEvent.click(target, { detail: 1 });
 }
 
-/** The events a browser sends for a tap, in its order. */
+/** The events of a tap, in order, from a browser that does not focus a tapped button. */
 function tap(target: HTMLElement): void {
     const finger = { pointerType: 'touch', pointerId: 2 };
     fireEvent.pointerDown(target, finger);
     fireEvent.pointerUp(target, finger);
     fireEvent.pointerLeave(target, finger);
     fireEvent.mouseDown(target);
-    act(() => target.focus());
     fireEvent.mouseUp(target);
     fireEvent.click(target, { detail: 1 });
 }
@@ -122,6 +120,29 @@ describe('DawInfoTip', () => {
         expect(icon()).toHaveAccessibleDescription(FACT);
     });
 
+    it('takes focus on a press, so that moving focus on closes the tip', () => {
+        renderTip(
+            <>
+                {tip}
+                <button type="button">Next</button>
+            </>
+        );
+
+        press(icon());
+        expect(icon()).toHaveFocus();
+        expect(shown()).toHaveTextContent(FACT);
+
+        act(() => screen.getByRole('button', { name: 'Next' }).focus());
+        expect(shown()).toBeNull();
+    });
+
+    it('has a 24px hit area round its 14px box, and a focus outline under forced colours', () => {
+        renderTip();
+
+        expect(icon()).toHaveClass('relative', 'size-3.5', 'before:absolute', 'before:-inset-[5px]');
+        expect(icon()).toHaveClass('focus-visible:ring-ring', 'focus-visible:daw-forced-focus');
+    });
+
     it('opens on a tap and stays open', async () => {
         renderTip();
 
@@ -194,7 +215,7 @@ describe('DawInfoTip', () => {
         expect(shown()).toBeNull();
     });
 
-    it('toggles on the click that Enter and Space send, and leaves the keys themselves alone', () => {
+    it('toggles on the click that Enter and Space send, and does not prevent the keys', () => {
         renderTip();
         tabTo(icon());
         fireEvent.click(icon());
@@ -316,6 +337,36 @@ describe('DawInfoTip', () => {
 
         expect(chooseRow).not.toHaveBeenCalled();
         expect(shown()).toHaveTextContent(FACT);
+    });
+
+    it('keeps Enter and Space on the icon from a row that acts on them, and lets other keys through', () => {
+        const chooseRow = vi.fn();
+        const rowKeys = vi.fn();
+        renderTip(
+            <div
+                role="row"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                    rowKeys(event.key);
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        chooseRow();
+                    }
+                }}
+            >
+                {tip}
+            </div>
+        );
+
+        fireEvent.keyDown(icon(), { key: 'Enter' });
+        fireEvent.keyDown(icon(), { key: ' ' });
+        expect(chooseRow).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(icon(), { key: 'Escape' });
+        fireEvent.keyDown(icon(), { key: 's' });
+        expect(rowKeys.mock.calls).toEqual([['Escape'], ['s']]);
+
+        fireEvent.keyDown(screen.getByRole('row'), { key: 'Enter' });
+        expect(chooseRow).toHaveBeenCalledTimes(1);
     });
 
     it('keeps a double press on the icon or on the tip text from reaching the row', () => {

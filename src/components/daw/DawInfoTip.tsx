@@ -1,4 +1,5 @@
 import {
+    type KeyboardEvent,
     type MouseEvent,
     type PointerEvent,
     type ReactElement,
@@ -95,7 +96,16 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
     const handleClick = (event: MouseEvent) => {
         stopAtTip(event);
         isMainButtonHeldRef.current = false;
+        // Not every browser focuses a clicked button, and tabbing on closes the tip only from a focused one.
+        iconRef.current?.focus({ preventScroll: true });
         setTip(tip === 'pinned' ? 'closed' : 'pinned');
+    };
+
+    // A surrounding row must not act on the keys that press the icon.
+    const handleKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.stopPropagation();
+        }
     };
 
     return (
@@ -106,6 +116,7 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
                 onPointerLeave={handlePointerLeave}
                 onClick={handleClick}
                 onDoubleClick={stopAtTip}
+                onKeyDown={handleKeyDown}
                 onBlur={dismiss}
             >
                 <Button
