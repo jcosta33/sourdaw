@@ -371,6 +371,7 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
         const pendingSidechain = pendingSidechainInverses.get(alpha);
         pendingSidechainInverses.delete(alpha);
         const sidechainEffects: HandlerAfterCommit[] = [];
+        const ambiguousSidechainEffects: HandlerAfterCommit[] = [];
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
         if (capturesSidechain) {
             const routes = getDeviceSidechainRoutes(alpha.payload.deviceId);
@@ -386,6 +387,7 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
                     ? recordedInverse.payload.removedOwner
                     : pendingSidechain?.inverse.payload.removedOwner;
             if (
+                context?.executionMode !== 'isolated-preview' &&
                 expectedOwner &&
                 !valuesEqual(
                     getDevicePatchOwnerIncarnation({ trackId: target.track.id, deviceId: alpha.payload.deviceId }),
@@ -406,9 +408,11 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
                 return { status: 'conflict', reason: 'The recorded device sidechain routes changed.' };
             }
             const sidechainGuard =
-                pendingSidechain?.guard ??
-                captureDeviceSidechainHistory({ trackId: target.track.id, deviceId: alpha.payload.deviceId });
-            commitValidation = sidechainGuard();
+                context?.executionMode === 'isolated-preview'
+                    ? undefined
+                    : (pendingSidechain?.guard ??
+                      captureDeviceSidechainHistory({ trackId: target.track.id, deviceId: alpha.payload.deviceId }));
+            commitValidation = sidechainGuard?.();
             if (commitValidation === null) {
                 return { status: 'conflict' };
             }
@@ -422,6 +426,7 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
                 }
                 if (removal.afterCommit) {
                     sidechainEffects.push(removal.afterCommit);
+                    ambiguousSidechainEffects.push(removal.afterAmbiguousCommit);
                 }
             }
         }
@@ -443,7 +448,9 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
                 afterCommit: () =>
                     runAllAsyncEffects([...sidechainEffects, result.afterCommit].map(runtimeAuthority.guard)),
                 afterAmbiguousCommit: () =>
-                    runAllAsyncEffects([...sidechainEffects, result.afterAmbiguousCommit].map(runtimeAuthority.guard)),
+                    runAllAsyncEffects(
+                        [...ambiguousSidechainEffects, result.afterAmbiguousCommit].map(runtimeAuthority.guard)
+                    ),
             };
         }
         return {

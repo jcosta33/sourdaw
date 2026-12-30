@@ -127,7 +127,9 @@ export const handleRestoreDevice = createHandler<'restoreDevice'>({
                 context.actions
                     .slice(0, context.actionIndex)
                     .some((prior) => prior.type === 'restoreTrack' && prior.payload.trackId === target.trackId);
-            commitValidation = captureDeviceSidechainHistory(target)(
+            const sidechainGuard =
+                context?.executionMode === 'isolated-preview' ? undefined : captureDeviceSidechainHistory(target);
+            commitValidation = sidechainGuard?.(
                 removedOwner && rebind ? { previous: removedOwner, rebind, restoresMissingTrack } : undefined
             );
             if (commitValidation === null) {
@@ -159,6 +161,7 @@ export const handleRestoreDevice = createHandler<'restoreDevice'>({
         }
         if (routes !== undefined) {
             const sidechainEffects: HandlerAfterCommit[] = [];
+            const ambiguousSidechainEffects: HandlerAfterCommit[] = [];
             for (const route of routes) {
                 const restoration = addSidechainRouteSnapshot(route);
                 if (restoration.status !== 'written') {
@@ -166,6 +169,7 @@ export const handleRestoreDevice = createHandler<'restoreDevice'>({
                 }
                 if (restoration.afterCommit) {
                     sidechainEffects.push(restoration.afterCommit);
+                    ambiguousSidechainEffects.push(restoration.afterAmbiguousCommit);
                 }
             }
             const finalizeDevice = forgettingDiscardedPluginStates(context?.undoEntryId, outcome.afterCommit);
@@ -175,7 +179,9 @@ export const handleRestoreDevice = createHandler<'restoreDevice'>({
                 afterCommit: () =>
                     runAllAsyncEffects([finalizeDevice, ...sidechainEffects].map(runtimeAuthority.guard)),
                 afterAmbiguousCommit: () =>
-                    runAllAsyncEffects([outcome.afterAmbiguousCommit, ...sidechainEffects].map(runtimeAuthority.guard)),
+                    runAllAsyncEffects(
+                        [outcome.afterAmbiguousCommit, ...ambiguousSidechainEffects].map(runtimeAuthority.guard)
+                    ),
             };
         }
         return {

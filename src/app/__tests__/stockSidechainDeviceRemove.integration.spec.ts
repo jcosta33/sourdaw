@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { executeRemoveDeviceAction } from '#/modules/Arrangement/useCases';
+import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { undoStore } from '#/modules/Command/stores';
 import { executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
 import { getCrdtDoc, mutateCrdtDoc } from '#/modules/CrdtDocument/useCases';
@@ -144,12 +145,32 @@ function expectTargetTrackRemoved() {
 describe('stock sidechain target device removal', () => {
     beforeEach(bootWalkProject);
     afterEach(() => {
+        vi.restoreAllMocks();
         teardownWalkProject();
         vi.unstubAllGlobals();
     });
 
     it('removes only the target route and restores its exact device and route through Undo and Redo', async () => {
         const originalDevices = await seedStockRoutes();
+        const engine = readAudioEngine();
+        const wire = engine.wireSidechainRoute.bind(engine);
+        const unwire = engine.unwireSidechainRoute.bind(engine);
+        const wires: Array<{
+            args: Parameters<typeof engine.wireSidechainRoute>;
+            state: ReturnType<typeof observeDocument>;
+        }> = [];
+        const unwires: Array<{
+            args: Parameters<typeof engine.unwireSidechainRoute>;
+            state: ReturnType<typeof observeDocument>;
+        }> = [];
+        vi.spyOn(engine, 'wireSidechainRoute').mockImplementation((...args) => {
+            wires.push({ args, state: observeDocument(root()) });
+            wire(...args);
+        });
+        vi.spyOn(engine, 'unwireSidechainRoute').mockImplementation((...args) => {
+            unwires.push({ args, state: observeDocument(root()) });
+            unwire(...args);
+        });
 
         await executeRemoveDeviceAction(removedDeviceId);
         flushAutomergeStorageWrites();
@@ -159,9 +180,36 @@ describe('stock sidechain target device removal', () => {
         expect(sidechainRows(root()).filter((route) => route.targetDeviceId === retainedDeviceId)).toEqual(
             retainedRoutes
         );
+        const removedKey = unwires.filter(({ args }) => args[1] === removedDeviceId);
+        expect(removedKey.length).toBeGreaterThan(0);
+        for (const observation of removedKey) {
+            expect(observation).toEqual({
+                args: ['stock-key-remove', removedDeviceId],
+                state: {
+                    devices: retainedDevices,
+                    routes: retainedRoutes,
+                    audioGraphValid: true,
+                    projectInvariantsValid: true,
+                },
+            });
+        }
         expectState(retainedDevices, retainedRoutes);
 
+        wires.length = 0;
         await undo();
+        const restoredKey = wires.filter(({ args }) => args[2] === removedDeviceId);
+        expect(restoredKey.length).toBeGreaterThan(0);
+        for (const observation of restoredKey) {
+            expect(observation).toEqual({
+                args: ['stock-key-remove', targetTrackId, removedDeviceId],
+                state: {
+                    devices: originalDevices,
+                    routes,
+                    audioGraphValid: true,
+                    projectInvariantsValid: true,
+                },
+            });
+        }
         expectState(originalDevices, routes);
 
         await redo();
