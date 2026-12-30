@@ -183,12 +183,14 @@ describe('drawWaveform', () => {
         resetResolvedTokenCache();
         const scene = sceneFor(audioClip());
 
-        const { fonts } = drawScene({
+        const { fonts, canvas } = drawScene({
             ...scene,
             warpState: { ...scene.warpState, enabled: true, markers: [{ id: 'm', originalBeat: 1, warpedBeat: 1 }] },
         });
 
         expect(fonts).toEqual([`500 11px ${SANS_LIST}`]);
+        // A ground just larger than the 30 wide label at x 45, over the wave's lower edge at 172.
+        expect(canvas.getContext('2d')?.fillRect).toHaveBeenCalledWith(44, 158, 32, 12);
     });
 
     it('scales the bright wave by clip gain and fades while the recording stays dim at full height', () => {
