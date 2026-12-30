@@ -540,13 +540,12 @@ describe('TrackListView focus after a header menu removes its row', () => {
         outside.remove();
     });
 
-    it('moves among row-menu entries with the arrows without selecting the list behind', () => {
+    it('focuses the first row-menu entry on open and moves among entries with the arrows without selecting the list behind', () => {
         renderList(threeTracks());
         press(moreOf('b'));
         const menu = screen.getByRole('menu');
         expect(menu).toContainElement(document.activeElement as HTMLElement);
 
-        fireEvent.keyDown(menu, { key: 'ArrowDown' });
         const addClip = screen.getByRole('menuitem', { name: 'Add Clip' });
         expect(addClip).toHaveFocus();
 
@@ -602,6 +601,34 @@ describe('TrackListView focus after a header menu removes its row', () => {
             act(() => frames.runAll());
 
             expect(document.activeElement).toBe(row);
+        } finally {
+            frames.restore();
+        }
+    });
+
+    it('focuses the More button when an outside press closes a keyboard-opened row menu with focus adrift on the body', () => {
+        const frames = controlAnimationFrames();
+        try {
+            renderList(threeTracks());
+            const row = getRow('b');
+            const more = moreOf('b');
+            press(more, 0);
+            expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+            expect(document.activeElement).not.toBe(more);
+
+            fireEvent.mouseDown(screen.getByRole('button', { name: 'Close context menu' }));
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(document.activeElement).toBe(more);
+            // The pressed backdrop is unmounted; the browser's mousedown default then drops focus to body.
+            more.blur();
+            expect(document.activeElement).toBe(document.body);
+            expect(frames.pendingCount()).toBeGreaterThan(0);
+
+            act(() => frames.runAll());
+
+            expect(document.activeElement).toBe(more);
+            expect(row).not.toHaveFocus();
         } finally {
             frames.restore();
         }

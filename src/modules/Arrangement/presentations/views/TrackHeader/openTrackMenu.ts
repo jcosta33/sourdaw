@@ -1,7 +1,6 @@
-import { type KeyboardEvent, type RefObject, useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
-import { isKeyboardEditableTarget } from '#/modules/CommandInterface/useCases';
 
 /**
  * Asks the enclosing track menu to open against `anchor`, at its lower left corner, for a press that
@@ -36,6 +35,7 @@ type TrackRowMenuFocus = {
 export function useTrackRowMenuFocus(menuOpen: boolean): TrackRowMenuFocus {
     const rowContainerRef = useRef<HTMLDivElement>(null);
     const hadOpenMenuRef = useRef(false);
+    const openerRef = useRef<HTMLElement | null>(null);
 
     const focusRow = () => {
         const container = rowContainerRef.current;
@@ -43,6 +43,18 @@ export function useTrackRowMenuFocus(menuOpen: boolean): TrackRowMenuFocus {
             focusTrackRow(container);
         }
     };
+
+    // The menu moves focus to its first entry in a passive effect, so capture the control that held
+    // it in a layout effect that runs first. A close that leaves focus adrift returns to that
+    // control, not to the row the menu was opened over.
+    useLayoutEffect(() => {
+        if (!menuOpen) {
+            return;
+        }
+        const activeElement = document.activeElement;
+        openerRef.current =
+            activeElement instanceof HTMLElement && activeElement !== document.body ? activeElement : null;
+    }, [menuOpen]);
 
     // An outside press can move focus after the menu has restored it, and an action can remove the
     // element it restored. Only an adrift focus belongs to the row; another control keeps its own.
@@ -56,7 +68,13 @@ export function useTrackRowMenuFocus(menuOpen: boolean): TrackRowMenuFocus {
         }
         hadOpenMenuRef.current = false;
         const frame = requestAnimationFrame(() => {
+            const opener = openerRef.current;
+            openerRef.current = null;
             if (!isFocusAdrift()) {
+                return;
+            }
+            if (opener?.isConnected) {
+                opener.focus({ preventScroll: true });
                 return;
             }
             const container = rowContainerRef.current;
@@ -96,43 +114,4 @@ export function restoreTrackListFocusAfterRemoval(trackId: string, rowContainer:
         }
         focusLandmarkIfUnfocused();
     });
-}
-
-export function handleRowMenuKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
-        return;
-    }
-    const target = event.target;
-    if (!(target instanceof Element) || isKeyboardEditableTarget(target)) {
-        return;
-    }
-    const menu = event.currentTarget;
-    if (target.closest('[role="menu"]') !== menu) {
-        return;
-    }
-    const entries = Array.from(
-        menu.querySelectorAll<HTMLElement>(
-            '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], button'
-        )
-    ).filter(
-        (entry) =>
-            entry.closest('[role="menu"]') === menu &&
-            !entry.hasAttribute('disabled') &&
-            entry.getAttribute('aria-disabled') !== 'true'
-    );
-    if (entries.length === 0) {
-        return;
-    }
-    const current = document.activeElement instanceof HTMLElement ? entries.indexOf(document.activeElement) : -1;
-    let nextIndex: number;
-    if (event.key === 'ArrowDown') {
-        nextIndex = (current + 1) % entries.length;
-    } else if (current <= 0) {
-        nextIndex = entries.length - 1;
-    } else {
-        nextIndex = current - 1;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    entries[nextIndex]?.focus();
 }

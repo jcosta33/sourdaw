@@ -36,7 +36,6 @@ import {
 } from './TrackContextMenu/trackSwitchItems';
 import {
     focusTrackRow,
-    handleRowMenuKeyDown,
     restoreTrackListFocusAfterRemoval,
     useTrackRowMenuFocus,
 } from './TrackHeader/openTrackMenu';
@@ -536,7 +535,6 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                 yClampOffset={300}
                 backdrop
                 onClose={close}
-                onKeyDown={handleRowMenuKeyDown}
                 className="min-w-[200px] animate-in fade-in zoom-in-95"
                 role="menu"
             >
