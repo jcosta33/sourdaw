@@ -7,7 +7,7 @@ export const BEATS_PER_BAR = 4;
 /** Snap lines nearer to each other than this read as graph paper. */
 const MIN_SNAP_LINE_GAP = 12;
 
-type PianoRollRowColors = { plain: string; shaded: string };
+export type PianoRollRowColors = { plain: string; shaded: string };
 
 export function resolveRowColors(): PianoRollRowColors {
     return {

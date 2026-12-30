@@ -5,6 +5,8 @@
 import { resolveToken } from '#/utils/UI/resolveToken';
 import { type Rgba, clampRgba, mixOklab, parseCssColor } from '#/utils/UI/signalInk';
 
+import { type PianoRollRowColors, resolveRowColors } from './gridRenderer';
+
 export const DEFAULT_CLIP_COLOR = 'oklch(0.45 0.06 250)';
 
 const LINE_SHARE_OF_CLIP = 0.62;
@@ -13,6 +15,8 @@ const VELOCITY_STEPS = 128;
 const CACHE_LIMIT = 256;
 /** The relative luminance above which black reads better than white. */
 const BLACK_INK_LUMINANCE = 0.179;
+const EDGE_MIN_CONTRAST = 3;
+const EDGE_INK_STEPS = 20;
 
 export type NotePalette = {
     fills: readonly string[];
@@ -31,6 +35,7 @@ type PaletteTokens = {
     noteGround: string;
     edgeShare: string;
     ghostShare: string;
+    rows: PianoRollRowColors;
 };
 
 const cache = new Map<string, NotePalette>();
@@ -41,6 +46,7 @@ const readPaletteTokens = (): PaletteTokens => ({
     noteGround: resolveToken('--color-piano-roll-note-ground', '#0b0908'),
     edgeShare: resolveToken('--piano-roll-note-edge-share', '80%'),
     ghostShare: resolveToken('--piano-roll-ghost-share', '42%'),
+    rows: resolveRowColors(),
 });
 
 function parseOpaque(color: string, fallback: string): Rgba {
@@ -62,16 +68,38 @@ function toCss(color: Rgba): string {
     return `rgb(${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)})`;
 }
 
-function labelInkFor(fill: Rgba): string {
-    const [red, green, blue] = clampRgba(fill);
+function relativeLuminance(color: Rgba): number {
+    const [red, green, blue] = clampRgba(color);
     const linear = (channel: number): number => {
         if (channel <= 0.04045) {
             return channel / 12.92;
         }
         return ((channel + 0.055) / 1.055) ** 2.4;
     };
-    const luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
-    return luminance > BLACK_INK_LUMINANCE ? '#000000' : '#ffffff';
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+}
+
+function labelInkFor(fill: Rgba): string {
+    return relativeLuminance(fill) > BLACK_INK_LUMINANCE ? '#000000' : '#ffffff';
+}
+
+/** Whether the colour, as drawn, holds the edge contrast against every row. */
+function readsOnRows(color: Rgba, rows: readonly Rgba[]): boolean {
+    const drawn = relativeLuminance(parseOpaque(toCss(color), '#000000'));
+    return rows.every((row) => {
+        const ground = relativeLuminance(row);
+        const ratio = (Math.max(drawn, ground) + 0.05) / (Math.min(drawn, ground) + 0.05);
+        return ratio >= EDGE_MIN_CONTRAST;
+    });
+}
+
+/** The edge as mixed, or with as much note ink in it as it takes to read on the rows. */
+function readableEdge(mixed: Rgba, ink: Rgba, rows: readonly Rgba[]): Rgba {
+    let edge = mixed;
+    for (let step = 1; step <= EDGE_INK_STEPS && !readsOnRows(edge, rows); step++) {
+        edge = mixOklab(ink, step / EDGE_INK_STEPS, mixed);
+    }
+    return edge;
 }
 
 function velocityRamp(main: Rgba, ground: Rgba): { fills: string[]; labelInks: string[] } {
@@ -90,7 +118,10 @@ function buildNotePalette(clipColor: string, tokens: PaletteTokens): NotePalette
     const clip = parseOpaque(clipColor, DEFAULT_CLIP_COLOR);
     const ground = parseOpaque(tokens.noteGround, '#0b0908');
     const selected = parseOpaque(tokens.noteSelected, '#ffeed6');
-    const line = mixOklab(clip, LINE_SHARE_OF_CLIP, parseOpaque(tokens.noteInk, '#fff0d6'));
+    const ink = parseOpaque(tokens.noteInk, '#fff0d6');
+    const line = mixOklab(clip, LINE_SHARE_OF_CLIP, ink);
+    const rows = [parseOpaque(tokens.rows.plain, '#141210'), parseOpaque(tokens.rows.shaded, '#060505')];
+    const edge = readableEdge(mixOklab(line, parseShare(tokens.edgeShare, 0.8), ground), ink, rows);
 
     const own = velocityRamp(line, ground);
     const chosen = velocityRamp(selected, ground);
@@ -100,7 +131,7 @@ function buildNotePalette(clipColor: string, tokens: PaletteTokens): NotePalette
         labelInks: own.labelInks,
         selectedFills: chosen.fills,
         selectedLabelInks: chosen.labelInks,
-        edge: toCss(mixOklab(line, parseShare(tokens.edgeShare, 0.8), ground)),
+        edge: toCss(edge),
         otherClipEdge: toCss(mixOklab(line, OTHER_CLIP_EDGE_SHARE, ground)),
         selectedEdge: toCss(selected),
         ghost: toCss(mixOklab(line, parseShare(tokens.ghostShare, 0.42), ground)),
@@ -116,6 +147,8 @@ export function getNotePalette(clipColor: string): NotePalette {
         tokens.noteGround,
         tokens.edgeShare,
         tokens.ghostShare,
+        tokens.rows.plain,
+        tokens.rows.shaded,
     ].join('|');
 
     const cached = cache.get(key);
