@@ -7,7 +7,7 @@ import { executeRemoveDeviceAction } from '#/modules/Arrangement/useCases';
 import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { undoStore } from '#/modules/Command/stores';
 import { executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
-import { getCrdtDoc, mutateCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { captureProjectRootIdentity, getCrdtDoc, mutateCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
@@ -324,6 +324,96 @@ describe('stock sidechain target device removal', () => {
 
         await redo();
         expectState(replacementDevices, retainedRoutes);
+    });
+
+    it('preserves a peer gain incarnation when Undo would reverse the stock replacement group', async () => {
+        await seedStockRoutes();
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeDevice', payload: { deviceId: removedDeviceId } },
+                {
+                    type: 'addDevice',
+                    payload: { trackId: targetTrackId, deviceId: removedDeviceId, deviceType: 'builtin-gain' },
+                },
+            ],
+            { groupId: 'peer-replaced-stock-to-gain-group' }
+        );
+        expect(result.status).toBe('committed');
+        const publishedGain = targetDevices(root()).find((device) => device.id === removedDeviceId);
+        const publishedTrack = root().tracks.tracks.find((track) => track.id === targetTrackId);
+        if (!publishedGain || !publishedTrack) {
+            throw new Error('Expected the published gain replacement');
+        }
+        expect(publishedGain.type).toBe('builtin-gain');
+        expect(publishedGain.parameterValues['gain-level']).not.toBe(-11);
+        const publishedGainObjectId = Automerge.getObjectId(publishedGain);
+        const trackObjectId = Automerge.getObjectId(publishedTrack);
+        expect(typeof publishedGainObjectId).toBe('string');
+        expect(typeof trackObjectId).toBe('string');
+        const rootIdentity = captureProjectRootIdentity();
+        const history = structuredClone(undoStore.value);
+        const retainedRoutes = routes.filter((route) => route.targetDeviceId === retainedDeviceId);
+        expectState(structuredClone(targetDevices(root())), retainedRoutes);
+
+        const peerGain = {
+            ...structuredClone(publishedGain),
+            parameterValues: { ...publishedGain.parameterValues, 'gain-level': -11 },
+        };
+        const peerDevices = targetDevices(root()).map((device) =>
+            device.id === removedDeviceId ? peerGain : structuredClone(device)
+        );
+        mutateCrdtDoc<Root>({
+            id: 'root',
+            changeFn: (document) => {
+                const track = document.tracks.tracks.find((candidate) => candidate.id === targetTrackId);
+                if (!track) {
+                    throw new Error('Expected the peer gain track');
+                }
+                const index = track.devices.findIndex((device) => device.id === removedDeviceId);
+                expect(index).toBeGreaterThanOrEqual(0);
+                track.devices[index] = peerGain;
+            },
+        });
+        reprojectFromDocument();
+        const peer = targetDevices(root()).find((device) => device.id === removedDeviceId);
+        const currentTrack = root().tracks.tracks.find((track) => track.id === targetTrackId);
+        if (!peer || !currentTrack) {
+            throw new Error('Expected the peer gain incarnation');
+        }
+        const peerObjectId = Automerge.getObjectId(peer);
+        expect(typeof peerObjectId).toBe('string');
+        expect(peerObjectId).not.toBe(publishedGainObjectId);
+        expect(Automerge.getObjectId(currentTrack)).toBe(trackObjectId);
+        expect(captureProjectRootIdentity()).toBe(rootIdentity);
+        expectState(peerDevices, retainedRoutes);
+        expect(undoStore.value).toEqual(history);
+
+        await undo({ stepOverConflicts: false });
+        flushAutomergeStorageWrites();
+        expect(pendingWriteCount()).toBe(0);
+        const saved = Automerge.load<Root>(Automerge.save(root()));
+        const liveDevice = targetDevices(root()).find((device) => device.id === removedDeviceId);
+        const savedDevice = targetDevices(saved).find((device) => device.id === removedDeviceId);
+        const afterUndo = {
+            live: observeDocument(root()),
+            saved: observeDocument(saved),
+            liveDeviceObjectId: liveDevice ? Automerge.getObjectId(liveDevice) : undefined,
+            savedDeviceObjectId: savedDevice ? Automerge.getObjectId(savedDevice) : undefined,
+            history: structuredClone(undoStore.value),
+        };
+        const expected = {
+            devices: peerDevices,
+            routes: retainedRoutes,
+            audioGraphValid: true,
+            projectInvariantsValid: true,
+        };
+        expect(afterUndo).toEqual({
+            live: expected,
+            saved: expected,
+            liveDeviceObjectId: peerObjectId,
+            savedDeviceObjectId: peerObjectId,
+            history,
+        });
     });
 
     it.each([false, true])('preserves peer route edits when Redo captured an empty roster: %s', async (empty) => {
