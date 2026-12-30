@@ -99,6 +99,9 @@ function endsAtCompoundPrefix(prefix: readonly Segment[], compound: CompoundSegm
 
 function commitPrefix(laneId: string, prefix: readonly Segment[]): void {
     for (const segment of prefix) {
+        if (valuesEqual(segment.beforePoints, segment.afterPoints)) {
+            continue;
+        }
         commitRecordingLaneHistory([
             { laneId, beforePoints: segment.beforePoints, afterPoints: segment.afterPoints },
         ]);

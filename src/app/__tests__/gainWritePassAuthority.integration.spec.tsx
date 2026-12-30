@@ -5,15 +5,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
-import { getAutomationValueAtBeat, insertAutomationLanePoints } from '#/modules/Automation/useCases';
-import { undoHistoryStore, undoStore } from '#/modules/Command/stores';
-import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
-import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import {
+    getAutomationValueAtBeat,
+    insertAutomationLanePoints,
+    restoreAutomationSnapshot,
+} from '#/modules/Automation/useCases';
+import { clearHandlerRegistry, undoHistoryStore, undoStore } from '#/modules/Command/stores';
+import {
+    executeAppAction,
+    reconcileSessionUndoForProject,
+    redo,
+    registerProductionCommandHandlers,
+    stampSessionUndoWitness,
+    undo,
+} from '#/modules/Command/useCases';
+import { captureDurableDocumentWitness, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { stopPlayback } from '#/modules/Transport/useCases';
 import { FADER_MAX_GAIN, faderValueToPosition } from '#/utils/audioLevelLaw';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
+
+import { readWalkProjectId } from './editUndoWalkBoot';
 import {
     gainLane,
     rawGainLane,
@@ -331,6 +345,84 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
             expect(gainLane()).toEqual(expected);
             expect(rawGainLane()).toEqual(expected);
         }
+    });
+
+    it('keeps older mirrored history reachable when ordinary Latch restores exactly the legacy knots before Write', async () => {
+        await act(async () => {
+            restoreAutomationSnapshot({
+                lanes: [
+                    {
+                        ...gainLane(),
+                        points: [0, 2, 4, 12].map((beat) => ({ beat, value: 0.4, curve: 'linear', tension: 0 })),
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+            await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 'track', mode: 'latch' } });
+        });
+        const legacy = structuredClone(gainLane());
+        resetHistory();
+        await act(async () => {
+            await executeAppAction({ type: 'setTrackPan', payload: { trackId: 'track', pan: 0.25, expectedPan: 0 } });
+        });
+        const olderEntryId = undoHistoryStore.value?.past.at(-1)?.id;
+        expect(olderEntryId).toBeDefined();
+        let ordinary: ReturnType<typeof gainLane> | undefined;
+        await recordFader(
+            0.7,
+            [
+                [2, 0.4],
+                [4, 0.4],
+                [6, 0.5],
+                [7, 0.7],
+            ],
+            undefined,
+            async (index) => {
+                if (index === 2) {
+                    await executeAppAction({
+                        type: 'setAutomationMode',
+                        payload: { trackId: 'track', mode: 'write' },
+                    });
+                }
+                if (index === 3) {
+                    ordinary = structuredClone(gainLane());
+                }
+            }
+        );
+        expect(ordinary).toEqual(legacy);
+        const expectedTypes = ['setTrackPan', 'setAutomationMode', 'setTrackGain', 'restoreAutomationLanePoints'];
+        expect(
+            undoHistoryStore.value?.past.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+        ).toEqual(expectedTypes);
+        const entryIds = undoHistoryStore.value?.past.map((entry) => entry.id);
+        expect(entryIds?.[0]).toBe(olderEntryId);
+        stampSessionUndoWitness();
+        await vi.waitFor(() => {
+            const mirror = JSON.parse(sessionStorage.getItem('sourdaw-undo-session')!);
+            expect(mirror.past).toHaveLength(expectedTypes.length);
+        });
+        await act(async () => {
+            clearHandlerRegistry();
+            registerProductionCommandHandlers(
+                getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => false })
+            );
+            reconcileSessionUndoForProject({
+                projectId: readWalkProjectId(),
+                captureWitness: captureDurableDocumentWitness,
+            });
+        });
+        expect(undoHistoryStore.value?.past.map((entry) => entry.id)).toEqual(entryIds);
+        for (const type of [...expectedTypes].reverse()) {
+            expect(undoHistoryStore.value?.past.at(-1)).toMatchObject({ kind: 'action', action: { type } });
+            await act(async () => {
+                expect((await undo()).headConsumed).toBe(true);
+            });
+            expect(gainLane()).toEqual(legacy);
+            expect(rawGainLane()).toEqual(legacy);
+        }
+        expect(trackStore.value?.tracks.find((track) => track.id === 'track')?.pan).toBe(0);
+        const document = getCrdtDoc<{ tracks: NonNullable<typeof trackStore.value> }>('root');
+        expect(document?.tracks.tracks.find((track) => track.id === 'track')?.pan).toBe(0);
     });
 
     it('replays each owned lap around a manual lane insertion in the order the producer made them', async () => {
