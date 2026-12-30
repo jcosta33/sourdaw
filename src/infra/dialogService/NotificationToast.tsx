@@ -19,11 +19,9 @@ type NoticeToastProps = {
     onFocusInsideChange: (inside: boolean) => void;
 };
 
-/** A pointer press on a button of the toast leaves the focus where the musician is working. */
+/** A pointer press anywhere in the toast leaves the focus where the musician is working. */
 const keepFocusOnPress = (event: MouseEvent<HTMLElement>): void => {
-    if (event.target instanceof Element && event.target.closest('button')) {
-        event.preventDefault();
-    }
+    event.preventDefault();
 };
 
 // An open dialog takes a press it can see outside itself as a wish to close.
@@ -34,6 +32,14 @@ const keepPressFromDialog = (event: PointerEvent<HTMLElement>): void => {
 const describeWaiting = (waitingCount: number): string =>
     waitingCount === 1 ? '1 more notice waiting' : `${waitingCount} more notices waiting`;
 
+/** Puts the focus back where it came from, or on the workspace when that cannot take it. */
+const returnFocus = (target: HTMLElement | null): void => {
+    target?.focus();
+    if (!target || document.activeElement !== target) {
+        document.querySelector<HTMLElement>('[data-focus-landmark]')?.focus();
+    }
+};
+
 const NoticeToast = ({
     notice,
     waitingCount,
@@ -41,6 +47,7 @@ const NoticeToast = ({
     onDismiss,
     onFocusInsideChange,
 }: NoticeToastProps): ReactElement => {
+    const toastRef = useRef<HTMLElement>(null);
     const returnFocusRef = useRef<HTMLElement | null>(null);
 
     const enter = (event: FocusEvent<HTMLElement>): void => {
@@ -51,21 +58,24 @@ const NoticeToast = ({
         onFocusInsideChange(true);
     };
     const leave = (event: FocusEvent<HTMLElement>): void => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
+        const toast = event.currentTarget;
+        // Switching windows blurs with nowhere to go, while the toast still holds the focus.
+        if (!toast.contains(event.relatedTarget) && !toast.contains(document.activeElement)) {
             returnFocusRef.current = null;
             onFocusInsideChange(false);
         }
     };
     const dismiss = (): void => {
         // The toast goes with this notice, so the focus it holds has to be handed back first.
-        if (closesToast) {
-            returnFocusRef.current?.focus();
+        if (closesToast && toastRef.current?.contains(document.activeElement)) {
+            returnFocus(returnFocusRef.current);
         }
         onDismiss();
     };
 
     return (
         <section
+            ref={toastRef}
             aria-label="Notice"
             data-testid="notification-toast"
             data-notice-toast=""
@@ -101,22 +111,25 @@ const NoticeToast = ({
     );
 };
 
+// Keyed by the telling as well, so that a repeated message is a new node and is spoken again.
+const announce = ({ id, told, message }: AppNotification): ReactElement => <span key={`${id}:${told}`}>{message}</span>;
+
 // Both regions are always mounted and carry `aria-live`, which a modal dialog leaves readable outside itself.
-// The inner element is keyed by notice, so that a repeated message is a new node and is spoken again.
-const NotificationLiveRegions = ({ current }: { current: AppNotification | undefined }): ReactElement => (
+// They hold every queued notice, so each is announced when it arrives, whether or not it is on screen.
+const NotificationLiveRegions = ({ notices }: { notices: AppNotification[] }): ReactElement => (
     <>
-        <div role="status" aria-live="polite" className="sr-only">
-            {current && current.level !== 'error' ? <span key={current.id}>{current.message}</span> : null}
+        <div role="status" aria-live="polite" aria-atomic="false" className="sr-only">
+            {notices.filter((notice) => notice.level !== 'error').map(announce)}
         </div>
-        <div role="alert" aria-live="assertive" className="sr-only">
-            {current?.level === 'error' ? <span key={current.id}>{current.message}</span> : null}
+        <div role="alert" aria-live="assertive" aria-atomic="false" className="sr-only">
+            {notices.filter((notice) => notice.level === 'error').map(announce)}
         </div>
     </>
 );
 
 export const NotificationToast = (): ReactElement => {
     const [focusInside, setFocusInside] = useState(false);
-    const { items, current, hasNext, dismissCurrent } = useNotificationQueue({ expiryPaused: focusInside });
+    const { items, current, hasNext, dismissCurrent } = useNotificationQueue({ focusInside });
     // A toast removed while it holds the focus raises no blur, which would leave every later expiry paused.
     if (focusInside && !current) {
         setFocusInside(false);
@@ -124,7 +137,7 @@ export const NotificationToast = (): ReactElement => {
 
     return (
         <>
-            <NotificationLiveRegions current={current} />
+            <NotificationLiveRegions notices={items} />
             {current ? (
                 <NoticeToast
                     notice={current}

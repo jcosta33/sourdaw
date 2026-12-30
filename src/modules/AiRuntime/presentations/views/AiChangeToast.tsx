@@ -72,6 +72,7 @@ export const AiChangeToast = (): ReactElement | null => {
             className="fixed bottom-16 right-4 z-50 w-72 p-3 animate-in slide-in-from-right-5"
             role="status"
             aria-live="polite"
+            data-bottom-right-window=""
         >
             <Row align="start" gap={2}>
                 {isAppliedChange ? (

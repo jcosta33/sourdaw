@@ -118,6 +118,35 @@ describe('NotificationHistory', () => {
         expect(filter()).toHaveFocus();
     });
 
+    it('keeps its trigger once emptied, and gives it the focus back', async () => {
+        renderHistory();
+        notify('First message', 'info');
+        openHistory();
+        fireEvent.click(dismissOf('First message'));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close notices' }));
+
+        await waitFor(() => expect(trigger()).toHaveFocus());
+        expect(trigger()).toHaveAccessibleName('Notices');
+    });
+
+    it('moves a repeated error to the top and keeps the focus on its entry', () => {
+        renderHistory();
+        notify('Export failed', 'error');
+        notify('Saved', 'info');
+        const dialog = openHistory();
+        const dismiss = dismissOf('Export failed');
+        act(() => {
+            dismiss.focus();
+        });
+
+        notify('Export failed', 'error');
+
+        expect(within(dialog).getAllByRole('listitem')[0]).toHaveAccessibleName('error: Export failed');
+        expect(dismissOf('Export failed')).toBe(dismiss);
+        expect(dismiss).toHaveFocus();
+    });
+
     it('returns focus to its trigger when closed', async () => {
         renderHistory();
         notify('First message', 'info');

@@ -50,6 +50,14 @@ const ToastBesideButton = () => (
     </>
 );
 
+const ToastBesideWorkspace = () => (
+    <>
+        <button type="button">Transport</button>
+        <main data-focus-landmark="" tabIndex={-1} />
+        <NotificationToast />
+    </>
+);
+
 const ToastBesideDialog = ({
     dialogOpen,
     onDialogOpenChange,
@@ -129,7 +137,7 @@ describe('NotificationToast', () => {
         }
     });
 
-    it('keeps separate live regions mounted and announces only the current message at its urgency', async () => {
+    it('keeps separate live regions mounted and announces every queued notice at its urgency', async () => {
         notifyHandlerRef.current = null;
         render(<NotificationToast />);
         const polite = screen.getByRole('status');
@@ -138,22 +146,46 @@ describe('NotificationToast', () => {
         expect(urgent).toBeEmptyDOMElement();
         expect(polite).toHaveAttribute('aria-live', 'polite');
         expect(urgent).toHaveAttribute('aria-live', 'assertive');
+        expect(polite).toHaveAttribute('aria-atomic', 'false');
+        expect(urgent).toHaveAttribute('aria-atomic', 'false');
         await waitFor(() => expect(notifyHandlerRef.current).not.toBeNull());
 
-        act(() => {
-            notifyHandlerRef.current!({ message: 'Routine update', level: 'success' });
-            notifyHandlerRef.current!({ message: 'Urgent failure', level: 'error' });
-        });
-        expect(polite).toHaveTextContent('Routine update');
+        notify('Routine update', 'success');
+        const routine = polite.firstElementChild;
+        notify('Urgent failure', 'error');
         expect(polite.textContent).toBe('Routine update');
-        expect(urgent).toBeEmptyDOMElement();
-        fireEvent.click(getDismiss());
-        expect(screen.getByRole('status')).toBe(polite);
-        expect(screen.getByRole('alert')).toBe(urgent);
-        expect(polite).toBeEmptyDOMElement();
         expect(urgent.textContent).toBe('Urgent failure');
         fireEvent.click(getDismiss());
+
+        expect(screen.getByRole('status')).toBe(polite);
+        expect(screen.getByRole('alert')).toBe(urgent);
         expect(urgent).toBeEmptyDOMElement();
+        expect(polite.firstElementChild).toBe(routine);
+        fireEvent.click(getDismiss());
+        expect(polite).toBeEmptyDOMElement();
+    });
+
+    it('announces an error as it arrives behind a notice that stays on screen', () => {
+        render(<NotificationToast />);
+        notify('Export failed', 'error');
+        notify('Import failed', 'error');
+
+        expect(getToast()).toHaveTextContent('Export failed');
+        expect(Array.from(screen.getByRole('alert').children, (child) => child.textContent)).toEqual([
+            'Export failed',
+            'Import failed',
+        ]);
+    });
+
+    it('gives an error the screen from a notice that is not one, which comes back afterwards', () => {
+        render(<NotificationToast />);
+        notify('Saved', 'info');
+        notify('Export failed', 'error');
+        expect(getToast()).toHaveTextContent('Export failed');
+
+        fireEvent.click(getDismiss());
+
+        expect(getToast()).toHaveTextContent('Saved');
     });
 
     it('dismisses a corrupt MIDI error notification when clicking the dismiss button', () => {
@@ -173,12 +205,12 @@ describe('NotificationToast', () => {
     it('should advance to the next notification when dismiss is clicked with multiple in queue', () => {
         render(<NotificationToast />);
         notify('First message', 'info');
-        notify('Second message', 'error');
-        expect(screen.getByRole('status')).toHaveTextContent('First message');
+        notify('Second message', 'warning');
+        expect(getToast()).toHaveTextContent('First message');
 
         fireEvent.click(getDismiss());
 
-        expect(screen.getByRole('alert')).toHaveTextContent('Second message');
+        expect(getToast()).toHaveTextContent('Second message');
     });
 
     it('says how many notices are waiting behind the current one', () => {
@@ -187,11 +219,12 @@ describe('NotificationToast', () => {
         notify('Message 2', 'warning');
         notify('Message 3', 'error');
 
-        expect(screen.getByRole('status')).toHaveTextContent('Message 1');
+        expect(getToast()).toHaveTextContent('Message 3');
         expect(getToast()).toHaveTextContent('2 more notices waiting');
 
         fireEvent.click(getDismiss());
 
+        expect(getToast()).toHaveTextContent('Message 1');
         expect(getToast()).toHaveTextContent('1 more notice waiting');
     });
 
@@ -340,7 +373,7 @@ describe('NotificationToast keyboard and pointer focus', () => {
 
     const transport = (): HTMLElement => screen.getByRole('button', { name: 'Transport' });
 
-    it('takes no focus on arrival, and a pointer press on its buttons moves none', () => {
+    it('takes no focus on arrival, and a pointer press anywhere in it moves none', () => {
         render(<ToastBesideButton />);
         focus(transport());
 
@@ -349,6 +382,68 @@ describe('NotificationToast keyboard and pointer focus', () => {
         expect(transport()).toHaveFocus();
         expect(fireEvent.mouseDown(getDismiss())).toBe(false);
         expect(fireEvent.mouseDown(within(getToast()).getByRole('button', { name: 'Bounce' }))).toBe(false);
+        expect(fireEvent.mouseDown(within(getToast()).getByText('Too long to detect'))).toBe(false);
+        expect(fireEvent.mouseDown(getToast())).toBe(false);
+    });
+
+    it('holds its 8 seconds and its way back while the window is away', () => {
+        render(<ToastBesideButton />);
+        notify('Saved', 'success');
+        focus(transport());
+        focus(getDismiss());
+
+        // A window switch blurs with nowhere to go and leaves the focused element focused.
+        fireEvent.focusOut(getDismiss());
+        advance(60_000);
+        fireEvent.click(getDismiss());
+
+        expect(transport()).toHaveFocus();
+    });
+
+    it('puts focus on the workspace when the way back cannot take it', () => {
+        render(<ToastBesideWorkspace />);
+        notify('Export failed', 'error');
+        focus(transport());
+        focus(getDismiss());
+        transport().setAttribute('disabled', '');
+
+        fireEvent.click(getDismiss());
+
+        expect(screen.getByRole('main')).toHaveFocus();
+    });
+
+    it('moves no focus when the last notice is dismissed by pointer', () => {
+        render(<ToastBesideWorkspace />);
+        notify('Export failed', 'error');
+        focus(transport());
+
+        fireEvent.click(getDismiss());
+
+        expect(transport()).toHaveFocus();
+    });
+
+    it('keeps an error waiting while it holds focus, and shows it once focus leaves', () => {
+        render(<ToastBesideButton />);
+        notify('Take is long', 'warning');
+        focus(getDismiss());
+
+        notify('Export failed', 'error');
+        expect(getToast()).toHaveTextContent('Take is long');
+        focus(transport());
+
+        expect(getToast()).toHaveTextContent('Export failed');
+    });
+
+    it('keeps focus on the action key when the same offer is repeated', () => {
+        const action = { label: 'Bounce', isValid: () => true, execute: () => true };
+        render(<ToastBesideButton />);
+        notify('Too long to detect', 'warning', action);
+        const key = within(getToast()).getByRole('button', { name: 'Bounce' });
+        focus(key);
+
+        notify('Too long to detect', 'warning', action);
+
+        expect(key).toHaveFocus();
     });
 
     it('stops the 8 seconds while it holds focus and starts them again when focus leaves', () => {
@@ -448,6 +543,8 @@ describe('NotificationToast over a modal dialog', () => {
         notify('Project saved', 'info');
         expect(queryToast()).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: '1 new notice', hidden: true })).toBeInTheDocument();
+        const spoken = screen.getByRole('status').firstElementChild;
+        expect(spoken).toHaveTextContent('Project saved');
 
         notify('Export failed', 'error');
         expect(getToast()).toHaveTextContent('Export failed');
@@ -462,7 +559,23 @@ describe('NotificationToast over a modal dialog', () => {
         await settle();
 
         expect(getToast()).toHaveTextContent('Project saved');
-        expect(screen.getByRole('status')).toHaveTextContent('Project saved');
+        // The same node as before the dialog closed, so it is not read a second time.
+        expect(screen.getByRole('status').firstElementChild).toBe(spoken);
+    });
+
+    it('keeps the warning shown over a dialog on screen once it closes, through a repeat of it', async () => {
+        const action = { label: 'Bounce', isValid: () => true, execute: () => true };
+        const view = render(<ToastBesideDialog dialogOpen />);
+        await settle();
+        notify('Project saved', 'info');
+        notify('Take is long', 'warning', action);
+
+        view.rerender(<ToastBesideDialog dialogOpen={false} />);
+        await settle();
+        expect(getToast()).toHaveTextContent('Take is long');
+        notify('Take is long', 'warning', action);
+
+        expect(getToast()).toHaveTextContent('Take is long');
     });
 
     it('dismisses an error over an open dialog without closing the dialog', async () => {

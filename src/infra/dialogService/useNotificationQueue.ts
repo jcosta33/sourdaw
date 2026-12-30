@@ -1,44 +1,37 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 
 import {
     type AppNotification,
+    chooseShownNotification,
     clearNotifications,
-    countUnread,
-    dismissNotification,
     dismissToast,
     EMPTY_NOTIFICATION_STATE,
     expireNotification,
+    holdShownNotification,
     isShownOverDialog,
     isStayingNotification,
-    markAllNotificationsRead,
     notificationStore,
     receiveNotification,
-    runNotificationAction,
 } from './notificationStore';
 import { onNotification } from './onNotification';
 import { useModalDialogOpen } from './useModalDialogOpen';
 
 const EXPIRY_MS = 8000;
 
-export function useNotificationQueue({ expiryPaused = false }: { expiryPaused?: boolean } = {}): {
+export function useNotificationQueue({ focusInside = false }: { focusInside?: boolean } = {}): {
     items: AppNotification[];
-    /** The notice the toast shows: the first queued one that may show now. */
+    /** The notice the toast shows, among those that may show now. */
     current: AppNotification | undefined;
     /** Whether another queued notice may show once the current one is gone. */
     hasNext: boolean;
-    history: AppNotification[];
-    unreadCount: number;
     dismissCurrent: () => void;
-    dismissNotification: (id: string) => void;
-    markAllRead: () => void;
-    runAction: (id: string) => Promise<void>;
 } {
-    const { items, history } = useStore(notificationStore, EMPTY_NOTIFICATION_STATE);
+    const { items, shownId } = useStore(notificationStore, EMPTY_NOTIFICATION_STATE);
     const dialogOpen = useModalDialogOpen();
     const showable = dialogOpen ? items.filter(isShownOverDialog) : items;
-    const current = showable[0];
+    const current = chooseShownNotification(showable, shownId, focusInside);
 
     useEffect(() => {
         const unsubscribe = onNotification(receiveNotification);
@@ -48,8 +41,14 @@ export function useNotificationQueue({ expiryPaused = false }: { expiryPaused?: 
         };
     }, []);
 
-    // The 8s do not restart when a later notice arrives, and do not run while the shown one stays or is paused.
-    const expiringId = current && !expiryPaused && !isStayingNotification(current) ? current.id : undefined;
+    // Recorded before the next paint, so that a later arrival finds this notice on screen.
+    const currentId = current?.id;
+    useLayoutEffect(() => {
+        holdShownNotification(currentId);
+    }, [currentId]);
+
+    // The 8s do not restart when a later notice arrives, and do not run while the shown one stays or holds the focus.
+    const expiringId = current && !focusInside && !isStayingNotification(current) ? current.id : undefined;
     useEffect(() => {
         if (expiringId === undefined) {
             return undefined;
@@ -64,15 +63,10 @@ export function useNotificationQueue({ expiryPaused = false }: { expiryPaused?: 
         items,
         current,
         hasNext: showable.length > 1,
-        history,
-        unreadCount: countUnread(history),
         dismissCurrent: () => {
             if (current) {
                 dismissToast(current.id);
             }
         },
-        dismissNotification,
-        markAllRead: markAllNotificationsRead,
-        runAction: runNotificationAction,
     };
 }

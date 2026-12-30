@@ -124,6 +124,7 @@ describe('AiActionHistoryPanel', () => {
     it('should render without crashing when panel is open', () => {
         const { container } = render(<AiActionHistoryPanel />);
         expect(container.firstChild).toBeTruthy();
+        expect(container.firstChild).toHaveAttribute('data-bottom-right-window');
     });
 
     it('should return null when panel is closed', () => {

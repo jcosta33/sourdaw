@@ -70,24 +70,23 @@ export const NoticeRow = ({
     const { Icon, className } = LEVEL_ICON[notice.level];
     const dismissRef = useRef<HTMLButtonElement>(null);
     const keyHoldsFocusRef = useRef(false);
-    const offeredKeyId = isActionOffered(notice) ? notice.id : null;
+    const keyOffered = isActionOffered(notice);
 
     // A key that goes away while it holds the focus raises no blur, so the focus is handed on here.
     useLayoutEffect(() => {
-        if (keyHoldsFocusRef.current) {
+        if (!keyOffered && keyHoldsFocusRef.current) {
             keyHoldsFocusRef.current = false;
             dismissRef.current?.focus();
         }
-    }, [offeredKeyId]);
+    }, [keyOffered]);
 
     return (
         <div className="grid grid-cols-[16px_minmax(0,1fr)_auto] gap-x-[10px] py-[11px] pr-[9px] pl-4 text-xs leading-4">
             <Icon aria-hidden="true" className={cn('size-4', className)} />
             <div className="min-w-0">
                 {children}
-                {offeredKeyId !== null ? (
+                {keyOffered ? (
                     <NoticeActionKey
-                        key={offeredKeyId}
                         notice={notice}
                         onFocusChange={(focused) => {
                             keyHoldsFocusRef.current = focused;

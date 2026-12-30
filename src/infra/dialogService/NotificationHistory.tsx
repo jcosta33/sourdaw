@@ -149,12 +149,12 @@ const NotificationHistoryList = ({ entries, onListEmptied }: NotificationHistory
 
 /** The session's notices. There is nothing to open until there has been one. */
 export const NotificationHistory = ({ renderTrigger }: NotificationHistoryProps): ReactElement | null => {
-    const { history } = useStore(notificationStore, EMPTY_NOTIFICATION_STATE);
+    const { history, hasHadNotice } = useStore(notificationStore, EMPTY_NOTIFICATION_STATE);
     const [open, setOpen] = useState(false);
     const [filter, setFilter] = useState<SeverityFilter>('all');
     const filterRef = useRef<HTMLSelectElement>(null);
 
-    if (history.length === 0 && !open) {
+    if (!hasHadNotice) {
         return null;
     }
     const visibleEntries = filter === 'all' ? history : history.filter((entry) => entry.level === filter);

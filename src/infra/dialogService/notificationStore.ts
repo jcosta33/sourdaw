@@ -15,6 +15,8 @@ export type AppNotification = {
     action?: NotificationAction;
     actionStatus: NotificationActionStatus;
     actionFeedback?: string;
+    /** Counts the times the same queued notice was raised, so that each one is announced. */
+    told: number;
 };
 
 // Queue and history share one atomic state so a deduplicated toast cannot
@@ -22,9 +24,13 @@ export type AppNotification = {
 type NotificationState = {
     items: AppNotification[];
     history: AppNotification[];
+    /** The queued notice that is on screen. */
+    shownId?: string;
+    /** Stays true once the history is emptied, so that its window can still be opened. */
+    hasHadNotice: boolean;
 };
 
-export const EMPTY_NOTIFICATION_STATE: NotificationState = { items: [], history: [] };
+export const EMPTY_NOTIFICATION_STATE: NotificationState = { items: [], history: [], hasHadNotice: false };
 
 export const notificationStore = createStore<NotificationState>({ initialData: EMPTY_NOTIFICATION_STATE });
 
@@ -47,25 +53,69 @@ export function countUnread(history: AppNotification[]): number {
     return history.filter((notification) => !notification.read).length;
 }
 
-function enqueueNotification(state: NotificationState, notification: AppNotification): NotificationState {
-    const queued = state.items.find((existing) => existing.message === notification.message);
-    const history = [notification, ...state.history].slice(0, HISTORY_LIMIT);
-    if (!queued) {
-        return { items: [...state.items, notification], history };
+/**
+ * The notice the toast shows. The one on screen keeps it, except that a waiting error takes the screen
+ * from any notice that is not an error and does not hold the focus.
+ */
+export function chooseShownNotification(
+    showable: AppNotification[],
+    shownId: string | undefined,
+    focusInside: boolean
+): AppNotification | undefined {
+    const held = showable.find((notification) => notification.id === shownId);
+    if (held && (focusInside || held.level === 'error')) {
+        return held;
     }
+    return showable.find((notification) => notification.level === 'error') ?? held ?? showable[0];
+}
 
-    const items = state.items.map((existing) => (existing === queued ? notification : existing));
+/** Puts a notice in a queued one's place, along with the screen if that one had it. */
+function replaceQueued(
+    state: NotificationState,
+    queued: AppNotification,
+    notification: AppNotification,
+    history: AppNotification[]
+): NotificationState {
+    return {
+        ...state,
+        items: state.items.map((existing) => (existing === queued ? notification : existing)),
+        history,
+        shownId: state.shownId === queued.id ? notification.id : state.shownId,
+    };
+}
+
+function enqueueNotification(state: NotificationState, notification: AppNotification): NotificationState {
+    const queued = state.items.find(
+        (existing) => existing.message === notification.message && existing.level === notification.level
+    );
+    const history = [notification, ...state.history];
+    if (!queued) {
+        return { ...state, items: [...state.items, notification], history };
+    }
     // A repeat that has an action replaces the queued copy, whose action belongs to the earlier notice.
     if (notification.action) {
-        return { items, history };
+        return replaceQueued(state, queued, notification, history);
     }
+    // Only a staying error is told again, and not while it still offers its action.
+    if (queued.level !== 'error' || isActionOffered(queued)) {
+        return state;
+    }
+    // A finished offer stays in the history as it ended.
+    if (queued.action) {
+        return replaceQueued(state, queued, notification, history);
+    }
+    // The same entry moves to the front, so that a control focused on it is not removed.
+    const again = { ...queued, told: queued.told + 1, timestamp: notification.timestamp, read: false };
+    const others = state.history.filter((entry) => entry.id !== queued.id);
+    return replaceQueued(state, queued, again, [again, ...others]);
+}
 
-    // A staying error is told again: the repeat takes the place of the queued copy and of its history entry.
-    if (queued.level === 'error' && !queued.action) {
-        const others = state.history.filter((entry) => entry.id !== queued.id);
-        return { items, history: [notification, ...others].slice(0, HISTORY_LIMIT) };
-    }
-    return state;
+/** Trims the history, along with the queued notices it lets go that would expire by themselves. */
+function applyHistoryLimit(state: NotificationState): NotificationState {
+    const history = state.history.slice(0, HISTORY_LIMIT);
+    const kept = new Set(history.map((entry) => entry.id));
+    const items = state.items.filter((item) => isStayingNotification(item) || kept.has(item.id));
+    return { ...state, items, history };
 }
 
 function updateNotification(
@@ -74,7 +124,7 @@ function updateNotification(
     update: (entry: AppNotification) => AppNotification
 ): NotificationState {
     const apply = (entry: AppNotification): AppNotification => (entry.id === id ? update(entry) : entry);
-    return { items: state.items.map(apply), history: state.history.map(apply) };
+    return { ...state, items: state.items.map(apply), history: state.history.map(apply) };
 }
 
 function removeFromQueue(state: NotificationState, id: string): NotificationState {
@@ -88,7 +138,7 @@ function acknowledgeAndRemoveFromQueue(state: NotificationState, id: string): No
 
 function removeNotification(state: NotificationState, id: string): NotificationState {
     return {
-        items: removeFromQueue(state, id).items,
+        ...removeFromQueue(state, id),
         history: state.history.filter((notification) => notification.id !== id),
     };
 }
@@ -106,8 +156,16 @@ export function receiveNotification({ message, level, action }: NotifyPayload): 
         read: false,
         action,
         actionStatus: 'idle',
+        told: 1,
     };
-    commit((state) => enqueueNotification(state, notification));
+    commit((state) => ({ ...applyHistoryLimit(enqueueNotification(state, notification)), hasHadNotice: true }));
+}
+
+/** Records which queued notice is on screen. */
+export function holdShownNotification(id: string | undefined): void {
+    if (notificationStore.value?.shownId !== id) {
+        commit((state) => ({ ...state, shownId: id }));
+    }
 }
 
 /** Closes the toast of a notice, which counts as having read it. */

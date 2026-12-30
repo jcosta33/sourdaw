@@ -94,6 +94,7 @@ describe('AiChangeToast', () => {
         });
 
         expect(screen.getByRole('status')).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveAttribute('data-bottom-right-window');
         expect(screen.getByText('Test change summary')).toBeInTheDocument();
     });
 
