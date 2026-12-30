@@ -135,8 +135,7 @@ fn a_proof_chain_order_write_moves_the_limiter_across_the_eq() {
 /// hold and nothing else, which is what makes it exact numbers: the claim
 /// is about the figure every route meeting this strip is held back by, not
 /// about the chain's own output. 1 ms against 10 ms because they are the
-/// ends of the control's own declared range
-/// (`crates/daw-dsp/src/proof/limiter.rs`), and 512-frame blocks because
+/// ends of the control's own declared range, and 512-frame blocks because
 /// the wider of the two figures is 480 frames and a block shorter than the
 /// hold would read as silence either way.
 #[test]

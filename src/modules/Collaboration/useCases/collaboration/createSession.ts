@@ -17,9 +17,6 @@ export function createSession(name: string): Promise<string> {
         const peerId = runtime.generatePeerId();
         const sessionId = runtime.generateSessionId();
         const color = runtime.pickPeerColor([]);
-        // The room capability every later joiner has to present. `cleanup` above
-        // cleared the previous one, so this is the only secret this session has.
-        runtime.state.sessionSecret = runtime.generateSessionSecret();
 
         let owner: ReturnType<typeof runtime.captureOwner> = null;
         try {

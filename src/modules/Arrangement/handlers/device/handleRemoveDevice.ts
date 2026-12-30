@@ -1,10 +1,20 @@
+import { getSidechainTargetCapability } from '#/modules/AudioEngine/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type DeviceOwnerIncarnation, type HandlerValidationContext } from '#/utils/handlerContract';
+import {
+    type AppAction,
+    type DeviceOwnerIncarnation,
+    type HandlerCommitValidation,
+    type HandlerExecutionResult,
+    type HandlerValidationContext,
+} from '#/utils/handlerContract';
+import { runAllAsyncEffects } from '#/utils/runEffects';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { tracksDevicePatchOwner } from '../../models/DevicePatchOwnerTrackingByDeviceType';
 import { captureDeviceHistoryCommitValidation } from '../../useCases/device/captureDeviceHistoryCommitValidation';
+import { captureDeviceSidechainHistory } from '../../useCases/device/captureDeviceSidechainHistory';
 import { getDevicePatchOwnerIncarnation } from '../../useCases/device/getDevicePatchOwnerIncarnation';
+import { getDeviceSidechainRoutes } from '../../useCases/device/getDeviceSidechainRoutes';
 import { prepareRemoveDevice } from '../../useCases/device/prepareRemoveDevice';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
@@ -12,15 +22,20 @@ import { recordDiscardedDevicePluginStates } from '../track/discardedPluginState
 
 import { chainWithoutDeviceIdOnce, isDeviceIdList } from './deviceSessionChainGuard';
 import { findPlannedDeviceOwner } from './findPlannedDeviceOwner';
+import { prepareStockSidechainRemoval } from './prepareStockSidechainRemoval';
 
 type RemoveDeviceAction = Extract<AppAction, { type: 'removeDevice' }>;
 type RestoreDeviceAction = Extract<AppAction, { type: 'restoreDevice' }>;
+type SidechainRemovalPreparation = ReturnType<typeof prepareStockSidechainRemoval>;
+type SidechainRemovalPlan = Extract<SidechainRemovalPreparation, { status: 'ready' }>;
 type RemovalCapture = {
     trackId: string;
     owner: DeviceOwnerIncarnation;
     recordedRedo?: NonNullable<HandlerValidationContext['recordedRedo']>;
 };
+type PendingSidechainCapture = NonNullable<Parameters<typeof prepareStockSidechainRemoval>[0]['pending']>;
 const pendingRemovals = new WeakMap<RemoveDeviceAction, RemovalCapture>();
+const pendingSidechainInverses = new WeakMap<RemoveDeviceAction, PendingSidechainCapture>();
 
 function commitValidationForRemoval(action: RemoveDeviceAction, context?: HandlerValidationContext) {
     const capture = pendingRemovals.get(action);
@@ -95,9 +110,11 @@ function readInitialRemovalOwner(
     if (
         recordedRedo ||
         context?.executionMode === 'isolated-preview' ||
-        (context?.actions.length ?? 1) !== 1 ||
-        !tracksDevicePatchOwner(target.device.type)
+        (!tracksDevicePatchOwner(target.device.type) && getSidechainTargetCapability(target.device.type) === null)
     ) {
+        return null;
+    }
+    if (tracksDevicePatchOwner(target.device.type) && (context?.actions.length ?? 1) !== 1) {
         return null;
     }
     return getDevicePatchOwnerIncarnation({ trackId: target.track.id, deviceId: target.device.id });
@@ -282,6 +299,271 @@ function isValidRestoreInverseAction(
     );
 }
 
+function plannedRemovalChainMatches(
+    action: RemoveDeviceAction,
+    trackId: string,
+    expectedDeviceIds: readonly string[],
+    context: HandlerValidationContext
+): boolean {
+    const foreignOwnerExists = (getTrackStoreState()?.tracks ?? []).some(
+        (track) => track.id !== trackId && track.devices.some((device) => device.id === action.payload.deviceId)
+    );
+    const owner = getPlannedTrackState(context, trackId);
+    if (foreignOwnerExists || !owner) {
+        return false;
+    }
+    if (!owner.devices.some((device) => device.id === action.payload.deviceId)) {
+        return false;
+    }
+    const currentDeviceIds = owner.devices.map((device) => device.id);
+    return (
+        expectedDeviceIds.length === currentDeviceIds.length &&
+        expectedDeviceIds.every((deviceId, index) => currentDeviceIds[index] === deviceId)
+    );
+}
+
+function validateDeviceRemoval(action: RemoveDeviceAction, context: HandlerValidationContext): boolean {
+    if (!plannedOwnerFreezeMatches(action.payload.deviceId, action.payload.expectedFrozen, context)) {
+        return false;
+    }
+    const { expectedTrackId, expectedDeviceIds } = action.payload;
+    if (!expectedTrackId && !expectedDeviceIds) {
+        return true;
+    }
+    if (!expectedTrackId || !expectedDeviceIds) {
+        return false;
+    }
+    return plannedRemovalChainMatches(action, expectedTrackId, expectedDeviceIds, context);
+}
+
+function liveRemovalOwnerMatches(action: RemoveDeviceAction): boolean {
+    if (!liveOwnerFreezeMatches(action.payload.deviceId, action.payload.expectedFrozen)) {
+        return false;
+    }
+    const { expectedTrackId, expectedDeviceIds } = action.payload;
+    if (!expectedTrackId && !expectedDeviceIds) {
+        return true;
+    }
+    if (!expectedTrackId || !expectedDeviceIds) {
+        return false;
+    }
+    const target = findRemovalTarget(action.payload.deviceId);
+    if (!target || target.track.id !== expectedTrackId) {
+        return false;
+    }
+    const currentDeviceIds = target.track.devices.map((device) => device.id);
+    return (
+        expectedDeviceIds.length === currentDeviceIds.length &&
+        expectedDeviceIds.every((deviceId, index) => currentDeviceIds[index] === deviceId)
+    );
+}
+
+function recordedSidechainTargetMatches(
+    target: RemovalTarget | undefined,
+    recorded: HandlerValidationContext['recordedRedo']
+): boolean {
+    const inverse = recorded?.inverseAction;
+    if (inverse?.type !== 'restoreDevice' || inverse.payload.sidechainRouteSnapshots === undefined) {
+        return true;
+    }
+    if (!recorded?.isCurrent()) {
+        return false;
+    }
+    return target !== undefined && getSidechainTargetCapability(target.device.type) !== null;
+}
+
+function recordedSidechainOwnerMatches(
+    target: RemovalTarget,
+    pending: PendingSidechainCapture | undefined,
+    context: HandlerValidationContext | undefined
+): boolean {
+    let expectedOwner = pending?.inverse?.payload.removedOwner;
+    const inverse = pending?.recordedRedo?.inverseAction;
+    if (inverse?.type === 'restoreDevice') {
+        expectedOwner = inverse.payload.removedOwner;
+    }
+    if (context?.executionMode === 'isolated-preview' || !expectedOwner) {
+        return true;
+    }
+    return valuesEqual(
+        getDevicePatchOwnerIncarnation({ trackId: target.track.id, deviceId: target.device.id }),
+        expectedOwner
+    );
+}
+
+function recordedSidechainRoutesMatch(
+    routes: ReturnType<typeof getDeviceSidechainRoutes>,
+    recorded: HandlerValidationContext['recordedRedo']
+): boolean {
+    if (!recorded) {
+        return true;
+    }
+    if (!recorded.isCurrent()) {
+        return false;
+    }
+    const inverse = recorded.inverseAction;
+    if (inverse?.type !== 'restoreDevice' || inverse.payload.sidechainRouteSnapshots === undefined) {
+        return true;
+    }
+    const expectedRoutes = [...inverse.payload.sidechainRouteSnapshots].sort((left, right) =>
+        left.id.localeCompare(right.id)
+    );
+    return valuesEqual(routes, expectedRoutes);
+}
+
+function prepareSidechainRemoval(
+    target: RemovalTarget,
+    pending: PendingSidechainCapture | undefined,
+    context: HandlerValidationContext | undefined,
+    action: RemoveDeviceAction
+): SidechainRemovalPreparation {
+    const routes = getDeviceSidechainRoutes(target.device.id);
+    if (routes.some((route) => route.targetTrackId !== target.track.id)) {
+        return { status: 'conflict' };
+    }
+    if (!recordedSidechainOwnerMatches(target, pending, context)) {
+        return { status: 'conflict', reason: 'The recorded sidechain device owner changed.' };
+    }
+    if (!recordedSidechainRoutesMatch(routes, pending?.recordedRedo)) {
+        return { status: 'conflict', reason: 'The recorded device sidechain routes changed.' };
+    }
+
+    return prepareStockSidechainRemoval({ action, target, pending, context, routes });
+}
+
+function completeRemovalResult(
+    result: ReturnType<typeof prepareRemoveDevice>,
+    commitValidation: HandlerCommitValidation | undefined,
+    sidechain?: SidechainRemovalPlan
+): HandlerExecutionResult {
+    if (result === 'conflict') {
+        return { status: 'conflict' };
+    }
+    if (result === 'missing') {
+        return { status: 'no-write' };
+    }
+    if (result === 'written') {
+        return { status: 'written', commitValidation };
+    }
+    if (!sidechain) {
+        return {
+            status: result.outcome,
+            commitValidation,
+            afterCommit: result.afterCommit,
+            afterAmbiguousCommit: result.afterAmbiguousCommit,
+        };
+    }
+    return {
+        status: result.outcome,
+        commitValidation,
+        afterCommit: () =>
+            runAllAsyncEffects([...sidechain.afterCommit, result.afterCommit].map(sidechain.runtimeAuthority.guard)),
+        afterAmbiguousCommit: () =>
+            runAllAsyncEffects(
+                [...sidechain.afterAmbiguousCommit, result.afterAmbiguousCommit].map(sidechain.runtimeAuthority.guard)
+            ),
+    };
+}
+
+function executeDeviceRemoval(action: RemoveDeviceAction, context?: HandlerValidationContext): HandlerExecutionResult {
+    const pending = pendingSidechainInverses.get(action);
+    pendingSidechainInverses.delete(action);
+    if (!liveRemovalOwnerMatches(action)) {
+        return { status: 'conflict' };
+    }
+    const target = findRemovalTarget(action.payload.deviceId);
+    if (!recordedSidechainTargetMatches(target, pending?.recordedRedo)) {
+        return { status: 'conflict', reason: 'The recorded sidechain removal target changed.' };
+    }
+    const commitValidation = commitValidationForRemoval(action, context);
+    if (commitValidation === null) {
+        return { status: 'conflict', reason: 'The recorded Grinder removal owner changed.' };
+    }
+    if (!target || getSidechainTargetCapability(target.device.type) === null) {
+        recordRemovedPluginState(action.payload.deviceId, context?.undoEntryId);
+        return completeRemovalResult(prepareRemoveDevice(action.payload.deviceId, context), commitValidation);
+    }
+    const sidechain = prepareSidechainRemoval(target, pending, context, action);
+    if (sidechain.status === 'conflict') {
+        return sidechain;
+    }
+    recordRemovedPluginState(action.payload.deviceId, context?.undoEntryId);
+    return completeRemovalResult(
+        prepareRemoveDevice(action.payload.deviceId, context),
+        sidechain.commitValidation,
+        sidechain
+    );
+}
+
+function rememberStockRedo(action: RemoveDeviceAction, recorded: HandlerValidationContext['recordedRedo']) {
+    if (!recorded) {
+        return undefined;
+    }
+    const inverse = recorded.inverseAction;
+    if (inverse?.type !== 'restoreDevice' || inverse.payload.sidechainRouteSnapshots === undefined) {
+        return undefined;
+    }
+    pendingSidechainInverses.set(action, { inverse: null, guard: null, recordedRedo: recorded });
+    return recorded;
+}
+
+function rememberGrinderRedo(action: RemoveDeviceAction, recorded: HandlerValidationContext['recordedRedo']): void {
+    const inverse = recorded?.inverseAction;
+    if (!recorded || inverse?.type !== 'restoreDevice' || !inverse.payload.removedOwner) {
+        return;
+    }
+    if (!tracksDevicePatchOwner(inverse.payload.deviceSnapshot.type)) {
+        return;
+    }
+    pendingRemovals.set(action, {
+        trackId: inverse.payload.trackId,
+        owner: inverse.payload.removedOwner,
+        recordedRedo: recorded,
+    });
+}
+
+function rememberSidechainInverse(
+    action: RemoveDeviceAction,
+    target: RemovalTarget,
+    inverse: RestoreDeviceAction,
+    recorded: HandlerValidationContext['recordedRedo']
+): void {
+    if (getSidechainTargetCapability(target.device.type) === null) {
+        return;
+    }
+    pendingSidechainInverses.set(action, {
+        inverse,
+        guard: captureDeviceSidechainHistory(
+            { trackId: target.track.id, deviceId: action.payload.deviceId },
+            recorded?.isCurrent
+        ),
+        recordedRedo: recorded,
+    });
+}
+
+function describeDeviceRemoval(action: RemoveDeviceAction, context?: HandlerValidationContext) {
+    pendingRemovals.delete(action);
+    pendingSidechainInverses.delete(action);
+    const recorded = context?.recordedRedo;
+    const stockRecorded = rememberStockRedo(action, recorded);
+    rememberGrinderRedo(action, recorded);
+    const target = findRemovalTarget(action.payload.deviceId);
+    if (!target) {
+        return { label: 'Remove device', inverseAction: null };
+    }
+    const removedOwner = readInitialRemovalOwner(target, recorded, context);
+    if (removedOwner && tracksDevicePatchOwner(target.device.type)) {
+        pendingRemovals.set(action, { trackId: target.track.id, owner: removedOwner });
+    }
+    const inverseAction = describeRestoreDevice(target, action.payload.deviceId, removedOwner, context);
+    rememberSidechainInverse(action, target, inverseAction, stockRecorded);
+    return {
+        label: `Remove ${target.device.name}`,
+        inverseAction,
+        redoAction: describeRemoveDeviceRedoAction(action.payload.deviceId, target, context),
+    };
+}
+
 export const handleRemoveDevice = createHandler<'removeDevice'>({
     canReportConflict: true,
     validateSessionEntry: ({ action, inverseAction, redoAction }) =>
@@ -290,98 +572,9 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
         isValidRemoveRedoAction(redoAction, action, inverseAction),
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedTrackId !== undefined && action.payload.expectedDeviceIds !== undefined,
-    validate: (action, context) => {
-        if (!plannedOwnerFreezeMatches(action.payload.deviceId, action.payload.expectedFrozen, context)) {
-            return false;
-        }
-        if (!action.payload.expectedTrackId && !action.payload.expectedDeviceIds) {
-            return true;
-        }
-        if (!action.payload.expectedTrackId || !action.payload.expectedDeviceIds) {
-            return false;
-        }
-        const foreignOwnerExists = (getTrackStoreState()?.tracks ?? []).some(
-            (track) =>
-                track.id !== action.payload.expectedTrackId &&
-                track.devices.some((device) => device.id === action.payload.deviceId)
-        );
-        const owner = getPlannedTrackState(context, action.payload.expectedTrackId);
-        const currentDeviceIds = owner?.devices.map((device) => device.id);
-        return (
-            !foreignOwnerExists &&
-            owner !== null &&
-            owner.devices.some((device) => device.id === action.payload.deviceId) &&
-            action.payload.expectedDeviceIds.length === currentDeviceIds?.length &&
-            action.payload.expectedDeviceIds.every((deviceId, index) => currentDeviceIds[index] === deviceId)
-        );
-    },
-    execute: (alpha, context) => {
-        if (!liveOwnerFreezeMatches(alpha.payload.deviceId, alpha.payload.expectedFrozen)) {
-            return { status: 'conflict' };
-        }
-        if (alpha.payload.expectedTrackId || alpha.payload.expectedDeviceIds) {
-            const owners = (getTrackStoreState()?.tracks ?? []).filter((track) =>
-                track.devices.some((device) => device.id === alpha.payload.deviceId)
-            );
-            const owner = owners.length === 1 ? owners[0] : undefined;
-            const currentDeviceIds = owner?.devices.map((device) => device.id);
-            if (
-                !owner ||
-                owner.id !== alpha.payload.expectedTrackId ||
-                !alpha.payload.expectedDeviceIds ||
-                alpha.payload.expectedDeviceIds.length !== currentDeviceIds?.length ||
-                alpha.payload.expectedDeviceIds.some((deviceId, index) => currentDeviceIds[index] !== deviceId)
-            ) {
-                return { status: 'conflict' };
-            }
-        }
-        const commitValidation = commitValidationForRemoval(alpha, context);
-        if (commitValidation === null) {
-            return { status: 'conflict', reason: 'The recorded Grinder removal owner changed.' };
-        }
-        recordRemovedPluginState(alpha.payload.deviceId, context?.undoEntryId);
-        const result = prepareRemoveDevice(alpha.payload.deviceId, context);
-        if (result === 'conflict') {
-            return { status: 'conflict' };
-        }
-        if (result === 'missing') {
-            return { status: 'no-write' };
-        }
-        if (result === 'written') {
-            return { status: 'written', commitValidation };
-        }
-        return {
-            status: result.outcome,
-            commitValidation,
-            afterCommit: result.afterCommit,
-            afterAmbiguousCommit: result.afterAmbiguousCommit,
-        };
-    },
-    describe: (action, context) => {
-        pendingRemovals.delete(action);
-        const recordedRedo = context?.recordedRedo;
-        const inverse = recordedRedo?.inverseAction;
-        if (recordedRedo && inverse?.type === 'restoreDevice' && inverse.payload.removedOwner) {
-            pendingRemovals.set(action, {
-                trackId: inverse.payload.trackId,
-                owner: inverse.payload.removedOwner,
-                recordedRedo,
-            });
-        }
-        const target = findRemovalTarget(action.payload.deviceId);
-        if (!target) {
-            return { label: 'Remove device', inverseAction: null };
-        }
-        const removedOwner = readInitialRemovalOwner(target, recordedRedo, context);
-        if (removedOwner) {
-            pendingRemovals.set(action, { trackId: target.track.id, owner: removedOwner });
-        }
-        return {
-            label: `Remove ${target.device.name}`,
-            inverseAction: describeRestoreDevice(target, action.payload.deviceId, removedOwner, context),
-            redoAction: describeRemoveDeviceRedoAction(action.payload.deviceId, target, context),
-        };
-    },
+    validate: validateDeviceRemoval,
+    execute: executeDeviceRemoval,
+    describe: describeDeviceRemoval,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

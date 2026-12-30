@@ -44,8 +44,7 @@ const _: () = assert!(
 /// The text a trimmed render starts with when its requested frames fit the
 /// ceiling but the master's compensation head rendered ahead of them does not.
 /// The caller cannot see that head, so it answers this one by rendering
-/// elsewhere (`isNativeOfflineRenderHeadPastCeiling.ts`). A seam contract —
-/// never reword one side alone.
+/// elsewhere. A seam contract — never reword one side alone.
 pub(in crate::commands) const OFFLINE_RENDER_HEAD_PAST_CEILING: &str =
     "offline-render-head-past-ceiling";
 
@@ -144,9 +143,8 @@ pub(in crate::commands::graph) fn check_offline_note_totals(
 
 /// Replace the note store each built-in instrument is registered with by one
 /// sized for the events the batch schedules at it, after refusing a batch
-/// past the offline ceiling. Hosted instruments are sized at registration
-/// ([`OfflinePluginInstances::register`](crate::commands::offline_plugins::OfflinePluginInstances::register))
-/// from the same count.
+/// past the offline ceiling. Hosted instruments are sized at registration from
+/// the same count.
 pub(in crate::commands::graph) fn size_offline_note_stores(
     ops: &mut [GraphCommand],
 ) -> Result<(), GraphRefusal> {
@@ -230,15 +228,14 @@ pub(in crate::commands::graph) fn render_offline_batch(
 
 /// Render a command batch deterministically, without any audio device.
 ///
-/// The D3.b null-test oracle: the same scheduler the live engine runs, driven
-/// block by block on the calling thread. Returns interleaved stereo f32
-/// little-endian bytes; a refused batch is an error carrying the same
-/// per-command reasons `apply_graph_commands` reports, and nothing is
-/// rendered from it.
+/// A null-test oracle: the same scheduler the live engine runs, driven block by
+/// block on the calling thread. Returns interleaved stereo f32 little-endian
+/// bytes; a refused batch is an error carrying the same per-command reasons
+/// `apply_graph_commands` reports, and nothing is rendered from it.
 ///
 /// Every engine-attached hosted effect a sounding strip names renders through
-/// an offline instance of its own (`commands::offline_plugins`), built on
-/// `ui` and released there however the render ends.
+/// an offline instance of its own, built on `ui` and released there however
+/// the render ends.
 ///
 /// `render_id` names the render so `cancel_graph_offline` can stop it between
 /// blocks; a cancelled render answers an error starting

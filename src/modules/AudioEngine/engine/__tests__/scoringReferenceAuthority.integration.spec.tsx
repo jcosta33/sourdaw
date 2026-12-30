@@ -388,6 +388,57 @@ afterAll(async () => {
     }
 });
 
+describe('Scoring stereo pass-through through the shipped processor', () => {
+    it('preserves each channel sample while the detector is active', () => {
+        const host = workletHosts.at(-1);
+        if (!host) {
+            throw new Error('The production ScoringNode did not construct its processor');
+        }
+        const input = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+        const output = [new Float32Array(FRAMES), new Float32Array(FRAMES)];
+        let mismatchedSamples = 0;
+        let channelDifference = 0;
+        let leftEnergy = 0;
+        let rightEnergy = 0;
+
+        act(() => {
+            for (let quantum = 0; quantum < Math.ceil((2 * SAMPLE_RATE) / FRAMES); quantum++) {
+                for (let index = 0; index < FRAMES; index++) {
+                    const phase = (2 * Math.PI * TONE_HZ * (frame + index)) / SAMPLE_RATE;
+                    const left = 0.4 * Math.sin(phase);
+                    const right = 0.2 * Math.sin(phase + Math.PI / 4) + 0.03 * Math.sin(2 * phase);
+                    input[0]![index] = left;
+                    input[1]![index] = right;
+                    leftEnergy += left * left;
+                    rightEnergy += right * right;
+                    channelDifference += (left - right) ** 2;
+                }
+                output[0]!.fill(NaN);
+                output[1]!.fill(NaN);
+                vi.stubGlobal('currentFrame', frame);
+                expect(host.processor.process([input], [output])).toBe(true);
+                // Finite f32 samples are copied without arithmetic, so exact equality is expected.
+                for (let channel = 0; channel < input.length; channel++) {
+                    for (let index = 0; index < FRAMES; index++) {
+                        if (output[channel]![index] !== input[channel]![index]) {
+                            mismatchedSamples++;
+                        }
+                    }
+                }
+                frame += FRAMES;
+            }
+            pollTelemetry();
+        });
+
+        expect(leftEnergy).toBeGreaterThan(0);
+        expect(rightEnergy).toBeGreaterThan(0);
+        expect(channelDifference).toBeGreaterThan(0);
+        expect(mismatchedSamples).toBe(0);
+        expect(latestTelemetry?.active).toBe(true);
+        expect(Math.abs((latestTelemetry?.frequency ?? 0) - TONE_HZ)).toBeLessThan(2);
+    });
+});
+
 describe('Scoring reference gesture authority and shipped DSP', () => {
     // This proves parameter/authority/DSP composition, not browser graph
     // rendering, actual worklet concurrency, or physical audio hardware.

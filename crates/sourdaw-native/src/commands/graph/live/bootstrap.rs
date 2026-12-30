@@ -18,12 +18,12 @@ pub(in crate::commands::graph) enum SlotStartFailure<E> {
 /// `start` here is `EngineHandle::new`, which spawns a device output stream
 /// and waits on it — up to two five-second startup timeouts on a wedged
 /// device. A mutex held across that wait parks every other claim on the engine
-/// behind it, and the quit cascade claims the engine on the JS thread
-/// (`shutdown.rs`), where parking also stops the shell's force-exit timer from
-/// ever firing: a quit landing inside a slow bootstrap would hang the app for
-/// as long as the bootstrap takes. So the lock is taken twice and briefly —
-/// once to see whether anything is needed, once to install — and never across
-/// the construction.
+/// behind it, and the quit cascade claims the engine on the JS thread, where
+/// parking also stops the shell's force-exit timer from ever firing: a quit
+/// landing inside a slow bootstrap would hang the app for as long as the
+/// bootstrap takes. So the lock is taken twice and briefly — once to see
+/// whether anything is needed, once to install — and never across the
+/// construction.
 ///
 /// The window between the two is why the install re-checks rather than
 /// assigning: single-boot is the property that matters, and it must not depend
@@ -91,12 +91,11 @@ pub(in crate::commands::graph) fn check_engine_rendering(
     // attach takes the instance's fence and before anything is mapped or
     // pushed, so a stalled engine refuses cleanly with the instance still
     // `Dormant` rather than attaching it to a handle that will never render
-    // it. `is_rendering` is the watchdog's own verdict (daw-engine issue
-    // #3635) rather than an inference from the last error's *kind* — a
-    // `DeviceChanged` reroute or a recovered WASAPI invalidation both leave
-    // the callback running, so a batch against either must still be
-    // admitted. Locked and dropped in its own scope so the attach below can
-    // take its own lock on the engine.
+    // it. `is_rendering` is the watchdog's own verdict rather than an
+    // inference from the last error's *kind* — a `DeviceChanged` reroute or a
+    // recovered WASAPI invalidation both leave the callback running, so a
+    // batch against either must still be admitted. Locked and dropped in its
+    // own scope so the attach below can take its own lock on the engine.
     let engine_guard = match state.engine.lock() {
         Ok(guard) => guard,
         Err(error) => {

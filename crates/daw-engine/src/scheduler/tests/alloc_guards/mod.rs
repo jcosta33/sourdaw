@@ -1,7 +1,7 @@
 //! Allocation guards for the command drain the audio callback runs.
 //!
-//! `update_graph` is the callback's apply path, and ADR 0020 forbids it
-//! to allocate or free: the tables it pushes into are reserved at
+//! `update_graph` is the callback's apply path, and the callback may not
+//! allocate or free: the tables it pushes into are reserved at
 //! construction, every owning payload arrives already built, and every
 //! refusal hands its payload off over the retirement ring rather than
 //! dropping it. These guards install [`assert_no_alloc::AllocDisabler`]
@@ -15,13 +15,12 @@
 //! by default, so in release `assert_no_alloc(f)` is literally `f()`),
 //! which is why the whole module is `#[cfg(debug_assertions)]`.
 //!
-//! The guards cover the built-in add arms (issue #2547: the apply used to
-//! construct `KneadEngine` — some twenty zero-filled heap allocations —
-//! on the callback), the already-repaired `AddPlugin`/`AddHostedPlugin`
-//! arms, and the MIDI FX arms on the same law (issue #2548: `AddMidiFx`
-//! used to box the arpeggiator into a zero-capacity `Vec` on the callback
-//! and grow it there, and `SetMidiFxParam` used to drop a `String` name
-//! there).
+//! The guards cover the built-in add arms (the apply must not construct
+//! `KneadEngine` — some twenty zero-filled heap allocations — on the
+//! callback), the `AddPlugin`/`AddHostedPlugin` arms, and the MIDI FX arms
+//! on the same law (`AddMidiFx` must not box the arpeggiator into a
+//! zero-capacity `Vec` on the callback or grow it there, and
+//! `SetMidiFxParam` must not drop a `String` name there).
 
 // @generated-imports-begin
 use std::any::Any;

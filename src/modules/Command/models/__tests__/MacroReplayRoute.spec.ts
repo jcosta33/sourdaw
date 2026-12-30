@@ -4,6 +4,10 @@ import { macroReplayRouteByActionType } from '../MacroReplayRoute';
 
 describe('macroReplayRouteByActionType', () => {
     it.each([
+        ['reverseClip', { kind: 'forward' }],
+        ['deleteTime', { kind: 'forward' }],
+        ['insertTime', { kind: 'forward' }],
+        ['duplicateTimeRange', { kind: 'forward' }],
         ['editTempoMap', { kind: 'tempo-map' }],
         ['restoreTempoMapEdit', { kind: 'tempo-map' }],
         [
@@ -54,6 +58,10 @@ describe('macroReplayRouteByActionType', () => {
 
     it('routes every other action as recorded', () => {
         const special = new Set([
+            'reverseClip',
+            'deleteTime',
+            'insertTime',
+            'duplicateTimeRange',
             'editTempoMap',
             'restoreTempoMapEdit',
             'insertAutomationLanePoints',

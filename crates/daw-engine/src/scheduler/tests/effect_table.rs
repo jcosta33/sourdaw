@@ -284,7 +284,7 @@ fn an_effect_past_the_tables_capacity_is_refused_rather_than_grown() {
     assert_eq!(scheduler.timeline().diagnostics().capacity_refusals, 1);
     // The refused built-in arrived carrying its instance, so the refusal
     // hands that instance off — dropping it here would free the engine's
-    // buffers on the callback (ADR 0020).
+    // buffers on the callback.
     assert!(retired_rx
         .pop()
         .expect("the refused built-in must hand its carried instance off")
@@ -389,9 +389,9 @@ fn a_colliding_builtin_add_retires_its_carried_instance_without_inserting() {
 /// its dry-line contract would shift the chain signal by its declared
 /// latency on every bypass toggle instead of being summed in place. The
 /// refusal is counted on `unsupported_effect_additions` and retires the
-/// whole effect exactly as `add_builtin_effect`'s own refusals do (ADR
-/// 0020). A plain effect like Knead still lands, so the last assertion
-/// proves the refusal is the note-sink and not `AddEffect` itself.
+/// whole effect exactly as `add_builtin_effect`'s own refusals do. A
+/// plain effect like Knead still lands, so the last assertion proves
+/// the refusal is the note-sink and not `AddEffect` itself.
 #[test]
 fn a_note_sink_built_in_is_refused_onto_the_master_chain() {
     let (mut command_tx, mut scheduler, mut retired_rx) = create_scheduler();

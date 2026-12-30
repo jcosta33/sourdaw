@@ -10,7 +10,6 @@ import { createSession } from '../createSession';
  * store write without opening a real peer connection.
  */
 const mockRuntime = vi.hoisted(() => ({
-    state: { sessionSecret: null as string | null },
     cleanup: vi.fn<(owner?: object | null, requestWitness?: number) => boolean>(),
     initialize: vi.fn<(assetOwnerId: string) => Promise<void>>(),
     captureOwner: vi.fn<() => object | null>(),
@@ -20,7 +19,6 @@ const mockRuntime = vi.hoisted(() => ({
     startBranchSync: vi.fn<(isHost: boolean) => Promise<void>>(() => Promise.resolve()),
     generatePeerId: vi.fn<() => string>(),
     generateSessionId: vi.fn<() => string>(),
-    generateSessionSecret: vi.fn<() => string>(),
     pickPeerColor: vi.fn<(excludeColors: string[]) => string>(),
 }));
 const loggerMock = vi.hoisted(() => ({ warn: vi.fn() }));
@@ -37,22 +35,13 @@ describe('createSession', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         collaborationStore.set(null);
-        mockRuntime.state.sessionSecret = null;
         mockRuntime.generatePeerId.mockReturnValue('peer-1');
         mockRuntime.generateSessionId.mockReturnValue('sess-1');
-        mockRuntime.generateSessionSecret.mockReturnValue('secret-1');
         mockRuntime.pickPeerColor.mockReturnValue('#3b82f6');
         mockRuntime.captureOwner.mockReturnValue(owner);
         mockRuntime.cleanup.mockReturnValue(true);
         mockRuntime.initialize.mockResolvedValue(undefined);
         mockRuntime.settleRetainedTeardown.mockResolvedValue(undefined);
-    });
-
-    it('mints a fresh room secret onto the session runtime', async () => {
-        await createSession('Host');
-
-        expect(mockRuntime.generateSessionSecret).toHaveBeenCalledTimes(1);
-        expect(mockRuntime.state.sessionSecret).toBe('secret-1');
     });
 
     it('returns the generated session id', async () => {
