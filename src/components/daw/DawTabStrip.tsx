@@ -15,6 +15,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
+import { KEY_GROUP_LINE_CLASS_NAME } from '#/utils/Styles/keyGroupLine';
 
 export type DawTabStripItem<TId extends string> = {
     id: TId;
@@ -48,7 +49,10 @@ type DawTabStripProps<TId extends string> = {
     size?: DawTabStripSize;
     /** Tabs share the strip's width but never shrink below their label; otherwise each keeps its natural width. */
     equalWidth?: boolean;
-    /** `main` presses the chosen tab into the sheet; `nested` gives tabs inside a tab a flat chosen fill. */
+    /**
+     * `main` presses the chosen tab into the sheet. `nested` is for tabs inside a tab: one 26px group with a line
+     * round it, the chosen tab a flat fill inside.
+     */
     placement?: DawTabStripPlacement;
 };
 
@@ -73,6 +77,11 @@ const TAB_BOX_CLASS_NAMES: Record<DawTabStripSize, string> = {
     // The pressed shape covers the box's sides, so the focus ring is drawn over it, and the box draws none itself.
     panel: 'relative flex items-center rounded-md text-[12.5px] leading-[1.3] focus-visible:ring-0 focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-ring',
 };
+
+// The line's 1px and the 1px inside it leave each nested tab 22px. Its hit area stops at its own box, because
+// the scroller would otherwise scroll up and down by the overhang.
+const NESTED_GROUP_CLASS_NAME = cn('h-[26px]', KEY_GROUP_LINE_CLASS_NAME);
+const NESTED_TAB_CLASS_NAME = 'h-[22px] m-0 rounded-[3px] before:inset-y-0';
 
 const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');
 
@@ -461,6 +470,7 @@ const DawTabButton = ({
             TAB_BOX_CLASS_NAMES[size],
             'focus-visible:daw-forced-focus',
             TAB_HEIGHT_CLASS_NAMES[size],
+            placement === 'nested' && NESTED_TAB_CLASS_NAME,
             tabWidthClassName(equalWidth),
             tabClassName,
             item.className,
@@ -507,7 +517,9 @@ export const DawTabStrip = <TId extends string>({
             <div
                 className={cn(
                     'relative',
-                    size === 'panel' && 'border-b border-shadow-edge shadow-[0_1px_0_var(--color-edge-sheet)]'
+                    size === 'panel' && 'border-b border-shadow-edge shadow-[0_1px_0_var(--color-edge-sheet)]',
+                    // Round the scroller and not on it, whose fade over hidden tabs would take the line too.
+                    placement === 'nested' && NESTED_GROUP_CLASS_NAME
                 )}
             >
                 <div
@@ -521,6 +533,7 @@ export const DawTabStrip = <TId extends string>({
                         // A frame with an inner edge of its own says how far in the end tabs stand.
                         size === 'panel' && 'px-[var(--daw-tab-strip-side-padding,8px)]',
                         scrollPaddingClassName(size),
+                        placement === 'nested' && 'gap-0',
                         scrollerClassName
                     )}
                 >

@@ -127,6 +127,19 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Beta')).toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover', 'hover:text-choice');
     });
 
+    it('draws a nested strip as one 26px group with a line round it and each tab flat inside', () => {
+        renderStrip({ activeId: 'a', placement: 'nested' });
+
+        const tablist = screen.getByRole('tablist', { name: 'Letters' });
+        expect(tablist.parentElement).toHaveClass('h-[26px]', 'border', 'border-edge-sheet', 'p-px', 'rounded-sm');
+        expect(tablist).toHaveClass('gap-0');
+        expect(tablist).not.toHaveClass('gap-0.5');
+        for (const element of screen.getAllByRole('tab')) {
+            expect(element).toHaveClass('h-[22px]', 'm-0', 'rounded-[3px]', 'before:inset-y-0');
+            expect(element).not.toHaveClass('my-1', 'h-[25px]', 'rounded-md');
+        }
+    });
+
     it('presses the selected tab into the sheet with the bright label, and leaves the others flat with the dim label', () => {
         const { rerender } = renderStrip({ activeId: 'a' });
         expect(tab('Alpha')).toHaveClass('daw-recess', 'text-choice');

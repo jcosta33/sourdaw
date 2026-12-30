@@ -437,7 +437,6 @@ const SidebarContent = ({
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
                     className="shrink-0 px-2 pb-2"
-                    scrollerClassName="gap-1"
                     size="browser"
                     equalWidth
                     placement="nested"
