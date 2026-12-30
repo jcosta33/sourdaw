@@ -51,14 +51,13 @@ describe('BounceOptionsDialog', () => {
         expect(dialog).toHaveAccessibleDescription('Render this track to a high-quality audio clip.');
     });
 
-    it('draws the title light at 20px and the caption at 11px', () => {
+    it('draws the title at 20px and the caption at 11px', () => {
         renderDialog();
 
         const title = screen.getByRole('heading', { name: 'Bounce Guitar' });
         const description = screen.getByText('Render this track to a high-quality audio clip.');
 
-        expect(title).toHaveClass('text-xl', 'leading-[26px]', 'font-light');
-        expect(title).not.toHaveClass('font-semibold');
+        expect(title).toHaveClass('text-xl', 'leading-[26px]');
         expect(description).toHaveClass('text-caption', 'leading-[15px]', 'text-text-tertiary');
     });
 

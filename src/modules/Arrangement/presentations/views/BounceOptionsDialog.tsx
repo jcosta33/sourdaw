@@ -184,9 +184,7 @@ export const BounceOptionsDialog = ({
                 className="flex max-h-[calc(100dvh-2rem)] w-[480px] flex-col sm:max-w-[calc(100%-2rem)]"
             >
                 <div className="pt-[18px] pr-[53px] pb-[13px] pl-[23px]">
-                    <DialogTitle className="text-xl leading-[26px] font-light wrap-anywhere">
-                        Bounce {track.name}
-                    </DialogTitle>
+                    <DialogTitle className="text-xl leading-[26px] wrap-anywhere">Bounce {track.name}</DialogTitle>
                 </div>
 
                 <div className="flex min-h-0 scroll-py-2 flex-col gap-5 overflow-y-auto px-[23px] pb-5">
