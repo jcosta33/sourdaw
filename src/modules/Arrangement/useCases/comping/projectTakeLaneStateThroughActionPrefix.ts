@@ -516,6 +516,7 @@ const projectTakeLaneActionByActionType: {
     searchSamples: keepLanes,
     createCompGroup: keepLanes,
     togglePunchRecording: keepLanes,
+    editLoopStationSlot: keepLanes,
     toggleLoopRecord: keepLanes,
     triggerScene: keepLanes,
     nextSetlistItem: keepLanes,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type AppAction } from '#/utils/handlerContract';
+import { type CommittedLoopSlot } from '#/utils/loopStationProjectData';
 
 import { createTrack, type Clip } from '../../../models/Track';
 import { isRestoreTrackSessionPayload, isRestoreTracksSessionPayload } from '../isRestoreTrackSessionPayload';
@@ -53,6 +54,61 @@ function makeRestorePayload(overrides: Partial<RestoreTrackPayload> = {}): Resto
         automationLaneSnapshots: [],
         clipSatellites: [],
         midiNotesByClipId: { [clipId]: notes },
+        midiCcByClipId: {},
+        midiPitchBendByClipId: {},
+        takeLaneSnapshots: [],
+        sidechainRouteSnapshots: [],
+        ownedModulatorSnapshots: [],
+        incomingModulationMappingSnapshots: [],
+        ...overrides,
+    };
+}
+
+function makeLoopSlot(trackId: string): CommittedLoopSlot {
+    return {
+        id: `loop-${trackId}`,
+        trackId,
+        row: 0,
+        column: 1,
+        lengthBeats: 4,
+        audioBufferId: `pcm-${trackId}`,
+        layers: [
+            {
+                id: `pcm-${trackId}`,
+                layerIndex: 0,
+                recordedAt: '2026-12-10T12:00:00.000Z',
+                muted: false,
+                volume: 1,
+            },
+        ],
+        volume: 1,
+        quantize: false,
+        fadeBeats: 0.25,
+    };
+}
+
+function makeAudioTrackRestorePayload(overrides: Partial<RestoreTrackPayload> = {}): RestoreTrackPayload {
+    const trackId = overrides.trackId ?? 'track-audio';
+    const track = createTrack({
+        id: trackId,
+        name: 'Loop Track',
+        kind: 'audio',
+        initialAlternativeId: `alt-${trackId}`,
+        withoutDefaultDevice: true,
+    });
+    return {
+        trackId,
+        trackSnapshot: track,
+        trackName: track.name,
+        trackKind: track.kind,
+        trackGain: track.gain,
+        trackParentId: track.parentId,
+        trackIndex: 0,
+        wasSelected: false,
+        routingPatches: [],
+        automationLaneSnapshots: [],
+        clipSatellites: [],
+        midiNotesByClipId: {},
         midiCcByClipId: {},
         midiPitchBendByClipId: {},
         takeLaneSnapshots: [],
@@ -127,6 +183,32 @@ describe('isRestoreTrackSessionPayload', () => {
         });
 
         expect(isRestoreTrackSessionPayload(payload)).toBe(true);
+    });
+
+    it('accepts a valid audio track payload carrying its own valid committed loop slots', () => {
+        const payload = makeAudioTrackRestorePayload({
+            committedLoopSlots: [makeLoopSlot('track-audio')],
+        });
+
+        expect(isRestoreTrackSessionPayload(payload)).toBe(true);
+    });
+
+    it('rejects committed loop slots that are foreign, non-audio, or otherwise invalid', () => {
+        expect(
+            isRestoreTrackSessionPayload(
+                makeAudioTrackRestorePayload({ committedLoopSlots: [makeLoopSlot('track-other')] })
+            )
+        ).toBe(false);
+        expect(
+            isRestoreTrackSessionPayload(makeRestorePayload({ committedLoopSlots: [makeLoopSlot('track-1')] }))
+        ).toBe(false);
+        expect(
+            isRestoreTrackSessionPayload(
+                makeAudioTrackRestorePayload({
+                    committedLoopSlots: [{ ...makeLoopSlot('track-audio'), layers: [] }],
+                })
+            )
+        ).toBe(false);
     });
 
     it('rejects master kind, unknown keys, and mismatched scalar mirrors', () => {

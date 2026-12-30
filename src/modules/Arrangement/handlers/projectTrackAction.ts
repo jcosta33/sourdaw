@@ -564,6 +564,7 @@ export const trackProjectionByActionType: {
     searchSamples: keepTrack,
     createCompGroup: keepTrack,
     togglePunchRecording: keepTrack,
+    editLoopStationSlot: keepTrack,
     toggleLoopRecord: keepTrack,
     triggerScene: keepTrack,
     nextSetlistItem: keepTrack,
