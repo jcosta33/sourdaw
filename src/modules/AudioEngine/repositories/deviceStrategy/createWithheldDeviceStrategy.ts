@@ -28,16 +28,6 @@ export type CreateWithheldDeviceStrategyInput = {
  * a project and exporting it would ship a sawtooth lead where the instrument
  * was.
  *
- * Do not read the live notification as evidence that playback already does the
- * right thing — it is not, and an earlier version of this comment claimed it
- * was. `TrackNode.addDevice` returns `false` for a withheld type and
- * `createWebAudioEngine` notifies that the project data is preserved but the
- * device will remain silent, which is true of the device and false of the
- * track: `scheduleMidiNotes` finds the worklet-synth device by *type*, fails to
- * find its node, and falls through to the same builtin fallback. Live was
- * substituting a sawtooth too. It is fixed there in the same change, by asking
- * admission the same question this file answers.
- *
  * Silence is what both runtimes must contain, because silence is what a build
  * without the device can honestly produce.
  *
