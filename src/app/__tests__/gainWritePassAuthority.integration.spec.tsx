@@ -31,14 +31,24 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
     afterEach(teardownGainWritePassFixture);
 
     it.each([
-        { disposition: 'recreated', sampleCount: 2 },
-        { disposition: 'absent', sampleCount: 2 },
-        { disposition: 'recreated', sampleCount: 1 },
+        { disposition: 'recreated', sampleCount: 2, initialMode: 'write' },
+        { disposition: 'absent', sampleCount: 2, initialMode: 'write' },
+        { disposition: 'recreated', sampleCount: 1, initialMode: 'write' },
+        { disposition: 'recreated', sampleCount: 2, initialMode: 'latch' },
     ])(
-        'holds $sampleCount original Write samples after its lane is $disposition and the track changes to Read',
-        async ({ disposition, sampleCount }) => {
+        'holds $sampleCount Write samples from initial $initialMode when its lane is $disposition and the track changes to Read',
+        async ({ disposition, sampleCount, initialMode }) => {
             const originalObjectId = getObjectId(rawGainLane());
             expect(originalObjectId).toEqual(expect.any(String));
+            if (initialMode === 'latch') {
+                await act(async () => {
+                    await executeAppAction({
+                        type: 'setAutomationMode',
+                        payload: { trackId: 'track', mode: 'latch' },
+                    });
+                });
+            }
+            const sampleModes: Array<string | undefined> = [];
             let replacement: ReturnType<typeof gainLane> | undefined;
             let replacementObjectId: ReturnType<typeof getObjectId> | undefined;
             await recordFader(
@@ -77,8 +87,20 @@ describe('Gain Write recording authority across lane and manual-edit boundaries'
                     }
                     resetHistory();
                     vi.mocked(notifyUser).mockClear();
+                },
+                async (index) => {
+                    if (index !== 0 || initialMode !== 'latch') {
+                        return;
+                    }
+                    sampleModes.push(trackStore.value?.tracks.find((track) => track.id === 'track')?.automationMode);
+                    await executeAppAction({
+                        type: 'setAutomationMode',
+                        payload: { trackId: 'track', mode: 'write' },
+                    });
+                    sampleModes.push(trackStore.value?.tracks.find((track) => track.id === 'track')?.automationMode);
                 }
             );
+            expect(sampleModes).toEqual(initialMode === 'latch' ? ['latch', 'write'] : []);
             expect(Boolean(replacement)).toBe(disposition === 'recreated');
             expect(replacementObjectId).not.toBe(originalObjectId);
             expect(trackStore.value?.tracks.find((track) => track.id === 'track')?.automationMode).toBe('read');
