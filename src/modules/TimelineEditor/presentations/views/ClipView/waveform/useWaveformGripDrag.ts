@@ -19,6 +19,7 @@ import {
     nearestGrip,
     previewFade,
     snapGripValue,
+    type ViewSpan,
 } from '../../../helpers/waveformGrips';
 import { type WaveformLayout } from '../../../renderers/waveform/waveformLayout';
 
@@ -53,6 +54,17 @@ type GripDragContext = UseWaveformGripDragOptions & {
 const readPoint = (context: GripDragContext, event: PointerEvent<HTMLElement>): { x: number; y: number } => {
     const rect = context.trackRef.current?.getBoundingClientRect();
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
+};
+
+/** Null before the view has been measured. */
+const viewSpan = (context: GripDragContext): ViewSpan | null => {
+    const track = context.trackRef.current;
+    const view = track?.parentElement?.getBoundingClientRect();
+    if (!track || !view || !(view.width > 0)) {
+        return null;
+    }
+    const from = view.left - track.getBoundingClientRect().left;
+    return { from, to: from + view.width };
 };
 
 /** The side of a grip standing on `beat` that has the more room in view. */
@@ -109,7 +121,7 @@ const handlePointerDown = (
         return;
     }
     const point = readPoint(context, event);
-    const kind = nearestGrip(point, { clip, beatWidth, layout });
+    const kind = nearestGrip(point, { clip, beatWidth, layout }, viewSpan(context));
 
     focusGrip(context, kind);
     event.currentTarget.setPointerCapture(event.pointerId);

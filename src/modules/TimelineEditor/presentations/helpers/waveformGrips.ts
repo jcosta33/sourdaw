@@ -3,7 +3,8 @@ import { stripPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { type AppAction } from '#/utils/handlerContract';
 import { canvasFont } from '#/utils/UI/canvasFont';
 
-import { type WaveformLayout } from '../renderers/waveform/waveformLayout';
+import { fadeLineGains, fadeLineY, type WaveformLayout } from '../renderers/waveform/waveformLayout';
+import { BEAT_LAYER_OFFSET } from '../renderers/waveform/waveformScene';
 
 import { type WaveformTimeline } from './waveformTimeline';
 
@@ -165,12 +166,25 @@ export function gripPressReach(rect: GripRect, warp: GripWarp, beatWidth: number
     return GRIP_REACH;
 }
 
+/** The gain the fade's line has at the end its square stands on. */
+function squareGain(kind: 'fadeIn' | 'fadeOut', clip: Clip): number {
+    // Without a fade there is no line, whatever end gain is left on the clip.
+    if (!(gripValue(kind, clip) > 0)) {
+        return 1;
+    }
+    const gains = fadeLineGains(kind, clip);
+    if (kind === 'fadeIn') {
+        return gains.to;
+    }
+    return gains.from;
+}
+
 /** The drawn box of a grip, in pixels of beat space. */
 export function gripRect(kind: GripKind, { clip, beatWidth, layout }: GripPlace): GripRect {
-    const fadeSquare = (beat: number): GripRect => ({
+    const fadeSquare = (fade: 'fadeIn' | 'fadeOut'): GripRect => ({
         // Held at song beat 0, left of which the layer cuts off.
-        left: Math.max(0, beat * beatWidth - FADE_GRIP_SIZE / 2),
-        top: layout.middle - layout.halfLevel - FADE_GRIP_SIZE / 2,
+        left: Math.max(0, gripBeat(fade, clip, gripValue(fade, clip)) * beatWidth - FADE_GRIP_SIZE / 2),
+        top: fadeLineY(layout, squareGain(fade, clip), -1) - FADE_GRIP_SIZE / 2,
         width: FADE_GRIP_SIZE,
         height: FADE_GRIP_SIZE,
     });
@@ -187,21 +201,52 @@ export function gripRect(kind: GripKind, { clip, beatWidth, layout }: GripPlace)
         case 'end':
             return edge(clip.endBeat * beatWidth - EDGE_GRIP_WIDTH);
         case 'fadeIn':
-            return fadeSquare(clip.startBeat + clip.fadeInBeats);
         case 'fadeOut':
-            return fadeSquare(clip.endBeat - clip.fadeOutBeats);
+            return fadeSquare(kind);
     }
 }
 
-/** The grip whose box is closest to a point. */
-export function nearestGrip(point: { x: number; y: number }, place: GripPlace): GripKind {
+/** A clip path that empties its element unless `amount`, a CSS length, is below zero. A scroll needs no render. */
+function emptiedFrom(amount: string): string {
+    return `inset(clamp(-40px, (${amount}) * 100000, 100%))`;
+}
+
+/** In CSS: how far the span from `left` to `right` reaches past the view, negative by the room to spare. */
+function pastView(left: number, right: number, viewWidth: number): string {
+    return `max(${BEAT_LAYER_OFFSET} - ${left}px, ${right - viewWidth}px - ${BEAT_LAYER_OFFSET})`;
+}
+
+/** Takes a grip and its margin away while its drawn box is wholly outside the view. */
+export function clipGripOutOfView({ left, width }: GripRect, viewWidth: number): string {
+    // The box's ends swapped: this reaches zero only once no part of the box is left in view.
+    return emptiedFrom(`${pastView(left + width, left, viewWidth)} + 0.01px`);
+}
+
+/** Takes a fade's tip away while the label that says the same lies whole inside the view. */
+export function clipTipBesideWholeLabel({ left, width }: Pick<GripRect, 'left' | 'width'>, viewWidth: number): string {
+    return emptiedFrom(`0.01px - ${pastView(left, left + width, viewWidth)}`);
+}
+
+/** The span of beat space, in pixels, that the view shows. */
+export type ViewSpan = { from: number; to: number };
+
+/** The grip whose box is closest to a point, of those with any part in view. */
+export function nearestGrip(point: { x: number; y: number }, place: GripPlace, view: ViewSpan | null): GripKind {
+    const inView = GRIP_KINDS.filter((kind) => {
+        const { left, width } = gripRect(kind, place);
+        return view === null || (left + width > view.from && left < view.to);
+    });
+    let candidates = GRIP_KINDS;
+    if (inView.length > 0) {
+        candidates = inView;
+    }
     const distanceTo = (kind: GripKind): number => {
         const { left, top, width, height } = gripRect(kind, place);
         const across = Math.max(left - point.x, 0, point.x - left - width);
         const down = Math.max(top - point.y, 0, point.y - top - height);
         return Math.hypot(across, down);
     };
-    return GRIP_KINDS.reduce((nearest, kind) => {
+    return candidates.reduce((nearest, kind) => {
         if (distanceTo(kind) < distanceTo(nearest)) {
             return kind;
         }

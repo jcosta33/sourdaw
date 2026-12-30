@@ -2,7 +2,7 @@ import { BEATS_PER_BAR, resolveTimeLineWidth } from '../pianoRoll/gridRenderer';
 import { drawBeatRuler } from '../pianoRoll/rulerRenderer';
 
 import { drawGainStrip } from './waveformGainStrip';
-import { resolveWaveformLayout, type WaveformLayout } from './waveformLayout';
+import { fadeLineGains, fadeLineY, resolveWaveformLayout, type WaveformLayout } from './waveformLayout';
 import { drawWarpMarkers } from './waveformMarkers';
 import { getWaveformPalette, type WaveformPalette } from './waveformPalette';
 import { beatAtX, leftOffset, lineXAtBeat, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
@@ -58,14 +58,12 @@ function drawFadeLines({ ctx, frame, layout, palette, scene }: PaintInput): void
         {
             beats: clip.fadeInBeats,
             fromBeat: clipWindow.startBeat,
-            fromGain: clip.fadeInStartGain ?? 0,
-            toGain: clip.fadeInEndGain ?? 1,
+            gains: fadeLineGains('fadeIn', clip),
         },
         {
             beats: clip.fadeOutBeats,
             fromBeat: clipWindow.endBeat - clip.fadeOutBeats,
-            fromGain: clip.fadeOutStartGain ?? 1,
-            toGain: clip.fadeOutEndGain ?? 0,
+            gains: fadeLineGains('fadeOut', clip),
         },
     ];
 
@@ -77,10 +75,10 @@ function drawFadeLines({ ctx, frame, layout, palette, scene }: PaintInput): void
         }
         const fromX = xAtBeat(frame, fade.fromBeat);
         const toX = xAtBeat(frame, fade.fromBeat + fade.beats);
-        for (const side of [-1, 1]) {
+        for (const side of [-1, 1] as const) {
             ctx.beginPath();
-            ctx.moveTo(fromX, layout.middle + side * fade.fromGain * layout.halfLevel);
-            ctx.lineTo(toX, layout.middle + side * fade.toGain * layout.halfLevel);
+            ctx.moveTo(fromX, fadeLineY(layout, fade.gains.from, side));
+            ctx.lineTo(toX, fadeLineY(layout, fade.gains.to, side));
             ctx.stroke();
         }
     }

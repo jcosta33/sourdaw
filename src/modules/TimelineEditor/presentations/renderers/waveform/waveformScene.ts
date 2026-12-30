@@ -43,9 +43,16 @@ export function leftOffset({ leftBeat, beatWidth, devicePixelRatio }: WaveformAx
     return toDevicePixel(leftBeat * beatWidth, devicePixelRatio);
 }
 
+const BEAT_LAYER_OFFSET_PROPERTY = '--beat-layer-offset';
+
+/** In CSS on a shifted layer's children: how far into beat space the view's left edge stands. */
+export const BEAT_LAYER_OFFSET = `var(${BEAT_LAYER_OFFSET_PROPERTY})`;
+
 /** Moves a layer whose children stand in beat space so it lies over the canvas drawn on this axis. */
 export function shiftBeatLayer(layer: HTMLElement, axis: WaveformAxis): void {
-    layer.style.transform = `translateX(${-leftOffset(axis)}px)`;
+    const offset = leftOffset(axis);
+    layer.style.transform = `translateX(${-offset}px)`;
+    layer.style.setProperty(BEAT_LAYER_OFFSET_PROPERTY, `${offset}px`);
 }
 
 export function xAtBeat(axis: WaveformAxis, beat: number): number {

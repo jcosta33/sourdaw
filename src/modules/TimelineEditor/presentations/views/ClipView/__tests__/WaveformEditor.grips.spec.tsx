@@ -144,6 +144,37 @@ const pressBox = (name: string): string[] => {
 
 const sentPayloads = (): unknown[] => vi.mocked(executeUserAppAction).mock.calls.map(([action]) => action.payload);
 
+/** Gives the box the view is clipped to a size and a left edge, both of which jsdom leaves at zero. */
+const placeView = (anyGrip: HTMLElement, left: number, width: number): void => {
+    const view = anyGrip.parentElement?.parentElement as HTMLElement;
+    vi.spyOn(view, 'getBoundingClientRect').mockReturnValue({
+        x: left,
+        y: 0,
+        top: 0,
+        left,
+        right: left + width,
+        bottom: 219,
+        width,
+        height: 219,
+        toJSON: () => ({}),
+    });
+};
+
+/** Reads an element's clip path as a browser would with the view at `offset`: true when nothing is left. */
+const emptiedAt = (element: HTMLElement, offset: number): boolean => {
+    const path = element.style.clipPath.replaceAll('var(--beat-layer-offset)', `${offset}px`);
+    const spans = /max\((-?[\d.]+)px - (-?[\d.]+)px, (-?[\d.]+)px - (-?[\d.]+)px\)/.exec(path);
+    if (!spans) {
+        throw new Error(`Not a clip path that follows the view: ${element.style.clipPath}`);
+    }
+    const [, from, less, other, otherLess] = spans.map(Number);
+    const past = Math.max((from as number) - (less as number), (other as number) - (otherLess as number));
+    if (path.includes('0.01px - max(')) {
+        return 0.01 - past > 0;
+    }
+    return past + 0.01 > 0;
+};
+
 describe('WaveformEditor grips', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -267,10 +298,16 @@ describe('WaveformEditor grips', () => {
     it('shows a fade tip only while the dragged fade has no label', () => {
         const clip = renderClip();
         const labelled = dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
-        expect(screen.queryByTestId('waveform-grip-tip')).not.toBeInTheDocument();
+        // The label "Fade in 2 beats" runs from 247.5 to 341.5 in a view 400 wide.
+        const row = screen.getByTestId('waveform-grip-tip-row');
+        expect(emptiedAt(row, 0)).toBe(true);
+        expect(emptiedAt(row, 247)).toBe(true);
+        expect(emptiedAt(row, 248)).toBe(false);
+        expect(emptiedAt(row, -59)).toBe(false);
 
         fireEvent.pointerMove(labelled, { clientX: 4 * BEAT, clientY: FADE_Y, pointerId: POINTER });
         expect(screen.getByTestId('waveform-grip-tip')).toHaveTextContent('0 beats');
+        expect(screen.getByTestId('waveform-grip-tip-row').style.clipPath).toBe('');
         fireEvent.pointerCancel(labelled, { pointerId: POINTER });
 
         // Two beats long: the two labels would touch, so neither is drawn.
@@ -474,7 +511,7 @@ describe('WaveformEditor grips', () => {
         renderClip();
 
         expect(pressBox('Clip start')).toEqual(['152px', '76px', '20px', '38px']);
-        expect(pressBox('Fade in length')).toEqual(['188.5px', '21.5px', '23px', '23px']);
+        expect(pressBox('Fade in length')).toEqual(['188.5px', '21.9px', '23px', '23px']);
         const drawn = grip('Clip start').firstElementChild as HTMLElement;
         expect(drawn).toHaveStyle({ left: '8px', top: '8px', width: '4px', height: '22px' });
     });
@@ -485,14 +522,14 @@ describe('WaveformEditor grips', () => {
 
         expect(pressBox('Clip start')).toEqual(['160px', '84px', '4px', '22px']);
         expect(pressBox('Clip end')).toEqual(['476px', '84px', '4px', '22px']);
-        expect(pressBox('Fade in length')).toEqual(['196.5px', '29.5px', '7px', '7px']);
+        expect(pressBox('Fade in length')).toEqual(['196.5px', '29.9px', '7px', '7px']);
 
         act(() => warpAt(true, [0]));
         expect(pressBox('Clip end')).toEqual(['468px', '76px', '20px', '38px']);
         act(() => warpAt(false, [0, 1.25, 8]));
 
         expect(pressBox('Clip start')).toEqual(['152px', '76px', '20px', '38px']);
-        expect(pressBox('Fade in length')).toEqual(['188.5px', '21.5px', '23px', '23px']);
+        expect(pressBox('Fade in length')).toEqual(['188.5px', '21.9px', '23px', '23px']);
     });
 
     it('holds a released edge inside a range that closed in during the drag', () => {
@@ -752,25 +789,74 @@ describe('WaveformEditor grips', () => {
         },
     ])('stands the $name tip beside the grip, towards the middle of the view', (drag) => {
         renderClip(drag.clip);
-        const view = grip(drag.name).parentElement?.parentElement as HTMLElement;
-        vi.spyOn(view, 'getBoundingClientRect').mockReturnValue({
-            x: 0,
-            y: 0,
-            top: 0,
-            left: 0,
-            right: 400,
-            bottom: 219,
-            width: 400,
-            height: 219,
-            toJSON: () => ({}),
-        });
+        // Wide enough to hold both edge grips of the eight beat clip.
+        placeView(grip(drag.name), 0, 560);
 
         dragTo(drag.name, drag.fromX, drag.toX, EDGE_Y);
 
         const tip = screen.getByTestId('waveform-grip-tip');
-        expect(tip.style.left).toBe(drag.left);
-        expect(tip.classList.contains('-translate-x-full')).toBe(drag.besideLeft);
-        expect(tip).not.toHaveClass('-translate-x-1/2');
+        const room = screen.getByTestId('waveform-grip-tip-room');
+        expect(room.style.flexBasis).toBe(`calc(${drag.left} - var(--beat-layer-offset))`);
+        let holder = screen.getByTestId('waveform-grip-tip-row');
+        if (drag.besideLeft) {
+            holder = room;
+        }
+        expect(tip.parentElement).toBe(holder);
+    });
+
+    it('keeps the tip in a row as wide as the view and standing where the view stands', async () => {
+        renderClip();
+        const scroller = screen.getByLabelText('Waveform editor').parentElement?.parentElement as HTMLElement;
+        const layer = grip('Clip end').parentElement as HTMLElement;
+
+        // The end goes to 560px, past the 400px view.
+        dragTo('Clip end', 12 * BEAT, 14 * BEAT, EDGE_Y);
+
+        const row = screen.getByTestId('waveform-grip-tip-row');
+        const room = screen.getByTestId('waveform-grip-tip-room');
+        expect(row.style.width).toBe('400px');
+        expect(row.style.left).toBe('var(--beat-layer-offset)');
+        expect(room.style.flexBasis).toBe('calc(552px - var(--beat-layer-offset))');
+        expect(room).toContainElement(screen.getByTestId('waveform-grip-tip'));
+        expect(layer.style.getPropertyValue('--beat-layer-offset')).toBe('0px');
+
+        Object.defineProperty(scroller, 'scrollLeft', { configurable: true, writable: true, value: 40 });
+        fireEvent.scroll(scroller);
+
+        await waitFor(() => expect(layer.style.getPropertyValue('--beat-layer-offset')).toBe('40px'));
+    });
+
+    it('takes a grip and its margin away only once its drawn box is wholly outside the view', () => {
+        renderClip();
+
+        // The start grip's box runs from 160 to 164; the view is 400 wide.
+        const element = grip('Clip start');
+
+        expect(emptiedAt(element, 163)).toBe(false);
+        expect(emptiedAt(element, 164)).toBe(true);
+        expect(emptiedAt(element, -239)).toBe(false);
+        expect(emptiedAt(element, -240)).toBe(true);
+    });
+
+    it('gives a press to no grip that is outside the view, however near', () => {
+        renderClip();
+        placeView(grip('Fade in length'), 170, 400);
+
+        // Nearest to the start grip, which the view has left behind.
+        release(dragTo('Fade in length', 170, 170 + BEAT, EDGE_Y));
+
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 2 })]);
+    });
+
+    it('stands a fade square on the end of its line when a split left that end short', () => {
+        renderClip({ fadeInBeats: 2, fadeInEndGain: 0.5, fadeOutBeats: 1, fadeOutStartGain: 0.25 });
+        // Past the 8px margin, to the middle of the 7px square.
+        const centre = (name: string): number => Number.parseFloat(grip(name).style.top) + 8 + 3.5;
+
+        // The wave's middle is 95 down and a full gain stands 61.6 above it.
+        expect(centre('Fade in length')).toBeCloseTo(64.2);
+        expect(centre('Fade out length')).toBeCloseTo(79.6);
+        expect(lineTo).toHaveBeenCalledWith(6 * BEAT, expect.closeTo(64.2));
     });
 
     it('holds a fade square at song beat 0 whole', () => {

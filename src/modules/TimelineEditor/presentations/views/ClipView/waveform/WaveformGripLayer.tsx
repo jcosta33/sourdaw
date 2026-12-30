@@ -5,6 +5,8 @@ import { type Clip } from '#/modules/Arrangement/stores';
 import { cn } from '#/utils/Styles/cn';
 
 import {
+    clipGripOutOfView,
+    clipTipBesideWholeLabel,
     fadeLabels,
     formatBeats,
     GRIP_KINDS,
@@ -18,6 +20,7 @@ import {
     spokenPosition,
 } from '../../../helpers/waveformGrips';
 import { resolveWaveformLayout, type WaveformLayout } from '../../../renderers/waveform/waveformLayout';
+import { BEAT_LAYER_OFFSET } from '../../../renderers/waveform/waveformScene';
 
 import { type GripDrag, type WaveformGripDrag } from './useWaveformGripDrag';
 import { type useWaveformSource } from './useWaveformSource';
@@ -36,6 +39,8 @@ type WaveformGripLayerProps = {
     clip: Clip;
     grips: WaveformGripDrag;
     beatWidth: number;
+    /** The width of the view the layer is clipped to. */
+    width: number;
     height: number;
     formatPosition: (beat: number) => string;
     endLimit: number | null;
@@ -103,6 +108,7 @@ const Grip = (props: GripProps): ReactElement => {
                 top: rect.top - reach,
                 width: rect.width + reach * 2,
                 height: rect.height + reach * 2,
+                clipPath: clipGripOutOfView(rect, props.width),
             }}
             onPointerDown={(event) => {
                 editedByKeyRef.current = false;
@@ -145,15 +151,20 @@ const Grip = (props: GripProps): ReactElement => {
 
 type DragReadoutProps = WaveformGripLayerProps & {
     layout: WaveformLayout;
-    labelled: readonly GripKind[];
+    labels: ReturnType<typeof fadeLabels>;
 };
 
 const DragReadout = (props: DragReadoutProps): ReactElement | null => {
-    const { clip, grips, beatWidth, height, layout, formatPosition, labelled } = props;
+    const { clip, grips, beatWidth, width, height, layout, formatPosition, labels } = props;
     const drag = grips.drag;
-    // A fade's label already says what its tip would.
-    if (!drag?.moved || labelled.includes(drag.kind)) {
+    if (!drag?.moved) {
         return null;
+    }
+    // A fade's label already says what its tip would, as long as all of it is in view.
+    const label = labels.find(({ kind }) => kind === drag.kind);
+    let clipPath: string | undefined;
+    if (label) {
+        clipPath = clipTipBesideWholeLabel(label, width);
     }
     const rect = gripRect(drag.kind, { clip: placedClip(drag.kind, clip, drag), beatWidth, layout });
     let tipTop = rect.top + rect.height + TIP_GAP;
@@ -166,30 +177,46 @@ const DragReadout = (props: DragReadoutProps): ReactElement | null => {
     if (drag.kind === 'end') {
         lineLeft -= 1;
     }
-    // Beside the grip rather than centred on it, which would cut the tip off at either end of the view.
+    // Beside the grip rather than centred on it, so the grip stays uncovered.
     let tipLeft = rect.left + rect.width + TIP_GAP;
     if (drag.tipSide === 'left') {
         tipLeft = rect.left - TIP_GAP;
     }
+    const tip = (
+        <div
+            data-testid="waveform-grip-tip"
+            className="daw-floating-surface shrink-0 whitespace-nowrap rounded-[5px] px-[7px] text-[11px] leading-[15px] text-text-primary"
+        >
+            {text}
+        </div>
+    );
 
     return (
         <>
             {isFadeGrip(drag.kind) ? null : (
                 <div
                     data-testid="waveform-edge-line"
-                    className="absolute top-0 w-px bg-[var(--color-piano-roll-ink)]"
+                    className={cn(
+                        'absolute top-0 w-px bg-[var(--color-piano-roll-ink)]',
+                        'forced-colors:forced-color-adjust-none forced-colors:bg-[CanvasText]'
+                    )}
                     style={{ left: lineLeft, height }}
                 />
             )}
+            {/* A row as wide as the view. The room before the tip gives way, so the tip never leaves the row. */}
             <div
-                data-testid="waveform-grip-tip"
-                className={cn(
-                    'daw-floating-surface absolute whitespace-nowrap rounded-[5px] px-[7px] text-[11px] leading-[15px] text-text-primary',
-                    drag.tipSide === 'left' && '-translate-x-full'
-                )}
-                style={{ left: tipLeft, top: tipTop }}
+                data-testid="waveform-grip-tip-row"
+                className="absolute flex"
+                style={{ left: BEAT_LAYER_OFFSET, top: tipTop, width, clipPath }}
             >
-                {text}
+                <div
+                    data-testid="waveform-grip-tip-room"
+                    className="flex justify-end"
+                    style={{ flexBasis: `calc(${tipLeft}px - ${BEAT_LAYER_OFFSET})` }}
+                >
+                    {drag.tipSide === 'left' ? tip : null}
+                </div>
+                {drag.tipSide === 'right' ? tip : null}
             </div>
         </>
     );
@@ -204,7 +231,7 @@ const EndDragWithGrips = ({ end }: { end: () => void }): null => {
 
 type WaveformGripLayerInput = Pick<
     WaveformGripLayerProps,
-    'grips' | 'beatWidth' | 'height' | 'warp' | 'onContextMenu'
+    'grips' | 'beatWidth' | 'width' | 'height' | 'warp' | 'onContextMenu'
 > & {
     source: ReturnType<typeof useWaveformSource>;
 };
@@ -221,7 +248,6 @@ export const WaveformGripLayer = (input: WaveformGripLayerInput): ReactElement |
     const props: WaveformGripLayerProps = { ...input, clip, formatPosition, endLimit };
     const layout = resolveWaveformLayout(height);
     const labels = fadeLabels({ clip, beatWidth, layout }, fontRevision);
-    const squareTop = gripRect('fadeIn', { clip, beatWidth, layout }).top;
 
     return (
         <>
@@ -233,13 +259,13 @@ export const WaveformGripLayer = (input: WaveformGripLayerInput): ReactElement |
                         'absolute whitespace-nowrap bg-[var(--color-piano-roll-row)] px-0.5 text-[11px] leading-[14px] text-[var(--color-piano-roll-ink)]',
                         label.kind === 'fadeOut' && '-translate-x-full'
                     )}
-                    style={{ left: label.anchor, top: squareTop - 3.5 }}
+                    style={{ left: label.anchor, top: gripRect(label.kind, { clip, beatWidth, layout }).top - 3.5 }}
                 >
                     {label.text}
                 </span>
             ))}
             {GRIP_KINDS.map((kind) => <Grip key={kind} {...props} kind={kind} layout={layout} />)}
-            <DragReadout {...props} layout={layout} labelled={labels.map((label) => label.kind)} />
+            <DragReadout {...props} layout={layout} labels={labels} />
             <EndDragWithGrips end={grips.end} />
         </>
     );

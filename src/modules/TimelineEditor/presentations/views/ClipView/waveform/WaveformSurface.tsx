@@ -116,6 +116,7 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
                     source={source}
                     grips={grips}
                     beatWidth={beatWidth}
+                    width={viewport.size.width}
                     height={viewport.size.height}
                     warp={{ ...warpState, timeline }}
                     onContextMenu={onContextMenu}
