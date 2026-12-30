@@ -4,10 +4,13 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { configureAudioEngineRuntime } from '#/app/configureAudioEngineRuntime';
 import { configureOfflineRenderProjections } from '#/app/configureOfflineRenderProjections';
+import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { createOfflineWorkletRenderHarness } from '#/helpers/__tests__/offlineWorkletRenderHarness';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
@@ -135,7 +138,10 @@ describe('Bacteria saved crossover audio', () => {
             }
         }
         vi.stubGlobal('AudioWorkletNode', LiveWorkletNode);
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        registerKernelPorts();
         registerDeviceEnginePorts();
+        configureAudioEngineRuntime();
         registerProjectLifecycle();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         registerSupportingServicePorts();
