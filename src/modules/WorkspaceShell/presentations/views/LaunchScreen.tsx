@@ -58,7 +58,7 @@ export const LaunchScreen = ({ exiting }: LaunchScreenProps): ReactElement => {
             >
                 {flow.view === 'loading' ? (
                     // The wait is drawn for a dark ground in either theme.
-                    <div data-surface-theme="dark" className="flex min-h-full items-center justify-center bg-surface-app p-6">
+                    <div data-surface-theme="dark" className="flex min-h-full items-center justify-center bg-background p-6">
                         <LaunchLoadingView loadingName={flow.loadingName} quipIndex={flow.quipIndex} />
                     </div>
                 ) : (

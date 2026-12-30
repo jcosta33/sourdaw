@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { readStylesheet } from '../testing/readStylesheet';
-import { contrastRatio, mix, readThemeToken } from '../testing/themeTokens';
+import { contrastRatio, readThemeToken } from '../testing/themeTokens';
 
 const tokensStylesheet = readStylesheet('src/styles/tokens.css').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
 
@@ -37,8 +37,8 @@ const resolveScopedToken = (name: string): string => {
     return reference === undefined ? value : resolveScopedToken(reference);
 };
 
-const LAUNCH_CANVAS_BASE = '#0b0c0e';
-const LAUNCH_CANVAS_GLOW_PEAK = mix('#d97706', LAUNCH_CANVAS_BASE, 0.1);
+/** Every sheet the scope paints, from the ground of the launch screen's wait to a raised one. */
+const SCOPE_GROUNDS = ['--surface-deep', '--surface-base', '--surface-default', '--surface-raised'] as const;
 
 const REQUIRED_TOKENS = [
     '--color-foreground',
@@ -94,23 +94,27 @@ describe('dark surface scope', () => {
         }
     });
 
-    it('keeps text, choice, and accent tokens at 4.5:1 or higher on the launch canvas', () => {
+    it('keeps text, choice, and accent tokens at 4.5:1 or higher on the scoped sheets', () => {
         for (const token of TEXT_CONTRAST_TOKENS) {
             const color = resolveScopedToken(token);
-            expect(contrastRatio(color, LAUNCH_CANVAS_BASE), `${token} on base`).toBeGreaterThanOrEqual(4.5);
-            expect(contrastRatio(color, LAUNCH_CANVAS_GLOW_PEAK), `${token} on glow peak`).toBeGreaterThanOrEqual(4.5);
+            for (const ground of SCOPE_GROUNDS) {
+                const ratio = contrastRatio(color, resolveScopedToken(ground));
+                expect(ratio, `${token} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+            }
         }
     });
 
-    it('keeps focus ring tokens at 3:1 or higher on the launch canvas', () => {
+    it('keeps focus ring tokens at 3:1 or higher on the scoped sheets', () => {
         for (const token of FOCUS_CONTRAST_TOKENS) {
             const color = resolveScopedToken(token);
-            expect(contrastRatio(color, LAUNCH_CANVAS_BASE), `${token} on base`).toBeGreaterThanOrEqual(3);
-            expect(contrastRatio(color, LAUNCH_CANVAS_GLOW_PEAK), `${token} on glow peak`).toBeGreaterThanOrEqual(3);
+            for (const ground of SCOPE_GROUNDS) {
+                const ratio = contrastRatio(color, resolveScopedToken(ground));
+                expect(ratio, `${token} on ${ground}`).toBeGreaterThanOrEqual(3);
+            }
         }
     });
 
-    it('is applied to LaunchScreen root dialog', () => {
+    it('is applied to the LaunchScreen wait', () => {
         expect(launchScreenSource).toContain('data-surface-theme="dark"');
     });
 });

@@ -1605,7 +1605,7 @@ describe('AppShell', () => {
             expect(screen.queryByTestId('launch-screen')).not.toBeInTheDocument();
         });
 
-        it('should start the launch exit animation on initialization and unmount after 700 ms', () => {
+        it('should start the launch exit animation on initialization and unmount after 250 ms', () => {
             vi.useFakeTimers();
             projectState = createProjectState({ initialized: false, loading: false });
 
@@ -1619,7 +1619,7 @@ describe('AppShell', () => {
             expect(screen.getByTestId('launch-screen')).toHaveAttribute('data-exiting', 'true');
 
             act(() => {
-                vi.advanceTimersByTime(699);
+                vi.advanceTimersByTime(249);
             });
             expect(screen.getByTestId('launch-screen')).toBeInTheDocument();
 
