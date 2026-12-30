@@ -124,7 +124,7 @@ function observation({ goal, targetId, hash, side, context }: ObservationInput):
     }
     if (
         figures.length === 0 ||
-        figures.some((figure) => figure.value !== figures[0]?.value || figure.unit !== figures[0]?.unit)
+        figures.some((figure) => figure.value !== figures[0]?.value || figure.unit !== figures[0].unit)
     ) {
         return null;
     }
