@@ -57,6 +57,12 @@
     );
 }
 
+/* For the element that scrolls a device panel, when it can scroll at the window's opening size: it keeps the
+   scrollbar clear of the width handle where the window's body does not. Outside a device window it adds nothing. */
+@utility device-window-scroller {
+    margin-right: var(--device-window-scroll-room, 0px);
+}
+
 /* What stands under a device window's title row: its tab row and body. In a window 240px high or more this is
    not a box at all. In a lower one (238px inside its borders) it scrolls, so that the tab row scrolls away and
    leaves the content the whole area. Without a tab row there is nothing to scroll away and it stays no box. */
