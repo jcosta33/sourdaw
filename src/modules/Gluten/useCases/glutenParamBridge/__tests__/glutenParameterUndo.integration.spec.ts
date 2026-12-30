@@ -293,7 +293,7 @@ function installAbortAfterWriteHandler(abortContexts: (HandlerValidationContext 
                 return realHandler.prepareAbort?.(action, context) ?? null;
             },
             execute: (action, context) => {
-                realHandler.execute(action, context);
+                void realHandler.execute(action, context);
                 throw new Error('abort after write');
             },
         },

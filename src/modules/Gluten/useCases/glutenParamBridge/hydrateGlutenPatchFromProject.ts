@@ -173,7 +173,7 @@ function hydrateNumericFields(
 
 type HydrateDerivedFieldsInput = {
     patch: GlutenPatch;
-    encoded: Readonly<Record<string, unknown>>;
+    encoded: Readonly<Record<string, number>>;
     deviceType: string;
     deviceId: string;
     committedName: string | undefined;

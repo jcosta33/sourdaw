@@ -369,7 +369,7 @@ describe('Gluten complete editor through the real project action', () => {
             -9,
         ]);
 
-        await act(() => {
+        act(() => {
             setGlutenParamWithAudio('a', 'threshold', -9);
         });
         await waitFor(() => {
