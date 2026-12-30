@@ -650,7 +650,7 @@ describe('semantic light theme', () => {
             resolve(process.cwd(), 'src/modules/Preferences/presentations/views/preferencesShared.tsx'),
             'utf8'
         );
-        expect(preferencesSource).toContain('<DialogContent size="workspace">');
+        expect(preferencesSource).toMatch(/<DialogContent\b[^>]*\bsize="workspace"/u);
         const workspaceClass = /workspace:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
         expect(workspaceClass).not.toContain('bg-surface-raised');
         const sheetClass = /\bsheet:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';

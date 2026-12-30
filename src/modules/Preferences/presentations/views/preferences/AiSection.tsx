@@ -1,7 +1,5 @@
 import { type ReactElement, useState } from 'react';
 
-import { Sparkles } from 'lucide-react';
-
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawStatusDot } from '#/components/daw/DawStatusDot';
@@ -238,7 +236,7 @@ export const AiSection = (): ReactElement => {
     };
 
     return (
-        <PreferencesPage icon={<Sparkles className="size-4" />} title="AI">
+        <PreferencesPage title="AI">
             <FieldGroup label="AI execution backend">
                 <DawCompactSelect
                     value={selectedBackend}
