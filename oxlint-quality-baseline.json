@@ -1478,11 +1478,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/presentations/components/ChatComposer.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/presentations/hooks/useVoiceRecording.ts": {
         "eslint/max-lines-per-function": {
             "count": 2
