@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { utilityBody } from '#/styles/testing/controlSurfaces';
@@ -199,6 +199,62 @@ describe('a disabled key', () => {
         const icon = screen.getByTestId('icon');
         expect(greyed.some((rule) => button.matches(rule.selector))).toBe(true);
         expect(greyed.some((rule) => icon.matches(rule.selector))).toBe(true);
+    });
+});
+
+describe('an unavailable key', () => {
+    it('stays in the Tab order and takes no click', () => {
+        const onClick = vi.fn();
+        render(
+            <Button type="button" unavailable onClick={onClick}>
+                Export
+            </Button>
+        );
+
+        const button = screen.getByRole('button', { name: 'Export' });
+        button.focus();
+        fireEvent.click(button);
+
+        expect(button).toHaveFocus();
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).not.toHaveAttribute('disabled');
+        expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it('takes its click and claims nothing while it can be used', () => {
+        const onClick = vi.fn();
+        render(
+            <Button type="button" unavailable={false} onClick={onClick}>
+                Export
+            </Button>
+        );
+
+        const button = screen.getByRole('button', { name: 'Export' });
+        fireEvent.click(button);
+
+        expect(button).not.toHaveAttribute('aria-disabled');
+        expect(quietDeclarations(button).has('color')).toBe(false);
+        expect(onClick).toHaveBeenCalledOnce();
+    });
+
+    it('is drawn as a disabled key is: quiet, and flat on its sheet', () => {
+        render(
+            <>
+                <Button type="button" unavailable>
+                    Export
+                </Button>
+                <Button type="button" disabled>
+                    Delete
+                </Button>
+            </>
+        );
+
+        const unavailable = quietDeclarations(screen.getByRole('button', { name: 'Export' }));
+        const disabled = quietDeclarations(screen.getByRole('button', { name: 'Delete' }));
+        for (const property of ['color', '--tw-shadow', 'background-color']) {
+            expect(unavailable.get(property)).toBeDefined();
+            expect(unavailable.get(property)).toBe(disabled.get(property));
+        }
     });
 });
 

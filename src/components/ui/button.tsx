@@ -190,11 +190,15 @@ function Button({
     fullWidth,
     grow,
     lamp,
+    unavailable = false,
+    onClick,
     ...props
 }: ComponentProps<'button'> &
     ButtonLook &
     Pick<ButtonStyle, 'fullWidth' | 'grow' | 'lamp'> & {
         asChild?: boolean;
+        /** Can't be used yet, but stays in the Tab order: drawn like a disabled key, and takes no click. */
+        unavailable?: boolean;
     }) {
     const Comp = asChild ? Slot.Root : 'button';
 
@@ -203,6 +207,8 @@ function Button({
             data-slot="button"
             data-variant={variant}
             data-size={size}
+            data-unavailable={unavailable || undefined}
+            aria-disabled={unavailable || undefined}
             className={cn(
                 buttonVariants({ variant, size, fullWidth, grow, lamp }),
                 selectionClassName(variant, size, props),
@@ -211,6 +217,7 @@ function Button({
                 className
             )}
             {...props}
+            onClick={unavailable ? undefined : onClick}
         />
     );
 }
