@@ -269,7 +269,9 @@ impl ClapInstance {
         }
 
         let long_delay = value == 1.0;
-        let previous = self.long_delay_requested.swap(long_delay, Ordering::Relaxed);
+        let previous = self
+            .long_delay_requested
+            .swap(long_delay, Ordering::Relaxed);
         if previous == long_delay || self.host.is_null() {
             return;
         }
