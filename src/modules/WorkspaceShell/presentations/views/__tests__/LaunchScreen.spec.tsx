@@ -882,6 +882,27 @@ describe('LaunchScreen', () => {
         expect(back).toHaveFocus();
     });
 
+    it('stays on All projects, with the focus where it was, when the question a drop raises is declined', async () => {
+        const verdict = Promise.withResolvers<{ status: 'kept-open' }>();
+        mocks.importDroppedLaunchFiles.mockReturnValue(verdict.promise);
+        render(<LaunchScreen exiting={false} />);
+        act(() => {
+            eventBus.fire('dialog.openAllProjects');
+        });
+        const back = await screen.findByRole('button', { name: 'Back to home' });
+
+        fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
+            dataTransfer: { files: [new File(['audio'], 'drums.wav', { type: 'audio/wav' })] },
+        });
+        await act(async () => {
+            verdict.resolve({ status: 'kept-open' });
+            await verdict.promise;
+        });
+
+        expect(screen.getByRole('heading', { name: 'All projects' })).toBeInTheDocument();
+        expect(back).toHaveFocus();
+    });
+
     // ── Drag-and-drop visual feedback ─────────────────────────────────────────────
 
     it('keeps the drop highlight when the drag moves to a descendant of the dialog', () => {

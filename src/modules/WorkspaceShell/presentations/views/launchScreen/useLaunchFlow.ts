@@ -255,7 +255,8 @@ const createLaunchDropHandler = ({
         void (async () => {
             const result = await importDroppedLaunchFiles({ files, onReplacementApproved: showLoading });
             if (result.status === 'kept-open') {
-                setView('home');
+                // Only the wait is left: a question answered before it leaves the view as it was.
+                setView((current) => (current === 'loading' ? 'home' : current));
                 return;
             }
             if (result.status === 'unsupported') {
