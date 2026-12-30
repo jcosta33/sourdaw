@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
     reconcileSessionUndoForProject: vi.fn(),
     captureDurableDocumentWitness: vi.fn(() => 'document-witness'),
     captureProjectIdentity: vi.fn<() => string>(() => 'document-identity'),
+    captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
     executeAppAction: vi.fn<
         (
             action: unknown,
@@ -67,6 +68,7 @@ const mocks = vi.hoisted(() => ({
     >(() => Promise.resolve({ cancel: vi.fn(), publish: vi.fn() })),
     clearRuntimeCachedAudioBuffers: vi.fn(() => Promise.resolve()),
     resetAudioGraph: vi.fn(),
+    ensureAudioEngineInitialized: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     forgetProjectLatchedPedals: vi.fn(),
     compactProject: vi.fn(() => Promise.resolve()),
     restoreOriginalMedia: vi.fn(() => Promise.resolve()),
@@ -103,6 +105,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     importCachedAudioBuffers: mocks.importCachedAudioBuffers,
     clearRuntimeCachedAudioBuffers: mocks.clearRuntimeCachedAudioBuffers,
     resetAudioGraph: mocks.resetAudioGraph,
+    ensureAudioEngineInitialized: mocks.ensureAudioEngineInitialized,
     forgetProjectLatchedPedals: mocks.forgetProjectLatchedPedals,
     prepareCachedAudioBuffersFromIdb: mocks.prepareCachedAudioBuffersFromIdb,
     addMidiFxToStrip: vi.fn(),
@@ -160,7 +163,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     captureDurableDocumentWitness: mocks.captureDurableDocumentWitness,
     captureProjectMutationAuthorization: vi.fn<() => () => boolean>(() => () => false),
     captureProjectRevision: vi.fn(),
-    captureProjectRootIdentity: vi.fn<() => string>(() => 'root-identity'),
+    captureProjectRootIdentity: mocks.captureProjectRootIdentity,
     captureProjectIdentity: mocks.captureProjectIdentity,
     readOwnedProjectPublications: vi.fn(() => []),
     createCrdtDoc: vi.fn(),
@@ -275,6 +278,8 @@ describe('loadProject', () => {
         unsavedClosedTakes.acknowledgeAll();
         mocks.isTransportIdle.mockReturnValue(true);
         mocks.captureProjectIdentity.mockReturnValue('document-identity');
+        mocks.captureProjectRootIdentity.mockReturnValue('root-identity');
+        mocks.ensureAudioEngineInitialized.mockReset().mockResolvedValue(undefined);
         mocks.saveProject.mockImplementation(() => {
             unsavedClosedTakes.markSavedThrough(mocks.settledTakes.value);
             return Promise.resolve(true);
@@ -826,6 +831,38 @@ describe('loadProject', () => {
         expect(mocks.ensureTrackStrips.mock.invocationCallOrder[0]!).toBeGreaterThan(
             finalize.mock.invocationCallOrder[0]!
         );
+    });
+
+    it('does not rebuild a different project when engine readiness settles after a folder load', async () => {
+        let resolveReadiness: () => void = () => {};
+        const readiness = new Promise<void>((resolve) => {
+            resolveReadiness = resolve;
+        });
+        mocks.ensureAudioEngineInitialized.mockReturnValueOnce(readiness);
+        const finalize = vi.fn(() => Promise.resolve('finalized' as const));
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+
+        await expect(
+            loadProject({ directory, transaction: runProjectLoadTransaction(), explicit: true })
+        ).resolves.toBe(true);
+        await vi.waitFor(() => expect(mocks.ensureAudioEngineInitialized).toHaveBeenCalledOnce());
+        expect(mocks.ensureTrackStrips).not.toHaveBeenCalled();
+
+        mocks.captureProjectRootIdentity.mockClear().mockReturnValue('replacement-root');
+        resolveReadiness();
+        await vi.waitFor(() => expect(mocks.captureProjectRootIdentity).toHaveBeenCalledOnce());
+        expect(mocks.ensureTrackStrips).not.toHaveBeenCalled();
     });
 
     it('re-checks transport idle at the switch boundary and retries teardown until quiet', async () => {

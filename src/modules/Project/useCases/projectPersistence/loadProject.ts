@@ -3,12 +3,14 @@ import { batchStoreUpdates } from '#/infra/store/createStore';
 import { migrateTrimmedClipPassTakes } from '#/modules/Arrangement/useCases';
 import {
     clearRuntimeCachedAudioBuffers,
+    ensureAudioEngineInitialized,
     getAudioContext,
     prepareCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory, executeAppAction, reconcileSessionUndoForProject } from '#/modules/Command/useCases';
 import {
     captureDurableDocumentWitness,
+    captureProjectRootIdentity,
     compactProject,
     DOC_PREFIX_ROOT,
     getCrdtDoc,
@@ -17,6 +19,7 @@ import {
     startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
 import { migrateAbsoluteMidiNotes, readLegacyChordTrackMigration } from '#/modules/MIDI/useCases';
+import { ensureTrackStrips, isTransportIdle } from '#/modules/Transport/useCases';
 import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import { projectOriginalMediaPort } from '../../ports/projectOriginalMediaPort';
@@ -313,6 +316,7 @@ export async function loadProject({
         return false;
     }
 
+    const incomingRootIdentity = captureProjectRootIdentity();
     const preparedDirectoryAudio: PreparedDirectoryAudio | null = sourceOutcome.preparedDirectoryAudio;
     const replacedDirectory: ReplacedProject | null = sourceOutcome.replacedDirectory;
     let directoryResetFinalized = false;
@@ -439,6 +443,27 @@ export async function loadProject({
             // The durable bookmark already owns this folder; a later Save uses it
             // instead of asking for the folder again.
             rememberProjectDirectoryRoot(bootBinding.projectId, bootBinding.root);
+        }
+
+        if (directory && explicit && !directory.audioArrivesFromSession) {
+            const stillOwnsProject = () =>
+                isTransactionCurrent() && captureProjectRootIdentity() === incomingRootIdentity;
+            void Promise.resolve()
+                .then(() => ensureAudioEngineInitialized())
+                .then(() => {
+                    if (!stillOwnsProject() || !isTransportIdle()) {
+                        return;
+                    }
+                    const result = ensureTrackStrips();
+                    if (result.status === 'failed') {
+                        logger.warn('[loadProject] Incoming audio graph restoration failed:', result.reason);
+                    }
+                })
+                .catch((error: unknown) => {
+                    if (stillOwnsProject()) {
+                        logger.warn('[loadProject] Incoming audio graph restoration failed:', error);
+                    }
+                });
         }
 
         return true;
