@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, type RefObject }
 import { ArrowUp, Square } from 'lucide-react';
 
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type AgentExecutionMode } from '../../models/AgentExecutionMode';
@@ -129,12 +130,25 @@ function ModeSlot({
 function ModelSlot({
     llmAvailable,
     isCheckingLlmAvailability,
+    isGenerating,
     routeBadge,
-}: Pick<ChatComposerProps, 'llmAvailable' | 'isCheckingLlmAvailability' | 'routeBadge'>): ReactElement {
+}: Pick<
+    ChatComposerProps,
+    'llmAvailable' | 'isCheckingLlmAvailability' | 'isGenerating' | 'routeBadge'
+>): ReactElement {
     if (llmAvailable) {
-        // The pixel of padding keeps a badge key's focus ring inside the clipped cell.
+        // While answering, no width of its own makes a long model name truncate instead of moving Stop.
+        const answeringClassName = isGenerating ? 'w-0' : undefined;
+
+        // The pixel of padding, and an inward outline in forced colours, keep a badge key's focus ring unclipped.
         return (
-            <div className="flex h-[26px] min-w-0 flex-auto items-center overflow-hidden px-px *:min-w-0 *:shrink">
+            <div
+                className={cn(
+                    'flex h-[26px] min-w-0 flex-auto items-center overflow-hidden px-px *:min-w-0 *:shrink',
+                    'forced-colors:[&_button:focus-visible]:-outline-offset-2',
+                    answeringClassName
+                )}
+            >
                 {routeBadge}
             </div>
         );
@@ -185,10 +199,11 @@ export const ChatComposer = ({
                 isGenerating={isGenerating}
                 onExecutionModeChange={onExecutionModeChange}
             />
-            <div className="flex min-w-0 grow-[999] basis-auto gap-1.5">
+            <div className="flex min-w-0 grow-[999] basis-auto flex-wrap gap-1.5">
                 <ModelSlot
                     llmAvailable={llmAvailable}
                     isCheckingLlmAvailability={isCheckingLlmAvailability}
+                    isGenerating={isGenerating}
                     routeBadge={routeBadge}
                 />
                 <Button
