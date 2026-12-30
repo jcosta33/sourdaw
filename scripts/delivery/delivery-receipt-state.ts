@@ -5,7 +5,6 @@ import {
     sameExactDeliveryReceipt,
     sameManualTestReport,
     sameReceiptModeAndReport,
-    sameReportBearingReceipt,
     type DeliveryReceiptPayload,
 } from '../deliveryReceipt.ts';
 import { isAuthorBotNodeId } from '../githubAppIdentity.ts';
@@ -142,7 +141,7 @@ export function authoritativeEquivalentDeliveryReceipt(
         return undefined;
     }
     const newestPayload = assertDeliveryReceiptForHead(newest, pullRequest);
-    if (sameExactDeliveryReceipt(newestPayload, expected) || sameReportBearingReceipt(newestPayload, expected)) {
+    if (sameExactDeliveryReceipt(newestPayload, expected)) {
         return newest;
     }
     return undefined;

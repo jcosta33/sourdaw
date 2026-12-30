@@ -4950,7 +4950,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2372'),
             retryMergeStateStatus: 'CLEAN',
             expectedIssue: 2372,
-            expectedReceiptCount: 2,
+            expectedCiState: 'successful',
         },
         {
             label: 'body drift',
@@ -4958,7 +4958,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2373'),
             retryMergeStateStatus: 'CLEAN',
             expectedIssue: 2373,
-            expectedReceiptCount: 2,
+            expectedCiState: 'successful',
         },
         {
             label: 'CI drift',
@@ -4966,7 +4966,7 @@ describe('pull-request delivery', () => {
             retryBody: relationshipBody('Closes #2372'),
             retryMergeStateStatus: 'UNSTABLE',
             expectedIssue: 2372,
-            expectedReceiptCount: 1,
+            expectedCiState: 'unstable',
         },
     ] satisfies Array<{
         label: string;
@@ -4974,10 +4974,10 @@ describe('pull-request delivery', () => {
         retryBody: string;
         retryMergeStateStatus: 'CLEAN' | 'UNSTABLE';
         expectedIssue: number;
-        expectedReceiptCount: number;
+        expectedCiState: 'successful' | 'unstable';
     }>)(
         'restores the pre-final-fetch prepared authority when the final fetch throws before any snapshot, so a later $label retry can deliver',
-        ({ retryHead, retryBody, retryMergeStateStatus, expectedIssue, expectedReceiptCount }) => {
+        ({ retryHead, retryBody, retryMergeStateStatus, expectedIssue, expectedCiState }) => {
             const closes = relationshipBody('Closes #2372');
             const retryHeadCheckRuns =
                 retryMergeStateStatus === 'UNSTABLE'
@@ -5008,16 +5008,14 @@ describe('pull-request delivery', () => {
 
             deliverPullRequest(42, port, tracker);
 
-            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(expectedReceiptCount);
+            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
             expect(calls).toContain(`merge:42:${retryHead}`);
             expect(calls).toContain(`complete:${expectedIssue}`);
-            expect(receipts.map(({ id }) => id)).toEqual(
-                ['IC_delivery_42_1', 'IC_delivery_42_2'].slice(0, expectedReceiptCount)
-            );
+            expect(receipts.map(({ id }) => id)).toEqual(['IC_delivery_42_1', 'IC_delivery_42_2']);
             expect(persistedReceiptAuthority()).toEqual({
                 phase: 'terminal',
-                receiptId: `IC_delivery_42_${expectedReceiptCount}`,
-                receiptBody: visibleDeliveryReceiptBody(42, retryHead, retryBody, expectedIssue, 'successful'),
+                receiptId: 'IC_delivery_42_2',
+                receiptBody: visibleDeliveryReceiptBody(42, retryHead, retryBody, expectedIssue, expectedCiState),
                 postMergeValidation: persistedPostMergeValidation(retryHead, retryBody, expectedIssue),
             });
         }
@@ -7312,7 +7310,7 @@ describe('pull-request delivery', () => {
         ]);
     });
 
-    it('reuses the latest same-key report-bearing receipt when the advisory state changed', () => {
+    it('posts a fresh current receipt when the newest same-key receipt no longer matches the expected state', () => {
         const closes = relationshipBody('Closes #2372');
         const receipt = (
             id: string,
@@ -7338,9 +7336,13 @@ describe('pull-request delivery', () => {
 
         deliverPullRequest(42, port, tracker);
 
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
-        expect(receipts.map(({ id }) => id)).toEqual(['IC_delivery_42_v3_success', 'IC_delivery_42_v3_failed']);
-        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_v3_failed');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+        expect(receipts.map(({ id }) => id)).toEqual([
+            'IC_delivery_42_v3_success',
+            'IC_delivery_42_v3_failed',
+            'IC_delivery_42_3',
+        ]);
+        expect(receipts[2]?.body).toBe(visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'));
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
     });
@@ -7384,7 +7386,7 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 
-    it('keeps the staged report after a failed advisory observation becomes successful', () => {
+    it('appends a successful advisory retry after a failed observation for the same immutable delivery key', () => {
         const closes = relationshipBody('Closes #2372');
         const receipt = (id: string, observedCiState: 'successful' | 'failed'): DeliveryReceiptComment => ({
             id,
@@ -7404,8 +7406,7 @@ describe('pull-request delivery', () => {
 
         expect(calls).toContain('merge:42:head');
         expect(calls).toContain('complete:2372');
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(0);
-        expect(calls).toContain('receipt-authority:write:terminal:IC_failed');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
     });
 
     it('reuses a frozen successful advisory receipt across a later failed observation without posting a replacement', () => {
@@ -8647,9 +8648,15 @@ describe('pull-request delivery', () => {
         });
     });
 
-    it.each(['UNSTABLE', 'DIRTY'] as const)(
-        'keeps the staged manual report when the final same-head snapshot drifts to %s',
-        (finalMergeStateStatus) => {
+    it.each([
+        { finalMergeStateStatus: 'UNSTABLE', observedCiState: 'unstable' },
+        { finalMergeStateStatus: 'DIRTY', observedCiState: 'failed' },
+    ] satisfies Array<{
+        finalMergeStateStatus: 'UNSTABLE' | 'DIRTY';
+        observedCiState: 'unstable' | 'failed';
+    }>)(
+        'replaces the staged advisory receipt when the final same-head snapshot drifts to $finalMergeStateStatus',
+        ({ finalMergeStateStatus, observedCiState }) => {
             const closes = relationshipBody('Closes #2372');
             const finalHeadCheckRuns =
                 finalMergeStateStatus === 'UNSTABLE'
@@ -8666,21 +8673,22 @@ describe('pull-request delivery', () => {
 
             deliverPullRequest(42, port, tracker);
 
-            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
+            expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
             expect(calls.lastIndexOf('add-receipt:42')).toBeLessThan(calls.indexOf('merge:42:head'));
             expect(receipts.map((receipt) => receipt.body)).toEqual([
                 visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+                visibleDeliveryReceiptBody(42, 'head', closes, 2372, observedCiState),
             ]);
             expect(persistedReceiptAuthority()).toEqual({
                 phase: 'terminal',
-                receiptId: 'IC_delivery_42_1',
-                receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+                receiptId: 'IC_delivery_42_2',
+                receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, observedCiState),
                 postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
             });
         }
     );
 
-    it('recovers the original report receipt after advisory CI drift and a lost merge response', () => {
+    it('recovers the replacement advisory receipt after a final CI-drift restaging merge response is lost, without posting a third receipt', () => {
         const closes = relationshipBody('Closes #2372');
         const { port, calls, receipts, persistedReceiptAuthority, tracker } = fakePort({
             primary: [
@@ -8703,26 +8711,27 @@ describe('pull-request delivery', () => {
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(/merge response lost/i);
         expect(receipts.map((receipt) => receipt.body)).toEqual([
             visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+            visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
         ]);
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'prepared',
-            receiptId: 'IC_delivery_42_1',
-            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
             postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
         });
         expect(calls).not.toContain('complete:2372');
 
         deliverPullRequest(42, port, tracker);
 
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
-        expect(calls).toContain('receipt-authority:read:prepared:IC_delivery_42_1');
-        expect(calls).toContain('receipt-authority:write:merge-authorized:IC_delivery_42_1');
-        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_1');
+        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(2);
+        expect(calls).toContain('receipt-authority:read:prepared:IC_delivery_42_2');
+        expect(calls).toContain('receipt-authority:write:merge-authorized:IC_delivery_42_2');
+        expect(calls).toContain('receipt-authority:write:terminal:IC_delivery_42_2');
         expect(calls).toContain('complete:2372');
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'terminal',
-            receiptId: 'IC_delivery_42_1',
-            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'successful'),
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: visibleDeliveryReceiptBody(42, 'head', closes, 2372, 'unstable'),
             postMergeValidation: persistedPostMergeValidation('head', closes, 2372),
         });
     });

@@ -349,10 +349,6 @@ export function sameReceiptModeAndReport(left: DeliveryReceiptPayload, right: De
     return sameDeliveryReceiptMode(left, right) && sameManualTestReport(left, right);
 }
 
-export function sameReportBearingReceipt(left: DeliveryReceiptPayload, right: DeliveryReceiptPayload): boolean {
-    return right.manualTestReport !== undefined && sameReceiptModeAndReport(left, right);
-}
-
 export function receiptHasReport(body: string | undefined): boolean {
     return body !== undefined && parseDeliveryReceipt(body)?.manualTestReport !== undefined;
 }
