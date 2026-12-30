@@ -298,11 +298,11 @@ describe('LevainPanel', () => {
     it.each([
         ['Next instrument', 'violin-1', 'Solo Violin'],
         ['Previous instrument', 'marimba', 'Marimba'],
-    ])('shows the id of an unlisted instrument and takes %s to %s', (key, instrumentId, name) => {
+    ])('names the unlisted harp and takes %s to %s', (key, instrumentId, name) => {
         panelState = stateFor('harp');
         render(<LevainPanel deviceId="test-device" />);
         const slot = screen.getByRole('group', { name: 'Instrument' });
-        expect(within(slot).getByText('harp')).toBeInTheDocument();
+        expect(within(slot).getByText('Harp')).toBeInTheDocument();
 
         fireEvent.click(within(slot).getByRole('button', { name: key }));
 
@@ -323,7 +323,7 @@ describe('LevainPanel', () => {
         fireEvent.change(within(list).getByRole('searchbox', { name: 'Search Levain instruments' }), {
             target: { value: 'harp' },
         });
-        expect(within(list).getByText('No instruments match.')).toBeInTheDocument();
+        expect(within(list).getByRole('status')).toHaveTextContent('No instruments match.');
     });
 
     it('loads the instrument chosen from the list', () => {
@@ -399,7 +399,7 @@ describe('LevainPanel', () => {
         const dynamics = screen.getByRole('slider', { name: 'Dynamics' });
 
         fireEvent.change(search, { target: { value: 'no such instrument' } });
-        expect(within(list).getByText('No instruments match.')).toBeInTheDocument();
+        expect(within(list).getByRole('status')).toHaveTextContent('No instruments match.');
         expect(screen.getByRole('searchbox', { name: 'Search Levain instruments' })).toBe(search);
         fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
         fireEvent.click(within(list).getByRole('button', { name: 'Cellos' }));

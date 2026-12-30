@@ -55,6 +55,9 @@ const INSTRUMENT_GROUPS: readonly { category: string; presets: readonly LevainIn
 
 const INSTRUMENTS = INSTRUMENT_GROUPS.flatMap((group) => group.presets);
 
+/** A saved project can hold one of these, so it is still named, but it is neither listed nor stepped to. */
+const NAMES_WITHOUT_RECORDINGS: Partial<Record<InstrumentId, string>> = { harp: 'Harp' };
+
 const INSTRUMENT_LIST_WORDS = {
     openKey: 'Instruments',
     searchPlaceholder: 'Find an instrument',
@@ -101,7 +104,8 @@ export const LevainPanelHeader = ({
     panelId,
     onSelectTab,
 }: LevainPanelHeaderProps): ReactElement => {
-    const name = INSTRUMENTS.find((instrument) => instrument.id === instrumentId)?.name ?? instrumentId;
+    const listedName = INSTRUMENTS.find((instrument) => instrument.id === instrumentId)?.name;
+    const name = listedName ?? NAMES_WITHOUT_RECORDINGS[instrumentId] ?? instrumentId;
     const choose = (instrument: LevainInstrument | undefined): void => {
         if (instrument) {
             void loadInstrument(deviceId, instrument.id, instrument.name);

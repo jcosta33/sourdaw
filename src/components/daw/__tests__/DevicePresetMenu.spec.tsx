@@ -148,7 +148,7 @@ describe('DevicePresetMenu', () => {
 
         search(list, 'no such row');
 
-        expect(within(list).getByText('No presets match your search.')).toBeVisible();
+        expect(within(list).getByRole('status')).toHaveTextContent('No presets match your search.');
         expect(within(list).getByText('0 presets')).toBeVisible();
     });
 
@@ -188,7 +188,7 @@ describe('DevicePresetMenu', () => {
         expect(within(list).getByText('1 voice')).toBeVisible();
 
         fireEvent.change(field, { target: { value: 'no such row' } });
-        expect(within(list).getByText('No voices match.')).toBeVisible();
+        expect(within(list).getByRole('status')).toHaveTextContent('No voices match.');
     });
 
     it('reports the chosen row by its id and stays open', () => {
