@@ -217,10 +217,10 @@ function parseCheckoutIdentity(value: unknown): CheckoutIdentity | undefined {
     try {
         parsed = JSON.parse(value);
     } catch (error) {
-        if (!(error instanceof SyntaxError)) {
-            throw error;
+        if (error instanceof SyntaxError || error instanceof RangeError) {
+            return undefined;
         }
-        return undefined;
+        throw error;
     }
     if (!Array.isArray(parsed) || parsed.length !== 3) {
         return undefined;
