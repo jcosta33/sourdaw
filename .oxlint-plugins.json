@@ -546,7 +546,6 @@
                 "src/modules/Command/useCases/parseVersionedCommandEnvelope.ts",
                 "src/modules/Command/useCases/prepareCommandBatchPreflight.ts",
                 "src/modules/Command/useCases/previewVersionedCommandBatchEnvelope.ts",
-                "src/modules/Command/useCases/reconcileProjectCommandBatchEffects.ts",
                 "src/modules/Command/useCases/redo.ts",
                 "src/modules/Command/useCases/refreshVersionedCommandBatchForApproval.ts",
                 "src/modules/Command/useCases/versionedCommandArgumentKeys.ts",
