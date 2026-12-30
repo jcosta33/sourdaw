@@ -127,7 +127,7 @@ function voiceOtherReceiver(input: LiveNoteOnInput, receiver: LiveNoteReceiver):
 }
 
 function voiceFermenterKey(input: LiveNoteOnInput, device: Device, scaleVelocity: (velocity: number) => number): void {
-    const { noteData, velocity, dispatchFrame, channel, strip } = input;
+    const { noteData, note, velocity, dispatchFrame, channel, strip } = input;
     const deviceNode = resolveDeviceNode(strip, {
         deviceId: device.id,
         type: device.type,
@@ -140,7 +140,7 @@ function voiceFermenterKey(input: LiveNoteOnInput, device: Device, scaleVelocity
 }
 
 function voiceGrandBouleKey(input: LiveNoteOnInput, device: Device, scaleVelocity: (velocity: number) => number): void {
-    const { noteData, velocity, dispatchFrame, channel, strip, deps } = input;
+    const { noteData, note, velocity, dispatchFrame, channel, strip, deps } = input;
     const deviceNode = resolveDeviceNode(strip, {
         deviceId: device.id,
         type: device.type,
@@ -162,7 +162,7 @@ function voiceGrandBouleKey(input: LiveNoteOnInput, device: Device, scaleVelocit
 }
 
 function voiceLevainKey(input: LiveNoteOnInput, device: Device, scaleVelocity: (velocity: number) => number): void {
-    const { noteData, velocity, dispatchFrame, channel, strip } = input;
+    const { noteData, note, velocity, dispatchFrame, channel, strip } = input;
     const deviceNode = resolveDeviceNode(strip, { deviceId: device.id, type: device.type });
     if (deviceNode?.levainControls?.ready) {
         deviceNode.levainControls.noteOn(note, scaleVelocity(velocity), dispatchFrame, channel);
@@ -172,7 +172,7 @@ function voiceLevainKey(input: LiveNoteOnInput, device: Device, scaleVelocity: (
 }
 
 function voiceCrumbsKey(input: LiveNoteOnInput, device: Device, scaleVelocity: (velocity: number) => number): void {
-    const { noteData, velocity, dispatchFrame, channel, strip } = input;
+    const { noteData, note, velocity, dispatchFrame, channel, strip } = input;
     const deviceNode = resolveDeviceNode(strip, { deviceId: device.id, type: device.type });
     if (deviceNode?.crumbsControls?.ready) {
         deviceNode.crumbsControls.noteOn(note, scaleVelocity(velocity), dispatchFrame, {
