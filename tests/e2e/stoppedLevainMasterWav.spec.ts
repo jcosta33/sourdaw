@@ -23,8 +23,7 @@ const CLEANUP_HEADROOM_MS = 30_000;
 
 declare global {
     var stoppedLevainWavWitness:
-        | { playing: boolean; recording: boolean; moved: boolean; unsubscribe: () => void }
-        | undefined;
+        { playing: boolean; recording: boolean; moved: boolean; unsubscribe: () => void } | undefined;
 }
 
 async function prepareFixture(page: Page) {
@@ -237,9 +236,7 @@ async function exportWav(page: Page, path: string) {
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
         capture.assertHealthy();
         const failed = dialog.getByText(/Export failed/);
-        await expect
-            .poll(async () => settled || (await failed.isVisible()), { timeout: EXPORT_TIMEOUT_MS })
-            .toBe(true);
+        await expect.poll(async () => settled || (await failed.isVisible()), { timeout: EXPORT_TIMEOUT_MS }).toBe(true);
         capture.assertHealthy();
         if (await failed.isVisible()) {
             throw new Error(await failed.innerText());
@@ -334,7 +331,10 @@ test('stopped Levain Master mutes and restores cello in delivered WAV while its 
             expect(levels[1][channel], 'muted cello energy').toBeLessThan(0.000001);
             expect(levels[2][channel], 'restored cello energy').toBeGreaterThan(0.0001);
             expect(Math.abs(levels[2][channel] / levels[0][channel] - 1), 'restored cello level').toBeLessThan(0.001);
-            for (const [beat, sign] of [[2.5, 1], [3.5, -1]]) {
+            for (const [beat, sign] of [
+                [2.5, 1],
+                [3.5, -1],
+            ]) {
                 const center = Math.round(beat * FRAMES_PER_BEAT);
                 for (let frame = center - 64; frame < center + 64; frame++) {
                     const reference = active.channels[channel][frame];
