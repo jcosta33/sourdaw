@@ -19,7 +19,9 @@ type DawFoldRowProps = ClosedProps<{
 
 const ROW_CLASS_NAME = cn(
     'flex h-[26px] w-full cursor-pointer items-center gap-[7px] text-left text-xs text-text-secondary hover:text-text-primary',
-    FOCUS_ROW_CLASS_NAME
+    FOCUS_ROW_CLASS_NAME,
+    // The arrow sits at the row's left edge, so a line inside the row would cross it.
+    'focus-visible:outline-offset-1'
 );
 
 export const DawFoldRow = ({ label, value, expanded, onExpandedChange, panelId }: DawFoldRowProps): ReactElement => {

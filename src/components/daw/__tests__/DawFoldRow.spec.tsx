@@ -50,6 +50,12 @@ describe('DawFoldRow', () => {
         expect(row).not.toHaveAttribute('aria-controls');
     });
 
+    it('draws the row 26px high', () => {
+        render(<Harness onExpandedChange={vi.fn()} />);
+
+        expect(screen.getByRole('button')).toHaveClass('h-[26px]');
+    });
+
     it('does not accept styling', () => {
         const props = { label: 'Timing', expanded: false, onExpandedChange: vi.fn(), panelId: 'panel' };
 

@@ -35,7 +35,7 @@ const FORCED_CHOSEN_CLASS_NAME =
 const chipColor = (color: string): string => `color-mix(in oklab, ${color} 85%, var(--color-track-strip-mix))`;
 
 export const DawSwatchRow = ({ colors, value, onChange, spread = false }: DawSwatchRowProps): ReactElement => (
-    <div className={spread ? 'flex justify-between' : 'flex flex-wrap gap-1'}>
+    <div className={spread ? 'flex justify-between gap-1' : 'flex flex-wrap gap-1'}>
         {colors.map((color) => (
             <button
                 key={color.value}

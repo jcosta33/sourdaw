@@ -37,6 +37,8 @@ describe('DawSwatchRow', () => {
 
         expect(screen.getByRole('button', { name: 'Cream' })).toHaveClass(
             'forced-colors:outline-solid',
+            'forced-colors:aria-pressed:before:absolute',
+            'forced-colors:aria-pressed:before:outline-solid',
             'forced-colors:aria-pressed:before:outline-2',
             'forced-colors:aria-pressed:before:outline-[Highlight]'
         );
@@ -100,9 +102,8 @@ describe('DawSwatchRow', () => {
         render(<DawSwatchRow colors={COLORS} value={undefined} onChange={vi.fn()} spread />);
 
         const row = screen.getByRole('button', { name: 'Navy' }).parentElement;
-        expect(row).toHaveClass('justify-between');
+        expect(row).toHaveClass('justify-between', 'gap-1');
         expect(row).not.toHaveClass('flex-wrap');
-        expect(row).not.toHaveClass('gap-1');
     });
 
     it('draws a thin inner line on the default chip alone, and only while it is not chosen', () => {

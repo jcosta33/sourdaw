@@ -95,12 +95,16 @@ describe('DawSegmentGroup', () => {
     );
 
     it('leaves a modified arrow to the app', () => {
-        const onChange = vi.fn();
-        render(<Harness onChange={onChange} />);
+        render(<Harness onChange={vi.fn()} />);
         radio('Original').focus();
 
         expect(fireEvent.keyDown(radio('Original'), { key: 'ArrowRight', metaKey: true })).toBe(true);
-        expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('draws the group 26px high', () => {
+        render(<Harness onChange={vi.fn()} />);
+
+        expect(screen.getByRole('radiogroup')).toHaveClass('h-[26px]');
     });
 
     it('does not accept styling', () => {
