@@ -16,6 +16,7 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { InspectorTitleRow } from '../../components/Inspector/InspectorTitleRow';
 import { MetaText } from '../../components/Inspector/MetaText';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
+import { TITLE_BUTTON_CLASS_NAME, TITLE_FIELD_CLASS_NAME } from '../../components/Inspector/titleControlClassNames';
 
 type TrackHeaderSectionProps = {
     track: Track;
@@ -38,9 +39,9 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
     const isFreezing = track.freezeState.status === 'freezing';
     const isStale = track.freezeState.status === 'stale';
 
-    // The master's name and colour are fixed, so it has a title and nothing to edit.
+    // The master's name and colour are fixed, so it has a title, a neutral strip and nothing to edit.
     if (track.kind === 'master') {
-        return <InspectorTitleRow title={<span className="block truncate">{track.name}</span>} color={track.color} />;
+        return <InspectorTitleRow title={<span className="block truncate">{track.name}</span>} />;
     }
 
     const commitName = (): void => {
@@ -148,7 +149,11 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
         if (track.kind === 'folder' || track.kind === 'vca') {
             return null;
         }
-        return <Row gap={2}>{renderFreezeStatus()}</Row>;
+        return (
+            <Row gap={2} className="ml-auto">
+                {renderFreezeStatus()}
+            </Row>
+        );
     };
 
     const renderName = (): ReactElement => {
@@ -167,7 +172,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                         }
                     }}
                     size="micro"
-                    className="-my-0.5 w-full"
+                    className={TITLE_FIELD_CLASS_NAME}
                     aria-label={`Track name for ${track.name}`}
                     autoFocus
                 />
@@ -177,7 +182,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
             <Button
                 variant="bare"
                 size="bare"
-                className="-my-1 h-7 w-full justify-start rounded-micro text-base leading-5 text-text-primary"
+                className={TITLE_BUTTON_CLASS_NAME}
                 onClick={() => {
                     setEditingName(true);
                     setNameValue(track.name);
@@ -200,11 +205,13 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                 color={track.color}
             />
 
-            <SurfaceCard className="space-y-3">
-                {freezeControls === null ? null : <Row justify="end">{freezeControls}</Row>}
-
-                <Stack gap={1.5} className="pt-1">
-                    <MetaText className="block">Color</MetaText>
+            <SurfaceCard>
+                <Stack gap={1.5}>
+                    {/* Freeze shares the label's line, and takes its own when the panel is too narrow. */}
+                    <Row gap={2} wrap>
+                        <MetaText>Color</MetaText>
+                        {freezeControls}
+                    </Row>
                     <Row align="stretch" wrap gap={1}>
                         {TRACK_COLOR_PRESETS.map((context) => (
                             <Button

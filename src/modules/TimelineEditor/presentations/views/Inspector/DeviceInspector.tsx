@@ -159,14 +159,15 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
         <InspectorBody className="@container">
             <div
                 data-testid="device-inspector-header"
-                className="sticky top-0 z-10 -mx-[11px] -mt-[13px] -mb-2 bg-(--surface-plate-top) px-[11px] pt-[13px] pb-2"
+                className="sticky top-0 z-10 -mx-[11px] -mt-[13px] -mb-2 border-b border-border-soft bg-(--surface-plate-top) px-[11px] pt-[13px] pb-[7px]"
             >
                 <InspectorDetailHeader
                     title={<span className="block truncate">{device.name}</span>}
                     onBack={onBack}
                     backLabel="Back to track"
                     parentName={track?.name}
-                    color={track?.color}
+                    // The master's strip stays neutral, whatever colour its track stores.
+                    color={track?.kind === 'master' ? undefined : track?.color}
                     kind={pluginFormat}
                     actions={
                         // The 28px switch lies on the 20px title line, keeping its whole hit target.

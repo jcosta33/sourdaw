@@ -28,11 +28,11 @@ export const InspectorDetailHeader = ({
     actions,
 }: InspectorDetailHeaderProps): ReactElement => (
     <Stack gap={2} align="start">
-        {/* The 20px target lies on the 16px line it is drawn on. */}
+        {/* The 20px target lies on the 16px line it is drawn on, and its ring clears the last letter. */}
         <Button
             variant="bare"
             size="bare"
-            className="-my-0.5 -ml-1 h-5 max-w-full gap-[5px] rounded-micro text-[11px] leading-4 text-text-tertiary hover:text-text-primary"
+            className="-my-0.5 -ml-1 h-5 max-w-full gap-[5px] rounded-micro pr-1 text-[11px] leading-4 text-text-tertiary hover:text-text-primary"
             onClick={onBack}
             aria-label={parentName === undefined ? backLabel : `${backLabel} ${parentName}`}
         >

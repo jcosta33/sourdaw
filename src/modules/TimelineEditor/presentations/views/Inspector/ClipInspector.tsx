@@ -20,6 +20,7 @@ import { ControlHeader } from '../../components/Inspector/ControlHeader';
 import { InsetPanel } from '../../components/Inspector/InsetPanel';
 import { InspectorBody } from '../../components/Inspector/InspectorBody';
 import { InspectorDetailHeader } from '../../components/Inspector/InspectorDetailHeader';
+import { TITLE_BUTTON_CLASS_NAME, TITLE_FIELD_CLASS_NAME } from '../../components/Inspector/titleControlClassNames';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
 import { ClipAudioAiSection } from './ClipAudioAiSection';
@@ -222,7 +223,7 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                                 }
                             }}
                             size="micro"
-                            className="-my-0.5 w-full"
+                            className={TITLE_FIELD_CLASS_NAME}
                             aria-label={`Rename clip ${clip.name}`}
                             autoFocus
                         />
@@ -230,7 +231,7 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                         <Button
                             variant="bare"
                             size="bare"
-                            className="-my-1 h-7 w-full justify-start rounded-micro text-base leading-5 text-text-primary"
+                            className={TITLE_BUTTON_CLASS_NAME}
                             onDoubleClick={startRename}
                             onClick={(event) => {
                                 // Enter and Space click with no pointer detail; a mouse renames on double-click.

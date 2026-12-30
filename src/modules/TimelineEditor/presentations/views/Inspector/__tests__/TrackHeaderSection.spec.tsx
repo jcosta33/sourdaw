@@ -30,6 +30,7 @@ vi.mock('#/components/daw/DawCompactInput', () => ({
         onBlur,
         onKeyDown,
         autoFocus,
+        className,
         'aria-label': ariaLabel,
     }: {
         value: string;
@@ -37,10 +38,12 @@ vi.mock('#/components/daw/DawCompactInput', () => ({
         onBlur?: () => void;
         onKeyDown?: (e: React.KeyboardEvent) => void;
         autoFocus?: boolean;
+        className?: string;
         'aria-label'?: string;
     }) => (
         <input
             data-testid="compact-input"
+            className={className}
             value={value}
             onChange={onChange}
             onBlur={onBlur}
@@ -138,6 +141,54 @@ describe('TrackHeaderSection', () => {
         render(<TrackHeaderSection track={masterTrack} />);
         expect(screen.getByRole('heading', { name: 'Master' })).toBeInTheDocument();
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('leaves the master strip neutral whatever colour its track stores', () => {
+        render(<TrackHeaderSection track={{ ...mockTrack, name: 'Master', kind: 'master' }} />);
+        const strip = screen.getByRole('heading').previousElementSibling;
+        expect(strip).toHaveClass('track-row-strip');
+        expect(strip?.getAttribute('style')).toBeNull();
+    });
+
+    it('gives the title button and the rename field the same type and sides', () => {
+        render(<TrackHeaderSection track={mockTrack} />);
+        const button = screen.getByRole('button', { name: 'Rename track: Test Track' });
+        expect(button).toHaveClass('-mx-1', 'px-1', 'text-base', 'leading-5');
+
+        fireEvent.click(button);
+        const field = screen.getByRole('textbox', { name: 'Track name for Test Track' });
+        expect(field).toHaveClass('-mx-1', 'px-1', 'text-base', 'leading-5', 'block', 'h-6', '-my-0.5', 'py-0');
+    });
+
+    it.each(['audio', 'midi', 'bus'] as const)('puts Freeze on the Color line of a %s track', (kind) => {
+        render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
+        const colorLine = screen.getByText('Color').parentElement;
+        const freeze = screen.getByRole('button', { name: 'Freeze' });
+        const firstSwatch = screen.getByRole('button', { name: 'Set color #ff0000' });
+
+        expect(colorLine).toContainElement(freeze);
+        expect(freeze.compareDocumentPosition(firstSwatch)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it.each(['folder', 'vca'] as const)('draws the Color line of a %s track with no button on it', (kind) => {
+        render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
+        const colorLine = screen.getByText('Color').parentElement;
+
+        expect(screen.queryByRole('button', { name: 'Freeze' })).not.toBeInTheDocument();
+        expect(colorLine?.children).toHaveLength(1);
+        expect(screen.getAllByLabelText(/Set color/i)).toHaveLength(3);
+    });
+
+    it('keeps the freeze progress and its cancel on the Color line while rendering', () => {
+        const freezingTrack = {
+            ...mockTrack,
+            freezeState: { status: 'freezing' as const, renderProgress: 0.4 },
+        };
+        render(<TrackHeaderSection track={freezingTrack} />);
+        const colorLine = screen.getByText('Color').parentElement;
+
+        expect(colorLine).toContainElement(screen.getByRole('button', { name: 'Cancel' }));
+        expect(colorLine).toHaveTextContent('40%');
     });
 
     it('should render without crashing', () => {
