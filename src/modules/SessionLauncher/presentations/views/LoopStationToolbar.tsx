@@ -33,6 +33,8 @@ function FixedLoopLengthField({ bars }: { bars: number }): ReactElement {
     }
     const commit = (input: HTMLInputElement): void => {
         const draft = toDraft(setFixedLoopLength(input.valueAsNumber));
+        // Text that is no number reads as blank, so the blank draft alone would never overwrite it.
+        input.value = draft;
         setField((current) => ({ ...current, draft }));
     };
 
@@ -57,7 +59,7 @@ function FixedLoopLengthField({ bars }: { bars: number }): ReactElement {
                     }
                 }}
                 className="h-[26px] w-[58px] px-[9px] text-dense placeholder:text-text-primary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-                aria-label="Fixed loop length in bars (0 = manual)"
+                aria-label="Fixed loop length in bars (0 = Auto)"
             />
             <span>bars</span>
         </Row>

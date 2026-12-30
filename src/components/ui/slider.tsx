@@ -8,6 +8,22 @@ import { cn } from '#/utils/Styles/cn';
 
 import { useSliderGesture } from './slider-gesture';
 
+function computeValues(
+    value: number[] | undefined,
+    defaultValue: number[] | undefined,
+    min: number,
+    max: number
+): number[] {
+    if (value !== null && value !== undefined) {
+        return Array.isArray(value) ? value : [value];
+    }
+    if (defaultValue !== null && defaultValue !== undefined) {
+        return Array.isArray(defaultValue) ? defaultValue : [defaultValue];
+    }
+    // No value provided — single thumb at midpoint
+    return [Math.round((min + max) / 2)];
+}
+
 function Slider({
     className,
     trackClassName,
@@ -34,17 +50,7 @@ function Slider({
     rangeClassName?: string;
     thumbClassName?: string;
 }) {
-    const computeValues = (): number[] => {
-        if (value !== null && value !== undefined) {
-            return Array.isArray(value) ? value : [value];
-        }
-        if (defaultValue !== null && defaultValue !== undefined) {
-            return Array.isArray(defaultValue) ? defaultValue : [defaultValue];
-        }
-        // No value provided — single thumb at midpoint
-        return [Math.round((min + max) / 2)];
-    };
-    const _values = computeValues();
+    const _values = computeValues(value, defaultValue, min, max);
     const gesture = useSliderGesture({
         onValueChange,
         onValueCommit,

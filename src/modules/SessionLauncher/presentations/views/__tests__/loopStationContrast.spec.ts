@@ -101,10 +101,12 @@ function playingGround(theme: Theme, trackColor: string | null): string {
         /^color-mix\( ?in oklab, var\(--loop-cell-color\) var\((?<share>--[\w-]+)\), transparent ?\)$/u
     );
 
-    const track =
-        trackColor === NO_COLOR
-            ? parse(readThemeToken(theme, cellColor.fallback ?? ''))
-            : limitChroma(parse(trackColor), Number.parseFloat(readThemeToken(theme, shown.limit ?? '')));
+    let track: Rgba;
+    if (trackColor === NO_COLOR) {
+        track = parse(readThemeToken(theme, cellColor.fallback ?? ''));
+    } else {
+        track = limitChroma(parse(trackColor), Number.parseFloat(readThemeToken(theme, shown.limit ?? '')));
+    }
     const tint = mixOklab(track, percent(cellColor.weight ?? ''), parse(readThemeToken(theme, cellColor.base ?? '')));
     return mix(toHex(tint), surface(theme), percent(readThemeToken(theme, background.share ?? '')));
 }

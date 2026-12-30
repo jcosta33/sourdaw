@@ -25,7 +25,7 @@ async function openTab(page: Page, tabId: string): Promise<void> {
 
 async function recordFirstPass(page: Page): Promise<void> {
     const region = page.getByRole('region', { name: 'Loop station' });
-    await region.getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}` }).click();
+    await region.getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}` }).click();
     const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}` });
     await record.click();
     await expect(region.getByText('Recording', { exact: true })).toBeVisible();

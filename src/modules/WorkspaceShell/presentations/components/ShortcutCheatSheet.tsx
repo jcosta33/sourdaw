@@ -103,10 +103,10 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     {
         title: 'Loop Station (arm keys first)',
         shortcuts: [
-            { keys: '1 … 8', description: 'Play row 1, audio tracks 1–8' },
-            { keys: 'Q … I', description: 'Play row 2, audio tracks 1–8' },
-            { keys: 'A … K', description: 'Play row 3, audio tracks 1–8' },
-            { keys: 'Z … ,', description: 'Play row 4, audio tracks 1–8' },
+            { keys: '1 … 8', description: 'Play row 1, columns 1–8' },
+            { keys: 'Q … I', description: 'Play row 2, columns 1–8' },
+            { keys: 'A … K', description: 'Play row 3, columns 1–8' },
+            { keys: 'Z … ,', description: 'Play row 4, columns 1–8' },
             { keys: '⇧ pad', description: 'Record / re-record slot' },
             { keys: 'Esc', description: 'Stop all loop slots' },
         ],

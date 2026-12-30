@@ -13,10 +13,6 @@ import { type LoopSlot } from '../../stores/loopStationStore';
 import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { type CellFocusTarget } from '../helpers/describeLoopSlotCell';
 
-// The shared popover sets the outline style to none, so the ring sets it back.
-const KEYBOARD_OPEN_RING =
-    'focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-solid focus-visible:outline-ring';
-
 type FeedbackProps = {
     label: string;
     feedback: number;
@@ -227,8 +223,11 @@ export const LoopSlotMoreMenu = ({
 }: LoopSlotMoreMenuProps): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
     const canRedo = slot.overdubHistory === 'redo';
-    const { contentRef, isPointerPress, notePress, noteClearing, onOpenAutoFocus, onCloseAutoFocus } =
-        useMoreMenuFocus(slot.id, offersStop || canRedo, focusTargetRef);
+    const { contentRef, isPointerPress, notePress, noteClearing, onOpenAutoFocus, onCloseAutoFocus } = useMoreMenuFocus(
+        slot.id,
+        offersStop || canRedo,
+        focusTargetRef
+    );
     const hasLayers = slot.layers.length > 0;
     const menuLabel = `More actions for slot ${slotNumber} on ${trackName}`;
 
@@ -245,7 +244,7 @@ export const LoopSlotMoreMenu = ({
                 ref={contentRef}
                 aria-label={menuLabel}
                 align="start"
-                className={cn('w-[212px] p-[5px]', !isPointerPress && KEYBOARD_OPEN_RING)}
+                className={cn('w-[212px] p-[5px]', !isPointerPress && 'daw-sheet-focus')}
                 data-loop-menu={slot.id}
                 data-menu-track={slot.trackId}
                 data-row={slot.row}

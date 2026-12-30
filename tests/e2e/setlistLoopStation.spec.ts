@@ -46,7 +46,7 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
             await expect(grid).toBeVisible({ timeout: 5000 });
 
             // The create-row control is present and clickable.
-            const create = page.getByRole('button', { name: /Create loop slot row/i });
+            const create = page.getByRole('button', { name: /New slot, row/i });
             await expect(create.first()).toBeVisible();
         });
 

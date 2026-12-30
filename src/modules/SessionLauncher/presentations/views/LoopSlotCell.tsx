@@ -259,7 +259,7 @@ export const LoopSlotCell = ({
                     onClear={() => clearHere(slot.id)}
                 />
             ) : (
-                <NewSlotKey label={`Create loop slot row ${slotNumber} on ${trackName}`} onPress={createHere} />
+                <NewSlotKey label={`New slot, row ${slotNumber} on ${trackName}`} onPress={createHere} />
             )}
         </div>
     );

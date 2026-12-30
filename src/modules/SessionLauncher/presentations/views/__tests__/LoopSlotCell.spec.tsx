@@ -89,7 +89,7 @@ describe('LoopSlotCell', () => {
     it('is the same element before and after its slot exists, and keeps the focus New slot gave it', () => {
         const view = render(cell(undefined));
         const before = group();
-        const create = screen.getByRole('button', { name: 'Create loop slot row 1 on Drums' });
+        const create = screen.getByRole('button', { name: 'New slot, row 1 on Drums' });
         expect(create).toHaveTextContent('New slot');
         focus(create);
 
@@ -274,7 +274,7 @@ describe('LoopSlotCell', () => {
 
         const menu = screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' });
         expect(menu).toHaveFocus();
-        expect(menu).not.toHaveClass('focus-visible:outline-solid');
+        expect(menu).not.toHaveClass('daw-sheet-focus');
     });
 
     // jsdom presses no button for a key, so this does what a browser does with Enter on the focused one.
@@ -298,20 +298,16 @@ describe('LoopSlotCell', () => {
             const menu = screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' });
 
             expect(menu).toHaveFocus();
-            expect(menu).toHaveClass(
-                'focus-visible:outline-1',
-                'focus-visible:outline-solid',
-                'focus-visible:outline-ring'
-            );
+            expect(menu).toHaveClass('daw-sheet-focus');
             pressEnterWhereFocusIs();
 
             expect(mocks.clearSlot).not.toHaveBeenCalled();
             expect(menu).toBeInTheDocument();
             // The first Tab from the menu goes to its first tab stop.
-            const tabStops = Array.from(menu.querySelectorAll<HTMLElement>('button, [tabindex]')).filter(
+            const firstTabStop = Array.from(menu.querySelectorAll<HTMLElement>('button, [tabindex]')).find(
                 (element) => element.tabIndex >= 0 && !element.matches(':disabled')
             );
-            expect(tabStops[0]).toBe(screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' }));
+            expect(firstTabStop).toBe(screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' }));
         }
     );
 
@@ -327,7 +323,11 @@ describe('LoopSlotCell', () => {
     });
 
     it.each([
-        { name: 'a first pass', slot: slotWith({ state: 'recording', layers: [], lengthBeats: 0 }), line: 'First pass' },
+        {
+            name: 'a first pass',
+            slot: slotWith({ state: 'recording', layers: [], lengthBeats: 0 }),
+            line: 'First pass',
+        },
         { name: 'a finishing overdub', slot: slotWith({ state: 'finishing' }), line: '1 layer' },
         { name: 'a stopped loop with no length', slot: slotWith({ lengthBeats: 0 }), line: '1 layer' },
     ])('puts "$line" directly under the state word for $name', ({ slot, line }) => {

@@ -584,10 +584,7 @@ test('captures stereo input and repeats the compensated first pass at measured o
     const trackId = await openLoopStationWithStereoInput(page);
     await attachAudioWitness(page, trackId);
     const region = page.getByRole('region', { name: 'Loop station' });
-    await region
-        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
-        .first()
-        .click();
+    await region.getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true }).first().click();
     const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     await record.click();
     await expect(region.getByText('Recording', { exact: true })).toBeVisible();
@@ -703,10 +700,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
 
     const region = page.getByRole('region', { name: 'Loop station' });
     const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
-    await region
-        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
-        .first()
-        .click();
+    await region.getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true }).first().click();
     const readStartupSample = () =>
         page.evaluate(async () => {
             const { playheadClockRef, transportStore }: typeof import('../../src/modules/Transport/stores') =
@@ -1139,10 +1133,7 @@ test('Record starts a real overdub on the sounding loop', async ({ page }) => {
     const trackId = await openLoopStationWithStereoInput(page);
     await attachAudioWitness(page, trackId);
     const region = page.getByRole('region', { name: 'Loop station' });
-    await region
-        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
-        .first()
-        .click();
+    await region.getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true }).first().click();
     const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     await record.click();
     await expect(region.getByText('Recording', { exact: true })).toBeVisible();
@@ -1309,10 +1300,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     const region = page.getByRole('region', { name: 'Loop station' });
     const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     const finish = region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
-    await region
-        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
-        .first()
-        .click();
+    await region.getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true }).first().click();
     await record.click();
     await expect(region.getByText('Recording', { exact: true })).toBeVisible();
 
@@ -1580,10 +1568,7 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
     const region = page.getByRole('region', { name: 'Loop station' });
     const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     const finish = region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
-    await region
-        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
-        .first()
-        .click();
+    await region.getByRole('button', { name: `New slot, row 1 on ${LOOP_TRACK_NAME}`, exact: true }).first().click();
     await record.click();
     await expect(region.getByText('Recording', { exact: true })).toBeVisible();
     const baseMarkerEnd = await page.evaluate(() => {

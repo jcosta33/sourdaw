@@ -152,7 +152,7 @@ export function describeLoopSlotCell(slot: LoopSlot, canStartCapture: boolean): 
     const look = STATE_LOOKS[slot.state];
     const layerCount = slot.layers.length;
     const discDisabled = !look.stops && layerCount === 0;
-    // A first capture needs an armed track; finishing one, or building on a layer, does not.
+    // Only a first capture is blocked here. An overdub key stays pressable, and the press says why it cannot start.
     const needsArm = !look.finishes && !look.recordKeyDisabled && !canStartCapture && layerCount === 0;
     const isFirstPassPosition = look.secondLine === 'position' && layerCount === 0;
 

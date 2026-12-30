@@ -129,7 +129,7 @@ async function importArrangementControl(page: Page, trackId: string) {
 async function recordStoppedSlot(page: Page, row: number, inputFrames: number) {
     const region = page.getByRole('region', { name: 'Loop station' });
     await region
-        .getByRole('button', { name: `Create loop slot row ${row} on ${LOOP_TRACK_NAME}`, exact: true })
+        .getByRole('button', { name: `New slot, row ${row} on ${LOOP_TRACK_NAME}`, exact: true })
         .first()
         .click();
     await region
@@ -355,7 +355,7 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
         await expect.poll(() => readDocumentLoops(page, trackId)).toEqual(expectedBindings);
 
         await region
-            .getByRole('button', { name: `Create loop slot row 3 on ${LOOP_TRACK_NAME}`, exact: true })
+            .getByRole('button', { name: `New slot, row 3 on ${LOOP_TRACK_NAME}`, exact: true })
             .first()
             .click();
         await expect(
