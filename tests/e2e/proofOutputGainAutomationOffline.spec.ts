@@ -304,9 +304,9 @@ async function exportContinuousGainWav(page: Page, path: string) {
         await dialog.getByRole('button', { name: 'Export mixdown' }).click();
         const complete = dialog.getByText(/Export complete/);
         const failed = dialog.getByText(/Export failed/);
-        await expect.poll(async () => (await complete.isVisible()) || (await failed.isVisible()), {
-            timeout: 300_000,
-        }).toBe(true);
+        await expect
+            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), { timeout: 300_000 })
+            .toBe(true);
         await expect(failed).toBeHidden();
         await expect(complete).toBeVisible();
         await capture.waitForClose();
@@ -324,7 +324,9 @@ async function exportContinuousGainWav(page: Page, path: string) {
     return readWav(await readFile(path));
 }
 
-test('whole-project WAV follows continuous track gain automation on both stereo channels', async ({ page }, testInfo) => {
+test('whole-project WAV follows continuous track gain automation on both stereo channels', async ({
+    page,
+}, testInfo) => {
     test.setTimeout(720_000);
     await setupWorkspace(page);
     await launch_new_project(page);
@@ -387,7 +389,15 @@ test('whole-project WAV follows continuous track gain automation on both stereo 
         });
         await command.executeAppAction({ type: 'setAutomationLaneEnabled', payload: { laneId, enabled: true } });
         const stored = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
-        if (!stored || stored.points.length !== 2 || stored.points[0].value !== 0.75 || stored.points[1].value !== 0.25) {
+        if (
+            !stored ||
+            stored.points.length !== 2 ||
+            stored.points[0].beat !== 1 ||
+            stored.points[0].value !== 0.75 ||
+            stored.points[0].curve !== 'linear' ||
+            stored.points[1].beat !== 3 ||
+            stored.points[1].value !== 0.25
+        ) {
             throw new Error('Gain automation points were not committed');
         }
     }, trackId);
@@ -413,10 +423,13 @@ test('whole-project WAV follows continuous track gain automation on both stereo 
         for (const { frame, gain } of probes) {
             // Float PCM and a short window tolerate sample rounding at ramp boundaries.
             for (let offset = -8; offset <= 8; offset++) {
-                const dry = reference.channels[channel][frame + offset];
-                const wet = automated.channels[channel][frame + offset];
-                expect(Math.abs(dry - amplitude), `reference channel ${channel}, frame ${frame + offset}`).toBeLessThan(1e-4);
-                expect(Math.abs(wet / dry - gain), `gain channel ${channel}, frame ${frame + offset}`).toBeLessThan(0.001);
+                const sampleFrame = frame + offset;
+                const dry = reference.channels[channel][sampleFrame];
+                const wet = automated.channels[channel][sampleFrame];
+                const referenceError = Math.abs(dry - amplitude);
+                const gainError = Math.abs(wet / dry - gain);
+                expect(referenceError, `reference channel ${channel}, frame ${sampleFrame}`).toBeLessThan(1e-4);
+                expect(gainError, `gain channel ${channel}, frame ${sampleFrame}`).toBeLessThan(0.001);
             }
         }
     }
