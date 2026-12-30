@@ -269,9 +269,12 @@ test('factory 1176 preset controls and worklet parameters survive a fresh-realm 
         await reopened.getByRole('button', { name: `Open recent project ${PROJECT_NAME}`, exact: true }).click();
         await wait_for_workspace_ready(reopened);
         await expect(reopened.getByTestId('project-name')).toHaveText(PROJECT_NAME);
-        const restoredRow = reopened.getByRole('grid', { name: 'Track list' }).getByRole('row').filter({
-            has: reopened.getByTestId(`track-arm-${trackId}`),
-        });
+        const restoredRow = reopened
+            .getByRole('grid', { name: 'Track list' })
+            .getByRole('row')
+            .filter({
+                has: reopened.getByTestId(`track-arm-${trackId}`),
+            });
         await restoredRow.click({ position: { x: 8, y: 8 } });
         await expectPreset(reopened, trackId, deviceId);
         const restored = await readPresetState(reopened, trackId);
