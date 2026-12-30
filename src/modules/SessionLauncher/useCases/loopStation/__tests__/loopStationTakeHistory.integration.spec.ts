@@ -1,0 +1,334 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack, readUndoHistoryAudioBufferIds } from '#/modules/Arrangement/useCases';
+import { openCachedAudioBufferHold } from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeUserAppAction,
+    redo,
+    resetActionReplayAuthority,
+    undo,
+} from '#/modules/Command/useCases';
+import {
+    captureProjectRootIdentity,
+    createCrdtDoc,
+    DOC_PREFIX_ROOT,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { readCommittedLoopStation, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+
+import { committedLoopStationStore } from '../../../stores/committedLoopStationStore';
+import { loopStationStore } from '../../../stores/loopStationStore';
+import { getSessionLauncherHandlers } from '../../getSessionLauncherHandlers';
+import { clearSlot } from '../clearSlot';
+import { loopSlotAudio } from '../loopSlotAudio';
+import { publishCommittedLoopTake } from '../publishCommittedLoopTake';
+import { resetLoopStationForProject } from '../resetLoopStationForProject';
+import { updateLoopSlot } from '../updateLoopSlot';
+
+const notifications = vi.hoisted(() => ({ notifyUser: vi.fn() }));
+const audio = vi.hoisted(() => ({ buffers: new Map<string, AudioBuffer>() }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: notifications.notifyUser }));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getCachedAudioBuffer: ({ bufferId }: { bufferId: string }) => audio.buffers.get(bufferId) ?? null,
+}));
+
+const PAD = { id: 'slot-a', trackId: 'track-a', row: 0, column: 0 };
+
+function layerOf(id: string, layerIndex: number): CommittedLoopSlot['layers'][number] {
+    const layer = { id, layerIndex, recordedAt: '2026-12-10T12:00:00.000Z', muted: false, volume: 1 };
+    if (layerIndex === 0) {
+        return layer;
+    }
+    return { ...layer, mixedOverdub: true };
+}
+
+/** The committed loop after these takes: the first pass, then each overdub mix. */
+function loopOf(...bufferIds: string[]): CommittedLoopSlot {
+    return {
+        ...PAD,
+        lengthBeats: 4,
+        audioBufferId: bufferIds.at(-1) ?? '',
+        layers: bufferIds.map(layerOf),
+        volume: 1,
+        quantize: true,
+        fadeBeats: 0,
+    };
+}
+
+const committed = () => committedLoopStationStore.value?.slots;
+const pad = () => loopStationStore.value?.slots.find((slot) => slot.id === PAD.id);
+
+/** What a save would write. */
+function savedLoops(): readonly CommittedLoopSlot[] {
+    flushAutomergeStorageWrites();
+    return readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation).slots;
+}
+
+/** Publishes a finished take the way a first pass and an overdub both do. */
+async function finishTake(...bufferIds: string[]): Promise<void> {
+    const slot = loopOf(...bufferIds);
+    const publication: Parameters<typeof publishCommittedLoopTake>[0] = {
+        slot,
+        isCurrent: () => true,
+        install: () => updateLoopSlot(PAD.id, (current) => ({ ...current, ...slot, state: 'stopped' })),
+    };
+    const previous = committed()?.[0];
+    if (previous) {
+        publication.previousBufferId = previous.audioBufferId;
+    }
+    await publishCommittedLoopTake(publication);
+}
+
+function pressUndoKey(): Promise<void> {
+    return executeUserAppAction(
+        { type: 'toggleLoopRecord', payload: { slotId: PAD.id, direction: 'undo' } },
+        { skipMacroRecording: true }
+    );
+}
+
+function audioBuffer(): AudioBuffer {
+    const data = new Float32Array(4);
+    return {
+        length: 4,
+        sampleRate: 48_000,
+        duration: 4 / 48_000,
+        numberOfChannels: 1,
+        getChannelData: () => data,
+        copyFromChannel: (destination, _channelNumber, startInChannel = 0) => {
+            destination.set(data.subarray(startInChannel, startInChannel + destination.length));
+        },
+        copyToChannel: (source, _channelNumber, startInChannel = 0) => {
+            data.set(source, startInChannel);
+        },
+    };
+}
+
+describe('Loop Station takes in app history', () => {
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        audio.buffers.clear();
+        fillCommandRegisteredPorts();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('loop station take history');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getSessionLauncherHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+
+        const track = createTrack({ id: PAD.trackId, name: 'Drums', kind: 'audio', withoutDefaultDevice: true });
+        trackStore.set({ ...defaultTrackState, tracks: [track] });
+        resetLoopStationForProject();
+        committedLoopStationStore.set({ slots: [] });
+        loopStationStore.set({
+            slots: [],
+            sceneCount: 8,
+            activeScene: 0,
+            armed: false,
+            syncToTransport: true,
+            fixedLoopLengthBars: 0,
+        });
+        flushAutomergeStorageWrites();
+        await executeUserAppAction({ type: 'editLoopStationSlot', payload: { kind: 'create', pad: PAD } });
+    });
+
+    afterEach(() => {
+        resetLoopStationForProject();
+        committedLoopStationStore.set({ slots: [] });
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        clearHandlerRegistry();
+        trackStore.set(defaultTrackState);
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+    });
+
+    it('brings back a first take that the Undo key cleared, one step per press', async () => {
+        await finishTake('take-1');
+        await pressUndoKey();
+        expect(committed()).toEqual([]);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(committed()).toEqual([loopOf('take-1')]);
+        expect(pad()).toMatchObject({ state: 'stopped', audioBufferId: 'take-1', lengthBeats: 4 });
+
+        await undo();
+        expect(committed()).toEqual([]);
+        await redo();
+        expect(committed()).toEqual([loopOf('take-1')]);
+        await redo();
+        expect(committed()).toEqual([]);
+    });
+
+    it('keeps both takes through the Undo key, a second recording and two app Undos', async () => {
+        await finishTake('take-1');
+        await pressUndoKey();
+        await finishTake('take-2');
+
+        await undo();
+        expect(committed()).toEqual([]);
+        await undo();
+        expect(committed()).toEqual([loopOf('take-1')]);
+        await redo();
+        await redo();
+        expect(committed()).toEqual([loopOf('take-2')]);
+    });
+
+    it('takes a new slot’s recording away and gives it back, keeping the slot', async () => {
+        await finishTake('take-1');
+
+        await undo();
+        expect(committed()).toEqual([]);
+        expect(pad()).toMatchObject({ ...PAD, state: 'empty' });
+        await redo();
+        expect(committed()).toEqual([loopOf('take-1')]);
+        expect(pad()).toMatchObject({ state: 'stopped', audioBufferId: 'take-1' });
+    });
+
+    it('takes back only the newer recording after Clear loop, then the cleared one', async () => {
+        await finishTake('take-1');
+        await clearSlot(PAD.id);
+        await finishTake('take-2');
+
+        await undo();
+        expect(committed()).toEqual([]);
+        expect(pad()).toMatchObject({ state: 'empty' });
+        await undo();
+        expect(committed()).toEqual([loopOf('take-1')]);
+    });
+
+    it('removes only the overdub, then the first take, and redoes both', async () => {
+        await finishTake('take-1');
+        await finishTake('take-1', 'mix');
+        expect(readUndoHistoryAudioBufferIds().has('take-1')).toBe(true);
+        expect(readUndoHistoryAudioBufferIds().has('mix')).toBe(true);
+
+        await undo();
+        expect(committed()).toEqual([loopOf('take-1')]);
+        expect(savedLoops()).toEqual([loopOf('take-1')]);
+        await undo();
+        expect(committed()).toEqual([]);
+        expect(savedLoops()).toEqual([]);
+        await redo();
+        expect(committed()).toEqual([loopOf('take-1')]);
+        await redo();
+        expect(committed()).toEqual([loopOf('take-1', 'mix')]);
+        expect(savedLoops()).toEqual([loopOf('take-1', 'mix')]);
+    });
+
+    it('drops Redo and lets go of its audio when a new overdub follows an Undo', async () => {
+        await finishTake('take-1');
+        await finishTake('take-1', 'mix');
+        await undo();
+
+        await finishTake('take-1', 'mix-again');
+
+        expect(readUndoHistoryAudioBufferIds().has('mix')).toBe(false);
+        expect(readUndoHistoryAudioBufferIds().has('mix-again')).toBe(true);
+        await redo();
+        expect(committed()).toEqual([loopOf('take-1', 'mix-again')]);
+        await undo();
+        expect(committed()).toEqual([loopOf('take-1')]);
+        await undo();
+        expect(committed()).toEqual([]);
+    });
+
+    it('agrees with the slot’s Undo key on an overdub', async () => {
+        await finishTake('take-1');
+        await finishTake('take-1', 'mix');
+        audio.buffers.set('take-1', audioBuffer());
+        audio.buffers.set('mix', audioBuffer());
+        loopSlotAudio.set(PAD.id, {
+            kind: 'loop',
+            bufferId: 'mix',
+            cacheHold: openCachedAudioBufferHold(),
+            playing: null,
+            history: {
+                bufferId: 'take-1',
+                cacheHold: openCachedAudioBufferHold(),
+                layers: loopOf('take-1').layers,
+                direction: 'undo',
+                root: captureProjectRootIdentity(),
+            },
+        });
+        updateLoopSlot(PAD.id, (current) => ({ ...current, overdubHistory: 'undo' }));
+
+        await pressUndoKey();
+        expect(committed()).toEqual([loopOf('take-1')]);
+
+        await undo();
+        expect(committed()).toEqual([loopOf('take-1', 'mix')]);
+        await undo();
+        expect(committed()).toEqual([loopOf('take-1')]);
+        await undo();
+        expect(committed()).toEqual([]);
+    });
+
+    it('leaves a first pass that is still recording alone on app Undo and Redo', async () => {
+        await finishTake('take-1');
+        await undo();
+        const dispose = vi.fn();
+        loopSlotAudio.set(PAD.id, { kind: 'capture', dispose, finish: vi.fn() });
+        updateLoopSlot(PAD.id, (current) => ({ ...current, state: 'recording' }));
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+        await redo();
+
+        expect(dispose).not.toHaveBeenCalled();
+        expect(pad()).toMatchObject({ state: 'recording' });
+        expect(committed()).toEqual([]);
+        expect(notifications.notifyUser).toHaveBeenCalledWith(
+            'Finish or stop this loop’s recording before using Undo or Redo.',
+            'warning'
+        );
+    });
+
+    it('leaves an overdub that is still recording alone on app Undo and Redo', async () => {
+        await finishTake('take-1');
+        await finishTake('take-1', 'mix');
+        await undo();
+        const dispose = vi.fn();
+        loopSlotAudio.set(PAD.id, {
+            kind: 'loop',
+            bufferId: 'take-1',
+            cacheHold: openCachedAudioBufferHold(),
+            playing: null,
+            overdub: { dispose, finish: vi.fn() },
+        });
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+        await redo();
+
+        expect(dispose).not.toHaveBeenCalled();
+        expect(committed()).toEqual([loopOf('take-1')]);
+    });
+
+    it('never removes a slot that holds a take when the newer history step is stale', async () => {
+        await finishTake('take-1');
+        // A collaborator's recording replaces this one without a local history step.
+        committedLoopStationStore.set({ slots: [loopOf('theirs')] });
+        updateLoopSlot(PAD.id, (current) => ({ ...current, ...loopOf('theirs') }));
+        flushAutomergeStorageWrites();
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+
+        expect(committed()).toEqual([loopOf('theirs')]);
+        expect(pad()).toMatchObject({ audioBufferId: 'theirs' });
+    });
+});

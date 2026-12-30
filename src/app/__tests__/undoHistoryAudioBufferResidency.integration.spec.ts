@@ -1424,6 +1424,13 @@ describe('undo history audio buffer residency (#6003)', () => {
         const ownerAndHistoryHolds = loopAudioEngine.cacheHolds.filter((hold) => hold.release.mock.calls.length === 0);
         expect(ownerAndHistoryHolds).toHaveLength(2);
 
+        // The recorded overdub is its own history step, so app Undo removes it alone.
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+        expect(residentSample(initialBufferId)).toBe(Math.fround(0.4375));
+        await redo();
+        expect(committedLoopStationStore.value?.slots).toEqual([overdubbed]);
+
         await executeAppAction({
             type: 'editLoopStationSlot',
             payload: { kind: 'clear', slotId: loopId, expectedBufferId: overdubbed.audioBufferId },

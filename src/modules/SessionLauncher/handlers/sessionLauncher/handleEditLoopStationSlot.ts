@@ -4,6 +4,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerDescribeResult, type HandlerExecutionResult } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 import { isCommittedLoopSlot, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { committedLoopStationStore } from '../../stores/committedLoopStationStore';
 import { loopStationProjectRevisionStore } from '../../stores/loopStationProjectRevisionStore';
@@ -11,6 +12,7 @@ import { loopStationStore, type LoopSlot } from '../../stores/loopStationStore';
 import { loopStationTakePublications } from '../../stores/loopStationTakePublications';
 import { clearLoopSlotContent } from '../../useCases/loopStation/clearLoopSlotContent';
 import { createEmptyLoopSlot } from '../../useCases/loopStation/createEmptyLoopSlot';
+import { loopSlotAudio } from '../../useCases/loopStation/loopSlotAudio';
 import { projectCommittedLoopSlots } from '../../useCases/loopStation/projectCommittedLoopSlots';
 import { replaceCommittedLoopSlot } from '../../useCases/loopStation/replaceCommittedLoopSlot';
 import { stopLoopSlotAudio } from '../../useCases/loopStation/stopLoopSlotAudio';
@@ -117,10 +119,38 @@ function completeTake({ slotId, token }: Extract<Payload, { kind: 'completeTake'
     });
 }
 
+/** Puts a committed loop back, over the take named by `replacedBufferId` or into a cleared slot. */
+function restoreTake(committed: CommittedLoopSlot, replacedBufferId?: string): Action {
+    const payload: Extract<Payload, { kind: 'restore' }> = { kind: 'restore', pad: toPad(committed), committed };
+    if (replacedBufferId !== undefined) {
+        payload.expectedBufferId = replacedBufferId;
+    }
+    return { type: 'editLoopStationSlot', payload };
+}
+
+function clearTake({ id, audioBufferId }: CommittedLoopSlot): Action {
+    return { type: 'editLoopStationSlot', payload: { kind: 'clear', slotId: id, expectedBufferId: audioBufferId } };
+}
+
+// A publication token is spent once it commits, so Redo restores the take by value.
+function describeTake({ slotId, token }: Extract<Payload, { kind: 'completeTake' }>): HandlerDescribeResult {
+    const take = loopStationTakePublications.get(token);
+    if (!take) {
+        return { label: 'Commit loop take' };
+    }
+    const previous = readCommitted(slotId);
+    const redoAction = restoreTake(take.slot, previous?.audioBufferId);
+    if (!previous) {
+        return { label: 'Record loop take', inverseAction: clearTake(take.slot), redoAction };
+    }
+    const inverseAction = restoreTake(previous, take.slot.audioBufferId);
+    return { label: 'Change loop overdub', inverseAction, redoAction };
+}
+
 function describeSlotEdit({ payload }: Action): HandlerDescribeResult {
     switch (payload.kind) {
         case 'completeTake':
-            return { label: 'Commit loop take' };
+            return describeTake(payload);
         case 'create':
             return {
                 label: 'Create loop slot',
@@ -144,26 +174,16 @@ function describeSlotEdit({ payload }: Action): HandlerDescribeResult {
             if (!current) {
                 return { label: 'Clear loop slot' };
             }
-            return {
-                label: 'Clear loop slot',
-                inverseAction: {
-                    type: 'editLoopStationSlot',
-                    payload: { kind: 'restore', pad: toPad(current), committed: current },
-                },
-            };
+            return { label: 'Clear loop slot', inverseAction: restoreTake(current) };
         }
-        case 'restore':
-            return {
-                label: 'Restore loop slot',
-                inverseAction: {
-                    type: 'editLoopStationSlot',
-                    payload: {
-                        kind: 'clear',
-                        slotId: payload.pad.id,
-                        expectedBufferId: payload.committed.audioBufferId,
-                    },
-                } satisfies Action,
-            };
+        case 'restore': {
+            const replaced = readCommitted(payload.pad.id);
+            if (!replaced) {
+                return { label: 'Restore loop slot', inverseAction: clearTake(payload.committed) };
+            }
+            const inverseAction = restoreTake(replaced, payload.committed.audioBufferId);
+            return { label: 'Restore loop slot', inverseAction };
+        }
     }
     throw new Error('Unknown loop slot edit.');
 }
@@ -186,6 +206,20 @@ function restoreClearedPad(pad: LoopSlot, payload: Extract<Payload, { kind: 'res
     return stageSlotEdit(pad.id, payload.committed, projectCommittedLoopSlots);
 }
 
+/** Replayed history stops the slot's audio, which would discard what its recorder has heard. */
+function refuseReplayWhileRecording(
+    slotId: string,
+    replaysRecordedHistory: boolean | undefined
+): HandlerExecutionResult | null {
+    const owner = loopSlotAudio.get(slotId);
+    const isRecording = owner?.kind === 'capture' || owner?.overdub !== undefined;
+    if (!replaysRecordedHistory || !isRecording) {
+        return null;
+    }
+    notifyUser('Finish or stop this loop’s recording before using Undo or Redo.', 'warning');
+    return { status: 'conflict', blocked: true, reported: true, reason: 'This loop slot is recording.' };
+}
+
 function editExistingPad(
     payload: Exclude<Payload, { kind: 'completeTake' | 'create' }>,
     replaysRecordedHistory: boolean | undefined
@@ -195,13 +229,14 @@ function editExistingPad(
     }
 
     const slotId = payload.kind === 'restore' ? payload.pad.id : payload.slotId;
+    const refusal = refuseReplayWhileRecording(slotId, replaysRecordedHistory);
+    if (refusal) {
+        return refusal;
+    }
     const pad = readPad(slotId);
-    const committed = readCommitted(slotId);
-    if (
-        !pad ||
-        !hasActiveTrack(pad.trackId) ||
-        (payload.kind !== 'remove' && committed?.audioBufferId !== payload.expectedBufferId)
-    ) {
+    // Removing a pad must never take a recorded loop with it, so it expects none.
+    const expectedBufferId = payload.kind === 'remove' ? undefined : payload.expectedBufferId;
+    if (!pad || !hasActiveTrack(pad.trackId) || readCommitted(slotId)?.audioBufferId !== expectedBufferId) {
         return { status: 'conflict', reason: 'The loop slot or its committed audio changed.' };
     }
     if (payload.kind === 'restore') {
