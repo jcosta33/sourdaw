@@ -79,6 +79,24 @@ describe('DawCompactSelect', () => {
         expect(screen.getByRole('combobox', { name: 'Small' }).className).not.toMatch(WEIGHT_CLASS);
     });
 
+    it('draws the sidebar size 26px high with its arrow 7px in from the edge', () => {
+        render(
+            <DawCompactSelect size="sidebar" aria-label="Sidebar">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+
+        expect(screen.getByRole('combobox', { name: 'Sidebar' })).toHaveClass(
+            'h-[26px]',
+            'rounded-sm',
+            'pl-[9px]',
+            'pr-[23px]',
+            'daw-select-chevron',
+            '[--select-chevron-inset:7px]',
+            'text-xs'
+        );
+    });
+
     it('draws the chevron from a theme token, and hands forced colours back to the system arrow', () => {
         const rules = chevronRules();
         const declared = (conditional: boolean): Map<string, string> =>

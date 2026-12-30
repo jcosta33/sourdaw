@@ -22,6 +22,8 @@ import {
     finishRemovedWorktree,
     ownedGuardReceipt,
     readCleanupFile,
+    REPLACED_IDENTITY_REASON,
+    removedWorktreeAbsent,
     type CleanupSelection,
     type GuardReceiptFingerprint,
 } from './cleanupLaneBookkeeping.ts';
@@ -61,7 +63,7 @@ export type CleanupRecord = {
     repository: string;
     primaryRoot: string;
     identity: LaneIdentity;
-    status: 'pending' | 'protected' | 'removed';
+    status: 'pending' | 'protected' | 'removed' | 'reconciled';
     attempts: number;
     nextAttemptAt: number;
     reason: string;
@@ -185,7 +187,7 @@ function readCleanupRecordsInDirectory(primaryRoot: string, directory: string): 
                 !Number.isSafeInteger(record.nextAttemptAt) ||
                 record.nextAttemptAt < 0 ||
                 !validRemovalCheckpoint(record.removal) ||
-                !['pending', 'protected', 'removed'].includes(record.status)
+                !['pending', 'protected', 'removed', 'reconciled'].includes(record.status)
             ) {
                 throw new Error('cleanup record identity is invalid');
             }
@@ -221,6 +223,74 @@ function validRemovalCheckpoint(removal: CleanupRecord['removal']): boolean {
 
 function writeRecord(directory: string, record: CleanupRecord): void {
     atomicJson(join(directory, `${recordKey(record.identity)}.json`), record);
+}
+
+function protectedReplacedIdentity(record: CleanupRecord): boolean {
+    const supportedAdministrationDetail = `${REPLACED_IDENTITY_REASON}: cannot locate the administration directory of the absent worktree ${record.identity.path}`;
+    return (
+        record.status === 'protected' &&
+        (record.reason === REPLACED_IDENTITY_REASON || record.reason === supportedAdministrationDetail)
+    );
+}
+
+function reconciliationOutcome(record: CleanupRecord): CleanupOutcome {
+    return { lane: record.identity.path, status: record.status, reason: record.reason };
+}
+
+export function reconcileCleanupRecord(port: CleanupPort, key: string): CleanupOutcome {
+    if (!/^[a-f0-9]{64}$/.test(key)) {
+        throw new LaneSafetyRefusal('cleanup record key is invalid');
+    }
+    return port.serialize(() => {
+        const primaryRoot = realpathSync(port.primaryRoot);
+        const state = readCleanupStatusState(primaryRoot);
+        const directory = join(primaryRoot, CLEANUP_DIRECTORY);
+        const record = state.records.find((candidate) => recordKey(candidate.identity) === key);
+        if (record === undefined) {
+            throw new LaneSafetyRefusal('cleanup record key was not found');
+        }
+        if (record.primaryRoot !== primaryRoot || record.repository !== REQUIRED_REPOSITORY) {
+            throw new LaneSafetyRefusal('cleanup record does not belong to this repository or primary checkout');
+        }
+        if (!protectedReplacedIdentity(record)) {
+            return {
+                ...reconciliationOutcome(record),
+                reason: 'record is not an eligible replaced identity',
+            };
+        }
+        if (record.removal !== undefined) {
+            return {
+                ...reconciliationOutcome(record),
+                reason: 'record retains a removal checkpoint; custody preserved',
+            };
+        }
+        assertRequiredRepository(port.removal.repository());
+        const registered = port.removal.worktrees();
+        if (registered[0]?.path !== primaryRoot) {
+            throw new LaneSafetyRefusal('cleanup primary does not match the live worktree registry');
+        }
+        try {
+            if (!removedWorktreeAbsent(record, port)) {
+                return {
+                    ...reconciliationOutcome(record),
+                    status: 'protected',
+                    reason: 'path is live or registered; custody preserved',
+                };
+            }
+        } catch (error) {
+            return {
+                ...reconciliationOutcome(record),
+                status: 'protected',
+                reason: `terminal reconciliation refused: ${cleanupFailureReason(error)}`,
+            };
+        }
+        record.status = 'reconciled';
+        record.reason =
+            `${record.reason}; terminal reconciliation confirmed the exact path is absent and unregistered; ` +
+            'preserved guard, branch, index, archive, and lock custody';
+        writeRecord(directory, record);
+        return reconciliationOutcome(record);
+    });
 }
 
 function attemptCleanupRemoval(record: CleanupRecord, port: CleanupPort, directory: string): void {
@@ -439,6 +509,39 @@ export async function runCleanup(primaryRoot: string, onlyHead?: string): Promis
 
 export async function retryQueuedCleanup(primaryRoot: string): Promise<CleanupOutcome[]> {
     return runCleanupSelection(primaryRoot, { kind: 'queued' });
+}
+
+export function runReconcileCleanupRecord(primaryRoot: string, key: string): CleanupOutcome {
+    const root = realpathSync(primaryRoot);
+    const gitEnv = githubAuthorizationGitEnv();
+    const localShell: ShellRunner = {
+        capture: (command, args, options?: ShellCaptureOptions) => {
+            if (command === 'lsof' || command === 'ps') {
+                return captureRemoval(command, args, options);
+            }
+            return spawnCapture(command, args, {
+                cwd: root,
+                env: command === 'git' ? gitEnv : process.env,
+                trim: options?.preserveStdout !== true,
+            });
+        },
+        run: (command, args) => spawnRun(command, args, { cwd: root, env: command === 'git' ? gitEnv : process.env }),
+    };
+    const remote = localShell.capture('git', ['remote', 'get-url', 'origin']);
+    if (!['https://github.com/jcosta33/sourdaw.git', 'git@github.com:jcosta33/sourdaw.git'].includes(remote)) {
+        throw new Error('cleanup origin is not the required repository');
+    }
+    const removal = { ...shellPort(localShell, root), repository: () => REQUIRED_REPOSITORY };
+    return reconcileCleanupRecord(
+        {
+            primaryRoot: root,
+            removal,
+            now: Date.now,
+            serialize: (operation) => withCleanupLock(root, localShell, operation),
+            log: () => {},
+        },
+        key
+    );
 }
 
 async function runCleanupSelection(primaryRoot: string, selection: CleanupSelection): Promise<CleanupOutcome[]> {

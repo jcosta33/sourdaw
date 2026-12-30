@@ -135,16 +135,13 @@ async function exportWav(page: Page, path: string): Promise<void> {
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
-            'aria-checked',
-            'false'
-        );
-        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).not.toBeChecked();
+        await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).not.toBeChecked();
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '32-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
         await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
         await expect(dialog.getByLabel('Tail seconds', { exact: true })).toHaveValue('0');

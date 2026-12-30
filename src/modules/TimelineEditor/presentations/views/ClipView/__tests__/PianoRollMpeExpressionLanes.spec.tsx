@@ -140,7 +140,7 @@ vi.mock('../../../helpers/pianoRollConstants', () => ({
     GRID_BEATS: 256,
     ROW_HEIGHT: 24,
     RULER_HEIGHT: 28,
-    PITCH_RAIL_WIDTH: 40,
+    PITCH_RAIL_WIDTH: 73,
     EMPTY_NOTES: [],
     SCALES: {
         chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
@@ -341,7 +341,7 @@ describe('PianoRoll MPE expression-lane selector (#4679)', () => {
         expect(screen.getByText('Velocity')).toBeInTheDocument();
         expect(screen.getByText('Velocity only for this instrument')).toBeInTheDocument();
     });
-    it('renders formatted vertical labels inside the w-10 gutter for pressure, slide, and pitchBend', () => {
+    it('renders formatted vertical labels inside the key-wide gutter for pressure, slide, and pitchBend', () => {
         trackState.tracks = [
             {
                 id: 'track-1',
@@ -365,7 +365,7 @@ describe('PianoRoll MPE expression-lane selector (#4679)', () => {
             const gutterLabel = screen.getByText(label);
             expect(gutterLabel).toHaveStyle({ writingMode: 'vertical-rl' });
             expect(gutterLabel).toHaveClass('whitespace-nowrap', 'rotate-180');
-            expect(gutterLabel.parentElement).toHaveClass('w-10');
+            expect(gutterLabel.parentElement).toHaveStyle({ width: '73px' });
         }
         expect(screen.queryByText('pitchBend')).not.toBeInTheDocument();
     });

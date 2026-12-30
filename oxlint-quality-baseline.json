@@ -985,17 +985,6 @@
             "count": 1
         }
     },
-    "src/components/daw/ValueField.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/components/daw/__tests__/Fader.spec.tsx": {
         "vitest/expect-expect": {
             "count": 1
@@ -4332,11 +4321,6 @@
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/presentations/views/BounceOptionsDialog.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
         }
@@ -11845,11 +11829,6 @@
             "count": 1
         }
     },
-    "src/modules/Metering/presentations/views/__tests__/LevelMeter.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 4
-        }
-    },
     "src/modules/Metering/presentations/views/__tests__/SpectrogramFrequencyAxis.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
@@ -13003,11 +12982,6 @@
             "count": 1
         }
     },
-    "src/modules/SampleLibrary/presentations/components/SampleRow.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/SampleLibrary/presentations/views/SpatialMapRenderer.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -13223,7 +13197,7 @@
     },
     "src/modules/TimelineEditor/presentations/helpers/pianoRollConstants.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 5
+            "count": 1
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/pianoRollOpeningScroll.ts": {
@@ -15158,11 +15132,6 @@
             "count": 1
         }
     },
-    "tests/e2e/bacteriaCulturesSearchTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
-        }
-    },
     "tests/e2e/browserAndDeviceDeep.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 3
@@ -15330,7 +15299,7 @@
     },
     "tests/e2e/macrosPanelRecordingTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 2
         }
     },
     "tests/e2e/masterGainKeyboardTestId.spec.ts": {
@@ -15368,7 +15337,7 @@
     },
     "tests/e2e/midiScaleRootTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 5
+            "count": 4
         }
     },
     "tests/e2e/midiVelocityKeyboardTestId.spec.ts": {
