@@ -74,7 +74,8 @@ async function prepareToasterRoute(page: Page) {
         if (!host || host.kind !== 'folder' || !device || children.length !== 16 || !unrelated) {
             throw new Error('Expected the real Toaster folder, sixteen pad tracks and imported audio');
         }
-        if (tracks.some((track) => track.soloed || track.muted) || arrangement.soloModeStore.value?.soloMode !== 'sip') {
+        const hasActiveTrackSwitch = tracks.some((track) => track.soloed || track.muted);
+        if (hasActiveTrackSwitch || arrangement.soloModeStore.value?.soloMode !== 'sip') {
             throw new Error('The fixture must begin unmuted and unsoloed in solo-in-place mode');
         }
         const state = crdt
@@ -192,7 +193,13 @@ async function exportWav(page: Page, path: string) {
         await dialog.getByLabel('Auto-detect', { exact: true }).setChecked(false);
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
-        await expect(dialog.getByText('Export complete.', { exact: true })).toBeVisible({ timeout: 300_000 });
+        const complete = dialog.getByText('Export complete.', { exact: true });
+        const failed = dialog.getByText('Export failed.', { exact: true });
+        await expect
+            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), { timeout: 300_000 })
+            .toBe(true);
+        await expect(failed).toBeHidden();
+        await expect(complete).toBeVisible();
         await capture.waitForClose();
         capture.assertHealthy();
         expect(capture.closeCount()).toBe(1);
@@ -243,7 +250,7 @@ function waveformError(
     return maximum;
 }
 
-test('soloed Toaster child keeps its folder and bus route while excluding sibling and unrelated PCM', async ({ page }, testInfo) => {
+test('soloed Toaster pad stays audible through its folder and bus', async ({ page }, testInfo) => {
     test.setTimeout(1_800_000);
     await setupWorkspace(page);
     await launch_new_project(page);
@@ -263,43 +270,43 @@ test('soloed Toaster child keeps its folder and bus route while excluding siblin
     const evidence: Record<string, unknown> = { fixture, sampleRate: SAMPLE_RATE, windows: WINDOWS };
     try {
         const baseline = await exportWav(page, testInfo.outputPath('baseline.wav'));
-        evidence.baseline = Object.fromEntries(
-            Object.entries(WINDOWS).map(([name, window]) => [name, windowRms(baseline, window)])
-        );
-        for (const [name, window] of Object.entries(WINDOWS)) {
-            expect(windowRms(baseline, window), `baseline ${name} signal`).toBeGreaterThan(SIGNAL_FLOOR);
+        const baselineLevels = {
+            selected: windowRms(baseline, WINDOWS.selected),
+            sibling: windowRms(baseline, WINDOWS.sibling),
+            unrelated: windowRms(baseline, WINDOWS.unrelated),
+        };
+        evidence.baseline = baselineLevels;
+        for (const [name, level] of Object.entries(baselineLevels)) {
+            expect(level, `baseline ${name} signal`).toBeGreaterThan(SIGNAL_FLOOR);
         }
 
         await solo.click();
         await expect(solo).toHaveAttribute('aria-label', `Unsolo ${fixture.selectedName}`);
         const selected = await exportWav(page, testInfo.outputPath('solo.wav'));
         const selectedError = waveformError(selected, baseline, WINDOWS.selected);
-        evidence.solo = {
+        const soloLevels = {
             selected: windowRms(selected, WINDOWS.selected),
             sibling: windowRms(selected, WINDOWS.sibling),
             unrelated: windowRms(selected, WINDOWS.unrelated),
-            selectedError,
         };
-        expect(windowRms(selected, WINDOWS.selected), 'solo retains selected pad').toBeGreaterThan(SIGNAL_FLOOR);
-        expect(selectedError, 'solo retains the baseline selected-pad waveform').toBeLessThanOrEqual(WAVEFORM_TOLERANCE);
-        expect(windowRms(selected, WINDOWS.sibling), 'solo excludes the sibling pad').toBeLessThanOrEqual(QUIET_CEILING);
-        expect(
-            windowRms(selected, WINDOWS.unrelated),
-            'solo excludes unrelated direct-to-Master audio'
-        ).toBeLessThanOrEqual(QUIET_CEILING);
+        evidence.solo = { ...soloLevels, selectedError };
+        expect(soloLevels.selected, 'solo retains selected pad').toBeGreaterThan(SIGNAL_FLOOR);
+        expect(selectedError, 'solo preserves selected-pad waveform').toBeLessThanOrEqual(WAVEFORM_TOLERANCE);
+        expect(soloLevels.sibling, 'solo excludes the sibling pad').toBeLessThanOrEqual(QUIET_CEILING);
+        expect(soloLevels.unrelated, 'solo excludes unrelated Master audio').toBeLessThanOrEqual(QUIET_CEILING);
 
         await setBusFader(page, busGain, '-∞');
         const closed = await exportWav(page, testInfo.outputPath('solo-bus-closed.wav'));
-        evidence.closed = windowRms(closed, [0, FRAME_COUNT]);
-        expect(windowRms(closed, [0, FRAME_COUNT]), 'sole bus closure silences the entire solo mix').toBeLessThanOrEqual(
-            QUIET_CEILING
-        );
+        const closedLevel = windowRms(closed, [0, FRAME_COUNT]);
+        evidence.closed = closedLevel;
+        expect(closedLevel, 'sole bus closure silences the entire solo mix').toBeLessThanOrEqual(QUIET_CEILING);
 
         await setBusFader(page, busGain, '0 dB');
         const reopened = await exportWav(page, testInfo.outputPath('solo-bus-reopened.wav'));
         const reopenedError = waveformError(reopened, selected, [0, FRAME_COUNT]);
-        evidence.reopened = { signal: windowRms(reopened, WINDOWS.selected), maximumError: reopenedError };
-        expect(windowRms(reopened, WINDOWS.selected)).toBeGreaterThan(SIGNAL_FLOOR);
+        const reopenedLevel = windowRms(reopened, WINDOWS.selected);
+        evidence.reopened = { signal: reopenedLevel, maximumError: reopenedError };
+        expect(reopenedLevel).toBeGreaterThan(SIGNAL_FLOOR);
         expect(reopenedError, 'reopening the same bus restores the complete solo waveform').toBeLessThanOrEqual(
             WAVEFORM_TOLERANCE
         );
