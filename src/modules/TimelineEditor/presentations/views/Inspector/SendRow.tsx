@@ -59,7 +59,10 @@ function sendTypedText(level: number) {
                 return null;
             }
             const db = parseSendDb(text);
-            return db === null ? null : levelToSendPosition(dbToGain(db));
+            if (db === null) {
+                return null;
+            }
+            return levelToSendPosition(dbToGain(db));
         },
     };
 }

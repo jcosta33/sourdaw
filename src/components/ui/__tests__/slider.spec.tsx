@@ -157,9 +157,7 @@ describe('Slider', () => {
     it.each(['', '   ', 'loud'])('writes nothing when %j is typed for a plain number', (text) => {
         const onValueChange = vi.fn();
         const onValueCommit = vi.fn();
-        render(
-            <Slider value={[40]} onValueChange={onValueChange} onValueCommit={onValueCommit} aria-label="Level" />
-        );
+        render(<Slider value={[40]} onValueChange={onValueChange} onValueCommit={onValueCommit} aria-label="Level" />);
         fireEvent.doubleClick(screen.getByRole('slider', { name: 'Level' }));
 
         fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });

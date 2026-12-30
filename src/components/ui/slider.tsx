@@ -107,7 +107,10 @@ const PLAIN_NUMBER_TEXT: SliderTypedText = {
     print: String,
     read: (text) => {
         // `Number` reads blank text as 0, which would silence a level.
-        const num = text.trim() === '' ? Number.NaN : Number(text);
+        if (text.trim() === '') {
+            return null;
+        }
+        const num = Number(text);
         return isNaN(num) ? null : num;
     },
 };

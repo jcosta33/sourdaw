@@ -1,12 +1,12 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { appendTrack, trackStore } from '#/modules/Arrangement/stores';
 
 import { InspectorPanel } from '../InspectorPanel';
 
-import type { Track } from '../../../models/TrackViewTypes';
 import type { AppAction } from '#/utils/handlerContract';
+import type { Track } from '../../../models/TrackViewTypes';
 
 const mockExecuteUserAppAction = vi.fn<(action: AppAction) => Promise<void>>();
 
@@ -91,8 +91,10 @@ const holdTheBus = (): (() => Promise<void>) => {
 
 const addKey = (): HTMLElement => screen.getByRole('button', { name: 'Add send' });
 
-/** Lets a closed menu hand focus back, which it does on a timer. */
-const settle = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+const emptyStateKey = (): HTMLElement => screen.getByRole('button', { name: 'Create Bus' });
+
+/** Waits for the new bus's section to replace the one `oldKey` was in. It takes any claim as it appears. */
+const waitForNewSection = (oldKey: HTMLElement): Promise<void> => waitFor(() => expect(addKey()).not.toBe(oldKey));
 
 const openAddMenu = (): void => {
     fireEvent.pointerDown(addKey(), { button: 0, ctrlKey: false });
@@ -107,16 +109,17 @@ const createFromMenu = async (click?: MouseEventInit): Promise<void> => {
 };
 
 const createFromEmptyState = async (click?: MouseEventInit): Promise<void> => {
-    const key = screen.getByRole('button', { name: 'Create Bus' });
+    const key = emptyStateKey();
     key.focus();
     await act(async () => {
         fireEvent.click(key, click);
     });
 };
 
+/** `restingKey` holds focus after the gesture while the bus is still to come; a closed menu returns it late. */
 const places = [
-    { place: 'the add menu', tracks: [source, reverb], create: createFromMenu },
-    { place: 'the empty state', tracks: [source], create: createFromEmptyState },
+    { place: 'the add menu', tracks: [source, reverb], create: createFromMenu, restingKey: addKey },
+    { place: 'the empty state', tracks: [source], create: createFromEmptyState, restingKey: emptyStateKey },
 ];
 
 describe('InspectorPanel focus after Create Bus', () => {
@@ -132,21 +135,22 @@ describe('InspectorPanel focus after Create Bus', () => {
             return Promise.resolve();
         });
         render(<InspectorPanel />);
+        const oldKey = addKey();
 
         await create();
-        await settle();
+        await waitForNewSection(oldKey);
 
         expect(trackStore.value?.selectedTrackId).not.toBe(source.id);
         expect(addKey()).toHaveFocus();
     });
 
-    it.each(places)('does the same when the bus from $place lands late', async ({ tracks, create }) => {
+    it.each(places)('does the same when the bus from $place lands late', async ({ tracks, create, restingKey }) => {
         writeProject(tracks);
         const land = holdTheBus();
         render(<InspectorPanel />);
         await create();
-        await settle();
-        const oldKey = screen.queryByRole('button', { name: 'Add send' });
+        await waitFor(() => expect(restingKey()).toHaveFocus());
+        const oldKey = addKey();
 
         await land();
 
@@ -161,9 +165,10 @@ describe('InspectorPanel focus after Create Bus', () => {
             return Promise.resolve();
         });
         render(<InspectorPanel />);
+        const oldKey = addKey();
 
         await create({ detail: 1 });
-        await settle();
+        await waitForNewSection(oldKey);
 
         expect(trackStore.value?.selectedTrackId).not.toBe(source.id);
         expect(document.body).toHaveFocus();
@@ -176,12 +181,13 @@ describe('InspectorPanel focus after Create Bus', () => {
             return Promise.resolve();
         });
         render(<InspectorPanel />);
+        const oldKey = addKey();
         openAddMenu();
 
         await act(async () => {
             fireEvent.pointerUp(screen.getByRole('menuitem', { name: 'Create Bus' }));
         });
-        await settle();
+        await waitForNewSection(oldKey);
 
         expect(trackStore.value?.selectedTrackId).not.toBe(source.id);
         expect(document.body).toHaveFocus();
@@ -194,6 +200,7 @@ describe('InspectorPanel focus after Create Bus', () => {
             return Promise.resolve();
         });
         render(<InspectorPanel />);
+        const oldKey = addKey();
         openAddMenu();
         const item = screen.getByRole('menuitem', { name: 'Create Bus' });
         fireEvent.pointerDown(item, { button: 2 });
@@ -202,7 +209,7 @@ describe('InspectorPanel focus after Create Bus', () => {
         await act(async () => {
             fireEvent.keyDown(item, { key: 'Enter' });
         });
-        await settle();
+        await waitForNewSection(oldKey);
 
         expect(trackStore.value?.selectedTrackId).not.toBe(source.id);
         expect(addKey()).toHaveFocus();
@@ -218,7 +225,7 @@ describe('InspectorPanel focus after Create Bus', () => {
             </>
         );
         await createFromMenu();
-        await settle();
+        await waitFor(() => expect(addKey()).toHaveFocus());
         const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
         act(() => elsewhere.focus());
 
@@ -231,7 +238,7 @@ describe('InspectorPanel focus after Create Bus', () => {
         writeProject([source, reverb]);
         render(<InspectorPanel />);
         await createFromMenu();
-        await settle();
+        await waitFor(() => expect(addKey()).toHaveFocus());
         const action = mockExecuteUserAppAction.mock.calls[0]?.[0];
 
         act(() => makeBus(readBusId(action)));
