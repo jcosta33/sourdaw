@@ -36,7 +36,9 @@
 )]
 
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Devices deliberately absent from the bench, with the reason each is absent.
 ///
@@ -277,13 +279,15 @@ fn production_rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
     files.sort();
 }
 
-/// A module's production fragments as one source view, each on its own lines.
-fn aggregate_module_sources(sources: impl IntoIterator<Item = impl AsRef<str>>) -> String {
-    sources
-        .into_iter()
-        .map(|source| source.as_ref().to_owned())
-        .collect::<Vec<_>>()
-        .join("\n")
+/// The first complete device type found in a module's production source files.
+fn device_type_in_module_directory(directory: &Path) -> Option<String> {
+    let mut files = Vec::new();
+    production_rust_files(directory, &mut files);
+    files.into_iter().find_map(|path| {
+        let source = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{} must be readable: {error}", path.display()));
+        device_type_in_module_source(&source)
+    })
 }
 
 fn devices_in_crate(src: &Path) -> Vec<Device> {
@@ -299,27 +303,23 @@ fn devices_in_crate(src: &Path) -> Vec<Device> {
             continue;
         }
         let module_dir = entry.path();
-        if !module_dir.join("mod.rs").exists() {
+        let module_root = module_dir.join("mod.rs");
+        if !module_root.try_exists().unwrap_or_else(|error| {
+            panic!("{} must be inspectable: {error}", module_root.display())
+        }) {
             continue;
         }
-        let mut files = Vec::new();
-        production_rust_files(&module_dir, &mut files);
-        let fragments = files.iter().map(|path| {
-            std::fs::read_to_string(path).unwrap_or_else(|error| {
-                panic!("{} must be readable: {error}", path.display())
-            })
+        let Some(type_name) = device_type_in_module_directory(&module_dir) else {
+            continue;
+        };
+        found.push(Device {
+            module: entry
+                .file_name()
+                .to_str()
+                .expect("module directory name must be UTF-8")
+                .to_string(),
+            type_name,
         });
-        let source = aggregate_module_sources(fragments);
-        if let Some(type_name) = device_type_in_module_source(&source) {
-            found.push(Device {
-                module: entry
-                    .file_name()
-                    .to_str()
-                    .expect("module directory name must be UTF-8")
-                    .to_string(),
-                type_name,
-            });
-        }
     }
     found.sort();
     found
@@ -470,7 +470,7 @@ fn grand_boule_remains_in_the_native_cost_bench() {
 /// forever.
 #[cfg(test)]
 mod the_extractor_can_go_red {
-    use super::{aggregate_module_sources, device_is_covered, device_type_in_module_source};
+    use super::{device_is_covered, device_type_in_module_directory, device_type_in_module_source};
 
     const WASM_DEVICE: &str = r#"
         use wasm_bindgen::prelude::*;
@@ -496,22 +496,26 @@ mod the_extractor_can_go_red {
     }
 
     #[test]
-    fn a_device_in_an_owner_submodule_is_recognised_through_its_module_root() {
+    fn an_owner_submodule_device_is_found_by_the_module_directory_scan() {
         const OWNER_ROOT: &str = r#"
             mod instance;
             pub use instance::SourdoughInstance;
         "#;
-        assert_eq!(
-            device_type_in_module_source(OWNER_ROOT),
-            None,
-            "the root alone only declares its owner and cannot be a device"
+        let unique = format!(
+            "sourdaw-quantum-census-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         );
-        let source = aggregate_module_sources([OWNER_ROOT, WASM_DEVICE]);
-        assert_eq!(
-            device_type_in_module_source(&source).as_deref(),
-            Some("SourdoughInstance"),
-            "a binding in an owner submodule must be found through the module's production source"
-        );
+        let root = std::env::temp_dir().join(unique);
+        let module_dir = root.join("sourdough");
+        fs::create_dir_all(&module_dir).expect("fixture must be creatable");
+        fs::write(module_dir.join("mod.rs"), OWNER_ROOT).expect("root fixture must be writable");
+        fs::write(module_dir.join("instance.rs"), WASM_DEVICE).expect("owner must be writable");
+
+        let found = device_type_in_module_directory(&module_dir);
+        fs::remove_dir_all(&root).expect("fixture must be removable");
+        assert_eq!(device_type_in_module_source(OWNER_ROOT), None);
+        assert_eq!(found.as_deref(), Some("SourdoughInstance"));
     }
 
     #[test]
