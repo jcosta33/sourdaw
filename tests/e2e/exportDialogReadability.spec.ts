@@ -177,7 +177,7 @@ async function readFormatGeometry(dialog: Locator, formats: readonly Format[]): 
                 .trim();
 
         return expectedTiles.map((format) => {
-            const tile = dialogElement.querySelector<HTMLButtonElement>(`[data-testid="${format.id}"]`);
+            const tile = dialogElement.querySelector(`[data-testid="${format.id}"]`)?.closest('label') ?? null;
             if (tile === null) {
                 throw new Error(`${format.id} tile is missing`);
             }
@@ -241,9 +241,10 @@ for (const theme of THEMES) {
             await scrollIngredientsIntoView(dialog);
 
             const readFormatContrast = async (format: Format, selected: boolean): Promise<void> => {
-                const tile = dialog.getByTestId(`export-format-${format.id}`);
-                await expect(tile).toHaveAttribute('aria-checked', String(selected));
-                await expect(tile.locator('*:not(:has(*))')).toHaveCount(2);
+                const box = dialog.getByTestId(`export-format-${format.id}`);
+                await expect(box).toBeChecked({ checked: selected });
+                const tile = dialog.locator('label').filter({ has: page.getByTestId(`export-format-${format.id}`) });
+                await expect(tile.locator('span:not(:has(*))')).toHaveCount(2);
                 const label = tile.getByText(format.label, { exact: true });
                 const description = tile.getByText(format.description, { exact: true });
                 await expect(label).toHaveCount(1);
@@ -286,10 +287,10 @@ for (const theme of THEMES) {
                 }
                 const tile = dialog.getByTestId(`export-format-${format.id}`);
                 await tile.click();
-                await expect(tile).toHaveAttribute('aria-checked', 'true');
+                await expect(tile).toBeChecked();
             }
             for (const format of FORMATS) {
-                await expect(dialog.getByTestId(`export-format-${format.id}`)).toHaveAttribute('aria-checked', 'true');
+                await expect(dialog.getByTestId(`export-format-${format.id}`)).toBeChecked();
             }
 
             await scrollIngredientsIntoView(dialog);

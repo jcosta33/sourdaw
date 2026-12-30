@@ -113,7 +113,7 @@ async function audibleProject(page: Page, rate: number, channels: number, frames
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Auto-detect').uncheck();
     await dialog.getByLabel('Tail seconds').fill('0');
-    await dialog.getByRole('button', { name: `${(rate / 1000).toFixed(1)}k`, exact: true }).click();
+    await dialog.getByRole('radio', { name: `${(rate / 1000).toFixed(1)}k`, exact: true }).click();
     return dialog;
 }
 
@@ -176,8 +176,10 @@ for (const rate of [44100, 48000, 88200, 96000]) {
                 const dialog = await audibleProject(page, rate, channels, frames);
                 await dialog.getByTestId('export-format-ogg').click();
                 await dialog.getByTestId('export-format-opus').click();
-                await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-                await expect(dialog.getByText(/Opus is always 48 kHz/)).toBeVisible();
+                await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+                await expect(
+                    dialog.getByRole('radiogroup', { name: 'Sample Rate', exact: true })
+                ).toHaveAccessibleDescription(/Opus is always 48 kHz/);
                 await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
                 await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible({
                     timeout: 120000,
@@ -278,8 +280,8 @@ for (const codec of ['ogg', 'opus']) {
             });
             await dialog.getByTestId(`export-format-${codec}`).click();
             await dialog.getByTestId('export-format-wav').click();
-            await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'false');
-            await expect(dialog.getByTestId(`export-format-${codec}`)).toHaveAttribute('aria-checked', 'true');
+            await expect(dialog.getByTestId('export-format-wav')).not.toBeChecked();
+            await expect(dialog.getByTestId(`export-format-${codec}`)).toBeChecked();
             await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
             await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible({
                 timeout: 120000,

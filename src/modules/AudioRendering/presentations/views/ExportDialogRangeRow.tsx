@@ -11,6 +11,7 @@ import { Button } from '#/components/ui/button';
 import { MAX_MANUAL_TAIL_SECONDS } from '../../models/ExportSettings';
 
 import { type ExportRange, resolveAutoTailSeconds } from './exportDialogDraft';
+import { ExportFieldUnit } from './ExportDialogSettingRow';
 import {
     formatRangeLength,
     getLoopRangeDetail,
@@ -132,7 +133,7 @@ const TailControls = ({
                 {TAIL_HELP}
             </span>
             <span className="text-dense text-text-secondary">Tail</span>
-            <Row gap={1}>
+            <ExportFieldUnit unit="s" className="w-[78px]">
                 <DawCompactInput
                     type="number"
                     min={0}
@@ -148,10 +149,9 @@ const TailControls = ({
                     }}
                     aria-label="Tail seconds"
                     aria-describedby={describedBy}
-                    className="w-[78px]"
+                    className="pr-5"
                 />
-                <span className="text-dense text-muted-foreground">s</span>
-            </Row>
+            </ExportFieldUnit>
             <Row as="label" gap={1.5} className="text-compact text-muted-foreground">
                 <DawCompactCheckbox
                     type="checkbox"

@@ -17,7 +17,9 @@ export type ExportDialogTargetPlanInput = {
     exportMode: 'mixdown' | 'stems';
 };
 
-const targetDraftForId = (id: string, input: ExportDialogTargetPlanInput) => {
+type ChosenTargetsInput = Omit<ExportDialogTargetPlanInput, 'includeWavLoudnessReports' | 'exportMode'>;
+
+const targetDraftForId = (id: string, input: ChosenTargetsInput) => {
     const draft = id === 'custom' ? input.customDraft : input.targetDrafts[id];
     if (!draft) {
         throw new Error('Delivery target settings are unavailable.');
@@ -46,11 +48,15 @@ const targetDraftForId = (id: string, input: ExportDialogTargetPlanInput) => {
     };
 };
 
-export const resolveExportDialogTargetPlan = (input: ExportDialogTargetPlanInput) => {
+const chosenTargetDrafts = (input: ChosenTargetsInput) => {
     const ids = input.selectedTargetIds.length > 0 ? input.selectedTargetIds : ['custom'];
+    return ids.map((id) => targetDraftForId(id, input));
+};
+
+export const resolveExportDialogTargetPlan = (input: ExportDialogTargetPlanInput) => {
     const targetPlan = resolveDeliveryTargets({
         sourceSampleRate: input.sourceSampleRate,
-        targets: ids.map((id) => targetDraftForId(id, input)),
+        targets: chosenTargetDrafts(input),
     });
     validateWavLoudnessReportPlan({
         includeWavLoudnessReports: input.includeWavLoudnessReports,
@@ -58,4 +64,20 @@ export const resolveExportDialogTargetPlan = (input: ExportDialogTargetPlanInput
         targets: targetPlan,
     });
     return targetPlan;
+};
+
+/** Whether the chosen targets' formats, channels and sample rates could carry loudness reports. */
+export const allowsWavLoudnessReports = (input: ChosenTargetsInput): boolean => {
+    const targets = chosenTargetDrafts(input).map(({ settings }) => {
+        const { formats, channels, sampleRate } = settings;
+        // Until the source rate is known, only the formats and channels can rule reports out.
+        const knownRate = sampleRate === 'source' ? (input.sourceSampleRate ?? 48000) : sampleRate;
+        return { formats, channels, sampleRate: knownRate };
+    });
+    try {
+        validateWavLoudnessReportPlan({ includeWavLoudnessReports: true, exportMode: 'stems', targets });
+        return true;
+    } catch {
+        return false;
+    }
 };

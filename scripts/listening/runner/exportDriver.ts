@@ -76,11 +76,11 @@ export async function readExportedLoopRegion(page: Page): Promise<{ startBeat: n
 }
 
 async function clickIfAvailable(dialog: Locator, name: string | RegExp): Promise<string | null> {
-    const button = dialog.getByRole('button', { name, exact: typeof name === 'string' });
-    if ((await button.count()) === 0) {
+    const choice = dialog.getByRole('radio', { name, exact: typeof name === 'string' });
+    if ((await choice.count()) === 0) {
         return null;
     }
-    await button.first().click({ timeout: UI_TIMEOUT_MS });
+    await choice.first().click({ timeout: UI_TIMEOUT_MS });
     return typeof name === 'string' ? name : name.source;
 }
 
@@ -97,7 +97,7 @@ async function selectOnlyWav(dialog: Locator): Promise<void> {
     for (const index of Array.from({ length: await formats.count() }, (_, position) => position)) {
         const format = formats.nth(index);
         const id = (await format.getAttribute('data-testid')) ?? '';
-        const checked = (await format.getAttribute('aria-checked')) === 'true';
+        const checked = await format.isChecked();
         if (checked !== (id === 'export-format-wav')) {
             await format.click({ timeout: UI_TIMEOUT_MS });
         }
@@ -105,7 +105,7 @@ async function selectOnlyWav(dialog: Locator): Promise<void> {
     const state = await Promise.all(
         (await formats.all()).map(async (format) => [
             (await format.getAttribute('data-testid')) ?? '',
-            (await format.getAttribute('aria-checked')) === 'true',
+            await format.isChecked(),
         ])
     );
     const active = state.filter(([, checked]) => checked).map(([id]) => id);
