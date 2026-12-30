@@ -15,6 +15,7 @@ import {
 } from '#/modules/Grinder/useCases';
 
 import { importWorkletProcessor } from '../testing/importWorkletProcessor';
+import { GrinderInstance } from '../wasm/daw_dsp.js';
 import { createNullTestRenderHarness, type HarnessRenderContext } from '../useCases/offlineRender/__tests__/nullTestRenderHarness';
 
 const mocks = vi.hoisted(() => ({ pickFiles: vi.fn(), persist: vi.fn(), resolveContext: vi.fn(), scheduleClips: vi.fn() }));
@@ -165,7 +166,26 @@ describe('Grinder imported capture offline PCM', () => {
                     neuralModelSource: 'imported',
                     neuralModelProfile: entry.profile,
                 });
-                const buffer = await render(parameters);
+                const model = entry.profile.model;
+                if (!model || model.version === null || model.sampleRate === null) {
+                    throw new Error('Synthetic capture lacks required model fields');
+                }
+                const expectedModel = JSON.stringify({
+                    architecture: model.architecture,
+                    config: model.config,
+                    weights: model.weights,
+                    version: model.version,
+                    sample_rate: model.sampleRate,
+                });
+                const loadModel = vi.spyOn(GrinderInstance.prototype, 'load_neural_model');
+                let buffer: AudioBuffer;
+                try {
+                    buffer = await render(parameters);
+                    expect(loadModel).toHaveBeenCalledTimes(1);
+                    expect(loadModel).toHaveBeenCalledWith(expectedModel);
+                } finally {
+                    loadModel.mockRestore();
+                }
                 const samples = buffer.getChannelData(0).slice(WARMUP_BLOCKS * BLOCK);
                 expect(samples.length).toBeGreaterThan(0);
                 for (const sample of samples) {
