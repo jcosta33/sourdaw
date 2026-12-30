@@ -24,7 +24,6 @@ export const ChannelStripSections = ({ track, inserts, sends, routing }: Channel
         ) : null}
         {sends ? <SendsSection track={track} /> : null}
         {routing ? (
-            // At the foot of the column, so the output list has room to open upwards inside it.
             <div className="mt-auto">
                 <IOSection track={track} />
             </div>
