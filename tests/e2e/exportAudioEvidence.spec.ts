@@ -169,7 +169,7 @@ function decodeLoopFixtureWav(bytes: Buffer): { frames: number; sample: (frame: 
     expect(bytes.toString('ascii', 0, 4)).toBe('RIFF');
     expect(bytes.toString('ascii', 8, 12)).toBe('WAVE');
     let formatSeen = false;
-    for (let offset = 12; offset + 8 <= bytes.length; ) {
+    for (let offset = 12; offset + 8 <= bytes.length;) {
         const size = bytes.readUInt32LE(offset + 4);
         const start = offset + 8;
         expect(start + size).toBeLessThanOrEqual(bytes.length);
@@ -210,14 +210,18 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
         const markerId = crypto.randomUUID();
         const laneId = crypto.randomUUID();
         await command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
-        for (const [id, name] of [[carrierId, 'Loop carrier'], [markerId, 'Boundary markers']] as const) {
+        for (const [id, name] of [
+            [carrierId, 'Loop carrier'],
+            [markerId, 'Boundary markers'],
+        ] as const) {
             await command.executeAppAction({ type: 'addTrack', payload: { id, name, kind: 'audio' } });
             const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === id);
             if (!track) {
                 throw new Error(`Fixture track ${name} was not created`);
             }
             await command.executeAppAction({
-                type: 'setTrackGain', payload: { trackId: id, gain: 1, expectedGain: track.gain },
+                type: 'setTrackGain',
+                payload: { trackId: id, gain: 1, expectedGain: track.gain },
             });
         }
         const clips = [
@@ -243,7 +247,11 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
             type: 'addAutomationLane',
             payload: { trackId: carrierId, parameterId: 'gain', parameterName: 'Gain', laneId },
         });
-        for (const [beat, value] of [[0, 1], [3, 0.25], [7, 0.25]] as const) {
+        for (const [beat, value] of [
+            [0, 1],
+            [3, 0.25],
+            [7, 0.25],
+        ] as const) {
             await command.executeAppAction({
                 type: 'addAutomationPoint',
                 payload: { laneId, beat, value, curve: 'step', tension: 0 },
@@ -278,9 +286,12 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
             await expect(dialog).toBeVisible();
             await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
             await dialog.getByLabel('Output channels', { exact: true }).selectOption('2');
-            await dialog.getByRole('radio', {
-                name: loop ? 'Loop region (beat 1.00 → 5.00)' : 'Whole project', exact: true,
-            }).check();
+            await dialog
+                .getByRole('radio', {
+                    name: loop ? 'Loop region (beat 1.00 → 5.00)' : 'Whole project',
+                    exact: true,
+                })
+                .check();
             for (const buttonName of ['48.0k', '24-bit', 'As mixed', 'Off']) {
                 await dialog.getByRole('button', { name: buttonName, exact: true }).click();
             }
@@ -290,9 +301,11 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
             await dialog.getByRole('button', { name: 'Export mixdown' }).click();
             const completion = dialog.getByText(/Export complete/);
             const refusal = dialog.getByText(/Export failed/);
-            await expect.poll(async () => (await completion.isVisible()) || (await refusal.isVisible()), {
-                timeout: EXPORT_COMPLETION_TIMEOUT_MS,
-            }).toBe(true);
+            await expect
+                .poll(async () => (await completion.isVisible()) || (await refusal.isVisible()), {
+                    timeout: EXPORT_COMPLETION_TIMEOUT_MS,
+                })
+                .toBe(true);
             await expect(refusal).toBeHidden();
             await expect(completion).toBeVisible();
             await capture.waitForClose();
@@ -308,12 +321,15 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
     }
 
     const bounded = await captureMix('stepped-loop.wav', true);
-    const controlLaneEnabled = await page.evaluate(async ({ url, laneId }) => {
-        const { command, automation, crdt }: typeof import('./persistedHydrationEntry') = await import(url);
-        await command.executeAppAction({ type: 'setAutomationLaneEnabled', payload: { laneId, enabled: false } });
-        crdt.settlePendingProjectWritesAndCaptureRevision();
-        return automation.automationStore.value?.lanes.find((lane) => lane.id === laneId)?.enabled;
-    }, { url: entry, laneId: fixture.laneId });
+    const controlLaneEnabled = await page.evaluate(
+        async ({ url, laneId }) => {
+            const { command, automation, crdt }: typeof import('./persistedHydrationEntry') = await import(url);
+            await command.executeAppAction({ type: 'setAutomationLaneEnabled', payload: { laneId, enabled: false } });
+            crdt.settlePendingProjectWritesAndCaptureRevision();
+            return automation.automationStore.value?.lanes.find((lane) => lane.id === laneId)?.enabled;
+        },
+        { url: entry, laneId: fixture.laneId }
+    );
     expect(controlLaneEnabled).toBe(false);
     const control = await captureMix('whole-project-control.wav', false);
     expect(bounded.frames).toBe(144_000);
@@ -341,13 +357,13 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
             expect(error, `${label}, channel ${channel}`).toBeLessThan(0.000003);
         }
         // The closing 3 ms ramp spans 144 frames; allow one frame of ramp amplitude plus PCM rounding.
-        for (const [label, frame, fadeGain] of [
-            ['closing ramp quarter elapsed', 95_892, 0.75],
-            ['closing ramp three quarters elapsed', 95_964, 0.25],
-        ] as const) {
+        for (let frame = 95_856; frame < 96_000; frame++) {
+            const fadeGain = (96_000 - frame) / 144;
             const unfaded = control.sample(frame + 24_000, channel) * 0.25;
             const error = Math.abs(bounded.sample(frame, channel) - unfaded * fadeGain);
-            expect(error, `${label}, channel ${channel}`).toBeLessThan(Math.abs(unfaded) / 144 + 0.000003);
+            expect(error, `closing ramp frame ${frame}, channel ${channel}`).toBeLessThan(
+                Math.abs(unfaded) / 144 + 0.000003
+            );
         }
         let tailPeak = 0;
         for (let frame = 96_000; frame < bounded.frames; frame++) {
