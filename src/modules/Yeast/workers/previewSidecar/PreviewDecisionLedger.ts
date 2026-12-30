@@ -310,7 +310,7 @@ export class PreviewDecisionLedger {
         }
     }
 
-    invalidateRetainedRoute(rackId: string, routeId: string): void {
+    invalidateRouteRetained(rackId: string, routeId: string): void {
         for (let index = 0; index < YEAST_PREVIEW_CAPACITY; index++) {
             if (
                 this.retainedActive[index] === 1 &&
