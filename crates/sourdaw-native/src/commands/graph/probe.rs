@@ -24,9 +24,9 @@ pub(in crate::commands) const TRANSPORT_MAPS_LIVE_ONLY: &str = "set-transport-ma
 /// Map one batch against the graph a prior command sequence built — the
 /// report wire of the offline seam, with nothing rendered.
 ///
-/// This is how `createNativeOfflineGraphBackend.ts` gets strip reports and
+/// This is how the native offline graph backend gets strip reports and
 /// refusals from the mapping that owns them instead of restating them
-/// TS-side: `prior` is the backend's already-committed wire commands
+/// TypeScript-side: `prior` is the backend's already-committed wire commands
 /// (replayed in ceiling-sized chunks onto a fresh registry, exactly the graph
 /// its next render would rebuild), `batch` is the incoming batch mapped
 /// against that carried registry. The split is what scopes the result: the
@@ -42,18 +42,18 @@ pub(in crate::commands) const TRANSPORT_MAPS_LIVE_ONLY: &str = "set-transport-ma
 /// accepted once, so a registry that no longer takes them is a broken seam
 /// invariant, and reporting it as a refusal of the *incoming* batch would
 /// blame the wrong commands. The wire has one error channel for both, so
-/// [`MappingFault::PriorNoLongerMaps`] is what tells them apart on the far side: it is a
-/// seam contract, not a message, and the TS consumer
-/// (`createNativeOfflineGraphBackend.ts`) matches on it to rethrow instead of
-/// shaping a batch refusal. Change it on both sides or not at all.
-/// With a `session`, the prior replay becomes resumable (#2225): the caller
-/// names `{ sessionId, revision }` where `revision` is how many commands it
-/// has had accepted, and this process keeps the post-batch registry under
-/// that name so the next apply resumes it with an **empty** `prior` — one
-/// batch crosses the wire per apply instead of the whole history. The kept
-/// registry advances only on an accepted batch (a rejected batch commits
-/// nothing, the same whole-or-nothing law as everywhere else). When the
-/// session is not held at the stated revision, the call either
+/// [`MappingFault::PriorNoLongerMaps`] is what tells them apart on the far
+/// side: it is a seam contract, not a message, and the native offline graph
+/// backend matches on it to rethrow instead of shaping a batch refusal.
+/// Change it on both sides or not at all.
+/// With a `session`, the prior replay becomes resumable: the caller names
+/// `{ sessionId, revision }` where `revision` is how many commands it has had
+/// accepted, and this process keeps the post-batch registry under that name
+/// so the next apply resumes it with an **empty** `prior` — one batch crosses
+/// the wire per apply instead of the whole history. The kept registry
+/// advances only on an accepted batch (a rejected batch commits nothing, the
+/// same whole-or-nothing law as everywhere else). When the session is not
+/// held at the stated revision, the call either
 /// *re-establishes* it — `revision == prior.len()`, so the prior *is* the
 /// history and replays exactly as the stateless path — or faults with
 /// [`MappingFault::SessionUnknown`], which tells the caller to resend its full prior.
