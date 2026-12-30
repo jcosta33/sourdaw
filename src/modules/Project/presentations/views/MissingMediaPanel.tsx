@@ -109,10 +109,8 @@ const MissingMediaRow = (props: MissingMediaRowProps): ReactElement => {
     const { item, eligibility } = props;
     return (
         <li>
-            <p className="truncate text-[13px] leading-[18px]" title={item.label}>{item.label}</p>
-            <p className="truncate text-caption leading-[15px] text-text-secondary" title={item.trackName}>
-                {item.trackName}
-            </p>
+            <p className="break-words text-[13px] leading-[18px]">{item.label}</p>
+            <p className="break-words text-caption leading-[15px] text-text-secondary">{item.trackName}</p>
             <p className="text-caption leading-[15px] text-text-tertiary">{describeRepair(item, eligibility)}</p>
             <MissingMediaRowControls {...props} />
         </li>

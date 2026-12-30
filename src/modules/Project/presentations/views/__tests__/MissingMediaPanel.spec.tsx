@@ -144,6 +144,20 @@ describe('MissingMediaPanel', () => {
         );
     });
 
+    it('lets a long file name and track name wrap instead of cutting them off', () => {
+        const label = 'Lead_Vocal_comp_from_the_second_tracking_session_take_07.wav';
+        const trackName = 'Lead vocal doubles, second verse and final chorus';
+        missingMediaStore.set({ items: [clipItem({ label, trackName })] });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
+
+        // Nothing is laid out here, so the classes that decide wrapping are what can be read.
+        expect(screen.getByText(label)).toHaveClass('break-words');
+        expect(screen.getByText(label)).not.toHaveClass('truncate');
+        expect(screen.getByText(trackName)).toHaveClass('break-words');
+        expect(screen.getByText(trackName)).not.toHaveClass('truncate');
+    });
+
     it('locates a missing source through the recovery use case', async () => {
         vi.mocked(locateMissingMedia).mockResolvedValue();
         missingMediaStore.set({ items: [clipItem()] });
