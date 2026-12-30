@@ -9,7 +9,7 @@ import {
     subscribeToActiveRootInstallations,
     subscribeToCrdtChanges,
 } from '#/modules/CrdtDocument/useCases';
-import { isRecord } from '#/utils/structuralEquality';
+import { readMaterializedAddNotesArguments } from '#/modules/MIDI/useCases';
 
 import { agentRunStore } from '../stores/agentRunStore';
 import { chatStore } from '../stores/chatStore';
@@ -51,50 +51,17 @@ function readMidiCommandPair(batch: Batch): { clip: Command; phrase: Command } |
     return { clip, phrase };
 }
 
-// Envelope arguments are canonical materialized command arguments: addNotes materialization
-// assigns note ids and normalizes velocity/probability before the batch is sealed, so the raw
-// tool-call validator in PAYLOAD_VALIDATORS rejects them. Read the materialized fields directly.
-function readMaterializedPreviewNotes(
-    notes: unknown
-): Array<{ pitch: number; startBeat: number; duration: number }> | null {
-    if (!Array.isArray(notes) || notes.length === 0) {
-        return null;
-    }
-    const previewNotes: Array<{ pitch: number; startBeat: number; duration: number }> = [];
-    for (const note of notes) {
-        if (
-            !isRecord(note) ||
-            typeof note.id !== 'string' ||
-            note.id.length === 0 ||
-            typeof note.pitch !== 'number' ||
-            !Number.isInteger(note.pitch) ||
-            note.pitch < 0 ||
-            note.pitch > 127 ||
-            typeof note.startBeat !== 'number' ||
-            !Number.isFinite(note.startBeat) ||
-            note.startBeat < 0 ||
-            typeof note.duration !== 'number' ||
-            !Number.isFinite(note.duration) ||
-            note.duration <= 0
-        ) {
-            return null;
-        }
-        previewNotes.push({ pitch: note.pitch, startBeat: note.startBeat, duration: note.duration });
-    }
-    return previewNotes;
-}
-
 function readMidiPayloads({ clip, phrase }: NonNullable<ReturnType<typeof readMidiCommandPair>>) {
     const { id, ...payload } = clip.arguments;
     const validateClip = PAYLOAD_VALIDATORS.addClip;
     if (typeof id !== 'string' || validateClip === 'unchecked' || !validateClip(payload)) {
         return null;
     }
-    const notes = readMaterializedPreviewNotes(phrase.arguments.notes);
-    if (notes === null || phrase.arguments.clipId !== id) {
+    const notesPayload = readMaterializedAddNotesArguments(phrase.arguments);
+    if (notesPayload === null || notesPayload.clipId !== id) {
         return null;
     }
-    return { id, clip: payload, notes };
+    return { id, clip: payload, notes: notesPayload.notes };
 }
 
 function isEligibleMidiTrack(proposal: NonNullable<ReturnType<typeof readMidiPayloads>>): boolean {

@@ -443,7 +443,7 @@ describe('application-derived plan target ranges', () => {
         });
         await ask('Scale the Bass volume automation by 2.', {
             calls: [call('scaleAutomation', { laneId: 'gain-ride', factor: 2 })],
-            targetIds: ['gain-ride', 'track-bass'],
+            targetIds: ['track-bass'],
         });
         expect(lastReply()?.error).toBeUndefined();
         const source = getPendingGainAutomationPreviewSource();
