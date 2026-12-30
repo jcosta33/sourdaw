@@ -7,6 +7,7 @@ import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { watchDragEscape } from '../../../helpers/watchDragEscape';
 import {
+    fadeSquaresCoincide,
     GRIP_STEP_BEATS,
     gripAction,
     gripBeat,
@@ -35,6 +36,8 @@ export type GripDrag = {
     startClientX: number;
     startPointerBeat: number;
     moved: boolean;
+    /** Both fades' squares stood on one spot at the press. */
+    onSharedSpot: boolean;
     /** Which side of the grip the tip stands on: the one with the more room in view. */
     tipSide: 'left' | 'right';
 };
@@ -111,15 +114,16 @@ const handlePointerDown = (
     layout: WaveformLayout
 ): void => {
     const { clip, beatWidth, trackRef } = context;
+    // One drag at a time: a marker's drag is as live as a grip's. A press of any button during one is
+    // turned away, and takes no focus from the dragged grip.
+    if (context.dragRef.current || isDragGestureActive()) {
+        event.preventDefault();
+        return;
+    }
     if (!clip || !trackRef.current || event.button !== 0) {
         return;
     }
-    // Before the second pointer is turned away, so that it takes no focus from the dragged grip.
     event.preventDefault();
-    // One drag at a time: a marker's drag is as live as a grip's.
-    if (context.dragRef.current || isDragGestureActive()) {
-        return;
-    }
     const point = readPoint(context, event);
     const kind = nearestGrip(point, { clip, beatWidth, layout }, viewSpan(context));
 
@@ -135,14 +139,14 @@ const handlePointerDown = (
         startClientX: event.clientX,
         startPointerBeat: point.x / beatWidth,
         moved: false,
+        onSharedSpot: fadeSquaresCoincide({ clip, beatWidth, layout }),
         tipSide: tipSideAt(context, gripBeat(kind, clip, from)),
     });
 };
 
 /** Where both fades' squares stand on one spot, the first movement says which was meant. */
 const meantDrag = (context: GripDragContext, drag: GripDrag, clip: Clip, travel: number): GripDrag => {
-    const apartBeats = clip.endBeat - clip.fadeOutBeats - (clip.startBeat + clip.fadeInBeats);
-    if (drag.moved || !isFadeGrip(drag.kind) || Math.abs(apartBeats) * context.beatWidth >= 1) {
+    if (drag.moved || !isFadeGrip(drag.kind) || !drag.onSharedSpot) {
         return drag;
     }
     let kind: GripKind = 'fadeOut';

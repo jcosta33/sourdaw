@@ -86,13 +86,16 @@ const hitTestWaveformMarker = (
 };
 
 const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: PointerEvent<HTMLCanvasElement>): void => {
-    if (event.button !== 0) {
+    // A grip's drag keeps the editor to itself; a press on another marker still takes over from a marker's.
+    // No other button starts anything during either drag.
+    const isDragLive = isDragGestureActive();
+    const isGripDragLive = isDragLive && context.draggingMarkerRef.current === null;
+    if (isGripDragLive || (isDragLive && event.button !== 0)) {
+        // Nor may the press move the focus, which would end a grip's drag.
+        event.preventDefault();
         return;
     }
-    // A grip's drag keeps the editor to itself; a press on another marker still takes over from a marker's.
-    if (context.draggingMarkerRef.current === null && isDragGestureActive()) {
-        // Nor may the press move the focus, which would end the grip's drag.
-        event.preventDefault();
+    if (event.button !== 0) {
         return;
     }
     // Only the double-click that closes a drag is ignored, so every new press starts afresh.
@@ -178,6 +181,10 @@ const isDragPointer = (context: WaveformMarkerDragContext, event: PointerEvent<H
     context.draggingMarkerRef.current?.pointerId === event.pointerId;
 
 const handleMarkerDoubleClick = (context: WaveformMarkerDragContext, event: MouseEvent<HTMLCanvasElement>): void => {
+    // A second pointer can double-click while a drag holds; the drag's own closing one comes after its release.
+    if (isDragGestureActive()) {
+        return;
+    }
     const pointer = readPointer(context.canvasRef.current, event);
     if (!context.warpState.enabled || context.didDragRef.current || !pointer.inWave) {
         return;

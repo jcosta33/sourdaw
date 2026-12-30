@@ -133,7 +133,8 @@ const Grip = (props: GripProps): ReactElement => {
                 aria-hidden="true"
                 className={cn(
                     'absolute bg-[var(--color-piano-roll-ink)] outline-1 outline-[var(--color-piano-roll-row)]',
-                    'forced-colors:forced-color-adjust-none forced-colors:bg-[CanvasText] forced-colors:outline-[Canvas]'
+                    'forced-colors:forced-color-adjust-none',
+                    'forced-colors:bg-[CanvasText] forced-colors:outline-[Canvas]'
                 )}
                 style={{ left: reach, top: reach, width: rect.width, height: rect.height }}
             >

@@ -10,7 +10,12 @@ import {
     setWarpState,
     trackStore,
 } from '#/modules/Arrangement/stores';
-import { commitWarpMarkerBeatDrag, getClipEndLimit } from '#/modules/Arrangement/useCases';
+import {
+    addManualWarpMarker,
+    commitWarpMarkerBeatDrag,
+    getClipEndLimit,
+    removeWarpMarker,
+} from '#/modules/Arrangement/useCases';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
@@ -19,8 +24,10 @@ import { WaveformEditor } from '../WaveformEditor';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    addManualWarpMarker: vi.fn(),
     commitWarpMarkerBeatDrag: vi.fn(() => Promise.resolve()),
     getClipEndLimit: vi.fn(),
+    removeWarpMarker: vi.fn(),
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -300,6 +307,9 @@ describe('WaveformEditor grips', () => {
         const labelled = dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
         // The label "Fade in 2 beats" runs from 247.5 to 341.5 in a view 400 wide.
         const row = screen.getByTestId('waveform-grip-tip-row');
+        expect(row.style.clipPath).toBe(
+            'inset(clamp(-40px, (0.01px - max(var(--beat-layer-offset) - 247.5px, -58.5px - var(--beat-layer-offset))) * 100000, 100%))'
+        );
         expect(emptiedAt(row, 0)).toBe(true);
         expect(emptiedAt(row, 247)).toBe(true);
         expect(emptiedAt(row, 248)).toBe(false);
@@ -478,6 +488,8 @@ describe('WaveformEditor grips', () => {
         // Its press beside every marker takes nothing over, and the drag still follows back to where it began.
         fireEvent.pointerDown(canvas, other);
         fireEvent.pointerMove(canvas, { clientX: 8 * BEAT, clientY: 60, pointerId: 8 });
+        // The last movement before the release is another pointer's, which moves nothing.
+        fireEvent.pointerMove(canvas, other);
         fireEvent.pointerUp(canvas, { pointerId: 8 });
 
         expect(commitWarpMarkerBeatDrag).toHaveBeenCalledExactlyOnceWith({
@@ -485,6 +497,88 @@ describe('WaveformEditor grips', () => {
             markerId: 'm1',
             warpedBeat: 4,
         });
+    });
+
+    it('opens no menu and lets no second button take the focus while a grip is dragged', () => {
+        renderClip();
+        const canvas = screen.getByLabelText('Waveform editor');
+        const element = dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+        const right = { button: 2, pointerId: 9, clientX: 2 * BEAT, clientY: 60 };
+
+        for (const target of [canvas, grip('Clip end')]) {
+            expect(fireEvent.pointerDown(target, right)).toBe(false);
+            expect(fireEvent.contextMenu(target, right)).toBe(false);
+        }
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        release(element);
+
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 2 })]);
+    });
+
+    it('opens no menu and lets no second button take the focus while a marker is dragged', () => {
+        warpAt(true, [4]);
+        renderClip();
+        const canvas = screen.getByLabelText('Waveform editor');
+        fireEvent.pointerDown(canvas, { clientX: 8 * BEAT, clientY: 60, pointerId: 8 });
+        fireEvent.pointerMove(canvas, { clientX: 9 * BEAT, clientY: 60, pointerId: 8 });
+        const right = { button: 2, pointerId: 9, clientX: 2 * BEAT, clientY: 60 };
+
+        for (const target of [canvas, grip('Clip end')]) {
+            expect(fireEvent.pointerDown(target, right)).toBe(false);
+            expect(fireEvent.contextMenu(target, right)).toBe(false);
+        }
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        fireEvent.pointerUp(canvas, { pointerId: 8 });
+
+        expect(commitWarpMarkerBeatDrag).toHaveBeenCalledTimes(1);
+    });
+
+    it('adds and removes no marker on a double-click while a grip is dragged', () => {
+        warpAt(true, [4]);
+        renderClip();
+        const canvas = screen.getByLabelText('Waveform editor');
+        const element = dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+
+        fireEvent.doubleClick(canvas, { clientX: 6 * BEAT, clientY: 60 });
+        fireEvent.doubleClick(canvas, { clientX: 8 * BEAT, clientY: 60 });
+        release(element);
+
+        expect(addManualWarpMarker).not.toHaveBeenCalled();
+        expect(removeWarpMarker).not.toHaveBeenCalled();
+    });
+
+    it('adds and removes no marker on a double-click while a marker is dragged', () => {
+        warpAt(true, [4]);
+        renderClip();
+        const canvas = screen.getByLabelText('Waveform editor');
+        const beside = { clientX: 6 * BEAT, clientY: 60, pointerId: 9 };
+        fireEvent.pointerDown(canvas, { clientX: 8 * BEAT, clientY: 60, pointerId: 8 });
+
+        // The second pointer's own press starts the double-click test afresh.
+        fireEvent.pointerDown(canvas, beside);
+        fireEvent.doubleClick(canvas, beside);
+        fireEvent.doubleClick(canvas, { clientX: 8 * BEAT, clientY: 60 });
+        expect(addManualWarpMarker).not.toHaveBeenCalled();
+        expect(removeWarpMarker).not.toHaveBeenCalled();
+
+        fireEvent.pointerUp(canvas, { pointerId: 8 });
+        fireEvent.doubleClick(canvas, beside);
+        expect(addManualWarpMarker).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a fade square at full level when a fade of no length has an end gain left', () => {
+        renderClip({ fadeInBeats: 0, fadeInEndGain: 0.5, fadeOutBeats: 0, fadeOutStartGain: 0.25 });
+
+        expect(pressBox('Fade in length')[1]).toBe('21.9px');
+        expect(pressBox('Fade out length')[1]).toBe('21.9px');
+    });
+
+    it('takes the square pressed where two stand on one beat at different levels', () => {
+        renderClip({ fadeInBeats: 8, fadeInEndGain: 0.5 });
+
+        release(dragTo('Fade out length', 12 * BEAT, 11 * BEAT, FADE_Y));
+
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 8, fadeOutBeats: 1 })]);
     });
 
     it('ends a drag whose grips are taken away, without an edit', () => {
@@ -832,6 +926,9 @@ describe('WaveformEditor grips', () => {
         // The start grip's box runs from 160 to 164; the view is 400 wide.
         const element = grip('Clip start');
 
+        expect(element.style.clipPath).toBe(
+            'inset(clamp(-40px, (max(var(--beat-layer-offset) - 164px, -240px - var(--beat-layer-offset)) + 0.01px) * 100000, 100%))'
+        );
         expect(emptiedAt(element, 163)).toBe(false);
         expect(emptiedAt(element, 164)).toBe(true);
         expect(emptiedAt(element, -239)).toBe(false);

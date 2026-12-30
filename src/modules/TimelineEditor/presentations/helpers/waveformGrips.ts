@@ -230,6 +230,15 @@ export function clipTipBesideWholeLabel({ left, width }: Pick<GripRect, 'left' |
 /** The span of beat space, in pixels, that the view shows. */
 export type ViewSpan = { from: number; to: number };
 
+/** Whether both fades' squares stand on one spot, where a press cannot say which of the two it meant. */
+export function fadeSquaresCoincide(place: GripPlace): boolean {
+    const { clip, beatWidth } = place;
+    const apartBeats = gripBeat('fadeOut', clip, clip.fadeOutBeats) - gripBeat('fadeIn', clip, clip.fadeInBeats);
+    const fadeIn = gripRect('fadeIn', place);
+    const fadeOut = gripRect('fadeOut', place);
+    return Math.abs(apartBeats) * beatWidth < 1 && Math.abs(fadeIn.top - fadeOut.top) < fadeIn.height;
+}
+
 /** The grip whose box is closest to a point, of those with any part in view. */
 export function nearestGrip(point: { x: number; y: number }, place: GripPlace, view: ViewSpan | null): GripKind {
     const inView = GRIP_KINDS.filter((kind) => {
