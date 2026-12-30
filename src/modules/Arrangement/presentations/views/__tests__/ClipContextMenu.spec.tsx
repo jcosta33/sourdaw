@@ -1071,9 +1071,42 @@ describe('ClipContextMenu', () => {
         expect(mockOnClose).toHaveBeenCalled();
     });
 
+    it('names each clip color chip apart, Default first', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const chips = screen.getAllByRole('button', { name: /^(Default color|Set color )/ });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-label'))).toEqual([
+            'Default color',
+            'Set color steel blue',
+            'Set color muted coral',
+            'Set color sage green',
+            'Set color dusty amber',
+            'Set color muted plum',
+            'Set color dusty rose',
+            'Set color slate teal',
+            'Set color warm terracotta',
+        ]);
+    });
+
+    it.each([
+        { name: 'steel blue', color: 'oklch(0.40 0.08 250)' },
+        { name: 'sage green', color: 'oklch(0.40 0.08 150)' },
+        { name: 'warm terracotta', color: 'oklch(0.39 0.08 45)' },
+    ])('writes $color when the $name chip is picked', ({ name, color }) => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        fireEvent.click(screen.getByRole('button', { name: `Set color ${name}` }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setClipColor',
+            payload: { clipId: 'clip1', color },
+        });
+    });
+
     it.each([
         ['', 'Default color'],
-        ['oklch(0.40 0.08 150)', 'oklch(0.40 0.08 150)'],
+        ['oklch(0.40 0.08 150)', 'Set color sage green'],
     ])('presses only the chip of a clip coloured %j', async (color, label) => {
         const { trackStore } = await import('../../../stores/trackStore');
         const previous = trackStore.value!;

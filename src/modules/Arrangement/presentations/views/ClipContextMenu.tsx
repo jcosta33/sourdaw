@@ -20,7 +20,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { MENU_MARGIN_SLOT_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
-import { CLIP_COLOR_OPTIONS } from '../../models/ColorPalette';
+import { CLIP_COLOR_NAMES, CLIP_COLOR_OPTIONS } from '../../models/ColorPalette';
 import { clipSelectionStore, defaultClipSelectionState } from '../../stores/clipSelectionStore';
 import { trackStore, defaultTrackState } from '../../stores/trackStore';
 import { deleteClips } from '../../useCases/clip/deleteClips';
@@ -30,10 +30,17 @@ import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEdit
 import { selectClip } from '../../useCases/clipSelection/selectClip';
 import { exportMidiClip } from '../../useCases/exportMidiClip';
 
+const getClipChipLabel = (color: (typeof CLIP_COLOR_OPTIONS)[number]): string => {
+    if (color === '') {
+        return CLIP_COLOR_NAMES[color];
+    }
+    return `Set color ${CLIP_COLOR_NAMES[color]}`;
+};
+
 /** A clip with no colour of its own is stored as `''`, which paints nothing, so that chip names its paint. */
 const CLIP_SWATCHES = CLIP_COLOR_OPTIONS.map((color) => ({
     value: color,
-    label: color || 'Default color',
+    label: getClipChipLabel(color),
     paint: color ? undefined : 'var(--color-muted)',
 }));
 
