@@ -605,12 +605,6 @@ describe('saveProject audio durability integration', () => {
                 const { missingMediaStore } = await import('../../../../stores/missingMediaStore');
                 const emitNotification = vi.fn((event: string, payload: unknown) => {
                     if (event === 'ui.confirm') {
-                        expect(payload).toMatchObject({
-                            title: 'Leave "Reopened Loop Station" without saving?',
-                            confirmLabel: "Don't Save",
-                            cancelLabel: 'Cancel',
-                            variant: 'danger',
-                        });
                         if (
                             typeof payload !== 'object' ||
                             payload === null ||
@@ -775,7 +769,18 @@ describe('saveProject audio durability integration', () => {
                 emitNotification.mockClear();
                 await expect(pickAndImportProjectFile()).resolves.toBe(true);
                 scope.throwIfAborted();
-                expect(emitNotification.mock.calls.filter(([event]) => event === 'ui.confirm')).toHaveLength(1);
+                const confirmations = emitNotification.mock.calls.filter(([event]) => event === 'ui.confirm');
+                expect(confirmations).toEqual([
+                    [
+                        'ui.confirm',
+                        expect.objectContaining({
+                            title: 'Leave "Reopened Loop Station" without saving?',
+                            confirmLabel: "Don't Save",
+                            cancelLabel: 'Cancel',
+                            variant: 'danger',
+                        }),
+                    ],
+                ]);
                 expect(projectStore.value?.name).toBe(imported.meta.name);
                 expect(loopStationStore.value?.slots).toMatchObject(incoming.loopStation.slots);
                 expect(missingMediaStore.value?.items).toEqual([
