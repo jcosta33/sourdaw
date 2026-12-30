@@ -33,6 +33,10 @@ const EXECUTION_MODE_LABELS: Record<AgentExecutionMode, string> = {
     macro: 'Macro',
 };
 
+const CONTROL_GRID_CLASS_NAME = 'mt-2 grid grid-cols-[minmax(0,118px)_minmax(0,1fr)_66px] gap-1.5';
+// The longest mode label needs a wider Mode cell than the others.
+const APPLY_CONTROL_GRID_CLASS_NAME = 'mt-2 grid grid-cols-[minmax(0,146px)_minmax(0,1fr)_66px] gap-1.5';
+
 function getPlaceholder({
     llmAvailable,
     isCheckingLlmAvailability,
@@ -66,7 +70,7 @@ function ComposerField({
 }: ComposerFieldProps): ReactElement {
     return (
         <div
-            className={`daw-recess relative h-[60px] rounded-sm focus-within:outline-1 focus-within:outline-solid focus-within:outline-border-focus ${FORCED_EDGE_CLASS_NAME} forced-colors:focus-within:outline-2 forced-colors:focus-within:outline-[CanvasText]`}
+            className={`daw-recess relative h-[60px] rounded-sm has-[textarea:focus-visible]:outline-1 has-[textarea:focus-visible]:outline-solid has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-border-focus ${FORCED_EDGE_CLASS_NAME} forced-colors:has-[textarea:focus-visible]:outline-2 forced-colors:has-[textarea:focus-visible]:outline-offset-2 forced-colors:has-[textarea:focus-visible]:outline-[CanvasText]`}
         >
             <textarea
                 ref={textareaRef}
@@ -175,7 +179,7 @@ export const ChatComposer = ({
             onStop={onStop}
             placeholder={getPlaceholder({ llmAvailable, isCheckingLlmAvailability, isGenerating })}
         />
-        <div className="mt-2 grid grid-cols-[minmax(0,118px)_minmax(0,1fr)_66px] gap-1.5">
+        <div className={executionMode === 'apply' ? APPLY_CONTROL_GRID_CLASS_NAME : CONTROL_GRID_CLASS_NAME}>
             <ModeSlot
                 executionMode={executionMode}
                 executionModes={executionModes}
