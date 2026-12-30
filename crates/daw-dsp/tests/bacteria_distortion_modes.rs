@@ -556,6 +556,17 @@ fn custom_without_a_drawn_curve_is_bit_identical_to_soft_clip() {
         reference,
         "handles shaped the sound before a curve was drawn"
     );
+
+    let mut handles_only = configure(CUSTOM, HARD_DRIVE, 2.0);
+    handles_only.set_param("band0_driveCurveX1", RAISED_CURVE[0]);
+    handles_only.set_param("band0_driveCurveY1", RAISED_CURVE[1]);
+    handles_only.set_param("band0_driveCurveX2", RAISED_CURVE[2]);
+    handles_only.set_param("band0_driveCurveY2", RAISED_CURVE[3]);
+    assert_eq!(
+        render_stereo(&mut handles_only, 1.0).0,
+        reference,
+        "moving a handle switched the curve on"
+    );
 }
 
 #[test]
@@ -588,9 +599,36 @@ fn the_drawn_curve_is_the_transfer_the_band_applies() {
         assert_close(unit.process_sample(input, 0), expected, input);
     }
 
+    // Unequal handle heights, so that each one has to reach its own handle.
+    // This curve sits at 0.375 for input 0.
+    let mut uneven = custom_processor(0.0, [-1.0 / 3.0, 1.0, 1.0 / 3.0, 0.0]);
+    for (input, expected) in [
+        (-1.0, -1.375),
+        (-0.5, -0.359375),
+        (0.0, 0.0),
+        (0.5, 0.171875),
+        (1.0, 0.625),
+    ] {
+        assert_close(uneven.process_sample(input, 0), expected, input);
+    }
+
     // Drive 5 doubles the signal into the curve and divides it back out.
     let mut driven = custom_processor(5.0, RAISED_CURVE);
     assert_close(driven.process_sample(0.25, 0), 0.21875 / 2.0, 0.25);
+}
+
+/// Both handles at x = 1 make x reach 1 in `f32` well before the curve's end.
+#[test]
+fn the_curve_ends_at_one_for_input_one() {
+    let mut distortion = custom_processor(0.0, [1.0, -1.0, 1.0, -1.0]);
+    let top = distortion.process_sample(1.0, 0);
+    let bottom = distortion.process_sample(-1.0, 0);
+
+    assert!(
+        (top - bottom - 2.0).abs() < 1e-5,
+        "inputs 1 and -1 came out {} apart, expected 2",
+        top - bottom
+    );
 }
 
 #[test]

@@ -79,6 +79,10 @@ impl CustomWaveshaper {
             };
         }
 
+        // With a handle near x = 1, x rounds to 1 before the walk reaches the
+        // curve's end, which would leave the last entry short of it.
+        self.lut[LUT_SIZE - 1] = 1.0;
+
         self.rest_level = self.lookup(0.0);
         self.lut_dirty = false;
     }
