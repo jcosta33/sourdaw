@@ -35,10 +35,12 @@ async function approvalEvidence(page: Page, confirmationId?: string) {
         const stores: typeof import('../../src/modules/AiRuntime/stores') =
             await import('/src/modules/AiRuntime/stores/index.ts');
         const confirmations = stores.pendingActionConfirmationStore.value?.confirmations;
-        const pending =
-            id === undefined
-                ? confirmations?.findLast((candidate) => candidate.status === 'proposed')
-                : confirmations?.find((candidate) => candidate.id === id);
+        let pending: NonNullable<typeof confirmations>[number] | undefined;
+        if (id === undefined) {
+            pending = confirmations?.findLast((candidate) => candidate.status === 'proposed');
+        } else {
+            pending = confirmations?.find((candidate) => candidate.id === id);
+        }
         if (pending === undefined) {
             throw new Error('Missing the actual persisted verified constraint.');
         }
