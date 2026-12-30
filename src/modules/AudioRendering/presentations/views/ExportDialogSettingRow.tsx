@@ -19,7 +19,7 @@ export const ExportSettingRow = ({
     <div
         className={cn(
             'grid items-center',
-            column === 'left' && 'grid-cols-[88px_minmax(0,1fr)]',
+            column === 'left' && 'grid-cols-[88px_minmax(0,1fr)] @min-[560px]:col-start-1',
             column === 'right' && 'grid-cols-[112px_minmax(0,1fr)] @min-[560px]:col-start-2'
         )}
     >

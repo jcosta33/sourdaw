@@ -69,7 +69,7 @@ const LoudnessReportsChoice = ({ draft, exporting }: DeliveryProps): ReactElemen
                 <span className={cn(exporting && 'text-label-unavailable')}>WAV loudness reports</span>
             </Row>
             <p className="pl-[22px] text-caption leading-[15px] text-text-tertiary">
-                {draft.mode === 'stems' ? 'A .loudness.json beside each stem.' : 'Stems, WAV only.'}
+                {draft.mode === 'stems' ? 'A .loudness.json beside each WAV stem.' : 'Stems, WAV only.'}
             </p>
             <span id={helpId} className="sr-only">
                 {help}
