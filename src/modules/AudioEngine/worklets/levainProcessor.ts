@@ -6,8 +6,7 @@
  * management is handled by the generated glue — no manual malloc/free.
  *
  * This coordinator owns the bank ownership/lifecycle state machine, its
- * disposal drain, and the fault/dispose lifecycle. The message contract tables
- * every answer by state.
+ * disposal drain, and the fault/dispose lifecycle.
  */
 
 import {

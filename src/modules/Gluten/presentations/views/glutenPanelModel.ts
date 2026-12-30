@@ -128,8 +128,8 @@ export const TOPOLOGIES: readonly GlutenTopology[] = GLUTEN_TOPOLOGIES;
  * the ones it is reporting on.
  *
  * Keyed by the same patch keys `GLUTEN_TOPOLOGY_OWNED_CONTROLS` lists — a
- * control added to a Character block without a label here would drop silently
- * out of the notice.
+ * control added to a Character block without a label here would show its raw
+ * patch key in the notice.
  */
 export const CHARACTER_CONTROL_LABELS: Partial<Record<keyof GlutenPatch, string>> = {
     vcaCharacter: 'Color',
