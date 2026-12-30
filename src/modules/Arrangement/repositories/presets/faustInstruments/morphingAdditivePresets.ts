@@ -1,5 +1,4 @@
 import { type SoundPreset } from '../../../models/SoundPreset';
-
 import { chorus } from '../presetHelpers/faust/chorus';
 import { comp } from '../presetHelpers/faust/comp';
 import { delay } from '../presetHelpers/faust/delay';

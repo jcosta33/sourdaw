@@ -1,5 +1,4 @@
 import { type SoundPreset } from '../../../models/SoundPreset';
-
 import { convReverb } from '../presetHelpers/convReverb';
 import { delay } from '../presetHelpers/delay';
 import { eq } from '../presetHelpers/eq';

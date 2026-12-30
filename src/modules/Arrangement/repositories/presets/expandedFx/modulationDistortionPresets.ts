@@ -1,5 +1,4 @@
 import { type SoundPreset } from '../../../models/SoundPreset';
-
 import { bitcrusher } from '../presetHelpers/bitcrusher';
 import { chorus } from '../presetHelpers/chorus';
 import { distortion } from '../presetHelpers/distortion';

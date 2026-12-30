@@ -1,5 +1,4 @@
 import { type SoundPreset } from '../../../models/SoundPreset';
-
 import { comp } from '../presetHelpers/comp';
 import { eq } from '../presetHelpers/eq';
 import { AUTHOR } from '../presetHelpers/helpers';
