@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { clipSelectionStore, trackStore } from '#/modules/Arrangement/stores';
@@ -40,6 +41,7 @@ import { getBackendChain } from '../backendResolution/getBackendChain';
 import { type ProviderAttemptAdmission } from '../inference';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 const completion = vi.hoisted(() => vi.fn());
 vi.mock('../../../repositories/webLlm/isWebLlmLoaded', () => ({ isWebLlmLoaded: () => true }));

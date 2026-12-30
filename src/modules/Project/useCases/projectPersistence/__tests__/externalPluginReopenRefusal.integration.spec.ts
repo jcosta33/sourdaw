@@ -68,17 +68,10 @@ import { saveProject } from '../saveProject/saveProject';
 import type { activateExternalPlugin } from '#/modules/PluginHost/useCases';
 
 const bridge = vi.hoisted(() => ({
-    invoke: vi.fn<(command: string, args?: { instanceId?: string; pluginId?: string }) => Promise<unknown>>(),
-    binaryWrite: vi.fn<(input: { command: string; bytes: Uint8Array; positionalMeta?: string[] }) => Promise<void>>(),
+    invoke: vi.fn<SourdawDesktopBridge['invoke']>(),
+    invokeBinary: vi.fn<SourdawDesktopBridge['invokeBinary']>(),
 }));
 
-vi.mock('#/utils/desktopBridge', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/utils/desktopBridge')>()),
-    isDesktopRuntime: () => true,
-    desktopInvoke: bridge.invoke,
-    invokeWithBinaryBody: bridge.binaryWrite,
-    desktopListen: vi.fn(() => Promise.resolve(() => undefined)),
-}));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: vi.fn(() => Promise.resolve(false)) }));
 
@@ -166,6 +159,11 @@ describe('durable hosted project reopen after one plugin load refusal', () => {
     const runtimeStates = new Map<string, Uint8Array>();
 
     beforeEach(() => {
+        vi.stubGlobal('sourdaw', {
+            invoke: bridge.invoke,
+            invokeBinary: bridge.invokeBinary,
+            listen: () => () => {},
+        } satisfies Pick<SourdawDesktopBridge, 'invoke' | 'invokeBinary' | 'listen'>);
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
@@ -201,11 +199,11 @@ describe('durable hosted project reopen after one plugin load refusal', () => {
         resetActionReplayAuthority();
         runtimeStates.clear();
         bridge.invoke.mockReset();
-        bridge.binaryWrite.mockReset();
-        bridge.binaryWrite.mockImplementation(({ command, bytes, positionalMeta }) => {
+        bridge.invokeBinary.mockReset();
+        bridge.invokeBinary.mockImplementation((command, meta, bytes) => {
             expect(command).toBe('set_plugin_state_bytes');
-            const instanceId = positionalMeta?.[0];
-            if (!instanceId) {
+            const [instanceId] = meta;
+            if (typeof instanceId !== 'string') {
                 throw new Error('Expected binary restoration to identify its native instance');
             }
             runtimeStates.set(instanceId, Uint8Array.from(bytes));
@@ -214,30 +212,31 @@ describe('durable hosted project reopen after one plugin load refusal', () => {
         let refuseA = true;
         bridge.invoke.mockImplementation((command, args) => {
             if (command === 'unload_plugin') {
-                expect(args).toEqual({});
+                expect(args).toEqual([undefined]);
                 expect(runtimeStates.size).toBe(0);
                 return Promise.resolve({ unloadedInstanceIds: [], errors: [], reports: [] });
             }
-            if (command !== 'load_plugin' || !args?.instanceId || !args.pluginId) {
+            const [pluginId, instanceId] = args ?? [];
+            if (command !== 'load_plugin' || typeof instanceId !== 'string' || typeof pluginId !== 'string') {
                 throw new Error(`Unexpected desktop command: ${command}`);
             }
-            if (args.instanceId === 'hosted-instance-a' && refuseA) {
+            if (instanceId === 'hosted-instance-a' && refuseA) {
                 refuseA = false;
                 return Promise.reject(new Error(REFUSAL));
             }
-            runtimeStates.set(args.instanceId, new Uint8Array([9, 9]));
+            runtimeStates.set(instanceId, new Uint8Array([9, 9]));
             return Promise.resolve({
                 disposition: 'loaded',
-                instance_id: args.instanceId,
-                plugin_id: args.pluginId,
-                name: args.instanceId,
+                instance_id: instanceId,
+                plugin_id: pluginId,
+                name: instanceId,
                 parameters: [],
                 is_active: true,
                 latency_samples: 0,
                 latency_ms: 0,
                 tail_samples: 0,
                 tail_sequence: 0,
-                engine_plugin_id: args.instanceId === 'hosted-instance-a' ? 1001 : 1002,
+                engine_plugin_id: instanceId === 'hosted-instance-a' ? 1001 : 1002,
             });
         });
     });
@@ -275,7 +274,7 @@ describe('durable hosted project reopen after one plugin load refusal', () => {
         expect(await loadRecentProject(recent.key, { requireDurable: true })).toBe('committed');
         expect(projectStore.value?.projectId).toBe(savedProjectId);
         expectSavedSlotsAndCleanHistory();
-        expect(bridge.invoke).toHaveBeenCalledExactlyOnceWith('unload_plugin', {});
+        expect(bridge.invoke).toHaveBeenCalledExactlyOnceWith('unload_plugin', [undefined]);
         const reopenedHeads = captureRootDocumentHeads();
 
         const refused = replay('hosted-device-a');
@@ -293,7 +292,7 @@ describe('durable hosted project reopen after one plugin load refusal', () => {
         expect(externalPluginActivationStore.value?.byInstanceId['hosted-instance-b']).toEqual({ status: 'active' });
         expect(runtimeStates.has('hosted-instance-a')).toBe(false);
         expect(runtimeStates.get('hosted-instance-b')).toEqual(STATE_B);
-        expect(bridge.binaryWrite).toHaveBeenCalledTimes(1);
+        expect(bridge.invokeBinary).toHaveBeenCalledTimes(1);
         expectSavedSlotsAndCleanHistory();
         expect(captureRootDocumentHeads()).toEqual(reopenedHeads);
 
@@ -302,16 +301,16 @@ describe('durable hosted project reopen after one plugin load refusal', () => {
         expect(externalPluginActivationStore.value?.byInstanceId['hosted-instance-b']).toEqual({ status: 'active' });
         const loadedInstances = bridge.invoke.mock.calls
             .filter(([command]) => command === 'load_plugin')
-            .map(([command, args]) => [command, args?.pluginId, args?.instanceId]);
+            .map(([command, args]) => [command, args?.[0], args?.[1]]);
         expect(loadedInstances).toEqual([
             ['load_plugin', 'fixture.hosted-a', 'hosted-instance-a'],
             ['load_plugin', 'fixture.hosted-b', 'hosted-instance-b'],
             ['load_plugin', 'fixture.hosted-a', 'hosted-instance-a'],
         ]);
-        const restoredStates = bridge.binaryWrite.mock.calls.map(([input]) => [
-            input.command,
-            input.positionalMeta,
-            Array.from(input.bytes),
+        const restoredStates = bridge.invokeBinary.mock.calls.map(([command, meta, bytes]) => [
+            command,
+            meta,
+            Array.from(bytes),
         ]);
         expect(restoredStates).toEqual([
             ['set_plugin_state_bytes', ['hosted-instance-b'], Array.from(STATE_B)],

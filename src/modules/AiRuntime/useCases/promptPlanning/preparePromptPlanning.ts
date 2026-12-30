@@ -1,11 +1,14 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
 import { getPluginById } from '#/modules/Arrangement/useCases';
+import { AUDIO_EXPORT_LABELS } from '#/modules/AudioRendering/useCases';
 import { SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
 
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
 import { WORKFLOW_ACTION_TOOL_NAMES, WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
+import { commandPaletteLabelsPort } from '../../ports/commandPaletteLabelsPort';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
+import { buildReadonlyAnswerSystemPrompt } from '../../transformers/buildReadonlyAnswerSystemPrompt';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import {
     ANALYSIS_COMPARE_REFERENCE_TOOL_NAME,
@@ -141,10 +144,14 @@ function preparePromptCatalogs(input: PromptPlanningInput, readonly: boolean) {
 
 function createPlanningSystemPromptGetter(input: PromptPlanningInput, readonly: boolean): () => string {
     return () => {
-        const systemPrompt = buildPlanningSystemPrompt(input.profile);
         if (readonly) {
+            const systemPrompt = buildReadonlyAnswerSystemPrompt({
+                commandPalette: commandPaletteLabelsPort.read('preparePromptPlanning'),
+                audioExport: AUDIO_EXPORT_LABELS,
+            });
             return `${systemPrompt}\nUsers can inspect and change keyboard shortcuts in ${SHORTCUT_PREFERENCES_LABELS.dialog} → ${SHORTCUT_PREFERENCES_LABELS.section}. A current binding may differ from its default.`;
         }
+        const systemPrompt = buildPlanningSystemPrompt();
         if (input.streamIdentity) {
             const resume = agentRunLifecycle.get(input.streamIdentity.runId)?.resume ?? null;
             if (resume !== null) {
