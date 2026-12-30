@@ -316,7 +316,7 @@ function createClipInkMixer(tokens: Tokens, settings: Theme): TimelinePalette['c
 }
 
 /** The cached value for `key`, made and kept when it is not there yet. */
-function cacheValue<T>(cache: Map<string, T>, key: string, make: () => T): T {
+function cacheValue<Value>(cache: Map<string, Value>, key: string, make: () => Value): Value {
     let value = cache.get(key);
     if (value === undefined) {
         value = make();
