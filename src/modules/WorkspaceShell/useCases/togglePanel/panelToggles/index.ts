@@ -1,3 +1,24 @@
+/**
+ * Panel toggle use cases — barrel.
+ *
+ * Each toggle/setter lives in its own per-use-case file beside this barrel
+ * (the form callers import directly, e.g.
+ * `panelToggles/clearClipSelection`). This index re-exports every one of
+ * them so the package path
+ * `#/modules/WorkspaceShell/useCases/togglePanel/panelToggles` resolves the same
+ * symbols. There is exactly one body per function — this file declares none.
+ *
+ * The functions split into three structural groups:
+ *
+ *   1. **setters** — write a value unconditionally. No need to read
+ *      current state. (`openMixer`, `selectClip`, `setSnapValue`, …)
+ *   2. **boolean toggles** — read current state, write the negation of
+ *      a boolean field. (`toggleMixer`, `toggleSidebar`, …)
+ *   3. **stateful transitions** — read current state and apply a
+ *      non-trivial transform (`toggleTimeDisplayMode`, `toggleWorkspaceMode`,
+ *      `toggleClipInSelection`).
+ */
+
 // ── Group 1: unconditional setters ──────────────────────────────────────
 export { closeBranchManager } from './closeBranchManager';
 export { closeCollaborationPanel } from './closeCollaborationPanel';
