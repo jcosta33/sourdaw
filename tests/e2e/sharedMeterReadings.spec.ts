@@ -59,7 +59,8 @@ async function observePlayback(page: Page, endBeat: number) {
             const data = new Float32Array(analyser.fftSize);
             const master = document.querySelector('[data-testid="channel-master"]');
             const hold = master?.querySelector('[title^="Peak "]');
-            const meter = master?.querySelector('[role="meter"][aria-label="Level meter"]');
+            const leftMeter = master?.querySelector('[role="meter"][aria-label="Level meter, left"]');
+            const rightMeter = master?.querySelector('[role="meter"][aria-label="Level meter, right"]');
             const playhead = document.querySelector('[data-testid="transport-playhead"]');
             const play = document.querySelector('[data-testid="transport-play"]');
             const outputMeters = document.querySelectorAll('[role="group"][aria-label="Output peak level"]');
@@ -67,7 +68,7 @@ async function observePlayback(page: Page, endBeat: number) {
             if (outputMeters.length === 1) {
                 out = outputMeters[0].querySelector(':scope > div:first-child > span:last-child');
             }
-            if (!master || !hold || !meter || !playhead || !play || !out) {
+            if (!master || !hold || !leftMeter || !rightMeter || !playhead || !play || !out) {
                 throw new Error('Required live meter, cursor or output surface is missing');
             }
             const samples: {
@@ -75,7 +76,8 @@ async function observePlayback(page: Page, endBeat: number) {
                 playing: boolean;
                 analyser: number;
                 hold: string;
-                meter: number;
+                left: number;
+                right: number;
                 out: string;
             }[] = [];
             const deadline = performance.now() + 20_000;
@@ -93,9 +95,10 @@ async function observePlayback(page: Page, endBeat: number) {
                     for (const sample of data) {
                         peak = Math.max(peak, Math.abs(sample));
                     }
-                    const meterValue = meter.getAttribute('aria-valuenow');
-                    if (meterValue === null || !Number.isFinite(Number(meterValue))) {
-                        reject(new Error('Mounted Master meter has no finite announced reading'));
+                    const left = Number(leftMeter.getAttribute('aria-valuenow') ?? Number.NaN);
+                    const right = Number(rightMeter.getAttribute('aria-valuenow') ?? Number.NaN);
+                    if (!Number.isFinite(left) || !Number.isFinite(right)) {
+                        reject(new Error('Mounted Master meters have no finite announced readings'));
                         return;
                     }
                     samples.push({
@@ -105,7 +108,8 @@ async function observePlayback(page: Page, endBeat: number) {
                         hold:
                             /^Peak ([+-]?\d+\.\d+) dB\. Click to reset$/.exec(hold.getAttribute('title') ?? '')?.[1] ??
                             '',
-                        meter: Number(meterValue),
+                        left,
+                        right,
                         out: out.textContent.trim(),
                     });
                     if (beat > endBeat + 1) {
@@ -131,7 +135,8 @@ function assertLiveReadings(
     const inside = samples.filter((sample) => sample.playing && sample.beat >= startBeat && sample.beat < endBeat);
     expect(inside.length).toBeGreaterThan(0);
     expect(inside.some((sample) => sample.analyser > 0.01)).toBe(true);
-    expect(inside.some((sample) => sample.meter > -50)).toBe(true);
+    expect(inside.some((sample) => sample.left > -50)).toBe(true);
+    expect(inside.some((sample) => sample.right > -50)).toBe(true);
     expect(
         samples.some(
             (sample) => sample.hold !== '' && Number.isFinite(Number(sample.hold)) && Number(sample.hold) > -50
@@ -228,9 +233,11 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     await expect(mixer).toBeVisible();
     const master = mixer.getByTestId('channel-master');
     const hold = master.getByTitle(/^Peak /);
-    const meter = master.getByRole('meter', { name: 'Level meter', exact: true });
+    const leftMeter = master.getByRole('meter', { name: 'Level meter, left', exact: true });
+    const rightMeter = master.getByRole('meter', { name: 'Level meter, right', exact: true });
     await expect(hold).toBeVisible();
-    await expect(meter).toBeAttached();
+    await expect(leftMeter).toBeAttached();
+    await expect(rightMeter).toBeAttached();
     await expect(page.getByTestId('transport-playhead')).toHaveText(/^\d+\.\d+\.\d{3}$/);
     await page.getByTestId('transport-play').click();
     const first = await observePlayback(page, music.clip.endBeat);
@@ -241,7 +248,8 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     );
     await page.getByTestId('transport-stop').click();
     await expect(page.getByTestId('transport-playhead')).toHaveText(/^1\.1\.000$/);
-    await expect(meter).toHaveAttribute('aria-valuenow', '-60.0');
+    await expect(leftMeter).toHaveAttribute('aria-valuenow', '-60.0');
+    await expect(rightMeter).toHaveAttribute('aria-valuenow', '-60.0');
     await expect(hold).toHaveAttribute('title', /^Peak [+-]?\d+\.\d+ dB\. Click to reset$/);
     await hold.click();
     await expect(hold).toHaveAttribute('title', 'Peak -∞ dB. Click to reset');
@@ -253,6 +261,7 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
         music.clip.startBeat + note.startBeat + note.duration
     );
     await page.getByTestId('transport-stop').click();
-    await expect(meter).toHaveAttribute('aria-valuenow', '-60.0');
+    await expect(leftMeter).toHaveAttribute('aria-valuenow', '-60.0');
+    await expect(rightMeter).toHaveAttribute('aria-valuenow', '-60.0');
     console.log('Shared meter evidence', JSON.stringify({ music, first, replay }));
 });

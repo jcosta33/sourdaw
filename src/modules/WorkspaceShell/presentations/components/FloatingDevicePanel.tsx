@@ -27,6 +27,7 @@ import { cn } from '#/utils/Styles/cn';
 import { beginDragGesture, isDragGestureActive, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
 import { type ShowDevicePanelGenericPayload } from '../../events/WorkspaceEvents';
+import { getDevicePanelFocusFallback } from '../../useCases/panels/devicePanels/getDevicePanelFocusFallback';
 import { useOpeningPointerAdmission } from '../hooks/useOpeningPointerAdmission';
 
 import { DeviceTitleRow, type TitleMovement } from './DeviceTitleRow';
@@ -108,7 +109,7 @@ function useDevicePanelFocus(
                 return;
             }
         }
-        document.getElementById('main-content')?.focus({ preventScroll: true });
+        getDevicePanelFocusFallback()?.focus({ preventScroll: true });
     }
 
     useLayoutEffect(() => {
