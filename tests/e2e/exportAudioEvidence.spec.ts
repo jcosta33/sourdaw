@@ -300,8 +300,7 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
             expect(capture.writeCount()).toBeGreaterThan(0);
             expect(await capture.pickerFilename).toMatch(/^Sourdaw_Mixdown_\d+\.wav$/);
             const decoded = decodeLoopFixtureWav(await readFile(capture.path));
-            await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-            await expect(dialog).toBeHidden();
+            await expect(dialog).toBeHidden({ timeout: 10_000 });
             return decoded;
         } finally {
             await capture.dispose();
@@ -326,11 +325,12 @@ test('loop WAV carries the visible stepped Gain lane and excludes seam markers f
         for (const [index, frame] of [49_000, 121_000, 133_000].entries()) {
             expect(control.sample(frame, channel) / baseline).toBeCloseTo(markerRatios[index], 4);
         }
+        // Gain is unslewed a-rate; only the two samples bordering the exact step are excluded.
         // The pickup is exactly one beat; no signal search may conceal a displaced range.
         for (const [label, from, to, gain] of [
-            ['before step', 12_000, 13_000, 1],
+            ['immediately before step', 47_900, 47_999, 1],
             ['inside marker', 24_000, 30_000, 1],
-            ['after step', 60_000, 61_000, 0.25],
+            ['immediately after step', 48_001, 48_100, 0.25],
             ['before seam fade', 95_000, 95_500, 0.25],
         ] as const) {
             let error = 0;
