@@ -228,8 +228,13 @@ export async function buildAffectedUnitPlan(
         return make('not-applicable', reasons, [], 0);
     }
 
-    const selection = selectBoundedAffectedUnits(affected, classification, coverageGaps, coveredSources);
-    return make(selection.outcome, selection.reasons, selection.selectedSpecs, selection.affectedCount);
+    const boundedSelection = selectBoundedAffectedUnits(affected, classification, coverageGaps, coveredSources);
+    return make(
+        boundedSelection.outcome,
+        boundedSelection.reasons,
+        boundedSelection.selectedSpecs,
+        boundedSelection.affectedCount
+    );
 }
 
 function readScopeFromDisk(root: string): ValidatedScopeManifest {
