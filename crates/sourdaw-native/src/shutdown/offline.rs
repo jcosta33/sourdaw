@@ -48,7 +48,7 @@ pub(crate) fn stop_offline_renders<Ui: UiThread + ?Sized>(
 
 /// Run the runtime releases posted to the UI thread, and report how long that
 /// took — a plugin's teardown takes as long as it takes, and the stop budget is
-/// charged for it, measured like [`sleep_one_poll`].
+/// charged for it, measured like [`sleep_one_poll`](super::reclamation::sleep_one_poll).
 fn run_posted_releases_measured<Ui: UiThread + ?Sized>(ui: &Ui) -> Duration {
     let started = Instant::now();
     ui.run_posted_releases();
