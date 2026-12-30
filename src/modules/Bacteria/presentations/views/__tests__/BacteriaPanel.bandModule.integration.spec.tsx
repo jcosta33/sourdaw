@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -44,6 +45,9 @@ import { BacteriaPanel } from '../BacteriaPanel';
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
+
+// The shared setup stubs the tooltip out; the Drive type notes need the real one.
+vi.unmock('#/components/ui/tooltip');
 
 const DEVICE_ID = 'bacteria-module';
 const TRACK_ID = 'module-track';
@@ -287,7 +291,7 @@ describe('Bacteria chosen module', () => {
     it.each(MODULES)('draws the $module knobs in order with their readings', ({ id, module, values, knobs }) => {
         seed(Object.fromEntries(Object.entries(values).map(([key, value]) => [`band0_${key}`, value])));
         setBacteriaActiveModule(DEVICE_ID, id);
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 
         const drawn = within(moduleGroup(module))
             .getAllByRole('slider')
@@ -297,7 +301,7 @@ describe('Bacteria chosen module', () => {
     });
 
     it('dims a Drive knob its type does not use, says why, and still sets it', async () => {
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 
         expect(moduleKnob('Band 1 Drive', 'Drive')).not.toHaveAccessibleDescription();
         expect(moduleKnob('Band 1 Drive', 'Asymmetry')).not.toHaveAccessibleDescription();
@@ -315,7 +319,7 @@ describe('Bacteria chosen module', () => {
 
     it('says what Lo-Fi needs before its Bits and Rate divide do anything', () => {
         setBacteriaActiveModule(DEVICE_ID, 'lofi');
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 
         expect(moduleKnob('Band 1 Lo-Fi', 'Bits')).toHaveAccessibleDescription('Needs some Amount');
         expect(moduleKnob('Band 1 Lo-Fi', 'Rate divide')).toHaveAccessibleDescription('Needs some Amount or Codec');
@@ -327,7 +331,7 @@ describe('Bacteria chosen module', () => {
     });
 
     it('keeps one Bits and one Rate divide between Drive and Lo-Fi', async () => {
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 
         fireEvent.keyDown(moduleKnob('Band 1 Drive', 'Bits'), { key: 'ArrowDown' });
         await waitFor(() => expect(savedValues()).toHaveProperty('band0_bitDepth', 15));
@@ -343,7 +347,7 @@ describe('Bacteria chosen module', () => {
     });
 
     it('saves a knob drag once, as one undo step that keeps focus', async () => {
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
         drive.focus();
 
@@ -370,7 +374,7 @@ describe('Bacteria chosen module', () => {
     });
 
     it('restores a cancelled drag without saving it', () => {
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
 
         startDrag(drive);
@@ -383,7 +387,7 @@ describe('Bacteria chosen module', () => {
     });
 
     it('restores a knob when the write is refused', async () => {
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
         startDrag(drive);
         refuseProjectWrites();
@@ -396,7 +400,7 @@ describe('Bacteria chosen module', () => {
     });
 
     it('writes a drag to neither band when the band changes under it', () => {
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
         startDrag(drive);
 
@@ -411,7 +415,7 @@ describe('Bacteria chosen module', () => {
 
     it('follows the device-wide Drive while the band saves none, through a drag, undo and redo', async () => {
         seed({ drive: 60 });
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
         expect(drive).toHaveAttribute('aria-valuenow', '60');
 
@@ -438,7 +442,7 @@ describe('Bacteria chosen module', () => {
 
     it('saves a reset to the default over a different device-wide value', async () => {
         seed({ drive: 60 });
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
 
         fireEvent.doubleClick(drive);
@@ -450,7 +454,7 @@ describe('Bacteria chosen module', () => {
 
     it('gives the engine the device-wide value back when a drag is cancelled', () => {
         seed({ drive: 60 });
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
 
         startDrag(drive);
@@ -495,7 +499,7 @@ describe('Bacteria chosen module', () => {
 
     it('cancels a drag when the device-wide Drive it started from changes', () => {
         seed({ drive: 60 });
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKnob('Band 1 Drive', 'Drive');
         startDrag(drive);
 
@@ -515,7 +519,7 @@ describe('Bacteria chosen module', () => {
     it('gives the engine the device-wide type back when a type choice is undone', async () => {
         seed({ filterMode: 2 });
         setBacteriaActiveModule(DEVICE_ID, 'filter');
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const bandpass = moduleKey('Band 1 Filter', 'Bandpass');
         expect(bandpass).toHaveAttribute('aria-pressed', 'true');
 
@@ -539,7 +543,7 @@ describe('Bacteria chosen module', () => {
         { id: 'convolution', module: 'Band 1 Body', key: 'Wood', paramId: 'band0_convolutionIr', value: 1 },
     ])('makes $key in $module one undo step each way', async ({ id, module, key, paramId, value }) => {
         setBacteriaActiveModule(DEVICE_ID, id);
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const control = moduleKey(module, key);
         control.focus();
         expect(control).toHaveAttribute('aria-pressed', 'false');
@@ -562,8 +566,38 @@ describe('Bacteria chosen module', () => {
         expect(control).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it.each(['Breakdown', 'Custom'])('says %s sounds like Soft clip when the keyboard reaches it', async (name) => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        const segment = moduleKey('Band 1 Drive', name);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+
+        fireEvent.focus(segment);
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Sounds like Soft clip for now.');
+        expect(segment).toHaveAccessibleDescription('Sounds like Soft clip for now.');
+    });
+
+    it('gives Soft clip no note', () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+        const softClip = moduleKey('Band 1 Drive', 'Soft clip');
+
+        fireEvent.focus(softClip);
+
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        expect(softClip).not.toHaveAccessibleDescription();
+    });
+
+    it('still chooses Custom, note and all', async () => {
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
+
+        fireEvent.click(moduleKey('Band 1 Drive', 'Custom'));
+
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(savedValues()).toEqual({ band0_distortionMode: 8 });
+    });
+
     it('writes nothing when the chosen type is chosen again', () => {
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const softClip = moduleKey('Band 1 Drive', 'Soft clip');
         expect(softClip).toHaveAttribute('aria-pressed', 'true');
 
@@ -577,7 +611,7 @@ describe('Bacteria chosen module', () => {
     it('puts a module key back when the write is refused', async () => {
         const warned = vi.fn();
         listenForNotices(warned);
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKey('Band 1 Drive', 'Drive');
         refuseProjectWrites();
 
@@ -590,7 +624,7 @@ describe('Bacteria chosen module', () => {
     });
 
     it('ends off when a module key is pressed twice before the first write lands', async () => {
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const drive = moduleKey('Band 1 Drive', 'Drive');
 
         fireEvent.click(drive);
@@ -604,7 +638,7 @@ describe('Bacteria chosen module', () => {
 
     it('writes the second choice when the first is refused', async () => {
         listenForNotices(() => agentProjectRepairStateStore.set(null));
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         refuseProjectWrites();
 
         fireEvent.click(moduleKey('Band 1 Drive', 'Hard clip'));
@@ -617,7 +651,7 @@ describe('Bacteria chosen module', () => {
 
     it('shows, speaks and moves a saved fraction of Bits as the whole number the engine plays', async () => {
         seed({ band0_bitDepth: 15.9, band0_distortionMode: 4 });
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const bits = moduleKnob('Band 1 Drive', 'Bits');
 
         expect(bits).toHaveAttribute('aria-valuenow', '15');
@@ -631,7 +665,7 @@ describe('Bacteria chosen module', () => {
 
     it.each(['Bits', 'Rate divide'])('lands a fine drag of %s on a whole number', async (name) => {
         seed({ band0_distortionMode: 4 });
-        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        render(<BacteriaPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
         const knob = moduleKnob('Band 1 Drive', name);
         const start = Number(knob.getAttribute('aria-valuenow'));
 

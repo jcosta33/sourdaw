@@ -26,6 +26,8 @@ export const EFFECT_MODULES = [
     { id: 'convolution', label: 'Body' },
 ] as const;
 
+const SOFT_CLIP_NOTE = 'Sounds like Soft clip for now.';
+
 export const DISTORTION_CHOICES = [
     { id: 'soft-clip', label: 'Soft clip' },
     { id: 'hard-clip', label: 'Hard clip' },
@@ -33,10 +35,10 @@ export const DISTORTION_CHOICES = [
     { id: 'wavefold', label: 'Wavefold' },
     { id: 'bitcrush', label: 'Bitcrush' },
     { id: 'tube', label: 'Tube' },
-    { id: 'breakdown', label: 'Breakdown' },
+    { id: 'breakdown', label: 'Breakdown', note: SOFT_CLIP_NOTE },
     { id: 'smudge', label: 'Smudge' },
-    { id: 'custom', label: 'Custom' },
-] as const satisfies ReadonlyArray<{ id: BacteriaDistortionMode; label: string }>;
+    { id: 'custom', label: 'Custom', note: SOFT_CLIP_NOTE },
+] as const satisfies ReadonlyArray<{ id: BacteriaDistortionMode; label: string; note?: string }>;
 export const FILTER_CHOICES = [
     { id: 'lowpass', label: 'Lowpass' },
     { id: 'highpass', label: 'Highpass' },

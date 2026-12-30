@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
 import { type BacteriaBandSwitchKey } from '../../useCases/bacteriaParamBridge/chooseBacteriaValueWithAudio';
 import { type BacteriaBandKnobKey, getBacteriaBandKnobReason } from '../helpers/bacteriaBandKnobs';
@@ -68,7 +69,7 @@ function TypeKeys<TValue extends string>({
     narrowKeys,
 }: {
     name: string;
-    choices: ReadonlyArray<{ id: TValue; label: string }>;
+    choices: ReadonlyArray<{ id: TValue; label: string; note?: string }>;
     chosen: TValue;
     onChoose: (value: TValue) => void;
     narrowKeys?: boolean;
@@ -76,18 +77,29 @@ function TypeKeys<TValue extends string>({
     return (
         <div className="max-w-[566px]">
             <DawKeySlot size="panel" role="group" aria-label={name} narrowKeys={narrowKeys}>
-                {choices.map((choice) => (
-                    <Button
-                        key={choice.id}
-                        type="button"
-                        variant="segment"
-                        size="panel-segment"
-                        aria-pressed={chosen === choice.id}
-                        onClick={() => onChoose(choice.id)}
-                    >
-                        {choice.label}
-                    </Button>
-                ))}
+                {choices.map((choice) => {
+                    const segment = (
+                        <Button
+                            key={choice.id}
+                            type="button"
+                            variant="segment"
+                            size="panel-segment"
+                            aria-pressed={chosen === choice.id}
+                            onClick={() => onChoose(choice.id)}
+                        >
+                            {choice.label}
+                        </Button>
+                    );
+                    if (choice.note === undefined) {
+                        return segment;
+                    }
+                    return (
+                        <Tooltip key={choice.id}>
+                            <TooltipTrigger asChild>{segment}</TooltipTrigger>
+                            <TooltipContent>{choice.note}</TooltipContent>
+                        </Tooltip>
+                    );
+                })}
             </DawKeySlot>
         </div>
     );
