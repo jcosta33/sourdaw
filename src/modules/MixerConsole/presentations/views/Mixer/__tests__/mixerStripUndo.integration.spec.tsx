@@ -8,7 +8,11 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { mirrorDeviceChainDelta, setTrackGain as engineSetTrackGain } from '#/modules/AudioEngine/useCases';
+import {
+    initializeTrackStripFromSnapshot,
+    mirrorDeviceChainDelta,
+    setTrackGain as engineSetTrackGain,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import {
     isRecordingAutomation,
@@ -1312,7 +1316,7 @@ describe('mixer strip writes reach the project through the recorded path', () =>
     });
 
     describe('insert rows', () => {
-        const notify = vi.fn(async () => undefined);
+        const notify = vi.fn<(event: string, payload: unknown) => Promise<undefined>>(async () => undefined);
 
         beforeEach(() => {
             setNotificationEventBus({ emit: notify, on: () => () => undefined });
@@ -1358,6 +1362,46 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         function insertRow(name: string): HTMLElement {
             return within(strip()).getByRole('button', { name });
         }
+
+        /** Carries a row to another by the pointer, as the browser would. */
+        function dragRow(from: string, to: string): void {
+            const data = new Map<string, string>();
+            const dataTransfer = {
+                setData: (type: string, value: string) => data.set(type, value),
+                getData: (type: string) => data.get(type) ?? '',
+            };
+            fireEvent.dragStart(insertRow(from), { dataTransfer });
+            fireEvent.drop(insertRow(to), { dataTransfer });
+        }
+
+        it.each([
+            {
+                route: 'the row menu',
+                move: () => {
+                    fireEvent.contextMenu(insertRow('Chorus'));
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Move Up' }));
+                },
+            },
+            { route: 'drag and drop', move: () => dragRow('Delay', 'Chorus') },
+        ])('warns when a reorder by $route fails after it is committed', async ({ move }) => {
+            render(<MixerStripRow />);
+            vi.mocked(initializeTrackStripFromSnapshot).mockReturnValueOnce({
+                acceptance: 'rejected',
+                application: 'not-applied',
+                reason: 'The engine refused the chain.',
+            });
+
+            move();
+
+            await vi.waitFor(() => {
+                expect(notify).toHaveBeenCalledExactlyOnceWith('ui.notify', {
+                    message: 'The device was moved in the project, but completion needs attention.',
+                    level: 'warning',
+                    action: undefined,
+                });
+            });
+            expect(storedInsertNames()).toEqual(['Chorus', 'Delay']);
+        });
 
         it('bypasses an insert in one undo step on a double click of its row', async () => {
             render(<MixerStripRow />);

@@ -6,8 +6,9 @@ import {
     selectDevice,
     selectTrack,
 } from '#/modules/Arrangement/useCases';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { executeUserAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { openInspector } from '#/modules/WorkspaceShell/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
@@ -27,8 +28,17 @@ type DeviceRowProps = {
 
 async function reorderDevice(trackId: string, deviceId: string, targetDeviceId: string): Promise<void> {
     const action = compileReorderDevicesAction(trackId, deviceId, targetDeviceId);
-    if (action) {
+    if (!action) {
+        return;
+    }
+    try {
         await executeUserAppAction(action);
+    } catch (error) {
+        if (isAppActionCommittedError(error)) {
+            notifyUser('The device was moved in the project, but completion needs attention.', 'warning');
+            return;
+        }
+        notifyUser('The device could not be moved in the project.', 'error');
     }
 }
 

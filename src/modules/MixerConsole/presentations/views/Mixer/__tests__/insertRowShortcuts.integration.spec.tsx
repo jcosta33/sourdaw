@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { clipSelectionStore, defaultClipSelectionState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -45,6 +46,24 @@ const row = (name: string): HTMLElement => screen.getByRole('button', { name });
 
 const entry = (name: string): HTMLElement => screen.getByRole('menuitem', { name });
 
+const clip: ReturnType<typeof createTrack>['clips'][number] = {
+    id: 'clip-1',
+    trackId: 'synth',
+    name: 'Riff',
+    startBeat: 0,
+    endBeat: 4,
+    type: 'midi',
+    fadeInBeats: 0,
+    fadeOutBeats: 0,
+    gain: 1,
+    color: '#ff0000',
+    locked: false,
+    muted: false,
+};
+
+/** What the app's own Delete would take: it clears this as it deletes. */
+const selectedClips = (): string[] | undefined => clipSelectionStore.value?.selectedClipIds;
+
 describe('an insert row menu under the app shortcuts', () => {
     let rerender: (ui: ReactElement) => void;
 
@@ -62,17 +81,63 @@ describe('an insert row menu under the app shortcuts', () => {
                 describe: () => ({ label: 'togglePlayback' }),
             },
         });
+        const clipOwner = createTrack({ id: 'synth', name: 'Synth Lead', kind: 'midi', withoutDefaultDevice: true });
+        trackStore.set({ tracks: [{ ...clipOwner, clips: [clip] }], selectedTrackId: null, ghostClips: [] });
+        clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipIds: [clip.id] });
         ({ rerender } = render(view(track)));
     });
 
     afterEach(() => {
         clearHandlerRegistry();
+        clipSelectionStore.set(defaultClipSelectionState);
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
     describe.each([
-        { name: 'Delay', next: 'Chorus', without: { ...track, devices: [chorus] } },
-        { name: 'Arpeggiator', next: 'Delay', without: { ...track, midiFx: [] } },
-    ])('removing the $name row from its menu', ({ name, next, without }) => {
+        {
+            name: 'Delay',
+            next: 'Chorus',
+            without: { ...track, devices: [chorus] },
+            removal: [{ type: 'removeDevice', payload: { deviceId: 'dev-1' } }, expect.anything()] as const,
+        },
+        {
+            name: 'Arpeggiator',
+            next: 'Delay',
+            without: { ...track, midiFx: [] },
+            removal: [{ type: 'removeMidiFx', payload: { trackId: 'synth', fxId: 'fx1' } }] as const,
+        },
+    ])('removing the $name row', ({ name, next, without, removal }) => {
+        it.each(['Delete', 'Backspace'])('does on %s what its menu does, and keeps the selected clips', (key) => {
+            row(name).focus();
+
+            const appKeepsTheKey = fireEvent.keyDown(row(name), { key });
+            rerender(view(without));
+
+            expect(appKeepsTheKey).toBe(false);
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith(...removal);
+            expect(selectedClips()).toEqual([clip.id]);
+            expect(row(next)).toHaveFocus();
+        });
+
+        it('removes nothing while Delete is held, and still keeps the selected clips', () => {
+            row(name).focus();
+
+            const appKeepsTheKey = fireEvent.keyDown(row(name), { key: 'Delete', repeat: true });
+
+            expect(appKeepsTheKey).toBe(false);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(selectedClips()).toEqual([clip.id]);
+        });
+
+        it.each(['metaKey', 'ctrlKey', 'altKey', 'shiftKey'])('leaves Delete with %s alone', (modifier) => {
+            row(name).focus();
+
+            const untouched = fireEvent.keyDown(row(name), { key: 'Delete', [modifier]: true });
+
+            expect(untouched).toBe(true);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
         it('leaves the focus on the inserts when the pointer opened the menu, so Space plays', () => {
             // The row leaves while the removal that took it is still running.
             vi.mocked(executeUserAppAction).mockReturnValueOnce(new Promise(() => {}));

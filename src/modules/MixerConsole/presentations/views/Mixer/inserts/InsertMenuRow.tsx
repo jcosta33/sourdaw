@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, type ReactElement, useId } from 'react';
 
 import { InsertRow, type InsertRowProps } from '../../../components/Mixer/InsertRow';
-import { type StripMenuAnchor } from '../expandedChannelStrip/menuKeyboard';
+import { isRemoveKey, type StripMenuAnchor } from '../expandedChannelStrip/menuKeyboard';
 import { useStripMenu } from '../expandedChannelStrip/useStripMenu';
 
 import { type InsertRowAction, InsertRowMenu } from './InsertRowMenu';
@@ -12,7 +12,10 @@ type InsertMenuRowProps = Omit<InsertRowProps, 'onContextMenu' | 'onKeyDown' | '
     actions: readonly InsertRowAction[];
 };
 
-/** An insert row with its menu, opened by right-click, the context menu key or Shift+F10. */
+/**
+ * An insert row with its menu, opened by right-click, the context menu key or Shift+F10. Delete and
+ * Backspace on the row do what the menu's Remove does.
+ */
 export const InsertMenuRow = ({ title, actions, ...rowProps }: InsertMenuRowProps): ReactElement => {
     const menu = useStripMenu();
     const rowId = useId();
@@ -31,7 +34,22 @@ export const InsertMenuRow = ({ title, actions, ...rowProps }: InsertMenuRowProp
         menu.openAtPointer(event);
     };
 
+    // The row keeps the key even with nothing to remove, or the app's Delete would take the selected clips.
+    // A held key only counts once: the focus moves on, and the repeats would empty the chain.
+    const removeFromKey = (event: KeyboardEvent<HTMLButtonElement>): void => {
+        event.preventDefault();
+        event.stopPropagation();
+        const removal = actions.find((action) => action.removesRow);
+        if (removal && !removal.disabled && !event.repeat) {
+            void removal.onSelect();
+        }
+    };
+
     const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+        if (isRemoveKey(event)) {
+            removeFromKey(event);
+            return;
+        }
         menu.openFromKey(event);
     };
 

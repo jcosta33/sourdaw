@@ -21,6 +21,22 @@ export function containContextMenuKey(event: KeyboardEvent): void {
     }
 }
 
+/** Delete or Backspace with no modifier, the keys that remove what holds the focus. */
+export function isRemoveKey(event: KeyboardEvent): boolean {
+    const isDeletion = event.key === 'Delete' || event.key === 'Backspace';
+    return isDeletion && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+}
+
+/**
+ * Keeps the remove keys from the app, whose own Delete takes the selected clips. The default action
+ * stays, so a text field still edits with them.
+ */
+export function containRemoveKey(event: KeyboardEvent): void {
+    if (isRemoveKey(event)) {
+        event.stopPropagation();
+    }
+}
+
 /** Where the strip menu opens for a key pressed on the strip itself; `null` for any other key or target. */
 export function stripMenuAnchorFromKey(event: KeyboardEvent<HTMLElement>): StripMenuAnchor | null {
     if (event.target !== event.currentTarget || !isContextMenuKey(event)) {
