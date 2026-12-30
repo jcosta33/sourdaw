@@ -80,7 +80,7 @@ async function prepareMixer(page: Page): Promise<{
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(tracks.getByText('Bus 1', { exact: true }).first()).toBeVisible();
 
-    const dock = page.getByRole('button', { name: 'Toggle bottom dock', exact: true });
+    const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
     }
@@ -131,7 +131,7 @@ async function prepareMixer(page: Page): Promise<{
 async function exportWav(page: Page, path: string): Promise<void> {
     const capture = await installFilePickerCapture(page, path);
     try {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
