@@ -101,6 +101,7 @@ describe('BacteriaPanel morph wiring', () => {
         bacteriaStore.set({ 'dev-1': state });
         render(<BacteriaPanel deviceId="dev-1" />);
 
+        fireEvent.click(screen.getByRole('tab', { name: 'Motion' }));
         const populatedCapture = screen.getByRole('button', { name: 'Capture snapshot A' });
         const emptyCapture = screen.getByRole('button', { name: 'Capture snapshot B' });
         expect(populatedCapture).not.toHaveAttribute('aria-pressed');
