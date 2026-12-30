@@ -817,9 +817,17 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps Crust desk and section text opaque and readable on real window stops', () => {
+    it('keeps Crust desk, section, and choice-detail text opaque and readable on real window stops', () => {
         expect(crustPanelSource).not.toMatch(/text-\[var\(--color-accent-copper\)\]\/\d+/u);
         expect(crustPanelSource).toContain('titleClassName="text-muted-foreground"');
+
+        const choiceRowSource = readFileSync(
+            resolve(process.cwd(), 'src/components/daw/DawPluginChoiceRow.tsx'),
+            'utf8'
+        );
+        const detailClass = /<span className="([^"]*tracking-\[0\.2em\][^"]*)">/u.exec(choiceRowSource)?.[1] ?? '';
+        expect(detailClass).toContain('text-muted-foreground');
+        expect(detailClass).not.toMatch(/text-muted-foreground\//u);
 
         for (const token of ['--color-accent-copper', '--color-text-secondary']) {
             const foreground = readLightColor(token);
