@@ -112,6 +112,27 @@ vi.mock('../../renderers/createTimelineRenderer', () => ({
     ),
 }));
 
+const pendingGain = vi.hoisted(() => ({
+    active: false,
+    preview: {
+        confirmationId: 'gain-confirmation',
+        laneId: 'gain-lane',
+        trackId: 'bass',
+        points: [
+            { beat: 2, value: 0.25 },
+            { beat: 6, value: 0.75 },
+        ],
+        valueAtBeat: (beat: number) => 0.25 + (beat - 2) / 8,
+    },
+}));
+vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AiRuntime/useCases')>()),
+    getPendingGainAutomationPreviewSource: () => ({
+        getSnapshot: () => (pendingGain.active ? pendingGain.preview : null),
+        subscribeReact: () => () => {},
+    }),
+}));
+
 const renderModelRef = vi.hoisted(() => ({
     tracks: [] as Array<{ id: string; height: number; variationLanes?: unknown[]; automationLanes?: unknown[] }>,
 }));
@@ -2068,5 +2089,73 @@ describe('TimelineSurface — GPU device loss recovery', () => {
             capturedOnDeviceLost!();
         });
         expect(mockCreate).toHaveBeenCalledTimes(1);
+    });
+});
+describe('TimelineSurface — pending gain automation', () => {
+    afterEach(() => {
+        pendingGain.active = false;
+        renderModelRef.tracks = [];
+    });
+
+    it('draws a dashed noninteractive curve in the visible gain row and follows the shared view geometry', () => {
+        pendingGain.active = true;
+        const preceding = {
+            id: 'other',
+            height: 60,
+            variationLanes: [{}],
+            automationLanes: [{}],
+        };
+        const gain = {
+            id: 'gain-lane',
+            trackId: 'bass',
+            parameterId: 'gain',
+            parameterName: 'Volume',
+            minValue: 0,
+            maxValue: 1,
+            valueAtBeat: () => 0.8,
+        };
+        const pan = { ...gain, id: 'pan-lane', parameterId: 'pan' };
+        const bass = {
+            id: 'bass',
+            height: 80,
+            variationLanes: [{}, {}],
+            automationLanes: [pan, gain],
+        };
+        renderModelRef.tracks = [preceding, bass];
+        const view = {
+            scrollX: 10,
+            scrollY: 20,
+            pixelsPerBeat: 20,
+            viewportWidth: 120,
+            autoScrollEnabled: false,
+        };
+        const movedView = { ...view, scrollX: 40, scrollY: 50, pixelsPerBeat: 40 };
+        zoomHandlers.timelineViewStoreRef.current?.set(view);
+        const mounted = renderWithTooltip(<TimelineSurface />);
+        const overlay = screen.getByTestId('pending-gain-automation-overlay');
+        expect(overlay.style.top).toBe('272px');
+        expect(overlay.style.pointerEvents).toBe('none');
+        expect(overlay).toHaveAttribute('aria-hidden', 'true');
+        expect(overlay.querySelectorAll('button, input, [tabindex]')).toHaveLength(0);
+        const path = overlay.querySelector('path');
+        expect(path).toHaveAttribute('stroke-dasharray', '4 3');
+        const coordinates = () => {
+            const data = path?.getAttribute('d');
+            const numbers = data?.match(/-?\d+(?:\.\d+)?/g);
+            return numbers?.map(Number);
+        };
+        expect(coordinates()?.slice(0, 4)).toEqual([0, expect.closeTo(35.75), 4, expect.closeTo(34.85)]);
+        expect(path?.getAttribute('d')?.match(/M /g)).toHaveLength(1);
+        act(() => {
+            zoomHandlers.timelineViewStoreRef.current?.set(movedView);
+        });
+        expect(overlay.style.top).toBe('242px');
+        expect(coordinates()?.slice(0, 4)).toEqual([0, expect.closeTo(33.5), 4, expect.closeTo(33.05)]);
+        act(() => {
+            renderModelRef.tracks = [preceding];
+            zoomHandlers.timelineViewStoreRef.current?.set(view);
+        });
+        expect(screen.queryByTestId('pending-gain-automation-overlay')).toBeNull();
+        mounted.unmount();
     });
 });

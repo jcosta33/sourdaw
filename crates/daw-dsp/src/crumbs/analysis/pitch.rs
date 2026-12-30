@@ -6,22 +6,15 @@
 /// the median result for robustness.
 use crate::knead::yin::{yin_frame, YinConfig, YinResult};
 
-// ── Configuration ──────────────────────────────────────────────────────
-
 const ANALYSIS_FRAME_SIZE: usize = 2048;
 const MAX_ANALYSIS_WINDOWS: usize = 16;
 const YIN_THRESHOLD: f32 = 0.15;
 const MIN_PITCH_HZ: f32 = 30.0;
 const MAX_PITCH_HZ: f32 = 4000.0;
 
-// ── 12-TET anchor ──────────────────────────────────────────────────────
-//
-// Restated per the TS↔Rust lockstep rule (no crate edge exists to the
-// owners): `daw_core::tuning` owns the Rust pair, `src/utils/pitch.ts` the
-// TypeScript one, `scoring/src/tuning.rs` carries the tuner's own copy, and
-// `fermenter/voice.rs`, `levain/fallback.rs`, and `grand_boule/parameters.rs`
-// carry the rest of this crate's copies. All seven must agree on the A4
-// anchor.
+// 12-TET anchor, restated per the TS↔Rust lockstep rule (no crate edge
+// exists to the owners): every copy of these three constants must agree on
+// the A4 anchor.
 
 /// Concert-A reference frequency the 12-TET grid is anchored to.
 const STANDARD_A4_HZ: f32 = 440.0;
@@ -29,8 +22,6 @@ const STANDARD_A4_HZ: f32 = 440.0;
 const A4_MIDI_NOTE: f32 = 69.0;
 /// Semitones per octave in twelve-tone equal temperament.
 const SEMITONES_PER_OCTAVE: f32 = 12.0;
-
-// ── Result ─────────────────────────────────────────────────────────────
 
 /// Result of pitch detection on a sample.
 #[derive(Debug, Clone, Copy)]
@@ -42,8 +33,6 @@ pub struct PitchResult {
     /// Confidence (0.0–1.0), derived from YIN periodicity.
     pub confidence: f32,
 }
-
-// ── Detection ──────────────────────────────────────────────────────────
 
 /// Detect the pitch of an audio sample.
 ///
@@ -68,13 +57,11 @@ pub fn detect_pitch(samples: &[f32], sample_rate: f32) -> PitchResult {
         cmnd_threshold: YIN_THRESHOLD,
     };
 
-    // Pre-allocate work buffers for YIN.
     let max_tau = (sample_rate / MIN_PITCH_HZ).ceil() as usize + 1;
     let buf_size = max_tau.max(ANALYSIS_FRAME_SIZE);
     let mut work_d = vec![0.0f32; buf_size];
     let mut work_cmnd = vec![0.0f32; buf_size];
 
-    // Skip first/last 10% of the sample (transient/tail avoidance).
     let skip = samples.len() / 10;
     let analysis_start = skip;
     let analysis_end = samples.len().saturating_sub(skip);
@@ -88,7 +75,6 @@ pub fn detect_pitch(samples: &[f32], sample_rate: f32) -> PitchResult {
         };
     }
 
-    // Calculate window positions (evenly spaced).
     let num_windows = ((analysis_len - ANALYSIS_FRAME_SIZE) / (ANALYSIS_FRAME_SIZE / 2))
         .clamp(1, MAX_ANALYSIS_WINDOWS);
 
@@ -98,7 +84,6 @@ pub fn detect_pitch(samples: &[f32], sample_rate: f32) -> PitchResult {
         0
     };
 
-    // Run YIN on each window, collect valid results.
     let mut detected_freqs: Vec<f32> = Vec::with_capacity(num_windows);
     let mut total_periodicity = 0.0f32;
 
@@ -124,11 +109,9 @@ pub fn detect_pitch(samples: &[f32], sample_rate: f32) -> PitchResult {
         };
     }
 
-    // Take the median frequency for robustness.
     detected_freqs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(core::cmp::Ordering::Equal));
     let median_freq = detected_freqs[detected_freqs.len() / 2];
 
-    // Convert to MIDI note.
     let midi_float = A4_MIDI_NOTE + SEMITONES_PER_OCTAVE * (median_freq / STANDARD_A4_HZ).log2();
     let midi_note = midi_float.round() as u8;
 

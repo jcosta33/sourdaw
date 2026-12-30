@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTransportClock, type TransportClockSnapshot } from '../createTransportClock';
 
-/** Slot indices the worklet readers use (`worklets/kneadProcessor.ts`). */
+/** Slot indices the worklet readers use. */
 const F64 = {
     beat: 0,
     tempo: 1,

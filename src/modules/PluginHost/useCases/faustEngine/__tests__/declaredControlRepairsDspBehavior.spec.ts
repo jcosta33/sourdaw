@@ -139,6 +139,44 @@ describe('gain-utility.dsp invert_phase', () => {
             expect(inverted.left[n]).toBeCloseTo(-input(n), 5);
         }
     });
+
+    it('preserves legacy Faust selector behavior for fractional polarity values', async () => {
+        const input = sine(440, 0.4);
+        const source = [input, input];
+        const off = await render(generator, '/Gain_Utility', source, 0.2, { invert_phase: 0 });
+        const on = await render(generator, '/Gain_Utility', source, 0.2, { invert_phase: 1 });
+
+        for (const value of [0, 0.49, 0.5, 0.99, 1]) {
+            const actual = await render(generator, '/Gain_Utility', source, 0.2, { invert_phase: value });
+            // select2 promotes its selector to int, truncating fractions toward zero.
+            const expected = value === 1 ? on : off;
+            expect(actual.left).toEqual(expected.left);
+            expect(actual.right).toEqual(expected.right);
+        }
+    });
+});
+
+describe('de-esser.dsp listen', () => {
+    let generator: FaustMonoDspGeneratorType;
+
+    beforeAll(async () => {
+        generator = await compile('de-esser.dsp', 'De-esser');
+    }, COMPILE_TIMEOUT_MS);
+
+    it('preserves legacy Faust selector behavior for fractional listen values', async () => {
+        const input = sine(6000, 0.4);
+        const source = [input, input];
+        const off = await render(generator, '/De-esser', source, 0.2, { listen: 0 });
+        const on = await render(generator, '/De-esser', source, 0.2, { listen: 1 });
+        expect(on.left).not.toEqual(off.left);
+
+        for (const value of [0, 0.49, 0.5, 0.99, 1]) {
+            const actual = await render(generator, '/De-esser', source, 0.2, { listen: value });
+            const expected = value === 1 ? on : off;
+            expect(actual.left).toEqual(expected.left);
+            expect(actual.right).toEqual(expected.right);
+        }
+    });
 });
 
 describe('1176-compressor.dsp stereo detection', () => {

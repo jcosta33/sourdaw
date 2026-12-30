@@ -19,6 +19,8 @@ import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
 import { parseMasterGainEntry } from '../parseMasterGainEntry';
 
+import { focusFirstMenuItem, isContextMenuKey } from './menuKeyboard';
+
 type ValueMenuKind = 'gain' | 'pan';
 
 export type ChannelValueMenuAnchor = { x: number; y: number; keyboardOpen: boolean };
@@ -350,10 +352,7 @@ function openValueMenuFromKeyboard(
     closers: ValueMenuClosers,
     event: KeyboardEvent<HTMLDivElement>
 ): void {
-    if (
-        !context.controlRef.current?.contains(event.target as Node) ||
-        (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey))
-    ) {
+    if (!context.controlRef.current?.contains(event.target as Node) || !isContextMenuKey(event)) {
         return;
     }
     event.preventDefault();
@@ -416,7 +415,7 @@ function useChannelValueMenu(options: UseChannelValueMenuOptions): ChannelValueM
     useContextMenuDismiss(menuRef, closeMenu);
     useEffect(() => {
         if (menu?.keyboardOpen) {
-            menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus();
+            focusFirstMenuItem(menuRef.current);
         }
     }, [menu]);
     return {

@@ -60,7 +60,7 @@ const io = vi.hoisted(() => ({
     transport: vi.fn(),
 }));
 
-// Only the actual AudioEngine/hardware edge is replaced. Every Transport and
+// Only the actual audio-engine and hardware edge is replaced. Every Transport and
 // Arrangement operation, recording lifecycle, admission and scheduler is real.
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),

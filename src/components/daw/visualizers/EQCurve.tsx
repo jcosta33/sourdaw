@@ -386,6 +386,10 @@ const drawEQCurve = (canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, p
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
+    if (height >= 100) {
+        ctx.fillStyle = palette.bgTop;
+        ctx.fillRect(4, zeroY - 7, 27, 13);
+    }
     drawEQBandDots(ctx, { bands, width, height, zeroY, isInteractive, activeDrag, palette });
     drawEQLabels(ctx, { width, height, zeroY, isInteractive, activeDrag, palette });
 };

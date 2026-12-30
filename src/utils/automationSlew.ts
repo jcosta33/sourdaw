@@ -1,9 +1,8 @@
 /**
  * Shared control-rate slew for device-parameter automation — the single source
- * of truth for the first-order exponential smoothing the live apply path
- * (#746) runs on every automated device/MIDI-FX parameter before it reaches the
- * DSP, and that the offline compile path replicates so a bounce matches what you
- * monitor (finding AU-2, AUDIT-automation.md).
+ * of truth for the first-order exponential smoothing the live apply path runs
+ * on every automated device/MIDI-FX parameter before it reaches the DSP, and
+ * that the offline compile path replicates so a bounce matches what you monitor.
  *
  * ## The filter (state the math)
  *
@@ -21,23 +20,20 @@
  * `applyAutomation` runs exactly one {@link slewStep} per scheduler tick, and
  * `startPlayheadScheduler` ticks every `transportStore.value.scheduleGrainMs`
  * (default 10 ms, i.e. 100 Hz). `Δt` is therefore *state*, not a constant, and
- * the offline replica has to read the same state — see
- * {@link automationSlewTickSecondsForGrain}. The offline path used to hardcode
- * 10 ms, so at any other grain the bounce's slew filter stopped matching the
- * monitor's and automation ramps rendered differently from what was heard.
+ * the offline replica must read the same state — see
+ * {@link automationSlewTickSecondsForGrain}.
  *
  * At the shipping default: pole `(1 − α) = 0.6`; per-tick time constant
  * `τ = −Δt / ln(1 − α) = −0.01 / ln 0.6 ≈ 19.6 ms`; −3 dB corner
  * `≈ 1 / (2π τ) ≈ 8.1 Hz`. This is a genuine low-pass: fast automation moves are
- * rounded off and lag the target by ~τ, exactly the "monitor low-passes, bounce
- * does not" divergence AU-2 names.
+ * rounded off and lag the target by ~τ.
  *
  * The offline path replicates it by sampling the compiled curve `x(t)` on the
  * same `Δt` grid and running the identical recurrence via {@link slewStep}. The
  * compiled events carry the true curve at ≤`Δt` resolution — the offline event
- * compiler (`AudioEngine/repositories/offlineScheduler/`) tightens its curve
- * pre-sampling interval to the slew tick for exactly this reason — so resampling
- * them on the `Δt` grid recovers the same `x[n]` the live path sees.
+ * compiler tightens its curve pre-sampling interval to the slew tick for
+ * exactly this reason — so resampling them on the `Δt` grid recovers the same
+ * `x[n]` the live path sees.
  *
  * **The remaining gap is the tick grid itself, and it is not closable here.**
  * Offline assumes a rigid `n·Δt` grid. Live is not rigid: `startPlayheadScheduler`
@@ -52,17 +48,16 @@
  *
  * So: identical for a session that never drops a tick, which is the common case,
  * and a bounded approximation otherwise. Do not restate this as "sample-for-sample
- * identical" — an earlier revision of this comment did, and it is not true under
- * load.
+ * identical" — it is not true under load.
  *
  * Gain/pan are deliberately **not** slewed here (nor live): they are backed by
  * real `AudioParam`s smoothed in-engine (`setTargetAtTime`) / scheduled a-rate,
- * so both live and offline bypass this filter for them (AU-2).
+ * so both live and offline bypass this filter for them.
  *
  * RT-safe: pure, allocation-free, no locks/IO. Safe to call per scheduler tick.
  */
 
-/** IIR smoothing coefficient of the live device-param slew (#746 / AU-2). */
+/** IIR smoothing coefficient of the live device-param slew. */
 export const AUTOMATION_SLEW_ALPHA = 0.4;
 
 /**
@@ -79,10 +74,8 @@ export const AUTOMATION_SLEW_EPSILON = 5e-5;
 /**
  * The grain the live scheduler falls back to when handed a non-positive one.
  *
- * Kept in step with `schedulerWorker.ts`'s `msg.interval > 0 ? msg.interval : 10`
- * by `automationSlewGrainParity.spec.ts`, which drives the worker's own guard
- * rather than restating the number — so a change there fails here instead of
- * silently re-opening the divergence.
+ * Kept in step with the scheduler worker's `msg.interval > 0 ? msg.interval : 10`
+ * guard, so a change there must not silently re-open the divergence.
  */
 const SCHEDULER_FALLBACK_GRAIN_MS = 10;
 
@@ -96,20 +89,16 @@ const SCHEDULER_FALLBACK_GRAIN_MS = 10;
  * whatever the live path is currently reading. A constant would be a second
  * source of truth that silently agrees only at the shipping default.
  *
- * A non-finite or non-positive grain cannot describe a tick cadence; the slew
- * treats a non-positive `tickSeconds` as "do not slew", which is the honest
- * answer for a grain that could not have driven a live tick either.
+ * A non-finite or non-positive grain falls back to the live scheduler's 10 ms
+ * tick, so the bounce still slews with the monitor.
  */
 export function automationSlewTickSecondsForGrain(scheduleGrainMs: number): number {
     if (!Number.isFinite(scheduleGrainMs) || scheduleGrainMs <= 0) {
-        // Mirror the live worker rather than refusing. `schedulerWorker.ts`
-        // does `msg.interval > 0 ? msg.interval : 10`, so a non-positive grain
-        // still ticks live — at 10 ms — and still slews. An earlier revision
-        // returned 0 here on the reasoning that such a grain "could not have
-        // driven a live tick", which is simply false: it drives one at the
-        // fallback. Returning 0 would have made the bounce hold a value the
-        // monitor glided, which is the same class of divergence this function
-        // exists to close.
+        // Mirror the live worker rather than refusing. Its guard
+        // `msg.interval > 0 ? msg.interval : 10` means a non-positive grain
+        // still ticks live — at 10 ms — and still slews. Returning 0 here would
+        // make the bounce hold a value the monitor glided, which is the same
+        // class of divergence this function exists to close.
         return SCHEDULER_FALLBACK_GRAIN_MS / 1000;
     }
     return scheduleGrainMs / 1000;

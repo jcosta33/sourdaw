@@ -34,6 +34,7 @@ import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { createTimelineRenderer, type TimelineRendererOptions } from '../renderers/createTimelineRenderer';
 
 import { ClipContextMenu } from './ClipContextMenu';
+import { PendingGainAutomationOverlay } from './PendingGainAutomationOverlay';
 import { PendingMidiClipOverlay } from './PendingMidiClipOverlay';
 import { PresenceOverlayHost } from './PresenceOverlayHost';
 import { TimelineCanvas } from './TimelineCanvas';
@@ -540,6 +541,7 @@ export const TimelineSurface = (): ReactElement => {
             />
 
             <PendingMidiClipOverlay />
+            <PendingGainAutomationOverlay />
             <TimelineVScrollbar controlsId={containerId} canvasRef={canvasRef} />
 
             {rubberBandStyle ? (

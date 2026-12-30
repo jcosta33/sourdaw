@@ -5,6 +5,8 @@ export { workspaceStore, defaultWorkspaceState } from './workspaceStore';
 export type { WorkspaceState, EditingTool } from './workspaceStore';
 export { toolSwapStore } from './toolSwapStore';
 
+export { undoHistoryFocusRequestStore } from './undoHistoryFocusRequestStore';
+
 export { alphaNoticeStore } from './alphaNoticeStore';
 
 export { engineFallbackNoticeStore } from './engineFallbackNoticeStore';

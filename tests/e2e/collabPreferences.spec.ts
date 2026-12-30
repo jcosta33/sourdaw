@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Collaboration & Preferences', () => {
     test.beforeEach(async ({ page }) => {
@@ -26,7 +26,7 @@ test.describe('Collaboration & Preferences', () => {
     });
 
     test('Preferences dialog opens with interactive settings controls', async ({ page }) => {
-        await page.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
         await expect(dialog).toBeVisible({ timeout: 5000 });
         await expect(dialog.getByRole('button').first()).toBeVisible({ timeout: 5000 });
@@ -35,7 +35,7 @@ test.describe('Collaboration & Preferences', () => {
     });
 
     test('Preferences dialog can be closed with Escape', async ({ page }) => {
-        await page.getByRole('button', { name: 'Open Preferences' }).click();
+        await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
         await expect(dialog).toBeVisible({ timeout: 5000 });
 

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
     GITHUB_HTTPS_REMOTE,
     REQUIRED_REPOSITORY,
@@ -14,11 +16,13 @@ import {
     SHA_PATTERN,
     fetchLiveBaseAndHead,
     readLivePullRequestBase,
+    readLivePullRequestApprovalBase,
     readReviewBundleContext,
     resolveActualBaseMergeBase,
     reviewBundlePath,
     type ReviewBundleContext,
 } from './prepareReview.ts';
+import { readPullRequestReviewState, type ReviewState } from './pullRequestReviewState.ts';
 import { assertReviewerModelAdmission, reviewerModelAdvisory, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 import { readReviewPolicyMarker } from './reviewPolicyMarker.ts';
 import { prepareReviewDossierPublication } from './reviewPublicationBinding.ts';
@@ -263,6 +267,75 @@ export function readLiveReviewComparison(
     };
 }
 
+type SupplementalApprovalMergeability = 'MERGEABLE' | 'UNKNOWN' | 'CONFLICTING';
+
+export type SupplementalApprovalContext =
+    { kind: 'historical' } | { kind: 'current'; mergeable: SupplementalApprovalMergeability; review: ReviewState };
+
+function readSupplementalApprovalBase(
+    gh: (args: string[]) => string,
+    number: number
+): ReturnType<typeof readLivePullRequestApprovalBase> & { mergeable: SupplementalApprovalMergeability } {
+    const label = 'supplemental approval context';
+    const base = readLivePullRequestApprovalBase(gh, number, label);
+    if (base.state !== 'OPEN' && base.state !== 'CLOSED' && base.state !== 'MERGED') {
+        fail(`${label}: pull request state is unavailable`);
+    }
+    const mergeable = base.mergeable;
+    if (mergeable !== 'MERGEABLE' && mergeable !== 'UNKNOWN' && mergeable !== 'CONFLICTING') {
+        fail(`${label}: pull request mergeability is unavailable`);
+    }
+    return { ...base, mergeable };
+}
+
+export function readSupplementalApprovalContext(
+    primaryRoot: string,
+    number: number,
+    head: string,
+    bundle: string,
+    session: GhSession,
+    capture: typeof spawnCapture
+): SupplementalApprovalContext {
+    const { gh, git, fetchBaseAndHead } = liveCommands(primaryRoot, session, capture);
+    const expected = readReviewBundleContext(bundle);
+    if (expected.pr !== number || expected.headSha !== head) {
+        fail('supplemental approval manifest does not bind its published head');
+    }
+    const read = () => readSupplementalApprovalBase(gh, number);
+    const observed = read();
+    if (
+        observed.state !== PR_STATE.OPEN ||
+        observed.headRefOid !== head ||
+        observed.baseRefName !== expected.baseRefName
+    ) {
+        if (!isDeepStrictEqual(observed, read())) {
+            fail('supplemental approval context changed during reconciliation');
+        }
+        return { kind: 'historical' };
+    }
+    const fetchedBaseOid = fetchBaseAndHead(observed);
+    if (fetchedBaseOid !== observed.baseRefTargetOid) {
+        fail('supplemental approval base target changed during fetch');
+    }
+    const baseSha = resolveActualBaseMergeBase({
+        baseRefName: observed.baseRefName,
+        reportedBaseOid: observed.baseRefOid,
+        actualBaseOid: observed.baseRefTargetOid,
+        fetchedBaseOid,
+        headOid: head,
+        mergeBase: (left, right) => git(['merge-base', left, right]),
+    });
+    const review = readPullRequestReviewState(number, head, REQUIRED_REPOSITORY, gh);
+    const final = read();
+    if (!isDeepStrictEqual(observed, final)) {
+        fail('supplemental approval context changed during reconciliation');
+    }
+    if (baseSha !== expected.baseSha) {
+        return { kind: 'historical' };
+    }
+    return { kind: 'current', mergeable: final.mergeable, review };
+}
+
 export function readLiveApprovalContext(
     primaryRoot: string,
     number: number,
@@ -337,6 +410,7 @@ export function readPublicationPullRequest(
     const pullRequest = parseJson<{
         state?: unknown;
         headRefOid?: unknown;
+        mergeable?: unknown;
         labels?: unknown;
         createdAt?: unknown;
     }>(
@@ -347,7 +421,7 @@ export function readPublicationPullRequest(
             '--repo',
             REQUIRED_REPOSITORY,
             '--json',
-            'state,headRefOid,labels,createdAt',
+            'state,headRefOid,mergeable,labels,createdAt',
         ]),
         'review publication pull request'
     );
@@ -357,6 +431,7 @@ export function readPublicationPullRequest(
     return {
         state: pullRequest.state,
         head: pullRequest.headRefOid,
+        mergeable: typeof pullRequest.mergeable === 'string' ? pullRequest.mergeable : undefined,
         labels: readAuthorshipLabels(pullRequest.labels),
         createdAt: typeof pullRequest.createdAt === 'string' ? pullRequest.createdAt : undefined,
     };

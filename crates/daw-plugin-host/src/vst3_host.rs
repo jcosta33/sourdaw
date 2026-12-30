@@ -35,8 +35,8 @@ use crate::parameter_events::{
     ProcessorReportProducer,
 };
 use crate::traits::{
-    signal_pending_process_refusal, HostParameterUpdate, LatencyChangeNotifier, PluginHostRequest,
-    PluginHostRequestNotifier,
+    signal_pending_process_refusal, HostParameterOrigin, HostParameterUpdate,
+    LatencyChangeNotifier, PluginHostRequest, PluginHostRequestNotifier,
 };
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
@@ -105,6 +105,7 @@ pub(crate) fn accepted_processor_report(value: ParamValue) -> Option<ParamValue>
 struct GestureSlot {
     param_id: AtomicU32,
     value_bits: AtomicU64,
+    origin: AtomicU8,
     /// When the value was stored, from the queue's
     /// [`next_sequence`](ParameterGestureQueue::next_sequence).
     sequence: AtomicU64,
@@ -116,6 +117,7 @@ impl GestureSlot {
         Self {
             param_id: AtomicU32::new(0),
             value_bits: AtomicU64::new(0),
+            origin: AtomicU8::new(0),
             sequence: AtomicU64::new(0),
             state: AtomicU8::new(SLOT_EMPTY),
         }
@@ -129,6 +131,7 @@ struct WaitingValue {
     param_id: ParamID,
     sequence: u64,
     value: ParamValue,
+    origin: HostParameterOrigin,
 }
 
 /// The editor gestures a plugin has performed that the processor has not seen.
@@ -175,8 +178,9 @@ impl ParameterGestureQueue {
     /// Store a value into a slot this caller holds in `SLOT_WRITING`, stamped
     /// newer than every value stored before it. The caller's `Release` store
     /// of `SLOT_READY` publishes both.
-    fn store_value(&self, slot: &GestureSlot, value_bits: u64) {
+    fn store_value(&self, slot: &GestureSlot, value_bits: u64, origin: HostParameterOrigin) {
         slot.value_bits.store(value_bits, Ordering::Relaxed);
+        slot.origin.store(origin as u8, Ordering::Relaxed);
         let sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
         slot.sequence.store(sequence, Ordering::Relaxed);
     }
@@ -186,8 +190,17 @@ impl ParameterGestureQueue {
     /// user landed on, and a drag that outran the block rate would otherwise
     /// fill the queue with values nobody will ever hear.
     fn record(&self, param_id: ParamID, value: ParamValue) {
+        self.record_with_origin(param_id, value, HostParameterOrigin::Live);
+    }
+
+    fn record_with_origin(
+        &self,
+        param_id: ParamID,
+        value: ParamValue,
+        origin: HostParameterOrigin,
+    ) {
         let value_bits = value.to_bits();
-        if self.overwrite(param_id, value_bits) {
+        if self.overwrite_with_origin(param_id, value_bits, origin) {
             return;
         }
 
@@ -205,7 +218,7 @@ impl ParameterGestureQueue {
                 continue;
             }
             slot.param_id.store(param_id, Ordering::Relaxed);
-            self.store_value(slot, value_bits);
+            self.store_value(slot, value_bits, origin);
             slot.state.store(SLOT_READY, Ordering::Release);
             return;
         }
@@ -214,7 +227,7 @@ impl ParameterGestureQueue {
         // run. Retry the overwrite once — a slot may have been claimed by this
         // same parameter in between — and otherwise drop the gesture, which is
         // the only option that does not allocate here.
-        if !self.overwrite(param_id, value_bits) {
+        if !self.overwrite_with_origin(param_id, value_bits, origin) {
             self.count_dropped(1);
         }
     }
@@ -231,7 +244,12 @@ impl ParameterGestureQueue {
     /// through to a free slot. A slot reclaimed for this same id needs no
     /// generation counter: the overwrite then lands after that racing edit, and
     /// the processor is owed whichever of the two arrived last.
-    fn overwrite(&self, param_id: ParamID, value_bits: u64) -> bool {
+    fn overwrite_with_origin(
+        &self,
+        param_id: ParamID,
+        value_bits: u64,
+        origin: HostParameterOrigin,
+    ) -> bool {
         for slot in &self.slots {
             if slot.state.load(Ordering::Acquire) != SLOT_READY
                 || slot.param_id.load(Ordering::Relaxed) != param_id
@@ -256,7 +274,7 @@ impl ParameterGestureQueue {
                 slot.state.store(SLOT_READY, Ordering::Release);
                 continue;
             }
-            self.store_value(slot, value_bits);
+            self.store_value(slot, value_bits, origin);
             slot.state.store(SLOT_READY, Ordering::Release);
             return true;
         }
@@ -271,6 +289,15 @@ impl ParameterGestureQueue {
     /// one block, or in an order that varies between blocks, makes the automation
     /// a plugin sees depend on which slot happened to be free.
     fn drain(&self, out: &mut [HostParameterUpdate]) -> usize {
+        let mut origins = [HostParameterOrigin::Live; MAX_PARAMETER_GESTURES];
+        self.drain_with_origins(out, &mut origins)
+    }
+
+    fn drain_with_origins(
+        &self,
+        out: &mut [HostParameterUpdate],
+        origins: &mut [HostParameterOrigin],
+    ) -> usize {
         let mut taken = [WaitingValue::default(); MAX_PARAMETER_GESTURES];
         let limit = out.len().min(MAX_PARAMETER_GESTURES);
         let mut count = 0;
@@ -294,11 +321,12 @@ impl ParameterGestureQueue {
                 param_id: slot.param_id.load(Ordering::Relaxed),
                 sequence: slot.sequence.load(Ordering::Relaxed),
                 value: f64::from_bits(slot.value_bits.load(Ordering::Relaxed)),
+                origin: gesture_slot_origin(slot),
             };
             count += 1;
             slot.state.store(SLOT_EMPTY, Ordering::Release);
         }
-        coalesce_newest(&mut taken[..count], out)
+        coalesce_newest(&mut taken[..count], out, origins)
     }
 
     /// Copy every waiting value into `out`, in ascending parameter id, and
@@ -326,10 +354,12 @@ impl ParameterGestureQueue {
                 param_id: slot.param_id.load(Ordering::Relaxed),
                 sequence: slot.sequence.load(Ordering::Acquire),
                 value: f64::from_bits(slot.value_bits.load(Ordering::Acquire)),
+                origin: gesture_slot_origin(slot),
             };
             count += 1;
         }
-        coalesce_newest(&mut seen[..count], out)
+        let mut origins = [HostParameterOrigin::Live; MAX_PARAMETER_GESTURES];
+        coalesce_newest(&mut seen[..count], out, &mut origins)
     }
 
     /// Clear what the processor was just handed for `param_id`: the slot
@@ -395,6 +425,33 @@ impl ParameterGestureQueue {
         Some(slot.sequence.load(Ordering::Relaxed))
     }
 
+    fn discard_scheduled(&self, param_id: ParamID) -> bool {
+        let mut previous = [SLOT_EMPTY; MAX_PARAMETER_GESTURES];
+        for (index, slot) in self.slots.iter().enumerate() {
+            let state = slot.state.load(Ordering::Acquire);
+            if !matches!(state, SLOT_EMPTY | SLOT_READY)
+                || slot
+                    .state
+                    .compare_exchange(state, SLOT_WRITING, Ordering::Acquire, Ordering::Relaxed)
+                    .is_err()
+            {
+                for (held, old) in self.slots.iter().zip(previous).take(index) {
+                    held.state.store(old, Ordering::Release);
+                }
+                return false;
+            }
+            previous[index] = state;
+        }
+        for (slot, old) in self.slots.iter().zip(previous) {
+            let discard = old == SLOT_READY
+                && slot.param_id.load(Ordering::Relaxed) == param_id
+                && gesture_slot_origin(slot) == HostParameterOrigin::Scheduled;
+            slot.state
+                .store(if discard { SLOT_EMPTY } else { old }, Ordering::Release);
+        }
+        true
+    }
+
     /// Drop every value waiting, without delivering it. Lock-free and
     /// allocation-free.
     ///
@@ -419,7 +476,19 @@ impl ParameterGestureQueue {
 /// Unstable because it is the only sort with no allocating path, and a drain
 /// runs on the audio thread. Nothing is lost by it: the key includes the
 /// sequence, which no two stored values share, so there are no equal keys.
-fn coalesce_newest(waiting: &mut [WaitingValue], out: &mut [HostParameterUpdate]) -> usize {
+fn gesture_slot_origin(slot: &GestureSlot) -> HostParameterOrigin {
+    if slot.origin.load(Ordering::Relaxed) == HostParameterOrigin::Scheduled as u8 {
+        HostParameterOrigin::Scheduled
+    } else {
+        HostParameterOrigin::Live
+    }
+}
+
+fn coalesce_newest(
+    waiting: &mut [WaitingValue],
+    out: &mut [HostParameterUpdate],
+    origins: &mut [HostParameterOrigin],
+) -> usize {
     waiting.sort_unstable_by_key(|entry| (entry.param_id, entry.sequence));
     let mut count = 0;
     for (index, entry) in waiting.iter().enumerate() {
@@ -429,6 +498,7 @@ fn coalesce_newest(waiting: &mut [WaitingValue], out: &mut [HostParameterUpdate]
         if superseded {
             continue;
         }
+        origins[count] = entry.origin;
         out[count] = HostParameterUpdate {
             param_id: entry.param_id,
             value: entry.value,
@@ -726,7 +796,7 @@ impl Vst3HostState {
     pub fn record_parameter_edit(&self, param_id: ParamID, value: ParamValue) {
         self.gestures.record(param_id, value);
         self.parameter_events
-            .push(PluginParameterEvent::value(param_id, value));
+            .push(PluginParameterEvent::value(param_id, value).from_editor());
     }
 
     /// Queue a write the *host* made for the processor. Control path.
@@ -737,6 +807,27 @@ impl Vst3HostState {
     /// project dirty and re-publishing a value the host is the one that set.
     pub fn queue_host_parameter_write(&self, param_id: ParamID, value: ParamValue) {
         self.gestures.record(param_id, value);
+    }
+
+    pub(crate) fn queue_host_parameter_write_with_origin(
+        &self,
+        param_id: ParamID,
+        value: ParamValue,
+        origin: HostParameterOrigin,
+    ) {
+        self.gestures.record_with_origin(param_id, value, origin);
+    }
+
+    pub(crate) fn discard_scheduled_parameter_writes(&self, param_id: ParamID) -> bool {
+        self.gestures.discard_scheduled(param_id)
+    }
+
+    pub(crate) fn drain_parameter_edits_with_origins(
+        &self,
+        out: &mut [HostParameterUpdate],
+        origins: &mut [HostParameterOrigin],
+    ) -> usize {
+        self.gestures.drain_with_origins(out, origins)
     }
 
     /// Count writes the wrapper gave up on. **RT-safe.**
@@ -764,13 +855,13 @@ impl Vst3HostState {
     /// Record that the plugin opened an edit on one parameter.
     pub fn record_gesture_begin(&self, param_id: ParamID) {
         self.parameter_events
-            .push(PluginParameterEvent::gesture_begin(param_id));
+            .push(PluginParameterEvent::gesture_begin(param_id).from_editor());
     }
 
     /// Record that the plugin closed the edit it opened.
     pub fn record_gesture_end(&self, param_id: ParamID) {
         self.parameter_events
-            .push(PluginParameterEvent::gesture_end(param_id));
+            .push(PluginParameterEvent::gesture_end(param_id).from_editor());
     }
 
     /// Record a value the processor reported for one of its parameters.
@@ -1863,11 +1954,11 @@ mod tests {
             let mut expected = Vec::with_capacity(GESTURES_PER_THREAD * EVENTS_PER_GESTURE);
             for g in 0..GESTURES_PER_THREAD {
                 let id = (t as u32) * 100 + (g as u32);
-                expected.push(PluginParameterEvent::gesture_begin(id));
-                expected.push(PluginParameterEvent::value(id, 0.1));
-                expected.push(PluginParameterEvent::value(id, 0.5));
-                expected.push(PluginParameterEvent::value(id, 0.9));
-                expected.push(PluginParameterEvent::gesture_end(id));
+                expected.push(PluginParameterEvent::gesture_begin(id).from_editor());
+                expected.push(PluginParameterEvent::value(id, 0.1).from_editor());
+                expected.push(PluginParameterEvent::value(id, 0.5).from_editor());
+                expected.push(PluginParameterEvent::value(id, 0.9).from_editor());
+                expected.push(PluginParameterEvent::gesture_end(id).from_editor());
             }
             assert_eq!(actual, expected);
         }
@@ -1916,10 +2007,10 @@ mod tests {
         assert_eq!(
             observed_events(&state),
             vec![
-                PluginParameterEvent::gesture_begin(4),
-                PluginParameterEvent::value(4, 0.1),
-                PluginParameterEvent::value(4, 0.8),
-                PluginParameterEvent::gesture_end(4),
+                PluginParameterEvent::gesture_begin(4).from_editor(),
+                PluginParameterEvent::value(4, 0.1).from_editor(),
+                PluginParameterEvent::value(4, 0.8).from_editor(),
+                PluginParameterEvent::gesture_end(4).from_editor(),
             ]
         );
     }
@@ -1947,9 +2038,9 @@ mod tests {
         assert_eq!(
             observed_events(&state),
             vec![
-                PluginParameterEvent::value(2, 0.1),
-                PluginParameterEvent::value(2, 0.2),
-                PluginParameterEvent::value(2, 0.3),
+                PluginParameterEvent::value(2, 0.1).from_editor(),
+                PluginParameterEvent::value(2, 0.2).from_editor(),
+                PluginParameterEvent::value(2, 0.3).from_editor(),
             ]
         );
     }
@@ -2262,9 +2353,9 @@ mod tests {
         assert_eq!(
             observed_events(&handler_state),
             vec![
-                PluginParameterEvent::gesture_begin(4),
-                PluginParameterEvent::value(4, 0.6),
-                PluginParameterEvent::gesture_end(4),
+                PluginParameterEvent::gesture_begin(4).from_editor(),
+                PluginParameterEvent::value(4, 0.6).from_editor(),
+                PluginParameterEvent::gesture_end(4).from_editor(),
             ]
         );
     }

@@ -26,8 +26,8 @@ import { metricGoalAudioBuffer } from './metricGoalWorkflowFixture';
 
 /**
  * A whole-project vibe-run harness over the real planner, compiler, CRDT and measurement path: only
- * the provider turns and the offline renderer are scripted. Each spec still declares its own
- * `vi.mock` of the provider routing and of `#/modules/AudioEngine/useCases`, which hoisting needs.
+ * the provider turns and the offline renderer are scripted. Each test still declares its own
+ * `vi.mock` of the provider routing and of the AudioEngine use cases, which hoisting needs.
  */
 export type VibeRenderInput = Parameters<typeof renderTrackSubgraphOffline>[0];
 type ProviderRequest = { userMessage: string; schemas: readonly ToolSchema[] };

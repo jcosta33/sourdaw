@@ -20,7 +20,3 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 - Parameter automation ordinals must align exactly with the Rust `daw-dsp::fermenter` parameter map.
 - Meter telemetry has a module-private read-only subscription surface separate from patch state; worklet frames must not write or notify the patch store.
 - Real-time safety: wavetables, impulse responses, and PCM samples must be fully loaded before voice allocation.
-
-## Verification
-
-- PR CI checks module boundaries; inspect that result after cross-module changes.

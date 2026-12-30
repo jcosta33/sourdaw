@@ -119,9 +119,9 @@ fn a_worker_invocation_with_the_wrong_argument_count_is_malformed() {
     );
 }
 
-/// The pre-format arity, which is now one argument short. Pinned because it
-/// is the invocation a stale host would send, and reading `/p.clap` as the
-/// format has to fail rather than fall through to CLAP.
+/// The pre-format arity, one argument short of the current contract. Pinned
+/// because it is the invocation a stale host would send, and reading a path
+/// as the format has to fail rather than fall through to CLAP.
 #[test]
 fn a_worker_invocation_that_omits_the_format_is_malformed() {
     assert_eq!(
@@ -195,8 +195,8 @@ fn a_worker_invocation_whose_format_is_not_utf8_is_malformed() {
     assert_eq!(worker_role(&arguments), Some(WorkerRole::Malformed));
 }
 
-/// The registry is the dispatch. This fails the moment a format is
-/// registered without the rest of the packet that makes it real.
+/// The registry is the dispatch. This fails the moment a format is registered
+/// without the rest of the code that makes it real.
 #[test]
 fn only_the_hosted_formats_have_a_registered_scan_backend() {
     assert!(scan_backend(PluginFormat::Clap).is_some());
@@ -206,9 +206,8 @@ fn only_the_hosted_formats_have_a_registered_scan_backend() {
 }
 
 /// Two registries answer "can this format be scanned?" — the walk asks
-/// `scan_support` to decide whether a file is even a candidate, and this
-/// file asks `scan_backend` to decide what to do with one. Nothing made them
-/// agree.
+/// `scan_support` to decide whether a file is even a candidate, and the worker
+/// asks `scan_backend` to decide what to do with one. They must agree.
 ///
 /// Disagreeing either way is a user-visible fault with no error attached to
 /// it. A format the walk collects and this file has no backend for produces

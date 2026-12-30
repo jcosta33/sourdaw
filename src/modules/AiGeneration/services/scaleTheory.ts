@@ -1,11 +1,4 @@
-/**
- * Pure music-theory helpers used by MIDI pattern templates: scale-pitch
- * generation, snap-to-scale, chord building from scale degrees, and
- * pattern-template filtering.
- *
- * No state, no I/O. Types live in `models/MidiPatternType.ts`; the pattern
- * catalog and generators live in the sibling `services/` boundary.
- */
+/** Pure music-theory helpers used by MIDI pattern templates; no state, no I/O. */
 
 import {
     type KeyName,
@@ -18,7 +11,6 @@ import {
     SCALE_INTERVALS,
 } from '../models/MidiPatternType';
 
-/** Get MIDI pitches for a scale across a note range */
 export function getScalePitches(key: KeyName, scale: ScaleType, low = 36, high = 96): number[] {
     const root = KEY_SEMITONES[key] ?? 0;
     const intervals = SCALE_INTERVALS[scale];
@@ -31,7 +23,6 @@ export function getScalePitches(key: KeyName, scale: ScaleType, low = 36, high =
     return pitches;
 }
 
-/** Snap a pitch to the nearest scale tone */
 export function snapToScale(pitch: number, scalePitches: number[]): number {
     let best = scalePitches[0]!;
     for (const sp of scalePitches) {
@@ -43,11 +34,8 @@ export function snapToScale(pitch: number, scalePitches: number[]): number {
 }
 
 /**
- * Count how many distinct scale tones fit inside a single octave of a
- * pre-computed `scalePitches` array (diatonic = 7, pentatonic = 5, blues = 6,
- * etc.). Used by {@link chordFromDegrees} to wrap by octave instead of
- * clamping the top index — the old behaviour silently collapsed chord tones
- * that would have landed above the scale range onto the same top pitch.
+ * Count distinct scale tones within one octave of a pre-computed
+ * `scalePitches` array (diatonic = 7, pentatonic = 5, blues = 6, etc.).
  */
 function detectNotesPerOctave(scalePitches: number[]): number {
     if (scalePitches.length === 0) {
@@ -64,7 +52,7 @@ function detectNotesPerOctave(scalePitches: number[]): number {
     return count === 0 ? scalePitches.length : count;
 }
 
-/** Build chord from scale degrees (0-indexed) at a beat */
+/** Build a chord from 0-indexed scale degrees at a beat. */
 export function chordFromDegrees(
     degrees: number[],
     scalePitches: number[],
@@ -79,10 +67,9 @@ export function chordFromDegrees(
     const notesPerOctave = detectNotesPerOctave(scalePitches);
     return degrees.map((deg) => {
         const absoluteDegree = deg + octaveBase;
-        // §14.4 — wrap scale degrees by octave instead of clamping to the top
-        // pitch. A chord like `[0, 2, 4, 7]` on a short pentatonic scale near
-        // the top of the range used to collapse to four copies of the highest
-        // scale tone; now it climbs into the next octave naturally.
+        // Wrap scale degrees by octave instead of clamping to the top pitch, so
+        // a chord near the top of the range climbs into the next octave rather
+        // than collapsing onto the highest scale tone.
         const octavesFromBase = Math.floor(absoluteDegree / notesPerOctave);
         const degreeInOctave = ((absoluteDegree % notesPerOctave) + notesPerOctave) % notesPerOctave;
         const pitch = scalePitches[degreeInOctave]! + 12 * octavesFromBase;
@@ -90,12 +77,10 @@ export function chordFromDegrees(
     });
 }
 
-/** Resolve the scale a template should use before generation. */
 export function resolveTemplateScale(template: PatternTemplate, params: GenerationParams): ScaleType {
     return template.scaleOverride ?? params.scale;
 }
 
-/** Filter pattern templates by category, genres, tags, and free-text query. */
 export function filterTemplates(templates: PatternTemplate[], filters: PatternFilters): PatternTemplate[] {
     return templates.filter((time) => {
         if (filters.category && time.category !== filters.category) {

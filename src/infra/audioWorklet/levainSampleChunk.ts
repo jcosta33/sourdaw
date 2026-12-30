@@ -3,11 +3,9 @@
  *
  * The loader slices a decoded sample into chunks of this size so that no
  * worklet message copies more than this into the engine on the render thread.
- * The engine enforces the same ceiling (`LEVAIN_SAMPLE_CHUNK_FLOATS` in
- * `crates/daw-dsp/src/levain/mod.rs`): its write window never offers more and
- * it refuses a larger count, so a chunk above this is rejected, not trusted.
- * A spec (`AudioEngine/worklets/__tests__/levainProcessorSampleUpload.spec.ts`)
- * pins this equal to the shipped engine's window.
+ * The engine enforces the same ceiling (`LEVAIN_SAMPLE_CHUNK_FLOATS`): its
+ * write window never offers more and it refuses a larger count, so a chunk
+ * above this is rejected, not trusted.
  */
 export const LEVAIN_SAMPLE_CHUNK_FLOATS = 16_384;
 
