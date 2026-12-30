@@ -1,4 +1,4 @@
-import { type ComponentProps } from 'react';
+import { type ComponentProps, createRef } from 'react';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ContextMenu } from 'radix-ui';
@@ -106,6 +106,13 @@ describe('DawValueReadout', () => {
             expect(control).toHaveAttribute('aria-valuemax', '100');
             expect(control).toHaveTextContent('Level40dB');
             expect(container.querySelectorAll('[tabindex], input, button')).toHaveLength(1);
+        });
+
+        it('hands the control to an object ref', () => {
+            const ref = createRef<HTMLDivElement>();
+            const { control } = readoutHarness({ ref });
+
+            expect(ref.current).toBe(control);
         });
 
         it('takes a name of its own over the caption, for the control and its typing input', () => {

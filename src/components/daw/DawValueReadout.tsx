@@ -4,7 +4,6 @@ import {
     type MouseEvent,
     type PointerEvent,
     type ReactElement,
-    type Ref,
     type RefObject,
     type SyntheticEvent,
     useLayoutEffect,
@@ -13,8 +12,8 @@ import {
 } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
-import { cn } from '#/utils/Styles/cn';
 import { isMacPlatform } from '#/utils/platformCapabilities';
+import { cn } from '#/utils/Styles/cn';
 
 import { useValueScrub } from './useValueScrub';
 
@@ -246,9 +245,9 @@ function useReadoutGestures({
     };
 }
 
-/** The scrub, typing and reset of one readout, and the ref that reaches its element. */
+/** The scrub, typing and reset of one readout. */
 function useReadoutControl({
-    forwardedRef,
+    rootRef,
     value,
     min,
     max,
@@ -262,8 +261,7 @@ function useReadoutControl({
     dragBasis,
     resetValue,
     readOnly,
-}: ReadoutValueProps & { forwardedRef: Ref<HTMLDivElement> | undefined; readOnly: boolean }) {
-    const rootRef = useRef<HTMLDivElement>(null);
+}: ReadoutValueProps & { rootRef: RefObject<HTMLDivElement | null>; readOnly: boolean }) {
     const scrub = useValueScrub({
         rootRef,
         value,
@@ -295,18 +293,7 @@ function useReadoutControl({
     };
     const handlers = useReadoutGestures({ scrub, isTyping: entry.draft !== null, openEntry, reset });
 
-    const attachRoot = (node: HTMLDivElement | null) => {
-        rootRef.current = node;
-        if (typeof forwardedRef === 'function') {
-            return forwardedRef(node);
-        }
-        if (forwardedRef) {
-            forwardedRef.current = node;
-        }
-        return undefined;
-    };
-
-    return { attachRoot, handlers, entry, isDragging: scrub.isDragging, shownValue: scrub.pendingValue ?? value };
+    return { handlers, entry, isDragging: scrub.isDragging, shownValue: scrub.pendingValue ?? value };
 }
 
 function readoutClassName({ isDragging, readOnly }: { isDragging: boolean; readOnly: boolean }): string {
@@ -411,6 +398,33 @@ function ReadoutEntry({
     );
 }
 
+/** The typing input, mounted only while something is being typed. */
+function ReadoutEntrySlot({
+    entry,
+    accessibleName,
+    align,
+}: {
+    entry: ReturnType<typeof useTypedEntry>;
+    accessibleName: string;
+    align: 'left' | 'right';
+}): ReactElement | null {
+    if (entry.draft === null) {
+        return null;
+    }
+    return (
+        <ReadoutEntry
+            inputRef={entry.inputRef}
+            accessibleName={accessibleName}
+            align={align}
+            draft={entry.draft}
+            onDraftChange={entry.setDraft}
+            onAccept={entry.accept}
+            onSubmit={entry.submit}
+            onCancel={entry.cancel}
+        />
+    );
+}
+
 /**
  * A caption over a large value with its unit. Drag or the Arrow, Home and End keys change it, Shift makes
  * both fine; double click or Enter types it; Cmd click (Ctrl click off a Mac), Delete or Backspace resets it.
@@ -437,8 +451,9 @@ export function DawValueReadout({
     readOnly = false,
     ...elementProps
 }: DawValueReadoutProps): ReactElement {
-    const { attachRoot, handlers, entry, isDragging, shownValue } = useReadoutControl({
-        forwardedRef: ref,
+    const rootRef = useRef<HTMLDivElement>(null);
+    const { handlers, entry, isDragging, shownValue } = useReadoutControl({
+        rootRef,
         value,
         min,
         max,
@@ -457,12 +472,23 @@ export function DawValueReadout({
     const isTyping = entry.draft !== null;
     const accessibleName = ariaLabel ?? label;
 
+    const assignRootRef = (node: HTMLDivElement | null) => {
+        rootRef.current = node;
+        if (typeof ref === 'function') {
+            return ref(node);
+        }
+        if (ref) {
+            ref.current = node;
+        }
+        return undefined;
+    };
+
     return (
         <div className={cn('relative w-fit', align === 'right' ? 'ml-auto text-right' : 'text-left')}>
             <div
                 {...elementProps}
                 {...composeHandlers(elementProps, handlers)}
-                ref={attachRoot}
+                ref={assignRootRef}
                 role="spinbutton"
                 tabIndex={isTyping ? -1 : 0}
                 aria-label={accessibleName}
@@ -479,18 +505,7 @@ export function DawValueReadout({
             >
                 <ReadoutFace label={label} print={print} isTyping={isTyping} />
             </div>
-            {entry.draft === null ? null : (
-                <ReadoutEntry
-                    inputRef={entry.inputRef}
-                    accessibleName={accessibleName}
-                    align={align}
-                    draft={entry.draft}
-                    onDraftChange={entry.setDraft}
-                    onAccept={entry.accept}
-                    onSubmit={entry.submit}
-                    onCancel={entry.cancel}
-                />
-            )}
+            <ReadoutEntrySlot entry={entry} accessibleName={accessibleName} align={align} />
         </div>
     );
 }
