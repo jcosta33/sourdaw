@@ -77,7 +77,6 @@ function savedTracks() {
                 globalRouting: 1,
                 crossoverMode: mode,
                 crossoverFreq1: 200,
-                globalRouting: 1,
                 band0_gain: -24,
                 band1_gain: 0,
             };
