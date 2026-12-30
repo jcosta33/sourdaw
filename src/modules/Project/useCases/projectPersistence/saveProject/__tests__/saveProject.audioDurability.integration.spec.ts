@@ -207,6 +207,167 @@ describe('saveProject audio durability integration', () => {
     }, 20_000);
 
     it(
+        'opens a named project and reports only its missing committed Loop Station PCM',
+        () =>
+            runIsolatedCase(async (scope) => {
+                const [
+                    { buildProjectData },
+                    ,
+                    { getCachedAudioBuffer, readAudioEngine, restoreCachedAudioBuffersFromIdb },
+                    ,
+                    { getArrangementHandlers, importAudioFile, setArrangementEventBus },
+                    project,
+                    { projectStore },
+                    { trackStore },
+                    { registerCrdtStorageRuntime, resetCrdtProjectAuthority },
+                    { resetModuleStoresToDefault },
+                    { createFreshProjectMetadata },
+                    { configureCollaborationAssetOwner },
+                    ,
+                    { registerProjectLifecycle },
+                    { registerDeviceEnginePorts },
+                    { registerSupportingServicePorts },
+                    { configureProjectOriginalMediaPort },
+                    { fillCommandRegisteredPorts },
+                    { fillCrdtDocumentRegisteredPorts },
+                    { fillTransportRegisteredPorts },
+                ] = await loadProjectModules();
+                const { loopStationStore } = await import('#/modules/SessionLauncher/stores');
+                const { missingMediaStore } = await import('../../../../stores/missingMediaStore');
+                const emitNotification = vi.fn(() => Promise.resolve());
+                injectDependencies(notifyUser, { eventBus: { emit: emitNotification } });
+                scope.throwIfAborted();
+
+                registerDeviceEnginePorts();
+                const context = readAudioEngine().context;
+                context.createBuffer = createAudioBuffer;
+                context.decodeAudioData = (bytes) => Promise.resolve(decodeMonoWave(bytes));
+                await restoreCachedAudioBuffersFromIdb({ audioContext: context });
+                scope.throwIfAborted();
+                setArrangementEventBus({ emit: vi.fn(() => Promise.resolve()) });
+                registerHandlerMap(getArrangementHandlers());
+                registerCrdtStorageRuntime();
+                configureCollaborationAssetOwner({ captureOwnerId: project.getDurableProjectOwnerId });
+                project.setProjectIdentityTransitionDependencies({
+                    leaveCollaborationSession: () => Promise.resolve(),
+                });
+                resetCrdtProjectAuthority('Loop Station source');
+                registerProjectLifecycle();
+                registerSupportingServicePorts();
+                configureProjectOriginalMediaPort();
+                fillCommandRegisteredPorts();
+                fillCrdtDocumentRegisteredPorts();
+                fillTransportRegisteredPorts();
+                resetModuleStoresToDefault();
+                projectStore.set({
+                    ...createFreshProjectMetadata({
+                        name: 'Loop Station source',
+                        loading: false,
+                        initialized: true,
+                    }),
+                    createdAt: CREATED_AT + 200,
+                    updatedAt: CREATED_AT + 200,
+                    dirty: false,
+                });
+
+                await importAudioFile(makeMonoWave(PCM_SOURCE), { shouldContinue: () => true });
+                scope.throwIfAborted();
+                const sourceTrack = trackStore.value?.tracks[0];
+                const healthyBufferId = sourceTrack?.clips[0]?.audioBufferId;
+                const built = await buildProjectData({ includeAudioBuffers: true });
+                if (!sourceTrack || !healthyBufferId || !built) {
+                    throw new Error('expected a real imported track and project snapshot');
+                }
+                const incoming = structuredClone(built.data);
+                incoming.meta = {
+                    ...incoming.meta,
+                    name: 'Reopened Loop Station',
+                    createdAt: CREATED_AT + 201,
+                    updatedAt: CREATED_AT + 201,
+                };
+                incoming.loopStation = {
+                    slots: [
+                        {
+                            id: 'missing-loop-slot',
+                            trackId: sourceTrack.id,
+                            row: 2,
+                            column: 0,
+                            lengthBeats: 8,
+                            audioBufferId: 'absent-committed-loop',
+                            layers: [
+                                {
+                                    id: 'absent-committed-loop',
+                                    layerIndex: 0,
+                                    recordedAt: new Date(CREATED_AT).toISOString(),
+                                    muted: false,
+                                    volume: 0.7,
+                                },
+                            ],
+                            volume: 0.6,
+                            quantize: true,
+                            fadeBeats: 0.25,
+                        },
+                        {
+                            id: 'healthy-loop-slot',
+                            trackId: sourceTrack.id,
+                            row: 0,
+                            column: 0,
+                            lengthBeats: 4,
+                            audioBufferId: healthyBufferId,
+                            layers: [
+                                {
+                                    id: healthyBufferId,
+                                    layerIndex: 0,
+                                    recordedAt: new Date(CREATED_AT + 1).toISOString(),
+                                    muted: true,
+                                    volume: 0.9,
+                                },
+                            ],
+                            volume: 0.8,
+                            quantize: false,
+                            fadeBeats: 0,
+                        },
+                    ],
+                };
+                const key = project.getProjectSnapshotKey(incoming.meta.createdAt);
+                indexedDb.seed('sourdaw-projects', 'projects', key, JSON.stringify(incoming));
+                emitNotification.mockClear();
+
+                await expect(project.loadRecentProject(key)).resolves.toBe('committed');
+                scope.throwIfAborted();
+                expect(projectStore.value).toMatchObject({
+                    name: incoming.meta.name,
+                    createdAt: incoming.meta.createdAt,
+                    dirty: false,
+                });
+                expect(loopStationStore.value?.slots).toMatchObject(incoming.loopStation.slots);
+                expect(getCachedAudioBuffer({ bufferId: healthyBufferId })?.getChannelData(0)).toEqual(PCM);
+                expect(getCachedAudioBuffer({ bufferId: 'absent-committed-loop' })).toBeNull();
+                expect(missingMediaStore.value?.items).toEqual([
+                    {
+                        kind: 'loopStationSlot',
+                        slotId: 'missing-loop-slot',
+                        trackId: sourceTrack.id,
+                        trackName: sourceTrack.name,
+                        label: 'Loop Station slot 3',
+                        bufferId: 'absent-committed-loop',
+                    },
+                ]);
+                expect(emitNotification).toHaveBeenCalledWith('ui.notify', {
+                    message: expect.stringContaining('Loop Station slot 3'),
+                    level: 'warning',
+                    action: undefined,
+                });
+                expect(emitNotification).toHaveBeenCalledWith('ui.notify', {
+                    message: expect.stringContaining(sourceTrack.name),
+                    level: 'warning',
+                    action: undefined,
+                });
+            }),
+        20_000
+    );
+
+    it(
         'refuses failed PCM writes, retries exact sources, and reopens both save paths',
         () =>
             runIsolatedCase(async (scope) => {
