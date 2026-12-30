@@ -210,7 +210,6 @@ vi.mock('#/utils/UI/colorPresets', () => ({
 
 const arrangementMocks = vi.hoisted(() => ({
     getClipEndLimit: vi.fn<(clipId: string) => number | null>(),
-    renameClip: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
@@ -223,7 +222,6 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
         setClipFade: vi.fn(),
         setClipGain: vi.fn(),
         setClipColor: vi.fn(),
-        renameClip: arrangementMocks.renameClip,
         setClipFollowAction: vi.fn(),
     };
 });
@@ -299,11 +297,14 @@ describe('ClipInspector', () => {
         fireEvent.change(input, { target: { value: 'Renamed Audio' } });
 
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
-        expect(arrangementMocks.renameClip).not.toHaveBeenCalled();
+        expect(commandMocks.executeUserAppAction).not.toHaveBeenCalled();
         expect(input).toBeInTheDocument();
 
         fireEvent.keyDown(input, { key: 'Enter' });
-        expect(arrangementMocks.renameClip).toHaveBeenCalledExactlyOnceWith('clip-1', 'Renamed Audio');
+        expect(commandMocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'renameClip',
+            payload: { clipId: 'clip-1', name: 'Renamed Audio' },
+        });
     });
 
     it('should call onBack when back button is clicked', () => {

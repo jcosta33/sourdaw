@@ -9,7 +9,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
-import { getClipEndLimit, setClipColor, renameClip, setClipFollowAction } from '#/modules/Arrangement/useCases';
+import { getClipEndLimit, setClipColor, setClipFollowAction } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { formatMusicalLength, formatMusicalPosition } from '#/modules/Transport/useCases';
 import { dbToGain, formatGainDb, gainToDb, SEND_MIN_DB } from '#/utils/audioLevelLaw';
@@ -73,7 +73,10 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
     const commitClipName = (): void => {
         const trimmed = nameValue.trim();
         if (trimmed && trimmed !== clip.name) {
-            renameClip(clip.id, trimmed);
+            void executeUserAppAction({
+                type: 'renameClip',
+                payload: { clipId: clip.id, name: trimmed },
+            });
         }
         setEditingName(false);
     };
