@@ -1,7 +1,4 @@
-import {
-    type AudioGraphDevice,
-    type AudioGraphDeviceChain,
-} from './AudioGraphDeviceContract';
+import { type AudioGraphDevice, type AudioGraphDeviceChain } from './AudioGraphDeviceContract';
 import {
     type AudioGraphParameterWrite,
     type AudioGraphRouteTarget,
