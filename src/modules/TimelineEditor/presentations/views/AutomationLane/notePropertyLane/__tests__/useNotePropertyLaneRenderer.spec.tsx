@@ -86,7 +86,7 @@ describe('useNotePropertyLaneRenderer fonts', () => {
         resetResolvedTokenCache();
         const ctx = document.createElement('canvas').getContext('2d');
         if (!ctx) {
-            throw new Error('expected the 2d canvas stub');
+            throw new TypeError('expected the 2d canvas stub');
         }
         const fills: string[] = [];
         vi.spyOn(ctx, 'fillRect').mockImplementation(() => {

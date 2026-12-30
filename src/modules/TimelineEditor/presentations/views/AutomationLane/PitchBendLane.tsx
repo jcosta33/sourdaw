@@ -26,8 +26,10 @@ const bendToY = (bend: number, height: number): number =>
     laneYForValue((bend / PITCH_BEND_CENTER + 1) * NO_BEND_VALUE, height);
 
 // `|| 0` folds a rounded -0 into 0 so the store never holds a signed zero.
+const toStoredBend = (bend: number): number => clampPitchBend(Math.round(bend)) || 0;
+
 const bendFromY = (y: number, height: number): number =>
-    clampPitchBend(Math.round((laneScaleAtY(y, height) / NO_BEND_VALUE - 1) * PITCH_BEND_CENTER)) || 0;
+    toStoredBend((laneScaleAtY(y, height) / NO_BEND_VALUE - 1) * PITCH_BEND_CENTER);
 
 type PitchBendLaneProps = {
     clipId: string | null;
@@ -109,7 +111,7 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
             return;
         }
         // An empty lane has no line to follow; the centre is no bend.
-        const value = clampPitchBend(Math.round(readLaneValueAtBeat(points, beat) ?? 0)) || 0;
+        const value = toStoredBend(readLaneValueAtBeat(points, beat) ?? 0);
         addPitchBendPointWithUndo(clipId, beat, value);
     };
 

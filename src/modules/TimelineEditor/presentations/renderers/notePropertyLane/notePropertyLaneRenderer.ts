@@ -123,7 +123,7 @@ const drawBarTop = ({ ctx, bar, height, inks, beatWidth, getCurve }: DrawLaneBar
     }
 };
 
-export type DrawNotePropertyLaneInput = LaneCanvasTarget & {
+type DrawNotePropertyLaneInput = LaneCanvasTarget & {
     laneNotes: readonly LaneNoteEntry[];
     selectedNoteIds: ReadonlySet<string>;
     beatWidth: number;

@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useState } from 'react';
+import { type RefObject } from 'react';
 
 import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
@@ -30,6 +30,9 @@ type PointLane = LaneCanvasHandle & {
     color: string;
 };
 
+// The palette reads theme tokens: taking the revision keeps a theme change from reusing the old colour.
+const readPointColor = (clipColor: string, _themeRevision: number): string => getNotePalette(clipColor).barCap;
+
 /** The ground, measured size and colour of a lane that draws a clip's points. */
 export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLaneOptions): PointLane => {
     const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
@@ -41,12 +44,7 @@ export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLa
     });
 
     const clipColor = colorForClipInTracks(trackState, clipId ?? '');
-    const themeRevision = useThemeRevision();
-    const [color, setColor] = useState(clipColor);
-    // The palette reads theme tokens, so the theme is an input of this colour as much as the clip is.
-    useLayoutEffect(() => {
-        setColor(getNotePalette(clipColor).barCap);
-    }, [clipColor, themeRevision]);
+    const color = readPointColor(clipColor, useThemeRevision());
 
     return { canvasRef, containerRef, height: height || UNMEASURED_LANE_HEIGHT, width, color };
 };

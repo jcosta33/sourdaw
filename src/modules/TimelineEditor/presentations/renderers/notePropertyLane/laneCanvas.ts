@@ -9,7 +9,7 @@ export type LaneCanvasTarget = {
     scrollElement: HTMLElement | null;
 };
 
-export type LaneCanvas = {
+type LaneCanvas = {
     ctx: CanvasRenderingContext2D;
     dpr: number;
     height: number;

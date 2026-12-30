@@ -36,9 +36,8 @@ export const useLaneCanvas = (
     useLayoutEffect(() => {
         const container = containerRef.current;
         if (container) {
-            const rect = container.getBoundingClientRect();
-            setHeight(rect.height);
-            setWidth(rect.width);
+            setHeight(container.getBoundingClientRect().height);
+            setWidth(container.getBoundingClientRect().width);
         }
     });
 
