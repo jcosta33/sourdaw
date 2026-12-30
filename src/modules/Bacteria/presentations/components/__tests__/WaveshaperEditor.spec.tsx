@@ -86,6 +86,27 @@ describe('WaveshaperEditor — drag interaction', () => {
         expect(onSegmentsChange).toHaveBeenCalledWith(defaultSegments);
     });
 
+    it('keeps a handle dragged past a corner within reach', () => {
+        const onSegmentsChange = vi.fn();
+        render(<WaveshaperEditor segments={defaultSegments} onSegmentsChange={onSegmentsChange} />);
+        const surface = mockScreen(100, 100);
+
+        // Drag p1 well past the bottom left corner.
+        fireEvent.pointerDown(surface, { clientX: 25, clientY: 75, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: -60, clientY: 160, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+
+        // Press at that corner and drag it back to the center.
+        fireEvent.pointerDown(surface, { clientX: 0, clientY: 100, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 50, clientY: 50, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+
+        expect(onSegmentsChange).toHaveBeenCalledTimes(2);
+        expect(onSegmentsChange.mock.calls[0]?.[0][0].p1).toEqual({ x: -1, y: -1 });
+        expect(onSegmentsChange.mock.calls[1]?.[0][0].p1).toEqual({ x: 0, y: 0 });
+        expect(onSegmentsChange.mock.calls[1]?.[0][0].p2).toEqual({ x: 0.5, y: 0.5 });
+    });
+
     it('does not commit when pointer up without a preceding drag', () => {
         const onSegmentsChange = vi.fn();
         render(<WaveshaperEditor segments={defaultSegments} onSegmentsChange={onSegmentsChange} />);
