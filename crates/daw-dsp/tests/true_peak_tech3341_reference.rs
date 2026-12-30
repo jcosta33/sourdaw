@@ -146,7 +146,10 @@ fn stereo_detector_matches_reference_cases_on_either_channel() {
             );
 
             if case.number == 19 {
-                assert!(measured_dbtp > 0.0, "case 19 measured {measured_dbtp:.4} dBTP");
+                assert!(
+                    measured_dbtp > 0.0,
+                    "case 19 measured {measured_dbtp:.4} dBTP",
+                );
             }
         }
     }
