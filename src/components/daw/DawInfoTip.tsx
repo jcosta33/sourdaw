@@ -1,4 +1,5 @@
 import {
+    type KeyboardEvent,
     type MouseEvent,
     type PointerEvent,
     type ReactElement,
@@ -57,6 +58,41 @@ function usePinnedDismissal({ pinned, iconRef, textRef, dismiss }: PinnedDismiss
     }, [pinned, iconRef, textRef, dismiss]);
 }
 
+/**
+ * Keeps unmodified Enter and Space on a keyboard-focused icon from a surrounding row. On an icon that a pointer
+ * focused they travel on, so that Space still plays. Focus counts as the pointer's only when it follows a press
+ * on the icon with no key in between, so pressing an icon the keyboard already focused changes nothing.
+ */
+function useKeyboardActivationGuard() {
+    const isPressedRef = useRef(false);
+    const isPointerFocusedRef = useRef(false);
+
+    const forgetPress = () => {
+        isPressedRef.current = false;
+    };
+
+    return {
+        notePress: () => {
+            isPressedRef.current = true;
+            document.addEventListener('keydown', forgetPress, { capture: true, once: true });
+        },
+        noteFocus: () => {
+            isPointerFocusedRef.current = isPressedRef.current;
+            forgetPress();
+        },
+        guardKey: (event: KeyboardEvent) => {
+            if (event.key === 'Tab') {
+                isPointerFocusedRef.current = false;
+            }
+            const isActivation = event.key === 'Enter' || event.key === ' ';
+            const isModified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+            if (isActivation && !isModified && !isPointerFocusedRef.current) {
+                event.stopPropagation();
+            }
+        },
+    };
+}
+
 /** Keeps a press on the tip from also acting on whatever surrounds its icon. */
 const stopAtTip = (event: MouseEvent) => event.stopPropagation();
 
@@ -69,6 +105,7 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
     const dismiss = () => setTip('closed');
 
     usePinnedDismissal({ pinned: tip === 'pinned', iconRef, textRef, dismiss });
+    const keyboard = useKeyboardActivationGuard();
 
     // The tooltip also asks to close when its icon is pressed and when the pointer leaves. A held press ignores
     // the first, so a showing hint doesn't blink before the click, and a pinned tip ignores both.
@@ -86,6 +123,7 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
 
     const handlePointerDown = (event: PointerEvent) => {
         isMainButtonHeldRef.current = event.button === 0;
+        keyboard.notePress();
     };
 
     const handlePointerLeave = () => {
@@ -108,6 +146,8 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
                 onPointerLeave={handlePointerLeave}
                 onClick={handleClick}
                 onDoubleClick={stopAtTip}
+                onFocus={keyboard.noteFocus}
+                onKeyDown={keyboard.guardKey}
                 onBlur={dismiss}
             >
                 <Button
