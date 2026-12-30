@@ -12,15 +12,13 @@ describe('writeProjectJson', () => {
         vi.resetModules();
     });
 
-    it('updates the synchronous cache and commits the document to IndexedDB', async () => {
+    it('commits the document to IndexedDB', async () => {
         const controls = installFakeIndexedDb();
         const { writeProjectJson } = await import('../writeProjectJson');
-        const { readProjectJson } = await import('../readProjectJson');
         const json = JSON.stringify({ name: 'Test' });
 
         await writeProjectJson(json);
 
-        expect(readProjectJson()).toBe(json);
         expect(controls.values.get('current')).toBe(json);
     });
 
