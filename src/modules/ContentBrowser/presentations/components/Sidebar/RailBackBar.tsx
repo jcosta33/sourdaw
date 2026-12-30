@@ -19,7 +19,7 @@ export const RailBackBar = ({ title, onBack, icon: Icon, iconColor }: RailBackBa
             size="bare"
             type="button"
             grow
-            className="-ml-px flex h-full justify-start gap-1 text-[12px] text-foreground hover:bg-choice-fill-hover"
+            className="daw-ghost-edge -ml-px flex h-full justify-start gap-1 text-[12px] text-foreground hover:bg-choice-fill-hover"
             onClick={onBack}
             aria-label={`${title}, back`}
         >

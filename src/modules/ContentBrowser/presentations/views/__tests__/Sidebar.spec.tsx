@@ -316,6 +316,7 @@ describe('Sidebar', () => {
         expect(screen.queryByTestId('macros-panel')).not.toBeInTheDocument();
         expect(screen.getByTestId('effects-tab')).toHaveAttribute('data-route-title', 'MIDI Effects');
         expect(screen.getByRole('button', { name: 'MIDI Effects, back' })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Effects' })).toHaveFocus();
     });
 
     it.each([
