@@ -25,11 +25,44 @@ import { timelineViewStore, setScrollY } from '../../stores/timelineViewStore';
 import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { getTabStopTrackId } from '../helpers/getTabStopTrackId';
-import { useTrackListFocusRestore } from '../hooks/useTrackListFocusRestore';
+import { getDrawnRow, useTrackListFocusRestore } from '../hooks/useTrackListFocusRestore';
 import { useTracks } from '../hooks/useTracks';
 
+import { focusTrackRow } from './TrackHeader/openTrackMenu';
 import { TrackListHeader } from './TrackListHeader';
 import { TrackListRow } from './TrackListRow';
+
+/** Scrolls only this list: `scrollIntoView` would also scroll every ancestor that clips the row. */
+function revealRow(scroller: Element, row: Element): void {
+    const view = scroller.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const above = view.top - box.top;
+    if (above > 0) {
+        scroller.scrollTop -= above;
+        return;
+    }
+    const below = box.bottom - view.bottom;
+    if (below > 0) {
+        // A row taller than the list keeps its top in view.
+        scroller.scrollTop += Math.min(below, -above);
+    }
+}
+
+/**
+ * A row, or a control inside one, hands the keyboard on to the row taking the selection, so the next key acts
+ * on what is selected. A key from anywhere else leaves focus where it is.
+ */
+function carryRowFocus(scroller: Element, from: Element, trackId: string): void {
+    const grid = from.closest('[data-track-id]')?.parentElement;
+    if (!grid) {
+        return;
+    }
+    const row = getDrawnRow(grid, trackId);
+    if (row) {
+        focusTrackRow(row);
+        revealRow(scroller, row);
+    }
+}
 
 /**
  * Both columns scroll the same range when the header list ends with exactly the
@@ -232,18 +265,22 @@ export const TrackListView = ({
         // -1 when nothing is selected or the selection is not drawn: Down then
         // selects the first drawn row (the tab stop) and Up the last.
         const currentIndex = visibleTracks.findIndex((time) => time.id === selectedTrackId);
+        const selectByArrow = (trackId: string): void => {
+            selectTrack(trackId);
+            carryRowFocus(event.currentTarget, target, trackId);
+        };
 
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             if (currentIndex < visibleTracks.length - 1) {
-                selectTrack(visibleTracks[currentIndex + 1]!.id);
+                selectByArrow(visibleTracks[currentIndex + 1]!.id);
             }
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
             if (currentIndex > 0) {
-                selectTrack(visibleTracks[currentIndex - 1]!.id);
+                selectByArrow(visibleTracks[currentIndex - 1]!.id);
             } else if (currentIndex === -1 && visibleTracks.length > 0) {
-                selectTrack(visibleTracks[visibleTracks.length - 1]!.id);
+                selectByArrow(visibleTracks[visibleTracks.length - 1]!.id);
             }
         } else if (event.key === 'Enter' && selectedTrackId && !target.closest('button')) {
             // A button's Enter is left to the shortcut layer, which knows whether it presses the button.
