@@ -74,10 +74,7 @@ impl PinnedDirectory {
     }
 
     /// Inspect a named entry relative to this directory without following links.
-    pub fn inspect_entry(
-        &self,
-        name: &OsStr,
-    ) -> Result<(EntryKind, EntryIdentity), PinRefusal> {
+    pub fn inspect_entry(&self, name: &OsStr) -> Result<(EntryKind, EntryIdentity), PinRefusal> {
         single_normal_component(name)?;
         let name = c_name(name).map_err(PinRefusal::Io)?;
         // SAFETY: an all-zero `stat` is a valid value for `fstatat` to fill.

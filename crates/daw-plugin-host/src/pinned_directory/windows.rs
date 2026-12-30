@@ -239,18 +239,13 @@ impl PinnedDirectory {
     }
 
     /// Inspect a named entry relative to this directory without following links.
-    pub fn inspect_entry(
-        &self,
-        name: &OsStr,
-    ) -> Result<(EntryKind, EntryIdentity), PinRefusal> {
+    pub fn inspect_entry(&self, name: &OsStr) -> Result<(EntryKind, EntryIdentity), PinRefusal> {
         single_normal_component(name)?;
         let file = open_relative_with_options(
             &self.handle,
             name,
             FILE_READ_ATTRIBUTES | SYNCHRONIZE,
-            FILE_SYNCHRONOUS_IO_NONALERT
-                | FILE_OPEN_FOR_BACKUP_INTENT
-                | FILE_OPEN_REPARSE_POINT,
+            FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT,
         )
         .map_err(|error| match error.kind() {
             io::ErrorKind::NotFound => PinRefusal::NotFound,
@@ -361,8 +356,8 @@ fn open_relative_with_options(
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
     let name: Vec<u16> = name.encode_wide().collect();
-    let name_bytes = u16::try_from(name.len() * 2)
-        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let name_bytes =
+        u16::try_from(name.len() * 2).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
     let object_name = UnicodeString {
         length: name_bytes,
         maximum_length: name_bytes,

@@ -129,8 +129,7 @@ fn inspect_and_verify_entry_distinguish_match_replacement_wrong_kind_missing_and
 }
 
 #[test]
-fn verify_relative_non_link_path_accepts_plain_nested_file_and_refuses_links_and_non_canonical()
-{
+fn verify_relative_non_link_path_accepts_plain_nested_file_and_refuses_links_and_non_canonical() {
     let temp = unique_temp_root("verify-rel-path");
     let root = temp.join("root");
     let nested = root.join("Contents").join("MacOS");
@@ -168,8 +167,7 @@ fn verify_relative_non_link_path_accepts_plain_nested_file_and_refuses_links_and
         ));
 
         std::fs::remove_dir_all(root.join("Contents")).expect("Contents removed");
-        std::os::unix::fs::symlink(&outside, root.join("Contents"))
-            .expect("Contents symlinked");
+        std::os::unix::fs::symlink(&outside, root.join("Contents")).expect("Contents symlinked");
         assert!(matches!(
             dir.verify_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
             Err(PinRefusal::Link)
@@ -228,9 +226,7 @@ fn verify_optional_relative_non_link_path_allows_missing_and_non_links_and_refus
         Err(PinRefusal::NotCanonical)
     ));
     assert!(matches!(
-        dir.verify_optional_relative_non_link_path(Path::new(
-            "Contents/../Contents/MacOS/Plugin"
-        )),
+        dir.verify_optional_relative_non_link_path(Path::new("Contents/../Contents/MacOS/Plugin")),
         Err(PinRefusal::NotCanonical)
     ));
     assert!(matches!(
@@ -257,8 +253,7 @@ fn verify_optional_relative_non_link_path_allows_missing_and_non_links_and_refus
         ));
 
         std::fs::remove_dir_all(root.join("Contents")).expect("Contents removed");
-        std::os::unix::fs::symlink(&outside, root.join("Contents"))
-            .expect("Contents symlinked");
+        std::os::unix::fs::symlink(&outside, root.join("Contents")).expect("Contents symlinked");
         assert!(matches!(
             dir.verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
             Err(PinRefusal::Link)
