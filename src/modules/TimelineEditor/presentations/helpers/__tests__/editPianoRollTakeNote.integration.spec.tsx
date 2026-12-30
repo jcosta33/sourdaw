@@ -42,13 +42,13 @@ import {
     projectFrozenMidiTakeWindow,
 } from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers, projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
-import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 import {
     type ConfirmPayload,
     type NotifyPayload,
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+import { createSeededRandom } from '#/utils/SeededRandom/SeededRandom';
 
 import { usePianoRollInteractions } from '../../hooks/usePianoRollInteractions';
 import { PianoRollContextMenu } from '../../views/ClipView/PianoRollContextMenu';
