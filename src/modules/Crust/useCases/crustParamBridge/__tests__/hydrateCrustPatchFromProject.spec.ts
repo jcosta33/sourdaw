@@ -75,8 +75,7 @@ function storedInsideRange(): Record<string, number> {
     const parameterValues: Record<string, number> = {};
     for (const field of DIRECT_NUMERIC_FIELDS) {
         const parameter = declaredCrustParameter(field);
-        parameterValues[field] =
-            parameter.type === 'float' ? parameter.minValue + 0.375 : parameter.minValue + 1;
+        parameterValues[field] = parameter.type === 'float' ? parameter.minValue + 0.375 : parameter.minValue + 1;
     }
     return parameterValues;
 }
