@@ -53,7 +53,10 @@ const CrustPresetChooser = ({ deviceId, patch }: { deviceId: string; patch: Crus
                     }}
                 />
             </div>
-            <CrustPresetMenu deviceId={deviceId} presetName={presetName} />
+            {/* Room before Target, kept after the key so a wrapped Target starts on the slot's left edge. */}
+            <div className="mr-3.5 flex">
+                <CrustPresetMenu deviceId={deviceId} presetName={presetName} />
+            </div>
         </>
     );
 };

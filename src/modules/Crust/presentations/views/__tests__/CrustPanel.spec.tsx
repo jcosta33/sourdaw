@@ -116,45 +116,55 @@ describe('CrustPanel', () => {
         crustMeterStore.set({});
     });
 
-    it.each(['Presets', 'Loudness target: Spotify / Apple Music, -14 LUFS'])(
-        'closes the %s menu on the first Escape and returns focus before the host handles another',
-        async (name) => {
-            const outerEscape = vi.fn();
-            render(
-                <div onKeyDown={(event) => event.key === 'Escape' && outerEscape()}>
-                    <CrustPanel deviceId="crust-1" />
-                </div>
-            );
-            const trigger = screen.getByRole('button', { name });
-            act(() => trigger.focus());
-            fireEvent.keyDown(trigger, { key: 'Enter' });
-            const [option] = within(screen.getByRole('menu', { name })).getAllByRole('menuitemradio');
-            act(() => option?.focus());
-            expect(option).toHaveFocus();
+    it('closes the target menu on the first Escape and returns focus before the host handles another', async () => {
+        const name = 'Loudness target: Spotify / Apple Music, -14 LUFS';
+        const outerEscape = vi.fn();
+        render(
+            <div onKeyDown={(event) => event.key === 'Escape' && outerEscape()}>
+                <CrustPanel deviceId="crust-1" />
+            </div>
+        );
+        const trigger = screen.getByRole('button', { name });
+        act(() => trigger.focus());
+        fireEvent.keyDown(trigger, { key: 'Enter' });
+        const [option] = within(screen.getByRole('menu', { name })).getAllByRole('menuitemradio');
+        act(() => option?.focus());
+        expect(option).toHaveFocus();
 
-            fireEvent.keyDown(screen.getByRole('menu', { name }), { key: 'Escape' });
+        fireEvent.keyDown(screen.getByRole('menu', { name }), { key: 'Escape' });
 
-            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-            await waitFor(() => expect(trigger).toHaveFocus());
-            expect(outerEscape).not.toHaveBeenCalled();
-            fireEvent.keyDown(trigger, { key: 'Escape' });
-            expect(outerEscape).toHaveBeenCalledTimes(1);
-        }
-    );
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        await waitFor(() => expect(trigger).toHaveFocus());
+        expect(outerEscape).not.toHaveBeenCalled();
+        fireEvent.keyDown(trigger, { key: 'Escape' });
+        expect(outerEscape).toHaveBeenCalledTimes(1);
+    });
 
-    it.each(['Presets', 'Loudness target: Spotify / Apple Music, -14 LUFS'])(
-        'keeps the focus inside the open %s menu',
-        (name) => {
-            render(<CrustPanel deviceId="crust-1" />);
-            const reset = screen.getByRole('button', { name: 'Reset' });
-            fireEvent.keyDown(screen.getByRole('button', { name }), { key: 'Enter' });
-            const menu = screen.getByRole('menu', { name });
+    it('keeps the focus inside the open target menu', () => {
+        render(<CrustPanel deviceId="crust-1" />);
+        const reset = screen.getByRole('button', { name: 'Reset' });
+        fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
+        const menu = screen.getByRole('menu');
 
-            act(() => reset.focus());
+        act(() => reset.focus());
 
-            expect(menu.contains(document.activeElement)).toBe(true);
-        }
-    );
+        expect(menu.contains(document.activeElement)).toBe(true);
+    });
+
+    it('carries Tab round inside the open preset list, both ways', () => {
+        render(<CrustPanel deviceId="crust-1" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        const list = within(screen.getByRole('dialog', { name: 'Crust presets' }));
+        const search = list.getByRole('searchbox', { name: 'Search Crust presets' });
+        const lastRow = list.getByRole('button', { name: 'Warm Analog' });
+
+        act(() => lastRow.focus());
+        fireEvent.keyDown(lastRow, { key: 'Tab' });
+
+        expect(search).toHaveFocus();
+        fireEvent.keyDown(search, { key: 'Tab', shiftKey: true });
+        expect(lastRow).toHaveFocus();
+    });
 
     it('writes the chosen target’s true peak to the ceiling once, after the target is accepted', async () => {
         const { start, change } = spyOnGesture();

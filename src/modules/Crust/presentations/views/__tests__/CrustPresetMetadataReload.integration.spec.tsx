@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -83,9 +83,10 @@ function targetTrigger(): HTMLElement {
     return screen.getByRole('button', { name: /^Loudness target:/ });
 }
 
-function openPresetMenu(): void {
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Presets' }), { key: 'Enter' });
-    expect(screen.getByRole('menu', { name: 'Presets' })).toBeVisible();
+function choosePreset(name: string): void {
+    fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+    const list = within(screen.getByRole('dialog', { name: 'Crust presets' }));
+    fireEvent.click(list.getByRole('button', { name }));
 }
 
 function openTargetMenu(): void {
@@ -195,8 +196,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
 
     it('restores Loud Club preset name and parameters after save/reload and remount', async () => {
         render(<CrustPanel deviceId="a" />);
-        openPresetMenu();
-        fireEvent.click(screen.getByRole('menuitemradio', { name: /Loud Club/ }));
+        choosePreset('Loud Club');
 
         await waitFor(() => {
             expect(shownPreset()).toHaveTextContent('Loud Club');
@@ -226,8 +226,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
 
     it('restores Broadcast EBU R128 preset name and loudness target after save/reload and remount', async () => {
         render(<CrustPanel deviceId="a" />);
-        openPresetMenu();
-        fireEvent.click(screen.getByRole('menuitemradio', { name: /Broadcast EBU R128/ }));
+        choosePreset('Broadcast EBU R128');
 
         await waitFor(() => {
             expect(shownPreset()).toHaveTextContent('Broadcast EBU R128');
@@ -298,8 +297,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
         });
         expect(Object.hasOwn(getDevice('a').parameterValues, 'attackAuto')).toBe(false);
 
-        openPresetMenu();
-        fireEvent.click(screen.getByRole('menuitemradio', { name: /Broadcast EBU R128/ }));
+        choosePreset('Broadcast EBU R128');
         await waitFor(() => {
             expect(shownPreset()).toHaveTextContent('Broadcast EBU R128');
             expect(getDevice('a').deviceState?.data.streamingPreset).toBe('ebu_r128');
@@ -364,8 +362,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
         render(<CrustPanel deviceId="a" />);
         expect(getDevice('a').deviceState).toBeUndefined();
 
-        openPresetMenu();
-        fireEvent.click(screen.getByRole('menuitemradio', { name: /Loud Club/ }));
+        choosePreset('Loud Club');
         await waitFor(() => {
             expect(shownPreset()).toHaveTextContent('Loud Club');
             expect(getDevice('a').deviceState).toEqual({
@@ -409,8 +406,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
         expect(shownPreset()).toHaveTextContent('Custom');
         expect(getCrustState('a').patch.name).toBe('Init');
 
-        openPresetMenu();
-        fireEvent.click(screen.getByRole('menuitemradio', { name: /Broadcast EBU R128/ }));
+        choosePreset('Broadcast EBU R128');
         await waitFor(() => {
             expect(undoHistoryStore.value?.past).toHaveLength(1);
             expect(getDevice('a').deviceState).toEqual({
@@ -535,8 +531,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
 
     it('keeps two Crust instances isolated across preset/target edits and reload', async () => {
         const viewA = render(<CrustPanel deviceId="a" />);
-        openPresetMenu();
-        fireEvent.click(screen.getByRole('menuitemradio', { name: /Loud Club/ }));
+        choosePreset('Loud Club');
         await waitFor(() => {
             expect(getDevice('a').deviceState?.data.presetName).toBe('Loud Club');
         });

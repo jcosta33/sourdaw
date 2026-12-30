@@ -41,22 +41,31 @@ test.describe('Crust preset selection — patch name changes', () => {
     });
 
     test('selecting a different preset changes the patch name readout', async ({ page }) => {
-        const preset = page.getByRole('dialog', { name: 'Crust' }).getByRole('group', { name: 'Preset', exact: true });
+        const dialog = page.getByRole('dialog', { name: 'Crust', exact: true });
+        const preset = dialog.getByRole('group', { name: 'Preset', exact: true });
         await expect(preset).toBeVisible({ timeout: 5000 });
         const nameBefore = (await preset.innerText()).trim();
 
-        await page.getByRole('button', { name: 'Presets', exact: true }).click();
-        const menu = page.getByRole('menu', { name: 'Presets' });
-        await expect(menu).toBeVisible({ timeout: 5000 });
-        await expect(menu.getByRole('menuitemradio')).toHaveCount(8);
+        const presetsKey = page.getByRole('button', { name: 'Presets', exact: true });
+        await presetsKey.press('Enter');
+        const list = page.getByRole('dialog', { name: 'Crust presets', exact: true });
+        await expect(list).toBeVisible({ timeout: 5000 });
+        const rows = list.getByRole('group', { name: 'Factory presets', exact: true });
+        await expect(rows.getByRole('button')).toHaveCount(8);
 
         // A preset other than the one the window already names.
-        const choice = menu.getByRole('menuitemradio', { checked: false }).first();
-        const chosenName = (await choice.innerText()).trim();
+        const chosenName = (await rows.getByRole('button', { pressed: false }).first().innerText()).trim();
         expect(chosenName).not.toBe(nameBefore);
-        await choice.click();
+        const choice = rows.getByRole('button', { name: chosenName, exact: true });
+        await choice.press('Enter');
 
         // The slot's name changed to the chosen preset: a real preset swap.
         await expect(preset).toHaveText(chosenName);
+        await expect(choice).toHaveAttribute('aria-pressed', 'true');
+
+        await page.keyboard.press('Escape');
+        await expect(list).toBeHidden();
+        await expect(presetsKey).toBeFocused();
+        await expect(dialog).toBeVisible();
     });
 });
