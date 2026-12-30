@@ -5,9 +5,7 @@ use core_foundation_sys::bundle::{
     CFBundleLoadExecutableAndReturnError, CFBundleRef, CFBundleUnloadExecutable,
 };
 use core_foundation_sys::error::CFErrorRef;
-use core_foundation_sys::string::{
-    kCFStringEncodingUTF8, CFStringCreateWithBytes, CFStringRef,
-};
+use core_foundation_sys::string::{kCFStringEncodingUTF8, CFStringCreateWithBytes, CFStringRef};
 use core_foundation_sys::url::{
     CFURLCreateFromFileSystemRepresentation, CFURLGetFileSystemRepresentation, CFURLRef,
 };

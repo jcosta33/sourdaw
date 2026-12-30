@@ -38,10 +38,11 @@ impl LoadedModule {
         // SAFETY: loading runs the module's initialisers; this is
         // instantiation, which the crate runs only on the host UI thread or
         // in the scan worker child, the places plugin code may run.
-        let library = unsafe { Library::new(&candidate) }.map_err(|cause| ModuleError::CannotLoad {
-            module: candidate.clone(),
-            cause,
-        })?;
+        let library =
+            unsafe { Library::new(&candidate) }.map_err(|cause| ModuleError::CannotLoad {
+                module: candidate.clone(),
+                cause,
+            })?;
         let handle = library.into_raw();
         // SAFETY: `handle` came from `into_raw` immediately above and is
         // owned by exactly this `Library` from here on.

@@ -201,8 +201,7 @@ fn a_directory_at_the_arm64x_path_is_passed_over_for_the_arm64_module() {
 #[test]
 fn a_bundle_with_no_arm_module_opens_nothing() {
     let fixture = FixtureDirectory::new("no-arm");
-    fs::create_dir_all(fixture.0.join("Reverb.vst3/Contents"))
-        .expect("the bundle is creatable");
+    fs::create_dir_all(fixture.0.join("Reverb.vst3/Contents")).expect("the bundle is creatable");
 
     assert_eq!(first_existing_module(&arm_candidates(&fixture)), None);
     assert!(
