@@ -14,7 +14,14 @@ import {
     describeOutput,
 } from './describeCrossing';
 import { outputsToFolder } from './folderRisers';
-import { BUS_PITCH, FOLDER_ROW_HEIGHT, getFolderRowTop, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
+import {
+    BUS_PITCH,
+    FOLDER_ROW_HEIGHT,
+    getFolderRowTop,
+    LABEL_WIDTH,
+    MASTER_HEIGHT,
+    type RoutingLayout,
+} from './routingLayout';
 import { type RoutingLine, type RoutingModel } from './routingModel';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -84,25 +91,32 @@ const CrossingButton = ({
     crossing: Crossing;
     box: Box;
     onPoint: (pointed: boolean) => void;
-}): ReactElement => (
-    <Button
-        variant="bare"
-        size="bare"
-        type="button"
-        aria-label={crossing.label}
-        title={crossing.title}
-        disabled={crossing.onPress === undefined}
-        className={cn('group absolute disabled:pointer-events-auto disabled:opacity-100', CURSORS[crossing.state])}
-        style={{ left: box.x - box.width / 2, top: box.y, width: box.width, height: box.height }}
-        onClick={crossing.onPress}
-        onPointerEnter={() => onPoint(true)}
-        onPointerLeave={() => onPoint(false)}
-        onFocus={() => onPoint(true)}
-        onBlur={() => onPoint(false)}
-    >
-        {crossing.state === 'connect' ? <PlusMark /> : null}
-    </Button>
-);
+}): ReactElement => {
+    const width = Math.min(box.width, 2 * (box.x - LABEL_WIDTH));
+
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            aria-label={crossing.label}
+            title={crossing.title}
+            disabled={crossing.onPress === undefined}
+            className={cn(
+                'group absolute focus-visible:ring-inset disabled:pointer-events-auto disabled:opacity-100',
+                CURSORS[crossing.state]
+            )}
+            style={{ left: box.x - width / 2, top: box.y, width, height: box.height }}
+            onClick={crossing.onPress}
+            onPointerEnter={() => onPoint(true)}
+            onPointerLeave={() => onPoint(false)}
+            onFocus={() => onPoint(true)}
+            onBlur={() => onPoint(false)}
+        >
+            {crossing.state === 'connect' ? <PlusMark /> : null}
+        </Button>
+    );
+};
 
 type LineCrossingsProps = {
     line: RoutingLine;

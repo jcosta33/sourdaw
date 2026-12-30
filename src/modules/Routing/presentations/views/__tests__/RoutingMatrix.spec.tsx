@@ -75,14 +75,16 @@ const mockTracks = (tracks: TrackFixture[]): void => {
     vi.mocked(useTracks).mockReturnValue({ tracks, selectedTrackId: null });
 };
 
-/** Gives every element this height and reports it to whoever observes its size. */
-const stubPanelHeight = (height: number): void => {
+/** Gives every element this height, reports it to whoever observes its size, and lists what was observed. */
+const stubPanelHeight = (height: number): Element[] => {
+    const observed: Element[] = [];
     class ImmediateResizeObserver {
         readonly callback: ResizeObserverCallback;
         constructor(callback: ResizeObserverCallback) {
             this.callback = callback;
         }
-        observe(): void {
+        observe(target: Element): void {
+            observed.push(target);
             this.callback([], this);
         }
         unobserve(): void {}
@@ -91,7 +93,12 @@ const stubPanelHeight = (height: number): void => {
     vi.stubGlobal('ResizeObserver', ImmediateResizeObserver);
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(930);
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(height);
+
+    return observed;
 };
+
+const getScroller = (): HTMLElement | null =>
+    screen.getByRole('region', { name: 'Routing matrix' }).querySelector<HTMLElement>('.overflow-auto');
 
 const getVerticalBox = (name: string): { top: number; height: number; bottom: number } => {
     const { style } = screen.getByRole('button', { name });
@@ -483,15 +490,95 @@ describe('RoutingMatrix', () => {
         expect(screen.getByRole('button', { name: 'Reverb Bus row, select track' })).not.toHaveClass('opacity-50');
     });
 
-    it('keeps a focused control clear of the pinned names and keeps the scrollbar gutter', () => {
+    it('pads the scroll by the label column and gives a row name the matching negative margin', () => {
         render(<RoutingMatrix />);
 
-        const scroller = screen.getByRole('region', { name: 'Routing matrix' }).querySelector<HTMLElement>('div');
-        expect(scroller).toHaveClass('[scrollbar-gutter:stable]');
-        expect(scroller?.style.scrollPaddingLeft).toBe('112px');
+        expect(getScroller()?.style.scrollPaddingLeft).toBe('112px');
         expect(screen.getByRole('button', { name: 'Drum Bus row, select track' }).style.scrollMarginLeft).toBe(
             '-112px'
         );
+    });
+
+    it('reads its size from the box around the scroller, which does not scroll', () => {
+        const observed = stubPanelHeight(250);
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+            return this.classList.contains('overflow-auto') ? 500 : 1200;
+        });
+
+        render(<RoutingMatrix />);
+
+        const scroller = getScroller();
+        expect(observed).toContain(scroller?.parentElement);
+        expect(observed).not.toContain(scroller);
+        expect(scroller?.parentElement).toHaveClass('overflow-hidden');
+        expect(scroller?.querySelector('svg')).toHaveAttribute('width', '1200');
+    });
+
+    it('lets a drawing that fits take the width of its scroller, cut at that edge', () => {
+        render(<RoutingMatrix />);
+
+        const content = getScroller()?.firstElementChild;
+        expect(content).toHaveStyle({ width: '100%' });
+        expect(content).toHaveClass('overflow-x-clip');
+    });
+
+    it('keeps a drawing wider than the panel at its own width, to be scrolled', () => {
+        const sources = Array.from({ length: 60 }, (_, position) =>
+            track({ id: `src-${String(position)}`, name: `Source ${String(position)}`, kind: 'audio' })
+        );
+        mockTracks(sources);
+
+        render(<RoutingMatrix />);
+
+        const content = getScroller()?.firstElementChild;
+        const drawingWidth = getScroller()?.querySelector('svg')?.getAttribute('width') ?? '';
+        expect(Number(drawingWidth)).toBeGreaterThan(930);
+        expect(content).toHaveStyle({ width: `${drawingWidth}px` });
+    });
+
+    it.each([1, 3, 18])('keeps the places of the first of %i columns out from under the label column', (count) => {
+        const sources = Array.from({ length: count }, (_, position) =>
+            track({ id: `src-${String(position)}`, name: `Source ${String(position)}`, kind: 'audio' })
+        );
+        mockTracks([...sources, track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' })]);
+
+        render(<RoutingMatrix />);
+
+        for (const name of ['Connect send Source 0 → Drum Bus', 'Source 0 output routed to Master']) {
+            const place = screen.getByRole('button', { name });
+            const left = Number.parseFloat(place.style.left);
+
+            expect(left).toBeGreaterThanOrEqual(112);
+            // The first line stands at 126, and the place stays centred on it.
+            expect(left + Number.parseFloat(place.style.width) / 2).toBeCloseTo(126);
+            expect(place).toHaveClass('focus-visible:ring-inset');
+        }
+    });
+
+    it.each([
+        ['with', [track({ id: 'master', name: 'Master', kind: 'master' })]],
+        ['without', []],
+    ])('writes Master in primary text with a neutral strip %s a master track', (_, masterTracks) => {
+        mockTracks([track({ id: 'src-1', name: 'Kick', kind: 'audio' }), ...masterTracks]);
+
+        render(<RoutingMatrix />);
+
+        const label = screen.getByText('Master');
+        const strip = label.previousElementSibling;
+        expect(label.parentElement).toHaveClass('text-text-primary');
+        expect(strip).toHaveClass('bg-text-tertiary');
+        expect(strip).not.toHaveAttribute('style');
+    });
+
+    it('selects the master track from Master’s name, ringed inside its box', () => {
+        mockTracks([track({ id: 'master', name: 'Master', kind: 'master' })]);
+
+        render(<RoutingMatrix />);
+
+        const name = screen.getByRole('button', { name: 'Master row, select track' });
+        expect(name).toHaveClass('focus-visible:ring-inset');
+        fireEvent.click(name);
+        expect(selectTrackRevealingHidden).toHaveBeenCalledExactlyOnceWith('master');
     });
 
     it('pins the names and pads the scroll for them where a rail and Master still fit below', () => {
@@ -501,7 +588,7 @@ describe('RoutingMatrix', () => {
 
         const name = screen.getByRole('button', { name: 'Kick column, select track' });
         const header = name.parentElement;
-        const scroller = screen.getByRole('region', { name: 'Routing matrix' }).querySelector<HTMLElement>('div');
+        const scroller = getScroller();
         const headerHeight = Number.parseFloat(header?.style.height ?? '');
 
         expect(header).toHaveClass('sticky');
@@ -515,7 +602,7 @@ describe('RoutingMatrix', () => {
         render(<RoutingMatrix />);
 
         const name = screen.getByRole('button', { name: 'Kick column, select track' });
-        const scroller = screen.getByRole('region', { name: 'Routing matrix' }).querySelector<HTMLElement>('div');
+        const scroller = getScroller();
 
         expect(name.parentElement).not.toHaveClass('sticky');
         expect(Number.parseFloat(scroller?.style.scrollPaddingTop ?? '')).toBe(0);

@@ -36,48 +36,53 @@ export const RoutingBusBars = ({
     const selectedLine = lines.find((line) => selectedTrackId !== null && line.trackIds.includes(selectedTrackId));
     const selectedLineId = selectedLine?.track.id ?? null;
 
+    // A drawing that fits takes the width its scroller has, and is cut there, so that a vertical scrollbar
+    // covers the margin past the last line instead of bringing a horizontal one.
+    const contentWidth = layout.width > width ? layout.width : '100%';
+
     return (
-        // The stable gutter keeps the measured width the same with or without a vertical scrollbar, so fitting
-        // the drawing to it can never bring that scrollbar and take it away again.
-        <div
-            ref={ref}
-            className="h-full min-h-0 overflow-auto [scrollbar-gutter:stable]"
-            style={{ scrollPaddingLeft: LABEL_WIDTH, scrollPaddingTop: pinnedHeight }}
-        >
-            <div className="relative" style={{ width: layout.width, height: layout.height }}>
-                <div
-                    className={cn('z-20 bg-routing-floor', isPinned ? 'sticky top-0' : 'relative')}
-                    style={{ height: bodyTop }}
-                >
-                    <ColumnNames
-                        columns={model.columns}
-                        layout={layout}
-                        hotLineIds={[selectedLineId, pointedLineId]}
-                        pinnedHeight={pinnedHeight}
-                        onPoint={setPointedLineId}
-                    />
-                    <div className="sticky left-0 z-10 flex h-full w-28 items-end bg-routing-floor">
-                        {model.buses.length === 0 ? (
-                            <span className="pb-1 pl-2 text-[11px] text-text-tertiary">No buses yet</span>
-                        ) : null}
+        // The measured box takes its size from the panel alone: what it holds fills it and is cut at its
+        // edges, so no scrollbar or new layout inside can change the size the layout came from.
+        <div ref={ref} className="h-full min-h-0 overflow-hidden rounded-sm bg-routing-floor">
+            <div
+                className="h-full overflow-auto"
+                style={{ scrollPaddingLeft: LABEL_WIDTH, scrollPaddingTop: pinnedHeight }}
+            >
+                <div className="relative overflow-x-clip" style={{ width: contentWidth, height: layout.height }}>
+                    <div
+                        className={cn('z-20 bg-routing-floor', isPinned ? 'sticky top-0' : 'relative')}
+                        style={{ height: bodyTop }}
+                    >
+                        <ColumnNames
+                            columns={model.columns}
+                            layout={layout}
+                            hotLineIds={[selectedLineId, pointedLineId]}
+                            pinnedHeight={pinnedHeight}
+                            onPoint={setPointedLineId}
+                        />
+                        <div className="sticky left-0 z-10 flex h-full w-28 items-end bg-routing-floor">
+                            {model.buses.length === 0 ? (
+                                <span className="pb-1 pl-2 text-[11px] text-text-secondary">No buses yet</span>
+                            ) : null}
+                        </div>
                     </div>
-                </div>
-                <div className="relative" style={{ height: layout.height - bodyTop }}>
-                    <RoutingDrawing
-                        model={model}
-                        layout={layout}
-                        selectedLineId={selectedLineId}
-                        pointedLineId={pointedLineId}
-                    />
-                    <RoutingCrossings
-                        model={model}
-                        layout={layout}
-                        tracks={tracks}
-                        offsetY={bodyTop}
-                        onPoint={setPointedLineId}
-                    />
-                    <div className="sticky left-0 z-10 h-full w-28 border-r border-routing-gap bg-routing-rail">
-                        <RowNames model={model} layout={layout} offsetY={bodyTop} />
+                    <div className="relative" style={{ height: layout.height - bodyTop }}>
+                        <RoutingDrawing
+                            model={model}
+                            layout={layout}
+                            selectedLineId={selectedLineId}
+                            pointedLineId={pointedLineId}
+                        />
+                        <RoutingCrossings
+                            model={model}
+                            layout={layout}
+                            tracks={tracks}
+                            offsetY={bodyTop}
+                            onPoint={setPointedLineId}
+                        />
+                        <div className="sticky left-0 z-10 h-full w-28 border-r border-routing-gap bg-routing-rail">
+                            <RowNames model={model} layout={layout} offsetY={bodyTop} />
+                        </div>
                     </div>
                 </div>
             </div>

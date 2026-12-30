@@ -80,18 +80,22 @@ const RowContent = ({ name, color }: { name: string; color: string | null }): Re
     );
 };
 
-const ROW_CLASS_NAME = 'absolute left-0 flex w-full items-center justify-start gap-2 pr-1.5 pl-2 text-xs';
+// The focus ring is drawn inside the box, since a row can stand against an edge that cuts.
+const ROW_CLASS_NAME =
+    'absolute left-0 flex w-full items-center justify-start gap-2 pr-1.5 pl-2 text-xs focus-visible:ring-inset';
 
 const RowName = ({
     track,
     top,
     height,
     hidden = false,
+    isMaster = false,
 }: {
     track: Track;
     top: number;
     height: number;
     hidden?: boolean;
+    isMaster?: boolean;
 }): ReactElement => (
     <Button
         variant="bare"
@@ -99,11 +103,15 @@ const RowName = ({
         type="button"
         aria-label={`${track.name} row, select track`}
         title={track.name}
-        className={cn(ROW_CLASS_NAME, 'text-text-secondary hover:text-text-primary', hidden ? 'opacity-50' : null)}
+        className={cn(
+            ROW_CLASS_NAME,
+            isMaster ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary',
+            hidden ? 'opacity-50' : null
+        )}
         style={{ top, height, scrollMarginLeft: -LABEL_WIDTH }}
         onClick={() => selectTrackRevealingHidden(track.id)}
     >
-        <RowContent name={track.name} color={track.color} />
+        <RowContent name={track.name} color={isMaster ? null : track.color} />
     </Button>
 );
 
@@ -140,7 +148,7 @@ export const RowNames = ({
                 />
             ))}
             {model.master ? (
-                <RowName track={model.master} top={masterStyle.top} height={masterStyle.height} />
+                <RowName track={model.master} top={masterStyle.top} height={masterStyle.height} isMaster />
             ) : (
                 <span className={cn(ROW_CLASS_NAME, 'text-text-primary')} style={masterStyle}>
                     <RowContent name="Master" color={null} />
