@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type Ref } from 'react';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
@@ -7,12 +7,14 @@ import { formatMusicalPosition } from '#/modules/Transport/useCases';
 import { useMeterInput } from '../../hooks/useMeterInput';
 import { type useTracks } from '../../hooks/useTracks';
 
-import { ClipSlot } from './ClipSlot';
+import { type ClipReceiving, ClipSlot } from './ClipSlot';
 
 type TrackClipSlotProps = {
     track: ReturnType<typeof useTracks>['tracks'][number];
     selectedClipId: string | null;
     onSelectClip: (clipId: string) => void;
+    receiving?: ClipReceiving;
+    triggerRef?: Ref<HTMLButtonElement>;
 };
 
 function sameCounts(previous: (number | null)[], next: (number | null)[]): boolean {
@@ -23,7 +25,13 @@ function sameCounts(previous: (number | null)[], next: (number | null)[]): boole
  * The slot for a track's clips. It subscribes to the note counts itself, so that a note written or recorded
  * renders the slot and not the editor under it.
  */
-export const TrackClipSlot = ({ track, selectedClipId, onSelectClip }: TrackClipSlotProps): ReactElement => {
+export const TrackClipSlot = ({
+    track,
+    selectedClipId,
+    onSelectClip,
+    receiving,
+    triggerRef,
+}: TrackClipSlotProps): ReactElement => {
     const meter = useMeterInput();
     const noteCounts = useStoreSelector(
         midiStore,
@@ -40,6 +48,13 @@ export const TrackClipSlot = ({ track, selectedClipId, onSelectClip }: TrackClip
     }));
 
     return (
-        <ClipSlot trackName={track.name} clips={clips} selectedClipId={selectedClipId} onSelectClip={onSelectClip} />
+        <ClipSlot
+            trackName={track.name}
+            clips={clips}
+            selectedClipId={selectedClipId}
+            onSelectClip={onSelectClip}
+            receiving={receiving}
+            triggerRef={triggerRef}
+        />
     );
 };

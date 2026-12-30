@@ -90,6 +90,7 @@ vi.mock('../ClipView/PianoRoll', () => ({
         onBeatWidthChange,
         onContentWidthChange,
         onSelectedNoteIdsChange,
+        editor,
     }: any) => (
         <div
             data-testid="piano-roll"
@@ -97,6 +98,18 @@ vi.mock('../ClipView/PianoRoll', () => ({
             data-track-id={trackId}
             data-opened-clip-ids={openedClipIds ? openedClipIds.join(',') : ''}
         >
+            {/* The roll draws the tool row: the slot it is handed, and the first lane's switch from Options. */}
+            <div role="toolbar" aria-label="Clip editor tools">
+                {editor.renderClipSlot(undefined)}
+                <button
+                    type="button"
+                    data-testid="toggle-automation-tray-button"
+                    aria-pressed={editor.firstLane.shown}
+                    onClick={editor.firstLane.onToggle}
+                >
+                    First lane
+                </button>
+            </div>
             <button type="button" onClick={() => onScrollChange(42)}>
                 trigger-scroll
             </button>
@@ -620,7 +633,7 @@ describe('ClipView', () => {
         expect(vi.mocked(selectClip).mock.calls).toEqual([['clip-a']]);
     });
 
-    it('puts the clip slot first in the tool row and the automation key after it', () => {
+    it('leaves the tool row of a MIDI clip to the piano roll and hands it the slot', () => {
         const clip = makeClip({ id: 'clip-midi', name: 'Midi Clip', type: 'midi' });
         vi.mocked(useTracks).mockReturnValue({
             tracks: [makeTrack({ id: 'track-1', kind: 'midi', clips: [clip] })],
@@ -629,11 +642,32 @@ describe('ClipView', () => {
 
         renderWithTooltip(<ClipView />);
 
-        const row = screen.getByRole('toolbar', { name: 'Clip editor tools' });
-        const slot = screen.getByRole('button', { name: /^Midi Clip / });
-        const automation = screen.getByTestId('toggle-automation-tray-button');
-        expect(Array.from(row.children)).toEqual([slot, automation]);
-        expect(automation).toHaveAttribute('data-size', 'sm');
+        const rows = screen.getAllByRole('toolbar', { name: 'Clip editor tools' });
+        expect(rows).toHaveLength(1);
+        expect(screen.getByTestId('piano-roll')).toContainElement(rows[0]!);
+        expect(rows[0]).toContainElement(screen.getByRole('button', { name: /^Midi Clip / }));
+    });
+
+    it.each(['midi', 'audio'] as const)('keeps the focus on the slot after choosing a %s clip', async (type) => {
+        const verse = makeClip({ id: 'verse', name: 'Verse', type: 'midi' });
+        const chorus = makeClip({ id: 'chorus', name: 'Chorus', type });
+        clipSelectionStore.set({ selectedClipId: 'verse', selectedClipIds: [], marqueeSelection: null });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'midi', clips: [verse, chorus] })],
+            selectedTrackId: 'track-1',
+        });
+        vi.mocked(selectClip).mockImplementationOnce((clipId) => {
+            clipSelectionStore.set({ ...clipSelectionStore.value!, selectedClipId: clipId });
+        });
+        renderWithTooltip(<ClipView />);
+
+        const before = openClipMenu('Verse');
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /^Chorus / }));
+
+        const after = screen.getByRole('button', { name: /^Chorus / });
+        await waitFor(() => expect(after).toHaveFocus());
+        // Another MIDI clip keeps the same button; only another editor draws a new one.
+        expect(after === before).toBe(type === 'midi');
     });
 
     it('counts a written note in the slot without rendering the editor again', async () => {
@@ -784,7 +818,7 @@ describe('ClipView', () => {
         expect(screen.getByTestId('automation-lane')).toHaveAttribute('data-content-width', '777');
     });
 
-    it('should render the automation toggle button and toggle ClipEditorTray on and off', () => {
+    it('should toggle ClipEditorTray on and off from the first lane switch', () => {
         const clip = makeClip({ id: 'clip-midi', name: 'Midi Clip', type: 'midi' });
         vi.mocked(useTracks).mockReturnValue({
             tracks: [makeTrack({ id: 'track-1', kind: 'midi', clips: [clip] })],
@@ -796,11 +830,6 @@ describe('ClipView', () => {
         const toggleButton = screen.getByTestId('toggle-automation-tray-button');
         expect(toggleButton).toBeInTheDocument();
         expect(toggleButton).toHaveAttribute('aria-pressed', 'true');
-        const row = screen.getByRole('toolbar', { name: 'Clip editor tools' });
-        expect(row).toContainElement(toggleButton);
-        expect(row).not.toHaveClass('overflow-x-auto');
-        expect(toggleButton).not.toHaveClass('sticky');
-        expect(toggleButton).toHaveClass('ml-auto');
         expect(screen.getByTestId('clip-editor-tray')).toBeInTheDocument();
 
         fireEvent.click(toggleButton);
@@ -814,7 +843,7 @@ describe('ClipView', () => {
         expect(screen.getByTestId('clip-editor-tray')).toBeInTheDocument();
     });
 
-    it('should enforce min-h-[102px] floor on clip-editor-body-row', () => {
+    it('should enforce min-h-[108px] floor on clip-editor-body-row', () => {
         const clip = makeClip({ id: 'clip-midi', name: 'Midi Clip', type: 'midi' });
         vi.mocked(useTracks).mockReturnValue({
             tracks: [makeTrack({ id: 'track-1', kind: 'midi', clips: [clip] })],
@@ -825,6 +854,6 @@ describe('ClipView', () => {
 
         const bodyRow = screen.getByTestId('clip-editor-body-row');
         expect(bodyRow).toBeInTheDocument();
-        expect(bodyRow.className).toContain('min-h-[102px]');
+        expect(bodyRow.className).toContain('min-h-[108px]');
     });
 });

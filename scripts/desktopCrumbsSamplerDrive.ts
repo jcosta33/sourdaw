@@ -177,8 +177,8 @@ async function seedFirstPlay(page: Page, track: Locator, observations: CrumbsSam
     assert(point.y > 0 && point.y < surface.height);
     await timeline.dblclick({ position: point });
     await page.getByLabel('Piano roll editor').waitFor();
-    const navigator = page.getByRole('button', { name: 'Note navigator' });
-    await navigator.click();
+    await page.getByTestId('toolbar-options').click();
+    await page.getByRole('button', { name: 'Note navigator…', exact: true }).click();
     await page.getByRole('option', { name: /^C2, starts at clip beat 0,/u }).waitFor();
     await page.keyboard.press('Escape');
     await timeline.click({ position: point });

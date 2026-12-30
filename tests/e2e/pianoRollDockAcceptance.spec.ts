@@ -5,6 +5,13 @@ import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
 import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
+import {
+    choosePianoRollSnap,
+    expectPianoRollOption,
+    pianoRollTool,
+    togglePianoRollOption,
+    withPianoRollOptions,
+} from './helpers/pianoRollToolbar';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
 const RULER_HEIGHT = 18;
@@ -15,27 +22,21 @@ const MIN_USABLE_VIEWPORT_HEIGHT = RULER_HEIGHT + 3 * ROW_HEIGHT;
 const DEFAULT_DOCK_REQUESTED_HEIGHT = '360px';
 const MIN_DOCK_HEIGHT = 280;
 const CONTROL_VISIBILITY_TOLERANCE = 0.5;
-// Snap pills are labeled by note value (#4801): grids 1, 0.5, 0.25, 0.125
-// beats render as the 1/4, 1/8, 1/16, 1/32 pills, in this order.
-const TOOLBAR_CONTROLS = [
-    '1/4',
-    '1/8',
-    '1/16',
-    '1/32',
-    'Scale root note',
-    'Scale type',
-    'Toggle fold to scale',
-    'Constrain notes to scale',
-    'Toggle step input mode',
-    'Toggle ghost notes',
-    'Toggle note hover preview',
-    'Toggle chord stamp mode',
-    'Toggle paint mode',
-    'Toggle magic lasso selection',
-    'Toggle Expression View (I4)',
-    'Horizontal zoom',
-    'Vertical zoom',
+// The row's Tab stops after the tools. What a narrow row has no room for is listed in Options.
+const TOOLBAR_STOPS = [
+    { name: /^Snap /, optionsRole: null },
+    { name: /^Scale, /, optionsRole: null },
+    { name: /^Toggle fold to scale$/, optionsRole: { role: 'checkbox', name: 'Fold' } },
+    { name: /^Constrain notes to scale$/, optionsRole: { role: 'checkbox', name: 'Constrain' } },
+    { name: /^Horizontal zoom$/, optionsRole: { role: 'slider', name: 'Horizontal zoom' } },
+    { name: /^Vertical zoom$/, optionsRole: { role: 'slider', name: 'Vertical zoom' } },
+    { name: /^Options$/, optionsRole: null },
 ] as const;
+// The tools are one Tab stop; the arrows walk the others from Paint and come back to it.
+const TOOLS_FROM_PAINT = ['Chord', 'Lasso', 'Step input', 'Select', 'Paint'] as const;
+const OPTIONS_ROWS = [/^Ghost notes/, /^Preview on hover/, /^First lane/, /^Second lane/] as const;
+const FIRST_LANE = /^First lane/;
+const SECOND_LANE = /^Second lane/;
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Note = { id: string; pitch: number; startBeat: number; duration: number };
@@ -56,8 +57,6 @@ type ToolbarState = {
     gridScrollLeft: number;
     rootScrollLeft: number;
     toolbarScrollLeft: number;
-    toolbarScrollWidth: number;
-    toolbarClientWidth: number;
     visibleViewport: Rect;
 };
 type AutomationTrayState = { selector: Rect; tray: Rect; visibleTray: Rect };
@@ -134,18 +133,6 @@ async function mouseClickInFrame(
 ): Promise<void> {
     const target = await framePointToPage(page, scale, point);
     await page.mouse.click(target.x, target.y, options);
-}
-
-async function mouseWheelInFrame(
-    page: Page,
-    scale: number,
-    point: { x: number; y: number },
-    deltaX: number,
-    deltaY: number
-): Promise<void> {
-    const target = await framePointToPage(page, scale, point);
-    await page.mouse.move(target.x, target.y);
-    await page.mouse.wheel(deltaX, deltaY);
 }
 
 async function mouseDragInFrame(
@@ -413,23 +400,13 @@ async function toolbarState(frame: Frame): Promise<ToolbarState> {
         if (grid === null) {
             throw new Error('Piano roll grid scroll viewport is unavailable');
         }
+        const toolbarSelector = '[role="toolbar"][aria-label="Clip editor tools"]';
         let root: HTMLElement | null = canvas.parentElement;
-        let toolbarViewport: HTMLElement | null = null;
-        while (root !== null) {
-            const candidate = Array.from(root.children).find((child) =>
-                child.querySelector(':scope > .daw-control-strip')
-            );
-            toolbarViewport = candidate instanceof HTMLElement ? candidate : null;
-            if (toolbarViewport !== null) {
-                break;
-            }
+        while (root !== null && root.querySelector(toolbarSelector) === null) {
             root = root.parentElement;
         }
-        if (root === null || toolbarViewport === null) {
-            throw new Error('Piano roll toolbar owner is unavailable');
-        }
-        const toolbar = toolbarViewport.querySelector<HTMLElement>(':scope > .daw-control-strip');
-        if (toolbar === null) {
+        const toolbar = root?.querySelector<HTMLElement>(toolbarSelector) ?? null;
+        if (root === null || toolbar === null) {
             throw new Error('Piano roll toolbar is unavailable');
         }
         const copy = (rect: DOMRect): Rect => ({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
@@ -440,8 +417,8 @@ async function toolbarState(frame: Frame): Promise<ToolbarState> {
             const bottom = Math.min(first.y + first.height, second.y + second.height);
             return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
         };
-        let visibleViewport = copy(toolbarViewport.getBoundingClientRect());
-        for (let ancestor = toolbarViewport.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
+        let visibleViewport = copy(toolbar.getBoundingClientRect());
+        for (let ancestor = toolbar.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
             const style = window.getComputedStyle(ancestor);
             if (/(auto|scroll|hidden|clip)/.test(`${style.overflow} ${style.overflowX} ${style.overflowY}`)) {
                 visibleViewport = intersect(visibleViewport, copy(ancestor.getBoundingClientRect()));
@@ -465,14 +442,13 @@ async function toolbarState(frame: Frame): Promise<ToolbarState> {
         const active = document.activeElement;
         return {
             activeName: active instanceof HTMLElement ? nameOf(active) : null,
-            controls: Array.from(toolbar.querySelectorAll<HTMLElement>('button, select, [role="slider"]')).map(
-                (control) => ({ name: nameOf(control), rect: copy(control.getBoundingClientRect()) })
-            ),
+            controls: Array.from(toolbar.querySelectorAll<HTMLElement>('button, [role="slider"]')).map((control) => ({
+                name: nameOf(control),
+                rect: copy(control.getBoundingClientRect()),
+            })),
             gridScrollLeft: grid.scrollLeft,
             rootScrollLeft: root.scrollLeft,
-            toolbarScrollLeft: toolbarViewport.scrollLeft,
-            toolbarScrollWidth: toolbarViewport.scrollWidth,
-            toolbarClientWidth: toolbarViewport.clientWidth,
+            toolbarScrollLeft: toolbar.scrollLeft,
             visibleViewport,
         };
     });
@@ -504,65 +480,52 @@ async function pressFromActiveControl(frame: Frame, key: string): Promise<void> 
     await active.press(key);
 }
 
-async function assertToolbarKeyboardTraversal(page: Page, frame: Frame, scale: number): Promise<void> {
+async function assertToolbarKeyboardTraversal(frame: Frame): Promise<void> {
     let state = await toolbarState(frame);
-    if (state.toolbarScrollLeft > 0) {
-        await mouseWheelInFrame(
-            page,
-            scale,
-            {
-                x: state.visibleViewport.x + state.visibleViewport.width / 2,
-                y: state.visibleViewport.y + state.visibleViewport.height / 2,
-            },
-            -2_000,
-            0
-        );
-        await expect.poll(async () => (await toolbarState(frame)).toolbarScrollLeft).toBe(0);
-        state = await toolbarState(frame);
+    const rowNames = state.controls.map((control) => control.name);
+    const stops: string[] = [];
+    const listed: { role: 'checkbox' | 'slider'; name: string }[] = [];
+    for (const stop of TOOLBAR_STOPS) {
+        const inRow = rowNames.find((name) => stop.name.test(name));
+        if (inRow !== undefined) {
+            stops.push(inRow);
+            continue;
+        }
+        listed.push(requireValue(stop.optionsRole, `Row control ${String(stop.name)}`));
     }
-    const expected = [...TOOLBAR_CONTROLS];
-    for (const name of expected) {
-        expect(state.controls.map((control) => control.name)).toContain(name);
-    }
+    expect(state.toolbarScrollLeft).toBe(0);
     expect(state.rootScrollLeft).toBe(0);
     expect(state.gridScrollLeft).toBe(0);
 
-    const anchor = frame.getByRole('button', { name: 'Toggle automation lane' });
+    await withPianoRollOptions(frame, async (options) => {
+        for (const name of OPTIONS_ROWS) {
+            await expect(options.getByRole('checkbox', { name })).toBeVisible();
+        }
+        for (const { role, name } of listed) {
+            await expect(options.getByRole(role, { name, exact: true })).toBeVisible();
+        }
+    });
+
+    // The clip slot is the row's first control and stands before the tools.
+    const anchor = frame
+        .getByRole('toolbar', { name: 'Clip editor tools' })
+        .locator('button[aria-haspopup="menu"]')
+        .first();
     await anchor.focus();
     await expect(anchor).toBeFocused();
-    for (const name of expected) {
+    await pressFromActiveControl(frame, 'Tab');
+    assertToolbarFocus(await toolbarState(frame), 'Paint');
+    for (const name of TOOLS_FROM_PAINT) {
+        await pressFromActiveControl(frame, 'ArrowRight');
+        assertToolbarFocus(await toolbarState(frame), name);
+    }
+    for (const name of stops) {
         await pressFromActiveControl(frame, 'Tab');
-        state = await toolbarState(frame);
-        assertToolbarFocus(state, name);
+        assertToolbarFocus(await toolbarState(frame), name);
     }
-
-    if (state.toolbarScrollWidth > state.toolbarClientWidth) {
-        expect(state.toolbarScrollLeft).toBeGreaterThan(0);
-        await mouseWheelInFrame(
-            page,
-            scale,
-            {
-                x: state.visibleViewport.x + state.visibleViewport.width / 2,
-                y: state.visibleViewport.y + state.visibleViewport.height / 2,
-            },
-            -2_000,
-            0
-        );
-        await expect.poll(async () => (await toolbarState(frame)).toolbarScrollLeft).toBe(0);
-        state = await toolbarState(frame);
-        const firstControl = requireValue(
-            state.controls.find((control) => control.name === expected[0]),
-            'Snap control'
-        );
-        expect(isFullyVisible(firstControl.rect, state.visibleViewport)).toBe(true);
-        expect(state.rootScrollLeft).toBe(0);
-        expect(state.gridScrollLeft).toBe(0);
-    }
-
-    for (const name of expected.slice(0, -1).reverse()) {
+    for (const name of [...stops.slice(0, -1).reverse(), 'Paint']) {
         await pressFromActiveControl(frame, 'Shift+Tab');
-        state = await toolbarState(frame);
-        assertToolbarFocus(state, name);
+        assertToolbarFocus(await toolbarState(frame), name);
     }
     await pressFromActiveControl(frame, 'Shift+Tab');
     await expect(anchor).toBeFocused();
@@ -570,10 +533,8 @@ async function assertToolbarKeyboardTraversal(page: Page, frame: Frame, scale: n
     expect(state.rootScrollLeft).toBe(0);
     expect(state.gridScrollLeft).toBe(0);
 
-    // The 1-beat grid (GRID_SNAP) is the 1/4-note pill.
-    const snap = frame.getByRole('button', { name: '1/4', exact: true });
-    await snap.click();
-    await expect(snap).toHaveAttribute('aria-pressed', 'true');
+    // The 1-beat grid (GRID_SNAP) is the 1/4 note.
+    await choosePianoRollSnap(frame, '1/4');
 }
 
 async function automationTrayState(frame: Frame): Promise<AutomationTrayState> {
@@ -780,11 +741,10 @@ async function assertAutomationLaneValueChange(frame: Frame, selector: Locator):
 }
 
 async function assertAutomationTray(page: Page, frame: Frame, scale: number): Promise<void> {
-    const toggle = frame.getByRole('button', { name: 'Toggle automation lane' });
     const selector = frame.getByRole('combobox', { name: 'Automation lane type' });
     const pianoRoll = frame.getByLabel('Piano roll editor');
     const playhead = frame.getByTestId('transport-playhead');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expectPianoRollOption(frame, FIRST_LANE, true);
     await expect(selector).toBeVisible();
     const state = await automationTrayState(frame);
     expect(state.visibleTray.width).toBeGreaterThan(CONTROL_VISIBILITY_TOLERANCE);
@@ -872,25 +832,13 @@ async function openPianoRoll(page: Page, frame: Frame, scale: number): Promise<v
     await mouseClickInFrame(page, scale, timeline, { clickCount: 2 });
     await expect(frame.getByLabel('Piano roll editor')).toBeVisible();
     const beforePaint = await toolbarState(frame);
-    const paintControl = requireValue(
-        beforePaint.controls.find((control) => control.name === 'Toggle paint mode'),
-        'Paint control before activation'
-    );
-    const paintStartsOutsideToolbarViewport =
-        paintControl.rect.x < beforePaint.visibleViewport.x ||
-        paintControl.rect.x + paintControl.rect.width >
-            beforePaint.visibleViewport.x + beforePaint.visibleViewport.width;
-    await frame.getByRole('button', { name: 'Toggle paint mode' }).click();
+    await pianoRollTool(frame, 'Paint').click();
     const afterPaint = await toolbarState(frame);
     expect(beforePaint.rootScrollLeft).toBe(0);
     expect(afterPaint.rootScrollLeft).toBe(0);
-    if (paintStartsOutsideToolbarViewport) {
-        expect(afterPaint.toolbarScrollLeft).toBeGreaterThan(0);
-    } else {
-        expect(afterPaint.toolbarScrollLeft).toBe(0);
-    }
+    expect(afterPaint.toolbarScrollLeft).toBe(0);
     expect((await pianoRollGeometry(frame)).scrollLeft).toBe(0);
-    await expect(frame.getByRole('button', { name: 'Toggle paint mode' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(pianoRollTool(frame, 'Paint')).toHaveAttribute('aria-checked', 'true');
 }
 
 async function dragDockToMinimum(page: Page, frame: Frame, scale: number): Promise<void> {
@@ -918,25 +866,23 @@ async function assertCondition(
     expectedDockAllocation: DockAllocation
 ): Promise<void> {
     const evidence: Record<string, unknown> = { condition, scale, expressionVisible, gestures: {} };
-    const expressionToggle = frame.getByRole('button', { name: /Toggle Expression View/i });
-    const expressionSelector = frame.getByRole('combobox', { name: 'Active expression lane' });
-    const expressionReadout = frame.getByText('Velocity only for this instrument', { exact: true });
     const expressionLane = frame.getByRole('group', { name: 'velocity lane', exact: true });
     try {
         if (expressionVisible) {
-            await expressionToggle.click();
-            await expect(expressionToggle).toHaveAttribute('aria-pressed', 'true');
-            await expect(expressionSelector).toHaveCount(0);
-            await expect(expressionReadout).toBeVisible();
+            await withPianoRollOptions(frame, async (options) => {
+                const second = options.getByRole('checkbox', { name: SECOND_LANE });
+                await second.click();
+                await expect(second).toHaveAttribute('aria-checked', 'true');
+                await expect(options.getByRole('radiogroup', { name: 'Second lane shows' })).toHaveCount(0);
+            });
             await expect(expressionLane).toBeVisible();
         } else {
-            await expect(expressionToggle).toHaveAttribute('aria-pressed', 'false');
-            await expect(expressionReadout).toHaveCount(0);
+            await expectPianoRollOption(frame, SECOND_LANE, false);
             await expect(expressionLane).toHaveCount(0);
         }
 
         await assertAutomationTray(page, frame, scale);
-        await assertToolbarKeyboardTraversal(page, frame, scale);
+        await assertToolbarKeyboardTraversal(frame);
 
         const geometry = await pianoRollGeometry(frame);
         evidence.geometry = geometry;
@@ -1007,9 +953,8 @@ async function assertCondition(
         expectDockAllocation(afterResizeGeometry, expectedDockAllocation);
 
         if (expressionVisible) {
-            await expressionToggle.click();
-            await expect(expressionToggle).toHaveAttribute('aria-pressed', 'false');
-            await expect(expressionReadout).toHaveCount(0);
+            await togglePianoRollOption(frame, SECOND_LANE);
+            await expectPianoRollOption(frame, SECOND_LANE, false);
             await expect(expressionLane).toHaveCount(0);
         }
     } finally {

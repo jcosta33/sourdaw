@@ -13,8 +13,7 @@ import {
 } from 'react';
 
 import { CURSOR_LIST_SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
-import { Grid, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
+import { Stack } from '#/components/layout';
 import { formatMidiNoteName } from '#/utils/noteNames';
 import { cn } from '#/utils/Styles/cn';
 
@@ -124,14 +123,15 @@ type NoteSelection = {
 type NoteNavigatorProps = NoteSource &
     NoteSelection & {
         canvasRef: RefObject<HTMLCanvasElement | null>;
-        toolbar: ReactNode;
+        /** The tool row, whose `returnFocusRef` control opens the list and takes the focus back on Escape. */
+        renderToolbar: (returnFocusRef: RefObject<HTMLButtonElement | null>, onOpen: () => void) => ReactNode;
         contextMenu: ReactNode;
         children: ReactNode;
     };
 
 export function PianoRollNoteNavigator({
     canvasRef,
-    toolbar,
+    renderToolbar,
     contextMenu,
     children,
     selectedNoteIds,
@@ -141,30 +141,14 @@ export function PianoRollNoteNavigator({
     const [open, setOpen] = useState(false);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const id = useId();
-    const triggerId = `${id}-trigger`;
 
     return (
-        <Grid className="min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
-            {toolbar}
-            <Button
-                id={triggerId}
-                ref={triggerRef}
-                type="button"
-                size="xs"
-                variant={open ? 'default' : 'ghost'}
-                className="mr-1 self-center"
-                aria-haspopup="dialog"
-                aria-expanded={open}
-                aria-controls={open ? id : undefined}
-                onClick={() => setOpen((current) => !current)}
-            >
-                Note navigator
-            </Button>
-            <Stack className="relative col-span-2 min-h-0 overflow-hidden">
+        <Stack className="min-h-0 min-w-0 flex-1 overflow-hidden">
+            {renderToolbar(triggerRef, () => setOpen(true))}
+            <Stack className="relative min-h-0 flex-1 overflow-hidden">
                 {open ? (
                     <PianoRollNoteList
                         id={id}
-                        triggerId={triggerId}
                         entries={orderedNotes(source)}
                         selectedNoteIds={selectedNoteIds}
                         setSelectedNoteIds={setSelectedNoteIds}
@@ -182,7 +166,7 @@ export function PianoRollNoteNavigator({
                 {children}
             </Stack>
             {contextMenu}
-        </Grid>
+        </Stack>
     );
 }
 
@@ -194,20 +178,19 @@ type NoteListboxProps = NoteSelection & {
 };
 
 type NoteListProps = NoteListboxProps & {
-    triggerId: string;
     onDismiss: () => void;
 };
 
-function PianoRollNoteList({ triggerId, onDismiss, ...listbox }: NoteListProps): ReactElement {
+function PianoRollNoteList({ onDismiss, ...listbox }: NoteListProps): ReactElement {
     const { id, entries, selectedNoteIds } = listbox;
     return (
         <div
             id={id}
             role="dialog"
-            aria-labelledby={triggerId}
+            aria-label="Note navigator"
             className="daw-floating-surface absolute top-0 right-0 z-20 flex max-h-full w-96 max-w-full flex-col overflow-hidden rounded-lg p-2 text-sm"
             onBlur={(event) => {
-                if (event.relatedTarget?.id !== triggerId && !event.currentTarget.contains(event.relatedTarget)) {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
                     onDismiss();
                 }
             }}

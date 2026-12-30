@@ -1,0 +1,247 @@
+import { type ReactElement, type RefObject, useRef, useState } from 'react';
+
+import { Check, ChevronDown, Circle } from 'lucide-react';
+import { RadioGroup } from 'radix-ui';
+
+import { DawMenuButton, DawMenuControlRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { Button } from '#/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
+
+import { MPE_EXPRESSION_LANES, type MpeExpressionLane } from '../../../helpers/mpeAvailability';
+
+import { type PianoRollZoomProps, PianoRollZoomSlider } from './PianoRollZoomSlider';
+
+export type PianoRollSecondLane = 'velocity' | MpeExpressionLane;
+
+const SECOND_LANE_LABELS: Record<PianoRollSecondLane, string> = {
+    velocity: 'Velocity',
+    pressure: 'Pressure',
+    slide: 'Slide',
+    pitchBend: 'Pitch Bend',
+};
+
+type TickRowProps = {
+    label: string;
+    checked: boolean;
+    onToggle: () => void;
+    detail?: string;
+    testId?: string;
+    ref?: RefObject<HTMLButtonElement | null>;
+};
+
+function TickRow({ label, checked, onToggle, detail, testId, ref }: TickRowProps): ReactElement {
+    return (
+        <DawMenuButton
+            ref={ref}
+            role="checkbox"
+            aria-checked={checked}
+            onClick={onToggle}
+            leadingContent={checked ? <Check className="size-3" aria-hidden="true" /> : null}
+            trailingContent={detail}
+            data-testid={testId}
+        >
+            {label}
+        </DawMenuButton>
+    );
+}
+
+export type PianoRollOptionsProps = PianoRollZoomProps & {
+    triggerRef: RefObject<HTMLButtonElement | null>;
+    slidersInOptions: boolean;
+    constrainInOptions: boolean;
+    foldInOptions: boolean;
+    constrainToScale: boolean;
+    onToggleConstrainToScale: () => void;
+    isFolded: boolean;
+    onToggleFolded: () => void;
+    showGhostNotes: boolean;
+    onToggleGhostNotes: () => void;
+    notePreviewEnabled: boolean;
+    onToggleNotePreview: () => void;
+    firstLane: { shown: boolean; name: string; onToggle: () => void };
+    showExpressionView: boolean;
+    onToggleExpressionView: () => void;
+    activeExpressionLane: PianoRollSecondLane;
+    onActiveExpressionLaneChange: (lane: PianoRollSecondLane) => void;
+    mpeExpressionLanes: readonly MpeExpressionLane[];
+    onOpenNavigator: () => void;
+};
+
+function SecondLaneChoice({
+    activeExpressionLane,
+    onActiveExpressionLaneChange,
+    mpeExpressionLanes,
+}: Pick<
+    PianoRollOptionsProps,
+    'activeExpressionLane' | 'onActiveExpressionLaneChange' | 'mpeExpressionLanes'
+>): ReactElement {
+    const lanes: PianoRollSecondLane[] = [
+        'velocity',
+        ...MPE_EXPRESSION_LANES.filter((lane) => mpeExpressionLanes.includes(lane)),
+    ];
+    return (
+        <RadioGroup.Root
+            aria-label="Second lane shows"
+            value={activeExpressionLane}
+            onValueChange={(value) => {
+                const next = lanes.find((lane) => lane === value);
+                if (next !== undefined) {
+                    onActiveExpressionLaneChange(next);
+                }
+            }}
+            className="pl-4"
+        >
+            {lanes.map((lane) => (
+                <RadioGroup.Item key={lane} value={lane} asChild>
+                    <DawMenuButton
+                        leadingContent={
+                            lane === activeExpressionLane ? (
+                                <Circle className="icon-dot h-2 w-2 fill-current" aria-hidden="true" />
+                            ) : null
+                        }
+                    >
+                        {SECOND_LANE_LABELS[lane]}
+                    </DawMenuButton>
+                </RadioGroup.Item>
+            ))}
+        </RadioGroup.Root>
+    );
+}
+
+function NarrowRows(props: PianoRollOptionsProps): ReactElement | null {
+    const { slidersInOptions, constrainInOptions, foldInOptions } = props;
+    if (!slidersInOptions && !constrainInOptions && !foldInOptions) {
+        return null;
+    }
+    return (
+        <>
+            {foldInOptions ? (
+                <TickRow
+                    label="Fold"
+                    checked={props.isFolded}
+                    onToggle={props.onToggleFolded}
+                    testId="toolbar-fold-to-scale"
+                />
+            ) : null}
+            {constrainInOptions ? (
+                <TickRow
+                    label="Constrain"
+                    checked={props.constrainToScale}
+                    onToggle={props.onToggleConstrainToScale}
+                    testId="toolbar-constrain"
+                />
+            ) : null}
+            {slidersInOptions ? (
+                <>
+                    <span data-testid="toolbar-zoom">
+                        <DawMenuControlRow label="Horizontal zoom">
+                            <PianoRollZoomSlider {...props} axis="horizontal" className="w-full" />
+                        </DawMenuControlRow>
+                    </span>
+                    <span data-testid="toolbar-vertical-zoom">
+                        <DawMenuControlRow label="Vertical zoom">
+                            <PianoRollZoomSlider {...props} axis="vertical" className="w-full" />
+                        </DawMenuControlRow>
+                    </span>
+                </>
+            ) : null}
+            <DawMenuSeparator />
+        </>
+    );
+}
+
+function LaneRows(props: PianoRollOptionsProps): ReactElement {
+    const offersSecondLaneChoice =
+        props.showExpressionView &&
+        (props.mpeExpressionLanes.length > 0 || props.activeExpressionLane !== 'velocity');
+    const secondLaneRef = useRef<HTMLButtonElement | null>(null);
+    const chooseSecondLane = (lane: PianoRollSecondLane): void => {
+        // With Velocity the only lane left, choosing it removes the choice that holds the focus.
+        if (lane === 'velocity' && props.mpeExpressionLanes.length === 0) {
+            secondLaneRef.current?.focus();
+        }
+        props.onActiveExpressionLaneChange(lane);
+    };
+    return (
+        <>
+            <TickRow
+                label="First lane"
+                checked={props.firstLane.shown}
+                onToggle={props.firstLane.onToggle}
+                detail={props.firstLane.name}
+                testId="toggle-automation-tray-button"
+            />
+            <TickRow
+                ref={secondLaneRef}
+                label="Second lane"
+                checked={props.showExpressionView}
+                onToggle={props.onToggleExpressionView}
+                detail={SECOND_LANE_LABELS[props.activeExpressionLane]}
+                testId="toolbar-expression"
+            />
+            {offersSecondLaneChoice ? (
+                <SecondLaneChoice {...props} onActiveExpressionLaneChange={chooseSecondLane} />
+            ) : null}
+        </>
+    );
+}
+
+export function PianoRollOptions(props: PianoRollOptionsProps): ReactElement {
+    const [open, setOpen] = useState(false);
+    const openingNavigatorRef = useRef(false);
+
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                <Button
+                    ref={props.triggerRef}
+                    type="button"
+                    size="bar"
+                    lamp={false}
+                    className="shrink-0"
+                    data-testid="toolbar-options"
+                >
+                    Options
+                    <ChevronDown aria-hidden="true" className="size-3 text-text-tertiary" />
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent
+                align="end"
+                aria-label="Options"
+                className="w-[204px] p-1"
+                onCloseAutoFocus={(event) => {
+                    // The note list has taken the focus; returning it to Options would close the list.
+                    if (openingNavigatorRef.current) {
+                        openingNavigatorRef.current = false;
+                        event.preventDefault();
+                    }
+                }}
+            >
+                <NarrowRows {...props} />
+                <TickRow
+                    label="Ghost notes"
+                    checked={props.showGhostNotes}
+                    onToggle={props.onToggleGhostNotes}
+                    testId="toolbar-ghost"
+                />
+                <TickRow
+                    label="Preview on hover"
+                    checked={props.notePreviewEnabled}
+                    onToggle={props.onToggleNotePreview}
+                />
+                <DawMenuSeparator />
+                <LaneRows {...props} />
+                <DawMenuSeparator />
+                <DawMenuButton
+                    onClick={() => {
+                        openingNavigatorRef.current = true;
+                        setOpen(false);
+                        props.onOpenNavigator();
+                    }}
+                >
+                    Note navigator…
+                </DawMenuButton>
+            </PopoverContent>
+        </Popover>
+    );
+}

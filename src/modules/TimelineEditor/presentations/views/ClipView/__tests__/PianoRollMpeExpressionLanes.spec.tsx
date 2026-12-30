@@ -1,18 +1,21 @@
 /**
- * The expression-lane selector offers MPE per-note expression lanes as
- * per-track truth. PianoRoll reads the edited track's device types and passes
+ * The second lane's choice offers MPE per-note expression lanes as per-track
+ * truth. PianoRoll reads the edited track's device types and passes
  * `getMpeExpressionLanesForDeviceTypes` through the toolbar's documented
- * `mpeExpressionLanes` contract, so on a Fermenter track the selector lists
+ * `mpeExpressionLanes` contract, so on a Fermenter track Options lists
  * Velocity plus Pressure, Slide and Pitch Bend, while a track whose instrument
- * sounds none of them lists a Velocity availability readout.
+ * sounds none of them offers no choice.
  *
  * This file renders the real PianoRollToolbar so the assertion covers the whole
- * chain — trackStore devices, PianoRoll's derivation, and the rendered selector
- * options — not just the props handed across the boundary.
+ * chain — trackStore devices, PianoRoll's derivation, and the rendered choices —
+ * not just the props handed across the boundary.
  */
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { TooltipProvider } from '#/components/ui/tooltip';
+
+import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { PianoRoll } from '../PianoRoll';
 
 type ProbeClip = { id: string; type: 'midi'; startBeat: number; endBeat: number };
@@ -37,24 +40,6 @@ const { midiState, trackState } = vi.hoisted(() => ({
     },
 }));
 
-vi.mock('#/utils/Styles/cn', () => ({
-    cn: (...inputs: (string | undefined | null | false | Record<string, boolean>)[]) => {
-        const classes: string[] = [];
-        for (const input of inputs) {
-            if (typeof input === 'string') {
-                classes.push(input);
-            } else if (typeof input === 'object' && input !== null && !Array.isArray(input)) {
-                for (const [key, value] of Object.entries(input)) {
-                    if (value) {
-                        classes.push(key);
-                    }
-                }
-            }
-        }
-        return classes.join(' ');
-    },
-}));
-
 vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/MIDI/stores')>()),
     midiStore: {
@@ -67,7 +52,7 @@ vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
     },
 }));
 
-// The selector's MPE lanes follow the edited track's own instrument, so the
+// The offered MPE lanes follow the edited track's own instrument, so the
 // spec drives the device types directly.
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
@@ -162,118 +147,46 @@ vi.mock('#/components/daw/DawSideRail', () => ({
     DawSideRail: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
-// The real toolbar's leaf controls, stubbed to native elements so jsdom can
-// render them.
-vi.mock('#/components/daw/DawCompactSelect', () => ({
-    DawCompactSelect: ({
-        value,
-        onChange,
-        children,
-        size,
-        'aria-label': ariaLabel,
-    }: {
-        value: string | number;
-        onChange: (e: { target: { value: string } }) => void;
-        children: React.ReactNode;
-        size: string;
-        'aria-label'?: string;
-    }) => (
-        <select value={value} onChange={onChange} data-size={size} aria-label={ariaLabel}>
-            {children}
-        </select>
-    ),
-}));
-
-vi.mock('#/components/daw/DawControlStrip', () => ({
-    DawControlStrip: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock('#/components/ui/button', () => ({
-    Button: ({
-        children,
-        onClick,
-        variant,
-        size,
-        ref,
-        className,
-        'aria-pressed': ariaPressed,
-        'aria-label': ariaLabel,
-    }: {
-        children: React.ReactNode;
-        onClick?: () => void;
-        variant?: string;
-        size?: string;
-        ref?: React.Ref<HTMLButtonElement>;
-        className?: string;
-        'aria-pressed'?: boolean;
-        'aria-label'?: string;
-    }) => (
-        <button
-            type="button"
-            ref={ref}
-            onClick={onClick}
-            className={className}
-            data-variant={variant}
-            data-size={size}
-            aria-pressed={ariaPressed}
-            aria-label={ariaLabel}
-        >
-            {children}
-        </button>
-    ),
-}));
-
-vi.mock('#/components/ui/slider', () => ({
-    Slider: ({
-        value,
-        onValueChange,
-        min,
-        max,
-        step,
-        className,
-        'aria-label': ariaLabel,
-    }: {
-        value: number[];
-        onValueChange: (v: number[]) => void;
-        min: number;
-        max: number;
-        step: number;
-        className?: string;
-        'aria-label'?: string;
-    }) => (
-        <input
-            type="range"
-            value={value[0]}
-            min={min}
-            max={max}
-            step={step}
-            className={className}
-            aria-label={ariaLabel}
-            onChange={(event) => onValueChange([Number(event.target.value)])}
-        />
-    ),
-}));
-
 describe('PianoRoll MPE expression-lane selector (#4679)', () => {
     const defaultProps = {
+        editor: bareClipEditor,
         clipId: 'clip-1',
         trackId: 'track-1',
         selectedNoteIds: new Set<string>(),
         onSelectedNoteIdsChange: vi.fn(),
     };
 
-    function renderWithExpressionViewOn(): void {
-        render(<PianoRoll {...defaultProps} />);
-        // The Button stub drops data-testid, so reach the toggle by its label.
-        fireEvent.click(screen.getByLabelText('Toggle Expression View (I4)'));
-    }
+    const trackWithDevice = (type: string): ProbeTrack => ({
+        id: 'track-1',
+        kind: 'midi',
+        color: 'oklch(0.5 0.1 200)',
+        clips: [{ id: 'clip-1', type: 'midi', startBeat: 0, endBeat: 64 }],
+        devices: [{ type }],
+    });
 
-    function selectorOptionValues(): string[] {
-        const selector = screen.getByLabelText('Active expression lane');
-        return within(selector)
-            .getAllByRole('option')
-            .map((option) => (option as HTMLOptionElement).value);
-    }
+    const renderRoll = () => render(<PianoRoll {...defaultProps} />, { wrapper: TooltipProvider });
+
+    const openOptions = (): HTMLElement => {
+        fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+        return screen.getByRole('dialog', { name: 'Options' });
+    };
+
+    const closeOptions = (): void => {
+        fireEvent.keyDown(screen.getByRole('dialog', { name: 'Options' }), { key: 'Escape' });
+    };
+
+    /** Opens Options and turns the second lane on, leaving the list open. */
+    const showSecondLane = (): HTMLElement => {
+        const options = openOptions();
+        fireEvent.click(within(options).getByRole('checkbox', { name: /^Second lane/ }));
+        return options;
+    };
+
+    const laneChoice = (): HTMLElement | null => screen.queryByRole('radiogroup', { name: 'Second lane shows' });
+
+    const chooseLane = (name: string): void => {
+        fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Second lane shows' })).getByText(name));
+    };
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -283,85 +196,60 @@ describe('PianoRoll MPE expression-lane selector (#4679)', () => {
     });
 
     it('offers Velocity plus Pressure, Slide and Pitch Bend on a Fermenter track', () => {
-        trackState.tracks = [
-            {
-                id: 'track-1',
-                kind: 'midi',
-                color: 'oklch(0.5 0.1 200)',
-                clips: [{ id: 'clip-1', type: 'midi', startBeat: 0, endBeat: 64 }],
-                devices: [{ type: 'fermenter' }],
-            },
-        ];
-        renderWithExpressionViewOn();
+        trackState.tracks = [trackWithDevice('fermenter')];
+        renderRoll();
 
-        const values = selectorOptionValues();
-        expect(values).toContain('velocity');
-        expect(values).toContain('pressure');
-        expect(values).toContain('slide');
-        expect(values).toContain('pitchBend');
+        const options = showSecondLane();
+
+        const names = within(options)
+            .getAllByRole('radio')
+            .map((lane) => lane.textContent);
+        expect(names).toEqual(['Velocity', 'Pressure', 'Slide', 'Pitch Bend']);
     });
 
-    it('explains Velocity availability on a track whose instrument sounds no MPE dimension', () => {
-        trackState.tracks = [
-            {
-                id: 'track-1',
-                kind: 'midi',
-                color: 'oklch(0.5 0.1 200)',
-                clips: [{ id: 'clip-1', type: 'midi', startBeat: 0, endBeat: 64 }],
-                devices: [{ type: 'toaster' }],
-            },
-        ];
-        renderWithExpressionViewOn();
+    it('offers no choice on a track whose instrument sounds no MPE dimension', () => {
+        trackState.tracks = [trackWithDevice('toaster')];
+        renderRoll();
 
-        expect(screen.getByText('Velocity only for this instrument')).toBeInTheDocument();
-        expect(screen.queryByLabelText('Active expression lane')).not.toBeInTheDocument();
+        const options = showSecondLane();
+
+        expect(within(options).getByRole('checkbox', { name: /^Second lane\s*Velocity$/ })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
+        expect(laneChoice()).not.toBeInTheDocument();
     });
-    it('returns to Velocity after the primary instrument stops offering the selected lane', () => {
-        const track: ProbeTrack = {
-            id: 'track-1',
-            kind: 'midi',
-            color: 'oklch(0.5 0.1 200)',
-            clips: [{ id: 'clip-1', type: 'midi', startBeat: 0, endBeat: 64 }],
-            devices: [{ type: 'fermenter' }],
-        };
+
+    it('keeps the chosen lane, with Velocity still on offer, after the instrument stops offering it', () => {
+        const track = trackWithDevice('fermenter');
         trackState.tracks = [track];
-        const { rerender } = render(<PianoRoll {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Toggle Expression View (I4)'));
-        fireEvent.change(screen.getByLabelText('Active expression lane'), { target: { value: 'pressure' } });
-        expect(screen.getByText('Pressure')).toBeInTheDocument();
+        const { rerender } = renderRoll();
+        showSecondLane();
+        chooseLane('Pressure');
+        closeOptions();
 
         trackState.tracks = [{ ...track, devices: [{ type: 'toaster' }] }];
         rerender(<PianoRoll {...defaultProps} />);
         expect(screen.getByText('Pressure')).toBeInTheDocument();
-        expect(screen.queryByLabelText('Active expression lane')).not.toBeInTheDocument();
-        expect(screen.queryByText('Velocity only for this instrument')).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Return to Velocity' }));
-        expect(screen.getByLabelText('Toggle Expression View (I4)')).toHaveFocus();
-        expect(screen.getByLabelText('Toggle Expression View (I4)')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByText('Velocity')).toBeInTheDocument();
-        expect(screen.getByText('Velocity only for this instrument')).toBeInTheDocument();
-    });
-    it('renders formatted vertical labels inside the key-wide gutter for pressure, slide, and pitchBend', () => {
-        trackState.tracks = [
-            {
-                id: 'track-1',
-                kind: 'midi',
-                color: 'oklch(0.5 0.1 200)',
-                clips: [{ id: 'clip-1', type: 'midi', startBeat: 0, endBeat: 64 }],
-                devices: [{ type: 'fermenter' }],
-            },
-        ];
-        render(<PianoRoll {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Toggle Expression View (I4)'));
-        const laneSelect = screen.getByLabelText('Active expression lane');
+        openOptions();
+        chooseLane('Velocity');
 
-        const expectedLabels: Array<[string, string]> = [
-            ['pressure', 'Pressure'],
-            ['slide', 'Slide'],
-            ['pitchBend', 'Pitch Bend'],
-        ];
-        for (const [value, label] of expectedLabels) {
-            fireEvent.change(laneSelect, { target: { value } });
+        expect(laneChoice()).not.toBeInTheDocument();
+        expect(screen.getByRole('checkbox', { name: /^Second lane/ })).toHaveFocus();
+        closeOptions();
+        expect(screen.getByText('Velocity')).toBeInTheDocument();
+    });
+
+    it('renders formatted vertical labels inside the key-wide gutter for pressure, slide, and pitchBend', () => {
+        trackState.tracks = [trackWithDevice('fermenter')];
+        renderRoll();
+        showSecondLane();
+        closeOptions();
+
+        for (const label of ['Pressure', 'Slide', 'Pitch Bend']) {
+            openOptions();
+            chooseLane(label);
+            closeOptions();
             const gutterLabel = screen.getByText(label);
             expect(gutterLabel).toHaveStyle({ writingMode: 'vertical-rl' });
             expect(gutterLabel).toHaveClass('whitespace-nowrap', 'rotate-180');

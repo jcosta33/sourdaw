@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ClipSlot } from '../ClipSlot';
@@ -138,6 +138,35 @@ describe('ClipSlot', () => {
         expect(onSelectClip.mock.calls).toEqual([['b']]);
         await waitFor(() => expect(slot).toHaveFocus());
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('shows the clip that takes new notes, counts the others, and moves new notes from its menu', () => {
+        const onReceivingClipChange = vi.fn();
+        render(
+            <ClipSlot
+                trackName="Rolling Bass"
+                clips={CLIPS}
+                selectedClipId="a"
+                onSelectClip={vi.fn()}
+                receiving={{
+                    clips: [
+                        { id: 'a', name: 'Rolling Offbeats' },
+                        { id: 'c', name: 'Pad' },
+                    ],
+                    receivingClipId: 'c',
+                    onReceivingClipChange,
+                }}
+            />
+        );
+        const slot = screen.getByRole('button', { name: /^Pad \+1 / });
+        slot.focus();
+        fireEvent.keyDown(slot, { key: 'Enter' });
+        const rows = screen.getByRole('group', { name: 'New notes go to' });
+
+        expect(within(rows).getByRole('menuitemradio', { name: 'Pad' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(within(rows).getByRole('menuitemradio', { name: 'Rolling Offbeats' }));
+
+        expect(onReceivingClipChange).toHaveBeenCalledExactlyOnceWith('a');
     });
 
     it('says nothing of notes for a clip that holds none, such as audio', () => {

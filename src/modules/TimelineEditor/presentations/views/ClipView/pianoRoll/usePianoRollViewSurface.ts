@@ -1,5 +1,6 @@
 import {
     type Dispatch,
+    type ReactNode,
     type RefObject,
     type SetStateAction,
     useEffect,
@@ -12,7 +13,12 @@ import {
 import { useStore } from '#/infra/store/useStore';
 import { CANVAS_EDITOR_COMMAND_EVENT, isCanvasEditorCommandRequest } from '#/modules/CommandInterface/useCases';
 import { pianoRollGridStore, stepRecordStore } from '#/modules/MIDI/stores';
-import { setPianoRollGridSnap, setStepRecordBeat, type setPianoRollSelection } from '#/modules/MIDI/useCases';
+import {
+    setPianoRollGridSnap,
+    setStepRecordBeat,
+    toggleStepRecordingForClip,
+    type setPianoRollSelection,
+} from '#/modules/MIDI/useCases';
 import { projectStore } from '#/modules/Project/stores';
 
 import {
@@ -28,6 +34,8 @@ import { type PianoRollChordType } from '../../../hooks/pianoRollInteractions/in
 import { usePianoRollInteractions } from '../../../hooks/usePianoRollInteractions';
 import { usePianoRollOpeningScroll } from '../../../hooks/usePianoRollOpeningScroll';
 import { usePianoRollRenderer } from '../../../hooks/usePianoRollRenderer';
+import { type ClipReceiving } from '../ClipSlot';
+import { type PianoRollTool } from '../toolbar/PianoRollToolKeys';
 
 import { type PianoRollEditorProjection, usePianoRollEditorProjection } from './usePianoRollEditorProjection';
 
@@ -44,6 +52,11 @@ export type PianoRollProps = {
     onScrollChange?: (scrollLeft: number) => void;
     onBeatWidthChange?: (beatWidth: number) => void;
     onContentWidthChange?: (contentWidth: number) => void;
+    /** What the clip editor around the roll puts into the roll's tool row. */
+    editor: {
+        renderClipSlot: (receiving: ClipReceiving | undefined) => ReactNode;
+        firstLane: { shown: boolean; name: string; onToggle: () => void };
+    };
 };
 
 export type PianoRollExpressionLaneName = 'velocity' | 'pressure' | 'slide' | 'pitchBend';
@@ -114,10 +127,9 @@ function usePianoRollProjectInputs(): PianoRollProjectInputs {
 
 function usePianoRollViewModes(clipId: string, openedClipIds: string[] | undefined) {
     const [showGhostNotes, setShowGhostNotes] = useState(true);
-    const [chordMode, setChordMode] = useState(false);
+    /** The tool that step recording, while it runs, stands in front of. */
+    const [pointerTool, setPointerTool] = useState<Exclude<PianoRollTool, 'step'>>('select');
     const [chordType, setChordType] = useState<PianoRollChordType>('major');
-    const [paintMode, setPaintMode] = useState(false);
-    const [lassoMode, setLassoMode] = useState(false);
     const [isFolded, setIsFolded] = useState(false);
     const [constrainToScale, setConstrainToScale] = useState(false);
     const [notePreviewEnabled, setNotePreviewEnabled] = useState(true);
@@ -142,14 +154,10 @@ function usePianoRollViewModes(clipId: string, openedClipIds: string[] | undefin
     return {
         showGhostNotes,
         setShowGhostNotes,
-        chordMode,
-        setChordMode,
+        pointerTool,
+        setPointerTool,
         chordType,
         setChordType,
-        paintMode,
-        setPaintMode,
-        lassoMode,
-        setLassoMode,
         isFolded,
         setIsFolded,
         constrainToScale,
@@ -176,6 +184,35 @@ function createSelectedNoteIdsSetter(
         }
         onSelectedNoteIdsChange(change, projections);
     };
+}
+
+/** The one tool in use: step input while step recording runs, wherever it was started from. */
+export function activePianoRollTool(
+    stepActive: boolean,
+    pointerTool: Exclude<PianoRollTool, 'step'>
+): PianoRollTool {
+    return stepActive ? 'step' : pointerTool;
+}
+
+export function choosePianoRollTool(
+    next: PianoRollTool,
+    input: {
+        clipId: string;
+        stepActive: boolean;
+        setPointerTool: (tool: Exclude<PianoRollTool, 'step'>) => void;
+    }
+): void {
+    const { clipId, stepActive, setPointerTool } = input;
+    if (next === 'step') {
+        if (!stepActive) {
+            toggleStepRecordingForClip({ clipId });
+        }
+        return;
+    }
+    if (stepActive) {
+        toggleStepRecordingForClip({ clipId });
+    }
+    setPointerTool(next);
 }
 
 type PianoRollGestureRefs = {
@@ -249,6 +286,7 @@ function buildRendererDeps(input: SurfaceModelsInput, refs: PianoRollGestureRefs
 
 function buildInteractionArgs(input: SurfaceModelsInput, refs: PianoRollGestureRefs, draw: () => void) {
     const { props, refs: surfaceRefs, viewport, project, modes, projection, beatWidth, setSelectedNoteIds } = input;
+    const tool = activePianoRollTool(project.stepRecord.active, modes.pointerTool);
     return {
         canvasRef: surfaceRefs.canvasRef,
         scrollRef: surfaceRefs.scrollRef,
@@ -268,10 +306,10 @@ function buildInteractionArgs(input: SurfaceModelsInput, refs: PianoRollGestureR
         stepInput: project.stepRecord.active,
         stepBeat: project.stepRecord.currentBeat,
         setStepBeat: setStepRecordBeat,
-        chordMode: modes.chordMode,
+        chordMode: tool === 'chord',
         chordType: modes.chordType,
-        paintMode: modes.paintMode,
-        lassoMode: modes.lassoMode,
+        paintMode: tool === 'paint',
+        lassoMode: tool === 'lasso',
         selectedNoteIds: props.selectedNoteIds,
         setSelectedNoteIds,
         setZoom: viewport.setZoom,

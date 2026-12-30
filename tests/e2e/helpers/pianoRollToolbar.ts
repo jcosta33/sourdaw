@@ -1,0 +1,133 @@
+/**
+ * How a spec reaches the piano roll's tool row. What the row is too narrow for is listed in Options, so the
+ * helpers look for a control in the row first and open Options when it is not there.
+ */
+import { expect, type Frame, type Locator, type Page } from '@playwright/test';
+
+type Surface = Page | Frame;
+
+export type PianoRollToolName = 'Select' | 'Paint' | 'Chord' | 'Lasso' | 'Step input';
+
+type ScaleKey = 'Fold' | 'Constrain';
+
+type ZoomName = 'Horizontal zoom' | 'Vertical zoom';
+
+const SCALE_KEY_NAMES: Record<ScaleKey, string> = {
+    Fold: 'Toggle fold to scale',
+    Constrain: 'Constrain notes to scale',
+};
+
+/** A tool's radio. The chosen Chord key also names its chord type, so it is matched by its first word. */
+export function pianoRollTool(surface: Surface, name: PianoRollToolName): Locator {
+    return surface
+        .getByRole('radiogroup', { name: 'Editing tools' })
+        .getByRole('radio', { name: new RegExp(`^${name}(,|$)`) });
+}
+
+/** Opens Options, runs `use` on the list, and closes it again. */
+export async function withPianoRollOptions(surface: Surface, use: (options: Locator) => Promise<void>): Promise<void> {
+    const options = surface.getByRole('dialog', { name: 'Options', exact: true });
+    await surface.getByTestId('toolbar-options').click();
+    await expect(options).toBeVisible();
+    await use(options);
+    await options.press('Escape');
+    await expect(options).toHaveCount(0);
+}
+
+/** Opens the note list from its Options row, by keyboard. */
+export async function openPianoRollNoteNavigator(surface: Surface): Promise<void> {
+    await surface.getByTestId('toolbar-options').press('Enter');
+    await surface.getByRole('button', { name: 'Note navigator…', exact: true }).press('Enter');
+}
+
+/** Clicks a checkbox row of Options: ghost notes, preview, or one of the lanes. */
+export async function togglePianoRollOption(surface: Surface, name: RegExp): Promise<void> {
+    await withPianoRollOptions(surface, (options) => options.getByRole('checkbox', { name }).click());
+}
+
+export async function expectPianoRollOption(surface: Surface, name: RegExp, on: boolean): Promise<void> {
+    await withPianoRollOptions(surface, (options) =>
+        expect(options.getByRole('checkbox', { name })).toHaveAttribute('aria-checked', String(on))
+    );
+}
+
+async function isInRow(surface: Surface, control: Locator): Promise<boolean> {
+    await expect(surface.getByTestId('toolbar-options')).toBeVisible();
+    return control.isVisible();
+}
+
+export async function togglePianoRollScaleKey(surface: Surface, key: ScaleKey): Promise<void> {
+    const rowKey = surface.getByRole('button', { name: SCALE_KEY_NAMES[key], exact: true });
+    if (await isInRow(surface, rowKey)) {
+        await rowKey.click();
+        return;
+    }
+    await togglePianoRollOption(surface, new RegExp(`^${key}$`));
+}
+
+export async function expectPianoRollScaleKey(surface: Surface, key: ScaleKey, on: boolean): Promise<void> {
+    const rowKey = surface.getByRole('button', { name: SCALE_KEY_NAMES[key], exact: true });
+    if (on || (await isInRow(surface, rowKey))) {
+        // A key that is on is always in the row.
+        await expect(rowKey).toHaveAttribute('aria-pressed', String(on));
+        return;
+    }
+    await expectPianoRollOption(surface, new RegExp(`^${key}$`), false);
+}
+
+export async function withPianoRollZoomSlider(
+    surface: Surface,
+    name: ZoomName,
+    use: (slider: Locator) => Promise<void>
+): Promise<void> {
+    const slider = surface.getByRole('slider', { name, exact: true });
+    if (await isInRow(surface, slider)) {
+        await use(slider);
+        return;
+    }
+    await withPianoRollOptions(surface, () => use(slider));
+}
+
+/** Opens the Scale window, runs `use` on it, and closes it again. */
+export async function withPianoRollScaleWindow(
+    surface: Surface,
+    use: (scale: Locator) => Promise<void>
+): Promise<void> {
+    const scale = surface.getByRole('dialog', { name: 'Scale', exact: true });
+    await surface.getByTestId('toolbar-scale').click();
+    await expect(scale).toBeVisible();
+    await use(scale);
+    await scale.press('Escape');
+    await expect(scale).toHaveCount(0);
+}
+
+/** `root` is the note's name as the window writes it, such as `D#`. */
+export async function choosePianoRollScaleRoot(surface: Surface, root: string): Promise<void> {
+    await withPianoRollScaleWindow(surface, async (scale) => {
+        const key = scale.getByTestId('toolbar-scale-root').getByRole('radio', { name: root, exact: true });
+        await key.click();
+        await expect(key).toHaveAttribute('aria-checked', 'true');
+    });
+}
+
+/** `type` is the scale's name as the window writes it, such as `Major`. */
+export async function choosePianoRollScaleType(surface: Surface, type: string): Promise<void> {
+    await withPianoRollScaleWindow(surface, async (scale) => {
+        const key = scale.getByTestId('toolbar-scale-type').getByRole('radio', { name: type, exact: true });
+        await key.click();
+        await expect(key).toHaveAttribute('aria-checked', 'true');
+    });
+}
+
+export async function choosePianoRollSnap(surface: Surface, value: string): Promise<void> {
+    await surface.getByTestId('toolbar-snap').click();
+    await surface.getByRole('menuitemradio', { name: value, exact: true }).click();
+    await expect(surface.getByTestId('toolbar-snap')).toHaveAccessibleName(`Snap ${value}`);
+}
+
+/** Chord must already be the chosen tool: a second click on its key lists the types. */
+export async function choosePianoRollChordType(surface: Surface, type: string): Promise<void> {
+    await pianoRollTool(surface, 'Chord').click();
+    await surface.getByRole('menuitemradio', { name: type, exact: true }).click();
+    await expect(pianoRollTool(surface, 'Chord')).toHaveAccessibleName(`Chord, ${type}`);
+}

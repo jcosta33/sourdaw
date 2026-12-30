@@ -1,341 +1,340 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { type ComponentProps, type ReactElement, useRef } from 'react';
+
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { ROW_HEIGHT } from '../../../helpers/pianoRollConstants';
 import { PianoRollToolbar } from '../PianoRollToolbar';
 
-vi.mock('#/components/daw/DawCompactSelect', () => ({
-    DawCompactSelect: ({
-        value,
-        onChange,
-        children,
-        size,
-        className,
-        'aria-label': ariaLabel,
-    }: {
-        value: string | number;
-        onChange: (e: { target: { value: string } }) => void;
-        children: React.ReactNode;
-        size: string;
-        className?: string;
-        'aria-label'?: string;
-    }) => (
-        <select value={value} onChange={onChange} data-size={size} className={className} aria-label={ariaLabel}>
-            {children}
-        </select>
-    ),
+const measured = vi.hoisted(() => ({ width: 1280 }));
+
+vi.mock('../../../hooks/useElementWidth', () => ({
+    useElementWidth: () => measured.width,
 }));
 
-vi.mock('#/components/daw/DawControlStrip', () => ({
-    DawControlStrip: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
+type ToolbarProps = ComponentProps<typeof PianoRollToolbar>;
 
-vi.mock('#/components/ui/button', () => ({
-    Button: ({
-        children,
-        onClick,
-        variant,
-        size,
-        className,
-        'aria-pressed': ariaPressed,
-        'aria-label': ariaLabel,
-        'aria-labelledby': ariaLabelledBy,
-    }: {
-        children: React.ReactNode;
-        onClick?: () => void;
-        variant?: string;
-        size?: string;
-        className?: string;
-        'aria-pressed'?: boolean;
-        'aria-label'?: string;
-        'aria-labelledby'?: string;
-    }) => (
-        <button
-            type="button"
-            onClick={onClick}
-            className={className}
-            data-variant={variant}
-            data-size={size}
-            aria-pressed={ariaPressed}
-            aria-label={ariaLabel}
-            aria-labelledby={ariaLabelledBy}
-        >
-            {children}
-        </button>
-    ),
-}));
+const handlers = {
+    onGridSnapChange: vi.fn(),
+    onScaleRootChange: vi.fn(),
+    onScaleTypeChange: vi.fn(),
+    onToggleFolded: vi.fn(),
+    onToggleConstrainToScale: vi.fn(),
+    onToggleGhostNotes: vi.fn(),
+    onToggleNotePreview: vi.fn(),
+    onChooseTool: vi.fn(),
+    onChordTypeChange: vi.fn(),
+    onZoomChange: vi.fn(),
+    onRowHeightChange: vi.fn(),
+    onToggleExpressionView: vi.fn(),
+    onActiveExpressionLaneChange: vi.fn(),
+    onOpenNavigator: vi.fn(),
+    onToggleFirstLane: vi.fn(),
+};
 
-vi.mock('#/components/ui/slider', () => ({
-    Slider: ({
-        value,
-        onValueChange,
-        min,
-        max,
-        step,
-        className,
-        'aria-label': ariaLabel,
-        'aria-labelledby': ariaLabelledBy,
-    }: {
-        value: number[];
-        onValueChange: (v: number[]) => void;
-        min: number;
-        max: number;
-        step: number;
-        className?: string;
-        'aria-label'?: string;
-        'aria-labelledby'?: string;
-    }) => (
-        <input
-            type="range"
-            value={value[0]}
-            min={min}
-            max={max}
-            step={step}
-            className={className}
-            aria-label={ariaLabel}
-            aria-labelledby={ariaLabelledBy}
-            onChange={(event) => onValueChange([Number(event.target.value)])}
+function Toolbar(overrides: Partial<ToolbarProps>): ReactElement {
+    const optionsRef = useRef<HTMLButtonElement>(null);
+    return (
+        <PianoRollToolbar
+            clipSlot={<button type="button">Verse</button>}
+            optionsRef={optionsRef}
+            tool="select"
+            chordType="major"
+            gridSnap={0.25}
+            scaleRoot={0}
+            scaleType="chromatic"
+            isFolded={false}
+            constrainToScale={false}
+            showGhostNotes={true}
+            notePreviewEnabled={false}
+            zoom={1}
+            rowHeight={ROW_HEIGHT}
+            firstLane={{ shown: true, name: 'Velocity', onToggle: handlers.onToggleFirstLane }}
+            showExpressionView={false}
+            activeExpressionLane="velocity"
+            mpeExpressionLanes={[]}
+            {...handlers}
+            {...overrides}
         />
-    ),
-}));
+    );
+}
 
-vi.mock('#/utils/Styles/cn', () => ({
-    cn: (...inputs: (string | undefined | null | false | Record<string, boolean>)[]) => {
-        const classes: string[] = [];
-        for (const input of inputs) {
-            if (typeof input === 'string') {
-                classes.push(input);
-            } else if (typeof input === 'object' && input !== null && !Array.isArray(input)) {
-                for (const [key, value] of Object.entries(input)) {
-                    if (value) {
-                        classes.push(key);
-                    }
-                }
-            }
-        }
-        return classes.join(' ');
-    },
-}));
+const renderToolbar = (overrides: Partial<ToolbarProps> = {}) =>
+    render(<Toolbar {...overrides} />, { wrapper: TooltipProvider });
 
-vi.mock('../../../helpers/pianoRollConstants', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../helpers/pianoRollConstants')>()),
-    SCALES: {
-        chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
-        major: [0, 2, 4, 5, 7, 9, 11],
-        minor: [0, 2, 3, 5, 7, 8, 10],
-    },
-    SCALE_ROOT_LABELS: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
-}));
+const openOptions = (): HTMLElement => {
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }));
+    return screen.getByRole('dialog', { name: 'Options' });
+};
 
-vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/MIDI/useCases')>()),
-    CHORD_TYPE_KEYS: ['major', 'minor', 'dim', 'aug', '7', 'maj7', 'min7'],
-}));
+const openScale = (): HTMLElement => {
+    fireEvent.click(screen.getByTestId('toolbar-scale'));
+    return screen.getByRole('dialog', { name: 'Scale' });
+};
+
+const tool = (name: string): HTMLElement => screen.getByRole('radio', { name });
 
 describe('PianoRollToolbar', () => {
-    const defaultProps = {
-        gridSnap: 0.25,
-        onGridSnapChange: vi.fn(),
-        scaleRoot: 0,
-        onScaleRootChange: vi.fn(),
-        scaleType: 'chromatic',
-        onScaleTypeChange: vi.fn(),
-        isFolded: false,
-        onToggleFolded: vi.fn(),
-        stepInput: false,
-        onToggleStepInput: vi.fn(),
-        showGhostNotes: true,
-        onToggleGhostNotes: vi.fn(),
-        chordMode: false,
-        onToggleChordMode: vi.fn(),
-        chordType: 'major' as const,
-        onChordTypeChange: vi.fn(),
-        paintMode: false,
-        onTogglePaintMode: vi.fn(),
-        lassoMode: false,
-        onToggleLassoMode: vi.fn(),
-        zoom: 1,
-        onZoomChange: vi.fn(),
-        rowHeight: ROW_HEIGHT,
-        onRowHeightChange: vi.fn(),
-        constrainToScale: false,
-        onToggleConstrainToScale: vi.fn(),
-        notePreviewEnabled: false,
-        onToggleNotePreview: vi.fn(),
-    };
+    beforeEach(() => {
+        vi.clearAllMocks();
+        measured.width = 1280;
+    });
 
+    it('lays the slot, the tools, Snap, Scale, Fold, Constrain, both sliders and Options in one row', () => {
+        renderToolbar();
+
+        const row = screen.getByRole('toolbar', { name: 'Clip editor tools' });
+        expect(within(row).getByRole('button', { name: 'Verse' })).toBeInTheDocument();
+        expect(within(row).getByRole('radiogroup', { name: 'Editing tools' })).toBeInTheDocument();
+        expect(within(row).getByRole('button', { name: 'Snap 1/16' })).toBeInTheDocument();
+        expect(within(row).getByRole('button', { name: 'Scale, Chromatic' })).toBeInTheDocument();
+        expect(within(row).getByRole('button', { name: 'Toggle fold to scale' })).toBeInTheDocument();
+        expect(within(row).getByRole('button', { name: 'Constrain notes to scale' })).toBeInTheDocument();
+        expect(within(row).getByRole('slider', { name: 'Horizontal zoom' })).toBeInTheDocument();
+        expect(within(row).getByRole('slider', { name: 'Vertical zoom' })).toBeInTheDocument();
+        expect(within(row).getByRole('button', { name: 'Options' })).toBeInTheDocument();
+    });
+
+    it('checks only the tool in use and names all five', () => {
+        renderToolbar({ tool: 'paint' });
+
+        const radios = within(screen.getByRole('radiogroup', { name: 'Editing tools' })).getAllByRole('radio');
+        expect(radios.map((radio) => radio.getAttribute('aria-label'))).toEqual([
+            'Select',
+            'Paint',
+            'Chord',
+            'Lasso',
+            'Step input',
+        ]);
+        expect(radios.filter((radio) => radio.getAttribute('aria-checked') === 'true')).toEqual([tool('Paint')]);
+    });
+
+    it.each([
+        ['Select', 'select'],
+        ['Paint', 'paint'],
+        ['Chord', 'chord'],
+        ['Lasso', 'lasso'],
+        ['Step input', 'step'],
+    ])('chooses %s on a click', (name, chosen) => {
+        renderToolbar();
+
+        fireEvent.click(tool(name));
+
+        expect(handlers.onChooseTool).toHaveBeenCalledExactlyOnceWith(chosen);
+    });
+
+    it('moves the focus between the tools with the arrows without choosing one', () => {
+        renderToolbar();
+        act(() => tool('Select').focus());
+
+        fireEvent.keyDown(tool('Select'), { key: 'ArrowRight' });
+        expect(tool('Paint')).toHaveFocus();
+        fireEvent.keyDown(tool('Paint'), { key: 'ArrowLeft' });
+        fireEvent.keyDown(tool('Select'), { key: 'ArrowLeft' });
+
+        expect(tool('Step input')).toHaveFocus();
+        expect(handlers.onChooseTool).not.toHaveBeenCalled();
+    });
+
+    it('shows the chord type on the chosen Chord key and lists the types on a second click', () => {
+        renderToolbar({ tool: 'chord' });
+
+        fireEvent.click(tool('Chord, major'));
+        const types = screen.getAllByRole('menuitemradio');
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'minor' }));
+
+        expect(types).toHaveLength(17);
+        expect(handlers.onChordTypeChange).toHaveBeenCalledExactlyOnceWith('minor');
+        expect(handlers.onChooseTool).not.toHaveBeenCalled();
+    });
+
+    it('lists the chord types on arrow down', () => {
+        renderToolbar({ tool: 'chord' });
+
+        fireEvent.keyDown(tool('Chord, major'), { key: 'ArrowDown' });
+
+        expect(screen.getByRole('menuitemradio', { name: 'major' })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('offers the four Snap values and reports the chosen one', () => {
+        renderToolbar();
+
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Snap 1/16' }), { key: 'Enter' });
+        const values = screen.getAllByRole('menuitemradio');
+        expect(values.map((value) => value.textContent)).toEqual(['1/4', '1/8', '1/16', '1/32']);
+        expect(screen.getByRole('menuitemradio', { name: '1/16' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(screen.getByRole('menuitemradio', { name: '1/32' }));
+
+        expect(handlers.onGridSnapChange).toHaveBeenCalledExactlyOnceWith(0.125);
+    });
+
+    it('names the key and the scale on the Scale slot, and the scale alone when it is chromatic', () => {
+        const toolbar = renderToolbar({ scaleRoot: 5, scaleType: 'minor' });
+        expect(screen.getByTestId('toolbar-scale')).toHaveTextContent('F Minor');
+
+        toolbar.rerender(<Toolbar scaleRoot={5} scaleType="chromatic" />);
+
+        expect(screen.getByTestId('toolbar-scale')).toHaveTextContent('Chromatic');
+        expect(screen.getByTestId('toolbar-scale')).not.toHaveTextContent('F');
+    });
+
+    it('chooses a root and a scale type from the Scale window and returns the focus on Escape', async () => {
+        renderToolbar();
+        const slot = screen.getByTestId('toolbar-scale');
+        act(() => slot.focus());
+        const scale = openScale();
+
+        const roots = within(scale).getByRole('radiogroup', { name: 'Scale root note' });
+        const types = within(scale).getByRole('radiogroup', { name: 'Scale type' });
+        expect(within(roots).getAllByRole('radio')).toHaveLength(12);
+        expect(within(roots).getByRole('radio', { name: 'C' })).toHaveAttribute('aria-checked', 'true');
+        expect(within(types).getByRole('radio', { name: 'Chromatic' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(within(roots).getByRole('radio', { name: 'D#' }));
+        fireEvent.click(within(types).getByRole('radio', { name: 'Minor' }));
+        fireEvent.keyDown(scale, { key: 'Escape' });
+
+        expect(handlers.onScaleRootChange).toHaveBeenCalledExactlyOnceWith(3);
+        expect(handlers.onScaleTypeChange).toHaveBeenCalledExactlyOnceWith('minor');
+        expect(screen.queryByRole('dialog', { name: 'Scale' })).not.toBeInTheDocument();
+        await waitFor(() => expect(slot).toHaveFocus());
+    });
+
+    it('presses Fold and Constrain only while they are on', () => {
+        renderToolbar({ isFolded: true });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Constrain notes to scale' }));
+
+        expect(screen.getByRole('button', { name: 'Toggle fold to scale' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Constrain notes to scale' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(handlers.onToggleConstrainToScale).toHaveBeenCalledOnce();
+    });
+
+    it('turns Fold on from the row', () => {
+        renderToolbar();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Toggle fold to scale' }));
+
+        expect(handlers.onToggleFolded).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ['Ghost notes', 'true', handlers.onToggleGhostNotes],
+        ['Preview on hover', 'false', handlers.onToggleNotePreview],
+        [/^First lane\s*Velocity$/, 'true', handlers.onToggleFirstLane],
+        [/^Second lane\s*Velocity$/, 'false', handlers.onToggleExpressionView],
+    ])('toggles %s from its Options row', (name, checked, handler) => {
+        renderToolbar();
+        const row = within(openOptions()).getByRole('checkbox', { name });
+        expect(row).toHaveAttribute('aria-checked', checked);
+
+        fireEvent.click(row);
+
+        expect(handler).toHaveBeenCalledOnce();
+    });
+
+    it('opens the note navigator from its Options row and leaves Options', () => {
+        renderToolbar();
+
+        fireEvent.click(within(openOptions()).getByRole('button', { name: 'Note navigator…' }));
+
+        expect(handlers.onOpenNavigator).toHaveBeenCalledOnce();
+        expect(screen.queryByRole('dialog', { name: 'Options' })).not.toBeInTheDocument();
+    });
+
+    it('offers no choice of second lane to an instrument that plays none of them (MD-2)', () => {
+        renderToolbar({ showExpressionView: true });
+
+        const options = openOptions();
+
+        expect(within(options).queryByRole('radiogroup', { name: 'Second lane shows' })).not.toBeInTheDocument();
+    });
+
+    it('offers the expression lanes the instrument plays and reports the chosen one (MD-2)', () => {
+        renderToolbar({ showExpressionView: true, mpeExpressionLanes: ['pressure', 'slide', 'pitchBend'] });
+        const lanes = within(openOptions()).getByRole('radiogroup', { name: 'Second lane shows' });
+
+        const names = within(lanes)
+            .getAllByRole('radio')
+            .map((lane) => lane.textContent);
+        fireEvent.click(within(lanes).getByRole('radio', { name: 'Slide' }));
+
+        expect(names).toEqual(['Velocity', 'Pressure', 'Slide', 'Pitch Bend']);
+        expect(handlers.onActiveExpressionLaneChange).toHaveBeenCalledExactlyOnceWith('slide');
+    });
+
+    it('still offers Velocity when the instrument no longer plays the chosen lane', () => {
+        renderToolbar({ showExpressionView: true, activeExpressionLane: 'pressure' });
+
+        fireEvent.click(within(openOptions()).getByRole('radio', { name: 'Velocity' }));
+
+        expect(handlers.onActiveExpressionLaneChange).toHaveBeenCalledExactlyOnceWith('velocity');
+    });
+});
+
+describe('PianoRollToolbar in a narrow row', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('should render without crashing', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        expect(screen.getByText('Snap:')).toBeInTheDocument();
+    const rowSliders = () => screen.queryAllByRole('slider');
+    const rowKey = (name: string) => screen.queryByRole('button', { name });
+
+    it.each([
+        { width: 1280, sliders: 2, constrain: true, fold: true },
+        { width: 800, sliders: 0, constrain: true, fold: true },
+        { width: 700, sliders: 0, constrain: false, fold: true },
+        { width: 620, sliders: 0, constrain: false, fold: false },
+    ])('keeps what fits at $width px', ({ width, sliders, constrain, fold }) => {
+        measured.width = width;
+
+        renderToolbar();
+
+        expect(rowSliders()).toHaveLength(sliders);
+        expect(rowKey('Constrain notes to scale') !== null).toBe(constrain);
+        expect(rowKey('Toggle fold to scale') !== null).toBe(fold);
     });
 
-    it('should render snap buttons', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        // Note-value labels (#4801): the pills cover grid values 1, 0.5, 0.25, 0.125 beats.
-        expect(screen.getByText('1/4')).toBeInTheDocument();
-        expect(screen.getByText('1/8')).toBeInTheDocument();
-        expect(screen.getByText('1/16')).toBeInTheDocument();
-        expect(screen.getByText('1/32')).toBeInTheDocument();
+    it('keeps a key that is on in the row while Options also lists it', () => {
+        measured.width = 620;
+
+        renderToolbar({ isFolded: true, constrainToScale: true });
+
+        expect(rowKey('Toggle fold to scale')).toHaveAttribute('aria-pressed', 'true');
+        expect(rowKey('Constrain notes to scale')).toHaveAttribute('aria-pressed', 'true');
+        const options = openOptions();
+        expect(within(options).getByRole('checkbox', { name: 'Fold' })).toHaveAttribute('aria-checked', 'true');
+        expect(within(options).getByRole('checkbox', { name: 'Constrain' })).toHaveAttribute('aria-checked', 'true');
     });
 
-    it('presses the active snap value and leaves the others unpressed', () => {
-        render(<PianoRollToolbar {...defaultProps} gridSnap={0.25} />);
-        expect(screen.getByRole('button', { name: '1/16' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: '1/32' })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: '1/8' })).toHaveAttribute('aria-pressed', 'false');
+    it('works the moved sliders and keys from Options', () => {
+        measured.width = 620;
+        renderToolbar();
+        const options = openOptions();
+
+        fireEvent.click(within(options).getByRole('checkbox', { name: 'Fold' }));
+        fireEvent.click(within(options).getByRole('checkbox', { name: 'Constrain' }));
+        fireEvent.keyDown(within(options).getByRole('slider', { name: 'Vertical zoom' }), { key: 'End' });
+        fireEvent.keyDown(within(options).getByRole('slider', { name: 'Horizontal zoom' }), { key: 'End' });
+
+        expect(handlers.onToggleFolded).toHaveBeenCalledOnce();
+        expect(handlers.onToggleConstrainToScale).toHaveBeenCalledOnce();
+        expect(handlers.onRowHeightChange).toHaveBeenCalledWith(32);
+        expect(handlers.onZoomChange).toHaveBeenCalledWith(4);
     });
 
-    it('should call onGridSnapChange when snap button is clicked', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        fireEvent.click(screen.getByText('1/16'));
-        expect(defaultProps.onGridSnapChange).toHaveBeenCalledWith(0.25);
-    });
+    it('hands the focus to Options when the focused control leaves the row', () => {
+        measured.width = 1280;
+        const toolbar = renderToolbar();
+        act(() => screen.getByRole('button', { name: 'Toggle fold to scale' }).focus());
 
-    it('should render scale selectors', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        expect(screen.getByLabelText('Scale root note')).toBeInTheDocument();
-        expect(screen.getByLabelText('Scale type')).toBeInTheDocument();
-    });
+        measured.width = 620;
+        toolbar.rerender(<Toolbar />);
 
-    it('gives the scale type select the classes that let its text truncate', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        expect(screen.getByLabelText('Scale type')).toHaveClass('min-w-0', 'max-w-full', 'truncate');
-    });
-
-    it('keeps the scale type select from being squeezed by the strip', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        expect(screen.getByLabelText('Scale type')).toHaveClass('shrink-0');
-    });
-
-    it('shows scale names as words while keeping the identifiers as option values', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        const select = screen.getByLabelText('Scale type');
-        const options = Array.from(select.querySelectorAll('option')).map((option) => [
-            option.value,
-            option.textContent,
-        ]);
-        expect(options).toEqual([
-            ['chromatic', 'Chromatic'],
-            ['major', 'Major'],
-            ['minor', 'Minor'],
-        ]);
-    });
-
-    it('should call onScaleRootChange when scale root is changed', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        fireEvent.change(screen.getByLabelText('Scale root note'), { target: { value: '4' } });
-        expect(defaultProps.onScaleRootChange).toHaveBeenCalledWith(4);
-    });
-
-    it('should call onToggleFolded when Fold button is clicked', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Toggle fold to scale'));
-        expect(defaultProps.onToggleFolded).toHaveBeenCalled();
-    });
-
-    it('should call onToggleStepInput when Step button is clicked', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Toggle step input mode'));
-        expect(defaultProps.onToggleStepInput).toHaveBeenCalled();
-    });
-
-    it('should call onToggleGhostNotes when Ghost button is clicked', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Toggle ghost notes'));
-        expect(defaultProps.onToggleGhostNotes).toHaveBeenCalled();
-    });
-
-    it('should call onToggleChordMode when Chord button is clicked', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Toggle chord stamp mode'));
-        expect(defaultProps.onToggleChordMode).toHaveBeenCalled();
-    });
-
-    it('should render chord type selector when chord mode is enabled', () => {
-        render(<PianoRollToolbar {...defaultProps} chordMode={true} />);
-        expect(screen.getByLabelText('Chord type')).toBeInTheDocument();
-    });
-
-    it('should call onTogglePaintMode when Paint button is clicked', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Toggle paint mode'));
-        expect(defaultProps.onTogglePaintMode).toHaveBeenCalled();
-    });
-
-    it('should call onToggleLassoMode when Lasso button is clicked', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Toggle magic lasso selection'));
-        expect(defaultProps.onToggleLassoMode).toHaveBeenCalled();
-    });
-
-    it('should render zoom slider', () => {
-        render(<PianoRollToolbar {...defaultProps} />);
-        expect(screen.getByLabelText('Horizontal zoom')).toBeInTheDocument();
-    });
-
-    it('shows Velocity availability when instrument lanes are omitted', () => {
-        render(
-            <PianoRollToolbar
-                {...defaultProps}
-                showExpressionView={true}
-                activeExpressionLane="velocity"
-                onActiveExpressionLaneChange={vi.fn()}
-            />
-        );
-        expect(screen.getByText('Velocity only for this instrument')).toBeInTheDocument();
-        expect(screen.queryByLabelText('Active expression lane')).not.toBeInTheDocument();
-    });
-
-    it('hides every MPE expression lane when the track instrument sounds none (MD-2)', () => {
-        render(
-            <PianoRollToolbar
-                {...defaultProps}
-                showExpressionView={true}
-                activeExpressionLane="velocity"
-                onActiveExpressionLaneChange={vi.fn()}
-                mpeExpressionLanes={[]}
-            />
-        );
-        expect(screen.getByText('Velocity only for this instrument')).toBeInTheDocument();
-        expect(screen.queryByLabelText('Active expression lane')).not.toBeInTheDocument();
-        expect(screen.queryByText('Pressure (MPE)')).not.toBeInTheDocument();
-        expect(screen.queryByText('Slide (MPE)')).not.toBeInTheDocument();
-        expect(screen.queryByText('Pitch Bend (MPE)')).not.toBeInTheDocument();
-    });
-
-    it('offers the MPE expression lanes when the track instrument sounds them (MD-2)', () => {
-        render(
-            <PianoRollToolbar
-                {...defaultProps}
-                showExpressionView={true}
-                activeExpressionLane="velocity"
-                onActiveExpressionLaneChange={vi.fn()}
-                mpeExpressionLanes={['pressure', 'slide', 'pitchBend']}
-            />
-        );
-        const values = screen.getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
-        expect(values).toContain('pressure');
-        expect(values).toContain('slide');
-        expect(values).toContain('pitchBend');
-    });
-
-    it('reports the selected MPE lane back to the caller', () => {
-        const onActiveExpressionLaneChange = vi.fn();
-        render(
-            <PianoRollToolbar
-                {...defaultProps}
-                showExpressionView={true}
-                activeExpressionLane="velocity"
-                onActiveExpressionLaneChange={onActiveExpressionLaneChange}
-                mpeExpressionLanes={['pressure', 'slide', 'pitchBend']}
-            />
-        );
-        fireEvent.change(screen.getByLabelText('Active expression lane'), { target: { value: 'slide' } });
-
-        expect(onActiveExpressionLaneChange).toHaveBeenCalledWith('slide');
+        expect(screen.getByRole('button', { name: 'Options' })).toHaveFocus();
     });
 });

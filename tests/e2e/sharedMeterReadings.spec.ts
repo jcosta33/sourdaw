@@ -8,6 +8,7 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 const ROOT = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
@@ -167,7 +168,7 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     await expect(page.getByText(/New midi clip/i).first()).toBeVisible();
     await timeline.dblclick({ position: { x: 80, y: 30 } });
     await expect(page.getByLabel('Piano roll editor')).toBeVisible();
-    await page.getByRole('button', { name: 'Toggle paint mode', exact: true }).click();
+    await pianoRollTool(page, 'Paint').click();
     await paintVisibleC4(page);
     const music = await page.evaluate(async (entry) => {
         const { arrangement, midi, crdt }: typeof import('./persistedHydrationEntry') = await import(entry);

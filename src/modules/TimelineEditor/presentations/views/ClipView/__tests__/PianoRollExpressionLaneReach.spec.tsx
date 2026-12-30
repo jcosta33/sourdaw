@@ -25,6 +25,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { setNoteVelocity } from '#/modules/MIDI/useCases';
 
+import { bareClipEditor } from '../../../../__tests__/pianoRollEditor';
 import { PianoRoll } from '../PianoRoll';
 
 // Shared jsdom 2d-context stub — one object serves every canvas, so spying on
@@ -200,6 +201,7 @@ vi.mock('../../../helpers/pianoRollConstants', () => ({
 
 describe('PianoRoll expression lane reachability (real NotePropertyLane)', () => {
     const defaultProps = {
+        editor: bareClipEditor,
         clipId: 'clip-1',
         trackId: 'track-1',
         selectedNoteIds: new Set<string>(),

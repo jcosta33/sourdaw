@@ -1,5 +1,12 @@
 import { expect, test } from './e2eTest';
 import { hover_track_row, launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    expectPianoRollOption,
+    expectPianoRollScaleKey,
+    togglePianoRollOption,
+    togglePianoRollScaleKey,
+    withPianoRollOptions,
+} from './helpers/pianoRollToolbar';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -200,29 +207,25 @@ test.describe('MIDI editor — advanced lane controls', () => {
     });
 
     test('Fold-to-scale toggle flips aria-pressed', async ({ page }) => {
-        const fold = page.getByRole('button', { name: 'Toggle fold to scale' });
-        await fold.waitFor({ state: 'visible' });
-
-        const fold_before = await fold.getAttribute('aria-pressed');
-        await fold.click();
-        await expect(fold).not.toHaveAttribute('aria-pressed', fold_before ?? '');
+        await expectPianoRollScaleKey(page, 'Fold', false);
+        await togglePianoRollScaleKey(page, 'Fold');
+        await expectPianoRollScaleKey(page, 'Fold', true);
     });
 
-    test('Expression view toggle reveals the velocity lane', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: /Toggle Expression View/i });
-        const selector = page.getByRole('combobox', { name: 'Active expression lane' });
-        const readout = page.getByText('Velocity only for this instrument', { exact: true });
+    test('Second lane toggle reveals the velocity lane', async ({ page }) => {
+        const second = /^Second lane/;
         const lane = page.getByRole('group', { name: 'velocity lane', exact: true });
-        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-        await expect(readout).toHaveCount(0);
-        await toggle.click();
-        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-        await expect(selector).toHaveCount(0);
-        await expect(readout).toBeVisible();
+        await expectPianoRollOption(page, second, false);
+        await expect(lane).toHaveCount(0);
+        await withPianoRollOptions(page, async (options) => {
+            const row = options.getByRole('checkbox', { name: second });
+            await row.click();
+            await expect(row).toHaveAttribute('aria-checked', 'true');
+            await expect(options.getByRole('radiogroup', { name: 'Second lane shows' })).toHaveCount(0);
+        });
         await expect(lane).toBeVisible();
-        await toggle.click();
-        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-        await expect(readout).toHaveCount(0);
+        await togglePianoRollOption(page, second);
+        await expectPianoRollOption(page, second, false);
         await expect(lane).toHaveCount(0);
     });
 });

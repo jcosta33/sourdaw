@@ -3,6 +3,7 @@ import { type Locator, type Page } from '@playwright/test';
 import { import_and_select_audio_clip } from './audioClipFixture';
 import { test, expect } from './e2eTest';
 import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
+import { pianoRollTool } from './helpers/pianoRollToolbar';
 
 const NARROW_WINDOW = { width: 1024, height: 768 };
 const CLIP_COUNT = 8;
@@ -36,7 +37,8 @@ function toolRow(page: Page): Locator {
 }
 
 function clipSlot(page: Page): Locator {
-    return toolRow(page).locator('button[aria-haspopup="menu"]');
+    // The slot is first in the row; Snap and a chosen Chord key open menus of their own.
+    return toolRow(page).locator('button[aria-haspopup="menu"]').first();
 }
 
 /** One MIDI track with one clip, open in the dock's clip editor. */
@@ -132,10 +134,11 @@ test.describe('Clip editor tool row beside long names', () => {
 
         const rowBox = await boxOf(row);
         const slot = clipSlot(page);
-        const automation = page.getByTestId('toggle-automation-tray-button');
+        // The lane's switch is a row of Options, so Options is the row's last control to keep in reach.
+        const options = page.getByTestId('toolbar-options');
         expect(rowBox.height).toBe(ROW_HEIGHT_PX);
         expectInside(await boxOf(slot), rowBox);
-        expectInside(await boxOf(automation), rowBox);
+        expectInside(await boxOf(options), rowBox);
         expectInside(
             await boxOf(page.getByTestId('clip-editor-tray')),
             await boxOf(page.locator('#bottom-dock-tabpanel'))
@@ -144,7 +147,7 @@ test.describe('Clip editor tool row beside long names', () => {
         const restingShadow = await slot.evaluate((element) => getComputedStyle(element).boxShadow);
         await slot.focus();
         await page.keyboard.press('Tab');
-        await expect(automation).toBeFocused();
+        await expect(pianoRollTool(page, 'Select')).toBeFocused();
         await page.keyboard.press('Shift+Tab');
         await expect(slot).toBeFocused();
         await expect(slot).not.toHaveCSS('box-shadow', restingShadow);

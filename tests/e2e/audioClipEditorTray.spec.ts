@@ -7,6 +7,7 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 import { buildSineWav } from './audioClipFixture';
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { expectPianoRollOption, togglePianoRollOption } from './helpers/pianoRollToolbar';
 
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 
@@ -83,7 +84,7 @@ test('audio editor omits MIDI automation and preserves MIDI tray preference', as
     await timeline.click({ position: { x: 30, y: 20 } });
     await expect(page.getByLabel('Waveform editor')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Knead (Pitch)' })).toBeVisible();
-    await expect(page.getByTestId('toggle-automation-tray-button')).toHaveCount(0);
+    await expect(page.getByTestId('toolbar-options')).toHaveCount(0);
     await expect(page.getByTestId('clip-editor-tray')).toHaveCount(0);
     await expect(page.getByLabel('Automation lane type')).toHaveCount(0);
     const priorTracks = await snapshot(page);
@@ -165,7 +166,7 @@ test('audio editor omits MIDI automation and preserves MIDI tray preference', as
     await expect(page.getByRole('button', { name: 'Knead (Pitch)' })).toBeVisible();
     await expect(page.getByLabel('Piano roll editor')).toHaveCount(0);
     await expect(page.getByTestId('clip-editor-tray')).toHaveCount(0);
-    await expect(page.getByTestId('toggle-automation-tray-button')).toHaveCount(0);
+    await expect(page.getByTestId('toolbar-options')).toHaveCount(0);
     await page.getByRole('radio', { name: 'Draw (D/B)' }).click();
     const drawStartX = (Math.ceil(hybridClip.endBeat) + 1) * view.pixelsPerBeat - view.scrollX;
     const drawEndX = drawStartX + view.pixelsPerBeat * 2;
@@ -198,18 +199,20 @@ test('audio editor omits MIDI automation and preserves MIDI tray preference', as
     }
     await page.getByRole('radio', { name: 'Select (S)' }).click();
     await page.mouse.click(timelineBox.x + midiX, midiY);
-    const toggle = page.getByTestId('toggle-automation-tray-button');
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    // The first lane's switch is a row of the piano roll's Options, which only a MIDI clip's editor has.
+    const options = page.getByTestId('toolbar-options');
+    const firstLane = /^First lane/;
+    await expectPianoRollOption(page, firstLane, true);
     await expect(page.getByTestId('clip-editor-tray')).toBeVisible();
     const before = await snapshot(page);
     expect(before.raw).toEqual(before.projected);
     const observations = [];
     for (const shown of [false, true]) {
-        await toggle.click();
-        await expect(toggle).toHaveAttribute('aria-pressed', String(shown));
+        await togglePianoRollOption(page, firstLane);
+        await expectPianoRollOption(page, firstLane, shown);
         await page.mouse.click(timelineBox.x + audioX, audioY);
         await expect(page.getByLabel('Waveform editor')).toBeVisible();
-        await expect(toggle).toHaveCount(0);
+        await expect(options).toHaveCount(0);
         await expect(page.getByTestId('clip-editor-tray')).toHaveCount(0);
         await expect
             .poll(() => selection(page))
@@ -219,7 +222,7 @@ test('audio editor omits MIDI automation and preserves MIDI tray preference', as
         expect(audioSnapshot).toEqual(before);
         const audioState = {
             waveform: await page.getByLabel('Waveform editor').isVisible(),
-            toggleCount: await toggle.count(),
+            toggleCount: await options.count(),
             trayCount: await page.getByTestId('clip-editor-tray').count(),
             selectedStart: await page.getByTestId('selected-clip-start-beat').textContent(),
         };
@@ -228,25 +231,25 @@ test('audio editor omits MIDI automation and preserves MIDI tray preference', as
         await expect(page.getByLabel('Waveform editor')).toBeVisible();
         await expect(page.getByRole('button', { name: 'Knead (Pitch)' })).toBeVisible();
         await expect(page.getByLabel('Piano roll editor')).toHaveCount(0);
-        await expect(toggle).toHaveCount(0);
+        await expect(options).toHaveCount(0);
         await expect(page.getByTestId('clip-editor-tray')).toHaveCount(0);
         const hybridSelection = await selection(page);
         const hybridSnapshot = await snapshot(page);
         expect(hybridSnapshot).toEqual(before);
         const hybridState = {
             waveform: await page.getByLabel('Waveform editor').isVisible(),
-            toggleCount: await toggle.count(),
+            toggleCount: await options.count(),
             trayCount: await page.getByTestId('clip-editor-tray').count(),
         };
         await page.mouse.click(timelineBox.x + midiX, midiY);
         await expect.poll(() => selection(page)).toMatchObject({ trackId: midiTrack.id, clipId: midiClip.id });
         await expect(page.getByLabel('Piano roll editor')).toBeVisible();
-        await expect(toggle).toHaveAttribute('aria-pressed', String(shown));
+        await expectPianoRollOption(page, firstLane, shown);
         await expect(page.getByTestId('clip-editor-tray')).toHaveCount(shown ? 1 : 0);
         const midiSnapshot = await snapshot(page);
         expect(midiSnapshot).toEqual(before);
         const midiState = {
-            togglePressed: await toggle.getAttribute('aria-pressed'),
+            firstLaneShown: shown,
             trayCount: await page.getByTestId('clip-editor-tray').count(),
             selectedStart: await page.getByTestId('selected-clip-start-beat').textContent(),
         };

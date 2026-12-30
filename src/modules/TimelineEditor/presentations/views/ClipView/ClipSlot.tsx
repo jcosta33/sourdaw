@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type Ref } from 'react';
 
 import { ChevronDown } from 'lucide-react';
 
@@ -9,10 +9,19 @@ import {
     DropdownMenuLabel,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
+import { TOOL_SLOT_CLASS_NAME } from './toolSlotClassName';
+
+/** The clips open in the piano roll together, and which of them takes new notes. */
+export type ClipReceiving = {
+    clips: readonly { id: string; name: string }[];
+    receivingClipId: string;
+    onReceivingClipChange: (clipId: string) => void;
+};
 
 type ClipSlotClip = {
     id: string;
@@ -28,15 +37,11 @@ type ClipSlotProps = {
     clips: readonly ClipSlotClip[];
     selectedClipId: string | null;
     onSelectClip: (clipId: string) => void;
+    receiving?: ClipReceiving;
+    triggerRef?: Ref<HTMLButtonElement>;
 };
 
-const SLOT_CLASS_NAME = cn(
-    'daw-recess relative flex h-[26px] min-w-24 max-w-45 shrink grow basis-32 justify-start gap-1.5',
-    'rounded-sm pr-1.5 pl-[9px] text-text-primary',
-    FORCED_EDGE_CLASS_NAME,
-    // The kit button sets no outline style on focus, which the focused edge's width would inherit.
-    'forced-colors:focus-visible:outline-solid'
-);
+const SLOT_CLASS_NAME = cn(TOOL_SLOT_CLASS_NAME, 'min-w-24 max-w-45 shrink grow basis-32');
 
 const DETAIL_CLASS_NAME = 'text-caption text-text-tertiary';
 
@@ -85,11 +90,77 @@ const ClipRow = ({ clip }: { clip: ClipSlotClip }): ReactElement => (
     </DropdownMenuRadioItem>
 );
 
+/** What the slot shows: the clip that takes new notes, which may be another track's, or else the chosen one. */
+function shownClip(
+    chosen: ClipSlotClip,
+    clips: readonly ClipSlotClip[],
+    receiving: ClipReceiving | undefined
+): { name: string; details: ClipSlotClip | undefined; otherOpenCount: number } {
+    if (receiving === undefined) {
+        return { name: chosen.name, details: chosen, otherOpenCount: 0 };
+    }
+    const receiver = receiving.clips.find((clip) => clip.id === receiving.receivingClipId);
+    return {
+        name: receiver?.name ?? chosen.name,
+        details: clips.find((clip) => clip.id === receiving.receivingClipId),
+        otherOpenCount: receiving.clips.length - 1,
+    };
+}
+
+/** What is only said of the shown clip: where it starts and how many notes it holds. */
+const ShownClipDetails = ({ clip }: { clip: ClipSlotClip }): ReactElement => (
+    <>
+        <span
+            className="sr-only"
+            data-testid="selected-clip-start-beat"
+            aria-label={`Selected clip starts at bar ${clip.startPosition}`}
+        >
+            @ {clip.startPosition}
+        </span>{' '}
+        {clip.noteCount === null ? null : (
+            <span
+                className="sr-only"
+                data-testid="selected-clip-note-count"
+                aria-label={`${noteCountLabel(clip.noteCount)} in ${clip.name}`}
+            >
+                {noteCountLabel(clip.noteCount)}
+            </span>
+        )}
+    </>
+);
+
+const ReceivingClipRows = ({ receiving }: { receiving: ClipReceiving }): ReactElement => (
+    <>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="leading-4">New notes go to</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+            value={receiving.receivingClipId}
+            onValueChange={receiving.onReceivingClipChange}
+            aria-label="New notes go to"
+        >
+            {receiving.clips.map((clip) => (
+                <DropdownMenuRadioItem key={clip.id} value={clip.id}>
+                    <span className="min-w-0 truncate leading-4" title={clip.name}>
+                        {clip.name}
+                    </span>
+                </DropdownMenuRadioItem>
+            ))}
+        </DropdownMenuRadioGroup>
+    </>
+);
+
 /**
  * The clip the editor is on, over the list of the track's clips. The button's name is read from its content: the
  * clip's name on screen first, then what is only said.
  */
-export const ClipSlot = ({ trackName, clips, selectedClipId, onSelectClip }: ClipSlotProps): ReactElement => {
+export const ClipSlot = ({
+    trackName,
+    clips,
+    selectedClipId,
+    onSelectClip,
+    receiving,
+    triggerRef,
+}: ClipSlotProps): ReactElement => {
     const chosen = clips.find((clip) => clip.id === selectedClipId);
 
     // With no clip there is nothing to choose: the track's name stands where the slot would.
@@ -104,29 +175,19 @@ export const ClipSlot = ({ trackName, clips, selectedClipId, onSelectClip }: Cli
         );
     }
 
+    const shown = shownClip(chosen, clips, receiving);
+
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button type="button" variant="bare" size="bare" className={SLOT_CLASS_NAME}>
-                    <span className="min-w-0 flex-1 truncate text-left text-[12.5px] leading-4" title={chosen.name}>
-                        {chosen.name}
+                <Button ref={triggerRef} type="button" variant="bare" size="bare" className={SLOT_CLASS_NAME}>
+                    <span className="min-w-0 flex-1 truncate text-left text-[12.5px] leading-4" title={shown.name}>
+                        {shown.name}
                     </span>{' '}
-                    <span
-                        className="sr-only"
-                        data-testid="selected-clip-start-beat"
-                        aria-label={`Selected clip starts at bar ${chosen.startPosition}`}
-                    >
-                        @ {chosen.startPosition}
-                    </span>{' '}
-                    {chosen.noteCount === null ? null : (
-                        <span
-                            className="sr-only"
-                            data-testid="selected-clip-note-count"
-                            aria-label={`${noteCountLabel(chosen.noteCount)} in ${chosen.name}`}
-                        >
-                            {noteCountLabel(chosen.noteCount)}
-                        </span>
-                    )}{' '}
+                    {shown.otherOpenCount > 0 ? (
+                        <span className={DETAIL_CLASS_NAME}>+{shown.otherOpenCount}</span>
+                    ) : null}{' '}
+                    {shown.details === undefined ? null : <ShownClipDetails clip={shown.details} />}{' '}
                     <ClipCount count={clips.length} trackName={trackName} />
                     <ChevronDown aria-hidden="true" className="size-3 text-text-tertiary" />
                 </Button>
@@ -144,6 +205,7 @@ export const ClipSlot = ({ trackName, clips, selectedClipId, onSelectClip }: Cli
                         <ClipRow key={clip.id} clip={clip} />
                     ))}
                 </DropdownMenuRadioGroup>
+                {receiving === undefined ? null : <ReceivingClipRows receiving={receiving} />}
             </DropdownMenuContent>
         </DropdownMenu>
     );
