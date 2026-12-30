@@ -16176,29 +16176,47 @@ describe('delivery while main moves', () => {
         expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
     });
 
-    it('keeps one receipt when the observed CI state changes between rounds', () => {
-        const { port, calls, tracker, receipts } = fakePort({
-            primary: [pullRequest(), pullRequest()],
-            steadyPrimary: pullRequest({ mergeStateStatus: 'UNSTABLE' }),
-            dependentSets: [[]],
-        });
-        const main = movingMain(port);
-        const readCheckRuns = port.headCheckRuns;
-        let mergeRefused = false;
-        port.headCheckRuns = (number, head) => {
-            const runs = readCheckRuns(number, head);
-            return mergeRefused ? supersededRunCheckRuns() : runs;
-        };
-        refuseMerges(port, 1, () => {
-            mergeRefused = true;
-            main.move();
-        });
+    const interruptions: Array<[string, (port: DeliveryPort, move: () => void) => void]> = [
+        ['a refused merge', (port, move) => void refuseMerges(port, 1, move)],
+        ['three refused merges', (port, move) => void refuseMerges(port, 3, move)],
+        ['a move during the final proof', (port, move) => moveDuringFirstFinalProof(port, move)],
+    ];
 
-        deliverPullRequest(42, port, tracker);
+    it.each(interruptions)(
+        'merges on a receipt recording the new CI state when it changes with %s',
+        (_interruption, interrupt) => {
+            const { port, calls, tracker, receipts, persistedReceiptAuthority } = fakePort({
+                primary: [pullRequest(), pullRequest()],
+                steadyPrimary: pullRequest({ mergeStateStatus: 'UNSTABLE' }),
+                dependentSets: [[]],
+            });
+            const main = movingMain(port);
+            const readCheckRuns = port.headCheckRuns;
+            let stateChanged = false;
+            port.headCheckRuns = (number, head) => {
+                const runs = readCheckRuns(number, head);
+                return stateChanged ? supersededRunCheckRuns() : runs;
+            };
+            interrupt(port, () => {
+                stateChanged = true;
+                main.move();
+            });
 
-        expect(receipts).toHaveLength(1);
-        expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
-    });
+            deliverPullRequest(42, port, tracker);
+
+            expect(receipts.map((receipt) => receipt.body)).toEqual([
+                visibleDeliveryReceiptBody(42, 'head', body, undefined, 'successful'),
+                visibleDeliveryReceiptBody(42, 'head', body, undefined, 'unstable'),
+            ]);
+            expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
+            expect(calls.lastIndexOf('add-receipt:42')).toBeLessThan(calls.indexOf('merge:42:head'));
+            expect(persistedReceiptAuthority()).toMatchObject({
+                phase: 'terminal',
+                receiptId: 'IC_delivery_42_2',
+                receiptBody: receipts[1]?.body,
+            });
+        }
+    );
 
     it('refuses before any receipt once main has moved past the limit', () => {
         const { port, calls, tracker } = steadyDelivery();

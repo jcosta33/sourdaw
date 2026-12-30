@@ -70,7 +70,6 @@ type OpenDeliveryPreparation = {
     authorityBeforeFinalFetchArming: PersistedDeliveryReceiptAuthority | undefined;
     dependents: StackedPullRequest[];
     finalFetchArmedAuthority: CurrentPersistedPreparedDeliveryReceiptAuthority;
-    followsRefusedMerge: boolean;
     initialTrackerTarget: number | undefined;
     manualTestReport: ManualTestReport | undefined;
     preparedPostMergeValidation: PersistedPreparedPostMergeValidation;
@@ -156,7 +155,6 @@ function prepareOpenDelivery(
         authorityBeforeFinalFetchArming,
         dependents,
         finalFetchArmedAuthority,
-        followsRefusedMerge: false,
         initialTrackerTarget,
         manualTestReport,
         preparedPostMergeValidation,
@@ -239,15 +237,12 @@ function prepareFinalDelivery(
         validateDependent(port.pullRequest(dependent.number), dependent);
     }
 
-    // After a refused merge the armed record stays, so the receipt it names is reused, not posted again.
-    if (!prepared.followsRefusedMerge) {
-        restorePreArmedDeliveryReceiptAuthority(
-            number,
-            prepared.authorityBeforeFinalFetchArming,
-            prepared.finalFetchArmedAuthority,
-            port
-        );
-    }
+    restorePreArmedDeliveryReceiptAuthority(
+        number,
+        prepared.authorityBeforeFinalFetchArming,
+        prepared.finalFetchArmedAuthority,
+        port
+    );
     const report = prepared.manualTestReport;
     const finalReceipt = ensureDeliveryReceipt(finalSnapshot, finalTrackerTarget, port, ciAdmissionMode, report);
     const finalReceiptPayload = assertDeliveryReceiptForHead(finalReceipt, finalSnapshot);
@@ -426,7 +421,6 @@ function deliverOpenPullRequest(
         prepared = {
             ...prepared,
             finalFetchArmedAuthority: finalDelivery.preMergeArmedAuthority,
-            followsRefusedMerge: true,
             receipt: finalDelivery.finalReceipt,
             receiptPayload: finalDelivery.finalReceiptPayload,
         };
