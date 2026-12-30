@@ -11,6 +11,7 @@ import {
 
 import { addManualWarpMarker, removeWarpMarker } from '#/modules/Arrangement/useCases';
 
+import { watchDragEscape } from '../../../helpers/watchDragEscape';
 import { type PassId, type PlacedMarker, type WaveformTimeline } from '../../../helpers/waveformTimeline';
 import { type useWarpMarkerDragPreview } from '../../../hooks/useWarpMarkerDragPreview';
 import { isInWaveBand, resolveWaveformLayout } from '../../../renderers/waveform/waveformLayout';
@@ -46,6 +47,7 @@ type UseWaveformMarkerDragOptions = {
 type WaveformMarkerDragContext = UseWaveformMarkerDragOptions & {
     shiftBeats: number;
     draggingMarkerRef: RefObject<WaveformMarkerDragState | null>;
+    stopEscapeRef: RefObject<(() => void) | null>;
     didDragRef: RefObject<boolean>;
     setHeld: Dispatch<SetStateAction<HeldPass | null>>;
 };
@@ -82,6 +84,9 @@ const hitTestWaveformMarker = (
 };
 
 const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: PointerEvent<HTMLCanvasElement>): void => {
+    if (event.button !== 0) {
+        return;
+    }
     // Only the double-click that closes a drag is ignored, so every new press starts afresh.
     context.didDragRef.current = false;
     const pointer = readPointer(context.canvasRef.current, event);
@@ -99,6 +104,8 @@ const handleMarkerPointerDown = (context: WaveformMarkerDragContext, event: Poin
     context.setHeld(hit.pass);
     (event.target as HTMLCanvasElement).setPointerCapture(event.pointerId);
     event.preventDefault();
+    context.stopEscapeRef.current?.();
+    context.stopEscapeRef.current = watchDragEscape(() => cancelMarkerDrag(context));
 };
 
 const handleMarkerPointerMove = (context: WaveformMarkerDragContext, event: PointerEvent<HTMLCanvasElement>): void => {
@@ -119,6 +126,7 @@ const handleMarkerPointerMove = (context: WaveformMarkerDragContext, event: Poin
 };
 
 const endMarkerDrag = (context: WaveformMarkerDragContext): void => {
+    context.stopEscapeRef.current?.();
     context.draggingMarkerRef.current = null;
     context.setHeld(null);
 };
@@ -188,6 +196,7 @@ export const useWaveformMarkerDrag = (
     const draggingMarkerRef = useRef<WaveformMarkerDragState | null>(null);
     const [held, setHeld] = useState<HeldPass | null>(null);
     const didDragRef = useRef(false);
+    const stopEscapeRef = useRef<(() => void) | null>(null);
 
     // A clip change abandons the hold along with the drag.
     const [heldClipId, setHeldClipId] = useState(clipId);
@@ -199,6 +208,7 @@ export const useWaveformMarkerDrag = (
     useEffect(() => {
         didDragRef.current = false;
         draggingMarkerRef.current = null;
+        return () => stopEscapeRef.current?.();
     }, [clipId]);
 
     let shiftBeats = 0;
@@ -210,6 +220,7 @@ export const useWaveformMarkerDrag = (
         ...options,
         shiftBeats,
         draggingMarkerRef,
+        stopEscapeRef,
         didDragRef,
         setHeld,
     };
