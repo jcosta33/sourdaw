@@ -11,6 +11,7 @@ import { installFilePickerCapture } from './exportFilePickerCapture';
 
 const EXPORT_TIMEOUT_MS = 120_000;
 const SUCCESS_AUTO_CLOSE_MS = 2500;
+const CLOCK_PAUSE_LEAD_MS = 500;
 
 async function expectEditableSession(dialog: Locator): Promise<void> {
     await expect(dialog).toBeVisible();
@@ -47,6 +48,8 @@ test('a completed export cannot close a newly opened editable export session', a
     const first = await installFilePickerCapture(page, testInfo.outputPath('first-session.wav'));
     let second: Awaited<ReturnType<typeof installFilePickerCapture>> | undefined;
     try {
+        // Install before navigation so every app timer belongs to the controlled clock.
+        await page.clock.install();
         await setupWorkspace(page);
         await launch_new_project(page);
         const entry = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
@@ -74,15 +77,13 @@ test('a completed export cannot close a newly opened editable export session', a
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
         await configureWav(dialog);
-        // Install while time still runs so the real renderer and its UI can complete normally.
-        await page.clock.install();
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
-        await first.waitForClose();
         await expect(dialog.getByText('Export complete.', { exact: true })).toBeVisible({ timeout: EXPORT_TIMEOUT_MS });
-        const pauseAt = await page.evaluate(() => Date.now() + 100);
+        const pauseAt = await page.evaluate((leadMs) => Date.now() + leadMs, CLOCK_PAUSE_LEAD_MS);
         await page.clock.pauseAt(pauseAt);
         await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
         const pausedAt = await page.evaluate(() => Date.now());
+        await first.waitForClose();
 
         expect(await first.pickerFilename).toMatch(/^Sourdaw_Mixdown_\d+\.wav$/);
         expect(first.pickerCount()).toBe(1);
@@ -112,9 +113,9 @@ test('a completed export cannot close a newly opened editable export session', a
         second = await installFilePickerCapture(page, testInfo.outputPath('ordinary-auto-close.wav'));
         await page.clock.resume();
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
-        await second.waitForClose();
         await expect(dialog.getByText('Export complete.', { exact: true })).toBeVisible({ timeout: EXPORT_TIMEOUT_MS });
         await expect(dialog).toBeHidden({ timeout: 10_000 });
+        await second.waitForClose();
         expect(second.pickerCount()).toBe(1);
         expect(second.writableCount()).toBe(1);
         expect(second.closeCount()).toBe(1);
