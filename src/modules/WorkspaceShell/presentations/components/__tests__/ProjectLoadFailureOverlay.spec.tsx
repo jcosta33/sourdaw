@@ -42,13 +42,13 @@ describe('ProjectLoadFailureOverlay', () => {
         const reload = screen.getByRole('button', { name: 'Reload' });
         expect(reload).toHaveFocus();
 
-        fireEvent.keyDown(dialog, { key: 'Tab' });
+        expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(false);
         expect(minimize).toHaveFocus();
 
         fireEvent.keyDown(dialog, { key: 'Tab' });
         expect(close).toHaveFocus();
 
-        fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+        expect(fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })).toBe(false);
         expect(minimize).toHaveFocus();
 
         fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
