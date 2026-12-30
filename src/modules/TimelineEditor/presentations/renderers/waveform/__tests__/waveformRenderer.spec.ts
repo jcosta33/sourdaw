@@ -386,6 +386,16 @@ describe('drawWaveform detail', () => {
         expect(much.topAt(much.palette.wave, 40)).toBeCloseTo(18);
     });
 
+    it('draws no grid line before the song begins', () => {
+        const recording = recordingCanvas();
+
+        drawWaveform({ canvas: recording.canvas, frame: { ...FRAME, leftBeat: -2 }, scene: sceneFor(audioClip()) });
+
+        // Only the wave's own grid lines are 154 tall from 18 down; beat 0 stands at x 80.
+        const gridXs = recording.rects.filter(({ box }) => box[1] === 18 && box[3] === 154).map(({ box }) => box[0]);
+        expect(gridXs).toEqual([80, 120, 160]);
+    });
+
     it('resizes the canvas only when its size changes', () => {
         const { canvas } = recordingCanvas();
         const resized = vi.fn();

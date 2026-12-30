@@ -41,7 +41,8 @@ function drawGround({ ctx, frame, palette, scene }: PaintInput): void {
 function drawGrid({ ctx, frame, palette }: PaintInput, top: number, height: number): void {
     const lineWidth = resolveTimeLineWidth(frame.devicePixelRatio);
     const lastBeat = Math.ceil(beatAtX(frame, frame.width));
-    for (let beat = Math.floor(frame.leftBeat); beat <= lastBeat; beat++) {
+    // The song starts at beat 0, so nothing is ruled before it.
+    for (let beat = Math.max(0, Math.floor(frame.leftBeat)); beat <= lastBeat; beat++) {
         ctx.fillStyle = beat % BEATS_PER_BAR === 0 ? palette.lineBar : palette.lineBeat;
         ctx.fillRect(lineXAtBeat(frame, beat), top, lineWidth, height);
     }
