@@ -9,7 +9,7 @@ use super::store::{
     production_store_location, read_grants, save_grants, MAX_PLUGIN_FOLDER_GRANTS, WRITE_LOCK,
 };
 use super::validate_folder;
-use super::validation::{revalidate, resolve_forbidden_root, ForbiddenRoots};
+use super::validation::{resolve_forbidden_root, revalidate, ForbiddenRoots};
 
 /// One stored grant and whether it grants anything right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
