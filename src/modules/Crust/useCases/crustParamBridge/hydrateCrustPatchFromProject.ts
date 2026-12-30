@@ -1,4 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
+import { clampDeviceParameterValue } from '#/modules/Arrangement/useCases';
 
 import { CRUST_PARAM_IDS } from '../../models/CrustParamIds';
 import {
@@ -83,10 +84,15 @@ function withGlobalFields(
 ): CrustPatch {
     let next = patch;
 
+    // Stored project values can be out of range; keep the visible patch on the declared range.
     for (const field of NUMERIC_FIELDS) {
         const stored = Object.hasOwn(parameterValues, field) ? parameterValues[field] : DEFAULT_CRUST_PATCH[field];
-        if (isFiniteNumber(stored) && !Object.is(next[field], stored)) {
-            next = { ...next, [field]: stored };
+        if (!isFiniteNumber(stored)) {
+            continue;
+        }
+        const value = clampDeviceParameterValue({ deviceType: 'crust', paramId: field, value: stored });
+        if (!Object.is(next[field], value)) {
+            next = { ...next, [field]: value };
         }
     }
 
