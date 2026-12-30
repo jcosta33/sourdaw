@@ -244,6 +244,7 @@ export type NativeGraphWireCommand =
           note: number;
           velocity: number;
           channel: number;
+          voiceId?: number;
           isNoteOn: boolean;
       }>
     | Readonly<{
@@ -508,6 +509,7 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
                 note: command.note,
                 velocity: command.velocity,
                 channel: command.channel,
+                ...(command.voiceId === undefined ? {} : { voiceId: command.voiceId }),
                 isNoteOn: command.isNoteOn,
             };
         case 'send-midi-channel':

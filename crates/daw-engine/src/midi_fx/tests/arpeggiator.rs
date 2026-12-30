@@ -14,6 +14,7 @@ fn playing_at(beat: f64) -> TransportState {
 fn note_off(note: u8) -> MidiNoteEvent {
     MidiNoteEvent {
         is_note_on: false,
+        voice_id: None,
         ..note_on(note)
     }
 }
@@ -159,6 +160,7 @@ fn emitted_steps_inherit_the_held_notes_velocity_and_channel() {
         velocity: 37,
         channel: 5,
         ..note_on(60)
+        voice_id: None,
     }));
 
     arpeggiator.process_midi(&mut events, &playing_at(0.0), 48_000.0, 128);

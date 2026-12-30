@@ -96,6 +96,7 @@ impl<Runtime: HostedPluginRuntime> HostedPluginSlot<Runtime> {
             let late = MidiNoteEvent {
                 frame_offset: 0,
                 ..*event
+                voice_id: None,
             };
             dropped += push_keeping_held_events(&mut self.retained_events, late).lost();
         }

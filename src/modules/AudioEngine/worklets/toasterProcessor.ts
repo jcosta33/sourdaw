@@ -344,10 +344,28 @@ class ToasterProcessor extends AudioWorkletProcessor {
             case 'dispose':
                 break;
             case 'noteOn':
-                inst.note_on(msg.pad, msg.velocity, msg.note ?? 60);
+                if (msg.voiceId !== undefined) {
+                    inst.note_on_with_voice(
+                        msg.pad,
+                        msg.velocity,
+                        msg.note ?? 60,
+                        msg.channel ?? 0,
+                        msg.voiceId
+                    );
+                } else if (msg.channel !== undefined) {
+                    inst.note_on_with_channel(msg.pad, msg.velocity, msg.note ?? 60, msg.channel);
+                } else {
+                    inst.note_on(msg.pad, msg.velocity, msg.note ?? 60);
+                }
                 break;
             case 'noteOff':
-                inst.note_off(msg.pad);
+                if (msg.voiceId !== undefined) {
+                    inst.note_off_with_voice(msg.pad, msg.voiceId);
+                } else if (msg.channel !== undefined) {
+                    inst.note_off_with_channel(msg.pad, msg.channel);
+                } else {
+                    inst.note_off(msg.pad);
+                }
                 break;
             case 'scheduledHit':
                 if (msg.fillCondition === 'fill' && !this._fillActive) {

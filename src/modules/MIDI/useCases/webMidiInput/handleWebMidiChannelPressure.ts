@@ -1,12 +1,14 @@
 import { inject } from '#/infra/di/inject';
 
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
+import { getTargetTrackId } from '../../repositories/webMidi/getTargetTrackId';
 import { setMemberExpression } from '../../repositories/webMidi/memberExpressionState';
 import { pendingMemberAdmission } from '../../repositories/webMidi/pendingMemberAdmission';
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
 import { applyHeldNoteExpression } from './applyHeldNoteExpression';
 import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
+import { isRoutedLiveInputWithheld } from './isRoutedLiveInputWithheld';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
@@ -43,9 +45,11 @@ export const handleWebMidiChannelPressure = inject(midiMessageHandlerDependencie
             if (noteData) {
                 recordHeldNoteExpression(noteData, { dimension: 'pressure', value: pressure, eventTime });
                 noteData.pressure = pressure;
-                // Reach the instrument voice through the one expression surface the
-                // scheduled path also uses (audit MD-2).
-                applyHeldNoteExpression(noteData, resolveInputDispatchFrame({ eventTime }));
+                if (!isRoutedLiveInputWithheld(deps.getTrackStoreState(), getTargetTrackId())) {
+                    // Reach the instrument voice through the one expression surface the
+                    // scheduled path also uses (audit MD-2).
+                    applyHeldNoteExpression(noteData, resolveInputDispatchFrame({ eventTime }));
+                }
             }
         }
 );

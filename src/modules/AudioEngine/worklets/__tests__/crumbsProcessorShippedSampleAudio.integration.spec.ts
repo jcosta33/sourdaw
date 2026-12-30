@@ -268,4 +268,58 @@ describe('shipped Crumbs sample commit and audio', () => {
         send(target, { type: 'noteOff', note: 67 });
         expect(renderLastFrame()).toBe(0);
     });
+
+    it('keeps a same-channel same-pitch source sounding when another source releases its voice', async () => {
+        const { registry } = installWorkletGlobals<CrumbsProcessorLike>();
+        await import('../crumbsProcessor');
+        const Processor = registry.get('crumbs-processor');
+        if (!Processor) {
+            throw new Error('The production Crumbs processor did not register');
+        }
+        processor = new Processor({ processorOptions: { wasmModule } });
+        const target = processor;
+        send(target, { type: 'init' });
+        send(target, { type: 'param', name: 'attack', value: 0 });
+        send(target, { type: 'param', name: 'release', value: 0 });
+        send(target, {
+            type: 'loadSample',
+            loadToken: 1,
+            data: new Float32Array(4096).fill(0.25),
+            channels: 1,
+            sampleRate: SAMPLE_RATE,
+        });
+        expect(target.port.postMessage).toHaveBeenCalledWith({
+            type: 'sampleLoaded',
+            loadToken: 1,
+            droppedWrites: 0,
+        });
+
+        function renderLastFrame() {
+            const output = makeChannels(2, FRAMES);
+            expect(target.process([], [output])).toBe(true);
+            return output[0]?.[FRAMES - 1] ?? 0;
+        }
+
+        send(target, { type: 'noteOn', note: 60, velocity: 100, channel: 3, voiceId: 101 });
+        const oneSource = renderLastFrame();
+        expect(oneSource).toBeGreaterThan(0.05);
+        send(target, { type: 'noteOff', note: 60, channel: 3, voiceId: 101 });
+        expect(renderLastFrame()).toBe(0);
+
+        // Two sources play the same pitch on the same MIDI channel. The note
+        // data is identical, so only the source-owned voice identity can tell
+        // their releases apart.
+        send(target, { type: 'noteOn', note: 60, velocity: 100, channel: 3, voiceId: 101 });
+        send(target, { type: 'noteOn', note: 60, velocity: 100, channel: 3, voiceId: 202 });
+        const bothSources = renderLastFrame();
+        expect(bothSources).toBeGreaterThan(oneSource * 1.5);
+
+        send(target, { type: 'noteOff', note: 60, channel: 3, voiceId: 101 });
+        const remainingSource = renderLastFrame();
+        expect(remainingSource).toBeGreaterThan(oneSource * 0.5);
+        expect(remainingSource).toBeLessThan(bothSources);
+
+        send(target, { type: 'noteOff', note: 60, channel: 3, voiceId: 202 });
+        expect(renderLastFrame()).toBe(0);
+    });
 });

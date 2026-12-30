@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
+import { createWebMidiNoteKey, type ActiveNoteData } from '../../../models/WebMidiTypes';
+import { activeNotes } from '../../../repositories/webMidi/state';
+
 type InstrumentSnapshot = Readonly<{
     id: string;
     devices: readonly Readonly<{ id: string; type: string }>[];
@@ -162,10 +165,30 @@ import * as subject from '../initWebMidi';
 
 const getTrackStripMock = vi.fn();
 
+function heldCrumbsNote(
+    trackId: string,
+    channel: number,
+    voiceId: number,
+    instrumentTrackId = 'destination'
+): ActiveNoteData {
+    return {
+        startTime: 0,
+        startBeat: 0,
+        channel,
+        note: 60,
+        trackId,
+        instrumentTrackId,
+        voiceId,
+        crumbsDeviceId: 'crumbs',
+    };
+}
+
 describe('initWebMidi', () => {
     beforeEach(() => {
         getTrackStripMock.mockReset();
-        injectDependencies(subject.initWebMidi, { audioEngine: { getTrackStrip: getTrackStripMock } });
+        injectDependencies(subject.initWebMidi, {
+            audioEngine: { context: { currentTime: 0 }, getTrackStrip: getTrackStripMock },
+        });
         Container.set(WebMidiEventBus, { on: eventBusOnMock, emit: eventBusEmitMock });
         disposeWebMidiSubscriptions();
         initializeWebMidiMock.mockClear();
@@ -185,6 +208,7 @@ describe('initWebMidi', () => {
     });
 
     afterEach(() => {
+        activeNotes.clear();
         disposeWebMidiSubscriptions();
     });
 
@@ -459,5 +483,100 @@ describe('initWebMidi', () => {
 
         expect(setMidiInputTrackMock).toHaveBeenCalledTimes(1);
         expect(releaseHeldYeastVoicesMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases only the muted source voice while another source held at the same pitch survives', async () => {
+        let trackSubscription: ((state: unknown) => void) | undefined;
+        trackStoreSubscribeMock.mockImplementation((callback: (state: unknown) => void) => {
+            trackSubscription = callback;
+            return () => {};
+        });
+        eventBusOnMock.mockImplementation(() => () => {});
+        const noteOff = vi.fn();
+        getTrackStripMock.mockReturnValue({
+            deviceNodes: [{ deviceId: 'crumbs', crumbsControls: { noteOff } }],
+        });
+        const sourceA = heldCrumbsNote('source-a', 3, 101);
+        const sourceB = heldCrumbsNote('source-b', 4, 202);
+        activeNotes.set(createWebMidiNoteKey(3, 60), sourceA);
+        activeNotes.set(createWebMidiNoteKey(4, 60), sourceB);
+        await subject.initWebMidi();
+
+        trackSubscription?.({
+            selectedTrackId: 'source-a',
+            tracks: [
+                { id: 'source-a', kind: 'midi', muted: true, midiOutputTrackId: 'destination', devices: [] },
+                { id: 'source-b', kind: 'midi', muted: false, midiOutputTrackId: 'destination', devices: [] },
+                { id: 'destination', kind: 'midi', devices: [] },
+            ],
+        });
+
+        expect(noteOff).toHaveBeenCalledExactlyOnceWith(60, undefined, 3, 101);
+        expect(activeNotes.get(createWebMidiNoteKey(3, 60))).toBe(sourceA);
+        expect(activeNotes.get(createWebMidiNoteKey(4, 60))).toBe(sourceB);
+    });
+
+    it('releases only the source voice whose route was removed while another source survives', async () => {
+        let trackSubscription: ((state: unknown) => void) | undefined;
+        trackStoreSubscribeMock.mockImplementation((callback: (state: unknown) => void) => {
+            trackSubscription = callback;
+            return () => {};
+        });
+        eventBusOnMock.mockImplementation(() => () => {});
+        const noteOff = vi.fn();
+        getTrackStripMock.mockReturnValue({
+            deviceNodes: [{ deviceId: 'crumbs', crumbsControls: { noteOff } }],
+        });
+        const sourceA = heldCrumbsNote('source-a', 3, 101, 'destination-a');
+        const sourceB = heldCrumbsNote('source-b', 4, 202, 'destination-b');
+        activeNotes.set(createWebMidiNoteKey(3, 60), sourceA);
+        activeNotes.set(createWebMidiNoteKey(4, 60), sourceB);
+        await subject.initWebMidi();
+
+        trackSubscription?.({
+            selectedTrackId: 'source-a',
+            tracks: [
+                { id: 'source-a', kind: 'midi', devices: [] },
+                { id: 'source-b', kind: 'midi', midiOutputTrackId: 'destination-b', devices: [] },
+                { id: 'destination-a', kind: 'midi', devices: [] },
+                { id: 'destination-b', kind: 'midi', devices: [] },
+            ],
+        });
+
+        expect(noteOff).toHaveBeenCalledExactlyOnceWith(60, undefined, 3, 101);
+        expect(activeNotes.get(createWebMidiNoteKey(3, 60))).toBe(sourceA);
+        expect(activeNotes.get(createWebMidiNoteKey(4, 60))).toBe(sourceB);
+    });
+
+    it('releases only the source voice whose routed destination was disabled', async () => {
+        let trackSubscription: ((state: unknown) => void) | undefined;
+        trackStoreSubscribeMock.mockImplementation((callback: (state: unknown) => void) => {
+            trackSubscription = callback;
+            return () => {};
+        });
+        eventBusOnMock.mockImplementation(() => () => {});
+        const noteOff = vi.fn();
+        getTrackStripMock.mockReturnValue({
+            deviceNodes: [{ deviceId: 'crumbs', crumbsControls: { noteOff } }],
+        });
+        const sourceA = heldCrumbsNote('source-a', 3, 101, 'destination-a');
+        const sourceB = heldCrumbsNote('source-b', 4, 202, 'destination-b');
+        activeNotes.set(createWebMidiNoteKey(3, 60), sourceA);
+        activeNotes.set(createWebMidiNoteKey(4, 60), sourceB);
+        await subject.initWebMidi();
+
+        trackSubscription?.({
+            selectedTrackId: 'source-a',
+            tracks: [
+                { id: 'source-a', kind: 'midi', midiOutputTrackId: 'destination-a', devices: [] },
+                { id: 'source-b', kind: 'midi', midiOutputTrackId: 'destination-b', devices: [] },
+                { id: 'destination-a', kind: 'midi', disabled: true, devices: [] },
+                { id: 'destination-b', kind: 'midi', devices: [] },
+            ],
+        });
+
+        expect(noteOff).toHaveBeenCalledExactlyOnceWith(60, undefined, 3, 101);
+        expect(activeNotes.get(createWebMidiNoteKey(3, 60))).toBe(sourceA);
+        expect(activeNotes.get(createWebMidiNoteKey(4, 60))).toBe(sourceB);
     });
 });

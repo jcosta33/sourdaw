@@ -3453,4 +3453,215 @@ describe('handleWebMidiNoteOn', () => {
             expect(nodes.receiverVoice.noteOff).not.toHaveBeenCalled();
         });
     });
+
+    describe('MIDI output track routing', () => {
+        const routedState = (options: {
+            sourceMuted?: boolean;
+            sourceDisabled?: boolean;
+            destinationType?: string;
+            externalInstanceId?: string;
+        } = {}) => ({
+            tracks: [
+                {
+                    id: 'source-track',
+                    kind: 'midi' as const,
+                    midiOutputTrackId: 'dest-track',
+                    devices: [],
+                    clips: [],
+                    muted: options.sourceMuted ?? false,
+                    disabled: options.sourceDisabled ?? false,
+                },
+                {
+                    id: 'dest-track',
+                    kind: 'midi' as const,
+                    midiOutputTrackId: null,
+                    devices: [
+                        {
+                            id: 'dest-instrument',
+                            type: options.destinationType ?? 'builtin-crumbs',
+                            bypassed: false,
+                            parameterValues: {},
+                            ...(options.externalInstanceId === undefined
+                                ? {}
+                                : { externalInstanceId: options.externalInstanceId }),
+                        },
+                    ],
+                    clips: [],
+                },
+            ],
+            selectedTrackId: 'source-track',
+        });
+
+        it('sends a routed note to the destination Crumbs with a source-owned voice identity', async () => {
+            target_track_id.value = 'source-track';
+            const crumbsNoteOn = vi.fn();
+            ensure_track_strip.mockReturnValue({
+                gainNode: { id: 'dest-gain' },
+                deviceNodes: [
+                    {
+                        deviceId: 'dest-instrument',
+                        type: 'builtin-crumbs',
+                        ready: true,
+                        crumbsControls: { ready: true, noteOn: crumbsNoteOn },
+                    },
+                ],
+            });
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => routedState(),
+                    getSynthParamsForTrack: vi.fn(),
+                })
+            );
+
+            await fn(2, 60, 100);
+
+            expect(ensure_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
+            expect(crumbsNoteOn).toHaveBeenCalledExactlyOnceWith(
+                60,
+                100,
+                LIVE_DISPATCH_FRAME,
+                2,
+                expect.any(Number)
+            );
+            const voiceId = crumbsNoteOn.mock.calls[0]?.[4];
+            const held = activeNotes.get(createWebMidiNoteKey(2, 60));
+            expect(held?.trackId).toBe('source-track');
+            expect(held?.instrumentTrackId).toBe('dest-track');
+            expect(held?.voiceId).toBe(voiceId);
+            expect(held?.crumbsDeviceId).toBe('dest-instrument');
+        });
+
+        it('routes a native carried Crumbs note to the destination with its source identity', async () => {
+            target_track_id.value = 'source-track';
+            const sendNativeLiveMidiNote = vi.fn(async (_input: { voiceId?: number }) => true);
+            ensure_track_strip.mockReturnValue({ gainNode: { id: 'dest-gain' }, deviceNodes: [] });
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => routedState(),
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: (type: string) => type === 'builtin-crumbs',
+                    sendNativeLiveMidiNote,
+                })
+            );
+
+            await fn(2, 60, 100);
+
+            expect(ensure_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
+            expect(sendNativeLiveMidiNote).toHaveBeenCalledExactlyOnceWith({
+                trackId: 'dest-track',
+                deviceId: 'dest-instrument',
+                note: 60,
+                velocity: 100,
+                channel: 2,
+                voiceId: expect.any(Number),
+                isNoteOn: true,
+            });
+            const held = activeNotes.get(createWebMidiNoteKey(2, 60));
+            expect(held?.nativeVoiceId).toBe(sendNativeLiveMidiNote.mock.calls[0]?.[0]?.voiceId);
+        });
+
+        it('routes a live note to a hosted destination instead of the source track', async () => {
+            target_track_id.value = 'source-track';
+            const sendNativeLiveMidiNote = vi.fn(async (_input: { voiceId?: number }) => true);
+            ensure_track_strip.mockReturnValue({ gainNode: { id: 'dest-gain' }, deviceNodes: [] });
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () =>
+                        routedState({
+                            destinationType: 'external-plugin',
+                            externalInstanceId: 'planned-instance-1',
+                        }),
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: () => false,
+                    sendNativeLiveMidiNote,
+                })
+            );
+
+            await fn(0, 64, 90);
+
+            expect(sendNativeLiveMidiNote).toHaveBeenCalledExactlyOnceWith({
+                trackId: 'dest-track',
+                deviceId: 'dest-instrument',
+                note: 64,
+                velocity: 90,
+                channel: 0,
+                isNoteOn: true,
+            });
+        });
+
+        it.each(['muted', 'disabled'] as const)(
+            'withholds a routed note-on from a %s source but keeps its held note for key-up',
+            async (withheldField) => {
+                target_track_id.value = 'source-track';
+                const getSynthParamsForTrack = vi.fn();
+                const sendNativeLiveMidiNote = vi.fn(async (_input: { voiceId?: number }) => true);
+                const fn = handleWebMidiNoteOn._factory(
+                    make_dependencies({
+                        getSynthParamsForTrack,
+                        sendNativeLiveMidiNote,
+                        getTrackStoreState: () =>
+                            routedState(withheldField === 'muted' ? { sourceMuted: true } : { sourceDisabled: true }),
+                    })
+                );
+
+                await fn(2, 60, 100);
+
+                expect(ensure_track_strip).not.toHaveBeenCalled();
+                expect(getSynthParamsForTrack).not.toHaveBeenCalled();
+                expect(sendNativeLiveMidiNote).not.toHaveBeenCalled();
+                const held = activeNotes.get(createWebMidiNoteKey(2, 60));
+                expect(held?.trackId).toBe('source-track');
+                expect(held?.instrumentTrackId).toBe('dest-track');
+                expect(held?.crumbsDeviceId).toBeUndefined();
+                expect(held?.nativeDeviceId).toBeUndefined();
+            }
+        );
+
+        it.each([
+            [
+                'a missing destination',
+                [
+                    {
+                        id: 'source-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: 'missing-track',
+                        devices: [],
+                        clips: [],
+                    },
+                ],
+            ],
+            [
+                'a routing cycle',
+                [
+                    {
+                        id: 'source-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: 'hop-track',
+                        devices: [],
+                        clips: [],
+                    },
+                    {
+                        id: 'hop-track',
+                        kind: 'midi' as const,
+                        midiOutputTrackId: 'source-track',
+                        devices: [],
+                        clips: [],
+                    },
+                ],
+            ],
+        ])('plays nothing for %s and leaves active notes empty', async (_case, tracks) => {
+            target_track_id.value = 'source-track';
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => ({ tracks, selectedTrackId: 'source-track' }),
+                })
+            );
+
+            await fn(2, 60, 100);
+
+            expect(ensure_track_strip).not.toHaveBeenCalled();
+            expect(activeNotes.size).toBe(0);
+            expect(channelToNote.size).toBe(0);
+        });
+    });
 });

@@ -33,6 +33,8 @@ export type NativeLiveMidiNote = Readonly<{
     velocity: number;
     /** MIDI channel, as the engine addresses it: `0` through `15`. */
     channel: number;
+    /** Source-owned voice identity for a destination whose voices are not addressed by channel alone. */
+    voiceId?: number;
     isNoteOn: boolean;
 }>;
 
@@ -48,6 +50,7 @@ export function sendNativeLiveMidiNote(input: NativeLiveMidiNote): Promise<boole
             note: input.note,
             velocity: input.velocity,
             channel: input.channel,
+            ...(input.voiceId === undefined ? {} : { voiceId: input.voiceId }),
             isNoteOn: input.isNoteOn,
         };
         await backend.apply({ schemaVersion: 1, commands: [command] });

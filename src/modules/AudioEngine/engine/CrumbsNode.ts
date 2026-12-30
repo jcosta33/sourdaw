@@ -28,8 +28,8 @@ export type CrumbsNodeResult = {
      * placement. All four slots are `number`, so nothing but this signature
      * holds the distinction.
      */
-    noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
-    noteOff: (note: number, sampleFrame?: number) => void;
+    noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
+    noteOff: (note: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
     startPadAudition: (note: number, velocity: number) => (() => void) | undefined;
     allNotesOff: () => void;
     allSoundOff: () => void;
@@ -121,18 +121,41 @@ export async function createCrumbsNode(
     // `prepareOfflineCrumbs` for a render). Nothing is loaded eagerly here:
     // which sample a device plays is project state, not a node default.
 
-    // `channel` is accepted and dropped: `CrumbsEngine` allocates and releases
-    // voices by pitch and has no MPE member-channel concept, which is also why
-    // Crumbs sounds no expression. Taking the parameter keeps the melodic slot
-    // order intact for callers that pass it.
-    const noteOn = (note: number, velocity: number, sampleFrame?: number, _channel?: number): void => {
+    const noteOn = (note: number, velocity: number, sampleFrame?: number, channel?: number, voiceId?: number): void => {
         if (!bypassed) {
-            node.port.postMessage({ type: 'noteOn', note, velocity, sampleFrame });
+            const message: {
+                type: 'noteOn';
+                note: number;
+                velocity: number;
+                sampleFrame?: number;
+                channel?: number;
+                voiceId?: number;
+            } = { type: 'noteOn', note, velocity, sampleFrame };
+            if (channel !== undefined) {
+                message.channel = channel;
+            }
+            if (voiceId !== undefined) {
+                message.voiceId = voiceId;
+            }
+            node.port.postMessage(message);
         }
     };
 
-    const noteOff = (note: number, sampleFrame?: number): void => {
-        node.port.postMessage({ type: 'noteOff', note, sampleFrame });
+    const noteOff = (note: number, sampleFrame?: number, channel?: number, voiceId?: number): void => {
+        const message: {
+            type: 'noteOff';
+            note: number;
+            sampleFrame?: number;
+            channel?: number;
+            voiceId?: number;
+        } = { type: 'noteOff', note, sampleFrame };
+        if (channel !== undefined) {
+            message.channel = channel;
+        }
+        if (voiceId !== undefined) {
+            message.voiceId = voiceId;
+        }
+        node.port.postMessage(message);
     };
 
     const startPadAudition = (note: number, velocity: number): (() => void) | undefined => {

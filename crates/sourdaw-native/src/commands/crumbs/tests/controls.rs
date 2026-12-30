@@ -208,6 +208,7 @@ fn pad_audition_release_preserves_equal_pitch_voices_in_the_native_mix() {
         absolute_occurrence_index: 0,
         articulation_id: None,
         message: daw_engine::plugin_slot::MidiChannelMessage::Note,
+        voice_id: None,
     };
     renderer
         .push(GraphCommand::SendMidiNote(plugin_id, ordinary_note))
@@ -216,6 +217,7 @@ fn pad_audition_release_preserves_equal_pitch_voices_in_the_native_mix() {
         note: 67,
         velocity: 16,
         ..ordinary_note
+        voice_id: None,
     };
     renderer
         .push(GraphCommand::SendMidiNote(plugin_id, different_pitch))
@@ -237,6 +239,7 @@ fn pad_audition_release_preserves_equal_pitch_voices_in_the_native_mix() {
                 is_note_on: false,
                 velocity: 0,
                 ..ordinary_note
+                voice_id: None,
             },
         ))
         .unwrap();
@@ -261,6 +264,7 @@ fn pad_audition_release_preserves_equal_pitch_voices_in_the_native_mix() {
                 is_note_on: false,
                 velocity: 0,
                 ..different_pitch
+                voice_id: None,
             },
         ))
         .unwrap();

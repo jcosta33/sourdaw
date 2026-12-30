@@ -125,8 +125,15 @@ function toScheduledPadParamIds(
 export type ToasterNodeResult = {
     workletNode: AudioWorkletNode;
     outputNode: GainNode;
-    noteOn: (pad: number, velocity: number, midiNote?: number, sampleFrame?: number) => void;
-    noteOff: (pad: number, sampleFrame?: number) => void;
+    noteOn: (
+        pad: number,
+        velocity: number,
+        midiNote?: number,
+        sampleFrame?: number,
+        channel?: number,
+        voiceId?: number
+    ) => void;
+    noteOff: (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
     scheduleHit: (input: ScheduleToasterHitInput) => void;
     cancelScheduled: () => void;
     allNotesOff: () => void;
@@ -308,19 +315,40 @@ export async function createToasterNode(
     return {
         workletNode: node,
         outputNode,
-        noteOn(pad: number, velocity: number, midiNote: number = 60, sampleFrame?: number) {
+        noteOn(
+            pad: number,
+            velocity: number,
+            midiNote: number = 60,
+            sampleFrame?: number,
+            channel?: number,
+            voiceId?: number
+        ) {
             if (!bypassed) {
-                postNote({
+                const message: ToasterNoteMessage = {
                     type: 'noteOn',
                     pad,
                     velocity: Math.min(127, Math.max(0, velocity)),
                     note: midiNote,
                     sampleFrame,
-                });
+                };
+                if (channel !== undefined) {
+                    message.channel = channel;
+                }
+                if (voiceId !== undefined) {
+                    message.voiceId = voiceId;
+                }
+                postNote(message);
             }
         },
-        noteOff(pad: number, sampleFrame?: number) {
-            postNote({ type: 'noteOff', pad, sampleFrame });
+        noteOff(pad: number, sampleFrame?: number, channel?: number, voiceId?: number) {
+            const message: ToasterNoteMessage = { type: 'noteOff', pad, sampleFrame };
+            if (channel !== undefined) {
+                message.channel = channel;
+            }
+            if (voiceId !== undefined) {
+                message.voiceId = voiceId;
+            }
+            postNote(message);
         },
         scheduleHit({ pad, velocity, midiNote = 60, sampleFrame, padParams, fillCondition }) {
             if (bypassed) {

@@ -47,10 +47,12 @@ fn a_grand_boule_note_on_and_render_allocate_nothing() {
         frame_offset: 0,
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     };
     let release = MidiNoteEvent {
         is_note_on: false,
         ..note
+        voice_id: None,
     };
 
     let mut diagnostics = ActiveMidiRtDiagnostics::new();
@@ -185,10 +187,12 @@ fn a_grand_boule_control_change_allocates_nothing() {
         frame_offset: 0,
         articulation_id: None,
         message: MidiChannelMessage::Note,
+        voice_id: None,
     };
     let release = MidiNoteEvent {
         is_note_on: false,
         ..note
+        voice_id: None,
     };
     let control = |controller: u8, value: u8| MidiControlEvent {
         controller,
@@ -288,14 +292,17 @@ fn a_grand_boule_scheduled_controller_allocates_nothing() {
         frame_offset: 0,
         message: MidiChannelMessage::Note,
         articulation_id: None,
+        voice_id: None,
     };
     let release = MidiNoteEvent {
         is_note_on: false,
         ..note
+        voice_id: None,
     };
     let cc = |controller: u8, value: u8, offset: u32| MidiNoteEvent {
         frame_offset: offset,
         ..MidiNoteEvent::channel_message(9, MidiChannelMessage::ControlChange { controller, value })
+        voice_id: None,
     };
 
     let mut held = GrandBouleBody::new(48_000.0);

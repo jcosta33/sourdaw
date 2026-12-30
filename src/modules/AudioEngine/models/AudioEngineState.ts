@@ -289,8 +289,15 @@ export type BuiltinDeviceNode = {
     /** Controls for the Toaster drum machine (MIDI + param updates via MessagePort) */
     toasterControls?: {
         ready: boolean;
-        noteOn: (pad: number, velocity: number, midiNote?: number, sampleFrame?: number) => void;
-        noteOff: (pad: number, sampleFrame?: number) => void;
+        noteOn: (
+            pad: number,
+            velocity: number,
+            midiNote?: number,
+            sampleFrame?: number,
+            channel?: number,
+            voiceId?: number
+        ) => void;
+        noteOff: (pad: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
         scheduleHit: (hit: ToasterScheduledHit) => void;
         cancelScheduled: () => void;
         allNotesOff: () => void;
@@ -352,15 +359,16 @@ export type BuiltinDeviceNode = {
      *
      * No `noteExpression`: `CrumbsEngine` has no per-note bend, pressure or
      * timbre path, so Crumbs sounds no expression in `LiveNoteControlsByDeviceType` and the
-     * editor never offers those lanes for it. `channel` is accepted on
-     * `noteOn`/`noteOff` only because the shared worklet-synth scheduling path
-     * passes it positionally; the engine releases by pitch.
+     * editor never offers those lanes for it. `channel` scopes scheduled
+     * notes by their MIDI channel, and `voiceId` scopes a live source-owned
+     * voice at the same pitch and channel; a release without either keeps the
+     * legacy pitch-wide behaviour.
      */
     crumbsControls?: {
         ready: boolean;
         startPadAudition: (note: number, velocity: number) => (() => void) | undefined;
-        noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number) => void;
-        noteOff: (note: number, sampleFrame?: number, channel?: number) => void;
+        noteOn: (note: number, velocity: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
+        noteOff: (note: number, sampleFrame?: number, channel?: number, voiceId?: number) => void;
         allNotesOff: () => void;
         setParam: (name: string, value: number) => void;
         setMode: (mode: string) => void;

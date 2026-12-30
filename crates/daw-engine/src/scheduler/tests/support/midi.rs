@@ -149,6 +149,7 @@ pub(in crate::scheduler) const LIVE_CHANNEL: i16 = 5;
 pub(in crate::scheduler) fn live_note_on(note: u8) -> MidiNoteEvent {
     MidiNoteEvent {
         channel: LIVE_CHANNEL,
+        voice_id: None,
         ..note_on(note)
     }
 }
@@ -157,6 +158,7 @@ pub(in crate::scheduler) fn live_note_on(note: u8) -> MidiNoteEvent {
 pub(in crate::scheduler) fn live_note_off(note: u8) -> MidiNoteEvent {
     MidiNoteEvent {
         is_note_on: false,
+        voice_id: None,
         ..live_note_on(note)
     }
 }

@@ -1487,3 +1487,113 @@ describe('handleWebMidiCC passing a controller through to a hosted instrument (#
         expect(send_native_live_midi_channel).not.toHaveBeenCalled();
     });
 });
+
+describe('handleWebMidiCC routed live input', () => {
+    beforeEach(() => {
+        resetLiveInputDispatchFrameFloor();
+        activeNotes.clear();
+        channelToNote.clear();
+        resetChannelControllerState();
+        apply_note_expression.mockClear();
+        mpe_enabled.value = false;
+        target_track_id.value = null;
+        send_native_live_midi_control.mockClear();
+        get_track_strip.mockReset();
+    });
+
+    it('routes a pedal to the routed destination instrument track', () => {
+        target_track_id.value = 'source-track';
+        const set_sustain = vi.fn();
+        get_track_strip.mockReturnValue({
+            deviceNodes: [
+                {
+                    deviceId: 'gb-dest',
+                    type: 'grand-boule',
+                    grandBouleControls: {
+                        ready: true,
+                        setSustain: set_sustain,
+                        setSostenuto: vi.fn(),
+                        setUnaCorda: vi.fn(),
+                    },
+                },
+            ],
+        });
+        const sendNative = vi.fn(async () => true);
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'source-track',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            devices: [],
+                            clips: [],
+                        },
+                        {
+                            id: 'dest-track',
+                            kind: 'midi',
+                            devices: [{ id: 'gb-dest', type: 'grand-boule' }],
+                            clips: [],
+                        },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+                sendNativeLiveMidiControl: sendNative,
+            })
+        );
+
+        fn(0, 64, 100);
+
+        expect(get_track_strip).toHaveBeenCalledWith('dest-track');
+        expect(get_track_strip).not.toHaveBeenCalledWith('source-track');
+        expect(set_sustain).toHaveBeenCalledOnce();
+        expect(set_sustain.mock.calls[0]?.[0]).toBeCloseTo(100 / 127);
+        expect(set_sustain.mock.calls[0]?.[1]).toBe(LIVE_DISPATCH_FRAME);
+        expect(sendNative).toHaveBeenCalledExactlyOnceWith({
+            trackId: 'dest-track',
+            deviceId: 'gb-dest',
+            controller: 64,
+            value: 100,
+            channel: 0,
+        });
+    });
+
+    it('records slide but withholds MPE expression while a routed source is muted', () => {
+        mpe_enabled.value = true;
+        target_track_id.value = 'source-track';
+        const key = createWebMidiNoteKey(2, 60);
+        activeNotes.set(key, {
+            channel: 2,
+            note: 60,
+            trackId: 'source-track',
+            instrumentTrackId: 'dest-track',
+            startTime: 0,
+            startBeat: 0,
+        });
+        channelToNote.set(2, key);
+        const fn = handleWebMidiCC._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({
+                    tracks: [
+                        {
+                            id: 'source-track',
+                            kind: 'midi',
+                            midiOutputTrackId: 'dest-track',
+                            muted: true,
+                            devices: [],
+                            clips: [],
+                        },
+                        { id: 'dest-track', kind: 'midi', devices: [], clips: [] },
+                    ],
+                    selectedTrackId: 'source-track',
+                }),
+            })
+        );
+
+        fn(2, 74, 80);
+
+        expect(apply_note_expression).not.toHaveBeenCalled();
+        expect(activeNotes.get(key)?.slide).toBe(80);
+    });
+});
