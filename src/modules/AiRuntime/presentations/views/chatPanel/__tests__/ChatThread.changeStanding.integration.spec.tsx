@@ -70,7 +70,9 @@ describe('chat change line after the change is applied', () => {
         fireEvent.click(undoKey);
 
         expect(await screen.findByText('Undone, your song is as it was')).toBeInTheDocument();
-        expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Change undone' }));
+        const undone = screen.getByRole('group', { name: 'Change undone' });
+        expect(document.activeElement).toBe(undone);
+        expect(fireEvent.keyDown(undone, { key: 'Backspace' })).toBe(false);
         expect(readTrack('track-keys')?.gain).toBe(1);
         expect(undoHistoryStore.value?.past).toEqual([]);
         expect(undoHistoryStore.value?.future).toHaveLength(1);
@@ -279,5 +281,6 @@ describe('chat change line after the change is applied', () => {
 
         const line = await screen.findByRole('group', { name });
         expect(document.activeElement).toBe(line);
+        expect(fireEvent.keyDown(line, { key: 'Delete' })).toBe(false);
     });
 });

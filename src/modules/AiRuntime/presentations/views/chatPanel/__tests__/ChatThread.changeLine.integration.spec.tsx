@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
@@ -69,6 +69,22 @@ describe('chat change line', () => {
         expect(message?.plainApplyReport).toBe(message?.content);
         expect(screen.queryByText(/Executed:/)).not.toBeInTheDocument();
         expect(container.textContent).not.toContain('track-');
+    });
+
+    it('claims Delete and Backspace on the line and its Undo key, and no other key', async () => {
+        await applyInChat([turnDownKeys]);
+        render(<ThreadHarness />);
+        const line = screen.getByRole('group', { name: 'Change applied' });
+        const undoKey = within(line).getByRole('button', { name: /^Undo/ });
+
+        // A dispatch returns false once a listener has called preventDefault, which the window shortcuts heed.
+        expect(fireEvent.keyDown(line, { key: 'Delete' })).toBe(false);
+        expect(fireEvent.keyDown(line, { key: 'Backspace', metaKey: true })).toBe(false);
+        expect(fireEvent.keyDown(undoKey, { key: 'Delete', shiftKey: true })).toBe(false);
+        expect(fireEvent.keyDown(undoKey, { key: 'Backspace' })).toBe(false);
+        expect(fireEvent.keyDown(line, { key: 'z', ctrlKey: true })).toBe(true);
+        expect(fireEvent.keyDown(undoKey, { key: ' ' })).toBe(true);
+        expect(fireEvent.keyDown(undoKey, { key: 'ArrowLeft' })).toBe(true);
     });
 
     it('draws a confirmed batch as an applied line with its Undo and no report', async () => {

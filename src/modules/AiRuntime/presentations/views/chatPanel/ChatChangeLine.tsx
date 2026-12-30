@@ -1,4 +1,4 @@
-import { type ReactElement, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '#/components/ui/button';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
@@ -147,6 +147,13 @@ function ChangeState({ line }: { line: ChangeLine }): ReactElement {
     return <p className="mt-[3px] text-text-tertiary">{FOOTNOTES[line.state]}</p>;
 }
 
+/** The window shortcuts delete the selection on these keys unless the focused element claims them. */
+function claimDestructiveKeys(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault();
+    }
+}
+
 export function ChatChangeLine({ line }: { line: ChangeLine }): ReactElement {
     return (
         <div
@@ -154,6 +161,7 @@ export function ChatChangeLine({ line }: { line: ChangeLine }): ReactElement {
             aria-label={LINE_NAMES[line.state]}
             data-change-line=""
             tabIndex={-1}
+            onKeyDown={claimDestructiveKeys}
             className={`-mx-[3px] rounded-sm px-[3px] text-xs leading-4 font-medium ${LINE_FOCUS_CLASS_NAME}`}
         >
             <ChangeState line={line} />
