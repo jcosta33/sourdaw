@@ -1,6 +1,5 @@
 //! `clap.gui`, X11 and embedded only: the editor is one blank child window
-//! inside the host's window. The packaged smoke opens it to prove that the
-//! handle the host passed is a window a plugin can really embed into.
+//! inside the host's window.
 //!
 //! libxcb is loaded at run time so that building this crate needs no X11
 //! development files. Every editor has its own connection, and requests whose
@@ -17,9 +16,6 @@ use libloading::Library;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{self, NonNull};
 
-/// The size the packaged smoke expects back. It differs from the shell's
-/// 800x600 placeholder, so reading it proves the answer came from this
-/// editor.
 const EDITOR_WIDTH: u16 = 640;
 const EDITOR_HEIGHT: u16 = 360;
 
@@ -433,7 +429,6 @@ unsafe extern "C" fn set_parent(plugin: *const clap_plugin, window: *const clap_
             // SAFETY: the host calls this on a live instance.
             let stored = unsafe { store_editor(plugin, Some(editor)) };
             if stored {
-                // The packaged smoke waits for this exact line.
                 report(format_args!("editor embedded in parent {handle:#x}"));
             }
             stored
