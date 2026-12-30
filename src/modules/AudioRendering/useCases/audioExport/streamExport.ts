@@ -299,10 +299,7 @@ function openStemSet(
     });
 }
 
-/** Storage precedes rendering; each borrowed render drains all targets before its owner continues. */
-export async function streamExport(input: StreamExportInput) {
-    const targets = 'targets' in input ? copyTargets(input.targets) : undefined;
-    const formatLists = targets?.map((target) => target.formats) ?? ('formats' in input ? [input.formats] : []);
+function assertShippedFormats(formatLists: readonly (readonly DeliveryFormat[])[]): void {
     if (
         formatLists.length === 0 ||
         formatLists.some(
@@ -311,6 +308,13 @@ export async function streamExport(input: StreamExportInput) {
     ) {
         throw new Error('Unsupported delivery format.');
     }
+}
+
+/** Storage precedes rendering; each borrowed render drains all targets before its owner continues. */
+export async function streamExport(input: StreamExportInput) {
+    const targets = 'targets' in input ? copyTargets(input.targets) : undefined;
+    const formatLists = targets?.map((target) => target.formats) ?? ('formats' in input ? [input.formats] : []);
+    assertShippedFormats(formatLists);
     validateWavLoudnessReportPlan({
         includeWavLoudnessReports: input.includeWavLoudnessReports,
         exportMode: input.exportMode,
