@@ -1580,6 +1580,42 @@ describe('createCanvasRenderer', () => {
         expect(drawn.map((clip) => clip.id)).toEqual(['var-on']);
         expect(drawn.map((clip) => clip.id)).not.toContain('var-off');
     });
+
+    describe('when a web font finishes loading', () => {
+        afterEach(() => {
+            Reflect.deleteProperty(document, 'fonts');
+        });
+
+        it('measures names again and redraws them, and not after dispose', () => {
+            const fonts = new EventTarget();
+            Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+            let pxPerCharacter = 1;
+            Object.assign(ctx, { measureText: (text: string) => ({ width: text.length * pxPerCharacter }) });
+            // The clip keeps the empty-track hint off the row, so the lane name is the only text.
+            const track = createTestTrack({
+                id: 't0',
+                index: 0,
+                clips: [createTestClip({ id: 'c0' })],
+                variationLanes: [{ id: 'a', name: 'Late Face', clips: [] }],
+            });
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            renderer.render(createTestModel({ tracks: [track] }));
+            fillTextLog.length = 0;
+
+            // The loaded face is wider, so the name no longer fits its row.
+            pxPerCharacter = 100;
+            fonts.dispatchEvent(new Event('loadingdone'));
+
+            expect(fillTextLog.map(({ text }) => text)).toEqual(['La\u2026']);
+
+            renderer.dispose();
+            fillTextLog.length = 0;
+            fonts.dispatchEvent(new Event('loadingdone'));
+
+            expect(fillTextLog).toEqual([]);
+        });
+    });
 });
 
 describe('createCanvasRenderer muted rows', () => {
