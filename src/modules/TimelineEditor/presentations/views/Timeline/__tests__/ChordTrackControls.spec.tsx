@@ -67,24 +67,20 @@ describe('ChordTrackControls', () => {
         }
     });
 
-    it('draws the key as on, with the lamp line, while harmonic following is on', () => {
-        render(controls(0, true));
+    it.each([true, false])('draws the key as idle, with no lamp line, while harmonic following is %s', (enabled) => {
+        render(controls(0, enabled));
 
-        expect(getOptionsKey(true)).toHaveClass('daw-key-on', 'daw-lamp-line');
-    });
-
-    it('draws the key as idle, with no lamp line, while harmonic following is off', () => {
-        render(controls(0, false));
-
-        expect(getOptionsKey(false)).not.toHaveClass('daw-key-on');
-        expect(getOptionsKey(false)).not.toHaveClass('daw-lamp-line');
+        expect(getOptionsKey(enabled)).toHaveClass('bg-timeline-chord-chip');
+        expect(getOptionsKey(enabled)).not.toHaveClass('daw-key-on');
+        expect(getOptionsKey(enabled)).not.toHaveClass('daw-lamp-line');
     });
 
     it.each([
-        ['draws the following dot while the picker is closed', false, 1],
-        ['draws no following dot while the picker keeps the key shown', true, 0],
-    ])('%s', (_name, showAddMenu, dots) => {
-        const { container } = render(controls(0, true, vi.fn(), showAddMenu));
+        ['draws the following dot while following is on and the picker is closed', true, false, 1],
+        ['draws no following dot while following is off', false, false, 0],
+        ['draws no following dot while the picker keeps the key shown', true, true, 0],
+    ])('%s', (_name, enabled, showAddMenu, dots) => {
+        const { container } = render(controls(0, enabled, vi.fn(), showAddMenu));
 
         expect(container.querySelectorAll('span.rounded-full[aria-hidden="true"]')).toHaveLength(dots);
     });

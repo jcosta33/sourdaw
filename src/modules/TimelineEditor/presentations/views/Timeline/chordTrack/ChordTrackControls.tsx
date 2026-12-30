@@ -118,8 +118,7 @@ export const ChordTrackControls = ({
                                 className={cn(
                                     'flex h-[18px] w-6 items-center justify-center rounded-[2px] text-text-secondary hover:text-text-primary',
                                     'opacity-0 group-hover/chords:opacity-100 group-focus-within/chords:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100',
-                                    // Without hover there is no dot, so the key's lamp is what says following is on.
-                                    enabled ? 'daw-key-on daw-lamp-line' : 'bg-timeline-chord-chip',
+                                    'bg-timeline-chord-chip',
                                     showAddMenu && 'opacity-100'
                                 )}
                                 aria-label={optionsName}
@@ -141,10 +140,11 @@ export const ChordTrackControls = ({
                 <TooltipContent side="top">{optionsName}</TooltipContent>
             </Tooltip>
             {enabled && !showAddMenu ? (
-                // After the key in the DOM so that it shows over it, until the key itself is shown.
+                // After the key in the DOM so that it shows over it. Without hover the key always shows, so the
+                // dot moves to its corner, clear of the icon.
                 <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit forced-colors:bg-[CanvasText] group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:hidden"
+                    className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit forced-colors:bg-[CanvasText] group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:right-px [@media(hover:none)]:top-px"
                 />
             ) : null}
             {showAddMenu ? (
