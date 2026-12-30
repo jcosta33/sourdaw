@@ -90,7 +90,8 @@ function admitsDefinition(
         keyTarget === 'deviceEditor' &&
         !allowedInInput &&
         definition.id !== 'editing.undo' &&
-        definition.id !== 'editing.redo'
+        definition.id !== 'editing.redo' &&
+        definition.id !== 'arrangement.loopFromSelection'
     ) {
         return false;
     }

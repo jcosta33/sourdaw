@@ -268,8 +268,11 @@ export const StepSequencer = ({
                                                     event.preventDefault();
                                                     onToggleStep(track.padIndex, stepIndex);
                                                 } else if (
-                                                    event.key === 'l' ||
-                                                    event.key === 'L' ||
+                                                    ((event.key === 'l' || event.key === 'L') &&
+                                                        !event.metaKey &&
+                                                        !event.ctrlKey &&
+                                                        !event.altKey &&
+                                                        !event.shiftKey) ||
                                                     event.key === 'ContextMenu'
                                                 ) {
                                                     event.preventDefault();

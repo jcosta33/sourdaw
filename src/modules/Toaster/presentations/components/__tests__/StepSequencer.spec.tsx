@@ -233,6 +233,36 @@ describe('StepSequencer — pointer interaction', () => {
     });
 });
 
+describe('StepSequencer keyboard shortcuts', () => {
+    it('keeps plain L for sound locks and lets modified L reach the global shortcut', () => {
+        const onKeyDown = vi.fn();
+        render(
+            <div onKeyDown={onKeyDown}>
+                <StepSequencer
+                    pattern={makePattern(1, 4)}
+                    pads={[makePad(0)]}
+                    currentStep={0}
+                    isPlaying={false}
+                    onToggleStep={vi.fn()}
+                    onSetVelocity={vi.fn()}
+                    onSetSoundLock={vi.fn()}
+                />
+            </div>
+        );
+
+        const cell = screen.getAllByRole('checkbox')[0]!;
+        cell.focus();
+        fireEvent.keyDown(cell, { key: 'l', metaKey: true });
+        fireEvent.keyDown(cell, { key: 'l', ctrlKey: true });
+        expect(onKeyDown).toHaveBeenCalledTimes(2);
+        expect(screen.queryByText('Sound Lock Engine')).toBeNull();
+
+        fireEvent.keyDown(cell, { key: 'l' });
+        expect(screen.getByText('Sound Lock Engine')).toBeTruthy();
+        expect(onKeyDown).toHaveBeenCalledTimes(3);
+    });
+});
+
 describe('StepSequencer — sound locks', () => {
     it('renders sound lock badge and accessible name with ", sound lock kick-808" when step has soundLock', () => {
         const pads = [makePad(0)];
