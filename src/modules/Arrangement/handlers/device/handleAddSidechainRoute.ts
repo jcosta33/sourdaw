@@ -4,6 +4,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type SidechainRouteSnapshot } from '../../events/arrangementTrackSnapshots';
+import { type Track } from '../../models/Track';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
@@ -71,7 +72,7 @@ function hasInvalidExplicitRouteFields(action: AddSidechainRouteAction): boolean
     );
 }
 
-function resolveRoute(action: AddSidechainRouteAction, tracks = getTrackStoreState()?.tracks): RouteResolution {
+function resolveRoute(action: AddSidechainRouteAction, tracks: readonly Track[] | undefined): RouteResolution {
     if (hasInvalidExplicitRouteFields(action)) {
         return { status: 'conflict' };
     }
@@ -140,7 +141,7 @@ function validateRoute(action: AddSidechainRouteAction, context?: HandlerValidat
             });
             return resolveRoute(action, tracks).status !== 'conflict';
         }
-        return resolveRoute(action).status !== 'conflict';
+        return resolveRoute(action, getTrackStoreState()?.tracks).status !== 'conflict';
     }
     return resolveClapDetectorRoute(action) !== null && !tracksAreProtected(action);
 }
@@ -183,7 +184,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         if (hasCompleteSnapshot(action)) {
             return;
         }
-        if (resolveRoute(action).status === 'conflict') {
+        if (resolveRoute(action, getTrackStoreState()?.tracks).status === 'conflict') {
             throw new Error('Sidechain route arguments conflict with current project state');
         }
     },
@@ -192,7 +193,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
             const route = resolveClapDetectorRoute(action);
             return route && !tracksAreProtected(action) ? addSidechainRouteSnapshot(route) : { status: 'conflict' };
         }
-        const resolution = resolveRoute(action);
+        const resolution = resolveRoute(action, getTrackStoreState()?.tracks);
         if (resolution.status === 'absent') {
             return { status: 'no-write' };
         }
@@ -205,7 +206,7 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
         if (action.payload.clapDetector !== undefined) {
             return describeClapDetectorRoute(action);
         }
-        const resolution = resolveRoute(action);
+        const resolution = resolveRoute(action, getTrackStoreState()?.tracks);
         if (resolution.status !== 'resolved') {
             return {
                 label: 'Add sidechain route',
@@ -227,7 +228,9 @@ export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
             },
         };
     },
-    isNoop: (action) => action.payload.clapDetector === undefined && resolveRoute(action).status === 'absent',
+    isNoop: (action) =>
+        action.payload.clapDetector === undefined &&
+        resolveRoute(action, getTrackStoreState()?.tracks).status === 'absent',
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

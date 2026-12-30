@@ -15,7 +15,7 @@ const SAMPLE_NAME = 'DCClar_stac_F2_v1_rr1_sum';
 /**
  * Open the Browser panel and select the Library tab. The Library tab defaults
  * to its "Folders" sub-tab, which renders the SampleLibrary LibraryBrowser
- * (Connect Folder / Search library / Show favorites only header controls).
+ * (Connect Folder / Show favorites only / Timbral spatial map header controls).
  */
 async function openLibraryTab(page: Page): Promise<void> {
     const browserPanel = page.getByRole('complementary', { name: 'Browser panel' });
@@ -42,14 +42,9 @@ test.describe('Sample Library favorites', () => {
         const browserPanel = page.getByRole('complementary', { name: 'Browser panel' });
 
         // The Library ships a seeded "Factory Samples" root whose files live in
-        // nested single-file folders. Searching from the root flattens every
-        // matching sample across the whole root into role="option" rows.
-        const searchToggle = browserPanel.getByRole('button', { name: 'Search library' });
-        await expect(searchToggle).toHaveAttribute('aria-pressed', 'false');
-        await searchToggle.click();
-        await expect(searchToggle).toHaveAttribute('aria-pressed', 'true');
-
-        const searchInput = browserPanel.getByPlaceholder('Search samples...');
+        // nested single-file folders. The panel's Search browser field flattens
+        // every matching sample across the whole root into role="option" rows.
+        const searchInput = browserPanel.getByRole('searchbox', { name: 'Search browser' });
         await expect(searchInput).toBeVisible();
         await searchInput.fill('808');
 
@@ -107,7 +102,7 @@ test.describe('Sample Library favorites', () => {
 
         const sampleRow = browserPanel.getByText(SAMPLE_NAME, { exact: true });
         await expect(sampleRow).toBeVisible();
-        await expect(browserPanel.getByText('1 samples')).toBeVisible();
+        await expect(browserPanel.getByText('1 sample')).toBeVisible();
 
         // The row's favorite star starts in its "Add" state; clicking flips the
         // same button to the "Remove" state.
