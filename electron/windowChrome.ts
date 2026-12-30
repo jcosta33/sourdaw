@@ -1,9 +1,18 @@
-import type { BrowserWindowConstructorOptions } from 'electron';
+import type { BrowserWindowConstructorOptions, Point } from 'electron';
 
 type WindowChromeOptions = Pick<
     BrowserWindowConstructorOptions,
     'frame' | 'titleBarOverlay' | 'titleBarStyle' | 'trafficLightPosition'
 >;
+
+/**
+ * The buttons are 14px high and stay that size, while the project bar's middle stands 25px from the window's top at
+ * 100% and moves with the interface size.
+ */
+export const getWindowButtonPosition = (displayScale: number): Point => ({
+    x: 20,
+    y: Math.round(25 * displayScale - 7),
+});
 
 /**
  * The window chrome contract, per platform.
@@ -19,8 +28,7 @@ export const getWindowChromeOptions = (platform: NodeJS.Platform): WindowChromeO
         return {
             titleBarOverlay: true,
             titleBarStyle: 'hiddenInset',
-            // Centres the traffic lights in the project bar, 14px in from its left edge.
-            trafficLightPosition: { x: 20, y: 18 },
+            trafficLightPosition: getWindowButtonPosition(1),
         };
     }
     if (platform === 'linux') {

@@ -54,18 +54,12 @@
     app-region: no-drag;
 }
 
-/*
- * macOS only: the native traffic lights are drawn over the app's own titlebar
- * band, so the row starts where the overlay ends. The `titlebar-area-*` env
- * values are populated whenever an overlay is present; the fallbacks cover a
- * context without one, such as the browser build sharing this stylesheet.
- */
 .desktop-titlebar-region--overlay {
     /*
-     * The free title-bar area begins as far past the last window button as the first button stands from the
-     * window's edge, 20px. Starting the row at the last button leaves its own padding as the gap.
+     * The system draws the window buttons: they end 80px from the window's edge at every interface size, and only
+     * the page scales.
      */
-    --window-buttons-inset: max(0px, env(titlebar-area-x, 0px) - 20px);
+    --window-buttons-inset: calc(80px / var(--display-scale, 1));
 
     margin-left: var(--window-buttons-inset);
     width: calc(min(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100%), 100%) - var(--window-buttons-inset));
