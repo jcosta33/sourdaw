@@ -12,17 +12,17 @@ import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER, YIELD_EVERY_N_NOTES }
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../../');
 
-const NATIVE_GRAPH_SOURCE = 'crates/sourdaw-native/src/commands/graph.rs';
+const NATIVE_GRAPH_OFFLINE_SOURCE = 'crates/sourdaw-native/src/commands/graph/offline.rs';
 const NATIVE_OFFLINE_SOURCE = 'crates/daw-engine/src/offline.rs';
 
 /** The native render's own one-shot bound, read out of the source the addon compiles. */
 function nativeOfflineRenderCeiling(): number {
-    const source = readFileSync(join(REPO_ROOT, NATIVE_GRAPH_SOURCE), 'utf8');
-    const expression = /^(?:pub(?:\([a-z]+\))? )?const MAX_OFFLINE_RENDER_FRAMES: usize = ([\d_ *]+);$/m.exec(
+    const source = readFileSync(join(REPO_ROOT, NATIVE_GRAPH_OFFLINE_SOURCE), 'utf8');
+    const expression = /^(?:pub(?:\([a-z: ]+\))? )?const MAX_OFFLINE_RENDER_FRAMES: usize = ([\d_ *]+);$/m.exec(
         source
     )?.[1];
     if (expression === undefined) {
-        throw new Error(`${NATIVE_GRAPH_SOURCE} no longer declares MAX_OFFLINE_RENDER_FRAMES as a product`);
+        throw new Error(`${NATIVE_GRAPH_OFFLINE_SOURCE} no longer declares MAX_OFFLINE_RENDER_FRAMES as a product`);
     }
     return expression
         .split('*')
@@ -32,10 +32,10 @@ function nativeOfflineRenderCeiling(): number {
 
 /** The fixed section size the native sectioned render replies in, read from the same source. */
 function nativeOfflineSectionFrames(): number {
-    const source = readFileSync(join(REPO_ROOT, NATIVE_GRAPH_SOURCE), 'utf8');
+    const source = readFileSync(join(REPO_ROOT, NATIVE_GRAPH_OFFLINE_SOURCE), 'utf8');
     const expression = /^(?:pub(?:\([a-z]+\))? )?const OFFLINE_SECTION_FRAMES: usize = ([\d_ *]+);$/m.exec(source)?.[1];
     if (expression === undefined) {
-        throw new Error(`${NATIVE_GRAPH_SOURCE} no longer declares OFFLINE_SECTION_FRAMES as a product`);
+        throw new Error(`${NATIVE_GRAPH_OFFLINE_SOURCE} no longer declares OFFLINE_SECTION_FRAMES as a product`);
     }
     return expression
         .split('*')
