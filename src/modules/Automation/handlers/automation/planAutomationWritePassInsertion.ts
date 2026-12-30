@@ -4,6 +4,8 @@ import { type AutomationPoint, type AutomationWritePassComp } from '../../models
 import { selectAutomationWritePassRegion } from '../../services/selectAutomationWritePassRegion';
 import { spliceAutomationWritePassPoints } from '../../services/spliceAutomationWritePassPoints';
 
+import { isRestorableAutomationPointSet } from './validateRangeWriteSessionEntries';
+
 type Insertion = Extract<Extract<AppAction, { type: 'insertAutomationLanePoints' }>['payload']['insertion'], { kind: 'recorded-pass-region' }>;
 
 export function planAutomationWritePassInsertion(
@@ -20,7 +22,9 @@ export function planAutomationWritePassInsertion(
         points: before, source: source.points, startBeat: insertion.startBeat, endBeat: insertion.endBeat,
         baseValue: comp.baseValue, pointId: (index) => `auto-point-${editId}-${index}`,
     });
-    if (!after) {
+    const occupied = new Set(before.flatMap((point) => point.id === undefined ? [] : [point.id]));
+    if (!after || !isRestorableAutomationPointSet(after) || after.some((point) =>
+        point.id?.startsWith(`auto-point-${editId}-`) && occupied.has(point.id))) {
         return null;
     }
     const retained = new Set(after);

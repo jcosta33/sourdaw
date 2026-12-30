@@ -27,6 +27,7 @@ type RestorablePayload = RestorePayload & {
 
 function isRestorablePayload(payload: RestorePayload): payload is RestorablePayload {
     return (
+        isRestoreAutomationLanePointsPayload(payload, true) &&
         typeof payload.laneId === 'string' &&
         payload.laneId.length > 0 &&
         isRestorablePointSet(payload.points) &&

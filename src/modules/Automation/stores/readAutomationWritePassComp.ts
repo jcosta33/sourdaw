@@ -1,7 +1,7 @@
 import { getConflicts, getObjectId } from '@automerge/automerge';
 
 import { detachAutomergeJsonValue } from '#/infra/store/storage/automergeStorageJsonValue';
-import { isRecord, valuesEqual } from '#/utils/structuralEquality';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type AutomationPoint, type AutomationWritePassComp } from '../models/Automation';
 import { isAutomationWritePassComp } from '../services/isAutomationWritePassComp';
@@ -29,11 +29,16 @@ export function readAutomationWritePassComp(
     if (first === undefined || states.length === 1) {
         return first;
     }
-    const points = Array.isArray(lane.points) ? lane.points : [];
-    const evidenced = states.filter((state) => state.editPoints.length > 0 &&
-        state.editPoints.every((expected) => points.some((point: unknown) =>
-            isRecord(point) && point.id === expected.id && valuesEqual(point, expected)
-        )));
+    const points = Array.isArray(lane.points) ? lane.points.filter(isPoint) : [];
+    const evidenced = states.filter((state) => {
+        const firstPoint = state.editPoints[0];
+        const lastPoint = state.editPoints.at(-1);
+        if (!firstPoint || !lastPoint) {
+            return false;
+        }
+        const actual = points.filter((point) => point.beat >= firstPoint.beat && point.beat <= lastPoint.beat);
+        return valuesEqual(actual, state.editPoints);
+    });
     const selected = evidenced.length === 1 ? evidenced[0] : undefined;
     const passes = new Map<string, AutomationWritePassComp['passes'][number]>();
     const ordered = selected === undefined ? states : [selected, ...states.filter((state) => state !== selected)];

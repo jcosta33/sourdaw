@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { reconcileCrdtSlot } from '#/infra/store/storage/reconcileCrdtSlot';
 
 import { type AutomationLane, type AutomationPoint, type AutomationWritePassComp, createAutomationLaneWithId } from '../../models/Automation';
+import { sampleStoredLaneCurve } from '../../services/sampleStoredLaneCurve';
 import { is_exact_automation_point } from '../automationStore';
 import { createAutomationWritePassStorageHooks } from '../createAutomationWritePassStorageHooks';
 import { readAutomationWritePassComp } from '../readAutomationWritePassComp';
@@ -64,6 +65,7 @@ describe('recorded automation source conflicts', () => {
         expect(projected?.passes.map((pass) => pass.id)).toEqual(['left', 'right']);
         const winner = rawPoints.some((entry) => entry.id === 'auto-point-left-0') ? 'left' : 'right';
         expect(projected?.selection).toEqual([{ passId: winner, startBeat: 2, endBeat: 8 }]);
+        expect(sampleStoredLaneCurve(rawPoints, 0, 4)).toBe(winner === 'left' ? 0.4 : 0.7);
         expect(raw.points).toEqual(rawPoints);
         expect(Object.keys(getConflicts(raw, 'writePassComp') ?? {})).toHaveLength(2);
     });
@@ -116,7 +118,7 @@ describe('recorded automation source conflicts', () => {
         const settled = change(edited, (document) => {
             apply(document, { lanes: [{ ...projected, writePassComp: chosen }] }, { lanes: [projected] });
         });
-        expect(Object.keys(getConflicts(settled.automation.lanes[0]!, 'writePassComp') ?? {})).toHaveLength(1);
+        expect(getConflicts(settled.automation.lanes[0]!, 'writePassComp')).toBeUndefined();
         expect(readAutomationWritePassComp(settled.automation.lanes[0]!, is_exact_automation_point)?.passes).toHaveLength(2);
     });
 
@@ -143,4 +145,38 @@ describe('recorded automation source conflicts', () => {
         expect(projected?.passes.map((pass) => pass.id)).toEqual(['new', 'shared']);
         expect(reopened.automation.lanes[0]!.points).not.toHaveLength(0);
     });
+
+    it.each(['reordered-jump', 'peer-interior', 'shared-witness'] as const)(
+        'does not attribute selection from an ambiguous %s witness',
+        (caseName) => {
+            const original = lane();
+            const base = from({ automation: { lanes: [original] } });
+            const leftComp = comp('left', 0.4);
+            leftComp.editPoints.splice(1, 0, point(2, 0.8, 'auto-point-left-jump'));
+            leftComp.passes[0]!.points = leftComp.editPoints;
+            const rightComp = comp('right', 0.7);
+            if (caseName === 'shared-witness') {
+                rightComp.editId = leftComp.editId;
+                rightComp.editPoints = structuredClone(leftComp.editPoints);
+            }
+            const left = change(clone(base), (document) => {
+                document.automation.lanes[0]!.writePassComp = leftComp;
+            });
+            const right = change(clone(base), (document) => {
+                document.automation.lanes[0]!.writePassComp = rightComp;
+            });
+            const merged = change(merge(left, right), (document) => {
+                const points = structuredClone(leftComp.editPoints);
+                if (caseName === 'reordered-jump') {
+                    [points[0], points[1]] = [points[1]!, points[0]!];
+                } else if (caseName === 'peer-interior') {
+                    points.splice(2, 0, point(5, 0.1, 'peer-point'));
+                }
+                document.automation.lanes[0]!.points = points;
+            });
+            const projected = readAutomationWritePassComp(merged.automation.lanes[0]!, is_exact_automation_point);
+            expect(projected?.selection).toEqual([]);
+            expect(projected?.passes).toHaveLength(2);
+        }
+    );
 });

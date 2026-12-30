@@ -106,6 +106,7 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
         pendingOwners.set(key, []);
     }
     const lastGestureBeat = points.length > 0 ? points[points.length - 1]!.beat : null;
+    const hasRecordedSamples = points.length > 0;
 
     // Where the overwrite begins. Latch honors the existing curve until its
     // *first touch* of this pass — the lane is suppressed only once a gesture
@@ -137,7 +138,7 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
         }
     }
 
-    if (mode === 'write' && session.passMode === 'write' && laneId && !session.lanePin && !session.touchGesture &&
+    if (mode === 'write' && session.passMode === 'write' && hasRecordedSamples && laneId && !session.lanePin && !session.touchGesture &&
         commitGainWritePass({ laneId, points, startBeat: heldFromBeat, endBeat })) {
         pendingPoints.set(key, []);
         pendingOwners.set(key, []);

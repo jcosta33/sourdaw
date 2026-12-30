@@ -43,7 +43,10 @@ export function commitGainWritePass({ laneId, points, startBeat, endBeat }: Inpu
             points: structuredClone(lane.points),
         });
     }
-    const pass = { id: passId, kind: 'recorded' as const, startBeat, endBeat, points: structuredClone(thinned) };
+    const precedingIndex = merged.findLastIndex((point) => point.beat < startBeat);
+    const followingIndex = merged.findIndex((point) => point.beat > endBeat);
+    const sourcePoints = merged.slice(Math.max(0, precedingIndex), followingIndex < 0 ? merged.length : followingIndex + 1);
+    const pass = { id: passId, kind: 'recorded' as const, startBeat, endBeat, points: structuredClone(sourcePoints) };
     passes.push(pass);
     const writePassComp = selectAutomationWritePassRegion(
         {

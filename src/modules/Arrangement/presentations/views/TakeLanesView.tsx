@@ -6,6 +6,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
+import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
 import { cn } from '#/utils/Styles/cn';
 
 import { type Take, type CompRegion } from '../../models/TakeLane';
@@ -20,9 +21,12 @@ import { getTakeLaneForTrack } from '../../useCases/comping/getTakeLaneForTrack'
 import { removeCompRegion } from '../../useCases/comping/removeCompRegion';
 import { selectTake } from '../../useCases/comping/selectTake';
 import { setCompRegion } from '../../useCases/comping/setCompRegion';
+import { GainAutomationPassRows } from './GainAutomationPassRows';
+import { type SoundingRange, type TakeRowProps } from './takeRowProps';
 
 const DEFAULT_LANE_STATE: TakeLaneStoreState = { lanes: [] };
 const DEFAULT_TRACK_STATE: TrackStoreState = { tracks: [], selectedTrackId: null };
+const DEFAULT_AUTOMATION_STATE: AutomationStoreState = { lanes: [] };
 
 type CompRegionOverlayProps = {
     region: CompRegion;
@@ -83,11 +87,6 @@ type TakeRowGesture = {
     startBeat: number;
 };
 
-type SoundingRange = {
-    startBeat: number;
-    endBeat: number;
-};
-
 /**
  * The region a swipe shows and commits: the swipe clamped to the part of the take that can sound, kept only
  * if what is left still meets the minimum span. Null when nothing that can sound is left to comp.
@@ -109,17 +108,6 @@ const resolveSwipeRegion = (
     return { startBeat, endBeat };
 };
 
-type TakeRowProps = {
-    take: Take;
-    minBeat: number;
-    maxBeat: number;
-    /** The take's extent within its source clip, the only part a swipe can comp. Null when no clip backs the take. */
-    sounding: SoundingRange | null;
-    isActive: boolean;
-    onPromote: () => void;
-    onCreateRegion: (startBeat: number, endBeat: number) => void;
-};
-
 const TakeRow = ({
     take,
     minBeat,
@@ -128,6 +116,8 @@ const TakeRow = ({
     isActive,
     onPromote,
     onCreateRegion,
+    promoteLabel,
+    selectedRegions = [],
 }: TakeRowProps): ReactElement => {
     const rowRef = useRef<HTMLDivElement>(null);
     const [drag, setDrag] = useState<TakeRowDragState | null>(null);
@@ -259,7 +249,7 @@ const TakeRow = ({
                                 : 'border-border-hairline text-muted-foreground hover:border-[var(--color-accent-mint)]'
                         )}
                         aria-pressed={isActive}
-                        aria-label={`Promote ${take.name} to main take`}
+                        aria-label={promoteLabel ?? `Promote ${take.name} to main take`}
                         onClick={(event) => {
                             event.stopPropagation();
                             onPromote();
@@ -268,7 +258,7 @@ const TakeRow = ({
                         {isActive ? <Check className="size-2.5" aria-hidden="true" /> : null}
                     </Button>
                 </TooltipTrigger>
-                <TooltipContent side="right">{isActive ? 'Active take' : 'Promote to main'}</TooltipContent>
+                <TooltipContent side="right">{promoteLabel ?? (isActive ? 'Active take' : 'Promote to main')}</TooltipContent>
             </Tooltip>
 
             <span className="w-24 shrink-0 truncate text-[10px] text-foreground/90" title={take.name}>
@@ -306,6 +296,17 @@ const TakeRow = ({
                         aria-hidden="true"
                     />
                 ) : null}
+                {selectedRegions.map((region) => (
+                    <div
+                        key={`${region.startBeat}-${region.endBeat}`}
+                        className="pointer-events-none absolute top-0 bottom-0 rounded-sm border border-[var(--color-accent-cyan)] bg-[var(--color-accent-cyan)]/20"
+                        style={{
+                            left: `${((region.startBeat - minBeat) / (maxBeat - minBeat)) * 100}%`,
+                            width: `${((region.endBeat - region.startBeat) / (maxBeat - minBeat)) * 100}%`,
+                        }}
+                        aria-hidden="true"
+                    />
+                ))}
                 {dragPreview ? (
                     <div
                         className="pointer-events-none absolute top-0 bottom-0 rounded-sm border border-[var(--color-accent-cyan)] bg-[var(--color-accent-cyan)]/20"
@@ -327,6 +328,7 @@ type TakeLanePanelProps = {
 export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelProps): ReactElement => {
     const laneState = useStore(takeLaneStore, DEFAULT_LANE_STATE);
     const trackState = useStore(trackStore, DEFAULT_TRACK_STATE);
+    const automationState = useStore(automationStore, DEFAULT_AUTOMATION_STATE);
     const lane = laneState.lanes.find((entry) => entry.trackId === trackId) ?? null;
     const track = trackState.tracks.find((entry) => entry.id === trackId);
 
@@ -348,6 +350,10 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
     const takes: Take[] = lane?.takes ?? [];
     const { minBeat, maxBeat } = resolveTakeLaneSpan(clips, takes);
     const activeCompRegions: CompRegion[] = lane?.activeCompRegions ?? [];
+    const gainLane = automationState.lanes.find((candidate) => candidate.trackId === trackId &&
+        candidate.parameterId === 'gain' && candidate.clipId === undefined && candidate.writePassComp !== undefined);
+    const gainComp = gainLane?.writePassComp;
+    const gainPasses = gainComp?.passes ?? [];
 
     const handleAddLane = (): void => {
         addTakeLane(trackId);
@@ -445,7 +451,7 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
                 </Row>
             </Row>
 
-            {takes.length === 0 ? (
+            {takes.length === 0 && gainPasses.length === 0 ? (
                 <div className="px-3 pb-2 text-[10px] italic text-muted-foreground">
                     No takes yet. Add takes to compose alternative recordings, then drag on a row to select a comp
                     region.
@@ -501,6 +507,7 @@ export const TakeLanePanel = ({ trackId, trackName, trackColor }: TakeLanePanelP
                     })}
                 </div>
             )}
+            <GainAutomationPassRows lane={gainLane} RowView={TakeRow} />
         </div>
     );
 };

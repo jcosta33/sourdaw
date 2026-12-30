@@ -482,6 +482,9 @@ function prepareSurvivingLane(lane: AutomationLane, context: NextStateContext): 
         return { status: 'rejected' };
     }
     const comp = lane.writePassComp === undefined ? undefined : mapAutomationWritePassCompTime(lane.writePassComp, context.operation);
+    if (comp === null) {
+        return { status: 'rejected' };
+    }
     if (!preparedPoints.hasChanges && targetClipId === undefined && valuesEqual(comp, lane.writePassComp)) {
         return { status: 'unchanged', lane };
     }

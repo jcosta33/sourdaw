@@ -40,6 +40,7 @@ type PreparedAuthority = {
     recordedReplay: boolean;
 };
 const preparedAuthorities = new WeakMap<InsertAutomationLanePoints, PreparedAuthority>();
+const preparedRefusals = new WeakMap<InsertAutomationLanePoints, string>();
 
 function hasOwner(lane: Readonly<Record<string, unknown>>, owner: InsertionOwner): boolean {
     return lane.trackId === owner.trackId && lane.parameterId === owner.parameterId && lane.clipId === owner.clipId;
@@ -141,6 +142,7 @@ function materializeInsertion(action: InsertAutomationLanePoints, context?: Hand
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === owner.trackId);
     const recordedRegion = payload.insertion.kind === 'recorded-pass-region';
     if (recordedRegion && (!lane.enabled || !track || track.frozen || lane.writePassComp === undefined)) {
+        preparedRefusals.set(action, 'The track or recorded gain automation pass is unavailable for comping.');
         return;
     }
     const comp = recordedRegion && lane.writePassComp !== undefined && track !== undefined
@@ -148,6 +150,9 @@ function materializeInsertion(action: InsertAutomationLanePoints, context?: Hand
         : undefined;
     const planned = planLaneInsertion({ ...owner, minValue, maxValue }, before, payload.insertion, editId, comp);
     if (!planned) {
+        if (recordedRegion) {
+            preparedRefusals.set(action, 'The gain automation range cannot be comped without changing its outside curve, or its recorded source is no longer available.');
+        }
         return;
     }
     const capture = { minValue, maxValue, laneObjectId, before, editId, ...planned };
@@ -158,6 +163,10 @@ function materializeInsertion(action: InsertAutomationLanePoints, context?: Hand
 }
 
 function findUnavailableReasonForFreshInsertion(action: InsertAutomationLanePoints): string | null {
+    const preparedRefusal = preparedRefusals.get(action);
+    if (preparedRefusal !== undefined) {
+        return preparedRefusal;
+    }
     const authority = preparedAuthorities.get(action);
     if (authority === undefined || authority.recordedReplay || action.payload.direction !== undefined) {
         return null;
