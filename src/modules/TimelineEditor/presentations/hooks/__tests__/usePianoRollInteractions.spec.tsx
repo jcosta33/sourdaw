@@ -468,6 +468,26 @@ describe('usePianoRollInteractions', () => {
             expect(mocks.removeMidiNote).not.toHaveBeenCalled();
         });
 
+        it('edges the note painted into the selected take in ink until the release', () => {
+            const ink = '#f0ece7';
+            const { args, canvas } = renderRoll({
+                paintMode: true,
+                notes: [],
+                takeProjections: new Map([['clip-1', projection]]),
+            });
+            const painted = makeNote('view-painted', 70, 4, 1);
+            const elsewhere = makeNote('view-elsewhere', 70, 1, 1);
+
+            fireEvent.mouseDown(canvas, { clientX: 165, clientY: yForPitch(70) });
+            const held = strokedEdges(args, [painted, elsewhere]);
+            expect(held).toHaveLength(2);
+            expect(held[0]).toBe(ink);
+            expect(held[1]).not.toBe(ink);
+
+            fireEvent.mouseUp(canvas, { clientX: 165, clientY: yForPitch(70) });
+            expect(strokedEdges(args, [painted])).not.toContain(ink);
+        });
+
         it('inserts into the selected second pass through its original source beat', () => {
             const { canvas } = renderRoll({ notes: [], takeProjections: new Map([['clip-1', projection]]) });
             fireEvent.mouseDown(canvas, { clientX: 165, clientY: yForPitch(70) });

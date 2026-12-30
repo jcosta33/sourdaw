@@ -97,6 +97,7 @@ export type PianoRollInteractionArgs = {
         isDuplicate?: boolean;
         durationOverride?: Map<string, number>;
         beatOverride?: Map<string, { beat: number; duration: number }>;
+        isHeld?: (note: Pick<MidiNote, 'pitch' | 'startBeat'>) => boolean;
     } | null>;
 };
 
