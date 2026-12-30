@@ -56,6 +56,15 @@ const queryToast = (): HTMLElement | null => screen.queryByTestId('notification-
 
 const getToast = (): HTMLElement => screen.getByTestId('notification-toast');
 
+/** One burst, told before anything renders, that pushes every earlier notice out of the history. */
+const fillHistory = (): void => {
+    act(() => {
+        for (let index = 0; index < 55; index++) {
+            notifyHandlerRef.current!({ message: `notification-${index}`, level: 'info' });
+        }
+    });
+};
+
 /** What the urgent live region holds, which is what a screen reader has been given to say. */
 const spokenUrgently = (container: HTMLElement): string[] =>
     Array.from(container.querySelectorAll('[role="alert"][aria-live] > span'), (node) => node.textContent ?? '');
@@ -135,10 +144,12 @@ describe('NotificationToast beside the open history', () => {
         expect(queryToast()).not.toBeInTheDocument();
     });
 
-    it('keeps the action of a listed notice in the list', async () => {
+    it('keeps the action of a listed notice in the list once it has been closed and opened again', async () => {
         const execute = vi.fn().mockResolvedValue(true);
         render(<ToastAndHistory />);
         notify('Too long to detect', 'warning', { label: 'Bounce', isValid: () => true, execute });
+        openHistory();
+        closeHistory();
         const dialog = openHistory();
 
         await act(async () => {
@@ -148,28 +159,83 @@ describe('NotificationToast beside the open history', () => {
         expect(execute).toHaveBeenCalledOnce();
     });
 
+    it.each([
+        {
+            outcome: 'is refused',
+            settle: (result: PromiseWithResolvers<boolean>) => result.resolve(false),
+            feedback: 'The action was refused.',
+        },
+        {
+            outcome: 'fails',
+            settle: (result: PromiseWithResolvers<boolean>) => result.reject(new Error('no disk space')),
+            feedback: 'The action failed. Try again.',
+        },
+    ])('brings a notice back when its action $outcome after the list closed', async ({ settle, feedback }) => {
+        const result = Promise.withResolvers<boolean>();
+        render(<ToastAndHistory />);
+        notify('Too long to detect', 'warning', { label: 'Bounce', isValid: () => true, execute: () => result.promise });
+        const dialog = openHistory();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Bounce' }));
+        closeHistory();
+        expect(queryToast()).not.toBeInTheDocument();
+
+        await act(async () => {
+            settle(result);
+        });
+
+        expect(within(getToast()).getByRole('status')).toHaveTextContent(feedback);
+        expect(trigger()).toHaveAccessibleName('1 new notice');
+    });
+
+    it('leaves a notice gone when its action succeeds after the list closed', async () => {
+        const result = Promise.withResolvers<boolean>();
+        render(<ToastAndHistory />);
+        notify('Too long to detect', 'warning', { label: 'Bounce', isValid: () => true, execute: () => result.promise });
+        const dialog = openHistory();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Bounce' }));
+        closeHistory();
+
+        await act(async () => {
+            result.resolve(true);
+        });
+
+        expect(queryToast()).not.toBeInTheDocument();
+    });
+
     it('does not bring a listed notice back when the history goes away while open', () => {
         const view = render(<ToastAndHistory />);
         notify('Export failed', 'error');
         openHistory();
 
         view.rerender(<ToastAndHistory historyMounted={false} />);
+        expect(queryToast()).not.toBeInTheDocument();
+        notify('Import failed', 'error');
+
+        expect(getToast()).toHaveTextContent('Import failed');
+        expect(getToast()).not.toHaveTextContent('waiting');
+    });
+
+    it('does not bring back a listed notice that expires, once the history limit has dropped it', () => {
+        render(<ToastAndHistory />);
+        notify('Saved', 'info');
+        openHistory();
+
+        fillHistory();
+        closeHistory();
 
         expect(queryToast()).not.toBeInTheDocument();
     });
 
-    it('does not bring back a listed notice that the history limit dropped while the list was open', () => {
+    it('gives an error its card when the history limit drops it from the open list', () => {
         render(<ToastAndHistory />);
         notify('Export failed', 'error');
-        openHistory();
+        const dialog = openHistory();
 
-        act(() => {
-            for (let index = 0; index < 55; index++) {
-                notifyHandlerRef.current!({ message: `notification-${index}`, level: 'info' });
-            }
-        });
+        fillHistory();
+
+        expect(within(dialog).queryByRole('listitem', { name: 'error: Export failed' })).not.toBeInTheDocument();
+        expect(getToast()).toHaveTextContent('Export failed');
         closeHistory();
-
-        expect(queryToast()).not.toBeInTheDocument();
+        expect(getToast()).toHaveTextContent('Export failed');
     });
 });

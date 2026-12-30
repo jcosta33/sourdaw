@@ -134,10 +134,14 @@ function enqueueNotification(state: NotificationState, notification: AppNotifica
     return replaceQueued(state, queued, again, [again, ...others]);
 }
 
-/** What the open list is about to let go of was listed all the same, so it does not go back to a card. */
+/**
+ * What the open list is about to let go of was listed all the same, so it does not go back to a card. A
+ * notice that stays is kept: once the list no longer shows it, its card is all that does.
+ */
 function dropListedPastLimit(state: NotificationState): NotificationState {
-    const pastLimit = state.history.slice(HISTORY_LIMIT);
-    return { ...state, items: findUnlisted({ ...state, history: pastLimit }) };
+    const unlisted = findUnlisted({ ...state, history: state.history.slice(HISTORY_LIMIT) });
+    const items = state.items.filter((item) => isStayingNotification(item) || unlisted.includes(item));
+    return { ...state, items };
 }
 
 /**
@@ -251,12 +255,32 @@ export function clearNotifications(): void {
     notificationStore.set(EMPTY_NOTIFICATION_STATE);
 }
 
+/**
+ * An action can fail after its notice has left the queue, where nothing would show that it did. The notice
+ * goes back in line, unread.
+ */
+function requeueUnread(state: NotificationState, id: string): NotificationState {
+    const entry = state.history.find((candidate) => candidate.id === id);
+    if (!entry || state.items.some((item) => item.id === id)) {
+        return state;
+    }
+    const unread = { ...entry, read: false };
+    const updated = updateNotification(state, id, () => unread);
+    return { ...updated, items: [...updated.items, unread] };
+}
+
 function recordActionStatus(
     id: string,
     actionStatus: NotificationActionStatus,
     actionFeedback: string | undefined
 ): void {
-    commit((state) => updateNotification(state, id, (entry) => ({ ...entry, actionStatus, actionFeedback })));
+    commit((state) => {
+        const recorded = updateNotification(state, id, (entry) => ({ ...entry, actionStatus, actionFeedback }));
+        if (actionStatus === 'failed' || actionStatus === 'refused') {
+            return requeueUnread(recorded, id);
+        }
+        return recorded;
+    });
 }
 
 function isStillValid(action: NotificationAction): boolean {
