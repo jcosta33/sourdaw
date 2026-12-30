@@ -41,7 +41,7 @@ export async function encodeOggAudio(input: {
                 }
                 return channel;
             });
-            await encoder.encode(channels);
+            await encoder.encodeOwned(channels);
             input.onProgress?.((start + block.length) / Math.max(1, source.length));
         }
         writer.checkCancelled?.();
