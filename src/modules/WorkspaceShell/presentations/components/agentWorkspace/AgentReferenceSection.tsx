@@ -39,11 +39,7 @@ export const AgentReferenceSection = ({
                 className="motion-reduce:transition-none"
                 onClick={onLoad}
             >
-                {loading ? (
-                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Measuring…</span>
-                ) : (
-                    'Load reference…'
-                )}
+                {loading ? <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Measuring…</span> : 'Load reference…'}
             </Button>
             {reference === null ? null : (
                 <Button
