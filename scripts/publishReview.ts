@@ -39,6 +39,7 @@ import {
     publicationApprovalContext,
     prepareReviewerPolicyDossier,
     type LiveReviewComparison,
+    type SupplementalApprovalContext,
 } from './reviewApprovalContext.ts';
 import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { assertReviewCommentLinesInBundleDiff } from './reviewCommentDiffPreflight.ts';
@@ -52,6 +53,9 @@ import {
     type ReviewEvent,
 } from './reviewDocumentParser.ts';
 import {
+    assertApprovalWithoutOpenThreads,
+    assertFollowupApprovalAdmission,
+    assertFreshApprovalForPost,
     assertFreshReviewAdmission,
     assertPreparedReviewContext,
     assertPostedReviewIdentity,
@@ -71,6 +75,7 @@ import { type PublishedReviewComment, type RemotePublishedReview } from './revie
 import { shellPort } from './reviewPublicationShellPort.ts';
 import { assertPublicReviewTextSafe } from './reviewStructuralAdmission.ts';
 
+import type { GateProvenanceFacts } from './healthGateProvenance.ts';
 import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
 
 export { shellPort } from './reviewPublicationShellPort.ts';
@@ -106,6 +111,7 @@ export type PublishReviewPort = {
     pullRequest: (number: number) => {
         state: string;
         head: string;
+        mergeable?: string;
         labels?: AuthorshipLabel[];
         /** GitHub's `createdAt`; a plan-less bundle publishes only for a pull request opened before plans existed. */
         createdAt?: string;
@@ -117,7 +123,7 @@ export type PublishReviewPort = {
     assertApprovalContext?: (number: number, head: string, bundle: string) => ReviewBundleContext;
     /**
      * The live merge base, patch and numstat for the head, read from git objects. A fresh
-     * plan-carrying publication binds its plan and `diff.patch` to them before any remote write.
+     * plan-carrying publication binds its plan and patch to them before any remote write.
      */
     liveReviewComparison?: (number: number, head: string) => LiveReviewComparison;
     liveReviewMergeBase?: (number: number, head: string) => string;
@@ -125,6 +131,8 @@ export type PublishReviewPort = {
     sameModelBlindSessionsPolicy?: (base: string) => boolean;
     generalReviewPolicy?: (base: string) => boolean;
     reviewState?: (number: number, expectedHead: string) => ReviewState;
+    approvalHealth?: (number: number, head: string) => GateProvenanceFacts;
+    supplementalApprovalContext?: (number: number, head: string, bundle: string) => SupplementalApprovalContext;
     postReview: (input: {
         number: number;
         commitId: string;
@@ -133,8 +141,8 @@ export type PublishReviewPort = {
         comments: ReviewComment[];
     }) => { id: number; actorNodeId: string; login: string; actorType?: string; commitId?: string };
     /**
-     * The public comments one posted review carries, with their database ids, in creation order
-     * (#3375, spec #3367 AC-004). Needed only when a bundle dossier awaits its publication binding.
+     * The public comments one posted review carries, with their database ids, in creation order.
+     * Needed only when a bundle dossier awaits its publication binding.
      */
     reviewComments?: (number: number, reviewId: number) => PublishedReviewComment[];
     /**
@@ -144,7 +152,7 @@ export type PublishReviewPort = {
     remoteReview?: (number: number, reviewId: number) => RemotePublishedReview | undefined;
     /**
      * The pull request's whole public review history and review comments, read to count reviewer
-     * request-changes rounds for the advisory escalation warning (ADR 0070).
+     * request-changes rounds for the advisory escalation warning.
      */
     publicReviews?: (number: number) => PublicReview[];
     publicReviewComments?: (number: number) => PublicReviewComment[];
@@ -219,7 +227,8 @@ function readPublicationDocument(
     port: PublishReviewPort,
     actorNodeId: string,
     afterApprovalId?: number,
-    general = false
+    general = false,
+    event: ReviewEvent = 'REQUEST_CHANGES'
 ) {
     const bundle = reviewBundlePath(port.primaryRoot(), number, head);
     const roundBundle = afterApprovalId === undefined ? undefined : afterApprovalRoundPath(bundle, afterApprovalId);
@@ -239,7 +248,7 @@ function readPublicationDocument(
     let document =
         actorNodeId === ORCHESTRATOR_USER_NODE_ID ? parseAcceptanceDocument(parsed) : parseReviewDocument(parsed);
     if (afterApprovalId !== undefined) {
-        document = afterApprovalDocument(document, afterApprovalId);
+        document = afterApprovalDocument(document, afterApprovalId, event);
     }
     return { bundle, roundBundle, document };
 }
@@ -248,7 +257,8 @@ function prepareReviewPublication(
     number: number,
     port: PublishReviewPort,
     actorNodeId = REVIEWER_BOT_NODE_ID,
-    afterApprovalId?: number
+    afterApprovalId?: number,
+    event: ReviewEvent = 'REQUEST_CHANGES'
 ): PreparedReviewPublication {
     const pullRequest = port.pullRequest(number);
     const head = pullRequest.head;
@@ -259,13 +269,15 @@ function prepareReviewPublication(
         port,
         actorNodeId,
         afterApprovalId,
-        general
+        general,
+        event
     );
+    assertFollowupApprovalAdmission(afterApprovalId, event, general, pullRequest.mergeable);
     assertPublicationEvidence(document, head);
     // Reviewer-model admission bounds a fresh post. The review-round escalation warning is advisory and
     // never blocks. A recorded replay posts nothing and skips the warning. The warning precedes
     // approval context and comment preflight so an escalated pull request is named even when the
-    // manifest cannot be read (#4754).
+    // manifest cannot be read.
     const replaysRecordedPublication = bundleReplaysRecordedPublication(bundle, port, roundBundle);
     assertFreshReviewAdmission({
         number,
@@ -289,11 +301,17 @@ function prepareReviewPublication(
     assertReviewCommentLinesInBundleDiff(document.comments, port.readBundleDiff(join(bundle, 'diff.patch')).toString());
     // A fresh reviewer APPROVE over unresolved review threads can never authorize its head, and the
     // persisted publication then replays forever without an authorization, stranding the head until
-    // a new commit and a full fresh round (#5436). Refused here, on the preflight route every
-    // publication takes, before the dossier is written; replays and the orchestrator acceptance
-    // route (which carries its own thread gate) stay ungated.
+    // a new commit and a full fresh round. Refused here, on the preflight route every publication
+    // takes, before the dossier is written; replays and the orchestrator acceptance route (which
+    // carries its own thread gate) stay ungated.
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID && !replaysRecordedPublication && document.event === 'APPROVE') {
         assertApprovalWithoutOpenThreads(number, head, port);
+    }
+    if (afterApprovalId !== undefined) {
+        assertPriorApproval(number, head, afterApprovalId, port, {
+            requireLatest: !replaysRecordedPublication,
+            rootOnly: document.event === 'APPROVE',
+        });
     }
     const blindSessionBase = prepareReviewerPolicyDossier({
         number,
@@ -367,7 +385,10 @@ function publishPreparedReviewForActor(
     }
     // A follow-up replay still binds the original approval, even though the later review is now latest.
     if (prepared.afterApprovalId !== undefined) {
-        assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port, false);
+        assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port, {
+            requireLatest: false,
+            rootOnly: document.event === 'APPROVE',
+        });
     }
     // A dossier that already records its publication replays it: the exact same review stands
     // live, so this run reports its id instead of posting a duplicate.
@@ -387,9 +408,7 @@ function publishPreparedReviewForActor(
             return replayed;
         }
     }
-    if (prepared.afterApprovalId !== undefined) {
-        assertPriorApproval(number, prepared.head, prepared.afterApprovalId, port);
-    }
+    assertFreshApprovalForPost(number, prepared, document, port, actorNodeId);
     const journal: Parameters<PullRequestReviewPublicationMutationBoundary['journalReviewPublication']>[0] = {
         expectedHead: prepared.head,
         payloadDigest: prepared.payloadDigest,
@@ -407,6 +426,9 @@ function publishPreparedReviewForActor(
         comments: document.comments,
     });
     assertPostedReviewIdentity(posted, actorNodeId, prepared);
+    if (prepared.afterApprovalId !== undefined && document.event === 'APPROVE') {
+        assertPreparedReviewContext(number, prepared, port);
+    }
     if (actorNodeId !== ORCHESTRATOR_USER_NODE_ID) {
         recordPublicationBindings(
             number,
@@ -440,25 +462,6 @@ function assertAcceptancePreconditions(
     assertAcceptanceAuthorization(number, head, document.authorization, state.unresolvedThreads, port);
 }
 
-/**
- * A reviewer APPROVE is the delivery authorization (#4584), and the authorization binds only when
- * no review threads remain unresolved — an approval posted over open threads can never authorize
- * its head, and the persisted publication then replays forever without one, stranding the head
- * until a new commit and a full fresh round (#5436). Refuse before any remote write, naming the
- * open threads; resolve them and publish again.
- */
-function assertApprovalWithoutOpenThreads(number: number, head: string, port: PublishReviewPort): void {
-    if (port.reviewState === undefined) {
-        fail(`an approval of pull request ${String(number)} requires a review-state reader to prove no open threads`);
-    }
-    const state = port.reviewState(number, head);
-    if (state.unresolvedThreads > 0) {
-        fail(
-            `pull request ${String(number)} head ${head.slice(0, 9)} has ${String(state.unresolvedThreads)} unresolved review thread(s); an approval cannot authorize delivery over open threads — resolve them and publish again`
-        );
-    }
-}
-
 export function publishPreparedReview(
     number: number,
     prepared: PreparedReviewPublication,
@@ -483,7 +486,7 @@ export function publishReview(
     boundary?: PullRequestReviewPublicationMutationBoundary
 ): number {
     // The open-thread approval gate lives in prepareReviewPublication, on the route every
-    // publication takes (#5436); this wrapper only pairs prepare with the reviewer post.
+    // publication takes; this wrapper only pairs prepare with the reviewer post.
     const prepared = prepareReviewPublication(number, port);
     return publishPreparedReview(number, prepared, port, boundary);
 }
@@ -508,7 +511,8 @@ async function coordinateReviewPublication(
     number: number,
     dependencies: PublishReviewCoordinatorDependencies,
     actorNodeId: string,
-    afterApprovalId?: number
+    afterApprovalId?: number,
+    event: ReviewEvent = 'REQUEST_CHANGES'
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
     try {
@@ -523,6 +527,7 @@ async function coordinateReviewPublication(
                 await coordinateAfterApproval({
                     number,
                     approvalId: afterApprovalId,
+                    event,
                     primaryRoot,
                     session: auth.session,
                     port: preflightPort,
@@ -579,9 +584,10 @@ async function coordinateReviewPublication(
 export async function coordinatePublishReview(
     number: number,
     dependencies: PublishReviewCoordinatorDependencies = defaultPublishReviewCoordinatorDependencies(),
-    afterApprovalId?: number
+    afterApprovalId?: number,
+    event: ReviewEvent = 'REQUEST_CHANGES'
 ): Promise<void> {
-    return coordinateReviewPublication(number, dependencies, REVIEWER_BOT_NODE_ID, afterApprovalId);
+    return coordinateReviewPublication(number, dependencies, REVIEWER_BOT_NODE_ID, afterApprovalId, event);
 }
 
 export type AcceptReviewCoordinatorDependencies = Omit<PublishReviewCoordinatorDependencies, 'authenticateReviewer'> & {
@@ -622,12 +628,17 @@ export async function runPublishReviewCli(
 ): Promise<number> {
     const parsed = parsePublishReviewArgs(args);
     if (parsed.help) {
-        console.log('Usage: pnpm review:publish <pr-number> [--after-approval <review-id>]');
+        console.log('Usage: pnpm review:publish <pr-number> [--after-approval <review-id> | --reapprove <review-id>]');
         return 0;
     }
     if (parsed.number === undefined) {
         fail('usage: pnpm review:publish <pr-number>');
     }
-    await coordinatePublishReview(parsed.number, dependencies, parsed.afterApprovalId);
+    await coordinatePublishReview(
+        parsed.number,
+        dependencies,
+        parsed.reapproveId ?? parsed.afterApprovalId,
+        parsed.reapproveId === undefined ? 'REQUEST_CHANGES' : 'APPROVE'
+    );
     return 0;
 }

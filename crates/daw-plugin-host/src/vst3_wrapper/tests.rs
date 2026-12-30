@@ -28,6 +28,7 @@ mod rt_path_allocation;
 mod service_changes;
 mod state;
 mod support;
+mod touch_service;
 
 use super::*;
 use crate::allocation_counter::allocation_count;

@@ -52,8 +52,8 @@ function createPeer(initialDoc: Doc<RootDocument>): {
 function createStorage() {
     let localState: YeastState | null = null;
     // One device id for every peer in this suite: these tests exercise the
-    // per-rack merge semantics, which are per device since issue #2422 scoped
-    // the slot into `racks[deviceId]`.
+    // per-rack merge semantics, which are per device — the slot is scoped into
+    // `racks[deviceId]`.
     const deviceId = 'device-collab';
     const storage = createYeastAutomergeStorage({
         getLocalState: () => localState,
@@ -268,9 +268,9 @@ describe('Yeast collaboration storage', () => {
     });
 
     it('merges concurrent first param keys on a processor that had none', () => {
-        // Issue #3186: a processor flushed without `params` used to omit the
-        // map field. Each peer's first key then assigned a whole map, and
-        // Automerge last-writer-wins dropped the other key.
+        // A processor flushed without `params` must not omit the map field: each
+        // peer's first key would then assign a whole map, and Automerge
+        // last-writer-wins would drop the other key.
         const baseline = createBaseline(createState([createProcessor('processor')]));
         const leftPeer = createPeer(clone(baseline));
         const rightPeer = createPeer(clone(baseline));
@@ -399,11 +399,11 @@ describe('Yeast collaboration storage', () => {
     });
 
     it('keeps a newer remote field edit over an already rebased pending reorder', () => {
-        // Issue #3183: the first hydrate rebases the pending reorder [c, a, b]
-        // and absorbs the remote b.name B1 into the pending value, but the
-        // pending's base stayed at the original set() snapshot. The next
-        // hydrate then read base b = 'b' vs pending b = B1 as a LOCAL edit and
-        // replayed the stale B1 over the newer remote B2.
+        // The first hydrate rebases the pending reorder [c, a, b] and absorbs
+        // the remote b.name B1 into the pending value. The pending's base must
+        // move with it: otherwise the next hydrate reads base b = 'b' vs
+        // pending b = B1 as a LOCAL edit and replays the stale B1 over the
+        // newer remote B2.
         const baseline = createBaseline(
             createState([createProcessor('a'), createProcessor('b'), createProcessor('c')])
         );
@@ -522,12 +522,10 @@ describe('Yeast collaboration storage', () => {
     });
 
     it('converges a concurrent reorder and a same-row param edit from either merge direction, losing no processor', () => {
-        // The generic Automerge-list reconciler cannot survive this shape —
-        // see createAutomergeStorage.concurrentReorder.spec.ts's "loses a
-        // concurrent edit to the one row a peer actually moves": a list
-        // reorder removes and re-inserts the moved element, colliding with a
-        // concurrent field write to that same element. The Yeast slot is an
-        // id-keyed map with an explicit `order` field instead: a reorder
+        // The generic Automerge-list reconciler cannot survive this shape: a
+        // list reorder removes and re-inserts the moved element, colliding
+        // with a concurrent field write to that same element. The Yeast slot is
+        // an id-keyed map with an explicit `order` field instead: a reorder
         // writes only `order`, a param edit writes only `value.params`, and
         // those are different fields on the same map entry, so both survive
         // regardless of merge direction — the property this test pins.
@@ -581,8 +579,6 @@ describe('Yeast collaboration storage', () => {
     });
 });
 
-// ── Undo against a concurrent peer (#2111) ──────────────────────────────────
-//
 // The collaboration constraint the guarded Yeast actions exist for: a peer's
 // edit to a DIFFERENT processor (or a different key of the same one) never
 // blocks a local undo, while a diverged SAME key refuses instead of silently

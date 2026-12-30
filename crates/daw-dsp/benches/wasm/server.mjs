@@ -1,5 +1,5 @@
 /**
- * Static file server for the wasm leg of `benches/quantum.rs`.
+ * Static file server for the wasm leg of the device benchmark.
  *
  * Three things it must do that a generic static server does not:
  *
@@ -17,17 +17,17 @@
  *    5 us, which matters for the *page*-side calibration and cross-checks — but
  *    not for the per-quantum figures, which never touch `performance`.
  * 2. **Serve the repo root**, because the worklet imports the *generated*
- *    wasm-bindgen glue from `src/modules/AudioEngine/wasm/` — the copy that
- *    carries the `AudioWorkletGlobalScope` TextDecoder/TextEncoder polyfills —
- *    while the `_bg.wasm` binaries live under `public/wasm/`. Both are the
- *    committed artifacts production ships; nothing here is rebuilt.
- * 3. **Strip types from `.ts` on the way out**, so the harness can import the
- *    *real shipped* `grandBouleProcessor.ts` and time the actual
- *    `readBlockAcquire` that runs on the audio thread in production.
- *    `node:module`'s `stripTypeScriptTypes` erases the type annotations.
- *    The server resolves the shared frame-clock alias to its served source
- *    URL. Extensionless relative specifiers are resolved to `.ts` the way
- *    the bundler resolves them.
+ *    wasm-bindgen glue — the copy that carries the `AudioWorkletGlobalScope`
+ *    TextDecoder/TextEncoder polyfills — while the wasm binaries are
+ *    served from a separate URL. Both are the committed artifacts production
+ *    ships; nothing here is rebuilt.
+ * 3. **Strip TypeScript types on the way out**, so the harness can import the
+ *    *real shipped* processor module and time the actual `readBlockAcquire`
+ *    that runs on the audio thread in production. `node:module`'s
+ *    `stripTypeScriptTypes` erases the type annotations. The server resolves
+ *    the shared frame-clock alias to its served source URL. Extensionless
+ *    relative specifiers are resolved to TypeScript the way the bundler
+ *    resolves them.
  */
 
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';

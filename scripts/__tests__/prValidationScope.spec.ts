@@ -44,7 +44,10 @@ const REVIEW_HELPER_STEMS = [
     'reviewDossierReassessed',
     'reviewDossierViews',
     'reviewPublicationBinding',
+    'reviewApprovalAuthorization',
     'reviewAfterApproval',
+    'healthGateProvenance',
+    'deliverGithubRest',
     'reviewPublicationShellPort',
     'reviewPublicationRecoveryDocument',
     'reviewPublicationEscalation',
@@ -537,7 +540,7 @@ describe('required validation plan classification', () => {
                 profile: 'tooling',
                 reasons: [...RELEASE_METADATA].sort().map((path) => ({ path, reason: TOOLING_REASON })),
             });
-            const nodePaths = ['scripts/prepareReview.ts', ...REVIEW_REPAIR_TOOLING];
+            const nodePaths = ['scripts/prepareReview.ts', 'scripts/reviewBundleRecovery.ts', ...REVIEW_REPAIR_TOOLING];
             for (const path of nodePaths) {
                 mkdirSync(join(root, dirname(path)), { recursive: true });
                 writeFileSync(join(root, path), 'export const fixture = true;\n');

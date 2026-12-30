@@ -14,8 +14,7 @@ let registeredCalibration: VelocityCalibration | null = null;
 
 /**
  * MIDI may not import a device module, so the composition root
- * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before any
- * MIDI input can reach an instrument.
+ * fills this once at boot, before any MIDI input can reach an instrument.
  */
 export const velocityCalibration = {
     /**

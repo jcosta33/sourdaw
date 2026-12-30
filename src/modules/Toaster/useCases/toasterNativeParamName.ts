@@ -2,7 +2,7 @@ import { type ToasterEngineMessage } from './projectToasterKitToEngineMessages';
 
 /**
  * The name one Toaster control carries in a native `write-device-parameter`
- * record (#3124).
+ * record.
  *
  * `ToasterBody` has a single flat namespace: a kit-level control arrives under
  * the instrument's own name, and a pad's control arrives with its index folded

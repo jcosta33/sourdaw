@@ -229,6 +229,7 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     thinAutomation: 'automationLaneRewrite',
     quantizeAutomation: 'automationLaneRewrite',
     restoreAutomationLanePoints: 'none',
+    recordHostedParameterTouch: 'none',
     restoreAutomationPointPresence: 'none',
     loadPreset: 'none',
     restorePresetDeviceChain: 'none',

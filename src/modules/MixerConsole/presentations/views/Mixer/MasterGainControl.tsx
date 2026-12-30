@@ -91,7 +91,7 @@ const MasterGainFader = ({ value, onChange }: MasterGainFaderProps): ReactElemen
         step={0.01}
         fineStep={0.001}
         defaultValue={defaultTransportState.masterGain / 100}
-        height={100}
+        height="fill"
         aria-label="Master gain"
     />
 );
@@ -261,7 +261,7 @@ export const MasterGainControl = ({ ...props }: MasterGainControlProps): ReactEl
         <>
             <div
                 ref={masterGainControlRef}
-                className="shrink-0"
+                className="flex flex-1 flex-col"
                 data-testid="master-gain"
                 role="presentation"
                 onContextMenu={onContextMenu}

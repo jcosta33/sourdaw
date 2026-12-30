@@ -783,7 +783,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
             ]),
         });
         await chooseProjectDirectory(page);
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Save/ }).click();
         await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
         await page.reload({ waitUntil: 'domcontentloaded' });
@@ -832,7 +832,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
             expect(saved.projected).toEqual(saved.raw);
 
             await chooseProjectDirectory(page);
-            await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+            await page.getByTestId('project-name').click();
             await page.getByRole('menuitem', { name: /^Save/ }).click();
             await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
             const onDisk = await page.evaluate(
@@ -1137,7 +1137,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         expect(firstAfter.projected).toEqual(first.projected);
 
         await chooseProjectDirectory(page);
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Save/ }).click();
         await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
         const binaries = await page.evaluate(
@@ -1251,7 +1251,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
             expect(projected.deviceState).toEqual(raw.deviceState);
 
             await chooseProjectDirectory(page);
-            await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+            await page.getByTestId('project-name').click();
             await page.getByRole('menuitem', { name: /^Save/ }).click();
             await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
             expect(await readSavedToasterDevices(page, { projectId, trackId, deviceId })).toContainEqual({
@@ -1410,7 +1410,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const audioBefore = await measureHandPercussion();
 
         await chooseProjectDirectory(page);
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Save/ }).click();
         await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
         const binaries = await readSavedToasterDevices(page, selected);
@@ -1512,7 +1512,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await expect(rye).toHaveAttribute('aria-pressed', 'true');
 
         await chooseProjectDirectory(page);
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Save/ }).click();
         await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
         expect(await readSavedToasterDevices(page, selected)).toContainEqual({ header: 'SDAW', device: selected.raw });
@@ -1574,7 +1574,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
             await expect(page.getByRole('button', { name: 'Close Toaster', exact: true })).toBeVisible();
         };
         const saveAndReload = async () => {
-            await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+            await page.getByTestId('project-name').click();
             await page.getByRole('menuitem', { name: /^Save/ }).click();
             await expect(page.locator('[title="Unsaved changes"]')).toHaveCount(0);
             await page.reload({ waitUntil: 'domcontentloaded' });

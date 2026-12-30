@@ -21,13 +21,12 @@ const WORKER_SOURCE = readFileSync(join(REPO_ROOT, 'src/modules/MIDI/workers/mid
 const hex = (byte: number): string => `0x${byte.toString(16).padStart(2, '0')}`;
 
 /**
- * The importer decodes the same status bytes the exporter writes
- * (`useCases/exportMidiFile.ts`), but it runs in a separately bundled worker
- * realm and restates them as literals rather than importing
- * `models/SmfConstants.ts`. This spec is the pin: if either side of a pair
- * drifts, the importer silently misparses every file the exporter produces.
- * The worker is read as source text because importing it outside the worker
- * realm is not possible — the same pattern workletPortMessageParity.spec uses.
+ * The importer decodes the same status bytes the exporter writes, but it runs
+ * in a separately bundled worker realm and restates them as literals rather
+ * than importing the shared constants. This spec is the pin: if either side of
+ * a pair drifts, the importer silently misparses every file the exporter
+ * produces. The worker is read as source text because importing it outside the
+ * worker realm is not possible.
  */
 describe('SMF wire-byte parity between SmfConstants and the import worker', () => {
     it("owns the exporter's byte values", () => {

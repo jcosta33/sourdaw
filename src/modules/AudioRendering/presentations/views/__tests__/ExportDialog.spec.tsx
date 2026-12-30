@@ -408,6 +408,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isDrumDevice: actual.isDrumDevice,
         resolveDrumKitBy: actual.resolveDrumKitBy,
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
+        resolveDrumKitVoice: actual.resolveDrumKitVoice,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
         openCachedAudioBufferHold: vi.fn(() => {
@@ -941,9 +942,11 @@ describe('ExportDialog', () => {
     });
 
     it.each([
-        { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.wav$/ },
-        { mode: 'stems' as const, suggestedName: /^Sourdaw_Stems_\d+\.zip$/ },
-    ])('names the browser $mode destination for the selected export mode', async ({ mode, suggestedName }) => {
+        { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.wav$/, extra: 'none' },
+        { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.zip$/, extra: 'mp3' },
+        { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.zip$/, extra: 'mixed-rates' },
+        { mode: 'stems' as const, suggestedName: /^Sourdaw_Stems_\d+\.zip$/, extra: 'none' },
+    ])('names the browser $mode destination with $extra', async ({ mode, suggestedName, extra }) => {
         vi.mocked(isNativeProjectRuntimeAvailable).mockReturnValue(false);
         mocks.exportStems.mockImplementation(async (options) => {
             await options.onStemPlan?.(['track-1'], STEM_SHAPE);
@@ -961,6 +964,15 @@ describe('ExportDialog', () => {
 
         try {
             render(<ExportDialog open onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('button', { name: '44.1k' }));
+            if (extra === 'mp3') {
+                fireEvent.click(screen.getByTestId('export-format-mp3'));
+            }
+            if (extra === 'mixed-rates') {
+                fireEvent.click(screen.getByRole('checkbox', { name: 'Export YouTube audio master for video' }));
+                fireEvent.click(screen.getByRole('checkbox', { name: 'Export Game Audio PCM' }));
+                fireEvent.click(screen.getByRole('button', { name: '44.1k' }));
+            }
             if (mode === 'stems') {
                 fireEvent.click(screen.getByTestId('export-mode-stems'));
             }
@@ -970,6 +982,16 @@ describe('ExportDialog', () => {
             expect(picker).toHaveBeenCalledWith(
                 expect.objectContaining({ suggestedName: expect.stringMatching(suggestedName) })
             );
+            const mixOptions = expect.objectContaining({
+                sampleRate: extra === 'mixed-rates' ? 48_000 : 44_100,
+                bandLimitUnityAudioClips: extra !== 'mixed-rates',
+            });
+            const expectedMixCalls = mode === 'mixdown' ? [mixOptions] : [];
+            const expectedStemOptions = mode === 'stems' ? [false] : [];
+            expect(mocks.renderOffline.mock.calls.map(([options]) => options)).toEqual(expectedMixCalls);
+            expect(
+                mocks.exportStems.mock.calls.map(([options]) => Object.hasOwn(options, 'bandLimitUnityAudioClips'))
+            ).toEqual(expectedStemOptions);
         } finally {
             vi.unstubAllGlobals();
         }
@@ -1144,7 +1166,7 @@ describe('ExportDialog', () => {
         }
     });
 
-    it.each(['picker'] as const)('delivers the real Podcast MP3 bytes through browser %s', async (route) => {
+    it('delivers the real Podcast MP3 bytes through the browser picker', async () => {
         const real = await vi.importActual<typeof import('../../../useCases/audioBufferToMp3')>(
             '../../../useCases/audioBufferToMp3'
         );
@@ -1154,16 +1176,12 @@ describe('ExportDialog', () => {
         const write = vi.fn<(bytes: Uint8Array) => Promise<void>>().mockResolvedValue(undefined);
         const close = vi.fn().mockResolvedValue(undefined);
         const abort = vi.fn().mockResolvedValue(undefined);
-        if (route === 'picker') {
-            vi.stubGlobal(
-                'showSaveFilePicker',
-                vi.fn().mockResolvedValue({
-                    createWritable: () => Promise.resolve({ write, close, abort }),
-                })
-            );
-        } else {
-            vi.stubGlobal('showSaveFilePicker', undefined);
-        }
+        vi.stubGlobal(
+            'showSaveFilePicker',
+            vi.fn().mockResolvedValue({
+                createWritable: () => Promise.resolve({ write, close, abort }),
+            })
+        );
         const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:podcast');
         const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
         try {
@@ -1171,26 +1189,13 @@ describe('ExportDialog', () => {
             selectPodcastEpisode();
             fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
             await waitFor(() => expect(screen.getByText(/Export complete/)).toBeInTheDocument());
-            if (route === 'picker') {
-                expect(write).toHaveBeenCalledTimes(1);
-                expect(write.mock.calls[0]![0]).toEqual(await vi.mocked(audioBufferToMp3).mock.results[0]!.value);
-                expectPodcastBytes(write.mock.calls[0]![0], podcastEpisode);
-                expect(close).toHaveBeenCalledTimes(1);
-                expect(abort).not.toHaveBeenCalled();
-                expect(createUrl).not.toHaveBeenCalled();
-            } else {
-                expect(createUrl).toHaveBeenCalledTimes(1);
-                const blob = createUrl.mock.calls[0]![0];
-                if (!(blob instanceof Blob)) {
-                    throw new TypeError('Expected downloadable MP3 Blob');
-                }
-                expect(blob.type).toBe('audio/mpeg');
-                const downloadedBytes = new Uint8Array(await blob.arrayBuffer());
-                expect(downloadedBytes).toEqual(await vi.mocked(audioBufferToMp3).mock.results[0]!.value);
-                expectPodcastBytes(downloadedBytes, podcastEpisode);
-                expect(click).toHaveBeenCalledTimes(1);
-                expect(write).not.toHaveBeenCalled();
-            }
+            expect(write).toHaveBeenCalledTimes(1);
+            expect(write.mock.calls[0]![0]).toEqual(await vi.mocked(audioBufferToMp3).mock.results[0]!.value);
+            expectPodcastBytes(write.mock.calls[0]![0], podcastEpisode);
+            expect(close).toHaveBeenCalledTimes(1);
+            expect(abort).not.toHaveBeenCalled();
+            expect(createUrl).not.toHaveBeenCalled();
+            expect(click).not.toHaveBeenCalled();
             expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
             expect(mocks.writeNativeAudioMixdownFile).not.toHaveBeenCalled();
         } finally {
@@ -1380,13 +1385,10 @@ describe('ExportDialog', () => {
         await waitFor(() => expect(screen.getByRole('button', { name: /stems/i })).toBeEnabled());
         expect(screen.getByText(/Export complete/)).toBeInTheDocument();
         expect(callsWhileRestoring).toEqual({ mixdown: 0, stems: 0, wav: 0, mp3: 0, flac: 0, commit: 0 });
-        if (mode === 'stem') {
-            expect(mocks.exportStems).toHaveBeenCalledTimes(1);
-            expect(mocks.renderOffline).not.toHaveBeenCalled();
-        } else {
-            expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
-            expect(mocks.exportStems).not.toHaveBeenCalled();
-        }
+        const expectedStemCount = mode === 'stem' ? 1 : 0;
+        const expectedMixCount = mode === 'stem' ? 0 : 1;
+        expect(mocks.exportStems).toHaveBeenCalledTimes(expectedStemCount);
+        expect(mocks.renderOffline).toHaveBeenCalledTimes(expectedMixCount);
         expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledWith({
             audioContext: mocks.audioContext,
             bufferIds: ['clip-pcm', 'clip-pcm', 'original-clip-pcm', 'freeze-print-pcm'],
@@ -1805,6 +1807,7 @@ describe('ExportDialog', () => {
             await startRenderToClip();
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ sampleRate: 48_000 }));
+            expect(mocks.renderOffline.mock.calls[0]![0]).not.toHaveProperty('bandLimitUnityAudioClips');
         }
     );
 
@@ -3044,6 +3047,9 @@ describe('ExportDialog', () => {
         await waitFor(() => {
             expect(mocks.writeNativeAudioStemFile).toHaveBeenCalledTimes(2);
         });
+        expect(mocks.renderOffline).toHaveBeenCalledWith(
+            expect.objectContaining({ sampleRate: 44_100, bandLimitUnityAudioClips: false })
+        );
         expect(mocks.writeNativeAudioStemFile.mock.calls.map((call) => call[0].fileName.slice(-4))).toEqual([
             '.wav',
             '.mp3',

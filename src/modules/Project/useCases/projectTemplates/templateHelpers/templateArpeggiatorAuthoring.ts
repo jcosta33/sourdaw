@@ -22,9 +22,8 @@ function authoringDiffers(current: TemplateArpeggiatorAuthoring, next: TemplateA
 }
 
 /**
- * Project may not import a device module, so the composition root
- * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before anything
- * can create a project from a template.
+ * Project may not import a device module, so the composition root fills this
+ * once at boot, before anything can create a project from a template.
  */
 export const templateArpeggiatorAuthoring = {
     /**

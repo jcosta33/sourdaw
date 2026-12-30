@@ -32,11 +32,10 @@ async function loadAgainWhileOrphaned<Bank>(load: () => Promise<Bank>, signal?: 
  * Stages the replacement transactionally and keeps the sounding bank intact
  * until the worklet acknowledges a successful commit.
  *
- * `instrumentId` is required — callers must pass the instrument from the
- * active patch (see `levainStore`). The previous silent default (`'violin-1'`)
- * caused the engine to eagerly load violin samples on every Levain node
- * construction regardless of which instrument the user had actually selected;
- * those samples would then race the patch-driven reload in `registerLevainDevice`.
+ * `instrumentId` is required — callers must pass the instrument from the active
+ * patch. A silent default would eagerly load one instrument on every Levain node
+ * construction regardless of which instrument the user had selected, racing the
+ * patch-driven reload that registration triggers.
  *
  * `signal` lets the caller cancel a load that a newer load for the same device
  * has superseded. When aborted, this function cancels the staged replacement
@@ -67,7 +66,7 @@ export async function autoLoadLevainSamples(
 ): Promise<readonly (MicPositionType | null)[] | null> {
     // The repository owns the desktop IPC: on desktop it resolves the bundled
     // resource directory (massive sample banks straight from OS resources); on
-    // web it returns the public `/samples/levain/<id>` path.
+    // web it returns the public sample path.
     const manifestBase = await resolveSampleBasePath(instrumentId);
 
     // A newer load may have superseded this one while the resource path
@@ -78,7 +77,7 @@ export async function autoLoadLevainSamples(
 
     const manifestUrl = `${manifestBase}/manifest.json`;
 
-    setSampleLoadProgress(deviceId, 0.01); // trigger UI loading state
+    setSampleLoadProgress(deviceId, 0.01);
 
     let bank: Awaited<ReturnType<typeof loadInstrumentFromManifest>>;
     try {
@@ -129,7 +128,7 @@ export async function autoLoadLevainSamples(
                 return;
             }
             setSampleLoadProgress(deviceId, null);
-        }, 300); // clear after short delay
+        }, 300);
     }
 
     return bank ? bank.micPositions : null;

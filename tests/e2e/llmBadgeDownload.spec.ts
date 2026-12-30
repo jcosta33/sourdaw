@@ -1,6 +1,6 @@
 import { probeBrowserWebGpuHardware } from './browserAiHardware';
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 // The LlmStatusBadge is the first AI touch for browser users, and what it may
 // offer is decided by WebGPU admission: model onboarding when a device is
@@ -8,9 +8,9 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 // Chromium's own adapter, outside Sourdaw's capability detection, so the badge
 // cannot satisfy this spec by agreeing with its own report. The general matrix
 // has no adapter and therefore proves only the withheld branch; the onboarding
-// branch is proven by browserAiAdmittedPresentation.spec.ts on the hardware leg,
-// and runs here as well on a developer machine with a GPU. Per-model labels also
-// have deterministic coverage in the LlmStatusBadge component spec.
+// branch is proven on the hardware leg, and runs here as well on a developer
+// machine with a GPU. Per-model labels also have deterministic component
+// coverage.
 test.describe('LlmStatusBadge — model download affordances', () => {
     test('offers model onboarding only when this browser admits a WebGPU device', async ({ page }, testInfo) => {
         test.setTimeout(120000);
@@ -22,6 +22,9 @@ test.describe('LlmStatusBadge — model download affordances', () => {
             body: JSON.stringify(hardware),
             contentType: 'application/json',
         });
+
+        // The AI status is in the command field's opened window.
+        await page.getByTestId('prompt-input').click();
 
         if (hardware.status === 'unavailable') {
             const unavailable = page.getByText('AI unavailable', { exact: true });
@@ -44,7 +47,7 @@ test.describe('LlmStatusBadge — model download affordances', () => {
 
         // Preferences states the privacy boundary of the automatic backend in
         // both cases: nothing leaves this browser unless a provider is chosen.
-        await page.getByTestId('toggle-preferences').click();
+        await choose_view_entry(page, 'toggle-preferences');
         const dialog = page.getByRole('dialog');
         await dialog.getByRole('button', { name: 'AI', exact: true }).click();
         await expect(

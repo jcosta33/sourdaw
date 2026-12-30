@@ -2,15 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // End-to-end proof, at the AudioWorkletProcessor level, that Knead maps its output
 // views over the post-grow buffer when a WASM memory.grow() detaches the backing
-// buffer *inside* inst.process() (audit RT-7). Knead's output views were built
-// from a buffer reference captured BEFORE process(); after a mid-call grow that
-// reference is detached, so constructing `new Float32Array(detached, ptr, frames)`
-// faults into passthrough (silence) instead of emitting the shifted samples.
+// buffer *inside* inst.process(). Building them from a buffer reference captured
+// BEFORE process() leaves them detached after a mid-call grow, so `new
+// Float32Array(detached, ptr, frames)` faults into passthrough (silence) instead
+// of emitting the shifted samples.
 //
-// The worklet globals and daw_dsp.js module are shimmed the same way the sibling
-// processor specs do, except the fake memory holds a *mutable* buffer so growth
-// can be simulated mid-call. No transport SAB is provided, so the shift resolves
-// to zero and the view lifecycle is isolated.
+// The worklet globals and the generated wasm-bindgen module are shimmed here,
+// except the fake memory holds a *mutable* buffer so growth can be simulated
+// mid-call. No transport SAB is provided, so the shift resolves to zero and the
+// view lifecycle is isolated.
 
 const registry = new Map<string, new (...args: unknown[]) => KneadProcessorLike>();
 
@@ -160,15 +160,13 @@ describe('KneadProcessor WASM-view lifecycle (audit RT-7)', () => {
         expect(Array.from(block.output[1]!)).toEqual(expectedRight);
     });
 
-    // The quantum AFTER the grow is the one the sibling test above never reaches,
-    // and it is the only one where the input-view half of the cache is observable.
-    // The hand-rolled cache advanced its tracked buffer to the post-grow buffer but
-    // reset only the two OUTPUT pointers, so on the next quantum the pre-call
-    // invalidation branch sees an unchanged buffer identity, the cached INPUT views
-    // still map the detached pre-grow buffer (length 0), and `.set(in0)` throws a
-    // RangeError. That is caught into `_faulted = true`, which is permanent: every
-    // later quantum takes the passthrough early-return, so pitch correction is off
-    // for the rest of the session with audio still flowing and no user-visible signal.
+    // The quantum AFTER the grow is the only one where the input-view half of the
+    // cache is observable. If the pre-call invalidation branch saw an unchanged
+    // buffer identity while the cached INPUT views still mapped the detached
+    // pre-grow buffer (length 0), `.set(in0)` would throw a RangeError. That is
+    // caught into `_faulted = true`, which is permanent: every later quantum takes
+    // the passthrough early-return, so pitch correction is off for the rest of the
+    // session with audio still flowing and no user-visible signal.
     it('keeps processing on the quanta after a mid-call memory.grow() instead of faulting into permanent passthrough', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
@@ -200,9 +198,9 @@ describe('KneadProcessor WASM-view lifecycle (audit RT-7)', () => {
         expect(Array.from(later.output[0]!)).toEqual(expectedLeft);
         expect(Array.from(later.output[1]!)).toEqual(expectedRight);
 
-        // The input side is the half the old cache left stale: the processor must
-        // have written the last block's samples into the post-grow buffer's input
-        // window, not into the detached one.
+        // The input side is the half that can stay stale: the processor must have
+        // written the last block's samples into the post-grow buffer's input window,
+        // not into the detached one.
         const liveInputLeft = new RealFloat32Array(memory.buffer, IN_LEFT_PTR, FRAMES);
         expect(Array.from(liveInputLeft)).toEqual(Array.from(later.input[0]!));
         const liveInputRight = new RealFloat32Array(memory.buffer, IN_RIGHT_PTR, FRAMES);

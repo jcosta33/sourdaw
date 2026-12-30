@@ -69,77 +69,33 @@ pub struct MasterSynth {
     /// The pitch the next glide starts from: the frequency of the last note the
     /// **player** played, or `None` when none has been played.
     ///
-    /// **Why the synth holds this, not the voice.** The glide source used to be
-    /// `Voice::current_freq`, per-slot state seeded at 440 Hz.
-    /// `Layer::note_on_with_channel` allocates the first *inactive* slot, so a
-    /// note that overlapped anything took a different slot from the note before
-    /// it and glided from whatever pitch that slot was last left holding — or
-    /// from 440 Hz if it had never been used. Only strictly sequential
-    /// monophonic playing recycles the previous note's slot, which is why the
-    /// origin looked right for the one way of playing anybody checks.
+    /// The synth holds this rather than the voice. `Layer::note_on_with_channel`
+    /// allocates the first *inactive* slot, so an overlapping note would take a
+    /// different slot and glide from whatever pitch that slot was last left
+    /// holding. It is also above the playability filter: a per-layer record
+    /// would mean "what was *this layer* last audible for", not "what did the
+    /// player last play", because the layer fan-out skips muted layers,
+    /// non-solo layers while any layer is soloed, layers outside
+    /// `num_active_layers`, and layers beyond the shared `max_voices` fan-out limit.
     ///
-    /// **Why the synth, not the layer.** `note_on_with_channel` fans a note out
-    /// only to layers that are unmuted, solo-eligible and inside
-    /// `num_active_layers`. A per-layer record would therefore mean "what was
-    /// *this layer* last audible for", not "what did the player last play" — a
-    /// layer that was out of range while notes were played would keep the pitch
-    /// from before and glide its next note from there. `num_layers` is an
-    /// automatable patch parameter, so that is a reachable state and not a
-    /// hypothetical. One record above the filter is also one record instead of
-    /// four copies of the same keyboard fact.
-    ///
-    /// **The consequence, which is a choice.** A layer brought into range for
-    /// the first time in a session inherits this history, so its first note
+    /// A layer brought into range inherits this history, so its first note
     /// *glides* rather than snapping. That is deliberate: the field means the
-    /// last note the player played, and the player did play those notes — a
-    /// layer switching on mid-phrase is not the same event as an instrument
-    /// that has never sounded. Only [`Self::last_played_freq`] being `None`,
-    /// which is true exactly once per instance, makes a note snap.
+    /// last note the player played, and a layer switching on mid-phrase is not
+    /// an instrument that has never sounded. `None` (true once per instance)
+    /// substitutes the destination and makes the note snap.
     ///
-    /// **Why `None` rather than a starting pitch.** With no history there is no
-    /// pitch to come from, so `note_on_with_channel` substitutes the
-    /// destination and the ramp has nowhere to travel. Vital does exactly this,
-    /// initialising `last_played_note_` to `-1.0f` and falling back to the note
-    /// being played (`voice_handler.cpp`). Surge XT instead starts its
-    /// scene-global `last_key` at MIDI 60, but that is only ever read in its
-    /// monophonic modes, and seeding a fixed pitch here would merely move the
-    /// arbitrary constant this field exists to remove.
+    /// It is written at note-on only, so a note-off leaves it alone; whether a
+    /// key is still down decides if a glide happens at all, while what was last
+    /// played decides where a glide begins. Under polyphony each note-on reads
+    /// it and then overwrites it. It stores the nominal note frequency, not the
+    /// pitch that sounded: MPE bend does not change the next glide's origin.
     ///
-    /// **Written at note-on only.** A note-off leaves it alone: releasing a key
-    /// does not change which note was last played. Both sources agree — neither
-    /// writes its store from a release path. That is consistent with, not
-    /// contrary to, the `Voice::held` predicate in
-    /// `Layer::portamento_time_for_note_on`: whether a key is *still down*
-    /// decides if a glide happens at all, while what was *last played* decides
-    /// where a glide that does happen begins. A release ends the first and not
-    /// the second.
-    ///
-    /// **Under polyphony every note-on reads it and then overwrites it**, so a
-    /// chord entered as three note-ons glides its second note from its first and
-    /// its third from its second. That is Vital's behaviour and it falls out of
-    /// the same three lines.
-    ///
-    /// **It is the nominal note frequency, not the pitch that sounded.** An MPE
-    /// note bent up a fifth and released leaves its *un-bent* pitch as the next
-    /// glide's origin, because `note_frequency(note)` is what goes in and
-    /// per-note expression never touches this field. Vital does the same —
-    /// `last_played_note_ = tuned_note`, the note rather than anything applied
-    /// to it afterwards — so this is a convention rather than an oversight, and
-    /// it is the one that keeps a glide origin meaning "the note you played".
-    /// The same reasoning covers an unfinished glide: the record is the note,
-    /// not where its ramp had reached.
-    ///
-    /// **A future `reset()` should clear this to `None`.** There is no reset
-    /// path today (#1556 owns whether one is needed); if one is added, the
-    /// intent is that it makes the instrument indistinguishable from a fresh
-    /// one, and an instrument that has played nothing has no pitch to glide
-    /// from. Carrying a pitch across a reset would put a glide on the first note
-    /// after it — the exact defect the `None` case exists to prevent.
+    /// There is no reset path; if one is added it should clear this to
+    /// `None` so a fresh instrument has no pitch to glide from.
     last_played_freq: Option<f32>,
 
     tables: Vec<Wavetable>,
 
-    // Global effects (shared across all layers)
     reverb: PlateReverb,
     fdn_reverb: FdnReverb,
     eq: ParametricEq,
@@ -152,11 +108,9 @@ pub struct MasterSynth {
     // Reverb type: 0 = plate, 1 = FDN
     pub reverb_type: u8,
 
-    // Global effect params
     pub reverb_mix: SmoothedParam,
     pub reverb_decay: SmoothedParam,
 
-    // EQ parameters (low / mid / high)
     pub eq_low_freq: f32,
     pub eq_low_gain: f32,
     pub eq_low_q: f32,
@@ -167,34 +121,28 @@ pub struct MasterSynth {
     pub eq_high_gain: f32,
     pub eq_high_q: f32,
 
-    // Delay parameters
     pub delay_time: f32,
     pub delay_feedback: SmoothedParam,
     pub delay_mix: SmoothedParam,
 
-    // Chorus parameters
     pub chorus_rate: f32,
     pub chorus_depth: f32,
     pub chorus_mix: SmoothedParam,
 
-    // Phaser parameters
     pub phaser_rate: f32,
     pub phaser_depth: f32,
     pub phaser_mix: SmoothedParam,
 
-    // Distortion parameters
     pub dist_drive: SmoothedParam,
     pub dist_tone: f32,
     pub dist_mix: SmoothedParam,
 
-    // Compressor parameters
     pub comp_threshold: f32,
     pub comp_ratio: f32,
     pub comp_attack: f32,
     pub comp_release: f32,
     pub comp_mix: SmoothedParam,
 
-    // Master
     pub master_gain: SmoothedParam,
     pub stereo_width: SmoothedParam,
 
@@ -214,7 +162,6 @@ impl MasterSynth {
     pub fn new(sample_rate: f32, max_voices: usize) -> Self {
         let sample_rate = bounded_sample_rate(sample_rate);
         let max_voices = max_voices.clamp(1, MAX_VOICE_CEILING);
-        // Pre-compute band-limited wavetables
         let tables = vec![
             Wavetable::sine(),
             Wavetable::saw(),

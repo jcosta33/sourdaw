@@ -81,9 +81,8 @@ type LiveMidiProcessor = {
 let registeredProcessor: LiveMidiProcessor | null = null;
 
 /**
- * Transport may not import a device module, so the composition root
- * (`#/app/registerDeviceEnginePorts`) fills this once at boot, before anything
- * can start playback.
+ * Transport may not import a device module, so the composition root fills
+ * this once at boot, before anything can start playback.
  */
 export const liveMidiProcessor = {
     /**

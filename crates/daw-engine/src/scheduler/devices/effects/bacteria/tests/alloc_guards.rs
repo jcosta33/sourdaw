@@ -170,7 +170,7 @@ fn a_bacteria_body_processes_a_callback_without_allocating() {
 ///
 /// These are the arms that do more than store a number:
 /// `band0_oversampling` rebuilds both `OversamplingChain`s inline
-/// (`crates/daw-dsp/src/primitives/oversample.rs` — every stage and
+/// (every stage and
 /// the interleave buffer live in the struct), `band0_distortionMode`
 /// leaves and re-enters Smudge and resets its overlap-add and
 /// sample-and-hold state, `band1_spectralEnabled` drains the STFT

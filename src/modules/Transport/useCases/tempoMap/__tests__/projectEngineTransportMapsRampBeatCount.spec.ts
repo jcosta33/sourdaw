@@ -19,9 +19,8 @@ const tempoChange = (beat: number, tempo: number, curve: 'instant' | 'linear' = 
 });
 
 /**
- * Beats the native engine counts at `seconds`, integrated the way
- * `TempoMap::new`/`beats_at` in `crates/daw-engine/src/transport_map.rs` do:
- * each segment contributes its span at its own constant BPM.
+ * Beats the native engine counts at `seconds`, integrated the way its tempo
+ * map does: each segment contributes its span at its own constant BPM.
  */
 function engineBeatsAt(segments: readonly { startSeconds: number; beatsPerMinute: number }[], seconds: number): number {
     let beats = 0;
@@ -36,10 +35,10 @@ function engineBeatsAt(segments: readonly { startSeconds: number; beatsPerMinute
     return beats;
 }
 
-// Audit #4591 — the native engine derives song position (the arpeggiator step
-// clock and hosted plugins' musical position) by integrating the projected
-// segments. Each ramp segment sits at the exact second its beat is reached, so
-// its BPM must make the segment span exactly its beats.
+// The native engine derives song position (the arpeggiator step clock and
+// hosted plugins' musical position) by integrating the projected segments.
+// Each ramp segment sits at the exact second its beat is reached, so its BPM
+// must make the segment span exactly its beats.
 describe('projectEngineTransportMaps — beat count across a tempo ramp', () => {
     beforeEach(() => {
         vi.mocked(getTransportState).mockReturnValue({ ...defaultTransportState, tempo: 120 });

@@ -15,12 +15,11 @@ const resolvedTokens = new Map<string, string>();
  * One observer covering both ways a resolved custom property can move.
  *
  * 1. An attribute change on `documentElement` — the element the tokens are read
- *    from. The theme switch in `Preferences/…/AppearanceSection.tsx` toggles the
- *    `dark` / `light` classes, and any future accent-colour control would write
- *    through `style` (`setProperty('--color-…')`).
+ *    from. The theme switch toggles the `dark` / `light` classes, and any future
+ *    accent-colour control would write through `style`
+ *    (`setProperty('--color-…')`).
  * 2. A stylesheet change inside `<head>` — a `<style>` whose contents are
- *    swapped, or a sheet appended after first paint. This is what Vite's CSS
- *    HMR does when `tokens.css` is edited under `pnpm dev`: it rewrites the
+ *    swapped, or a sheet appended after first paint. Vite's CSS HMR rewrites the
  *    injected `<style>` element's text and touches no attribute on
  *    `documentElement` at all. Without this target, editing the palette in dev
  *    would leave every canvas painting the previous colours until a full

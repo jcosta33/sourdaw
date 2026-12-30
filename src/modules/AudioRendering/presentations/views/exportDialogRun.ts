@@ -411,6 +411,10 @@ const runMixdownExport = async (run: ExportRunContext): Promise<void> => {
         tailSeconds: run.tail,
         modulators: run.modulators,
         sampleRate: run.canonicalSampleRate,
+        bandLimitUnityAudioClips:
+            !isNativeProjectRuntimeAvailable() &&
+            run.targetPlan.some((target) => target.formats.includes('wav')) &&
+            run.targetPlan.every((target) => target.sampleRate === run.canonicalSampleRate),
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * 60;
             setters.setProgress(barPct);

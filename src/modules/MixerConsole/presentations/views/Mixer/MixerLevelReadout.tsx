@@ -1,131 +1,115 @@
-import { type ReactElement, type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactElement, type ReactNode, useRef } from 'react';
 
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
-import { Row } from '#/components/layout';
-import { getTrackPeakLevel, getMasterPeakLevel } from '#/modules/AudioEngine/useCases';
+import { Row, Stack } from '#/components/layout';
 import { LevelMeter } from '#/modules/Metering/presentations/views';
-import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
-import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { formatDecibels } from '#/utils/audioLevelLaw';
 import { cn } from '#/utils/Styles/cn';
+
+import { UNMEASURED_TITLE, usePeakHold } from './usePeakHold';
 
 type MixerLevelReadoutProps = {
     trackId: string | null;
+    /** Names the channel in what the clip mark says. */
+    channelName: string;
     control: ReactNode;
     value: ReactNode;
+    /** What stands before the value, on its line. */
+    marks?: ReactNode;
+    /** Closes up the line while marks are drawn on it. */
+    tightMarks?: boolean;
+    /** A narrow strip's line has no room for the word after an over. */
+    narrow?: boolean;
+    /** A wide strip's line has room for the word after an over even with marks beside it. */
+    wide?: boolean;
     clusterClassName?: string;
     valueSize?: 'sm' | 'md';
 };
 
-const MIN_DB = METER_FLOOR_DB;
-
-const linearToDb = (linear: number): number => {
-    if (linear <= 0) {
-        return MIN_DB;
-    }
-    return Math.max(MIN_DB, 20 * Math.log10(linear));
-};
-
-const formatPeakDb = (db: number): string => {
-    if (db === Number.POSITIVE_INFINITY) {
-        return '+∞';
-    }
-    return db <= MIN_DB ? '-∞' : db.toFixed(1);
+const formatOver = (db: number, withWord: boolean): string => {
+    const amount = db === Number.POSITIVE_INFINITY ? '+∞' : `+${formatDecibels(db)}`;
+    return withWord ? `${amount} over` : amount;
 };
 
 export const MixerLevelReadout = ({
     trackId,
+    channelName,
     control,
     value,
+    marks,
+    tightMarks = false,
+    narrow = false,
+    wide = false,
     clusterClassName,
     valueSize = 'md',
 }: MixerLevelReadoutProps): ReactElement => {
-    const id = useId();
-    const peakTextRef = useRef<HTMLDivElement>(null);
-    /**
-     * Peak-hold latch. The readout is only written when a sample beats it, so the
-     * floor must sit *below* every value `linearToDb` can return — including
-     * `MIN_DB` itself, which is what silence maps to. Parking it at `MIN_DB`
-     * makes `-60 > -60` false and freezes whatever text was there through every
-     * silent frame, which is how a live but idle bus kept reading "n/a".
-     */
-    const maxPeakRef = useRef<number>(Number.NEGATIVE_INFINITY);
+    const rowRef = useRef<HTMLDivElement>(null);
+    const { peakRef, peakDescriptionRef, peakDescriptionId, clipDb, reset } = usePeakHold(trackId);
 
-    useEffect(() => {
-        const tick = (frameTime: DOMHighResTimeStamp) => {
-            const rawPeak = trackId ? getTrackPeakLevel(trackId, frameTime) : getMasterPeakLevel(frameTime);
-            if (rawPeak === null) {
-                // Master bus with no meter tap wired. "-∞" is the readout for a
-                // bus that was measured and found silent; printing it here claims
-                // a measurement nobody took, and any peak held from before the
-                // tap went away is stale. Say the level is unavailable instead.
-                //
-                // The floor is -Infinity, not MIN_DB: silence maps to MIN_DB, so
-                // a MIN_DB floor loses the `db > max` test on the first recovered
-                // frame of an idle bus and leaves "n/a" on screen over a meter
-                // that is up and measuring correctly.
-                maxPeakRef.current = Number.NEGATIVE_INFINITY;
-                if (peakTextRef.current && peakTextRef.current.textContent !== 'n/a') {
-                    peakTextRef.current.textContent = 'n/a';
-                }
-                return;
-            }
-            const db = linearToDb(rawPeak);
-
-            if (db > maxPeakRef.current) {
-                maxPeakRef.current = db;
-                if (peakTextRef.current) {
-                    peakTextRef.current.textContent = formatPeakDb(db);
-                    if (db > 0) {
-                        peakTextRef.current.classList.add('text-state-error');
-                        peakTextRef.current.classList.remove('text-muted-foreground/80');
-                    } else {
-                        peakTextRef.current.classList.remove('text-state-error');
-                        peakTextRef.current.classList.add('text-muted-foreground/80');
-                    }
-                }
-            }
-        };
-
-        animationScheduler.register(`peak-readout-${id}`, tick);
-
-        return () => {
-            animationScheduler.unregister(`peak-readout-${id}`);
-        };
-    }, [trackId, id]);
-
-    const handleReset = () => {
-        // MIN_DB here, not -Infinity, and the "-∞" write below is not a claim:
-        // reset paints the floor itself, and the very next tick either overwrites
-        // it with a louder reading or with "n/a". The MIN_DB latch is consistent
-        // with the text it just wrote — a silent bus should keep showing "-∞".
-        maxPeakRef.current = MIN_DB;
-        if (peakTextRef.current) {
-            peakTextRef.current.textContent = '-∞';
-            peakTextRef.current.classList.remove('text-state-error');
-            peakTextRef.current.classList.add('text-muted-foreground/80');
-        }
+    // The clip mark clears the peak and returns focus to the gain slider.
+    const clearClipping = () => {
+        rowRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus();
+        reset();
     };
 
     return (
         <>
-            <div className={cn('mt-1 flex shrink-0 flex-col items-center gap-1', clusterClassName)}>
-                <Row
-                    ref={peakTextRef}
-                    onClick={handleReset}
-                    justify="center"
-                    className="h-3 cursor-pointer font-mono text-[9px] text-muted-foreground/80 transition-colors hover:text-text-primary"
-                    title="Click to reset peak"
-                >
-                    {/* Pre-tick placeholder. Nothing has been measured yet, so "-∞"
-                        would claim a silent bus. The first tick overwrites this. */}
-                    n/a
-                </Row>
-                <Row align="end" justify="center" className="h-full">
-                    <LevelMeter trackId={trackId} width="w-1.5" />
-                </Row>
-                {control}
-            </div>
-            <MixerStripValue size={valueSize}>{value}</MixerStripValue>
+            <Row
+                ref={rowRef}
+                align="stretch"
+                justify="center"
+                className={cn('relative min-h-[70px] w-full flex-1 gap-[5px]', clusterClassName)}
+            >
+                <Stack className="w-[34px]">{control}</Stack>
+                <Stack className="relative w-[5px]">
+                    <LevelMeter trackId={trackId} />
+                    {clipDb === null ? null : (
+                        <button
+                            type="button"
+                            aria-label={`Clear clipping on ${channelName}`}
+                            onClick={clearClipping}
+                            className="group absolute top-0 -left-[9px] z-10 size-6 cursor-pointer outline-none"
+                        >
+                            <span
+                                aria-hidden="true"
+                                className="absolute top-0 left-2 size-[7px] bg-(--color-meter-clip-mark) group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring forced-colors:bg-[CanvasText] forced-colors:forced-color-adjust-none forced-colors:group-focus-visible:outline-[CanvasText]"
+                            />
+                        </button>
+                    )}
+                    {/* The text stays the same while the over climbs, so it is announced once. */}
+                    <span role="status" className="sr-only">
+                        {clipDb === null ? '' : `${channelName} clipped`}
+                    </span>
+                </Stack>
+                {/* The centered 44px control-and-meter group puts the meter's existing
+                    24px hit area 8px right of center. This transparent control covers it
+                    without changing the 5px visuals. */}
+                <button
+                    ref={peakRef}
+                    type="button"
+                    aria-label={`Reset peak on ${channelName}`}
+                    aria-describedby={peakDescriptionId}
+                    title={UNMEASURED_TITLE}
+                    onClick={reset}
+                    className="absolute inset-y-0 left-[calc(50%+8px)] w-6 cursor-pointer outline-none focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring forced-colors:focus-visible:outline-[CanvasText]"
+                />
+                <span ref={peakDescriptionRef} id={peakDescriptionId} className="sr-only">
+                    {UNMEASURED_TITLE}
+                </span>
+            </Row>
+            {/* The line is as high as the value: an armed key overhangs it without moving what is under it. */}
+            <Row justify="center" shrink={false} className={cn('h-3.5', tightMarks ? 'gap-0.5' : 'gap-[5px]')}>
+                {marks}
+                <MixerStripValue size={valueSize}>
+                    {clipDb === null ? (
+                        value
+                    ) : (
+                        <span className="whitespace-nowrap text-state-danger">
+                            {formatOver(clipDb, !narrow && (!marks || wide))}
+                        </span>
+                    )}
+                </MixerStripValue>
+            </Row>
         </>
     );
 };
