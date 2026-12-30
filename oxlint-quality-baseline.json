@@ -12998,11 +12998,6 @@
             "count": 1
         }
     },
-    "src/modules/SampleLibrary/presentations/components/SampleRow.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/SampleLibrary/presentations/views/SpatialMapRenderer.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -15156,11 +15151,6 @@
     "tests/e2e/audioToMidiCommitAcceptance.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
-        }
-    },
-    "tests/e2e/bacteriaCulturesSearchTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
         }
     },
     "tests/e2e/browserAndDeviceDeep.spec.ts": {

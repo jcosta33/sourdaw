@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -201,8 +201,8 @@ describe('Bacteria factory preset history', () => {
 
         const factoryScalars = { bandCount: 3, crossoverFreq1: 400, crossoverFreq2: 4000, band2_bitDepth: 4 };
         const factoryPatch = expect.objectContaining({ ...factoryScalars, modAssignments: [] });
-        fireEvent.focus(screen.getByRole('searchbox', { name: 'Search Bacteria presets' }));
-        fireEvent.click(screen.getByRole('button', { name: /Bitcrush Cascade/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Bitcrush Cascade' }));
         await waitFor(() =>
             expect(rawDevice().parameterValues).toHaveProperty('band2_bitDepth', factoryScalars.band2_bitDepth)
         );
@@ -261,11 +261,10 @@ describe('Bacteria factory preset history', () => {
         render(<BacteriaPanel deviceId={DEVICE} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Band 3' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
         expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAttribute('aria-pressed', 'true');
 
-        fireEvent.focus(screen.getByRole('searchbox', { name: 'Search Bacteria presets' }));
-        fireEvent.click(screen.getByRole('button', { name: /Grain Cloud/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Grain Cloud' }));
 
         await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Grain Cloud'));
         expect(getBacteriaState(DEVICE).patch.bandCount).toBe(1);
@@ -273,6 +272,64 @@ describe('Bacteria factory preset history', () => {
         expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.queryByRole('button', { name: 'Band 3' })).not.toBeInTheDocument();
         expect(screen.queryByText('Band 3')).not.toBeInTheDocument();
+    });
+
+    it('loads the next preset in one undo step from the title row', async () => {
+        const original = rawDevice();
+        render(<BacteriaPanel deviceId={DEVICE} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Next preset' }));
+
+        await waitFor(() => expect(undoDepth()).toBe(1));
+        expect(getBacteriaState(DEVICE).patch.name).toBe('Warm Tape');
+        expect(rawDevice()).not.toEqual(original);
+        expect(screen.getByRole('group', { name: 'Preset' })).toHaveTextContent('Warm Tape');
+        fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+        const list = screen.getByRole('dialog', { name: 'Bacteria presets' });
+        expect(within(list).getByRole('button', { name: 'Warm Tape' })).toHaveAttribute('aria-pressed', 'true');
+
+        await act(undo);
+
+        expect(undoDepth()).toBe(0);
+        expect(rawDevice()).toEqual(original);
+        expect(getBacteriaState(DEVICE).patch.name).toBe('Init');
+    });
+
+    it('loads the previous preset, not the next one, from the Previous preset key', async () => {
+        render(<BacteriaPanel deviceId={DEVICE} />);
+        const next = screen.getByRole('button', { name: 'Next preset' });
+
+        fireEvent.click(next);
+        await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Warm Tape'));
+        fireEvent.click(next);
+        await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Tube Crunch'));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Previous preset' }));
+
+        await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Warm Tape'));
+        expect(undoDepth()).toBe(3);
+    });
+
+    it('writes Bypass once each way and, as before, adds no undo step', async () => {
+        render(<BacteriaPanel deviceId={DEVICE} />);
+        const bypass = screen.getByRole('button', { name: 'Bypass' });
+        expect(bypass).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(bypass);
+
+        expect(bypass).toHaveAttribute('aria-pressed', 'true');
+        await waitFor(() => expect(rawDevice().parameterValues).toHaveProperty('bypass', 1));
+        expect(scalar.mock.calls).toEqual([[TRACK, DEVICE, 'bypass', 1]]);
+
+        fireEvent.click(bypass);
+
+        expect(bypass).toHaveAttribute('aria-pressed', 'false');
+        await waitFor(() => expect(rawDevice().parameterValues).toHaveProperty('bypass', 0));
+        expect(scalar.mock.calls).toEqual([
+            [TRACK, DEVICE, 'bypass', 1],
+            [TRACK, DEVICE, 'bypass', 0],
+        ]);
+        expect(undoDepth()).toBe(0);
     });
 
     it.each([
