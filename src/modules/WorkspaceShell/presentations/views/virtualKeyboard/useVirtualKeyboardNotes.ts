@@ -46,8 +46,7 @@ const startKeyboardNote = (midiNote: number, context: NotesContext): void => {
             if (context.pendingNoteOnAttemptsRef.current.get(midiNote) === attempt) {
                 context.pendingNoteOnAttemptsRef.current.delete(midiNote);
             }
-            // A note played: the engine has recovered, so clear any lingering failure
-            // banner and restore the keyboard-shortcut hint.
+            // A note played: the engine has recovered, so clear any lingering failure status.
             context.setLiveNoteStatus(null);
         } catch (error: unknown) {
             logger.warn('[MIDI] Virtual keyboard note-on failed:', error);
