@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+
+import { type CrustAlgorithm, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
+import { crustReleaseCurve } from '../crustReleaseCurve';
+
+const SAMPLED_POINTS = [0, 15, 16, 20, 55, 56, 60, 80, 120, 199] as const;
+
+const sampled = (curve: readonly number[]): (number | undefined)[] => SAMPLED_POINTS.map((index) => curve[index]);
+
+const decibels = (values: readonly number[]): unknown[] => values.map((value) => expect.closeTo(value, 2));
+
+describe('Crust release curve', () => {
+    it.each<[CrustAlgorithm, number[]]>([
+        ['transparent', [0, 0, -6, -6, -6, -5.997, -4.81, -2.542, -1.759, -0.904]],
+        ['punchy', [0, 0, -6, -6, -6, -5.984, -2.579, -0.938, -0.17, -0.006]],
+        ['dynamic', [0, 0, -6, -6, -6, -5.993, -3.912, -1.86, -0.905, -0.234]],
+        ['allround', [0, 0, -6, -6, -6, -5.992, -3.594, -1.646, -0.678, -0.127]],
+        ['aggressive', [0, 0, -6, -6, -6, -5.976, -2.066, -0.354, -0.012, 0]],
+        ['bus', [0, 0, -6, -6, -6, -5.996, -4.596, -2.338, -1.521, -0.679]],
+        ['safe', [0, 0, -6, -6, -6, -5.998, -5.105, -2.991, -2.14, -1.318]],
+        ['wall', [0, 0, -6, -6, -6, -5.972, -1.553, -0.022, 0, 0]],
+    ])('draws how %s takes a 6 dB hit and lets go', (algorithm, expected) => {
+        const curve = crustReleaseCurve({ ...DEFAULT_CRUST_PATCH, algorithm });
+
+        expect(curve).toHaveLength(200);
+        expect(sampled(curve)).toEqual(decibels(expected));
+    });
+
+    it('runs a manual release as one time, without the automatic fast recovery', () => {
+        const curve = crustReleaseCurve({
+            ...DEFAULT_CRUST_PATCH,
+            algorithm: 'punchy',
+            releaseAuto: false,
+            release: 500,
+        });
+
+        expect(sampled(curve)).toEqual(decibels([0, 0, -6, -6, -6, -6, -5.83, -5.073, -3.906, -2.43]));
+    });
+
+    it('takes a release of zero as automatic', () => {
+        const automatic = crustReleaseCurve({ ...DEFAULT_CRUST_PATCH, algorithm: 'punchy' });
+
+        const zero = crustReleaseCurve({
+            ...DEFAULT_CRUST_PATCH,
+            algorithm: 'punchy',
+            releaseAuto: false,
+            release: 0,
+        });
+
+        expect(zero).toEqual(automatic);
+    });
+
+    it('ramps a manual attack inside the look-ahead, ahead of the hit', () => {
+        const curve = crustReleaseCurve({
+            ...DEFAULT_CRUST_PATCH,
+            algorithm: 'bus',
+            attackAuto: false,
+            attack: 5,
+            lookahead: 8,
+            truePeak: false,
+        });
+
+        expect(sampled(curve)).toEqual(decibels([0, -6, -6, -6, -6, -5.996, -4.604, -2.38, -1.547, -0.69]));
+    });
+});
