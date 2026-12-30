@@ -9,8 +9,8 @@ const MAX_UNDO_PERSIST = 100;
 /**
  * What the live command registry says one action type currently is: the
  * operation version it executes at, and whether a stored argument payload
- * still matches its argument contract. Injected at hydration because
- * `stores/` may not import `useCases/`, where the generated schemas live.
+ * still matches its argument contract. Injected at hydration because the store
+ * layer may not import the use-case layer, where the generated schemas live.
  */
 export type SessionActionContract = {
     readonly actionType: string;
@@ -40,8 +40,8 @@ export type UndoSessionStacks = {
     /** The project these stacks were hydrated against, or `undefined` for a
      *  mirror written before identity tagging existed or with no known owner. */
     projectId: string | undefined;
-    /** The document witness (see `CrdtDocument`'s `captureDurableDocumentWitness`)
-     *  recorded alongside `projectId`; `undefined` under the same conditions. */
+    /** The document witness recorded alongside `projectId`; `undefined` under
+     *  the same conditions. */
     witness: string | undefined;
 };
 
@@ -438,10 +438,10 @@ function discardSessionMirror(): void {
 /**
  * Mirrors the live stacks, observing the write. `setItem` throws before it
  * mutates, so a refused write leaves the previous, smaller mirror intact —
- * serving that after a reload replays an inverse over edits made since, the
- * failure class ADR 0013 retired. A refusal therefore shrinks the mirror until
- * one fits, and removes it outright when none does. Every entry a surviving
- * mirror holds is from this state; an absent mirror hydrates to nothing.
+ * serving that after a reload would replay an inverse over edits made since.
+ * A refusal therefore shrinks the mirror until one fits, and removes it
+ * outright when none does. Every entry a surviving mirror holds is from this
+ * state; an absent mirror hydrates to nothing.
  *
  * Only the failing path re-serializes: a mirror that fits is written once.
  */

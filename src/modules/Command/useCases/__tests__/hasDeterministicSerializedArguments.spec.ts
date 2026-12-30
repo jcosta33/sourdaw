@@ -16,6 +16,7 @@ const actionTypesRefusingEmptyArguments = [
     'editLoopStationSlot',
     'editMixerSnapshot',
     'applyMixerSnapshot',
+    'recordHostedParameterTouch',
 ];
 
 describe('hasDeterministicSerializedArguments', () => {
@@ -81,5 +82,15 @@ describe('hasDeterministicSerializedArguments', () => {
         for (const type of ['duplicateClip', 'duplicateClipToNextBar', 'duplicateTrack'] as const) {
             expect(hasDeterministicSerializedArguments(type, { id: 'x', clipId: 'y' }), type).toBe(false);
         }
+    });
+    it('never turns a serialized hosted receipt index into replay authority', () => {
+        expect(
+            hasDeterministicSerializedArguments('recordHostedParameterTouch', {
+                receiptId: 1,
+                trackId: 'track',
+                parameterId: 'device:4',
+                laneId: 'lane',
+            })
+        ).toBe(false);
     });
 });

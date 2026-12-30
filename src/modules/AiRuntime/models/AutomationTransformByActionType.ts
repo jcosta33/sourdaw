@@ -225,6 +225,7 @@ export const automationTransformByActionType: { readonly [Type in AppActionType]
     thinAutomation: true,
     quantizeAutomation: true,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,

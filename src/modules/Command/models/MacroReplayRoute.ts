@@ -2,6 +2,7 @@ import { type AppActionType } from '#/utils/handlerContract';
 
 export type MacroReplayRoute =
     | { readonly kind: 'replay' }
+    | { readonly kind: 'forward' }
     | { readonly kind: 'tempo-map' }
     | {
           readonly kind: 'refuse';
@@ -11,6 +12,7 @@ export type MacroReplayRoute =
       };
 
 const replayRoute: MacroReplayRoute = { kind: 'replay' };
+const forwardRoute: MacroReplayRoute = { kind: 'forward' };
 const tempoMapRoute: MacroReplayRoute = { kind: 'tempo-map' };
 const automationLaneInsertionRefusal: MacroReplayRoute = {
     kind: 'refuse',
@@ -228,7 +230,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     normalizeClip: replayRoute,
     relinkClipAudioSources: replayRoute,
     setClipDenoiseAudio: replayRoute,
-    reverseClip: replayRoute,
+    reverseClip: forwardRoute,
     restoreReversedClip: replayRoute,
     glueClips: replayRoute,
     restoreClipGlueState: replayRoute,
@@ -283,6 +285,11 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     thinAutomation: replayRoute,
     quantizeAutomation: replayRoute,
     restoreAutomationLanePoints: replayRoute,
+    recordHostedParameterTouch: {
+        kind: 'refuse',
+        reason: 'Plugin Touch automation requires a live native gesture.',
+        precedence: 0,
+    },
     restoreAutomationPointPresence: replayRoute,
     loadPreset: replayRoute,
     restorePresetDeviceChain: replayRoute,
@@ -326,9 +333,9 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     clearSolos: replayRoute,
     restoreTrackSoloStates: replayRoute,
     setTrackNotes: replayRoute,
-    deleteTime: replayRoute,
-    insertTime: replayRoute,
-    duplicateTimeRange: replayRoute,
+    deleteTime: forwardRoute,
+    insertTime: forwardRoute,
+    duplicateTimeRange: forwardRoute,
     restoreTimeOperationState: replayRoute,
     restoreTrackHeights: replayRoute,
     restoreTrackGroupMemberships: replayRoute,

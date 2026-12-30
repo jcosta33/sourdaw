@@ -10,17 +10,16 @@ import { extractDawProjectZipEntries } from '../../repositories/extractDawProjec
 import { readDawProjectZip } from '../readDawProjectZip';
 
 /**
- * Mirrors `extractSingleGuardedZipEntry.spec.ts` in `#/infra/archive`: proves
- * the Worker lifecycle (transfer, terminate, abort, error propagation)
+ * Proves the Worker lifecycle (transfer, terminate, abort, error propagation)
  * without depending on a real Worker implementation in the test environment.
  *
  * `postMessage` actually performs the structured-clone transfer via
  * `structuredClone(message, { transfer })` (Node 17+, available under
  * Vitest) instead of being a bare spy. A real `Worker.postMessage` detaches
  * every buffer named in `transfer`; a spy that never transfers cannot catch
- * a caller that reuses an already-detached buffer across two calls (issue
- * #3317's DataCloneError on `readAudioAssets`), because the archive bytes
- * stay attached and readable no matter how many times they are "posted".
+ * a caller that reuses an already-detached buffer across two calls, because
+ * the archive bytes stay attached and readable no matter how many times they
+ * are "posted".
  */
 class ControlledWorker {
     static instances: ControlledWorker[] = [];
@@ -433,8 +432,8 @@ describe('readDawProjectZip — through a transferring fake worker (regression f
         expect(headerWorker?.postMessage).toHaveBeenCalledOnce();
         expect(audioWorker?.postMessage).toHaveBeenCalledOnce();
         // The audio phase copies `buffer` before transferring the copy to the
-        // worker (readDawProjectZip.ts's `copyArchiveBytes`); the caller's
-        // original buffer must remain attached and unchanged afterward.
+        // worker; the caller's original buffer must remain attached and
+        // unchanged afterward.
         expect(secondAudioWorker?.postMessage).toHaveBeenCalledOnce();
         expect([...new Uint8Array(buffer)]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
         expect(buffer.byteLength).toBe(8);

@@ -229,6 +229,7 @@ export const carriesClipRelativeBeatsByActionType: { readonly [Type in AppAction
     thinAutomation: false,
     quantizeAutomation: false,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,

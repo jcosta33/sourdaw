@@ -7,23 +7,21 @@ import { A4_REFERENCE_PARAM_ID } from '../models/A4Reference';
 /**
  * Move the tuner's concert-A reference.
  *
- * This used to be a bare `tunerStore` write, which is the whole defect: the
- * number under the knob moved and `TuningSystem::a4_hz` did not, so the analyser
- * went on measuring against 440 and reported the same cents for the same input
- * at every setting of the control.
+ * The reference must reach `TuningSystem::a4_hz`; a bare `tunerStore` write
+ * would move the number under the knob while the analyser went on measuring
+ * against 440 and reported the same cents for the same input at every setting.
  *
  * **A drag is one edit, not ninety.** `RotaryKnob` calls `onChange(value, true)`
  * on every pointer-move that crosses a step and once more with `false` on
- * release (`RotaryKnob.tsx:307` and `:189`). Sweeping 440 -> 415 crosses
- * twenty-five 1 Hz steps; committing each one would put twenty-five Automerge
- * transactions and twenty-five undo entries in the history for a single
- * calibration, burying whatever the user actually edited before it.
- * `executeAppAction` coalesces only when handed an `options.groupId`, so
- * dispatching unconditionally really does mean one commit per pointer-move.
+ * release. Sweeping 440 -> 415 crosses twenty-five 1 Hz steps; committing each
+ * one would put twenty-five Automerge transactions and twenty-five undo entries
+ * in the history for a single calibration, burying whatever the user actually
+ * edited before it. `executeAppAction` coalesces only when handed an
+ * `options.groupId`, so dispatching unconditionally really does mean one commit
+ * per pointer-move.
  *
- * So the transient half writes the engine and nothing else — the same
- * preview-while-dragging shape as `setTrackPan` and `setYeastProcessorParam`.
- * `updateDeviceParam` is the only route to
+ * So the transient half writes the engine and nothing else. `updateDeviceParam`
+ * is the only route to
  * `ScoringInstance::set_param('a4_hz', …)`, which is what moves the reference
  * the cent readout is measured against, so the tuner re-reads live under the
  * user's thumb; nothing is persisted and no history entry exists yet.

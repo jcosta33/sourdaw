@@ -271,6 +271,7 @@ const controllerRestoresByActionType: {
     thinAutomation: noControllerRestores,
     quantizeAutomation: noControllerRestores,
     restoreAutomationLanePoints: noControllerRestores,
+    recordHostedParameterTouch: noControllerRestores,
     restoreAutomationPointPresence: noControllerRestores,
     loadPreset: noControllerRestores,
     restorePresetDeviceChain: noControllerRestores,

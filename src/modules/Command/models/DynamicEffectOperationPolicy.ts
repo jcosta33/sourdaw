@@ -225,6 +225,7 @@ export const commandRequiresDynamicEffectsByActionType: { readonly [Type in AppA
     thinAutomation: true,
     quantizeAutomation: true,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,

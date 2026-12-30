@@ -9,18 +9,17 @@ import { eventStreamFrame } from './eventStreamFrame';
 import { type ScheduleCall } from './makeOfflineFrameScheduler';
 
 /**
- * The offline half of the live path's `clampToLaneRange` — the shared
- * `boundAutomationLaneValue` kernel (`#/utils/automationLaneBound`), evaluated
- * on the same inputs. The law and its reasons live on the kernel; this wrapper
- * resolves the lane's floor, declared ceiling and derived ceiling once per lane
- * — all three are pure functions of the lane, so resolving them here rather
- * than once per value changes nothing about the result. The bracket stays a
- * parameter, because it is the one input that varies per value, and
- * `compileAutomationEvents` supplies the same pair live's binary search does.
+ * The offline half of live's lane bound — the shared
+ * `boundAutomationLaneValue` kernel, evaluated on the same inputs. The law and
+ * its reasons live on the kernel; this wrapper resolves the lane's floor,
+ * declared ceiling and derived ceiling once per lane — all three are pure
+ * functions of the lane, so resolving them here rather than once per value
+ * changes nothing about the result. The bracket stays a parameter, because it
+ * is the one input that varies per value, and `compileAutomationEvents`
+ * supplies the same pair live's binary search does.
  *
  * Returns `undefined` when the lane declares no usable range, matching live's
- * non-finite guard — several specs build lanes with only the fields their
- * assertions touch, and a `NaN` bound would silence the render.
+ * non-finite guard — a `NaN` bound would silence the render.
  */
 function resolveLaneValueBound(
     sourceLane: Pick<AutomationLane, 'minValue' | 'maxValue'>,
@@ -52,10 +51,10 @@ function resolveLaneValueBound(
  * caller compiles those points with the same device slew the other
  * device-parameter branches use, so they are the glided grid the monitor
  * follows rather than one write per source point. The `compensationDelaySec`
- * shift is `scheduleAutomationOnParam`'s, for its reason (M-038): clip audio is
- * shifted by the track's latency compensation, so the automation that shapes it
- * must shift identically, and the region-start seed is re-anchored at 0 so the
- * gap the shift opens holds the lane's opening value.
+ * shift is `scheduleAutomationOnParam`'s: clip audio is shifted by the track's
+ * latency compensation, so the automation that shapes it must shift
+ * identically, and the region-start seed is re-anchored at 0 so the gap the
+ * shift opens holds the lane's opening value.
  */
 type ScheduleCurveWritePointsInput = {
     targets: OfflineCurveWriteTargets;

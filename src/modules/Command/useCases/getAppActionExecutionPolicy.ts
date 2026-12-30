@@ -292,6 +292,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     thinAutomation: defaultPolicy,
     quantizeAutomation: defaultPolicy,
     restoreAutomationLanePoints: defaultPolicy,
+    recordHostedParameterTouch: defaultPolicy,
     restoreAutomationPointPresence: defaultPolicy,
     loadPreset: defaultPolicy,
     restorePresetDeviceChain: defaultPolicy,

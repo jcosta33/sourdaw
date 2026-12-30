@@ -1,12 +1,11 @@
 /**
  * Levain instrument state store.
  * Holds the current patch, selected instrument, articulation state, and UI level.
- * Reactive — UI subscribes via useStore from #/infra/store/useStore.
+ * Reactive — UI subscribes via useStore.
  * Keyed by deviceId.
  *
- * This store is a pure reactive state container. Engine calls belong in
- * useCases/levainParamBridge.ts. Previously this store had a circular
- * dependency with levainParamBridge — that has been removed.
+ * This store is a pure reactive state container. Engine calls belong in use
+ * cases.
  */
 
 import { createStore } from '#/infra/store/createStore';
@@ -29,8 +28,8 @@ export type LevainState = {
     sampleLoadProgress: number | null;
     /**
      * Non-null when the most recent sample load failed. Surfaced in the panel.
-     * Optional so existing `LevainState` literals (e.g. loading-spinner defaults)
-     * that predate this field still satisfy the type without being updated.
+     * Optional so existing `LevainState` literals that do not set it still
+     * satisfy the type.
      */
     sampleLoadError?: string | null;
     activeVoices: number;
@@ -66,10 +65,7 @@ export const levainStore = createStore<LevainInstances>({
     initialData: {},
 });
 
-// ---------------------------------------------------------------------------
-// State update functions — pure store mutations, no engine calls.
-// Engine sync is handled exclusively in useCases/levainParamBridge.ts.
-// ---------------------------------------------------------------------------
+// Pure store mutations, no engine calls; engine sync lives in the param bridge.
 
 // Mutators no-op when the device has no registered entry. Seeding a default
 // entry here would resurrect a phantom instance after unregisterLevainDevice
@@ -154,8 +150,7 @@ export function setMacro(deviceId: string, index: number, value: number): void {
 }
 
 /**
- * Update a mic position in the store.
- * Engine sync is the caller's responsibility — use levainParamBridge for that.
+ * Update a mic position in the store. Engine sync is the caller's responsibility.
  */
 export function updateMicPosition(deviceId: string, index: number, updates: Partial<MicPositionState>): void {
     const instances = levainStore.value ?? {};
@@ -187,8 +182,8 @@ export function updateMicPosition(deviceId: string, index: number, updates: Part
 /**
  * Record the mic positions the currently-loaded bank carries, keyed by engine
  * index. Cleared to null when a new load starts, so the panel never shows a
- * stale bank's controls while a different one is loading. `levainParamBridge`
- * keeps its own record of the bank the engine last actually committed,
+ * stale bank's controls while a different one is loading. The param bridge keeps
+ * its own record of the bank the engine last actually committed,
  * independent of this field: on a successful load this is set to the loaded
  * names, and on a failed load it is set to that committed record (or null
  * when nothing was ever committed) rather than cleared, because the engine

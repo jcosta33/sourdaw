@@ -276,6 +276,7 @@ const extraTargetsByActionType: {
     thinAutomation: noExtraTargets,
     quantizeAutomation: noExtraTargets,
     restoreAutomationLanePoints: noExtraTargets,
+    recordHostedParameterTouch: noExtraTargets,
     restoreAutomationPointPresence: noExtraTargets,
     loadPreset: noExtraTargets,
     restorePresetDeviceChain: noExtraTargets,

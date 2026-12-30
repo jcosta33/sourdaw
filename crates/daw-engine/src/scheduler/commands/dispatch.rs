@@ -174,6 +174,11 @@ impl AudioScheduler {
                 param,
                 at_frame,
             } => self.handle_hold_device_param(effect_id, param, at_frame),
+            GraphCommand::HostedParameterTouch {
+                effect_id,
+                request,
+                receipt,
+            } => self.handle_hosted_parameter_touch(effect_id, request, receipt),
             GraphCommand::AutomateDeviceParam {
                 effect_id,
                 param,

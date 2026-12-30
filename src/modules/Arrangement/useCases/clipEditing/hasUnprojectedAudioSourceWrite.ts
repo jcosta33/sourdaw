@@ -283,6 +283,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     thinAutomation: noUnprojectedWrite,
     quantizeAutomation: noUnprojectedWrite,
     restoreAutomationLanePoints: noUnprojectedWrite,
+    recordHostedParameterTouch: noUnprojectedWrite,
     restoreAutomationPointPresence: noUnprojectedWrite,
     loadPreset: noUnprojectedWrite,
     restorePresetDeviceChain: noUnprojectedWrite,

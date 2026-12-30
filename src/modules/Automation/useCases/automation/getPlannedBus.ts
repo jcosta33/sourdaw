@@ -310,6 +310,7 @@ const plannedBusByActionType: {
     thinAutomation: unchangedBus,
     quantizeAutomation: unchangedBus,
     restoreAutomationLanePoints: unchangedBus,
+    recordHostedParameterTouch: unchangedBus,
     restoreAutomationPointPresence: unchangedBus,
     loadPreset: unchangedBus,
     restorePresetDeviceChain: unchangedBus,

@@ -3,6 +3,7 @@
 #[cfg(debug_assertions)]
 mod alloc_guards;
 mod chain;
+mod exciter_tail;
 mod fixtures;
 mod live;
 

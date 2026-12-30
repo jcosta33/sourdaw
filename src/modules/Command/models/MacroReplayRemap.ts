@@ -394,6 +394,7 @@ export const macroReplayRemapByActionType: {
     thinAutomation: remapAutomationLane,
     quantizeAutomation: remapAutomationLane,
     restoreAutomationLanePoints: remapAutomationLanePoints,
+    recordHostedParameterTouch: leaveReferencesUnmapped,
     restoreAutomationPointPresence: remapAutomationPointPresence,
     loadPreset: leaveReferencesUnmapped,
     restorePresetDeviceChain: leaveReferencesUnmapped,

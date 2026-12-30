@@ -4,6 +4,18 @@ import { describe, it, expect, vi } from 'vitest';
 import { CrustGainStrip } from '../CrustGainStrip';
 
 describe('CrustGainStrip readout and slider attributes', () => {
+    it('keeps a legacy gain visible and spoken while bounding the numeric slider value', () => {
+        const onChange = vi.fn();
+        const { container } = render(<CrustGainStrip value={21} onChange={onChange} />);
+
+        const slider = screen.getByRole('slider', { name: 'Input gain' });
+        expect(slider).toHaveAttribute('aria-valuemax', '18');
+        expect(slider).toHaveAttribute('aria-valuenow', '18');
+        expect(slider).toHaveAttribute('aria-valuetext', '21.0 dB');
+        expect(container.querySelector('span[aria-hidden="true"]')).toHaveTextContent('+21.0');
+        expect(onChange).not.toHaveBeenCalled();
+    });
+
     it('formats a positive value with a leading plus sign, rounded to one decimal', () => {
         const { container } = render(<CrustGainStrip value={6} onChange={vi.fn()} />);
 

@@ -58,6 +58,41 @@ type AutomationModeControlProps = {
     className?: string;
 };
 
+const AutomationModeOption = ({
+    option,
+    selected,
+    onSelect,
+}: {
+    option: (typeof AUTOMATION_MODE_OPTIONS)[number];
+    selected: boolean;
+    onSelect: () => void;
+}): ReactElement => {
+    const config = AUTOMATION_MODE_CONFIG[option.value];
+
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            className={cn(
+                MENU_ENTRY_CLASS_NAME,
+                'flex w-full items-center text-left transition-colors hover:bg-accent/50',
+                selected ? cn('font-medium', PICK_ONE_ROW_CLASS_NAMES.selected) : ''
+            )}
+            onClick={(event) => {
+                event.stopPropagation();
+                onSelect();
+            }}
+        >
+            <span
+                className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'rounded-full')}
+                style={{ backgroundColor: config.color }}
+            />
+            <span style={{ color: selected ? config.textColor : undefined }}>{option.label}</span>
+        </Button>
+    );
+};
+
 export const AutomationModeControl = ({
     automationMode,
     laneCount,
@@ -111,41 +146,17 @@ export const AutomationModeControl = ({
                         tabIndex={-1}
                         onKeyDown={(event) => closeMenuOnEscape(event, open, setOpen)}
                     >
-                        {AUTOMATION_MODE_OPTIONS.map((option) => {
-                            const config = AUTOMATION_MODE_CONFIG[option.value];
-                            return (
-                                <Button
-                                    variant="bare"
-                                    size="bare"
-                                    type="button"
-                                    key={option.value}
-                                    className={cn(
-                                        MENU_ENTRY_CLASS_NAME,
-                                        'flex w-full items-center text-left transition-colors hover:bg-accent/50',
-                                        automationMode === option.value
-                                            ? cn('font-medium', PICK_ONE_ROW_CLASS_NAMES.selected)
-                                            : ''
-                                    )}
-                                    onClick={(event) => {
-                                        event.stopPropagation();
-                                        onModeChange(option.value);
-                                        setOpen(false);
-                                    }}
-                                >
-                                    <span
-                                        className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'rounded-full')}
-                                        style={{ backgroundColor: config.color }}
-                                    />
-                                    <span
-                                        style={{
-                                            color: automationMode === option.value ? config.textColor : undefined,
-                                        }}
-                                    >
-                                        {option.label}
-                                    </span>
-                                </Button>
-                            );
-                        })}
+                        {AUTOMATION_MODE_OPTIONS.map((option) => (
+                            <AutomationModeOption
+                                key={option.value}
+                                option={option}
+                                selected={automationMode === option.value}
+                                onSelect={() => {
+                                    onModeChange(option.value);
+                                    setOpen(false);
+                                }}
+                            />
+                        ))}
                     </div>
                 </>
             ) : null}
@@ -214,6 +225,11 @@ export const AutomationAddLaneControl = ({
                                     type="button"
                                     key={param.id}
                                     disabled={Boolean(param.unavailableReason)}
+                                    aria-label={
+                                        param.unavailableReason
+                                            ? `${param.name} Unavailable: ${param.unavailableReason}`
+                                            : undefined
+                                    }
                                     className={cn(
                                         MENU_ENTRY_CLASS_NAME,
                                         'flex w-full items-center text-left text-foreground transition-colors hover:bg-accent/50'

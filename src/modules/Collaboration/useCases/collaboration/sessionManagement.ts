@@ -71,17 +71,15 @@ function retireSessionOwner(owner: InstalledSessionOwner | null): void {
 }
 
 /**
- * §14.1 — Coalesce all collaboration-session mutables into one holder so the
- * session lives behind a single named handle and individual bindings can't
- * be reassigned from outside this file. Module-level \`let\`s here previously
- * covered 12 independent pieces of session state with no cross-referencing
- * discipline.
+ * Coalesce all collaboration-session mutables into one holder so the session
+ * lives behind a single named handle and individual bindings can't be
+ * reassigned from outside this module.
  *
  * Note on HMR: the holder-object pattern doesn't by itself make HMR-safe;
  * what it buys is: (1) encapsulation, (2) a single place to reset on
  * startSession/endSession, (3) no external mutation surface. A true
- * HMR-safe collaboration session needs externally-persistent state tied
- * to the WebRTC connection, which is a separate spec.
+ * HMR-safe collaboration session needs externally-persistent state tied to
+ * the WebRTC connection.
  */
 const sessionState: SessionState = {
     peerManager: null,
@@ -90,7 +88,6 @@ const sessionState: SessionState = {
     cleanupProjectionBridge: null,
     playheadBroadcastInterval: null,
     pendingInviteId: null,
-    sessionSecret: null,
     branchSession: null,
     unsubscribeBranchStore: null,
     unsubscribeAutomergeChanges: null,
@@ -121,7 +118,6 @@ function cleanupSubsystems(
     sessionState.openedSharedProject = null;
     sessionState.synchronizeAssetOwner = null;
     sessionState.pendingInviteId = null;
-    sessionState.sessionSecret = null;
     sessionState.sessionEndedByHostDeparture = false;
     sessionPresence.stopPlayheadBroadcast(sessionState);
     // Captured before the stop clears it: an unfinished restore is retried
@@ -160,12 +156,11 @@ function cleanupSubsystems(
     // `presenceListeners` is deliberately NOT cleared here: it holds
     // app-lifetime observers owned by their subscribers, not session state.
 
-    // Last, deliberately. Reporting must not be able to unwind teardown: a
-    // throw from `notifyUser` used to skip `automergeSync.stop()`, the peer
-    // cleanup timers, `cleanupProjectionBridge` and `closeAll()`, so the user
-    // hit Leave, saw nothing, and stayed connected to live peers — the exact
-    // failure the branch-restore report exists to prevent. Nothing that only
-    // talks to the user runs before the session is actually torn down.
+    // Reporting must not be able to unwind teardown: a throw from `notifyUser`
+    // must not skip `automergeSync.stop()`, the peer cleanup timers,
+    // `cleanupProjectionBridge` and `closeAll()`, leaving the user connected to
+    // live peers. Nothing that only talks to the user runs before the session
+    // is actually torn down.
     return true;
 }
 
@@ -215,7 +210,7 @@ function settleRetainedSessionTeardown(): Promise<void> {
             // Not a failure to report: another instance took the durable branch
             // list over while this session held it, and its list is the one the
             // user should keep. Restoring this session's backup on top of it is
-            // exactly the overwrite this protocol exists to prevent (#4249).
+            // exactly the overwrite this protocol exists to prevent.
             logger.warn(
                 '[Collaboration] The branch list was taken over while this session held it; the pre-session list was not restored.'
             );
@@ -336,7 +331,6 @@ export const sessionRuntimePrimitives = {
     endSessionAfterHostDeparture: () => sessionPeerRoster.endSessionAfterHostDeparture(sessionState),
     generatePeerId: sessionIdentity.generatePeerId,
     generateSessionId: sessionIdentity.generateSessionId,
-    generateSessionSecret: sessionIdentity.generateSessionSecret,
     pickPeerColor: sessionIdentity.pickPeerColor,
     compressInvite: sessionInviteCodec.compressInvite,
     decompressInvite: sessionInviteCodec.decompressInvite,

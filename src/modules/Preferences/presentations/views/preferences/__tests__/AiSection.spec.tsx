@@ -7,11 +7,11 @@ import type { hostedLlmProviderStatusStore } from '#/modules/AiRuntime/stores';
 
 type HostedProviderStatus = typeof hostedLlmProviderStatusStore.value;
 
-// These catalog values are sentinels that cannot appear anywhere in AiSection.tsx's own
-// source (unlike a real Claude model id, which the component used to hardcode before it
-// was rewired to call these use cases). That is what makes the parity test below load-
-// bearing: if the component ever reverts to a hardcoded model list, these sentinels catch
-// it because they could not have come from anywhere but this mock.
+// These catalog values are sentinels that cannot appear anywhere in the component's
+// own source (unlike a real Claude model id). That is what makes the parity test
+// below load-bearing: if the component ever reverts to a hardcoded model list,
+// these sentinels catch it because they could not have come from anywhere but this
+// mock.
 const mocks = vi.hoisted(() => ({
     admission: { webLlm: true },
     backendPreference: { value: 'auto' },
@@ -51,8 +51,7 @@ vi.mock('#/modules/AiRuntime/stores', () => ({
 }));
 
 // This tuple literal mirrors HOSTED_REASONING_EFFORTS, and the thinking minimum mirrors
-// HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS, both in
-// src/modules/AiRuntime/models/HostedLlmProvider.ts; keep them equal.
+// HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS; keep them equal.
 vi.mock('#/modules/AiRuntime/useCases', () => ({
     configureCloudProvider: mocks.configureCloudProvider,
     getDefaultHostedAnthropicModel: () => mocks.catalogModelA.value,

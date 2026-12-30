@@ -362,6 +362,7 @@ export const plannedTrackByActionType: {
     thinAutomation: noPlannedTrack,
     quantizeAutomation: noPlannedTrack,
     restoreAutomationLanePoints: noPlannedTrack,
+    recordHostedParameterTouch: noPlannedTrack,
     restoreAutomationPointPresence: noPlannedTrack,
     loadPreset: noPlannedTrack,
     restorePresetDeviceChain: noPlannedTrack,

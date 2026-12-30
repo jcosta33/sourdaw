@@ -387,6 +387,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     thinAutomation: describeFromRegistry,
     quantizeAutomation: describeFromRegistry,
     restoreAutomationLanePoints: describeFromRegistry,
+    recordHostedParameterTouch: describeFromRegistry,
     restoreAutomationPointPresence: describeFromRegistry,
     loadPreset: describeFromRegistry,
     restorePresetDeviceChain: describeFromRegistry,

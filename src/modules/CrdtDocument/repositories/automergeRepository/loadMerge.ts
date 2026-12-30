@@ -1,4 +1,4 @@
-import { type Doc, type Heads, getHeads, load, merge, save } from '@automerge/automerge';
+import { type Doc, type Heads, clone, getHeads, load, merge, save } from '@automerge/automerge';
 
 import { logger } from '#/infra/logger/appLogger';
 
@@ -19,6 +19,12 @@ export type LoadAllInput = {
     shouldCommit?: () => boolean;
     onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void;
     allowUnreadableNonRoot?: boolean;
+    preservesLivePlayback?: boolean;
+    /**
+     * When paired with preservesLivePlayback, continuity is reported only when
+     * the installed root's history is contained in this captured root's history.
+     */
+    preservedRoot?: Doc<unknown>;
 };
 
 type PersistenceDependencies = {
@@ -30,6 +36,18 @@ type LoadContext = {
     readonly state: RepositoryState;
     readonly persistence: PersistenceDependencies;
 };
+
+type InstallPreparedOptions = {
+    onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void;
+    preservesLivePlayback?: boolean;
+    preservedRoot?: Doc<unknown>;
+};
+
+function rootIsWithinPreservedHistory(root: Doc<unknown>, capturedRoot: Doc<unknown>): boolean {
+    const capturedHeads = getHeads(capturedRoot);
+    const mergedHeads = getHeads(merge(clone(capturedRoot), clone(root)));
+    return mergedHeads.length === capturedHeads.length && mergedHeads.every((head) => capturedHeads.includes(head));
+}
 
 type WorkerMergeResult = {
     readonly compacted: [string, Uint8Array][];
@@ -160,9 +178,7 @@ function mergeBundleEntries(context: LoadContext, bundle: DocumentBundle, result
             const local = context.state.docs.get(id);
             if (local) {
                 // Bare merge() is deliberate — no load(save()) round-trip.
-                // Automerge v3 merge() already returns a canonical doc: the
-                // "fix 4: misdiagnosed" block in
-                // __tests__/automergeRepository.transact.spec.ts pins that
+                // Automerge v3 merge() already returns a canonical doc:
                 // save(merge(...)) is byte-identical to the worker path's
                 // compacted output (the worker's save→load exists only because
                 // a live WASM Doc cannot cross postMessage). mergeRemoteDoc
@@ -209,12 +225,12 @@ function mergeBundleSync(context: LoadContext, bundle: DocumentBundle): MergeRes
 /**
  * Decode a bundle without mutating the repository.
  *
- * Heavy WASM parsing (load + loadIncremental loops) runs in
- * crdtWorker.ts. The worker returns compacted binaries; main thread calls
+ * Heavy WASM parsing (load + loadIncremental loops) runs off the main
+ * thread. The worker returns compacted binaries; the main thread calls
  * load() once per doc (fast — no incremental chain to replay).
  *
  * `retainShadow` tells the worker to keep the decoded documents as its
- * replica for `compactShadow` (CC-8). Only pass it when the caller is about
+ * replica for `compactShadow`. Only pass it when the caller is about
  * to install this bundle as repository state — decoding a foreign bundle
  * (merge input, validation) must leave the replica alone.
  */
@@ -288,7 +304,7 @@ async function prepareLoad({ bundle }: { bundle: DocumentBundle }): Promise<Deco
 function installPrepared(
     context: LoadContext,
     decoded: DecodedBundle,
-    onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void
+    { onInstalled, preservesLivePlayback, preservedRoot }: InstallPreparedOptions = {}
 ): void {
     if (!decoded.documents.has(DOC_PREFIX_ROOT)) {
         throw createMissingRootError();
@@ -309,13 +325,27 @@ function installPrepared(
             decoded.unreadableDocIds
         );
     }
-    repositoryState.notifyRootInstallation(context.state);
+    const root = context.state.docs.get(context.state.rootId);
+    const preserves =
+        preservesLivePlayback === true &&
+        root !== undefined &&
+        preservedRoot !== undefined &&
+        rootIsWithinPreservedHistory(root, preservedRoot);
+    if (preserves) {
+        repositoryState.notifyRootInstallation(context.state, {
+            kind: 'installed',
+            document: root,
+            preservesLivePlayback: true,
+        });
+    } else {
+        repositoryState.notifyRootInstallation(context.state);
+    }
     repositoryState.notifyListeners(context.state);
 }
 
 /** Load all documents from a bundle, replacing current state. */
 async function loadAll(context: LoadContext, input: LoadAllInput): Promise<boolean> {
-    const { bundle, shouldCommit, onInstalled, allowUnreadableNonRoot } = input;
+    const { bundle, shouldCommit, onInstalled, allowUnreadableNonRoot, preservesLivePlayback, preservedRoot } = input;
     if (bundle.size === 0) {
         return false;
     }
@@ -339,7 +369,7 @@ async function loadAll(context: LoadContext, input: LoadAllInput): Promise<boole
     ) {
         throw createRepositoryChangedDuringLoadError();
     }
-    installPrepared(context, decoded, onInstalled);
+    installPrepared(context, decoded, { onInstalled, preservesLivePlayback, preservedRoot });
     return true;
 }
 
@@ -421,7 +451,7 @@ async function mergeNormalizedBundle(
  * Merge an external bundle into current state.
  * Documents with matching IDs are merged; new documents are inserted.
  *
- * Heavy WASM parsing runs in crdtWorker.ts. The current in-memory docs are
+ * Heavy WASM parsing runs in the worker. The current in-memory docs are
  * serialised once (save — fast), sent to the worker alongside the
  * incoming bundle, then the worker returns merged compacted binaries.
  */
@@ -452,8 +482,9 @@ export function createLoadMerge(state: RepositoryState, persistence: Persistence
         prepareLoad: (input: { bundle: DocumentBundle }): Promise<DecodedBundle | null> => prepareLoad(input),
         installPrepared: (
             decoded: DecodedBundle,
-            onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void
-        ): void => installPrepared(context, decoded, onInstalled),
+            onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void,
+            preservesLivePlayback?: boolean
+        ): void => installPrepared(context, decoded, { onInstalled, preservesLivePlayback }),
         loadAll: (input: LoadAllInput): Promise<boolean> => loadAll(context, input),
         mergeBundle: (bundle: DocumentBundle, options: MergeBundleOptions = {}): Promise<MergeResult> =>
             mergeBundle(context, bundle, options),

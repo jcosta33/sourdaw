@@ -263,6 +263,7 @@ export const deviceChainProjectorByActionType: {
     thinAutomation: null,
     quantizeAutomation: null,
     restoreAutomationLanePoints: null,
+    recordHostedParameterTouch: null,
     restoreAutomationPointPresence: null,
     loadPreset: null,
     restorePresetDeviceChain: (action) => projectDeviceSnapshots(action.payload.replacementDevices),

@@ -244,6 +244,7 @@ const retiredClipIdsByActionType: {
     thinAutomation: retiresNoClip,
     quantizeAutomation: retiresNoClip,
     restoreAutomationLanePoints: retiresNoClip,
+    recordHostedParameterTouch: retiresNoClip,
     restoreAutomationPointPresence: retiresNoClip,
     loadPreset: retiresNoClip,
     restorePresetDeviceChain: retiresNoClip,

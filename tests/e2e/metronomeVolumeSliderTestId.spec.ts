@@ -2,8 +2,7 @@ import { expect, test } from './e2eTest';
 import { launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
 
 /**
- * Playback options offering a volume slider is covered elsewhere
- * (transportAdvanced.spec.ts, transportAndWorkspaceDeep.spec.ts), but those
+ * Playback options offering a volume slider is covered elsewhere, but those
  * specs only assert the slider exists (`aria-valuenow` not null) — a
  * pure-existence check that passes for any value. This spec covers the real
  * gap: the slider's value actually changes on keyboard input.

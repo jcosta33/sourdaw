@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, close_view_menu, launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 test.describe('Virtual keyboard interaction', () => {
     test.beforeEach(async ({ page }) => {
@@ -9,15 +9,17 @@ test.describe('Virtual keyboard interaction', () => {
 
     test('virtual keyboard opens via test ID', async ({ page }) => {
         const vk = page.getByTestId('toggle-virtual-keyboard');
-        await vk.click();
-        await expect(vk).toHaveAttribute('aria-pressed', 'true');
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
+        await open_view_menu(page);
+        await expect(vk).toHaveAttribute('aria-checked', 'true');
+        await close_view_menu(page);
 
         const keyboard = page.getByRole('region', { name: 'Virtual Piano Keyboard' });
         await expect(keyboard).toBeVisible({ timeout: 5000 });
     });
 
     test('open virtual keyboard swallows app shortcuts from unmodified keys', async ({ page }) => {
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         const keyboard = page.getByRole('region', { name: 'Virtual Piano Keyboard' });
         await expect(keyboard).toBeVisible();
 
@@ -32,7 +34,7 @@ test.describe('Virtual keyboard interaction', () => {
     });
 
     test('virtual keyboard close button works', async ({ page }) => {
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         await page.waitForTimeout(500);
 
         const closeBtn = page.getByRole('button', { name: 'Close virtual keyboard' });
@@ -47,17 +49,20 @@ test.describe('Virtual keyboard interaction', () => {
         const vk = page.getByTestId('toggle-virtual-keyboard');
 
         for (let i = 0; i < 3; i += 1) {
-            await vk.click();
-            await expect(vk).toHaveAttribute('aria-pressed', 'true');
+            await choose_view_entry(page, 'toggle-virtual-keyboard');
+            await open_view_menu(page);
+            await expect(vk).toHaveAttribute('aria-checked', 'true');
             await page.waitForTimeout(200);
-            await vk.click();
-            await expect(vk).toHaveAttribute('aria-pressed', 'false');
+            await choose_view_entry(page, 'toggle-virtual-keyboard');
+            await open_view_menu(page);
+            await expect(vk).toHaveAttribute('aria-checked', 'false');
+            await close_view_menu(page);
             await page.waitForTimeout(200);
         }
     });
 
     test('VK coexists with transport and track list', async ({ page }) => {
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         await page.waitForTimeout(500);
 
         await expect(page.getByTestId('transport-play')).toBeVisible();

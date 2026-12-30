@@ -363,6 +363,7 @@ export const grooveTemplateProjectorByActionType: {
     thinAutomation: leaveGrooveTemplateStateUnchanged,
     quantizeAutomation: leaveGrooveTemplateStateUnchanged,
     restoreAutomationLanePoints: leaveGrooveTemplateStateUnchanged,
+    recordHostedParameterTouch: leaveGrooveTemplateStateUnchanged,
     restoreAutomationPointPresence: leaveGrooveTemplateStateUnchanged,
     loadPreset: leaveGrooveTemplateStateUnchanged,
     restorePresetDeviceChain: leaveGrooveTemplateStateUnchanged,

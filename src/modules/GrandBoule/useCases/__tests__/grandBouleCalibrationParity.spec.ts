@@ -1,12 +1,11 @@
 /**
  * Both carriers start on the same calibration for a device that has been
- * hydrated but never opened its panel (#4310).
+ * hydrated but never opened its panel.
  *
- * `reconcileGrandBouleDeviceStateFromProject.ts` mirrors the store's
- * calibration onto a ready web engine on load; `projectGrandBouleCalibrationToNativePatch.ts`
- * folds the same store into a native body built at Play. This welds the two
- * against the same store, field by field, so neither can drift from the
- * other's naming or values without failing here.
+ * The live web engine mirrors the store's calibration on load, while a native
+ * body built at Play folds the same store into its patch. This welds the two
+ * against the same store, field by field, so neither can drift from the other's
+ * naming or values without failing here.
  */
 
 import { describe, expect, it, vi } from 'vitest';

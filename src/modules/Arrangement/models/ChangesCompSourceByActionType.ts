@@ -228,6 +228,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     thinAutomation: false,
     quantizeAutomation: false,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,

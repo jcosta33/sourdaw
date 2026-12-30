@@ -66,6 +66,8 @@ export type TrackDeviceConstructionHost = Readonly<{
     }) => boolean;
     settleContentLoad: (input: {
         deviceId: string;
+        deviceType: string;
+        pendingLoad: PendingDeviceLoad;
         token: DeviceReadinessToken;
         outcome: DeviceContentLoadOutcome;
     }) => void;
@@ -281,6 +283,8 @@ function buildDescriptorDevice(input: DeviceConstructionInput, descriptor: WasmD
             onContentLoadSettled: (outcome) =>
                 input.host.settleContentLoad({
                     deviceId: input.deviceId,
+                    deviceType: input.deviceType,
+                    pendingLoad,
                     token: input.readinessToken,
                     outcome,
                 }),

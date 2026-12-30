@@ -356,6 +356,7 @@ const projectTakeLaneOwnersByActionType: {
     thinAutomation: keepOwners,
     quantizeAutomation: keepOwners,
     restoreAutomationLanePoints: keepOwners,
+    recordHostedParameterTouch: keepOwners,
     restoreAutomationPointPresence: keepOwners,
     loadPreset: keepOwners,
     restorePresetDeviceChain: keepOwners,

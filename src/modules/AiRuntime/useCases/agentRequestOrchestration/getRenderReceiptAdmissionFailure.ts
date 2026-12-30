@@ -240,6 +240,7 @@ const renderReceiptGateByActionType: GateLookup = {
     thinAutomation: notRenderReceiptGated,
     quantizeAutomation: notRenderReceiptGated,
     restoreAutomationLanePoints: notRenderReceiptGated,
+    recordHostedParameterTouch: notRenderReceiptGated,
     restoreAutomationPointPresence: notRenderReceiptGated,
     loadPreset: notRenderReceiptGated,
     restorePresetDeviceChain: notRenderReceiptGated,

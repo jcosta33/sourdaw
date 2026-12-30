@@ -246,17 +246,6 @@
   },
   {
     "type": "module",
-    "from": "src/modules/MIDI/models/TrackViewTypes.ts",
-    "to": "src/modules/MIDI/models/TrackViewTypes.ts",
-    "rule": {
-      "severity": "warn",
-      "name": "no-orphans"
-    },
-    "classification": "truly-absent",
-    "evidence": []
-  },
-  {
-    "type": "module",
     "from": "src/modules/PluginHost/events/pluginHostAppActions.ts",
     "to": "src/modules/PluginHost/events/pluginHostAppActions.ts",
     "rule": {

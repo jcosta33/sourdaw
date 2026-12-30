@@ -20,8 +20,8 @@ const SCORING_RATE: f32 = 48_000.0;
 const SCORING_TONE_HZ: f32 = 440.0;
 
 /// The amplitude that tone is fed at — well above the analyser's own noise
-/// gate (`GATE_THRESHOLD`, `crates/scoring/src/lib.rs`), so every spec here
-/// observes the detecting path rather than the release path.
+/// gate (`GATE_THRESHOLD`), so every spec here observes the detecting path
+/// rather than the release path.
 const SCORING_TONE_AMPLITUDE: f32 = 0.5;
 
 /// Frames each spec feeds: a second at [`SCORING_RATE`], which is some
@@ -40,9 +40,9 @@ const SCORING_CALLBACK: usize = 256;
 /// the poly tracker's bass configuration sizes every per-string buffer for
 /// the lowest string's band, and only at 88.2 and 96 kHz does that window
 /// outgrow the FFT scratch its own detectors were built for, so three of
-/// the four resize inside `process` (issue #4209). A spec at
-/// [`SCORING_RATE`] would observe the `instrument` allocation alone and say
-/// nothing about the tracker `poly` arms.
+/// the four resize inside `process`. A spec at [`SCORING_RATE`] would
+/// observe the `instrument` allocation alone and say nothing about the
+/// tracker `poly` arms.
 const SCORING_HIGH_RATE: f32 = 96_000.0;
 
 /// Frames the refusal specs feed at [`SCORING_HIGH_RATE`]: one second,
@@ -155,7 +155,7 @@ fn scoring_reference(material: &[f32], writes: &[(&str, f32)]) -> scoring::Scori
 /// the signal path to drift: `ScoringEngine::process` preprocesses a *copy*
 /// of the mono sum for the detector and adds only the tone generator's
 /// output to the block, which is exactly `0.0` while the generator is off
-/// (`ToneGenerator::tick`, `crates/scoring/src/tone.rs`). A body that
+/// (`ToneGenerator::tick`). A body that
 /// filtered, gated or gain-staged the programme would fail here rather than
 /// leave a musician's insert quietly coloured.
 #[test]
@@ -341,7 +341,7 @@ fn a_muted_scoring_body_renders_silence() {
 }
 
 /// The body allocates nothing while analysing, which is the whole of what
-/// makes it legal on the render callback (ADR 0020).
+/// makes it legal on the render callback.
 ///
 /// The construction and the material stay outside the guard: the constructor
 /// legitimately allocates the analysis ring, the extraction window and both
@@ -427,8 +427,8 @@ fn a_scoring_body_does_not_allocate_while_analysing() {
 ///
 /// Both writes are made inside the guard in the order a panel would make
 /// them — pick the instrument, then arm the tracker — because that is the
-/// route a live write actually takes: `updateDeviceParam.ts` sends every
-/// panel write natively without consulting `addressesParameter`, so
+/// route a live write actually takes: the panel sends every write natively
+/// without consulting `addressesParameter`, so
 /// [`GraphCommand::SetParam`] reaches this door inside the render callback
 /// through `apply_builtin_param`.
 ///

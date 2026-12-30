@@ -39,6 +39,10 @@ test.describe('Mixer sends + output routing — state changes', () => {
         await add_track(page, 'Audio');
         await create_bus(page);
         await openMixer(page);
+        await page.getByRole('button', { name: 'Mixer options' }).click();
+        await page.getByRole('menuitemcheckbox', { name: 'Sends' }).click();
+        await page.getByRole('menuitemcheckbox', { name: 'Inputs and Outputs' }).click();
+        await page.keyboard.press('Escape');
     });
 
     test('raising a send level moves the send slider value', async ({ page }) => {
@@ -87,7 +91,8 @@ test.describe('Mixer sends + output routing — state changes', () => {
         // Scope to the Audio channel strip so the master/bus output buttons
         // do not collide.
         const audio = page.getByRole('row', { name: 'Audio 1 channel' });
-        const outputButton = audio.locator('button[aria-haspopup="listbox"]');
+        // The output button is named by the destination it shows.
+        const outputButton = audio.getByRole('button', { name: /^(Master|Bus 1)$/ });
         await expect(outputButton).toContainText('Master');
 
         // Open the routing menu — aria-expanded flips false→true.
@@ -96,8 +101,8 @@ test.describe('Mixer sends + output routing — state changes', () => {
         await expect(outputButton).toHaveAttribute('aria-expanded', 'true');
 
         // Selecting the bus routes the channel to it; the readout changes Master→Bus 1.
-        const menu = page.getByRole('listbox', { name: 'Output routing' });
-        await menu.getByRole('option', { name: 'Bus 1' }).click();
+        const menu = page.getByRole('menu', { name: 'Output routing' });
+        await menu.getByRole('menuitemradio', { name: 'Bus 1' }).click();
         await expect(outputButton).toContainText('Bus 1');
     });
 });

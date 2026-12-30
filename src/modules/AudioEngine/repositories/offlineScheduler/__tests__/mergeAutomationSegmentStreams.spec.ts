@@ -1,8 +1,7 @@
 /**
  * `mergeAutomationSegmentStreams` merges multiple lanes' compiled segment
  * streams on one device parameter into the single stream a "last apply wins"
- * consumer can hold, withholding whichever lanes in a genuinely overlapping
- * cluster lose the tie-break. See that module for the law.
+ * consumer can hold, resolving overlaps by the scope law.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -11,11 +10,12 @@ import { type OfflineAutomationSegment } from '../../deviceStrategy/AudioDeviceS
 import { mergeAutomationSegmentStreams, type AutomationSegmentStream } from '../mergeAutomationSegmentStreams';
 
 /**
- * `isContiguousAutomationSchedule`'s own law (`engine/ToasterNode.ts`),
- * restated here so every merge this file accepts is checked against it: the
- * first frame is exactly `0`, every frame is a non-negative integer, every
- * segment's `endFrame >= startFrame`, each segment after the first starts
- * exactly where the previous one ended, and every value is finite.
+ * The stricter schedule-contiguity law this file checks every merge against
+ * (production's `isContiguousAutomationSchedule` accepts a first segment at any
+ * non-negative frame): the first frame is exactly `0`, every frame is a
+ * non-negative integer, every segment's `endFrame >= startFrame`, each segment
+ * after the first starts exactly where the previous one ended, and every value
+ * is finite.
  */
 function isContiguousAutomationSchedule(segments: readonly OfflineAutomationSegment[]): boolean {
     if (segments.length === 0 || segments[0]?.startFrame !== 0) {
@@ -320,18 +320,18 @@ describe('mergeAutomationSegmentStreams', () => {
     });
 
     /**
-     * #4736/#4749: overlapping lanes on one device parameter resolve by the
-     * scope law, per span — a clip-scoped lane owns every span its clip
-     * window covers, a track-level lane owns the rest, and equal scopes
-     * break to the lane latest in the caller's array order. No lane is ever
-     * withheld wholesale, and a track lane's leading hold (before its first
-     * point) and trailing hold are spans like any other, so the outcome no
-     * longer depends on which lane comes first in time.
+     * Overlapping lanes on one device parameter resolve by the scope law, per
+     * span — a clip-scoped lane owns every span its clip window covers, a
+     * track-level lane owns the rest, and equal scopes break to the lane latest
+     * in the caller's array order. No lane is ever withheld wholesale, and a
+     * track lane's leading hold (before its first point) and trailing hold are
+     * spans like any other, so the outcome does not depend on which lane comes
+     * first in time.
      */
     describe('the scope law: clip scope owns the shared span, per span (#4736, #4749)', () => {
-        // Case A from #4749: the clip lane plays first in time (frames 0–40);
-        // the track lane's leading hold (value 2, frames 0–80) sits under it
-        // and its ride runs 80–240.
+        // The clip lane plays first in time (frames 0–40); the track lane's
+        // leading hold (value 2, frames 0–80) sits under it and its ride runs
+        // 80–240.
         const clipSegments: OfflineAutomationSegment[] = [
             { startFrame: 0, endFrame: 40, startValue: 2, endValue: 9 },
             terminator(40, 9),
@@ -563,7 +563,7 @@ describe('mergeAutomationSegmentStreams', () => {
 });
 
 /**
- * #7610: a compensated stream's seed is stated again where its delay ends
+ * A compensated stream's seed is stated again where its delay ends
  * (`restatesSeed`), for the live loop span that drops the hold before it. The
  * mark names the frame its segment opens on, so it survives the merge only on
  * a piece that still opens there.

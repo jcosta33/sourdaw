@@ -76,7 +76,7 @@ export function initToasterSubscribers({ eventBus, logger }: InitToasterSubscrib
         // One projection, two runtimes. The offline render asks the same question
         // of the same kit at construction time, so what it posts and what this
         // posts are the same list — that equality is the export-matches-session
-        // property, and `toasterLiveOfflineParity.spec.ts` asserts it directly.
+        // property, and a parity check asserts it directly.
         // Do not re-inline this loop: the two copies drifting is what let an export
         // render the engine's built-in kit while a session played the project's.
         //

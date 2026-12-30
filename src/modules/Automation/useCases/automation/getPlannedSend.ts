@@ -388,6 +388,7 @@ const plannedSendByActionType: {
     thinAutomation: unchangedSend,
     quantizeAutomation: unchangedSend,
     restoreAutomationLanePoints: unchangedSend,
+    recordHostedParameterTouch: unchangedSend,
     restoreAutomationPointPresence: unchangedSend,
     loadPreset: unchangedSend,
     restorePresetDeviceChain: unchangedSend,

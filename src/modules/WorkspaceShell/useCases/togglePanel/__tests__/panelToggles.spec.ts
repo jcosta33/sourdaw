@@ -8,10 +8,10 @@ import { closeCollaborationPanel } from '../panelToggles/closeCollaborationPanel
 import { closeCommandPalette } from '../panelToggles/closeCommandPalette';
 import { closeScratchPad } from '../panelToggles/closeScratchPad';
 import { closeUndoHistory } from '../panelToggles/closeUndoHistory';
-import { cycleChannelStripWidth } from '../panelToggles/cycleChannelStripWidth';
 import { openInspector } from '../panelToggles/openInspector';
 import { openMixer } from '../panelToggles/openMixer';
 import { openVirtualKeyboard } from '../panelToggles/openVirtualKeyboard';
+import { setChannelStripWidth } from '../panelToggles/setChannelStripWidth';
 import { setTrackListWidth } from '../panelToggles/setTrackListWidth';
 import { setVirtualKeyboardOctave } from '../panelToggles/setVirtualKeyboardOctave';
 import { setVirtualKeyboardVelocity } from '../panelToggles/setVirtualKeyboardVelocity';
@@ -22,6 +22,7 @@ import { toggleCollaborationPanel } from '../panelToggles/toggleCollaborationPan
 import { toggleCommandPalette } from '../panelToggles/toggleCommandPalette';
 import { toggleInspector } from '../panelToggles/toggleInspector';
 import { toggleMixer } from '../panelToggles/toggleMixer';
+import { toggleMixerSection } from '../panelToggles/toggleMixerSection';
 import { toggleSidebar } from '../panelToggles/toggleSidebar';
 import { toggleTimeDisplayMode } from '../panelToggles/toggleTimeDisplayMode';
 import { toggleTrackList } from '../panelToggles/toggleTrackList';
@@ -70,6 +71,12 @@ describe('panelToggles', () => {
                 { scratchPadOpen: false, scratchPadCollapsed: false },
             ],
             ['closeBranchManager', closeBranchManager, () => closeBranchManager(), { branchManagerOpen: false }],
+            [
+                'setChannelStripWidth',
+                setChannelStripWidth,
+                () => setChannelStripWidth('narrow'),
+                { channelStripWidth: 'narrow' },
+            ],
         ])('should call updateWorkspaceState for %s', (_label, _subject, invoke, expected) => {
             vi.mocked(updateWorkspaceState).mockClear();
             invoke();
@@ -100,12 +107,9 @@ describe('panelToggles', () => {
                 { automationPanelOpen: true },
             ],
             ['toggleTrackList', toggleTrackList, () => toggleTrackList(), { trackListOpen: false }],
-            [
-                'cycleChannelStripWidth',
-                cycleChannelStripWidth,
-                () => cycleChannelStripWidth(),
-                { channelStripWidth: 'wide' },
-            ],
+            ['inserts', toggleMixerSection, () => toggleMixerSection('inserts'), { mixerInsertsShown: true }],
+            ['sends', toggleMixerSection, () => toggleMixerSection('sends'), { mixerSendsShown: true }],
+            ['routing', toggleMixerSection, () => toggleMixerSection('routing'), { mixerRoutingShown: true }],
             [
                 'toggleCollaborationPanel',
                 toggleCollaborationPanel,
