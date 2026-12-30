@@ -315,10 +315,10 @@ export function toContentX(scrollRef: RefObject<HTMLElement | null>, clientX: nu
 export const CLICK_TOLERANCE_PX = 2;
 
 /**
- * Drops the note a still click would stamp once the pointer has really moved. The selection box
- * can't say: it stops at the ruler, so a drag up from just under it stays the size of a click.
+ * The selection box stops at the ruler, so a drag up from just under it stays the size of a click.
+ * Only then does the pointer itself say the press was not one, and the pending note is dropped.
  */
-export function dropStampIfPointerMoved(
+export function dropStampIfRulerHeldPointer(
     ctx: PianoRollInteractionContext,
     drag: DragState,
     event: MouseEvent<HTMLCanvasElement>
@@ -330,7 +330,9 @@ export function dropStampIfPointerMoved(
     const rect = canvas.getBoundingClientRect();
     const x = toContentX(ctx.args.scrollRef, event.clientX, rect);
     const y = event.clientY - rect.top - getPianoRollRowTop(0);
-    if (Math.abs(x - drag.startX) > CLICK_TOLERANCE_PX || Math.abs(y - drag.startY) > CLICK_TOLERANCE_PX) {
+    const firstShownY = ctx.args.scrollRef.current?.scrollTop ?? 0;
+    const moved = Math.abs(x - drag.startX) > CLICK_TOLERANCE_PX || Math.abs(y - drag.startY) > CLICK_TOLERANCE_PX;
+    if (y < firstShownY && moved) {
         ctx.refs.pendingStampRef.current = null;
     }
 }

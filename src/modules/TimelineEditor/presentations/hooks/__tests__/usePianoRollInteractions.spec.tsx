@@ -983,7 +983,7 @@ describe('usePianoRollInteractions', () => {
         });
 
         it.each([
-            ['released on the roll', (canvas: HTMLElement) => fireEvent.mouseUp(canvas, { clientX: 45, clientY: 270 })],
+            ['released on the ruler', (canvas: HTMLElement) => fireEvent.mouseUp(canvas, { clientX: 45, clientY: 270 })],
             ['left', (canvas: HTMLElement) => fireEvent.mouseLeave(canvas, { clientX: 45, clientY: 270 })],
         ])('adds no note when a press just under the ruler is dragged up and %s', (_end, release) => {
             const viewport = document.createElement('div');
@@ -1033,6 +1033,36 @@ describe('usePianoRollInteractions', () => {
             fireEvent.mouseUp(canvas, { clientX: 45, clientY: 319 });
 
             expect(mocks.addMidiNote).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+            { stamps: 'a note', chordMode: false, stamp: mocks.addMidiNote },
+            { stamps: 'a chord', chordMode: true, stamp: mocks.stampChord },
+        ])('adds $stamps when the pointer goes away and comes back far from the ruler', ({ chordMode, stamp }) => {
+            mocks.stampChord.mockReturnValue([{ id: 'ch1' }]);
+            const { canvas } = renderRoll({ chordMode, notes: [] });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: yForPitch(70) });
+            fireEvent.mouseMove(canvas, { clientX: 55, clientY: yForPitch(70) });
+            fireEvent.mouseMove(canvas, { clientX: 45, clientY: yForPitch(70) });
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: yForPitch(70) });
+
+            expect(stamp).toHaveBeenCalledTimes(1);
+        });
+
+        it('adds a note when the roll scrolls under a press held still', () => {
+            const viewport = document.createElement('div');
+            let scrollTop = 0;
+            Object.defineProperty(viewport, 'scrollTop', { get: () => scrollTop, configurable: true });
+            const { canvas } = renderRoll({ scrollRef: { current: viewport }, notes: [] });
+
+            fireEvent.mouseDown(canvas, { clientX: 45, clientY: yForPitch(70) });
+            // Scrolled 100px: the canvas moves up, so the resting pointer is that much further down it.
+            scrollTop = 100;
+            vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -100, 800, 4000));
+            fireEvent.mouseUp(canvas, { clientX: 45, clientY: yForPitch(70) });
+
+            expect(mocks.addMidiNote).toHaveBeenCalledWith('clip-1', 70, 1, 1, PREFERRED_DEFAULT_VELOCITY);
         });
 
         it('leaves out a hidden note that a lasso stopped at the ruler only touches', () => {

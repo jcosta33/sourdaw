@@ -33,7 +33,7 @@ import {
     appendNotesToClip,
     buildNoteOwnershipMaps,
     cloneMidiNote,
-    dropStampIfPointerMoved,
+    dropStampIfRulerHeldPointer,
     editFrozenNote,
     findBaseGapOwnerForViewId,
     findProjectionForViewId,
@@ -122,8 +122,8 @@ function releaseRubberBand(ctx: PianoRollInteractionContext, event: MouseEvent<H
     const { args, refs } = ctx;
     const rb = args.rubberBandRef.current;
     const meaningfulDrag = rb !== null && (rb.w > CLICK_TOLERANCE_PX || rb.h > CLICK_TOLERANCE_PX);
-    // A release far from the press may arrive with no move in between.
-    dropStampIfPointerMoved(ctx, refs.dragRef.current, event);
+    // A release on the ruler may arrive with no move in between.
+    dropStampIfRulerHeldPointer(ctx, refs.dragRef.current, event);
     const pendingStamp = refs.pendingStampRef.current;
     if (meaningfulDrag) {
         const visiblePitches = getVisiblePitches(args.scaleType, args.scaleRoot, args.isFolded);

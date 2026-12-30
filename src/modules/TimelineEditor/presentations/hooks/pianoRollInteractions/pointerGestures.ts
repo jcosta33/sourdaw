@@ -19,7 +19,7 @@ import {
     type PianoRollInteractionContext,
     appendNotesToClip,
     cellStartAtPointer,
-    dropStampIfPointerMoved,
+    dropStampIfRulerHeldPointer,
     editFrozenNote,
     insertFrozenNote,
     isStampedCell,
@@ -529,7 +529,7 @@ function handleActiveDragPointerMove(
     pointDraggedRow(ctx, noteY + getPianoRollRowTop(0), drag.noteId);
 
     if (drag.mode === 'rubber-band') {
-        dropStampIfPointerMoved(ctx, drag, event);
+        dropStampIfRulerHeldPointer(ctx, drag, event);
         ctx.args.rubberBandRef.current = {
             x: Math.min(drag.startX, x),
             y: Math.min(drag.startY, noteY),
