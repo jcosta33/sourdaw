@@ -18,7 +18,6 @@ import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import {
     compileReorderDevicesAction,
-    executeRemoveDeviceAction,
     getPluginById,
     projectTrackToLiveStrip,
 } from '#/modules/Arrangement/useCases';
@@ -42,12 +41,12 @@ const CATEGORY_ICONS: Record<DeviceCategory, LucideIcon> = {
     utility: Settings2,
 };
 
-/** The head's keys show under the pointer and to keyboard focus, and always where nothing can point. */
+/** The head's keys show under the pointer and to keyboard focus, and always beside the head where a finger may tap. */
 const REVEALED_CLASS_NAME =
-    'opacity-0 group-hover/device:opacity-100 group-has-[:focus-visible]/device:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100';
-/** The kind makes room for those keys. */
+    'opacity-0 group-hover/device:opacity-100 group-has-[:focus-visible]/device:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100 [@media(any-pointer:coarse)]:static [@media(any-pointer:coarse)]:opacity-100';
+/** The kind makes room for those keys, unless they already have their own. */
 const CONCEALED_CLASS_NAME =
-    'group-hover/device:opacity-0 group-has-[:focus-visible]/device:opacity-0 [@media(hover:none)]:opacity-100';
+    'group-hover/device:opacity-0 group-has-[:focus-visible]/device:opacity-0 [@media(hover:none)]:min-w-0 [@media(hover:none)]:opacity-100 [@media(any-pointer:coarse)]:min-w-0 [@media(any-pointer:coarse)]:opacity-100';
 
 function describeDeviceKind(device: Device, scannedFormat: string | undefined) {
     const descriptor = getPluginById(device.type);
@@ -63,7 +62,19 @@ function describeDeviceKind(device: Device, scannedFormat: string | undefined) {
     return { Icon, label: name };
 }
 
-function openDevice(event: MouseEvent, device: Device, onSelectDevice: (id: string) => void): void {
+/** A pointer must not leave a key of the card focused, or Space presses it instead of reaching transport. */
+function releaseFocusWithin(element: Element): void {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && element.contains(focused)) {
+        focused.blur();
+    }
+}
+
+function openDevice(event: MouseEvent<HTMLButtonElement>, device: Device, onSelectDevice: (id: string) => void): void {
+    // Before the panel opens: it hands focus back to whatever holds it now.
+    if (event.detail > 0) {
+        releaseFocusWithin(event.currentTarget);
+    }
     if (!getPluginById(device.type)?.hasCustomUI) {
         onSelectDevice(device.id);
         return;
@@ -147,6 +158,7 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
             size="bare"
             className="h-full min-w-0 flex-1 cursor-grab justify-start gap-2 rounded-sm text-left active:cursor-grabbing"
             aria-label={`Open ${device.name}`}
+            data-device-head=""
             onClick={(event) => openDevice(event, device, onSelectDevice)}
         >
             <span
@@ -160,7 +172,7 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
             </span>
             <span
                 className={cn(
-                    'min-w-0 flex-1 truncate text-[13px] leading-[17px]',
+                    'min-w-0 flex-auto truncate text-[13px] leading-[17px]',
                     quiet ? 'text-choice-idle' : 'text-text-primary'
                 )}
             >
@@ -168,7 +180,8 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
             </span>
             <span
                 className={cn(
-                    'max-w-[40%] shrink-0 truncate text-right text-[11px] leading-[14px]',
+                    // The kind gives way long before the name does.
+                    'shrink-[999] truncate text-right text-[11px] leading-[14px]',
                     slot.editor ? 'min-w-[52px]' : 'min-w-[26px]',
                     quiet ? 'text-choice-idle' : 'text-text-secondary',
                     CONCEALED_CLASS_NAME
@@ -183,7 +196,7 @@ const DeviceOpenKey = ({ device, slot, onSelectDevice }: DeviceOpenKeyProps): Re
 type DeviceHeadKeysProps = {
     device: Device;
     slot: DeviceSlot;
-    onRemove: () => void;
+    onRemove: (handsFocusOn: boolean) => void;
 };
 
 const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactElement => {
@@ -214,7 +227,8 @@ const DeviceHeadKeys = ({ device, slot, onRemove }: DeviceHeadKeysProps): ReactE
                 size="icon-sm"
                 aria-label={`Remove ${device.name}`}
                 data-testid={`device-remove-${device.id}`}
-                onClick={onRemove}
+                // Only a key press hands focus on: after a click, Space belongs to transport.
+                onClick={(event) => onRemove(event.detail === 0)}
             >
                 <Trash2 className="size-3.5" />
             </Button>
@@ -299,6 +313,7 @@ type DeviceCardProps = {
     slot: DeviceSlot;
     onSelectDevice: (id: string) => void;
     onReplaceState: (deviceId: string) => void;
+    onRemove: (deviceId: string, handsFocusOn: boolean) => void;
 };
 
 export const DeviceCard = ({
@@ -307,16 +322,16 @@ export const DeviceCard = ({
     slot,
     onSelectDevice,
     onReplaceState,
+    onRemove,
 }: DeviceCardProps): ReactElement => {
-    const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
+    const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number; fromKeyboard: boolean } | null>(null);
 
-    const remove = (): void => {
-        void executeRemoveDeviceAction(device.id);
-    };
     const openMenuAtPointer = (event: MouseEvent): void => {
         event.preventDefault();
         event.stopPropagation();
-        setMenuAnchor({ x: event.clientX, y: event.clientY });
+        // The menu returns focus to what held it on opening.
+        releaseFocusWithin(event.currentTarget);
+        setMenuAnchor({ x: event.clientX, y: event.clientY, fromKeyboard: false });
     };
     const openMenuFromKey = (event: KeyboardEvent): void => {
         const asksForMenu = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
@@ -326,7 +341,7 @@ export const DeviceCard = ({
         event.preventDefault();
         event.stopPropagation();
         const bounds = event.currentTarget.getBoundingClientRect();
-        setMenuAnchor({ x: bounds.left, y: bounds.bottom });
+        setMenuAnchor({ x: bounds.left, y: bounds.bottom, fromKeyboard: true });
     };
 
     return (
@@ -354,7 +369,11 @@ export const DeviceCard = ({
                     <DevicePowerKey device={device} unavailable={slot.unavailable} />
                     <div className="relative flex h-full min-w-0 flex-1 items-center">
                         <DeviceOpenKey device={device} slot={slot} onSelectDevice={onSelectDevice} />
-                        <DeviceHeadKeys device={device} slot={slot} onRemove={remove} />
+                        <DeviceHeadKeys
+                            device={device}
+                            slot={slot}
+                            onRemove={(handsFocusOn) => onRemove(device.id, handsFocusOn)}
+                        />
                     </div>
                 </div>
                 <DeviceCardStatus trackId={trackId} device={device} slot={slot} onReplaceState={onReplaceState} />
@@ -369,7 +388,7 @@ export const DeviceCard = ({
                             toggleEditor(slot.editor);
                         }
                     }}
-                    onRemove={remove}
+                    onRemove={() => onRemove(device.id, menuAnchor.fromKeyboard)}
                     onClose={() => setMenuAnchor(null)}
                 />
             ) : null}

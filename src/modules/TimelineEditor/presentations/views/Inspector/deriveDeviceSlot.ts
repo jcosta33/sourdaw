@@ -10,6 +10,8 @@ export type DeviceHostState = {
     supportedPlugins: readonly SupportedScannedPlugin[];
     activations: Readonly<Record<string, ExternalPluginActivationStatus>>;
     editors: Readonly<Record<string, PluginGuiStatus>>;
+    /** The failed-restore marker is read outside any store; a new version is what gets the slots read again. */
+    restoreFailureVersion: number;
 };
 
 export type DeviceEditor = {

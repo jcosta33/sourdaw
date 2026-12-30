@@ -1,9 +1,10 @@
-import { type ChangeEvent, type ReactElement, useRef } from 'react';
+import { type ChangeEvent, type ReactElement, useLayoutEffect, useRef } from 'react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { RECESSED_SURFACE_CLASS_NAME } from '#/components/daw/recessedSurface';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
+import { executeRemoveDeviceAction } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import {
     pluginScanStore,
@@ -71,15 +72,48 @@ function useDeviceHostState(): DeviceHostState {
     const scanState = useStore(pluginScanStore, defaultPluginScanState);
     const activationState = useStore(externalPluginActivationStore, defaultExternalPluginActivationState);
     const guiState = useStore(pluginGuiStore, defaultPluginGuiState);
-    // Subscribes for the render signal only: the bump fires whenever the failed-restore marker set
-    // changes, and the marker predicate is the authority on which instances fail.
-    useStore(externalPluginRestoreFailureStore, defaultExternalPluginRestoreFailureState);
+    const restoreFailures = useStore(externalPluginRestoreFailureStore, defaultExternalPluginRestoreFailureState);
 
     return {
         supportedPlugins: scanState.scannedPlugins.filter((plugin) => isSupportedPluginFormat(plugin.format)),
         activations: activationState.byInstanceId,
         editors: guiState.byInstanceId,
+        restoreFailureVersion: restoreFailures.version,
     };
+}
+
+/**
+ * Removes a device. After a removal made by keyboard, focus that fell with the card goes to the card
+ * that took its place, else the one before it, else the add key.
+ */
+function useDeviceRemoval(track: Track) {
+    const rackRef = useRef<HTMLDivElement>(null);
+    const removalRef = useRef<{ trackId: string; deviceId: string; index: number } | null>(null);
+
+    useLayoutEffect(() => {
+        const removal = removalRef.current;
+        const stillListed = track.devices.some((device) => device.id === removal?.deviceId);
+        if (!removal || stillListed) {
+            return;
+        }
+        removalRef.current = null;
+
+        const rack = rackRef.current;
+        if (!rack || removal.trackId !== track.id || document.activeElement !== document.body) {
+            return;
+        }
+        const heads = rack.querySelectorAll<HTMLElement>('[data-device-head]');
+        const neighbour = heads[removal.index] ?? heads[removal.index - 1];
+        (neighbour ?? rack.querySelector<HTMLElement>('[data-device-add]'))?.focus();
+    }, [track.id, track.devices]);
+
+    const removeDevice = (deviceId: string, handsFocusOn: boolean): void => {
+        const index = track.devices.findIndex((device) => device.id === deviceId);
+        removalRef.current = handsFocusOn ? { trackId: track.id, deviceId, index } : null;
+        void executeRemoveDeviceAction(deviceId);
+    };
+
+    return { rackRef, removeDevice };
 }
 
 const EmptyDeviceRack = (): ReactElement => (
@@ -104,9 +138,10 @@ const EmptyDeviceRack = (): ReactElement => (
 export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSectionProps): ReactElement => {
     const hostState = useDeviceHostState();
     const { inputRef, requestReplacement, onFileChosen } = useDeviceStateReplacement();
+    const { rackRef, removeDevice } = useDeviceRemoval(track);
 
     return (
-        <div className="flex flex-col gap-2">
+        <div ref={rackRef} className="flex flex-col gap-2">
             <input
                 ref={inputRef}
                 type="file"
@@ -128,6 +163,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                         slot={deriveDeviceSlot(device, hostState)}
                         onSelectDevice={onSelectDevice}
                         onReplaceState={requestReplacement}
+                        onRemove={removeDevice}
                     />
                 ))
             ) : (

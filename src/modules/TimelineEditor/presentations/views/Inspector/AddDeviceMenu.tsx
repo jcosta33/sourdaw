@@ -102,7 +102,13 @@ export const AddDeviceMenu = ({ trackId }: { trackId: string }): ReactElement =>
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button size="icon-sm" aria-label="Add device" aria-haspopup="menu" data-testid="add-device-button">
+                <Button
+                    size="icon-sm"
+                    aria-label="Add device"
+                    aria-haspopup="menu"
+                    data-testid="add-device-button"
+                    data-device-add=""
+                >
                     <Plus className="size-4" />
                 </Button>
             </DropdownMenuTrigger>

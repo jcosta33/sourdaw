@@ -1120,4 +1120,110 @@ describe('TrackDevicesSection', () => {
 
         expect(within(screen.getByTestId('device-card-external-slot')).getByText('CLAP')).toBeInTheDocument();
     });
+
+    // A panel takes what holds focus as it opens for its opener, and focuses that again on closing.
+    it.each([
+        { by: 'the pointer', detail: 1, keepsFocus: false },
+        { by: 'the keyboard', detail: 0, keepsFocus: true },
+    ])('gives a panel opened by $by the right element to hand focus back to', ({ detail, keepsFocus }) => {
+        mockGetPluginById.mockReturnValue({ name: 'Dynamics', category: 'effect', hasCustomUI: true });
+        const focusedAtOpening: Array<Element | null> = [];
+        mockShowDevicePanelForType.mockImplementationOnce(() => {
+            focusedAtOpening.push(document.activeElement);
+        });
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+        const head = screen.getByRole('button', { name: 'Open Compressor' });
+        head.focus();
+
+        fireEvent.click(head, { detail });
+
+        expect(focusedAtOpening).toHaveLength(1);
+        expect(focusedAtOpening[0]).toBe(keepsFocus ? head : document.body);
+    });
+
+    it.each(['Open Compressor', 'Bypass Compressor'])(
+        'leaves %s without focus once a menu the pointer opened closes',
+        (keyName) => {
+            render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+            const key = screen.getByRole('button', { name: keyName });
+            key.focus();
+
+            fireEvent.contextMenu(key);
+            fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Remove' }), { key: 'Escape' });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+        }
+    );
+
+    const rackWith = (devices: Device[]) => (
+        <TrackDevicesSection track={{ ...mockTrack, devices }} onSelectDevice={mockOnSelectDevice} />
+    );
+
+    it.each([
+        { removed: 'Compressor', before: mockDevices, after: mockDevices.slice(1), next: 'Open EQ' },
+        { removed: 'EQ', before: mockDevices, after: mockDevices.slice(0, 1), next: 'Open Compressor' },
+        { removed: 'Compressor', before: mockDevices.slice(0, 1), after: [], next: 'Add device' },
+    ])('moves focus to $next after $removed is removed by keyboard', ({ removed, before, after, next }) => {
+        const { rerender } = render(rackWith(before));
+        const remove = screen.getByRole('button', { name: `Remove ${removed}` });
+        remove.focus();
+
+        fireEvent.click(remove);
+        rerender(rackWith(after));
+
+        expect(screen.getByRole('button', { name: next })).toHaveFocus();
+    });
+
+    it('moves focus to the next card after a removal from a menu the keyboard opened', () => {
+        const { rerender } = render(rackWith(mockDevices));
+        const head = screen.getByRole('button', { name: 'Open Compressor' });
+        head.focus();
+
+        fireEvent.keyDown(head, { key: 'ContextMenu' });
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+        rerender(rackWith(mockDevices.slice(1)));
+
+        expect(screen.getByRole('button', { name: 'Open EQ' })).toHaveFocus();
+    });
+
+    it('moves focus to no other card after a removal by pointer', () => {
+        const { rerender } = render(rackWith(mockDevices));
+        const remove = screen.getByRole('button', { name: 'Remove Compressor' });
+        remove.focus();
+
+        fireEvent.click(remove, { detail: 1 });
+        rerender(rackWith(mockDevices.slice(1)));
+
+        expect(document.body).toHaveFocus();
+    });
+
+    it('leaves focus where it went while a removal by keyboard was under way', () => {
+        const outside = document.body.appendChild(document.createElement('button'));
+        const { rerender } = render(rackWith(mockDevices));
+        const remove = screen.getByRole('button', { name: 'Remove Compressor' });
+        remove.focus();
+
+        fireEvent.click(remove);
+        outside.focus();
+        rerender(rackWith(mockDevices.slice(1)));
+
+        expect(outside).toHaveFocus();
+        outside.remove();
+    });
+
+    it('offers state replacement when nothing but the failed-restore marker changes', () => {
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: true });
+        mockScanState.mockReturnValue({ scannedPlugins: [{ id: 'path-hash', name: 'Late CLAP', format: 'clap' }] });
+        mockActivationState.mockReturnValue({ byInstanceId: { 'late-instance': { status: 'active' } } });
+        const track = externalPluginTrack('path-hash', 'late-instance', 'Late CLAP');
+        const { rerender } = render(<TrackDevicesSection track={track} onSelectDevice={mockOnSelectDevice} />);
+        expect(screen.queryByLabelText('Replace saved state for Late CLAP')).not.toBeInTheDocument();
+
+        mockHasRestoreFailure.mockReturnValue(true);
+        mockFailureState.mockReturnValue({ version: 1 });
+        rerender(<TrackDevicesSection track={track} onSelectDevice={mockOnSelectDevice} />);
+
+        expect(screen.getByLabelText('Replace saved state for Late CLAP')).toBeInTheDocument();
+    });
 });
