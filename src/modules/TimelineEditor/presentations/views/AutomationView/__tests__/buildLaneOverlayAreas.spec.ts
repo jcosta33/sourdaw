@@ -18,6 +18,10 @@ const cutoffLane: AutomationLane = {
     collapsed: false,
 };
 
+const HEADING_GAP = 6;
+const BADGE_PADDING = 14;
+const BADGE_CHARACTER_WIDTH = 6.2;
+
 const headingRight = (currentValue: number | null): number =>
     buildLaneOverlayAreas({
         width: 800,
@@ -34,6 +38,7 @@ describe('buildLaneOverlayAreas', () => {
     it('keeps the same room for the heading whatever value it is showing', () => {
         // "20 Hz" now, and playback can write "999.9 Hz" into the heading without a render.
         expect(headingRight(20)).toBe(headingRight(999.9));
-        expect(headingRight(20) - headingRight(null)).toBeGreaterThanOrEqual('999.9 Hz'.length * 6.2);
+        const valueBadgeRoom = HEADING_GAP + BADGE_PADDING + '999.9 Hz'.length * BADGE_CHARACTER_WIDTH;
+        expect(headingRight(20) - headingRight(null)).toBeGreaterThanOrEqual(valueBadgeRoom);
     });
 });
