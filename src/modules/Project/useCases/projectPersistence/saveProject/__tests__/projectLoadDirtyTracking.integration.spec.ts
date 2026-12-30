@@ -358,6 +358,7 @@ vi.mock('../../helpers/runProjectLoadTransaction', async () => {
     };
 });
 
+import { fillCommittedLoopSlotsPort } from '#/app/__tests__/fillCommittedLoopSlotsPort';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -374,6 +375,8 @@ import { initProjectDirtyTracking } from '../initProjectDirtyTracking';
 
 import type { TrackRemovedPayload, TrackSelectionChangedPayload } from '#/modules/Arrangement/events';
 import type { HydratableProjectData } from '../../helpers/isHydratableProjectData';
+
+fillCommittedLoopSlotsPort();
 
 const LOADED_TRACK_ID = 'track-from-disk';
 const LOADED_TRACK_NAME = 'Vocals (from disk)';
