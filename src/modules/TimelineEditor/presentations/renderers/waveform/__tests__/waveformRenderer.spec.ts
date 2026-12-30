@@ -259,6 +259,34 @@ describe('drawWaveform', () => {
         expect(drawMarkers([0.8], 0, trimmed).texts).toEqual([]);
     });
 
+    // One second trimmed is two beats, so file beat 0 sits at song beat -2 and file beat 2 at beat 0.
+    const headTrimmed = audioClip({ audioOffsetSeconds: 1 });
+
+    it('writes no position before the first beat of the song and keeps the flag there', () => {
+        const { texts, strokes } = drawMarkers([0, 2], -3, headTrimmed);
+
+        expect(texts).toEqual(['b0']);
+        expect(strokes.filter((stroke) => stroke.points.length === 3)).toHaveLength(2);
+    });
+
+    it('writes nothing for a moved marker that was before the first beat of the song', () => {
+        const scene = sceneFor(headTrimmed);
+        const { canvas, texts, strokes } = recordingCanvas();
+
+        drawWaveform({
+            canvas,
+            frame: { ...FRAME, leftBeat: -3 },
+            scene: {
+                ...scene,
+                warpState: { ...scene.warpState, enabled: true, markers: [{ id: 'm', originalBeat: 0, warpedBeat: 3 }] },
+                formatPosition: (beat) => `b${beat}`,
+            },
+        });
+
+        expect(texts).toEqual([]);
+        expect(strokes.filter((stroke) => stroke.points.length === 3)).toHaveLength(1);
+    });
+
     it('outlines each flag in the row colour', () => {
         const { strokes } = drawMarkers([1]);
 

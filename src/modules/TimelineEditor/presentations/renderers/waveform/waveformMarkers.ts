@@ -60,11 +60,11 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        const labelX = x + LABEL_INSET;
-        let text = formatPosition(beat);
-        if (Math.abs(beat - originalBeat) > SAME_BEAT) {
-            text = `was ${formatPosition(originalBeat)}`;
+        const text = markerLabel(beat, originalBeat, formatPosition);
+        if (text === null) {
+            continue;
         }
+        const labelX = x + LABEL_INSET;
         const textWidth = ctx.measureText(text).width;
         const groundX = labelX - 1;
         const nextLineX = findNextLineX(frame, markers[index + 1]?.beat, groundX, scene);
@@ -78,6 +78,18 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
         ctx.fillStyle = palette.label;
         ctx.fillText(text, labelX, baseline);
     }
+}
+
+/** A moved marker says where it was. There is no way to write a position before the song's first beat. */
+function markerLabel(beat: number, originalBeat: number, formatPosition: (beat: number) => string): string | null {
+    const moved = Math.abs(beat - originalBeat) > SAME_BEAT;
+    const written = moved ? originalBeat : beat;
+    if (written < -SAME_BEAT) {
+        return null;
+    }
+    // Rounding can leave the first beat a hair below zero.
+    const position = formatPosition(Math.max(0, written));
+    return moved ? `was ${position}` : position;
 }
 
 /** The closest line a label must stop before: the next marker, or a clip edge its ground would cover. */
