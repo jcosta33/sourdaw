@@ -152,11 +152,14 @@ vi.mock('#/infra/store/useStore', () => ({
 
 // Mirrors the lane's coordinate math so expected draw positions are derived,
 // never hand-computed magic numbers.
-const beatToX = (beat: number, beatWidth: number): number => beat * beatWidth + 8;
-const valueToY = (value: number, height: number): number => height - (value / 127) * (height - 8) - 4;
-const beatFromX = (x: number, beatWidth: number): number => Math.max(0, (x - 8) / beatWidth);
+const beatToX = (beat: number, beatWidth: number): number => beat * beatWidth;
+// Lanes from 60px leave 17px free on top of the value scale.
+const valueToY = (value: number, height: number): number => 17 + (1 - value / 127) * (height - 17);
+const beatFromX = (x: number, beatWidth: number): number => Math.max(0, x / beatWidth);
 const valueFromY = (y: number, height: number): number =>
-    Math.round(Math.max(0, Math.min(127, ((height - y - 4) / (height - 8)) * 127)));
+    Math.round(Math.max(0, Math.min(127, (1 - (y - 17) / (height - 17)) * 127)));
+// In a 144px lane the scale is 127px, so a value sits on a whole pixel.
+const tallLaneY = (value: number): number => 144 - value;
 
 describe('CCLane', () => {
     const defaultProps = {
@@ -164,6 +167,7 @@ describe('CCLane', () => {
         controller: 1,
         beatWidth: 40,
         contentWidth: 800,
+        scrollRef: { current: null },
     };
 
     beforeEach(() => {
@@ -240,6 +244,17 @@ describe('CCLane', () => {
             vi.restoreAllMocks();
         });
 
+        it('places a point at beat 4 where a note at beat 4 starts, and a click there inserts at beat 4', () => {
+            const noteX = 4 * defaultProps.beatWidth;
+            laneMocks.midiState.ccByClipId['clip-1'] = [{ id: 'cc-a', controller: 1, value: 64, beat: 4, channel: 0 }];
+            const { container } = render(<CCLane {...defaultProps} />);
+            expect(container.querySelector<HTMLElement>('[data-cc-point="true"]')?.style.left).toBe(`${noteX}px`);
+
+            fireEvent.click(screen.getByRole('toolbar'), { clientX: noteX, clientY: 40 });
+
+            expect(addMidiCC).toHaveBeenCalledWith('clip-1', 1, valueFromY(40, 80), 4, 0);
+        });
+
         it('should add a CC point at the clicked beat/value on container click', () => {
             render(<CCLane {...defaultProps} />);
             const beat = beatFromX(48, defaultProps.beatWidth);
@@ -291,7 +306,7 @@ describe('CCLane', () => {
             render(<CCLane {...defaultProps} />);
             const value = valueFromY(40, 80);
 
-            fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY: 40 });
+            fireEvent.click(screen.getByRole('toolbar'), { clientX: 40, clientY: 40 });
 
             // The click replaced the musician's point rather than stacking a second one.
             const afterAdd = laneMocks.midiState.ccByClipId['clip-1'] ?? [];
@@ -334,7 +349,7 @@ describe('CCLane', () => {
             laneMocks.midiState.ccByClipId['clip-1'] = [...preClick];
             render(<CCLane {...defaultProps} />);
 
-            fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY: 40 });
+            fireEvent.click(screen.getByRole('toolbar'), { clientX: 40, clientY: 40 });
 
             // The click replaced the whole key rather than stacking a third point.
             const afterAdd = laneMocks.midiState.ccByClipId['clip-1'] ?? [];
@@ -384,7 +399,7 @@ describe('CCLane', () => {
             });
             render(<CCLane {...defaultProps} controller={6} />);
 
-            fireEvent.click(screen.getByRole('toolbar'), { clientX: 8, clientY: 40 });
+            fireEvent.click(screen.getByRole('toolbar'), { clientX: 0, clientY: 40 });
 
             const undoFn = vi.mocked(pushUndoEntry).mock.calls[0]?.[1];
             expect(undoFn).toBeDefined();
@@ -417,7 +432,7 @@ describe('CCLane', () => {
             });
             render(<CCLane {...defaultProps} controller={6} />);
 
-            fireEvent.click(screen.getByRole('toolbar'), { clientX: 8, clientY: 40 });
+            fireEvent.click(screen.getByRole('toolbar'), { clientX: 0, clientY: 40 });
             const undoFn = vi.mocked(pushUndoEntry).mock.calls[0]?.[1];
             undoFn!();
 
@@ -438,7 +453,7 @@ describe('CCLane', () => {
             render(<CCLane {...defaultProps} />);
 
             // The click lands on an empty key (beat 1, controller 1).
-            fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY: 76 });
+            fireEvent.click(screen.getByRole('toolbar'), { clientX: 40, clientY: 76 });
 
             // A merged peer delete removes the unrelated row from the store.
             removeMidiCC('clip-1', 'cc-peer');
@@ -462,7 +477,7 @@ describe('CCLane', () => {
                     id: addedCC?.id,
                     controller: 1,
                     value: valueFromY(76, 80),
-                    beat: beatFromX(48, defaultProps.beatWidth),
+                    beat: beatFromX(40, defaultProps.beatWidth),
                     channel: 0,
                 },
             ]);
@@ -633,7 +648,7 @@ describe('CCLane', () => {
             return point!;
         };
 
-        // Drag target: x 88 → beat 2, y 20 → value 99. Derived, never hand-written.
+        // Drag target. Derived, never hand-written.
         const draggedBeat = beatFromX(88, 40);
         const draggedValue = valueFromY(20, 80);
 
@@ -1126,7 +1141,7 @@ const actualMidiUseCases = await vi.importActual<typeof import('#/modules/MIDI/u
 
 describe('CCLane return-family history with real MIDI edits', () => {
     const tick = 1 / 960;
-    const props = { clipId: 'clip-1', controller: 6, beatWidth: 40, contentWidth: 800 };
+    const props = { clipId: 'clip-1', controller: 6, beatWidth: 40, contentWidth: 800, scrollRef: { current: null } };
 
     function headRows(beat: number, key: string): MidiCC[] {
         return [
@@ -1187,7 +1202,7 @@ describe('CCLane return-family history with real MIDI edits', () => {
         vi.mocked(removeMidiCC).mockImplementation(actualMidiUseCases.removeMidiCC);
         vi.mocked(restoreMidiCCPoints).mockImplementation(actualMidiUseCases.restoreMidiCCPoints);
         vi.mocked(revisitHandEditedCCReturns).mockImplementation(actualMidiUseCases.revisitHandEditedCCReturns);
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 80));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 144));
     });
 
     afterEach(() => {
@@ -1297,8 +1312,8 @@ describe('CCLane return-family history with real MIDI edits', () => {
             const view = render(<CCLane {...props} />);
             const point = view.container.querySelector('[title="Beat 1.00: 9"]');
             expect(point).not.toBeNull();
-            fireEvent.pointerDown(point!, { pointerId: 1, button: 0, clientX: 48, clientY: valueToY(9, 80) });
-            fireEvent.pointerMove(point!, { pointerId: 1, clientX: 8, clientY: valueToY(9, 80) });
+            fireEvent.pointerDown(point!, { pointerId: 1, button: 0, clientX: 40, clientY: tallLaneY(9) });
+            fireEvent.pointerMove(point!, { pointerId: 1, clientX: 0, clientY: tallLaneY(9) });
             fireEvent.pointerUp(point!, { pointerId: 1 });
             expect(rows().find(({ id }) => id === 'hand-coarse')?.beat).toBe(0);
             // The coarse writes only when RPN 0 is selected at its own arrival, regardless of the final selector.
@@ -1322,7 +1337,7 @@ describe('CCLane return-family history with real MIDI edits', () => {
         ]);
         const before = [...rows()];
         render(<CCLane {...props} />);
-        fireEvent.click(screen.getByRole('toolbar'), { clientX: 8, clientY: valueToY(7, 80) });
+        fireEvent.click(screen.getByRole('toolbar'), { clientX: 0, clientY: tallLaneY(7) });
         const committed = [...rows()];
         expect(committed).not.toEqual(before);
         expect(rangeAt(3)).toBe(7);
@@ -1342,8 +1357,8 @@ describe('CCLane return-family history with real MIDI edits', () => {
         const view = render(<CCLane {...props} />);
         const point = view.container.querySelector('[title="Beat 0.00: 7"]');
         expect(point).not.toBeNull();
-        fireEvent.pointerDown(point!, { pointerId: 1, button: 0, clientX: 8, clientY: valueToY(7, 80) });
-        fireEvent.pointerMove(point!, { pointerId: 1, clientX: 88, clientY: valueToY(9, 80) });
+        fireEvent.pointerDown(point!, { pointerId: 1, button: 0, clientX: 0, clientY: tallLaneY(7) });
+        fireEvent.pointerMove(point!, { pointerId: 1, clientX: 80, clientY: tallLaneY(9) });
         fireEvent.pointerUp(point!, { pointerId: 1 });
         const committed = [...rows()];
         expect(committed).not.toEqual(before);
@@ -1385,7 +1400,7 @@ describe('CCLane return-family history with real MIDI edits', () => {
         ]);
         const before = [...rows()];
         render(<CCLane {...props} />);
-        fireEvent.click(screen.getByRole('toolbar'), { clientX: 8, clientY: valueToY(7, 80) });
+        fireEvent.click(screen.getByRole('toolbar'), { clientX: 0, clientY: tallLaneY(7) });
         const committed = [...rows()];
         expect(actualMidiUseCases.getHandEditedReturnFamily(committed, { channel: 0, beat: 0 })).toHaveLength(6);
         const { undo, redo } = replay();
@@ -1401,7 +1416,7 @@ describe('CCLane return-family history with real MIDI edits', () => {
         seed([...family.slice(0, 4), peer, ...family.slice(4)]);
         const before = [...rows()];
         render(<CCLane {...props} />);
-        fireEvent.click(screen.getByRole('toolbar'), { clientX: 8, clientY: valueToY(7, 80) });
+        fireEvent.click(screen.getByRole('toolbar'), { clientX: 0, clientY: tallLaneY(7) });
         const committed = [...rows()];
         expect(committed.indexOf(peer)).not.toBe(before.indexOf(peer));
         const { undo, redo } = replay();
@@ -1425,13 +1440,13 @@ describe('CCLane return-family history with real MIDI edits', () => {
             seed([...headRows(0, 'cc-split:right'), expression]);
             const view = render(<CCLane {...props} controller={11} />);
             if (gesture === 'add') {
-                fireEvent.click(screen.getByRole('toolbar'), { clientX: 8, clientY: valueToY(8, 80) });
+                fireEvent.click(screen.getByRole('toolbar'), { clientX: 0, clientY: tallLaneY(8) });
             } else {
                 const point = view.container.querySelector('[title="Beat 0.00: 7"]');
                 expect(point).not.toBeNull();
                 if (gesture === 'move') {
                     fireEvent.pointerDown(point!, { pointerId: 1, button: 0 });
-                    fireEvent.pointerMove(point!, { pointerId: 1, clientX: 48, clientY: valueToY(9, 80) });
+                    fireEvent.pointerMove(point!, { pointerId: 1, clientX: 40, clientY: tallLaneY(9) });
                     fireEvent.pointerUp(point!, { pointerId: 1 });
                 } else {
                     fireEvent.doubleClick(point!);

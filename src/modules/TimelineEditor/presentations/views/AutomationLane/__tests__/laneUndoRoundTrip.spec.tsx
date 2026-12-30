@@ -34,20 +34,22 @@ vi.mock('#/modules/Command/useCases', () => ({
 
 // Mirrors the lanes' private coordinate math so click targets are derived, never
 // hand-computed magic numbers.
-const beatFromX = (x: number, beatWidth: number): number => Math.max(0, (x - 8) / beatWidth);
-const valueFromY = (y: number, height: number): number =>
-    Math.round(Math.max(0, Math.min(127, ((height - y - 4) / (height - 8)) * 127)));
+const beatFromX = (x: number, beatWidth: number): number => Math.max(0, x / beatWidth);
+// Lanes from 60px leave 17px free on top of the value scale.
+const scaleFromY = (y: number, height: number): number =>
+    Math.max(0, Math.min(127, (1 - (y - 17) / (height - 17)) * 127));
+const valueFromY = (y: number, height: number): number => Math.round(scaleFromY(y, height));
 
-// Click target: x 48 → beat 1, y 40 → value 64. Drag target: x 88 → beat 2, y 20 → value 99.
-const CLICK = { clientX: 48, clientY: 40 };
-const DRAGGED = { clientX: 88, clientY: 20 };
+// Click target: x 40 → beat 1. Drag target: x 80 → beat 2.
+const CLICK = { clientX: 40, clientY: 40 };
+const DRAGGED = { clientX: 80, clientY: 20 };
 const clickBeat = beatFromX(CLICK.clientX, 40);
 const clickValue = valueFromY(CLICK.clientY, 80);
 const draggedBeat = beatFromX(DRAGGED.clientX, 40);
 const draggedValue = valueFromY(DRAGGED.clientY, 80);
-// The pitch-bend lane writes the signed wire delta, 0 at the vertical centre.
+// The pitch-bend lane writes the signed wire delta, 0 at the middle of the value scale.
 const pitchBendFromY = (y: number, height: number): number =>
-    Math.max(-8192, Math.min(8191, Math.round(((height / 2 - y) / ((height - 8) / 2)) * 8192)));
+    Math.max(-8192, Math.min(8191, Math.round((scaleFromY(y, height) / 63.5 - 1) * 8192)));
 const clickPitchBend = pitchBendFromY(CLICK.clientY, 80);
 const draggedPitchBend = pitchBendFromY(DRAGGED.clientY, 80);
 
@@ -91,7 +93,8 @@ describe('lane undo round-trips (#4795)', () => {
 
     describe('CCLane', () => {
         const renderLane = (): void => {
-            render(<CCLane clipId="clip-1" controller={1} beatWidth={40} contentWidth={800} />);
+            const scrollRef = { current: null };
+            render(<CCLane clipId="clip-1" controller={1} beatWidth={40} contentWidth={800} scrollRef={scrollRef} />);
         };
 
         it('add: undo -> redo -> undo -> redo restores the same point identity', () => {
@@ -240,7 +243,8 @@ describe('lane undo round-trips (#4795)', () => {
 
     describe('PitchBendLane', () => {
         const renderLane = (): void => {
-            render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} />);
+            const scrollRef = { current: null };
+            render(<PitchBendLane clipId="clip-1" beatWidth={40} contentWidth={800} scrollRef={scrollRef} />);
         };
 
         it('add: undo -> redo -> undo -> redo restores the same point identity', () => {

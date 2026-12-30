@@ -98,18 +98,24 @@ vi.mock('#/infra/store/useStore', () => ({
 
 // Mirrors PitchBendLane's private coordinate math so expected draw positions are derived,
 // never hand-computed magic numbers. The values are the signed 14-bit wire delta:
-// -8192 at the bottom, 0 at the vertical centre, 8191 at the top.
-const beatToX = (beat: number, beatWidth: number): number => beat * beatWidth + 8;
-const valueToY = (value: number, height: number): number => height / 2 - (value / 8192) * ((height - 8) / 2);
-const beatFromX = (x: number, beatWidth: number): number => Math.max(0, (x - 8) / beatWidth);
-const valueFromY = (y: number, height: number): number =>
-    Math.max(-8192, Math.min(8191, Math.round(((height / 2 - y) / ((height - 8) / 2)) * 8192)));
+// -8192 at the bottom, 0 at the middle of the value scale, 8191 at the top. Lanes from 60px leave
+// 17px free above that scale.
+const beatToX = (beat: number, beatWidth: number): number => beat * beatWidth;
+const valueToY = (value: number, height: number): number =>
+    17 + (1 - ((value / 8192 + 1) * 63.5) / 127) * (height - 17);
+const beatFromX = (x: number, beatWidth: number): number => Math.max(0, x / beatWidth);
+const valueFromY = (y: number, height: number): number => {
+    const scale = Math.max(0, Math.min(127, (1 - (y - 17) / (height - 17)) * 127));
+
+    return Math.max(-8192, Math.min(8191, Math.round((scale / 63.5 - 1) * 8192)));
+};
 
 describe('PitchBendLane', () => {
     const defaultProps = {
         clipId: 'clip-1',
         beatWidth: 40,
         contentWidth: 800,
+        scrollRef: { current: null },
     };
 
     beforeEach(() => {
@@ -205,14 +211,16 @@ describe('PitchBendLane', () => {
             expect(points[1]).toHaveAttribute('title', 'Beat 3.00: 90 (center: 0)');
         });
 
-        it('should always draw the center reference line at the vertical middle of the lane', () => {
-            const { container } = render(<PitchBendLane {...defaultProps} />);
-            const centerLine = container.querySelector('svg line');
-            expect(centerLine).not.toBeNull();
-            // containerRef.current is still null during the render that produces this JSX (refs
-            // attach after commit), so the `?? 80` fallback governs the height on every fresh mount.
-            expect(centerLine).toHaveAttribute('y1', '40');
-            expect(centerLine).toHaveAttribute('y2', '40');
+        it('should always draw the center reference line on its ground where no bend sits', () => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 81));
+            const fillRect = vi.spyOn(document.createElement('canvas').getContext('2d')!, 'fillRect');
+            const scroller = document.createElement('div');
+            Object.defineProperty(scroller, 'clientWidth', { value: 800 });
+
+            render(<PitchBendLane {...defaultProps} scrollRef={{ current: scroller }} />);
+
+            expect(fillRect).toHaveBeenCalledWith(0, valueToY(0, 81), 800, expect.any(Number));
+            vi.restoreAllMocks();
         });
 
         it('should draw a connecting polyline once more than one point exists', () => {
@@ -236,7 +244,8 @@ describe('PitchBendLane', () => {
 
     describe('adding a point', () => {
         beforeEach(() => {
-            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 80));
+            // 17px free on top of a 64px scale, so no bend sits on a whole pixel: y 49.
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 81));
         });
 
         afterEach(() => {
@@ -246,7 +255,7 @@ describe('PitchBendLane', () => {
         it('should add a pitch bend point at the clicked beat/value on container click', () => {
             render(<PitchBendLane {...defaultProps} />);
             const beat = beatFromX(48, defaultProps.beatWidth);
-            const value = valueFromY(76, 80);
+            const value = valueFromY(76, 81);
 
             fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY: 76 });
 
@@ -259,23 +268,23 @@ describe('PitchBendLane', () => {
         });
 
         it.each([
-            { where: 'vertical centre', clientY: 40, expected: 0 },
+            { where: 'middle of the value scale', clientY: 49, expected: 0 },
             { where: 'top edge', clientY: 0, expected: 8191 },
-            { where: 'bottom edge', clientY: 80, expected: -8192 },
+            { where: 'bottom edge', clientY: 81, expected: -8192 },
         ])('should write the signed wire delta $expected for a click at the $where', ({ clientY, expected }) => {
             render(<PitchBendLane {...defaultProps} />);
 
-            fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY });
+            fireEvent.click(screen.getByRole('toolbar'), { clientX: 40, clientY });
 
             expect(addPitchBend).toHaveBeenCalledWith('clip-1', expected, 1);
         });
 
         it('should store an unsigned zero for a click that rounds to the centre from below', () => {
             // A hair under the centre line: the product rounds to -0, which the store must not hold.
-            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -0.001, 800, 80));
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -0.001, 800, 81));
             render(<PitchBendLane {...defaultProps} />);
 
-            fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY: 40 });
+            fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY: 49 });
 
             const stored = vi.mocked(addPitchBend).mock.calls[0]?.[1];
             expect(Object.is(stored, 0)).toBe(true);
@@ -303,7 +312,7 @@ describe('PitchBendLane', () => {
             redoFn!();
             expect(addPitchBend).toHaveBeenCalledWith(
                 'clip-1',
-                valueFromY(76, 80),
+                valueFromY(76, 81),
                 beatFromX(48, defaultProps.beatWidth),
                 0,
                 addedPB?.id
@@ -344,7 +353,7 @@ describe('PitchBendLane', () => {
             return point!;
         };
 
-        // Drag target: x 88 → beat 2, y 20 → value 99. Derived, never hand-written.
+        // Drag target. Derived, never hand-written.
         const draggedBeat = beatFromX(88, 40);
         const draggedValue = valueFromY(20, 80);
 

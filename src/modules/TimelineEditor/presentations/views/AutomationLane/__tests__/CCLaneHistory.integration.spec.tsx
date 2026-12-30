@@ -57,7 +57,7 @@ describe('CC lane history controller isolation', () => {
         stopProjectionBridge = setupProjectionBridge();
         projectCrdtToStores({ resetProjections: true });
         clearUndoHistory();
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 80));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 144));
     });
 
     afterEach(() => {
@@ -71,20 +71,25 @@ describe('CC lane history controller isolation', () => {
     });
 
     it('keeps CC11 unchanged when a same-beat CC1 edit is undone and redone in the document and store', async () => {
-        const view = render(<CCLane clipId={CLIP_ID} controller={11} beatWidth={40} contentWidth={800} />);
+        const scrollRef = { current: null };
+        const view = render(
+            <CCLane clipId={CLIP_ID} controller={11} beatWidth={40} contentWidth={800} scrollRef={scrollRef} />
+        );
         fireEvent.click(screen.getByRole('toolbar', { name: 'CC 11 automation lane' }), {
-            clientX: 48,
-            clientY: 58,
+            clientX: 40,
+            clientY: 112,
         });
         act(() => flushAutomergeStorageWrites());
         const expression = readControllerPoint(11);
         expect(expression).toEqual({ id: expect.any(String), controller: 11, value: 32, beat: 1, channel: 0 });
         expectControllerRows([expression]);
 
-        view.rerender(<CCLane clipId={CLIP_ID} controller={1} beatWidth={40} contentWidth={800} />);
+        view.rerender(
+            <CCLane clipId={CLIP_ID} controller={1} beatWidth={40} contentWidth={800} scrollRef={scrollRef} />
+        );
         fireEvent.click(screen.getByRole('toolbar', { name: 'CC 1 automation lane' }), {
-            clientX: 48,
-            clientY: 40,
+            clientX: 40,
+            clientY: 80,
         });
         act(() => flushAutomergeStorageWrites());
         const modulation = readControllerPoint(1);
@@ -93,8 +98,8 @@ describe('CC lane history controller isolation', () => {
         expectControllerRows([expression, modulation]);
 
         fireEvent.click(screen.getByRole('toolbar', { name: 'CC 1 automation lane' }), {
-            clientX: 48,
-            clientY: 22,
+            clientX: 40,
+            clientY: 49,
         });
         act(() => flushAutomergeStorageWrites());
         const editedModulation = readControllerPoint(1);

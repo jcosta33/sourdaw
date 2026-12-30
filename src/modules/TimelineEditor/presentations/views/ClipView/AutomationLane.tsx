@@ -126,10 +126,13 @@ export const AutomationLane = ({
                     controller={mode.controller}
                     beatWidth={beatWidth}
                     contentWidth={contentWidth}
+                    scrollRef={scrollRef}
                 />
             );
         }
-        return <PitchBendLane clipId={clipId} beatWidth={beatWidth} contentWidth={contentWidth} />;
+        return (
+            <PitchBendLane clipId={clipId} beatWidth={beatWidth} contentWidth={contentWidth} scrollRef={scrollRef} />
+        );
     };
 
     return (
