@@ -157,7 +157,8 @@ it(
 );
 
 it(
-    'reports a later hosted formatting region after an earlier line-count change', () => {
+    'reports a later hosted formatting region after an earlier line-count change',
+    () => {
         const f = fixture();
         const settings = [
             `first: '${'a'.repeat(35)}'`,
