@@ -833,7 +833,7 @@ describe('ClipView', () => {
         expect(toggleButton).toBeInTheDocument();
         expect(toggleButton).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByTestId('selected-track-clip-count').parentElement).toHaveClass('overflow-x-auto');
-        expect(toggleButton).toHaveClass('sticky', 'right-3');
+        expect(toggleButton).toHaveClass('sticky', 'right-0');
         expect(screen.getByTestId('clip-editor-tray')).toBeInTheDocument();
 
         fireEvent.click(toggleButton);

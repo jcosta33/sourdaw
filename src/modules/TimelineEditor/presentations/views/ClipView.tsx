@@ -308,7 +308,7 @@ export const ClipView = (): ReactElement => {
                     <Button
                         variant={showAutomationTray ? 'default' : 'ghost'}
                         size="xs"
-                        className="sticky right-3 ml-auto h-5 shrink-0 px-2"
+                        className="sticky right-0 ml-auto h-5 shrink-0 px-2"
                         onClick={() => setShowAutomationTray((prev) => !prev)}
                         aria-label="Toggle automation lane"
                         aria-pressed={showAutomationTray}
