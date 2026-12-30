@@ -310,7 +310,7 @@ function appendEvent(actor: Actor, event: Touch, synthetic: boolean): void {
     }
 }
 
-async function drain(actor: Actor): Promise<void> {
+async function drain(actor: Actor, onDrained: () => void): Promise<void> {
     try {
         while (actor.queue.length > 0) {
             const next = actor.queue.shift();
@@ -327,6 +327,8 @@ async function drain(actor: Actor): Promise<void> {
             await terminate(current, false);
         }
         actor.queue = [];
+    } finally {
+        onDrained();
     }
 }
 
@@ -371,7 +373,7 @@ export function initHostedPluginTouchRecording(): () => Promise<void> {
         if (actor.draining) {
             return;
         }
-        actor.draining = drain(actor).finally(() => {
+        actor.draining = drain(actor, () => {
             actor.draining = null;
             if (!actor.current && !actor.saturated && !actor.retired) {
                 actors.delete(key);
