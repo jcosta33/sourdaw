@@ -119,9 +119,10 @@ async function state(page: Page, digest = false) {
             const raw = clips(doc?.tracks?.tracks ?? []);
             const projected = clips(arrangement.trackStore.value?.tracks ?? []);
             const clip = projected.find((item) => item.name === name);
-            const buffer = clip?.audioBufferId
-                ? audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId })
-                : undefined;
+            let buffer: ReturnType<typeof audio.getCachedAudioBuffer> | undefined;
+            if (clip?.audioBufferId) {
+                buffer = audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId });
+            }
             const blob = collaboration.getAssetTransfer()?.getAsset(hash);
             let wavDigest: string | null = null;
             let maxError: number | null = null;
