@@ -229,21 +229,16 @@ const createLaunchDropHandler = ({
         event.preventDefault();
         event.stopPropagation();
         setIsDragOver(false);
-        const showLoading = (): void => {
+        // The import says when it starts, so a drop it turns down never leaves this view.
+        const showLoading = async (): Promise<void> => {
             setLoadingName('Importing files…');
             setView('loading');
+            // Long enough for the wait to be painted before the import takes the main thread.
+            await new Promise<void>((resolve) => setTimeout(resolve, 100));
         };
-        // With branches to lose, the loading view waits for the user's answer.
-        const asksFirst = getBranchesLostOnReplacement().lost.length > 0;
-        if (!asksFirst) {
-            showLoading();
-        }
         const files = Array.from(event.dataTransfer.files);
         void (async () => {
-            await new Promise<void>((resolve) => setTimeout(resolve, 100));
-            const result = await importDroppedLaunchFiles(
-                asksFirst ? { files, onReplacementApproved: showLoading } : { files }
-            );
+            const result = await importDroppedLaunchFiles({ files, onReplacementApproved: showLoading });
             if (result.status === 'kept-open') {
                 setView('home');
                 return;

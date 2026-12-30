@@ -501,7 +501,12 @@ describe('LaunchScreen', () => {
         it('returns to the home view when a drop that had nothing to ask about is kept open', async () => {
             branchStore.set(branchListFixture());
             const outcome = Promise.withResolvers<{ status: 'kept-open' }>();
-            mocks.importDroppedLaunchFiles.mockReturnValue(outcome.promise);
+            mocks.importDroppedLaunchFiles.mockImplementation(
+                ({ onReplacementApproved }: { onReplacementApproved: () => Promise<void> }) => {
+                    void onReplacementApproved();
+                    return outcome.promise;
+                }
+            );
             render(<LaunchScreen exiting={false} />);
 
             fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
@@ -619,29 +624,44 @@ describe('LaunchScreen', () => {
         });
 
         await waitFor(() => {
-            expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledWith({ files: [midiFile, audioFile] });
+            expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledWith({
+                files: [midiFile, audioFile],
+                onReplacementApproved: expect.any(Function),
+            });
             expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to import "drums.wav"', 'error');
         });
     });
 
-    it('restores the home view and reports an unsupported drop', async () => {
+    it('reports an unsupported drop without showing the wait, and keeps the focus where it was', async () => {
         const unsupportedFile = new File(['notes'], 'notes.txt', { type: 'text/plain' });
-        mocks.importDroppedLaunchFiles.mockResolvedValue({ status: 'unsupported' });
-
+        const verdict = Promise.withResolvers<{ status: 'unsupported' }>();
+        mocks.importDroppedLaunchFiles.mockReturnValue(verdict.promise);
         render(<LaunchScreen exiting={false} />);
+        const newProject = screen.getByRole('button', { name: 'New Project' });
+
         fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
             dataTransfer: { files: [unsupportedFile] },
         });
 
-        await waitFor(() => {
-            expect(mocks.notifyUser).toHaveBeenCalledWith('No supported audio or MIDI files were dropped.', 'warning');
-            expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument();
+        await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledOnce());
+        expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
+        await act(async () => {
+            verdict.resolve({ status: 'unsupported' });
+            await verdict.promise;
         });
+        expect(mocks.notifyUser).toHaveBeenCalledWith('No supported audio or MIDI files were dropped.', 'warning');
+        expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
+        expect(newProject).toHaveFocus();
     });
 
     it('restores the home view when dropped-file project activation fails', async () => {
         const audioFile = new File(['audio'], 'drums.wav', { type: 'audio/wav' });
-        mocks.importDroppedLaunchFiles.mockResolvedValue({ status: 'activation-failed' });
+        mocks.importDroppedLaunchFiles.mockImplementation(
+            async ({ onReplacementApproved }: { onReplacementApproved: () => Promise<void> }) => {
+                await onReplacementApproved();
+                return { status: 'activation-failed' };
+            }
+        );
 
         render(<LaunchScreen exiting={false} />);
         fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
@@ -663,7 +683,12 @@ describe('LaunchScreen', () => {
             dataTransfer: { files: [audioFile] },
         });
 
-        await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledWith({ files: [audioFile] }));
+        await waitFor(() =>
+            expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledWith({
+                files: [audioFile],
+                onReplacementApproved: expect.any(Function),
+            })
+        );
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
@@ -772,7 +797,12 @@ describe('LaunchScreen', () => {
             dataTransfer: { files: [audioFile] },
         });
 
-        await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledWith({ files: [audioFile] }));
+        await waitFor(() =>
+            expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledWith({
+                files: [audioFile],
+                onReplacementApproved: expect.any(Function),
+            })
+        );
     });
 
     // ── Drag-and-drop visual feedback ─────────────────────────────────────────────
