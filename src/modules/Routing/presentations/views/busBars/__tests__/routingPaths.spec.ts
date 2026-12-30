@@ -189,6 +189,17 @@ describe('getBusPath', () => {
         expect(drawing.busPath('fed').startsWith(`M${drawing.x('lead')} `)).toBe(true);
     });
 
+    it('starts at the furthest of the buses on the left that feed it', () => {
+        const drawing = draw([
+            track({ id: 'fed', kind: 'bus' }),
+            track({ id: 'a', kind: 'bus', outputId: 'fed' }),
+            track({ id: 'b', kind: 'bus', outputId: 'fed' }),
+        ]);
+
+        expect(drawing.x('b')).toBeLessThan(drawing.x('a'));
+        expect(drawing.busPath('fed').startsWith(`M${drawing.x('b')} `)).toBe(true);
+    });
+
     it('turns up to the rail of a bus above that it outputs to', () => {
         const upper = track({ id: 'upper', kind: 'bus' });
         const drawing = draw([upper, track({ id: 'lower', kind: 'bus', outputId: 'upper' })]);
