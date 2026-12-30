@@ -110,8 +110,7 @@ impl BandExciter {
                 }
                 SaturationType::Warm => {
                     let bias = 0.05;
-                    (drive_amount * 0.5 * (s + bias)).tanh()
-                        - (drive_amount * 0.5 * bias).tanh()
+                    (drive_amount * 0.5 * (s + bias)).tanh() - (drive_amount * 0.5 * bias).tanh()
                 }
             }
         };
