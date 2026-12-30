@@ -93,7 +93,6 @@ function appendRestoredVcaEffects(
             effects.push(() => engineSetTrackVcaMultiplier(member.id, multiplier));
         }
     }
-    effects.push(() => applySoloLogic());
 }
 
 /**
@@ -184,6 +183,8 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     ...routingPatches.map((patch) => () => {
                         projectTrackToLiveStrip({ trackId: patch.trackId, deferSidechainWiring: true });
                     }),
+                    // Each projection re-plans only its own strip; the returning track changes the others too.
+                    () => applySoloLogic(),
                     () => rearmCommittedTrackInputMonitoring(alpha.payload.trackId),
                     () => refreshToasterPadBindings(tracks, trackParentId),
                     finalizeSidechainRestore
@@ -228,6 +229,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     }
                 }
                 effects.push(
+                    () => applySoloLogic(),
                     () => rearmCommittedTrackInputMonitoring(committedTrack.id),
                     () => refreshToasterPadBindings(committedState.tracks, committedTrack.parentId),
                     () => wireSidechainRoutes()

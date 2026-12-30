@@ -1,5 +1,7 @@
 import { deriveEffectiveAudibility } from '#/modules/Arrangement/stores';
 
+import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
+
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { shouldCreateOfflineStrip } from './shouldCreateOfflineStrip';
 
@@ -25,11 +27,18 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
             .filter((track) => projectTracks.filter((candidate) => candidate.id === track.id).length === 1)
             .map((track) => track.id)
     );
-    const { audibleByTrackId, soloGatedByTrackId } = deriveEffectiveAudibility({
-        tracks: projectTracks,
-        soloMode: input.soloMode,
-        stripTrackIds,
-    });
+    const padHostTrackIds = new Set(
+        projectTracks
+            .filter((track) => track.kind === 'folder' && track.devices.some((device) => hostsPadOutputs(device.type)))
+            .map((track) => track.id)
+    );
+    const { audibleByTrackId, soloGatedByTrackId, withheldPadTrackIds, withheldPadHostTrackIds } =
+        deriveEffectiveAudibility({
+            tracks: projectTracks,
+            soloMode: input.soloMode,
+            stripTrackIds,
+            padHostTrackIds,
+        });
     const sourceTracks = allRenderableTracks.filter((track) => audibleByTrackId.get(track.id) ?? !track.muted);
     // FX-8 — a muted track is silenced by its own `postFaderGain`, which sits
     // downstream of the pre-fader send tap. Live, that leaves its pre-fader
@@ -57,5 +66,14 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
     });
     const scheduledTracks = [...sourceTracks, ...cueSendOnlyTracks];
 
-    return { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds };
+    return {
+        allRenderableTracks,
+        sourceTracks,
+        scheduledTracks,
+        soloGatedByTrackId,
+        withheldPadTrackIds,
+        withheldPadHostTrackIds,
+        busTrackIds,
+        trackTrackIds,
+    };
 }

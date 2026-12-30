@@ -117,6 +117,11 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     setTrackSoloGate: vi.fn(),
 }));
 
+// Both commit outcomes re-plan the solo.
+vi.mock('../../../useCases/toggleTrackState/applySoloLogic', () => ({
+    applySoloLogic: vi.fn(),
+}));
+
 vi.mock('../../../useCases/refreshToasterPadBindings', () => ({
     refreshToasterPadBindings: mocks.refreshToasterPadBindings,
 }));
