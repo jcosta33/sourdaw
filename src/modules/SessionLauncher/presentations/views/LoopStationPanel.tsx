@@ -184,7 +184,8 @@ export const LoopStationPanel = (): ReactElement => {
             <OrphanLoopSlots />
 
             {tracks.length > 0 ? (
-                <div className="flex-1 overflow-auto">
+                // The top padding is the sticky column heads' height, so scrolling to a focused key clears them.
+                <div className="flex-1 scroll-pt-[23px] overflow-auto">
                     <Row align="stretch" role="grid" aria-label="Loop slots">
                         <SlotNumberColumn rowCount={rowCount} />
                         {tracks.map((track) => (

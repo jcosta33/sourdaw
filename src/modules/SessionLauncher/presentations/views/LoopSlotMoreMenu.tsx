@@ -5,7 +5,6 @@ import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { logger } from '#/infra/logger/appLogger';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
@@ -67,11 +66,20 @@ type MoreMenuRowsProps = {
     slotNumber: number;
     trackName: string;
     offersStop: boolean;
+    canRedo: boolean;
     onClose: () => void;
     onClear: () => void;
 };
 
-function MoreMenuRows({ slot, slotNumber, trackName, offersStop, onClose, onClear }: MoreMenuRowsProps): ReactElement {
+function MoreMenuRows({
+    slot,
+    slotNumber,
+    trackName,
+    offersStop,
+    canRedo,
+    onClose,
+    onClear,
+}: MoreMenuRowsProps): ReactElement {
     return (
         <>
             {offersStop ? (
@@ -91,7 +99,7 @@ function MoreMenuRows({ slot, slotNumber, trackName, offersStop, onClose, onClea
                 variant="row"
                 size="bar"
                 aria-label={`Redo last layer on slot ${slotNumber} for ${trackName}`}
-                disabled={slot.overdubHistory !== 'redo'}
+                disabled={!canRedo}
                 onClick={() => {
                     onClose();
                     redoLastLayer(slot.id);
@@ -115,14 +123,21 @@ type MoreKeyProps = {
     ref: Ref<HTMLButtonElement>;
     slotId: string;
     label: string;
-    feedback: number;
-    /** The next overdub keeps less than all of the loop, which the key marks and words in a tooltip. */
-    isFeedbackLowered: boolean;
+    /** Null while the next overdub keeps all of the loop; else what it keeps, which the key marks and words. */
+    loweredFeedback: number | null;
     onPress: (event: MouseEvent<HTMLButtonElement>) => void;
 };
 
-/** Where focus goes as the menu opens, closes and leaves. No row may take it by script after a pointer press. */
-function useMoreMenuFocus(slotId: string, focusTargetRef: RefObject<CellFocusTarget | null>) {
+/**
+ * Where focus goes as the menu opens, closes and leaves. No row may take it by script after a pointer press,
+ * and Clear loop never takes it: a second or held Enter would empty the slot.
+ */
+function useMoreMenuFocus(
+    slotId: string,
+    /** A row that loses nothing precedes Clear loop, and may take focus from the keyboard. */
+    hasSafeFirstRow: boolean,
+    focusTargetRef: RefObject<CellFocusTarget | null>
+) {
     const contentRef = useRef<HTMLDivElement>(null);
     const isPointerPressRef = useRef(false);
     const isClearingRef = useRef(false);
@@ -147,7 +162,7 @@ function useMoreMenuFocus(slotId: string, focusTargetRef: RefObject<CellFocusTar
         },
         // A row focused by script would take the next Space, so after a pointer press the menu itself has focus.
         onOpenAutoFocus: (event: Event): void => {
-            if (isPointerPressRef.current) {
+            if (isPointerPressRef.current || !hasSafeFirstRow) {
                 event.preventDefault();
                 // The menu is not yet placed, so focusing it must not scroll the page to it.
                 contentRef.current?.focus({ preventScroll: true });
@@ -163,33 +178,32 @@ function useMoreMenuFocus(slotId: string, focusTargetRef: RefObject<CellFocusTar
     };
 }
 
-function MoreKey({ ref, slotId, label, feedback, isFeedbackLowered, onPress }: MoreKeyProps): ReactElement {
+// The hover hint is a native title: a tooltip would swallow the Escape that stops all loops.
+function MoreKey({ ref, slotId, label, loweredFeedback, onPress }: MoreKeyProps): ReactElement {
+    const isLowered = loweredFeedback !== null;
+
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <PopoverTrigger asChild>
-                    <Button
-                        ref={ref}
-                        variant="ghost"
-                        size="bar"
-                        className="absolute top-9 left-[183px] w-[37px] gap-0.5 px-0 text-text-tertiary aria-expanded:daw-key-on aria-expanded:text-text-primary"
-                        aria-label={label}
-                        data-loop-menu={slotId}
-                        onClick={onPress}
-                    >
-                        {isFeedbackLowered ? (
-                            <span
-                                aria-hidden="true"
-                                data-testid="loop-slot-feedback-lamp"
-                                className="daw-bulb size-1 shrink-0 rounded-full"
-                            />
-                        ) : null}
-                        More
-                    </Button>
-                </PopoverTrigger>
-            </TooltipTrigger>
-            {isFeedbackLowered ? <TooltipContent side="top">Overdub feedback {feedback}%</TooltipContent> : null}
-        </Tooltip>
+        <PopoverTrigger asChild>
+            <Button
+                ref={ref}
+                variant="ghost"
+                size="bar"
+                className="absolute top-9 left-[183px] w-[37px] gap-0.5 px-0 text-(--loop-cell-ink) aria-expanded:daw-key-on aria-expanded:text-text-primary"
+                aria-label={isLowered ? `${label}, overdub feedback ${loweredFeedback}%` : label}
+                title={isLowered ? `Overdub feedback ${loweredFeedback}%` : undefined}
+                data-loop-menu={slotId}
+                onClick={onPress}
+            >
+                {isLowered ? (
+                    <span
+                        aria-hidden="true"
+                        data-testid="loop-slot-feedback-lamp"
+                        className="daw-bulb size-1 shrink-0 rounded-full"
+                    />
+                ) : null}
+                More
+            </Button>
+        </PopoverTrigger>
     );
 }
 
@@ -206,8 +220,10 @@ export const LoopSlotMoreMenu = ({
     onClear,
 }: LoopSlotMoreMenuProps): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
+    const canRedo = slot.overdubHistory === 'redo';
     const { contentRef, notePress, noteClearing, onOpenAutoFocus, onCloseAutoFocus } = useMoreMenuFocus(
         slot.id,
+        offersStop || canRedo,
         focusTargetRef
     );
     const hasLayers = slot.layers.length > 0;
@@ -219,8 +235,7 @@ export const LoopSlotMoreMenu = ({
                 ref={ref}
                 slotId={slot.id}
                 label={menuLabel}
-                feedback={feedback}
-                isFeedbackLowered={hasLayers && feedback < 100}
+                loweredFeedback={hasLayers && feedback < 100 ? feedback : null}
                 onPress={notePress}
             />
             <PopoverContent
@@ -239,6 +254,7 @@ export const LoopSlotMoreMenu = ({
                     slotNumber={slotNumber}
                     trackName={trackName}
                     offersStop={offersStop}
+                    canRedo={canRedo}
                     onClose={() => setIsOpen(false)}
                     onClear={() => {
                         noteClearing();

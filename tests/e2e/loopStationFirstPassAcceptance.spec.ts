@@ -1342,7 +1342,13 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
         await feedback.press('PageUp');
     }
     await expect(feedback).toHaveAttribute('aria-valuetext', '50%');
-    await more.click();
+    // The key now states the lowered feedback in its name.
+    await region
+        .getByRole('button', {
+            name: `More actions for slot 1 on ${LOOP_TRACK_NAME}, overdub feedback 50%`,
+            exact: true,
+        })
+        .click();
     await expect(feedback).toHaveCount(0);
     await page.getByTestId('transport-play').click();
     await expect
@@ -1604,7 +1610,13 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
         await feedback.press('PageUp');
     }
     await expect(feedback).toHaveAttribute('aria-valuetext', '50%');
-    await more.click();
+    // The key now states the lowered feedback in its name.
+    await region
+        .getByRole('button', {
+            name: `More actions for slot 1 on ${LOOP_TRACK_NAME}, overdub feedback 50%`,
+            exact: true,
+        })
+        .click();
     await expect(feedback).toHaveCount(0);
     await page.getByTestId('transport-play').click();
     await expect

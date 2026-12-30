@@ -32,7 +32,7 @@ export const LoopSlotUndoKey = ({ slotId, label, focusTargetRef }: LoopSlotUndoK
             ref={keyRef}
             variant="ghost"
             size="bar"
-            className="absolute top-9 left-[146px] w-[37px] px-0 text-text-tertiary"
+            className="absolute top-9 left-[146px] w-[37px] px-0 text-(--loop-cell-ink)"
             aria-label={label}
             onClick={(event) => {
                 // A click made from the keyboard counts no pointer presses.

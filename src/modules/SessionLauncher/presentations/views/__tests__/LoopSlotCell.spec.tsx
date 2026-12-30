@@ -177,13 +177,16 @@ describe('LoopSlotCell', () => {
     });
 
     it.each([
-        { holder: 'a row', detail: 0 },
-        { holder: 'the menu itself', detail: 1 },
-    ])('keeps focus on the cell when the slot empties while $holder has focus', ({ detail }) => {
+        { holder: 'a row', detail: 0, find: () => screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' }) },
+        { holder: 'the menu itself', detail: 1, find: () => screen.getByRole('dialog') },
+    ])('keeps focus on the cell when the slot empties while $holder has focus', ({ detail, find }) => {
         vi.useFakeTimers();
         const view = render(cell(slotWith({ state: 'recording', layers: [], lengthBeats: 0 })));
         fireEvent.click(moreKey(), { detail });
-        expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+        const holderElement = find();
+        // No key press or pointer press gives a row focus here, so the case tabs there.
+        focus(holderElement);
+        expect(holderElement).toHaveFocus();
 
         view.rerender(cell(slotWith({ state: 'empty', layers: [], lengthBeats: 0 })));
         act(() => {
@@ -272,12 +275,70 @@ describe('LoopSlotCell', () => {
         expect(screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' })).toHaveFocus();
     });
 
-    it('gives the first usable row focus when More is pressed from the keyboard', () => {
-        render(cell(slotWith()));
+    // jsdom presses no button for a key, so this does what a browser does with Enter on the focused one.
+    function pressEnterWhereFocusIs(): void {
+        const target = document.activeElement;
+        if (target !== null && fireEvent.keyDown(target, { key: 'Enter' }) && target instanceof HTMLButtonElement) {
+            fireEvent.click(target, { detail: 0 });
+        }
+    }
+
+    it.each<{ name: string; overrides: Partial<LoopSlot> }>([
+        { name: 'a stopped slot', overrides: {} },
+        { name: 'a playing slot', overrides: { state: 'playing' } },
+        { name: 'a first pass', overrides: { state: 'recording', layers: [], lengthBeats: 0 } },
+    ])(
+        'gives the menu itself focus when More is pressed from the keyboard on $name, so a second Enter clears nothing',
+        ({ overrides }) => {
+            render(cell(slotWith(overrides)));
+            focus(moreKey());
+            pressEnterWhereFocusIs();
+            const menu = screen.getByRole('dialog', { name: 'More actions for slot 1 on Drums' });
+
+            expect(menu).toHaveFocus();
+            pressEnterWhereFocusIs();
+
+            expect(mocks.clearSlot).not.toHaveBeenCalled();
+            expect(menu).toBeInTheDocument();
+            // Nothing before it takes a Tab from the menu that would skip it.
+            const clear = screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' });
+            expect(clear).toBeEnabled();
+            expect(clear).not.toHaveAttribute('tabindex', '-1');
+        }
+    );
+
+    it.each<{ row: string; overrides: Partial<LoopSlot> }>([
+        { row: 'Stop slot 1 on Drums', overrides: { state: 'ready' } },
+        { row: 'Redo last layer on slot 1 for Drums', overrides: { overdubHistory: 'redo' } },
+    ])('gives "$row" focus when More is pressed from the keyboard', ({ row, overrides }) => {
+        render(cell(slotWith(overrides)));
 
         fireEvent.click(moreKey(), { detail: 0 });
 
-        expect(screen.getByRole('button', { name: 'Clear loop, slot 1 on Drums' })).toHaveFocus();
+        expect(screen.getByRole('button', { name: row })).toHaveFocus();
+    });
+
+    it.each([
+        { name: 'a first pass', slot: slotWith({ state: 'recording', layers: [], lengthBeats: 0 }), line: 'First pass' },
+        { name: 'a finishing overdub', slot: slotWith({ state: 'finishing' }), line: '1 layer' },
+        { name: 'a stopped loop with no length', slot: slotWith({ lengthBeats: 0 }), line: '1 layer' },
+    ])('puts "$line" directly under the state word for $name', ({ slot, line }) => {
+        render(cell(slot));
+
+        const next = screen.getByRole('status').nextElementSibling;
+
+        expect(next).toHaveTextContent(line);
+        expect(next).not.toHaveClass('absolute');
+    });
+
+    it('draws the small text and quiet keys of a cell in the cell’s own ink, which follows its tint', () => {
+        render(cell(slotWith({ state: 'playing' })));
+
+        expect(group()).toHaveAttribute('data-tint', 'playing');
+        for (const element of [screen.getByText('1 layer').parentElement, undoKey(), moreKey()]) {
+            expect(element).toHaveClass('text-(--loop-cell-ink)');
+            expect(element).not.toHaveClass('text-text-tertiary');
+        }
     });
 
     it('leaves focus alone on a re-render, and when Undo goes while something else has it', () => {
@@ -333,20 +394,23 @@ describe('LoopSlotCell', () => {
         expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     });
 
-    it('keeps a lowered feedback through closing the menu, marks More and overdubs with it', () => {
+    it('keeps a lowered feedback through closing the menu, marks and names More and overdubs with it', () => {
         render(cell(slotWith({ state: 'playing' })));
         expect(screen.queryByTestId('loop-slot-feedback-lamp')).not.toBeInTheDocument();
-        fireEvent.click(moreKey());
+        const more = moreKey();
+        expect(more).not.toHaveAttribute('title');
+        fireEvent.click(more);
         expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '100%');
 
         fireEvent.keyDown(feedbackSlider(), { key: 'ArrowLeft' });
         expect(feedbackSlider()).toHaveAttribute('aria-valuetext', '99%');
-        fireEvent.click(moreKey());
+        fireEvent.click(more);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
         expect(screen.getByTestId('loop-slot-feedback-lamp')).toBeInTheDocument();
-        // The tooltip's words, which the shared test setup renders in place.
-        expect(screen.getByText('Overdub feedback 99%')).toBeInTheDocument();
+        const lowered = screen.getByRole('button', { name: 'More actions for slot 1 on Drums, overdub feedback 99%' });
+        expect(lowered).toBe(more);
+        expect(more).toHaveAttribute('title', 'Overdub feedback 99%');
         fireEvent.click(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'toggleLoopRecord',

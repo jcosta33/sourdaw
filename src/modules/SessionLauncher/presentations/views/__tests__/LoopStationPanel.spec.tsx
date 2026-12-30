@@ -235,6 +235,15 @@ describe('LoopStationPanel', () => {
         expect(screen.getByText('Bass')).toBeInTheDocument();
     });
 
+    it('pads the scrolled grid by the column heads’ height, so a sticky head covers no focused key', () => {
+        mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: '#808080', kind: 'audio' }];
+        renderPanel();
+        const grid = screen.getByRole('grid', { name: 'Loop slots' });
+
+        expect(within(grid).getByTitle('Drums')).toHaveClass('sticky', 'h-[23px]');
+        expect(grid.parentElement).toHaveClass('overflow-auto', 'scroll-pt-[23px]');
+    });
+
     const columnNames = () =>
         within(screen.getByRole('grid', { name: 'Loop slots' }))
             .getAllByTitle(/./)
@@ -900,7 +909,7 @@ describe('LoopStationPanel', () => {
             // actually playing. Only that one has a ticking readout: the
             // stopped cell words its loop's length and the empty one nothing.
             const activeProgress = screen.getByTestId('loop-slot-progress');
-            const stoppedLength = screen.getByText('1 bar');
+            expect(screen.getByRole('group', { name: 'Slot 2 on Drums' })).toHaveTextContent('1 bar');
             const activeTextAtMount = activeProgress.textContent;
             const callsAtMount = vi.mocked(formatLoopProgress).mock.calls.length;
 
@@ -919,7 +928,7 @@ describe('LoopStationPanel', () => {
             // Functional correctness: the active cell's displayed text
             // actually changed; the stopped cell's did not.
             expect(activeProgress.textContent).not.toBe(activeTextAtMount);
-            expect(stoppedLength).toHaveTextContent('1 bar');
+            expect(screen.getByRole('group', { name: 'Slot 2 on Drums' })).toHaveTextContent('1 bar');
             expect(screen.getAllByTestId('loop-slot-progress')).toHaveLength(1);
         });
     });
@@ -1028,7 +1037,6 @@ describe('LoopStationPanel', () => {
             renderHeaderPanel();
             const header = headerReadout();
             expect(header).toHaveTextContent('Bar 1.1');
-            const stoppedLength = screen.getByText('1 bar');
             const callsAtMount = vi.mocked(formatLoopProgress).mock.calls.length;
 
             playheadPositionRef.current = 6;
@@ -1039,7 +1047,7 @@ describe('LoopStationPanel', () => {
             expect(header).toHaveTextContent('Bar 4.1');
             expect(vi.mocked(formatLoopProgress).mock.calls.length).toBe(callsAtMount);
             expect(screen.queryByTestId('loop-slot-progress')).not.toBeInTheDocument();
-            expect(stoppedLength).toHaveTextContent('1 bar');
+            expect(screen.getByRole('group', { name: 'Slot 2 on Drums' })).toHaveTextContent('1 bar');
         });
 
         it('cancels rAF and snaps to discrete playhead on pause', () => {

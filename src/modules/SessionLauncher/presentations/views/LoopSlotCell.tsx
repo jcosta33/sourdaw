@@ -55,7 +55,8 @@ function LoopSlotSecondLine({
         return null;
     }
     if (description.secondLine === 'length') {
-        return <span>{formatLoopLength(slot.lengthBeats, beatsPerBar)}</span>;
+        const length = formatLoopLength(slot.lengthBeats, beatsPerBar);
+        return length === '' ? null : <div className="whitespace-nowrap">{length}</div>;
     }
     return (
         <LoopSlotProgressReadout
@@ -66,24 +67,23 @@ function LoopSlotSecondLine({
     );
 }
 
+// The lines flow, so one with nothing to say leaves no gap above the next.
 function LoopSlotText(props: LoopSlotTextProps): ReactElement {
     const { description } = props;
 
     return (
-        <div className="absolute top-[11px] left-[71px] h-[46px] w-16 text-dense leading-[15px] text-text-tertiary">
+        <div className="absolute top-[11px] left-[71px] h-[46px] w-16 text-dense leading-[15px] text-(--loop-cell-ink)">
             <span
                 role="status"
                 className={cn(
-                    'absolute top-0 left-0 w-16 text-[13px] leading-4',
+                    'block text-[13px] leading-4',
                     description.tint === 'none' ? 'text-text-secondary' : 'text-text-primary'
                 )}
             >
                 {description.word}
             </span>
-            <div className="absolute top-4 left-0 whitespace-nowrap">
-                <LoopSlotSecondLine {...props} />
-            </div>
-            <div className="absolute top-[31px] left-0 whitespace-nowrap">{description.thirdLine}</div>
+            <LoopSlotSecondLine {...props} />
+            <div className="whitespace-nowrap">{description.thirdLine}</div>
         </div>
     );
 }

@@ -94,12 +94,13 @@ describe('LoopStationBarReadout', () => {
         expect(readout()).toHaveTextContent('Bar 2.2');
     });
 
-    it('renders Free and skips or cancels rAF when syncToTransport is false', () => {
+    it('renders Free under its Bar label and skips or cancels rAF when syncToTransport is false', () => {
         const { rerender } = render(
             <LoopStationBarReadout syncToTransport={false} isTicking numerator={4} discretePlayheadPosition={8} />
         );
 
         expect(screen.getByText('Free')).toBeInTheDocument();
+        expect(readout()).toHaveTextContent('Bar Free');
         expect(rafSpy).not.toHaveBeenCalled();
 
         rerender(<LoopStationBarReadout syncToTransport isTicking numerator={4} discretePlayheadPosition={0} />);

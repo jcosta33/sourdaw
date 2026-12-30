@@ -4,6 +4,16 @@
         --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
     }
 
+    .loop-cell {
+        --loop-cell-ink: var(--color-text-tertiary);
+    }
+
+    /* The quieter ink falls short of 4.5:1 over a tint on light paper. */
+    .loop-cell[data-tint='record'],
+    .loop-cell[data-tint='playing'] {
+        --loop-cell-ink: var(--color-text-secondary);
+    }
+
     .loop-cell[data-tint='record'] {
         background-color: color-mix(in oklab, var(--color-state-record) 14%, transparent);
     }

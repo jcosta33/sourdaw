@@ -58,7 +58,7 @@ export const LoopStationBarReadout = ({
             aria-live="polite"
             aria-atomic="true"
         >
-            {syncToTransport ? <span className="text-text-tertiary">Bar </span> : null}
+            <span className="text-text-tertiary">Bar </span>
             <span
                 ref={valueRef}
                 className={cn('ml-auto text-sm tabular-nums', syncToTransport ? 'text-lit' : 'text-text-tertiary')}
