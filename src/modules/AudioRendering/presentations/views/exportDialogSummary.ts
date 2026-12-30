@@ -21,7 +21,9 @@ const listNames = (names: readonly string[]): string => {
     if (names.length < 2) {
         return names.join('');
     }
-    return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    const leading = names.slice(0, -1).join(', ');
+    const last = names.slice(-1).join('');
+    return `${leading} and ${last}`;
 };
 
 const describeRate = (settings: DeliverySettings, sourceSampleRate: number | undefined): string | null => {
