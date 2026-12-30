@@ -1221,6 +1221,22 @@ mod conformance_tests {
 
     const FIXTURE_MANIFEST: &str = "manifest.json";
 
+    #[derive(Clone, Copy)]
+    enum FixtureCodec {
+        Rust,
+        TypeScript,
+    }
+
+    impl FixtureCodec {
+        fn from_written_by(written_by: &str) -> Self {
+            match written_by {
+                "rust" => Self::Rust,
+                "typescript" => Self::TypeScript,
+                other => panic!("unknown fixture codec {other}"),
+            }
+        }
+    }
+
     #[derive(Deserialize)]
     struct FixtureManifest {
         bundles: Vec<CanonicalBundle>,
@@ -1243,8 +1259,23 @@ mod conformance_tests {
 
     #[derive(Deserialize)]
     struct CanonicalAutomerge {
-        actor: String,
+        actors: CanonicalAutomergeActors,
         fields: Vec<(String, String)>,
+    }
+
+    #[derive(Deserialize)]
+    struct CanonicalAutomergeActors {
+        rust: String,
+        typescript: String,
+    }
+
+    impl CanonicalAutomergeActors {
+        fn for_codec(&self, codec: FixtureCodec) -> &str {
+            match codec {
+                FixtureCodec::Rust => &self.rust,
+                FixtureCodec::TypeScript => &self.typescript,
+            }
+        }
     }
 
     #[derive(Deserialize)]
@@ -1274,7 +1305,7 @@ mod conformance_tests {
             .unwrap_or_else(|e| panic!("invalid fixture manifest {}: {e}", path.display()))
     }
 
-    fn canonical_bundle(name: &str) -> HashMap<DocId, Vec<u8>> {
+    fn canonical_bundle(name: &str, codec: FixtureCodec) -> HashMap<DocId, Vec<u8>> {
         let manifest = fixture_manifest();
         let bundle = manifest
             .bundles
@@ -1287,7 +1318,9 @@ mod conformance_tests {
             .iter()
             .map(|document| {
                 let bytes = match &document.automerge {
-                    Some(automerge) => automerge_doc(&automerge.actor, &automerge.fields),
+                    Some(automerge) => {
+                        automerge_doc(automerge.actors.for_codec(codec), &automerge.fields)
+                    }
                     None => document.bytes.clone(),
                 };
                 (document.id.clone(), bytes)
@@ -1296,11 +1329,11 @@ mod conformance_tests {
     }
 
     fn canonical_empty() -> HashMap<DocId, Vec<u8>> {
-        canonical_bundle("empty")
+        canonical_bundle("empty", FixtureCodec::Rust)
     }
 
     fn canonical_single() -> HashMap<DocId, Vec<u8>> {
-        canonical_bundle("single")
+        canonical_bundle("single", FixtureCodec::Rust)
     }
 
     /// Four documents in the manifest's deliberately non-alphabetical order,
@@ -1310,7 +1343,7 @@ mod conformance_tests {
     /// different, and the second means a total-length comparison cannot be
     /// fooled by a duplicated record standing in for a dropped one.
     fn canonical_multi() -> HashMap<DocId, Vec<u8>> {
-        canonical_bundle("multi")
+        canonical_bundle("multi", FixtureCodec::Rust)
     }
 
     /// A hand-built bundle whose single DocId is not valid UTF-8 (`0xFF 0xFE`).
@@ -1394,7 +1427,7 @@ mod conformance_tests {
     }
 
     fn canonical_automerge() -> HashMap<DocId, Vec<u8>> {
-        canonical_bundle("automerge")
+        canonical_bundle("automerge", FixtureCodec::Rust)
     }
 
     /// Read a root-level string.
@@ -1523,6 +1556,7 @@ mod conformance_tests {
                 "fixture {} names a bundle the manifest does not define",
                 fixture.name
             );
+            FixtureCodec::from_written_by(&fixture.written_by);
         }
     }
 
@@ -1546,7 +1580,10 @@ mod conformance_tests {
             }
             std::fs::write(
                 fixture_path(&fixture.name),
-                encode_sdaw_sorted(&canonical_bundle(&fixture.bundle)),
+                encode_sdaw_sorted(&canonical_bundle(
+                    &fixture.bundle,
+                    FixtureCodec::from_written_by(&fixture.written_by),
+                )),
             )
             .expect("write fixture");
         }

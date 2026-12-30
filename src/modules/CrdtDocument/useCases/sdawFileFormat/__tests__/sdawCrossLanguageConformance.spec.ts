@@ -40,8 +40,10 @@ function readFixture(name: string): Uint8Array {
     return new Uint8Array(readFileSync(fixturePath(name)));
 }
 
+type FixtureCodec = 'rust' | 'typescript';
+
 type CanonicalAutomerge = {
-    actor: string;
+    actors: Record<FixtureCodec, string>;
     fields: [string, string][];
 };
 
@@ -59,7 +61,7 @@ type CanonicalBundle = {
 type FixtureEntry = {
     name: string;
     bundle: string;
-    writtenBy: string;
+    writtenBy: FixtureCodec;
 };
 
 type FixtureManifest = {
@@ -88,7 +90,7 @@ function automergeDoc(actor: string, fields: readonly (readonly [string, string]
     return save(doc);
 }
 
-function canonicalBundle(name: string): DocumentBundle {
+function canonicalBundle(name: string, writtenBy: FixtureCodec): DocumentBundle {
     const bundle = readFixtureManifest().bundles.find((candidate) => candidate.name === name);
     if (bundle === undefined) {
         throw new Error(`fixture manifest has no canonical bundle "${name}"`);
@@ -97,7 +99,7 @@ function canonicalBundle(name: string): DocumentBundle {
     const documents: DocumentBundle = new Map();
     for (const document of bundle.documents) {
         if (document.automerge) {
-            documents.set(document.id, automergeDoc(document.automerge.actor, document.automerge.fields));
+            documents.set(document.id, automergeDoc(document.automerge.actors[writtenBy], document.automerge.fields));
         } else {
             documents.set(document.id, Uint8Array.from(document.bytes ?? []));
         }
@@ -106,11 +108,11 @@ function canonicalBundle(name: string): DocumentBundle {
 }
 
 function canonicalEmpty(): DocumentBundle {
-    return canonicalBundle('empty');
+    return canonicalBundle('empty', 'typescript');
 }
 
 function canonicalSingle(): DocumentBundle {
-    return canonicalBundle('single');
+    return canonicalBundle('single', 'typescript');
 }
 
 /**
@@ -125,11 +127,11 @@ function canonicalSingle(): DocumentBundle {
  * cannot be fooled by a duplicated record standing in for a dropped one.
  */
 function canonicalMulti(): DocumentBundle {
-    return canonicalBundle('multi');
+    return canonicalBundle('multi', 'typescript');
 }
 
 function canonicalAutomerge(): DocumentBundle {
-    return canonicalBundle('automerge');
+    return canonicalBundle('automerge', 'typescript');
 }
 
 /**
@@ -271,7 +273,10 @@ describe('.sdaw conformance: TypeScript-authored fixture generation', () => {
             if (fixture.writtenBy !== 'typescript') {
                 continue;
             }
-            writeFileSync(fixturePath(fixture.name), encodeSdawFile(canonicalBundle(fixture.bundle)));
+            writeFileSync(
+                fixturePath(fixture.name),
+                encodeSdawFile(canonicalBundle(fixture.bundle, fixture.writtenBy))
+            );
         }
 
         expect(decodeSdawFile(readFixture('ts-written-multi.sdaw')).size).toBe(4);
