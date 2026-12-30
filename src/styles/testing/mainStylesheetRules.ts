@@ -191,18 +191,16 @@ function reportable(block: OpenBlock, body: string, enclosing: readonly OpenBloc
     ];
 }
 
-let parsedMainStylesheet: readonly StylesheetRule[] | undefined;
-
 /**
  * Every rule the stylesheet ships. A stylesheet this size yielding none means the
  * scan lost its place rather than that the file holds none, so it throws.
  */
 export function stylesheetRules(): readonly StylesheetRule[] {
-    parsedMainStylesheet ??= parseStylesheet(mainStylesheet);
-    if (parsedMainStylesheet.length === 0) {
+    const rules = parseStylesheet(mainStylesheet);
+    if (rules.length === 0) {
         throw new Error('main.css parsed to no rules at all');
     }
-    return parsedMainStylesheet;
+    return rules;
 }
 
 /**
