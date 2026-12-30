@@ -44,6 +44,8 @@ import { createExportDialogViewData } from './exportDialogViewData';
 import { useDetectedTail } from './useDetectedTail';
 
 const deliveryPresets = getDeliveryPresets();
+// One object, so that an empty store does not look like changed automation on every render.
+const emptyAutomation = { lanes: [] };
 
 const useExportDialogDraftState = (defaults: ExportSettings) => {
     const [mode, setMode] = useState<ExportMode>('mixdown');
@@ -223,7 +225,7 @@ export const useExportDialogDraft = (defaults: ExportSettings, open: boolean) =>
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const tracksState = useStore(trackStore, defaultTrackState);
     const soloModeState = useStore(soloModeStore, defaultSoloModeState);
-    const automation = useStore(automationStore, { lanes: [] });
+    const automation = useStore(automationStore, emptyAutomation);
     const midi = useStore(midiStore, defaultMidiStoreState);
     const state = useExportDialogDraftState(defaults);
     const settings = deriveExportDialogDraftSettings(state);

@@ -13,11 +13,11 @@ const emptyModState: ModulationStoreState = { modulators: [] };
 
 export type DetectedTail = ReturnType<typeof getAutoDetectedTailSeconds>;
 
-const isSameTail = (held: DetectedTail | null, next: DetectedTail): boolean =>
-    held !== null &&
-    held.seconds === next.seconds &&
-    held.uncappedSeconds === next.uncappedSeconds &&
-    held.clamped === next.clamped;
+/** `inputs` is `null` once the measurement is only being held, so that going live measures again. */
+type Measurement = { inputs: readonly unknown[] | null; tail: DetectedTail };
+
+const isMeasuredFrom = (measurement: Measurement | null, inputs: readonly unknown[]): measurement is Measurement =>
+    measurement?.inputs?.every((input, index) => Object.is(input, inputs[index])) === true;
 
 /**
  * The tail an auto-detected export reserves; `null` while the musician sets it by hand. It is measured only
@@ -38,30 +38,49 @@ export const useDetectedTail = ({
     soloMode: SoloMode;
     automationLanes: readonly AutomationLane[];
 }): DetectedTail | null => {
+    // The compiler's cache would hand a reopened dialog the old measurement, so this hook keeps its own.
+    'use no memo';
+
     const modulation = useStore(modulationStore, emptyModState);
     const hostedTails = useStore(externalPluginTailStore, defaultExternalPluginTailState);
     const engineDiagnostics = useStore(engineRtDiagnosticsStore, defaultEngineRtDiagnosticsState);
-    const [held, setHeld] = useState<DetectedTail | null>(null);
+    const [measurement, setMeasurement] = useState<Measurement | null>(null);
 
     if (!enabled) {
         return null;
     }
     if (!live) {
-        return held;
+        if (measurement?.inputs) {
+            setMeasurement({ inputs: null, tail: measurement.tail });
+        }
+        return measurement?.tail ?? null;
     }
 
-    const detected = getAutoDetectedTailSeconds({
+    const engineSampleRate = engineSampleRateOf(engineDiagnostics);
+    const hostedTailSamples = hostedTails.tailSamplesByInstanceId;
+    const inputs = [
+        honorMuted,
+        tracks,
+        soloMode,
+        automationLanes,
+        modulation.modulators,
+        hostedTailSamples,
+        engineSampleRate,
+    ];
+    if (isMeasuredFrom(measurement, inputs)) {
+        return measurement.tail;
+    }
+
+    const tail = getAutoDetectedTailSeconds({
         tailForDeviceType: (deviceType) => getPluginById(deviceType)?.tail,
-        hostedTailSamplesByInstanceId: hostedTails.tailSamplesByInstanceId,
-        engineSampleRate: engineSampleRateOf(engineDiagnostics),
+        hostedTailSamplesByInstanceId: hostedTailSamples,
+        engineSampleRate,
         honorMuted,
         tracks,
         soloMode,
         automationLanes,
         modulatorPlans: buildOfflineModulatorPlans({ tracks, modulators: modulation.modulators }),
     });
-    if (!isSameTail(held, detected)) {
-        setHeld(detected);
-    }
-    return detected;
+    setMeasurement({ inputs, tail });
+    return tail;
 };
