@@ -49,10 +49,10 @@ export function useTrackRowMenuFocus(menuOpen: boolean): TrackRowMenuFocus {
     useEffect(() => {
         if (menuOpen) {
             hadOpenMenuRef.current = true;
-            return;
+            return undefined;
         }
         if (!hadOpenMenuRef.current) {
-            return;
+            return undefined;
         }
         hadOpenMenuRef.current = false;
         const frame = requestAnimationFrame(() => {
