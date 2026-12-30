@@ -107,7 +107,8 @@ export class PreviewRouteLedger {
     }
 
     consumePageScope(routeIndex: number, projectionVersion: number): PreviewRoutePageScope {
-        const reset = this.routeProjectionVersion[routeIndex] !== projectionVersion || this.routeResetPending[routeIndex] === 1;
+        const reset =
+            this.routeProjectionVersion[routeIndex] !== projectionVersion || this.routeResetPending[routeIndex] === 1;
         this.routeResetPending[routeIndex] = 0;
         this.routeProjectionVersion[routeIndex] = projectionVersion;
         const deferredDrops = this.routeDeferredDrops[routeIndex] ?? 0;
