@@ -78,6 +78,7 @@ Use the existing control components and their real states:
 - `LED` for discrete status such as idle, signal, or record.
 - `DawMeterBar` for a live level projection.
 - `DawDisplaySurface` for readouts and focused status.
+- `DawValueReadout` for a value set by dragging or typing that reads large under its caption, with no knob, fader or card; `ValueField` is the compact field. Both take their drag and step keys from the same gesture.
 
 Keep shared controls presentation-only. Pass values and callbacks through props; stores, use cases, and project writes stay with the owning module. For shadcn components, adapt the existing primitive in `src/components/ui/` with a CVA variant and token-based styles. Do not create a parallel component for a visual variation or accumulate long utility-class overrides at each call site.
 
