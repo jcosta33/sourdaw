@@ -2,6 +2,7 @@ use super::close::retire_stale_editor_for_reopen;
 use super::control::EDITOR_CONTROL_TIMEOUT;
 use super::errors::PluginGuiError;
 use super::types::PluginGuiInfo;
+use crate::host::dormant_attach_wake::RuntimeClone;
 use crate::host::plugin_editor_asks::editor_window_host;
 use crate::host::plugin_window::next_editor_open_sequence;
 use crate::host::plugin_window::plugin_editor_window_label;
@@ -11,7 +12,6 @@ use crate::state::AppState;
 use crate::state::PluginWindowRecords;
 use daw_plugin_host::AudioPlugin;
 use daw_plugin_host::EditorWindowResizer;
-use daw_plugin_host::RuntimeClone;
 use daw_plugin_host::SharedEditorWindow;
 use std::sync::Arc;
 

@@ -16,6 +16,7 @@ use crate::host::plugin_window::NoWindowHost;
 use crate::host::plugin_window::PluginWindowHost;
 use crate::state::AppState;
 use crate::state::PluginInstanceData;
+use daw_plugin_host::AudioPlugin;
 use daw_plugin_host::HostedRuntime;
 use std::collections::HashMap;
 use std::sync::Arc;

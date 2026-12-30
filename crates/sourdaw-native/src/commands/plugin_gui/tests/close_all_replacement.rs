@@ -3,7 +3,9 @@ use super::support::*;
 use crate::host::dormant_attach_wake::AttachHold;
 use crate::host::plugin_window::testing::DedicatedUiWindowHost;
 use crate::host::plugin_window::NoWindowHost;
+use crate::host::plugin_window::PluginWindowHost;
 use crate::state::AppState;
+use daw_plugin_host::AudioPlugin;
 use std::sync::Arc;
 
 #[test]

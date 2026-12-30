@@ -5,6 +5,7 @@ use crate::host::plugin_window::next_editor_open_sequence;
 use crate::host::plugin_window::plugin_editor_window_label;
 use crate::host::plugin_window::NoWindowHost;
 use crate::state::AppState;
+use daw_plugin_host::AudioPlugin;
 
 /// Our own close paths destroy the window, so a shell can report a
 /// destruction after a reset has already run for the same window. The reset

@@ -4,10 +4,12 @@ use super::errors::PluginGuiError;
 use super::types::PluginGuiClosed;
 use super::types::PLUGIN_GUI_CLOSED_EVENT;
 use crate::events::EventSink;
+use crate::events::EventSinkExt;
 use crate::host::plugin_window::PluginWindowHost;
 use crate::state::AppState;
 use crate::state::EditorTeardownSignal;
 use crate::state::PluginWindowRecords;
+use daw_plugin_host::AudioPlugin;
 use std::sync::Arc;
 
 /// How long a report that lost its record claim to a reopen's retirement waits

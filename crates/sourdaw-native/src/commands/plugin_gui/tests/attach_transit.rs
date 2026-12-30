@@ -2,6 +2,7 @@ use super::super::*;
 use super::support::*;
 use crate::host::plugin_window::testing::DedicatedUiWindowHost;
 use crate::state::AppState;
+use daw_plugin_host::AudioPlugin;
 use std::sync::Arc;
 
 /// A presence check made before the lookup leaves a gap: an attach that

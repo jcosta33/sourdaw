@@ -1,6 +1,7 @@
 use super::super::*;
 use super::support::*;
 use crate::state::PluginWindowRecords;
+use daw_plugin_host::AudioPlugin;
 use std::cell::Cell;
 use std::sync::Arc;
 

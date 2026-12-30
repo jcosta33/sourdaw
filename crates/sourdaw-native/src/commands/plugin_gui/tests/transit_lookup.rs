@@ -4,6 +4,7 @@ use crate::host::plugin_window::testing::DedicatedUiWindowHost;
 use crate::state::AppState;
 use crate::state::PluginInstanceData;
 use daw_plugin_host::ClapWrapper;
+use std::future::Future;
 use std::sync::Arc;
 
 /// A reopen retires the stale editor behind a window the shell no longer

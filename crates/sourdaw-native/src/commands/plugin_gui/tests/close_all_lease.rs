@@ -1,11 +1,13 @@
 use super::super::*;
 use super::support::*;
 use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+use crate::host::plugin_window::PluginWindowHost;
 use crate::state::AppState;
 use crate::state::EnginePluginInstanceData;
 use crate::state::PluginInstanceData;
 use daw_engine::timeline::DeviceKind;
 use daw_plugin_host::ClapWrapper;
+use std::future::Future;
 use std::sync::Arc;
 
 #[test]
