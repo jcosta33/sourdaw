@@ -180,7 +180,7 @@ describe('AllProjectsDialog', () => {
         fireEvent.click(row);
 
         expect(openStoredProject).toHaveBeenCalledTimes(1);
-        expect(row).toBeDisabled();
+        expect(row).toHaveAttribute('aria-disabled', 'true');
         fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
         expect(onClose).not.toHaveBeenCalled();
 
@@ -197,13 +197,39 @@ describe('AllProjectsDialog', () => {
         const row = await screen.findByRole('button', { name: /Retry Song/ });
 
         fireEvent.click(row);
-        await waitFor(() => expect(row).not.toBeDisabled());
+        await waitFor(() => expect(row).toHaveAttribute('aria-disabled', 'false'));
 
         fireEvent.click(row);
         await waitFor(() =>
             expect(notifyUser).toHaveBeenCalledWith('Could not open "Retry Song" — see logs for details.', 'error')
         );
+        expect(openStoredProject).toHaveBeenCalledTimes(2);
+        expect(row).toHaveAttribute('aria-disabled', 'false');
         expect(row).not.toBeDisabled();
+    });
+
+    it.each(['cancelled', 'failed'] as const)('keeps focus on the row when the open is %s', async (outcome) => {
+        const opening = Promise.withResolvers<typeof outcome>();
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(1, { name: 'Focus Song' }),
+            readableEntry(2, { name: 'Other Song' }),
+        ]);
+        vi.mocked(openStoredProject).mockReturnValue(opening.promise);
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+        const row = await screen.findByRole('button', { name: /Focus Song/ });
+        const otherRow = screen.getByRole('button', { name: /Other Song/ });
+        row.focus();
+        fireEvent.click(row);
+
+        // A browser drops the focus of a button that becomes `disabled`; this environment does not.
+        expect(row).not.toBeDisabled();
+        expect(row).toHaveAttribute('aria-disabled', 'true');
+        expect(otherRow).toBeDisabled();
+
+        opening.resolve(outcome);
+        await waitFor(() => expect(row).toHaveAttribute('aria-disabled', 'false'));
+        expect(row).toHaveFocus();
     });
 
     it('ignores stale settlement from an earlier open session after close and reopen', async () => {
@@ -225,14 +251,15 @@ describe('AllProjectsDialog', () => {
         const secondRow = await screen.findByRole('button', { name: /Second Song/ });
         fireEvent.click(secondRow);
         expect(openStoredProject).toHaveBeenCalledTimes(2);
-        expect(secondRow).toBeDisabled();
+        expect(secondRow).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: /First Song/ })).toBeDisabled();
 
         firstOpen.resolve('committed');
         await Promise.resolve();
         await Promise.resolve();
 
         expect(onClose).not.toHaveBeenCalled();
-        expect(secondRow).toBeDisabled();
+        expect(secondRow).toHaveAttribute('aria-disabled', 'true');
 
         secondOpen.resolve('committed');
         await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -252,6 +279,7 @@ describe('AllProjectsDialog', () => {
             expect(notifyUser).toHaveBeenCalledWith('Could not open "Throwing Song" — see logs for details.', 'error')
         );
         expect(onClose).not.toHaveBeenCalled();
+        expect(row).toHaveAttribute('aria-disabled', 'false');
         expect(row).not.toBeDisabled();
     });
 });

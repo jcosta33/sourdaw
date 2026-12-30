@@ -69,16 +69,21 @@ const MissingMediaRowControls = ({
     }
     let locateButton: ReactElement | null = null;
     if (primary && eligibility === 'eligible') {
+        const isLocating = locatingBufferId === item.bufferId;
         locateButton = (
             <Button
                 size="sm"
                 variant="default"
-                disabled={locatingBufferId !== null}
+                disabled={locatingBufferId !== null && !isLocating}
+                // The locating key keeps focus: a focused button that becomes `disabled` drops it to the page.
+                aria-disabled={isLocating}
                 onClick={() => {
-                    void onLocate(item);
+                    if (locatingBufferId === null) {
+                        void onLocate(item);
+                    }
                 }}
             >
-                {locatingBufferId === item.bufferId ? 'Locating…' : 'Locate…'}
+                {isLocating ? 'Locating…' : 'Locate…'}
             </Button>
         );
     }

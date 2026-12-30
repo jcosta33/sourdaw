@@ -90,6 +90,13 @@ const ReadableStoredProjectRow = ({
     onSelect,
 }: ReadableStoredProjectRowProps): ReactElement => {
     const isOpening = openingKey === entry.key;
+    const isWaiting = openingKey !== null && !isOpening;
+
+    const handleClick = (): void => {
+        if (openingKey === null) {
+            onSelect(entry);
+        }
+    };
 
     return (
         <li>
@@ -97,10 +104,12 @@ const ReadableStoredProjectRow = ({
                 variant="row"
                 size="sm"
                 type="button"
-                disabled={openingKey !== null}
+                disabled={isWaiting}
+                // The opening row keeps focus: a focused button that becomes `disabled` drops it to the page.
+                aria-disabled={isOpening}
                 aria-busy={isOpening}
                 aria-current={isOpen ? 'true' : undefined}
-                onClick={() => onSelect(entry)}
+                onClick={handleClick}
             >
                 <span className="flex min-w-0 flex-1 items-baseline gap-2">
                     <span className="truncate text-[13px] leading-7" title={entry.name}>{entry.name}</span>

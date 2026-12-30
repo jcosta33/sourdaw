@@ -163,7 +163,9 @@ describe('MissingMediaPanel', () => {
         render(<MissingMediaPanel />);
         fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Locate…' }));
-        expect(screen.getByRole('button', { name: 'Locating…' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Locating…' })).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(screen.getByRole('button', { name: 'Locating…' }));
+        expect(locateMissingMedia).toHaveBeenCalledTimes(1);
         await act(async () => locating.reject(new Error('Source publication failed')));
 
         await waitFor(() =>
@@ -173,8 +175,40 @@ describe('MissingMediaPanel', () => {
             )
         );
         expect(screen.getByRole('button', { name: 'Locate…' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Locate…' })).toHaveAttribute('aria-disabled', 'false');
         expect(screen.getByText('Lost Guitar')).toBeInTheDocument();
         expect(missingMediaStore.value?.items).toEqual([item]);
+    });
+
+    // A cancelled file picker resolves the use case with nothing changed.
+    it.each(['cancelled', 'failed'])('keeps focus on the Locate key when relinking is %s', async (outcome) => {
+        const locating = Promise.withResolvers<void>();
+        vi.mocked(locateMissingMedia).mockReturnValueOnce(locating.promise);
+        missingMediaStore.set({
+            items: [clipItem(), clipItem({ bufferId: 'other-gone', clipId: 'clip-2', label: 'Other' })],
+        });
+        render(<MissingMediaPanel />);
+        fireEvent.click(screen.getByRole('button', { name: /2 files missing/ }));
+        const [key, otherKey] = screen.getAllByRole('button', { name: 'Locate…' });
+        key!.focus();
+        fireEvent.click(key!);
+
+        // A browser drops the focus of a button that becomes `disabled`; this environment does not.
+        expect(key).not.toBeDisabled();
+        expect(key).toHaveAttribute('aria-disabled', 'true');
+        expect(otherKey).toBeDisabled();
+
+        await act(async () => {
+            if (outcome === 'failed') {
+                locating.reject(new Error('Source publication failed'));
+                return;
+            }
+            locating.resolve();
+        });
+
+        await waitFor(() => expect(key).toHaveTextContent('Locate…'));
+        expect(key).toHaveAttribute('aria-disabled', 'false');
+        expect(key).toHaveFocus();
     });
 
     it('does not add failure feedback when Locate resolves with its own committed warning', async () => {
