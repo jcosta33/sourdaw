@@ -86,7 +86,7 @@ const TargetField = ({ label, paramId, value, format, onCommit, unit }: TargetFi
     return (
         // The unit's description stands outside the label, so that it is not part of the field's name.
         <div className="min-w-0">
-            <label className="flex min-w-0 flex-col gap-1 text-[11px] leading-[15px] text-screen-label">
+            <label className="flex min-w-0 flex-col gap-1 text-[11px] leading-[1.3] text-screen-label">
                 {label}
                 <Input
                     variant="flat"

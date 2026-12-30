@@ -75,7 +75,7 @@ export const OscillatorDisplay = ({ deviceId, patch, onParam, note }: Oscillator
             )}
             {/* The lines start below these at the lowest height the picture takes. */}
             <div className="pointer-events-none absolute inset-x-3 top-[9px] flex justify-between gap-3 text-[11px] leading-[14px] whitespace-nowrap">
-                <div className="flex min-w-0 gap-2">
+                <div className="flex min-w-0 gap-[0.5em]">
                     <span className="text-device-fermenter">Layer {getEditedLayerIndex(patch.activeLayer) + 1}</span>
                     <span className="truncate text-screen-label">
                         {ENGINE_NAMES[oscillatorEngine(patch.oscEngine)]}

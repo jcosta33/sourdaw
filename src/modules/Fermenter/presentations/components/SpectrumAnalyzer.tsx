@@ -12,6 +12,8 @@ import { useElementVisible } from '../hooks/useElementVisible';
 import { useSpectrumPicture } from '../hooks/useSpectrumPicture';
 import { SPECTRUM_FREQUENCY_MARKS, SPECTRUM_LEVEL_MARKS, SPECTRUM_PLOT } from '../renderers/drawSpectrum';
 
+import { signed } from './macroTargetValue';
+
 type SpectrumAnalyzerProps = {
     /** The analyser on the instrument's output, or null while there is none. */
     analyser: AnalyserNode | null;
@@ -56,7 +58,7 @@ export const SpectrumAnalyzer = ({ analyser, engineAvailable, sampleRate }: Spec
                         top: `calc(${SPECTRUM_PLOT.top}px + (100% - ${SPECTRUM_PLOT.top + SPECTRUM_PLOT.foot}px) * ${level / SPECTRUM_FLOOR_DB})`,
                     }}
                 >
-                    {level} dB
+                    {signed(level, String(level))} dB
                 </span>
             ))}
             {shownFrequencies.map(([label, frequency]) => (

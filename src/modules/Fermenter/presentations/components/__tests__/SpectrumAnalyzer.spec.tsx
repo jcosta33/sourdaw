@@ -82,7 +82,7 @@ describe('SpectrumAnalyzer (Fermenter)', () => {
 
         expect(picture('Spectrum, no sound')).toBeInTheDocument();
         expect(lastPicture().levels).toBeNull();
-        for (const mark of ['100 Hz', '1 kHz', '10 kHz', '0 dB', '-30 dB', '-60 dB']) {
+        for (const mark of ['100 Hz', '1 kHz', '10 kHz', '0 dB', '−30 dB', '−60 dB']) {
             expect(screen.getByText(mark)).toBeInTheDocument();
         }
     });
@@ -200,7 +200,7 @@ describe('SpectrumAnalyzer (Fermenter)', () => {
     it('keeps the axis marks from screen readers, which have the picture by its name', () => {
         renderSpectrum();
 
-        for (const mark of ['100 Hz', '1 kHz', '10 kHz', '0 dB', '-30 dB', '-60 dB']) {
+        for (const mark of ['100 Hz', '1 kHz', '10 kHz', '0 dB', '−30 dB', '−60 dB']) {
             expect(screen.getByText(mark)).toHaveAttribute('aria-hidden', 'true');
         }
         expect(picture('Spectrum, no sound')).toBeInTheDocument();
@@ -209,7 +209,7 @@ describe('SpectrumAnalyzer (Fermenter)', () => {
     it('stands the level marks 12px in from the edge', () => {
         renderSpectrum();
 
-        for (const mark of ['0 dB', '-30 dB', '-60 dB']) {
+        for (const mark of ['0 dB', '−30 dB', '−60 dB']) {
             expect(screen.getByText(mark)).toHaveClass('left-3');
         }
     });
@@ -224,7 +224,7 @@ describe('SpectrumAnalyzer (Fermenter)', () => {
 
         expect(lastPicture().stroke).toBe(color('device-fermenter'));
 
-        for (const mark of ['1 kHz', '-30 dB']) {
+        for (const mark of ['1 kHz', '−30 dB']) {
             expect(screen.getByText(mark)).toHaveClass('text-screen-label');
         }
         expect(contrastRatio(color('screen-label'), color('screen'))).toBeGreaterThanOrEqual(4.5);

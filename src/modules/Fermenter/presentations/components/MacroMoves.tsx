@@ -157,7 +157,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
             {/* The 1px keeps a chosen row's fill off the line round the display, and its focus ring whole. */}
             <div
                 className={cn(
-                    'daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px] p-px',
+                    'daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px] px-px pt-px',
                     FORCED_EDGE_CLASS_NAME
                 )}
             >
