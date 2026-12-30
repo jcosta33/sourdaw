@@ -71,6 +71,7 @@ vi.mock('#/modules/Routing/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         initializeRetiredCrumbsFromSnapshot: vi.fn(),
         engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         setTrackVcaMultiplier: vi.fn(),

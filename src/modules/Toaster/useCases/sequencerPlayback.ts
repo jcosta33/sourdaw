@@ -4,7 +4,7 @@
  * Handles: step triggers, probability, conditional triggers, swing, ratcheting, param locks.
  */
 
-import { getAudioTime } from '#/modules/AudioEngine/useCases';
+import { getAudioTime, readSoloWithheldPadIndexes } from '#/modules/AudioEngine/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { type Pattern } from '../models/ToasterKit';
@@ -51,7 +51,11 @@ function schedulePatternStep({
 }: SchedulePatternStepInput): boolean {
     const totalSteps = pattern.stepsPerBar * pattern.bars;
     const stepDurationBeats = 4 / pattern.stepsPerBar;
+    const withheldPadIndexes = readSoloWithheldPadIndexes(deviceId);
     for (const track of pattern.tracks) {
+        if (withheldPadIndexes.has(track.padIndex)) {
+            continue;
+        }
         const trackSteps = track.stepsOverride ?? totalSteps;
         const stepIdx = currentStep % trackSteps;
         const step = track.steps[stepIdx];

@@ -1,6 +1,6 @@
 import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import { getAllTracks } from '#/modules/Arrangement/useCases';
-import { ensureTrackStrip } from '#/modules/AudioEngine/useCases';
+import { ensureTrackStrip, readSoloWithheldPadIndexes } from '#/modules/AudioEngine/useCases';
 
 export type LivePadLock = { readonly name: 'tune' | 'decay' | 'filterCutoff'; readonly value: number };
 
@@ -27,7 +27,7 @@ export function triggerToasterPad(
 
     const stripRef = ensureTrackStrip(trackId);
     const dn = stripRef.deviceNodes.find((d) => d.deviceId === deviceId);
-    if (dn?.toasterControls) {
+    if (dn?.toasterControls && !readSoloWithheldPadIndexes(deviceId).has(padIndex)) {
         if (lock) {
             if (!dn.toasterControls.ready) {
                 return;
