@@ -6,6 +6,7 @@ import { DEFAULT_EXPORT_TAIL_SECONDS } from './exportDialogDraft';
 import { IngredientsSection } from './ExportDialogIngredientsSection';
 import { ExportDialogRangeRow } from './ExportDialogRangeRow';
 import { type ExportDialogSessionView } from './exportDialogSessionTypes';
+import { ExportDialogSongPicture } from './ExportDialogSongPicture';
 import { ExportTailNotice } from './ExportDialogTailLabel';
 import { resolveTailNotice } from './exportDialogText';
 import { ExportTypeSection, TargetTrackSection } from './ExportDialogTypeSections';
@@ -48,6 +49,7 @@ export const ExportDialogSections = ({
     return (
         <>
             <ExportTypeSection draft={draft} exporting={session.exporting} />
+            <ExportDialogSongPicture draft={draft} view={view} detectedTail={detectedTail} />
             <ExportDialogRangeRow
                 draft={draft}
                 view={view}
