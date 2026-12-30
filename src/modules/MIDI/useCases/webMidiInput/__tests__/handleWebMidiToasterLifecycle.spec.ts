@@ -408,7 +408,11 @@ describe('Web MIDI Toaster note lifecycle', () => {
 
         await noteOn(1, 61, 100);
 
-        expect(toasterANoteOn).toHaveBeenCalledWith(0, 100, 61, LIVE_DISPATCH_FRAME);
+        expect(toasterANoteOn).toHaveBeenCalledWith(0, 100, 61, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 1,
+            voiceId: expect.any(Number),
+        });
         expect(activeNotes.get(createWebMidiNoteKey(1, 61))).toEqual(
             expect.objectContaining({
                 trackId: 'child-a-0',
@@ -438,8 +442,16 @@ describe('Web MIDI Toaster note lifecycle', () => {
         targetTrackId.value = 'child-b-0';
         await noteOn(2, 61, 80);
 
-        expect(toasterANoteOn).toHaveBeenCalledWith(1, 90, 61, LIVE_DISPATCH_FRAME);
-        expect(toasterBNoteOn).toHaveBeenCalledWith(0, 80, 61, LIVE_DISPATCH_FRAME);
+        expect(toasterANoteOn).toHaveBeenCalledWith(1, 90, 61, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 1,
+            voiceId: expect.any(Number),
+        });
+        expect(toasterBNoteOn).toHaveBeenCalledWith(0, 80, 61, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 2,
+            voiceId: expect.any(Number),
+        });
 
         trackState.value.selectedTrackId = 'child-a-0';
         await noteOff(2, 61);

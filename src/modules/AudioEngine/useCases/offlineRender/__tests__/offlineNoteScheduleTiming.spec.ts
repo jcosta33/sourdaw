@@ -109,8 +109,10 @@ vi.mock('../../../engine/LevainNode', () => {
     // These two are typed from the real `LevainNodeResult`, so the stand-in
     // cannot drift away from the signature the production node actually
     // publishes. Their bodies post the same messages the real node posts.
-    const noteOn: LevainNodeResult['noteOn'] = (note, velocity, sampleFrame, channel) => {
-        portHolder.post?.({ type: 'noteOn', note, velocity, sampleFrame, channel });
+    const noteOn: LevainNodeResult['noteOn'] = (note, velocity, sampleFrame, channelOrOptions) => {
+        const channel = typeof channelOrOptions === 'number' ? channelOrOptions : channelOrOptions?.channel;
+        const articulationId = typeof channelOrOptions === 'number' ? undefined : channelOrOptions?.articulationId;
+        portHolder.post?.({ type: 'noteOn', note, velocity, sampleFrame, channel, articulationId });
     };
     const noteOff: LevainNodeResult['noteOff'] = (note, sampleFrame, channel) => {
         portHolder.post?.({ type: 'noteOff', note, sampleFrame, channel });

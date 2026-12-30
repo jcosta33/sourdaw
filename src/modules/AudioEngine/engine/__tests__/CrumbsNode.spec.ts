@@ -90,7 +90,9 @@ describe('createCrumbsNode', () => {
 
         node.noteOn(62, 96, 480, 3);
 
-        expect(messagesOfType('noteOn')).toEqual([{ type: 'noteOn', note: 62, velocity: 96, sampleFrame: 480 }]);
+        expect(messagesOfType('noteOn')).toEqual([
+            { type: 'noteOn', note: 62, velocity: 96, sampleFrame: 480, channel: 3 },
+        ]);
     });
 
     it('releases at the frame it is given', async () => {

@@ -54,6 +54,13 @@ type TestMidiEvent = {
         | { type: 'noteOff'; channel: number; note: number };
 };
 
+type CrumbsNoteOnCall = (
+    note: number,
+    velocity: number,
+    sampleFrame?: number,
+    options?: { channel?: number; voiceId?: number }
+) => void;
+
 vi.mock('../../../repositories/webMidi/getMpeEnabled', () => ({
     getMpeEnabled: () => mpe_enabled.value,
 }));
@@ -915,7 +922,11 @@ describe('handleWebMidiNoteOn', () => {
         // note 60 -> pad = 60 - 36 = 24, in [24,39] so pad -= 24 -> 0, pitchNote 60.
         await fn(0, 60, 100);
 
-        expect(toaster_note_on).toHaveBeenCalledWith(0, 100, 60, LIVE_DISPATCH_FRAME);
+        expect(toaster_note_on).toHaveBeenCalledWith(0, 100, 60, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 0,
+            voiceId: expect.any(Number),
+        });
         expect(activeNotes.get(createWebMidiNoteKey(0, 60))?.toasterRoute).toEqual({ deviceId: 'toast-1', pad: 0 });
     });
 
@@ -937,7 +948,11 @@ describe('handleWebMidiNoteOn', () => {
         // note 36 -> pad = 0 (first octave), not in [24,39], pitchNote 60.
         await fn(0, 36, 100);
 
-        expect(toaster_note_on).toHaveBeenCalledWith(0, 100, 60, LIVE_DISPATCH_FRAME);
+        expect(toaster_note_on).toHaveBeenCalledWith(0, 100, 60, {
+            sampleFrame: LIVE_DISPATCH_FRAME,
+            channel: 0,
+            voiceId: expect.any(Number),
+        });
     });
 
     it('routes a Grand Boule note-on applying the velocity curve from calibration', async () => {
@@ -2468,7 +2483,11 @@ describe('handleWebMidiNoteOn', () => {
 
             await fn(0, 60, 100);
 
-            expect(toaster_note_on).toHaveBeenCalledExactlyOnceWith(0, 100, 60, LIVE_DISPATCH_FRAME);
+            expect(toaster_note_on).toHaveBeenCalledExactlyOnceWith(0, 100, 60, {
+                sampleFrame: LIVE_DISPATCH_FRAME,
+                channel: 0,
+                voiceId: expect.any(Number),
+            });
             expect(nodes.levain.levainControls.noteOn).not.toHaveBeenCalled();
         });
 
@@ -3526,7 +3545,7 @@ describe('handleWebMidiNoteOn', () => {
 
         it('sends a routed note to the destination Crumbs with a source-owned voice identity', async () => {
             target_track_id.value = 'source-track';
-            const crumbsNoteOn = vi.fn();
+            const crumbsNoteOn = vi.fn<CrumbsNoteOnCall>();
             ensure_track_strip.mockReturnValue({
                 gainNode: { id: 'dest-gain' },
                 deviceNodes: [
@@ -3548,8 +3567,11 @@ describe('handleWebMidiNoteOn', () => {
             await fn(2, 60, 100);
 
             expect(ensure_track_strip).toHaveBeenCalledExactlyOnceWith('dest-track');
-            expect(crumbsNoteOn).toHaveBeenCalledExactlyOnceWith(60, 100, LIVE_DISPATCH_FRAME, 2, expect.any(Number));
-            const voiceId = crumbsNoteOn.mock.calls[0]?.[4];
+            expect(crumbsNoteOn).toHaveBeenCalledExactlyOnceWith(60, 100, LIVE_DISPATCH_FRAME, {
+                channel: 2,
+                voiceId: expect.any(Number),
+            });
+            const voiceId = crumbsNoteOn.mock.calls[0]?.[3]?.voiceId;
             const held = activeNotes.get(createWebMidiNoteKey(2, 60));
             expect(held?.trackId).toBe('source-track');
             expect(held?.instrumentTrackId).toBe('dest-track');
