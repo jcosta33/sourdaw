@@ -41,7 +41,7 @@ export function DialogOverlay({ className, ...props }: ComponentProps<typeof Dia
         <DialogPrimitive.Overlay
             data-slot="dialog-overlay"
             className={cn(
-                'fixed inset-0 z-50 bg-bg-scrim backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
+                'fixed inset-0 z-50 bg-bg-scrim data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
                 className
             )}
             {...props}
@@ -237,7 +237,7 @@ export function DialogTitle({ className, ...props }: ComponentProps<typeof Dialo
     return (
         <DialogPrimitive.Title
             data-slot="dialog-title"
-            className={cn('text-lg leading-none font-semibold', className)}
+            className={cn('text-lg leading-none', className)}
             {...props}
         />
     );
