@@ -5,7 +5,10 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
-import { configureAutomergeStoragePort, flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { createTrack, projectTrackToLiveStrip, runtimeGraphTopology } from '#/modules/Arrangement/useCases';
 import {
@@ -16,7 +19,11 @@ import {
     readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
-import { clearUndoHistory, reconcileSessionUndoForProject, registerProductionCommandHandlers } from '#/modules/Command/useCases';
+import {
+    clearUndoHistory,
+    reconcileSessionUndoForProject,
+    registerProductionCommandHandlers,
+} from '#/modules/Command/useCases';
 import {
     captureDurableDocumentWitness,
     captureProjectRevision,
@@ -138,8 +145,9 @@ describe('master Proof target playback', () => {
             await selectProofPatch('a', { kind: 'target', target: 'broadcast' });
             flushAutomergeStorageWrites();
             const projected = trackStore.value?.tracks.find((track) => track.id === 'master-track')?.devices[0];
-            const persisted = getCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>('root')
-                ?.tracks.tracks.find((track) => track.id === 'master-track')?.devices[0];
+            const persisted = getCrdtDoc<{ tracks: Pick<TrackStoreState, 'tracks'> }>('root')?.tracks.tracks.find(
+                (track) => track.id === 'master-track'
+            )?.devices[0];
             expect(projected?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });
             expect(persisted?.parameterValues).toMatchObject({ target_mode: 3, target_lufs: -23 });
             await expectMasterPlayback(fixture);
