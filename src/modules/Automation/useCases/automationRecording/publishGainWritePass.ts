@@ -18,8 +18,7 @@ import { type RecordingSession } from './recordingSessionState';
 
 type Pin = NonNullable<RecordingSession['gainWriteIdentity']>;
 type Result =
-    | { status: 'published' | 'staged'; pin: Pin; warning?: unknown }
-    | { status: 'retained'; pin: Pin; error: unknown };
+    { status: 'published' | 'staged'; pin: Pin; warning?: unknown } | { status: 'retained'; pin: Pin; error: unknown };
 
 function hasPinnedAuthority(
     pin: Pin,
@@ -77,7 +76,10 @@ export function publishGainWritePass(before: AutomationLane, after: AutomationLa
             automationStore.hydrate();
             return { status: 'retained', pin, error };
         } catch (projectionError) {
-            const failure = new AggregateError([error, projectionError], 'Gain publication and projection both failed.');
+            const failure = new AggregateError(
+                [error, projectionError],
+                'Gain publication and projection both failed.'
+            );
             return {
                 status: 'retained',
                 pin,
