@@ -148,6 +148,35 @@ describe('ExportDialog browser export readiness', () => {
         expect(screen.queryByText('Ready in browser')).not.toBeInTheDocument();
     });
 
+    it('takes the corner close key away while exporting and once the export is at 100 percent', async () => {
+        vi.stubGlobal('showSaveFilePicker', vi.fn());
+        let resolveRender: ((buffer: unknown) => void) | undefined;
+        renderOfflineMock.mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    resolveRender = resolve;
+                })
+        );
+        renderToClipMock.mockReturnValue({ ok: true });
+
+        render(<ExportDialog open onClose={() => {}} />);
+
+        // Before an export the corner key is the only one named Close.
+        expect(screen.getByRole('button', { name: 'Close' })).not.toHaveTextContent('Close');
+
+        fireEvent.click(screen.getByRole('radio', { name: /^Render to clip/ }));
+        fireEvent.click(screen.getByTestId('export-start'));
+
+        await waitFor(() => expect(screen.getByText('In progress')).toBeVisible());
+        expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+
+        resolveRender?.({});
+
+        await waitFor(() => expect(screen.getByText('Complete')).toBeVisible());
+        // At 100 percent the foot's own key is named Close, and it is the only one.
+        expect(screen.getByRole('button', { name: 'Close' })).toHaveTextContent('Close');
+    });
+
     it('shows Cancelled status detail during the post-cancel window instead of In progress', async () => {
         vi.stubGlobal('showSaveFilePicker', vi.fn());
         let resolveRender: ((buffer: AudioBuffer) => void) | undefined;

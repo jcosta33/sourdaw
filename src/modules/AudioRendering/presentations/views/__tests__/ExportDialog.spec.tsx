@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { type ReactNode } from 'react';
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -1654,6 +1654,8 @@ describe('ExportDialog', () => {
     }
 
     function stopFollowingHostedSnapshots(): void {
+        // A mounted dialog would call fewer hooks once the subscribing mock is gone, so it goes first.
+        cleanup();
         externalPluginTailStore.set({ tailSamplesByInstanceId: {} });
         engineRtDiagnosticsStore.set(defaultEngineRtDiagnosticsState);
         mocks.useStore.mockImplementation(

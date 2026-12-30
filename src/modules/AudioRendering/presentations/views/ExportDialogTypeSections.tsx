@@ -26,7 +26,7 @@ const EXPORT_KINDS: readonly ExportKind[] = [
         value: 'mixdown',
         accessibleName: `${AUDIO_EXPORT_LABELS.mixdown} ${AUDIO_EXPORT_LABELS.mixdownDetail}`,
         name: AUDIO_EXPORT_LABELS.mixdown,
-        detail: 'Whole loaf',
+        detail: AUDIO_EXPORT_LABELS.mixdownNickname,
         testId: 'export-mode-mixdown',
     },
     {
