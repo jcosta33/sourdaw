@@ -23,6 +23,15 @@ export const DITHER_OPTIONS: readonly { value: ExportDither; label: string }[] =
 
 export const MP3_BIT_RATES: readonly Mp3BitRate[] = [96, 128, 192, 320];
 
+/** A level with at least one decimal, and every decimal it has. */
+export const padDecimal = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
+
+/** A number as it is read, with a true minus sign in place of the hyphen. */
+export const withMinusSign = (shown: number | string): string => String(shown).replace('-', '−');
+
+/** Prose as it is read, with a true minus sign before each negative number and other hyphens kept. */
+export const withMinusSignedNumbers = (prose: string): string => prose.replaceAll(/(?<!\w)-(?=\d)/g, '−');
+
 export const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
 

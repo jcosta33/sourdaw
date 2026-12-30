@@ -10,14 +10,43 @@ const VIEWPORTS = [
 ] as const;
 const GEOMETRY_TOLERANCE = 0.5;
 const MINIMUM_DESKTOP_DIALOG_WIDTH = 600;
-const MAXIMUM_BIT_DEPTH_EMPTY_SPACE = 32;
+/** Short enough that the settings cannot all be on screen, so keyboard focus has to scroll. */
+const SCROLLING_VIEWPORT_HEIGHT = 420;
 const DISABLE_MOTION = '*, *::before, *::after { transition: none !important; animation: none !important; }';
 const AS_MIXED_COPY =
     'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.';
 const R128_COPY =
-    'Measures programme loudness and inter-sample peaks, then applies one gain to reach -14 LUFS without exceeding -1 dBTP.';
-const EXPECTED_CARD_ORDER = ['Output channels', 'Sample Rate', 'Bit Depth', 'Dither', 'Loudness'];
-const EXPECTED_MP3_CARD_ORDER = [...EXPECTED_CARD_ORDER, 'MP3 Quality'];
+    'Measures programme loudness and inter-sample peaks, then applies one gain to reach −14 LUFS without exceeding −1.0 dBTP.';
+const AS_MIXED_ROW_ORDER = ['Sample rate', 'Channels', 'Bit depth', 'Loudness', 'Dither', 'True peak ceiling'];
+const R128_ROW_ORDER = [
+    'Sample rate',
+    'Channels',
+    'Bit depth',
+    'Loudness',
+    'Dither',
+    'Target loudness',
+    'True peak ceiling',
+];
+const MP3_ROW_ORDER = [
+    'Sample rate',
+    'Channels',
+    'Bit depth',
+    'Loudness',
+    'Dither',
+    'Target loudness',
+    'MP3 quality',
+    'True peak ceiling',
+];
+const MP3_AS_MIXED_ROW_ORDER = [
+    'Sample rate',
+    'Channels',
+    'Bit depth',
+    'Loudness',
+    'Dither',
+    'MP3 quality',
+    'True peak ceiling',
+];
+const LEFT_COLUMN_NAMES = ['Sample rate', 'Bit depth', 'Dither', 'MP3 quality'];
 const DITHER_BUTTONS = ['Random', 'Repeatable', 'Off'];
 const MP3_BITRATE_BUTTONS = ['96k', '128k', '192k', '320k'];
 
@@ -25,10 +54,11 @@ type Theme = (typeof THEMES)[number];
 type Viewport = (typeof VIEWPORTS)[number];
 type Rectangle = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 type ButtonMeasurement = { label: string; rect: Rectangle };
-type CardMeasurement = {
+type RowMeasurement = {
     title: string;
     rect: Rectangle;
-    emptyBelowContent: number;
+    nameRect: Rectangle;
+    controlRect: Rectangle;
     overflowX: boolean;
     overflowY: boolean;
     buttons: ButtonMeasurement[];
@@ -42,10 +72,10 @@ type FieldMeasurement = {
     labels: LabelMeasurement[];
     unit: LabelMeasurement | null;
     unitSharesFieldRow: boolean;
-    unitRightOfInput: boolean;
+    unitInsideFieldAtRight: boolean;
     rect: Rectangle;
-    inLoudnessCard: boolean;
-    partsInsideLoudnessCard: boolean;
+    rowTitle: string | null;
+    partsInsideRow: boolean;
     min: string | null;
     max: string | null;
     step: string | null;
@@ -70,10 +100,10 @@ type FidelityMeasurement = {
     fidelityRect: Rectangle;
     gridTemplateColumns: string;
     gridColumnCount: number;
-    cards: CardMeasurement[];
+    rows: RowMeasurement[];
     fields: FieldMeasurement[];
     paragraphs: string[];
-    cardsInsideFidelity: boolean;
+    rowsInsideFidelity: boolean;
     clipping: ClippingMeasurement[];
     overflow: OverflowMeasurement;
     controlsIntersectingFooter: ControlMeasurement[];
@@ -103,16 +133,16 @@ async function openExportDialog(page: Page, theme: Theme, viewport: Viewport): P
 }
 
 async function selectWav24AsMixed(dialog: Locator): Promise<void> {
-    await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-    await dialog.getByRole('button', { name: '24-bit', exact: true }).click();
-    await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
+    await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+    await dialog.getByRole('radio', { name: '24-bit', exact: true }).click();
+    await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
     await expect(dialog.getByRole('spinbutton', { name: 'True peak ceiling', exact: true })).toBeVisible();
     await expect(dialog.getByRole('spinbutton', { name: 'Target loudness', exact: true })).toHaveCount(0);
 }
 
 async function scrollFidelityIntoView(dialog: Locator): Promise<void> {
     await dialog
-        .getByText('Fidelity', { exact: true })
+        .getByText('Ingredients', { exact: true })
         .first()
         .evaluate((element) => {
             (element.closest('section') ?? element).scrollIntoView({ block: 'center' });
@@ -122,19 +152,33 @@ async function scrollFidelityIntoView(dialog: Locator): Promise<void> {
 
 async function scrollBodyTo(dialog: Locator, position: 'top' | 'bottom'): Promise<void> {
     await dialog.evaluate((dialogElement, where) => {
-        const scrollport = Array.from(dialogElement.querySelectorAll('*')).find((element) => {
+        const scrollports = Array.from(dialogElement.querySelectorAll('*')).filter((element) => {
             const style = getComputedStyle(element);
-            return (
-                (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-                element.scrollHeight > element.clientHeight
-            );
+            return style.overflowY === 'auto' || style.overflowY === 'scroll';
         });
+        const scrollport =
+            scrollports.find((element) => element.scrollHeight > element.clientHeight) ?? scrollports.at(0);
         if (!scrollport) {
             throw new Error('Export dialog scrollport not found');
         }
         scrollport.scrollTop = where === 'top' ? 0 : scrollport.scrollHeight;
     }, position);
     await settle(dialog.page());
+}
+
+/** Scrolls the body so that the control starts exactly where the visible part of the body ends. */
+async function scrollJustBelowBody(control: Locator): Promise<void> {
+    await control.evaluate((element) => {
+        let scrollport = element.parentElement;
+        while (scrollport !== null && !['auto', 'scroll'].includes(getComputedStyle(scrollport).overflowY)) {
+            scrollport = scrollport.parentElement;
+        }
+        if (scrollport === null) {
+            throw new Error('Export dialog scrollport not found');
+        }
+        scrollport.scrollTop += element.getBoundingClientRect().top - scrollport.getBoundingClientRect().bottom;
+    });
+    await settle(control.page());
 }
 
 async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
@@ -162,34 +206,33 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             Array.from(root.querySelectorAll('*')).find(
                 (element) => element.children.length === 0 && element.textContent.trim() === text
             );
-        const fidelityHeading = textLeaf(dialogElement, 'Fidelity');
+        const fidelityHeading = textLeaf(dialogElement, 'Ingredients');
         const fidelity = fidelityHeading?.closest('section') ?? null;
         if (fidelity === null) {
-            throw new Error('Fidelity section not found');
+            throw new Error('Ingredients section not found');
         }
-        const fidelityGrid = fidelity.lastElementChild;
+        const fidelityGrid = textLeaf(fidelity, 'Sample rate')?.parentElement?.parentElement ?? null;
         if (fidelityGrid === null) {
-            throw new Error('Fidelity card grid not found');
+            throw new Error('Settings grid not found');
         }
         const gridTemplateColumns = getComputedStyle(fidelityGrid).gridTemplateColumns;
         const gridColumnCount = gridTemplateColumns.split(/\s+/).filter((track) => track.length > 0).length;
-        const cardElements = Array.from(fidelityGrid.children);
-        const cards: CardMeasurement[] = cardElements.map((card) => {
-            const cardRectangle = rectOf(card);
-            const contentBottom = Math.max(
-                cardRectangle.top,
-                ...Array.from(card.querySelectorAll('*'))
-                    .filter(isRendered)
-                    .map((descendant) => descendant.getBoundingClientRect().bottom)
-            );
-            const title = (card.firstElementChild?.textContent ?? '').trim().split('\n')[0].trim();
+        const rowElements = Array.from(fidelityGrid.children);
+        const titleOf = (row: Element): string => (row.firstElementChild?.textContent ?? '').trim();
+        const rows: RowMeasurement[] = rowElements.map((row) => {
+            const name = row.firstElementChild;
+            const control = row.lastElementChild;
+            if (name === null || control === null) {
+                throw new Error('A setting row is missing its name or its control');
+            }
             return {
-                title,
-                rect: cardRectangle,
-                emptyBelowContent: round(cardRectangle.bottom - contentBottom),
-                overflowX: card.scrollWidth > card.clientWidth + 1,
-                overflowY: card.scrollHeight > card.clientHeight + 1,
-                buttons: Array.from(card.querySelectorAll('button')).map((button) => ({
+                title: titleOf(row),
+                rect: rectOf(row),
+                nameRect: rectOf(name),
+                controlRect: rectOf(control),
+                overflowX: row.scrollWidth > row.clientWidth + 1,
+                overflowY: row.scrollHeight > row.clientHeight + 1,
+                buttons: Array.from(row.querySelectorAll('button')).map((button) => ({
                     label: button.textContent.trim(),
                     rect: rectOf(button),
                 })),
@@ -258,10 +301,6 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 .map((element) => element.getBoundingClientRect().bottom)
         );
 
-        const loudnessCard = cardElements.find(
-            (card) => (card.firstElementChild?.textContent ?? '').trim().split('\n')[0].trim() === 'Loudness'
-        );
-        const loudnessRect = loudnessCard ? rectOf(loudnessCard) : null;
         const fieldElements = Array.from(fidelity.querySelectorAll<HTMLInputElement>('input[type="number"]'));
         const fields: FieldMeasurement[] = fieldElements.map((input) => {
             const describedIds = (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
@@ -279,15 +318,17 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             if (unitElement !== null) {
                 parts.push(unitElement);
             }
-            const partsInsideLoudnessCard =
-                loudnessRect !== null &&
+            const ownRow = rowElements.find((row) => row.contains(input)) ?? null;
+            const ownRowRect = ownRow ? rectOf(ownRow) : null;
+            const partsInsideRow =
+                ownRowRect !== null &&
                 parts.every((part) => {
                     const rectangle = rectOf(part);
                     return (
-                        rectangle.left >= loudnessRect.left - tolerance &&
-                        rectangle.right <= loudnessRect.right + tolerance &&
-                        rectangle.top >= loudnessRect.top - tolerance &&
-                        rectangle.bottom <= loudnessRect.bottom + tolerance
+                        rectangle.left >= ownRowRect.left - tolerance &&
+                        rectangle.right <= ownRowRect.right + tolerance &&
+                        rectangle.top >= ownRowRect.top - tolerance &&
+                        rectangle.bottom <= ownRowRect.bottom + tolerance
                     );
                 });
             let unit: LabelMeasurement | null = null;
@@ -312,14 +353,15 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
                 })),
                 unit,
                 unitSharesFieldRow: unitElement !== null && unitElement.parentElement === input.parentElement,
-                unitRightOfInput:
+                unitInsideFieldAtRight:
                     unitRect !== null &&
-                    unitRect.left >= inputRect.right - tolerance &&
-                    unitRect.top < inputRect.bottom &&
-                    unitRect.bottom > inputRect.top,
+                    unitRect.left >= (inputRect.left + inputRect.right) / 2 &&
+                    unitRect.right <= inputRect.right + tolerance &&
+                    unitRect.top >= inputRect.top - tolerance &&
+                    unitRect.bottom <= inputRect.bottom + tolerance,
                 rect: inputRect,
-                inLoudnessCard: loudnessCard?.contains(input) ?? false,
-                partsInsideLoudnessCard,
+                rowTitle: ownRow ? titleOf(ownRow) : null,
+                partsInsideRow,
                 min: input.getAttribute('min'),
                 max: input.getAttribute('max'),
                 step: input.getAttribute('step'),
@@ -330,6 +372,10 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
 
         const clipping: ClippingMeasurement[] = [];
         for (const element of Array.from(fidelity.querySelectorAll('*'))) {
+            // Screen-reader-only text is a one-pixel box by design.
+            if (element.closest('.sr-only') !== null) {
+                continue;
+            }
             if (!isRendered(element) || element.clientWidth <= 0 || element.clientHeight <= 0) {
                 continue;
             }
@@ -358,13 +404,13 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             }
         }
 
-        const cardsInsideFidelity = cardElements.every((card) => {
-            const cardRectangle = rectOf(card);
+        const rowsInsideFidelity = rowElements.every((row) => {
+            const rowRectangle = rectOf(row);
             return (
-                cardRectangle.left >= fidelityRect.left - tolerance &&
-                cardRectangle.right <= fidelityRect.right + tolerance &&
-                cardRectangle.top >= fidelityRect.top - tolerance &&
-                cardRectangle.bottom <= fidelityRect.bottom + tolerance
+                rowRectangle.left >= fidelityRect.left - tolerance &&
+                rowRectangle.right <= fidelityRect.right + tolerance &&
+                rowRectangle.top >= fidelityRect.top - tolerance &&
+                rowRectangle.bottom <= fidelityRect.bottom + tolerance
             );
         });
 
@@ -383,12 +429,12 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
             fidelityRect,
             gridTemplateColumns,
             gridColumnCount,
-            cards,
+            rows,
             fields,
             paragraphs: Array.from(fidelity.querySelectorAll('p')).map((paragraph) =>
                 paragraph.textContent.replaceAll(/\s+/g, ' ').trim()
             ),
-            cardsInsideFidelity,
+            rowsInsideFidelity,
             clipping,
             overflow: {
                 pageX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
@@ -403,12 +449,12 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
     }, GEOMETRY_TOLERANCE);
 }
 
-function cardNamed(measurement: FidelityMeasurement, title: string): CardMeasurement {
-    const card = measurement.cards.find((candidate) => candidate.title === title);
-    if (!card) {
-        throw new Error(`Fidelity ${title} card is missing: ${measurement.cards.map((card) => card.title).join(', ')}`);
+function rowNamed(measurement: FidelityMeasurement, title: string): RowMeasurement {
+    const row = measurement.rows.find((candidate) => candidate.title === title);
+    if (!row) {
+        throw new Error(`The ${title} row is missing: ${measurement.rows.map((row) => row.title).join(', ')}`);
     }
-    return card;
+    return row;
 }
 
 function fieldNamed(measurement: FidelityMeasurement, label: string): FieldMeasurement {
@@ -416,16 +462,55 @@ function fieldNamed(measurement: FidelityMeasurement, label: string): FieldMeasu
         (candidate) => candidate.labels.some((fieldLabel) => fieldLabel.text === label) || candidate.ariaLabel === label
     );
     if (!field) {
-        throw new Error(`Fidelity ${label} field is missing its visible label`);
+        throw new Error(`The ${label} field is missing its visible label`);
     }
     return field;
+}
+
+function assertColumns(measurement: FidelityMeasurement, context: string): void {
+    const left = measurement.rows.filter((row) => LEFT_COLUMN_NAMES.includes(row.title));
+    const right = measurement.rows.filter((row) => !LEFT_COLUMN_NAMES.includes(row.title));
+    for (const column of [left, right]) {
+        const edges = column.map((row) => row.rect.left);
+        expect
+            .soft(Math.max(...edges) - Math.min(...edges), `${context}: each column of settings shares one edge`)
+            .toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
+    }
+    expect
+        .soft(
+            Math.min(...right.map((row) => row.rect.left)),
+            `${context}: the second column starts after the first one ends`
+        )
+        .toBeGreaterThanOrEqual(Math.max(...left.map((row) => row.rect.right)) - GEOMETRY_TOLERANCE);
+    for (const row of measurement.rows) {
+        expect
+            .soft(row.nameRect.right, `${context}: ${row.title} is named to the left of its control`)
+            .toBeLessThanOrEqual(row.controlRect.left + GEOMETRY_TOLERANCE);
+    }
+}
+
+function assertButtonsInside(row: RowMeasurement, context: string): void {
+    for (const button of row.buttons) {
+        expect
+            .soft(button.rect.left, `${context}: ${button.label} does not overflow left`)
+            .toBeGreaterThanOrEqual(row.rect.left - GEOMETRY_TOLERANCE);
+        expect
+            .soft(button.rect.right, `${context}: ${button.label} does not overflow right`)
+            .toBeLessThanOrEqual(row.rect.right + GEOMETRY_TOLERANCE);
+        expect
+            .soft(button.rect.top, `${context}: ${button.label} does not overflow top`)
+            .toBeGreaterThanOrEqual(row.rect.top - GEOMETRY_TOLERANCE);
+        expect
+            .soft(button.rect.bottom, `${context}: ${button.label} does not overflow bottom`)
+            .toBeLessThanOrEqual(row.rect.bottom + GEOMETRY_TOLERANCE);
+    }
 }
 
 function assertGeometry(
     measurement: FidelityMeasurement,
     context: string,
     viewport: Viewport,
-    expectedCardOrder: readonly string[] = EXPECTED_CARD_ORDER
+    expectedRowOrder: readonly string[]
 ): void {
     expect
         .soft(measurement.dialogRect.width, `${context}: the dialog is comfortably widened`)
@@ -438,28 +523,22 @@ function assertGeometry(
         .toBeLessThanOrEqual(viewport.width + GEOMETRY_TOLERANCE);
     expect
         .soft(
-            measurement.cards.map((card) => card.title),
-            `${context}: Fidelity has the expected card order`
+            measurement.rows.map((row) => row.title),
+            `${context}: the settings keep their order`
         )
-        .toEqual(expectedCardOrder);
+        .toEqual(expectedRowOrder);
     expect
-        .soft(measurement.gridColumnCount, `${context}: the Fidelity grid computes exactly two column tracks`)
+        .soft(measurement.gridColumnCount, `${context}: the settings grid computes exactly two column tracks`)
         .toBe(2);
-    assertCardSpansEnvelope(measurement, 'Loudness', context);
+    assertColumns(measurement, context);
     expect
         .soft(
             Number.parseFloat(measurement.scrollport.scrollPaddingBottom),
             `${context}: the scrollport pins bottom focus clearance`
         )
         .toBeGreaterThan(0);
-    expect
-        .soft(
-            cardNamed(measurement, 'Bit Depth').emptyBelowContent,
-            `${context}: Bit Depth does not stretch beside a taller neighbour`
-        )
-        .toBeLessThanOrEqual(MAXIMUM_BIT_DEPTH_EMPTY_SPACE);
 
-    const dither = cardNamed(measurement, 'Dither');
+    const dither = rowNamed(measurement, 'Dither');
     expect
         .soft(
             dither.buttons.map((button) => button.label),
@@ -471,20 +550,13 @@ function assertGeometry(
         expect
             .soft(Math.max(...tops) - Math.min(...tops), `${context}: Dither buttons share one row`)
             .toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
-        for (const button of dither.buttons) {
-            expect
-                .soft(button.rect.left, `${context}: Dither ${button.label} does not overflow left`)
-                .toBeGreaterThanOrEqual(dither.rect.left - GEOMETRY_TOLERANCE);
-            expect
-                .soft(button.rect.right, `${context}: Dither ${button.label} does not overflow right`)
-                .toBeLessThanOrEqual(dither.rect.right + GEOMETRY_TOLERANCE);
-        }
+        assertButtonsInside(dither, `${context} Dither`);
     }
-    expect.soft(measurement.cardsInsideFidelity, `${context}: Fidelity cards stay inside the section`).toBe(true);
+    expect.soft(measurement.rowsInsideFidelity, `${context}: the settings stay inside the section`).toBe(true);
     // dialog.scrollWidth is intentionally not asserted: the pre-existing header's
     // -1.5rem horizontal margins overhang by 24px and are clipped by overflow-hidden.
     expect
-        .soft(measurement.overflow, `${context}: no horizontal overflow in the page, scrollport, or Fidelity section`)
+        .soft(measurement.overflow, `${context}: no horizontal overflow in the page, scrollport, or section`)
         .toMatchObject({
             pageX: false,
             scrollportX: false,
@@ -492,26 +564,14 @@ function assertGeometry(
         });
     expect
         .soft(
-            measurement.cards.filter((card) => card.overflowX || card.overflowY).map((card) => card.title),
-            `${context}: no Fidelity card overflows its own box`
+            measurement.rows.filter((row) => row.overflowX || row.overflowY).map((row) => row.title),
+            `${context}: no setting row overflows its own box`
         )
         .toEqual([]);
-    expect.soft(measurement.clipping, `${context}: no Fidelity card text is clipped`).toEqual([]);
+    expect.soft(measurement.clipping, `${context}: no text is clipped`).toEqual([]);
     expect
         .soft(measurement.scrollport.rect.bottom, `${context}: the scrollport ends at the footer boundary`)
         .toBeLessThanOrEqual(measurement.footerRect.top + GEOMETRY_TOLERANCE);
-}
-
-function assertCardSpansEnvelope(measurement: FidelityMeasurement, title: string, context: string): void {
-    const card = cardNamed(measurement, title);
-    const envelopeLeft = Math.min(...measurement.cards.map((candidate) => candidate.rect.left));
-    const envelopeRight = Math.max(...measurement.cards.map((candidate) => candidate.rect.right));
-    expect
-        .soft(Math.abs(card.rect.left - envelopeLeft), `${context}: ${title} starts at the Fidelity card envelope`)
-        .toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
-    expect
-        .soft(Math.abs(card.rect.right - envelopeRight), `${context}: ${title} ends at the Fidelity card envelope`)
-        .toBeLessThanOrEqual(GEOMETRY_TOLERANCE);
 }
 
 function assertFooterIntersectionFree(measurement: FidelityMeasurement, context: string): void {
@@ -552,10 +612,10 @@ function assertFieldParts(field: FieldMeasurement, context: string, unit: string
     expect.soft(field.unit?.text, `${context}: has an adjacent ${unit} unit`).toBe(unit);
     expect.soft(field.unit?.visible, `${context}: the ${unit} unit is visible`).toBe(true);
     expect.soft(field.unitSharesFieldRow, `${context}: the ${unit} unit shares the field row`).toBe(true);
-    expect.soft(field.unitRightOfInput, `${context}: the ${unit} unit sits beside the field`).toBe(true);
+    expect.soft(field.unitInsideFieldAtRight, `${context}: the ${unit} unit stands inside the field`).toBe(true);
     expect.soft(field.type, `${context}: is a number input`).toBe('number');
-    expect.soft(field.inLoudnessCard, `${context}: lives in the Loudness card`).toBe(true);
-    expect.soft(field.partsInsideLoudnessCard, `${context}: field, label and unit stay inside the card`).toBe(true);
+    expect.soft(field.rowTitle, `${context}: lives in its own named row`).toBe(context);
+    expect.soft(field.partsInsideRow, `${context}: field, label and unit stay inside the row`).toBe(true);
 }
 
 function assertFocusedFieldClear(field: FieldMeasurement, measurement: FidelityMeasurement, context: string): void {
@@ -595,7 +655,7 @@ async function assertAsMixedState(dialog: Locator, measurement: FidelityMeasurem
     expect.soft(ceiling.min, 'True peak ceiling min').toBe('-20');
     expect.soft(ceiling.max, 'True peak ceiling max').toBe('0');
     expect.soft(ceiling.step, 'True peak ceiling step').toBe('0.1');
-    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1');
+    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1.0');
 }
 
 async function assertR128State(dialog: Locator, measurement: FidelityMeasurement): Promise<void> {
@@ -626,8 +686,8 @@ async function assertR128State(dialog: Locator, measurement: FidelityMeasurement
     expect.soft(target.min, 'Target loudness min').toBe('-70');
     expect.soft(target.max, 'Target loudness max').toBe('-1');
     expect.soft(target.step, 'Target loudness step').toBe('0.1');
-    expect.soft(target.value, 'Target loudness default').toBe('-14');
-    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1');
+    expect.soft(target.value, 'Target loudness default').toBe('-14.0');
+    expect.soft(ceiling.value, 'True peak ceiling default').toBe('-1.0');
 }
 
 for (const theme of THEMES) {
@@ -642,7 +702,7 @@ for (const theme of THEMES) {
             await scrollFidelityIntoView(dialog);
 
             const asMixed = await measureFidelity(dialog);
-            assertGeometry(asMixed, `${context} As mixed`, viewport);
+            assertGeometry(asMixed, `${context} As mixed`, viewport, AS_MIXED_ROW_ORDER);
             await assertAsMixedState(dialog, asMixed);
             assertFooterIntersectionFree(asMixed, `${context} As mixed at Fidelity`);
 
@@ -657,54 +717,49 @@ for (const theme of THEMES) {
                 )
                 .toBeLessThanOrEqual(1);
 
+            await page.setViewportSize({ width: viewport.width, height: SCROLLING_VIEWPORT_HEIGHT });
             await scrollBodyTo(dialog, 'top');
             const ceiling = dialog.getByRole('spinbutton', { name: 'True peak ceiling', exact: true });
-            const lufsButton = dialog.getByRole('button', { name: '-14 LUFS', exact: true });
-            await lufsButton.evaluate((element) => element.focus());
+            const lufsButton = dialog.getByRole('radio', { name: '−14 LUFS', exact: true });
+            const ditherChoice = dialog
+                .getByRole('radiogroup', { name: 'Dither', exact: true })
+                .getByRole('radio', { checked: true });
+            await scrollJustBelowBody(ceiling);
+            await lufsButton.evaluate((element) => element.focus({ preventScroll: true }));
             await expect(lufsButton).toBeFocused();
-            await lufsButton.evaluate((element) => element.scrollIntoView({ block: 'end' }));
-            await settle(page);
             const beforeTab = await measureFidelity(dialog);
             const belowScrollport = fieldNamed(beforeTab, 'True peak ceiling');
             expect
-                .soft(belowScrollport.rect.top, `${context}: the next Tab target starts below the scrollport`)
-                .toBeGreaterThanOrEqual(beforeTab.scrollport.rect.bottom - GEOMETRY_TOLERANCE);
+                .soft(belowScrollport.rect.top, `${context}: the ceiling starts below the scrollport`)
+                .toBeGreaterThanOrEqual(beforeTab.scrollport.rect.bottom - 1);
 
+            await page.keyboard.press('Tab');
+            await expect(ditherChoice).toBeFocused();
             await page.keyboard.press('Tab');
             await settle(page);
             await expect(ceiling).toBeFocused();
             const focused = await measureFidelity(dialog);
-            const focusedCeiling = fieldNamed(focused, 'True peak ceiling');
-            expect
-                .soft(
-                    focusedCeiling.rect.top,
-                    `${context}: focused true peak ceiling stays inside the scrollport at the top`
-                )
-                .toBeGreaterThanOrEqual(focused.scrollport.rect.top - GEOMETRY_TOLERANCE);
-            expect
-                .soft(
-                    focusedCeiling.rect.bottom,
-                    `${context}: focused true peak ceiling stays inside the scrollport at the bottom`
-                )
-                .toBeLessThanOrEqual(focused.scrollport.rect.bottom - 4);
-            expect
-                .soft(
-                    focusedCeiling.rect.bottom,
-                    `${context}: focused true peak ceiling is never clipped by the footer`
-                )
-                .toBeLessThanOrEqual(focused.footerRect.top - GEOMETRY_TOLERANCE);
+            assertFocusedFieldClear(
+                fieldNamed(focused, 'True peak ceiling'),
+                focused,
+                `${context} As mixed True peak ceiling after Tab`
+            );
+            await page.setViewportSize(viewport);
 
             await lufsButton.click();
             const targetLoudness = dialog.getByRole('spinbutton', { name: 'Target loudness', exact: true });
             await expect(targetLoudness).toBeVisible();
             await scrollFidelityIntoView(dialog);
             const r128 = await measureFidelity(dialog);
-            assertGeometry(r128, `${context} R128`, viewport);
+            assertGeometry(r128, `${context} R128`, viewport, R128_ROW_ORDER);
             await assertR128State(dialog, r128);
             assertFooterIntersectionFree(r128, `${context} R128 at Fidelity`);
 
+            await page.setViewportSize({ width: viewport.width, height: SCROLLING_VIEWPORT_HEIGHT });
             await lufsButton.evaluate((element) => element.focus());
             await expect(lufsButton).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(ditherChoice).toBeFocused();
             await page.keyboard.press('Tab');
             await settle(page);
             await expect(targetLoudness).toBeFocused();
@@ -723,6 +778,7 @@ for (const theme of THEMES) {
                 ceilingFocusedR128,
                 `${context} R128 True peak ceiling after Tab`
             );
+            await page.setViewportSize(viewport);
 
             await scrollBodyTo(dialog, 'bottom');
             const r128Bottom = await measureFidelity(dialog);
@@ -737,33 +793,19 @@ for (const theme of THEMES) {
 
             const mp3Checkbox = dialog.getByTestId('export-format-mp3');
             await mp3Checkbox.click();
-            await expect(mp3Checkbox).toHaveAttribute('aria-checked', 'true');
+            await expect(mp3Checkbox).toBeChecked();
             await scrollFidelityIntoView(dialog);
             const mp3 = await measureFidelity(dialog);
-            assertGeometry(mp3, `${context} MP3`, viewport, EXPECTED_MP3_CARD_ORDER);
-            assertCardSpansEnvelope(mp3, 'MP3 Quality', `${context} MP3`);
+            assertGeometry(mp3, `${context} MP3`, viewport, MP3_ROW_ORDER);
             await assertR128State(dialog, mp3);
-            const mp3Quality = cardNamed(mp3, 'MP3 Quality');
+            const mp3Quality = rowNamed(mp3, 'MP3 quality');
             expect
                 .soft(
                     mp3Quality.buttons.map((button) => button.label),
-                    `${context} MP3: MP3 Quality offers its four bitrates`
+                    `${context} MP3: MP3 quality offers its four bitrates`
                 )
                 .toEqual(MP3_BITRATE_BUTTONS);
-            for (const button of mp3Quality.buttons) {
-                expect
-                    .soft(button.rect.left, `${context} MP3: ${button.label} does not overflow left`)
-                    .toBeGreaterThanOrEqual(mp3Quality.rect.left - GEOMETRY_TOLERANCE);
-                expect
-                    .soft(button.rect.right, `${context} MP3: ${button.label} does not overflow right`)
-                    .toBeLessThanOrEqual(mp3Quality.rect.right + GEOMETRY_TOLERANCE);
-                expect
-                    .soft(button.rect.top, `${context} MP3: ${button.label} does not overflow top`)
-                    .toBeGreaterThanOrEqual(mp3Quality.rect.top - GEOMETRY_TOLERANCE);
-                expect
-                    .soft(button.rect.bottom, `${context} MP3: ${button.label} does not overflow bottom`)
-                    .toBeLessThanOrEqual(mp3Quality.rect.bottom + GEOMETRY_TOLERANCE);
-            }
+            assertButtonsInside(mp3Quality, `${context} MP3`);
             assertFooterIntersectionFree(mp3, `${context} MP3 at Fidelity`);
             await scrollBodyTo(dialog, 'bottom');
             const mp3Bottom = await measureFidelity(dialog);
@@ -774,6 +816,13 @@ for (const theme of THEMES) {
                 body: mp3Screenshot,
                 contentType: 'image/png',
             });
+
+            // Without the target loudness row, MP3 quality must still start its own line in the first column.
+            await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
+            await expect(targetLoudness).toHaveCount(0);
+            await scrollFidelityIntoView(dialog);
+            assertGeometry(await measureFidelity(dialog), `${context} MP3 As mixed`, viewport, MP3_AS_MIXED_ROW_ORDER);
+
             await testInfo.attach('export-dialog-fidelity.json', {
                 body: JSON.stringify(
                     {

@@ -57,7 +57,7 @@ function StripSignalOptions({ track, actions, act }: MenuOptionsProps): ReactEle
     );
 }
 
-function StripCheckOption({
+export function StripCheckOption({
     label,
     checked,
     onClick,

@@ -2,18 +2,18 @@ import { useState, type ReactElement } from 'react';
 
 import { Plus } from 'lucide-react';
 
-import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
-import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
 import { tokenSource } from '#/styles/tokenSource';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DevicePanelGallery } from './ControlGalleryDevicePanel';
+import { LedGallery, SliderGallery } from './ControlGalleryLevels';
 import { GallerySection } from './ControlGallerySection';
 import { SidebarControlGallery } from './ControlGallerySidebar';
 import { SWATCHES } from './controlGallerySwatches';
+import { ValueReadoutGallery } from './ControlGalleryValueReadouts';
 import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
 import { DawKeySlot } from './DawKeySlot';
@@ -27,7 +27,6 @@ import { DesignTokenGallery } from './DesignTokenGallery';
 import { DevicePresetSlot } from './DevicePresetSlot';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
-import { LED } from './LED';
 import { MechanicalSwitch } from './MechanicalSwitch';
 import { MixerStripValue } from './MixerStripValue';
 import { RotaryKnob } from './RotaryKnob';
@@ -472,27 +471,13 @@ function SwitchGallery(): ReactElement {
     );
 }
 
-function SliderGallery(): ReactElement {
-    const [level, setLevel] = useState([40]);
-    const [pan, setPan] = useState(0);
-    return (
-        <GallerySection title="Slider">
-            <Slider className="w-48" value={level} onValueChange={setLevel} aria-label="Gallery level slider" />
-            <Slider className="w-48" value={[60]} disabled aria-label="Gallery disabled slider" />
-            <Slider orientation="vertical" value={[70]} aria-label="Gallery vertical slider" />
-            <div className="w-48">
-                <BipolarSlider value={pan} onValueChange={setPan} min={-1} max={1} label="Pan" />
-            </div>
-        </GallerySection>
-    );
-}
-
 function ReadoutGallery(): ReactElement {
     const [value, setValue] = useState(12);
     return (
         <GallerySection title="Readout">
             <ValueField value={value} onChange={setValue} unit=" ms" label="Delay" />
             <ValueField value={3} onChange={() => {}} readOnly ariaLabel="Gallery read-only value" />
+            <ValueReadoutGallery />
             <MixerStripValue>-6.0 dB</MixerStripValue>
             <MixerStripValue size="sm">-12.0</MixerStripValue>
             {LED_TONES.map((tone) => (
@@ -510,30 +495,6 @@ function ReadoutGallery(): ReactElement {
                     Well cluster
                 </Button>
             </DawTransportCluster>
-        </GallerySection>
-    );
-}
-
-function LedGallery(): ReactElement {
-    return (
-        <GallerySection title="LED">
-            <div className="flex items-center gap-2">
-                <LED on={false} variant="cyan" />
-                <span>Idle</span>
-            </div>
-            <div className="flex items-center gap-2">
-                <LED on variant="mint" />
-                <span>Signal</span>
-            </div>
-            <div className="flex items-center gap-2">
-                <LED on variant="red" />
-                <span>Clipping</span>
-            </div>
-            <LED on variant="amber" size="sm" />
-            <LED on variant="cyan" size="lg" />
-            <LED on={false} variant="mint" />
-            <LED on={false} variant="amber" />
-            <LED on={false} variant="red" />
         </GallerySection>
     );
 }

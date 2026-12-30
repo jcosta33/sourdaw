@@ -21,7 +21,17 @@ type MarksProps = ToggleProps & { width: ChannelStripWidth };
 /** M and S are drawn 20 by 18 and 8 apart: each takes 2 to either side and 3 above and below. */
 const KEY_HIT_AREA = 'after:-inset-x-0.5 after:-inset-y-[3px]';
 
-export function MuteToggle({ track, actions }: ToggleProps): ReactElement {
+/** Takes the focus to the strip before a key removes itself, so it is not left on nothing. */
+const focusStrip = (key: HTMLElement): void => {
+    key.closest<HTMLElement>('[role="row"]')?.focus();
+};
+
+type MuteToggleProps = ToggleProps & {
+    /** For a strip that shows the key only while muted. */
+    leavesOnUnmute?: boolean;
+};
+
+export function MuteToggle({ track, actions, leavesOnUnmute = false }: MuteToggleProps): ReactElement {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
@@ -34,6 +44,9 @@ export function MuteToggle({ track, actions }: ToggleProps): ReactElement {
                     className={KEY_HIT_AREA}
                     onClick={(event) => {
                         event.stopPropagation();
+                        if (leavesOnUnmute) {
+                            focusStrip(event.currentTarget);
+                        }
                         actions.toggleMute();
                     }}
                 >
@@ -82,8 +95,8 @@ function DisarmKey({ actions }: { actions: ChannelStripActions }): ReactElement 
                     className={KEY_HIT_AREA}
                     onClick={(event) => {
                         event.stopPropagation();
-                        // Disarming removes this key, so the strip takes the focus first.
-                        event.currentTarget.closest<HTMLElement>('[role="row"]')?.focus();
+                        // Disarming removes this key.
+                        focusStrip(event.currentTarget);
                         actions.toggleArm();
                     }}
                 >

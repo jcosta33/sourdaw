@@ -1,6 +1,7 @@
 /** How a chord's name reads on screen, and which form of it a chip shows, so a name is never cut. */
 
 import { formatChordName } from '#/modules/MIDI/useCases';
+import { getNoteNames } from '#/utils/noteNames';
 import { canvasFont } from '#/utils/UI/canvasFont';
 
 import { type ChordQuality, type ChordTrackEvent } from './chordTrackModel';
@@ -33,9 +34,21 @@ export function getChordDisplayName(rootName: string, quality: ChordQuality): st
     return `${rootName}${DISPLAY_SUFFIXES[quality] ?? quality}`;
 }
 
+/** Shown names write the flat sign; stored names and exports keep the letter "b". A "B" root is a capital. */
+const withFlatSign = (rootName: string): string => rootName.replace('b', '♭');
+
+/** The twelve roots as shown, from C upwards. */
+export function getShownRootNames(useFlats = false): string[] {
+    return getNoteNames(useFlats).map(withFlatSign);
+}
+
+export function getShownRootName(event: ChordTrackEvent, useFlats = false): string {
+    return withFlatSign(formatChordName({ ...event, quality: 'major' }, useFlats));
+}
+
 /** A chord's whole shown name, which its accessible names and announcements start with. */
 export function getChordEventName(event: ChordTrackEvent, useFlats = false): string {
-    return getChordDisplayName(formatChordName({ ...event, quality: 'major' }, useFlats), event.quality);
+    return getChordDisplayName(getShownRootName(event, useFlats), event.quality);
 }
 
 type ChordNameParts = {
