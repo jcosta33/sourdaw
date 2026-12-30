@@ -1,3 +1,4 @@
+import { toJS } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -126,7 +127,7 @@ function readRawTracks(): Track[] {
     if (!root) {
         throw new Error('Expected an installed project root');
     }
-    return JSON.parse(JSON.stringify(root.tracks.tracks));
+    return toJS(root).tracks.tracks;
 }
 
 function captureProjectWitness() {
@@ -297,10 +298,7 @@ describe('Render to clip project authority', () => {
             await waitForRunSettlement();
 
             expect(captureProjectWitness()).toEqual(replacement);
-            expect(notifications.notifyUser).not.toHaveBeenCalledWith(
-                'Rendered audio placed as a new clip',
-                'success'
-            );
+            expect(notifications.notifyUser).not.toHaveBeenCalledWith('Rendered audio placed as a new clip', 'success');
             expect(screen.queryByText('Clip ready in the timeline.')).not.toBeInTheDocument();
         },
         60_000
