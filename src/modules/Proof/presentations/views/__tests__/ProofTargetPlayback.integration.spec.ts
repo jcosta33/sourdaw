@@ -37,6 +37,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { setWebMidiRuntimeEventBus } from '#/modules/MIDI/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { defaultTransportState, playheadClockRef, transportStore } from '#/modules/Transport/stores';
 import { setPlayback, stopPlayback } from '#/modules/Transport/useCases';
@@ -110,6 +111,17 @@ describe('master Proof target playback', () => {
         fillAudioEngineToken();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         registerDeviceEnginePorts();
+        setWebMidiRuntimeEventBus({ eventBus: { emit: () => Promise.resolve(), on: () => () => {} } });
+        vi.stubGlobal(
+            'Worker',
+            class {
+                onmessage: ((event: MessageEvent) => void) | null = null;
+                postMessage = vi.fn();
+                terminate = vi.fn();
+                addEventListener = vi.fn();
+                removeEventListener = vi.fn();
+            }
+        );
         installAudioPlatform();
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
