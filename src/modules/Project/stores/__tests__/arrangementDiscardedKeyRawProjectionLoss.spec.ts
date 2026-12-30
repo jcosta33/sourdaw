@@ -21,12 +21,18 @@ import {
  */
 
 type SnapshotOverrides = {
+    trackRows?: readonly Record<string, unknown>[];
     tracksExtras?: Record<string, unknown>;
     laneExtras?: Record<string, unknown>;
     extraLanes?: readonly Record<string, unknown>[];
 };
 
-function document({ tracksExtras = {}, laneExtras = {}, extraLanes = [] }: SnapshotOverrides): Record<string, unknown> {
+function document({
+    trackRows = [],
+    tracksExtras = {},
+    laneExtras = {},
+    extraLanes = [],
+}: SnapshotOverrides): Record<string, unknown> {
     return {
         arrangements: {
             activeArrangementId: defaultArrangementId,
@@ -34,7 +40,7 @@ function document({ tracksExtras = {}, laneExtras = {}, extraLanes = [] }: Snaps
                 {
                     id: defaultArrangementId,
                     name: 'Arrangement 1',
-                    tracks: { tracks: [], selectedTrackId: null, ...tracksExtras },
+                    tracks: { tracks: trackRows, selectedTrackId: null, ...tracksExtras },
                     automation: {
                         lanes: [
                             { id: 'lane-1', trackId: 'track-1', parameterId: 'gain', points: [], ...laneExtras },
@@ -72,6 +78,21 @@ describe('arrangement snapshot discarded keys', () => {
     it('reports no loss for a document carrying both', () => {
         expect(
             findArrangementLosses({ tracksExtras: { ghostClips: [] }, laneExtras: { virginTerritory: true } })
+        ).toEqual([]);
+    });
+
+    it('reports no loss for snapshot MIDI routes the projection clears', () => {
+        expect(
+            findArrangementLosses({
+                trackRows: [
+                    { id: 'source', kind: 'midi', midiOutputTrackId: 'missing' },
+                    { id: 'audio-source', kind: 'audio', midiOutputTrackId: 'destination' },
+                    { id: 'destination', kind: 'midi', midiOutputTrackId: null },
+                    { id: 'cycle-a', kind: 'midi', midiOutputTrackId: 'cycle-b' },
+                    { id: 'cycle-b', kind: 'midi', midiOutputTrackId: 'cycle-a' },
+                    { id: 'valid-source', kind: 'midi', midiOutputTrackId: 'destination' },
+                ],
+            })
         ).toEqual([]);
     });
 

@@ -50,7 +50,7 @@ const oklab = ([red, green, blue]: Rgba): { l: number; a: number; b: number } =>
 /** The `l` that `oklch(from …)` reads. */
 const oklabLightness = (color: Rgba): number => oklab(color).l;
 
-/** The background `main.css` gives one rule. */
+/** The background the shipped stylesheet gives one rule. */
 const backgroundOf = (selector: string): string => {
     const background = stylesheetRules()
         .find((rule) => rule.selector === selector)
@@ -92,7 +92,7 @@ const tokenInRow = (name: string): string => {
     return reference;
 };
 
-/** The colour the strip and the wash mix, as `main.css` derives it from the track's own. */
+/** The colour the strip and the wash mix, as the shipped stylesheet derives it from the track's own. */
 const shownColor = (theme: Theme, color: Rgba): Rgba => {
     const derived = rowDeclaration('--track-color-shown');
     const limit = /^oklch\(from var\(--track-color\) l min\(c, var\((--[\w-]+)\)\) h\)$/u.exec(derived ?? '')?.[1];
@@ -102,7 +102,7 @@ const shownColor = (theme: Theme, color: Rgba): Rgba => {
     return limitChroma(color, Number.parseFloat(readThemeToken(theme, limit)));
 };
 
-/** The tokens the colour strip is mixed and bounded by, as `main.css` draws it. */
+/** The tokens the colour strip is mixed and bounded by, as the shipped stylesheet draws it. */
 const stripTokens = (): { weight: string; base: string; min: string; max: string } => {
     const strip =
         /oklch\( from color-mix\( in oklab, var\(--track-color-shown, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) clamp\(var\((?<min>--[\w-]+)\), l, var\((?<max>--[\w-]+)\)\) c h \)/u.exec(
@@ -136,7 +136,7 @@ const contrast = (a: Rgba, b: Rgba): number => {
 
 const selectedBackground = (): string => backgroundOf('.track-row-ground[data-selected]');
 
-/** The tokens the selected row's wash starts from, as `main.css` draws it. */
+/** The tokens the selected row's wash starts from, as the shipped stylesheet draws it. */
 const washStartTokens = (): { weight: string; base: string; floor: string } => {
     const start =
         /oklch\( from color-mix\( in oklab, var\(--track-color-shown, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) max\(var\((?<floor>--[\w-]+)\), l\) c h \)/u.exec(
@@ -159,7 +159,7 @@ const washGround = (theme: Theme, color: Rgba): Rgba => {
     return scaleLightness(mixed, washLightness(theme, color) / oklabLightness(mixed));
 };
 
-/** The token the selected row's wash ends in, as `main.css` draws it. */
+/** The token the selected row's wash ends in, as the shipped stylesheet draws it. */
 const washEndToken = (): string => {
     const end = /var\((--[\w-]+)\) 75%\s*\)$/u.exec(selectedBackground())?.[1];
     if (end === undefined) {

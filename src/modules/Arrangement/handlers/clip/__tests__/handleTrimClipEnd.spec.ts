@@ -30,7 +30,8 @@ describe('handleTrimClipEnd', () => {
             payload: { clipId: 'c1', newEndBeat: 8 },
         });
 
-        expect(mocks.trimClipEnd).toHaveBeenCalledWith('c1', 8);
+        // A fresh trim writes the length the clip played, if it loops and stores none.
+        expect(mocks.trimClipEnd).toHaveBeenCalledWith('c1', 8, 'played');
     });
 
     it('provides a description', () => {

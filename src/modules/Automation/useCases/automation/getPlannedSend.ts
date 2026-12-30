@@ -516,6 +516,7 @@ const plannedSendByActionType: {
     searchSamples: unchangedSend,
     createCompGroup: unchangedSend,
     togglePunchRecording: unchangedSend,
+    editLoopStationSlot: unchangedSend,
     toggleLoopRecord: unchangedSend,
     triggerScene: unchangedSend,
     nextSetlistItem: unchangedSend,

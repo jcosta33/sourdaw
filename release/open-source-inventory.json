@@ -147,7 +147,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:094ff28adfaa71e4bcc2ec0d91b1a496f93957896e7599d70ff6b4b401f2df50:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:d866cf451e8f748cfcfea79f05319e383f11988aad58314ec2b7b61da0b81f6f:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:4e2e066a17c4982eb2ba13c1ec0b11cbd5641ddcfd33b4532131cfaa3f10b24b:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -266,7 +266,7 @@
                 "exact pnpm lock graph"
             ],
             "digests": [
-                "sha256:a75513e5b424aa2c3f67461073616e839aff685b751fbf3fd7e005c57112ea90",
+                "sha256:a099078648646dc05cd32e0b5b56b2491a8278bfae73f3362a1c16353c05bb91",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
                 "sha256:1dc8d3c09d233180cd37ef2bd8a2c6733855853ea001ec2985a7d2ccde7ec4a8:public/legal/THIRD-PARTY-NOTICES.md"
             ],
@@ -1363,7 +1363,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:a659978de1ed94b579f1fd55239c9f8d08b851eb12df5ebc33a0250a7baa6222:public/wasm/manifest.json"
+                "sha256:bbc58a741413eb14a3a8f11ca81190172698fda0d62eb8128a46f132663e1677:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1895,12 +1895,12 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "6408c2880eb331397dd102acbc17ce6ba64ef7fb0c24d257000066800902499b",
+            "sha256": "30868fb17a9f1ca57f91241a38d15e5c17816785a121ed9b81370801ab384b72",
             "projection": "package-json-packaging"
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "a75513e5b424aa2c3f67461073616e839aff685b751fbf3fd7e005c57112ea90"
+            "sha256": "a099078648646dc05cd32e0b5b56b2491a8278bfae73f3362a1c16353c05bb91"
         },
         {
             "path": "Cargo.toml",
@@ -1917,7 +1917,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "a659978de1ed94b579f1fd55239c9f8d08b851eb12df5ebc33a0250a7baa6222"
+            "sha256": "bbc58a741413eb14a3a8f11ca81190172698fda0d62eb8128a46f132663e1677"
         }
     ],
     "externalReferences": [

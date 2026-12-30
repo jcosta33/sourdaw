@@ -6,7 +6,6 @@ import { clampClipGain } from '../../transformers/clampClipGain';
 
 type NudgePayload = Extract<AppAction, { type: 'nudgeClip' }>['payload'];
 type SetClipGainPayload = Extract<AppAction, { type: 'setClipGain' }>['payload'];
-type TrimClipEndPayload = Extract<AppAction, { type: 'trimClipEnd' }>['payload'];
 type NudgePlacement = NonNullable<NudgePayload['placement']>;
 
 const PLACEMENT_ALLOWED = new Set(['startBeat', 'endBeat', 'loopOriginBeat', 'audioLoopPassOriginBeat']);
@@ -29,8 +28,6 @@ const NUDGE_LEG_ALLOWED = new Set([
 ]);
 const SET_CLIP_GAIN_ALLOWED = new Set(['clipId', 'gain', 'gainDb', 'deltaDb', 'expectedGain']);
 const SET_CLIP_GAIN_LEG_KEYS = ['clipId', 'gain', 'expectedGain'];
-const TRIM_END_KEYS = ['clipId', 'newEndBeat', 'expectedEndBeat'];
-const TRIM_END_ALLOWED = new Set(TRIM_END_KEYS);
 
 function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
@@ -253,57 +250,4 @@ export function isSetClipGainSessionEntry(entry: HandlerSessionActionEntry): boo
         return false;
     }
     return matchesSetClipGainLegPair(forward, entry.inverseAction.payload, entry.redoAction.payload);
-}
-
-function isTrimClipEndForward(payload: TrimClipEndPayload): boolean {
-    return (
-        isNonEmptyString(payload.clipId) &&
-        isFiniteNumber(payload.newEndBeat) &&
-        isOptionalFiniteNumber(payload.expectedEndBeat) &&
-        hasOnlyAllowedKeys(payload, TRIM_END_ALLOWED)
-    );
-}
-
-function isTrimClipEndLeg(payload: TrimClipEndPayload): boolean {
-    return (
-        hasExactKeys(payload, TRIM_END_KEYS) &&
-        isNonEmptyString(payload.clipId) &&
-        isFiniteNumber(payload.newEndBeat) &&
-        isFiniteNumber(payload.expectedEndBeat)
-    );
-}
-
-function matchesTrimClipEndPair(
-    forward: TrimClipEndPayload,
-    inverse: TrimClipEndPayload,
-    redo: TrimClipEndPayload
-): boolean {
-    if (inverse.clipId !== forward.clipId || redo.clipId !== forward.clipId) {
-        return false;
-    }
-    const writtenMatches =
-        Object.is(inverse.expectedEndBeat, forward.newEndBeat) ||
-        Object.is(inverse.expectedEndBeat, inverse.newEndBeat);
-    return (
-        Object.is(inverse.newEndBeat, redo.expectedEndBeat) &&
-        Object.is(redo.newEndBeat, forward.newEndBeat) &&
-        writtenMatches &&
-        (forward.expectedEndBeat === undefined || Object.is(inverse.newEndBeat, forward.expectedEndBeat))
-    );
-}
-
-export function isTrimClipEndSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    if (entry.action.type !== 'trimClipEnd' || !isTrimClipEndForward(entry.action.payload)) {
-        return false;
-    }
-    const forward = entry.action.payload;
-    if (entry.inverseAction === null) {
-        return entry.redoAction === undefined;
-    }
-    if (entry.inverseAction.type !== 'trimClipEnd' || entry.redoAction?.type !== 'trimClipEnd') {
-        return false;
-    }
-    const inverse = entry.inverseAction.payload;
-    const redo = entry.redoAction.payload;
-    return isTrimClipEndLeg(inverse) && isTrimClipEndLeg(redo) && matchesTrimClipEndPair(forward, inverse, redo);
 }

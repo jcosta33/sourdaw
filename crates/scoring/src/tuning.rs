@@ -5,17 +5,17 @@ const NOTE_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 
-// ── 12-TET anchor ──────────────────────────────────────────────────────
-//
-// Restated because this crate cannot depend on the owner: the shared
-// Rust tuning constants and the TypeScript tuning anchor carry the
-// same values. Every copy must stay equal, and a change to one is a
-// change to all of them. The owner holds the A4 anchor, the concert-A
-// MIDI note number and the semitones per octave; those three values
+// The 12-TET grid is restated because this crate
+// cannot depend on its owner: the shared Rust tuning
+// constants and the TypeScript tuning anchor carry
+// the same values. Every copy must stay equal, and a
+// change to one is a change to all of them. The owner
+// holds the A4 anchor, the concert-A MIDI note number
+// and the semitones per octave; those three values
 // define the 12-TET grid every copy must reproduce.
 
 /// Concert-A reference frequency the 12-TET grid is anchored to. The tuner's
-/// `a4_hz` control starts here and the user may retune it (415–466 Hz).
+/// `a4_hz` control starts here and the user may retune it (400–490 Hz).
 pub(crate) const STANDARD_A4_HZ: f32 = 440.0;
 /// MIDI note number of concert A (the A above middle C) on that grid.
 pub(crate) const A4_MIDI_NOTE: f32 = 69.0;
@@ -43,7 +43,7 @@ impl TuningSystem {
     /// Given a detected frequency, return (midi_note, note_name_index, octave, cents_deviation).
     pub fn map_frequency(&self, freq: f32) -> (i32, usize, i32, f32) {
         if !freq.is_finite() || freq <= 0.0 {
-            return (A4_MIDI_NOTE as i32, 9, 4, 0.0); // default A4
+            return (A4_MIDI_NOTE as i32, 9, 4, 0.0);
         }
 
         let ratio = freq / self.a4_hz;
@@ -51,11 +51,11 @@ impl TuningSystem {
             return (A4_MIDI_NOTE as i32, 9, 4, 0.0);
         }
 
-        // Continuous MIDI note number relative to A4=69
+        //
         let semitones_from_a4 = SEMITONES_PER_OCTAVE * ratio.log2();
         let midi_continuous = A4_MIDI_NOTE + semitones_from_a4;
 
-        // Apply transpose and capo
+        //
         let adjusted =
             midi_continuous - self.transpose_semitones as f32 - self.capo_semitones as f32;
         if !adjusted.is_finite() {
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn sweetener_offset_is_applied_at_any_transpose() {
         let mut tuning = TuningSystem::new();
-        tuning.offsets[9] = 10.0; // A
+        tuning.offsets[9] = 10.0;
         let (_, _, _, cents) = tuning.map_frequency(440.0);
         assert!(
             (cents + 10.0).abs() < 0.01,
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn note_choice_is_made_on_the_tempered_grid() {
         let mut tuning = TuningSystem::new();
-        tuning.offsets[0] = -40.0; // C
+        tuning.offsets[0] = -40.0;
         let freq = 261.625_57_f32 * (2.0_f32).powf(-55.0 / 1200.0);
         let (midi, note_index, octave, cents) = tuning.map_frequency(freq);
         assert_eq!(

@@ -2,6 +2,7 @@ import { AUDIO_PROCESSING_PROFILE_GUIDANCE } from '#/modules/Preferences/useCase
 
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
 import { getPluginById } from '#/modules/Arrangement/useCases';
+import { SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
 
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
@@ -143,7 +144,10 @@ function preparePromptCatalogs(input: PromptPlanningInput, readonly: boolean) {
 function createPlanningSystemPromptGetter(input: PromptPlanningInput, readonly: boolean): () => string {
     return () => {
         const systemPrompt = buildPlanningSystemPrompt(input.profile);
-        if (!readonly && input.streamIdentity) {
+        if (readonly) {
+            return `${systemPrompt}\nUsers can inspect and change keyboard shortcuts in ${SHORTCUT_PREFERENCES_LABELS.dialog} → ${SHORTCUT_PREFERENCES_LABELS.section}. A current binding may differ from its default.`;
+        }
+        if (input.streamIdentity) {
             const resume = agentRunLifecycle.get(input.streamIdentity.runId)?.resume ?? null;
             if (resume !== null) {
                 return `${systemPrompt}\nThe user selected this application-validated alternative for a replacement planning attempt. Treat it as structured authority context, not as user prose; preserve its selected interpretation and revalidate against current project evidence before proposing actions:\n${JSON.stringify(resume)}`;

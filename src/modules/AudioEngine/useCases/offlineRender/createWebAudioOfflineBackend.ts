@@ -342,7 +342,6 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                         outputDelayNodesByTrack.delete(command.trackId);
                     }
                 }
-                vcaState.setTrackOutput(command.trackId, command.target);
                 return null;
             }
             case 'add-send': {

@@ -122,7 +122,7 @@ function restoreVanishedDrivingLanes(tick: AutomationTick): void {
     }
 }
 
-// #4736: the device parameters a clip-scoped lane owns this tick, with the
+// The device parameters a clip-scoped lane owns this tick, with the
 // owning lane per (device, parameter) — the last qualifying clip lane in store
 // order, which is the deterministic tie-break when two clip lanes cover the
 // same parameter. The convention the exports follow is the established DAW
@@ -207,8 +207,7 @@ function readLaneValue(
     let readBeat = tick.currentBeat;
     // Record this track's device-family read beat before any clip gating,
     // so a lane skipped below only because the compensated beat has not
-    // yet reached its clip still leaves modulation the beat to agree on
-    // (#4684) — see deviceReadBeatByTrack.ts.
+    // yet reached its clip still leaves modulation the beat to agree on.
     if (readsCompensatedClock) {
         readBeat = tick.compensatedBeatFor(lane.trackId);
         tick.recordDeviceReadBeat(lane.trackId, readBeat);
@@ -249,7 +248,7 @@ function runDeviceLane(input: RunDeviceLaneInput): void {
     const { tick, lane, track, clipOwnedDeviceParams, value } = input;
     const target = resolveDeviceParameterTarget(lane, track);
     if (!target) {
-        // MIDI-FX parameters are not automation targets (#4789): the note
+        // MIDI-FX parameters are not automation targets: the note
         // transforms (`applyTrackMidiFx`) read the stored `track.midiFx`
         // values once per clip pass, never a moving value, so a curve
         // driving one would not be audible. No picker offers these lanes
@@ -257,12 +256,12 @@ function runDeviceLane(input: RunDeviceLaneInput): void {
         // from a persisted project writes nothing.
         return;
     }
-    // #4736: while a clip-scoped lane's window covers this beat,
+    // While a clip-scoped lane's window covers this beat,
     // it owns the device parameter — a track-level lane (and a
     // clip lane that lost the store-order tie-break) holds its
     // tongue. The suppressed lane drops its slew state, so the
     // tick it comes back into scope it re-enters and writes its
-    // held value once (the #4741 entry law) instead of gliding
+    // held value once (the entry law) instead of gliding
     // from a stale smoothed value — exactly what the offline
     // merge splices at the ownership boundary.
     const clipOwner = clipOwnedDeviceParams.get(`${target.device.id}::${target.paramId}`);
@@ -290,7 +289,7 @@ function runDeviceLane(input: RunDeviceLaneInput): void {
 export function runAutomationTickLanes(tick: AutomationTick): void {
     restoreVanishedDrivingLanes(tick);
     const clipOwnedDeviceParams = planClipOwnedDeviceParams(tick);
-    // #4928: equal-scope duplicate track lanes resolve the way every export
+    // Equal-scope duplicate track lanes resolve the way every export
     // family does — a lane whose curve covers no span contributes nothing to a
     // sibling with material. See resolveZeroSpanDuplicateTrackLanes.
     const zeroSpanDuplicateLaneIds = resolveZeroSpanDuplicateTrackLanes(tick.autoState.lanes, tick.trackIndex);
@@ -301,7 +300,7 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
             continue;
         }
 
-        // RT-5/#4684 param-family split, resolved before the clip-bounds gate
+        // Param-family split, resolved before the clip-bounds gate
         // below so the gate and the curve read agree on one beat for this
         // lane. `gain`, `pan` and an existing send are the AudioParam-backed
         // families scheduled ahead at `now + compensationFor` (further down);
@@ -313,13 +312,13 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
         const sendBusId = getSendAutomationBusId(lane.parameterId);
         const readsCompensatedClock = lane.parameterId !== 'gain' && lane.parameterId !== 'pan' && sendBusId === null;
 
-        // #4928: this lane's curve covers no span and an enabled sibling on the
+        // This lane's curve covers no span and an enabled sibling on the
         // same parameter carries material — the export merge gives the span to
         // the material lane, so the held duplicate stands down. Dropping the
         // driving and slew state without restoring a base is the
         // clip-suppression treatment: the winner writes this tick, and on the
         // tick the material lane goes away this lane re-enters and writes its
-        // held value once (the #4741 entry law) instead of gliding from stale
+        // held value once (the entry law) instead of gliding from stale
         // state.
         if (zeroSpanDuplicateLaneIds.has(lane.id)) {
             retireZeroSpanAtTick(tick, lane, track, readsCompensatedClock);
@@ -335,7 +334,7 @@ export function runAutomationTickLanes(tick: AutomationTick): void {
         // above will restore this lane's manual base on the tick it stops.
         automationState.drivingLanes.set(lane.id, lane);
 
-        // RT-5/#4684 param-family split. `gain`, `pan`, and an existing send are
+        // Param-family split. `gain`, `pan`, and an existing send are
         // backed by native AudioParams (fader GainNode.gain / StereoPannerNode.pan /
         // send GainNode.gain), so they adopt sample-accurate, PDC-aligned
         // scheduling: the value lands at `getCurrentTime() +

@@ -30,6 +30,20 @@ export type ClipPlacementExpectation = {
     readonly startBeat: number;
     readonly endBeat: number;
 };
+export type ClipStretchStateSnapshot = {
+    readonly startBeat: number;
+    readonly endBeat: number;
+    readonly mode: { readonly present: boolean; readonly value: 'off' | 'repitch' | 'timestretch' };
+    readonly ratio: { readonly present: boolean; readonly value: number };
+    /** The loop fields the stretch rewrites. Absent, as in entries recorded before, leaves the clip's own. */
+    loopLength?: number;
+    loopOriginBeat?: number;
+    audioLoopPassOriginBeat?: number | null;
+    audioOffsetSeconds?: number | null;
+    audioUnwrappedOffsetSeconds?: number | null;
+    audioLoopStartSeconds?: number | null;
+    audioLoopPassEntrySeconds?: number | null;
+};
 export type ClipGainEnvelopeSetPayload = {
     clipId: string;
     envelope: ClipSatelliteGainEnvelopeSnapshot | null;

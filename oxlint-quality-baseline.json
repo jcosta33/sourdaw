@@ -3833,14 +3833,9 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/handlers/clip/handleRestoreTrackClipStates.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoop.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoopLength.ts": {
@@ -3851,11 +3846,6 @@
     "src/modules/Arrangement/handlers/clip/handleSplitClip.ts": {
         "eslint/complexity": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/handlers/clip/handleTrimClipStart.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/clip/midiRowCoordinateReplay.ts": {
@@ -3884,11 +3874,6 @@
     },
     "src/modules/Arrangement/handlers/clip/validateClipReplacementSessionEntries.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/clipStretch/handleFitClipToBeats.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
     },
@@ -4531,11 +4516,6 @@
             "count": 3
         }
     },
-    "src/modules/Arrangement/services/applySoloLogic.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/services/collectTrackClipIds.ts": {
         "eslint/complexity": {
             "count": 1
@@ -4997,11 +4977,6 @@
     "src/modules/Arrangement/useCases/clipEditing/audioClipTrimTakeSources.ts": {
         "eslint/complexity": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/clipEditing/captureClipSplitSource.ts": {
-        "eslint/max-params": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/captureRestoreClipCommitValidation.ts": {
@@ -12811,7 +12786,7 @@
     },
     "src/modules/Project/useCases/projectPersistence/helpers/isHydratableProjectData.ts": {
         "eslint/complexity": {
-            "count": 7
+            "count": 6
         }
     },
     "src/modules/Project/useCases/projectPersistence/helpers/migrateLegacyVcaGroups.ts": {
@@ -12864,7 +12839,7 @@
     },
     "src/modules/Project/useCases/projectPersistence/projectDirectoryRead.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Project/useCases/projectPersistence/projectSessionQuiescer.ts": {

@@ -43,6 +43,7 @@ vi.mock('../../../useCases/clip/addClip', () => ({
     addClip: mocks.addClip,
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
+    getNotesForClip: vi.fn(() => []),
     serializeMidiStateForClips: mocks.serializeMidiStateForClips,
 }));
 

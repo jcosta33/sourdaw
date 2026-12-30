@@ -13,6 +13,7 @@ import { getTrackStoreState } from '../getTrackStoreState';
 
 import { capturedTimeline } from './capturedTimeline';
 import { projectClipAction } from './projectClipAction';
+import { type ClipFieldReplayContext } from './projectClipFields';
 import { resolveTrackIdsThroughActions } from './resolveTrackIdsThroughActions';
 import { type ShiftedOwnerState } from './ShiftedOwnerState';
 import { tracksWithProjectedClips } from './tracksWithProjectedClips';
@@ -34,7 +35,8 @@ export function projectClipReplayPrefix(
         readonly takeLanes: readonly TakeLane[];
         readonly automationLanes: readonly ClipAutomationLaneSnapshot[];
         readonly clock: TempoSourceClock;
-    }
+    },
+    replayContext?: ClipFieldReplayContext
 ): ShiftedOwnerState | null {
     const tracks = initial?.tracks ?? getTrackStoreState()?.tracks ?? [];
     let trackIds: readonly string[] = tracks.map((track) => track.id);
@@ -59,7 +61,7 @@ export function projectClipReplayPrefix(
     };
     for (const action of priorActions) {
         const currentTrackIds = resolveTrackIds(state.tracks, trackIds);
-        const next = projectClipAction(state, action, currentTrackIds);
+        const next = projectClipAction(state, action, currentTrackIds, replayContext);
         if (!next) {
             return null;
         }

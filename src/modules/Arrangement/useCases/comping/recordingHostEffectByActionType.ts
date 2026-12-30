@@ -370,6 +370,7 @@ export const recordingHostEffectByActionType: {
     searchSamples: leaveHosts,
     createCompGroup: leaveHosts,
     togglePunchRecording: leaveHosts,
+    editLoopStationSlot: leaveHosts,
     toggleLoopRecord: leaveHosts,
     triggerScene: leaveHosts,
     nextSetlistItem: leaveHosts,

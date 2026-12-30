@@ -140,6 +140,13 @@ export type AudioGraphStripState = Readonly<{
      * releasing solo cannot clear a mute the user actually pressed.
      */
     soloGated: boolean;
+    /**
+     * Whether `soloGated` is the shared solo planner's resolved gate and must
+     * be used as-is, including when it is open. Omitted when no resolved gate
+     * is supplied, in which case the native graph derives the gate from
+     * `soloed`, `soloSafe` and VCA state.
+     */
+    soloGateAuthoritative?: boolean;
     /** The track's VCA group master as a plain multiplier; `1` outside a group. */
     vcaMultiplier: number;
     /** Whether the strip itself is soloed. */
