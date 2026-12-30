@@ -16,7 +16,12 @@ async function addAudioTrack(page: Page, count: number): Promise<void> {
     const palette = page.getByTestId('command-palette-input');
     await palette.fill('Add Audio Track');
     await page.getByRole('option', { name: 'Add Audio Track', exact: true }).click();
-    await expect(page.getByRole('grid', { name: /Track list/i }).first().getByRole('row')).toHaveCount(count);
+    await expect(
+        page
+            .getByRole('grid', { name: /Track list/i })
+            .first()
+            .getByRole('row')
+    ).toHaveCount(count);
 }
 
 async function showMixerSends(page: Page): Promise<void> {
@@ -80,7 +85,9 @@ async function expectSend(page: Page, id: string, position: number, tap: 'PRE' |
     await expect(inspector.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ })).toHaveText(tap);
 }
 
-test('startup reload restores distinct saved send levels and pre/post settings on the same tracks', async ({ page }) => {
+test('startup reload restores distinct saved send levels and pre/post settings on the same tracks', async ({
+    page,
+}) => {
     test.setTimeout(180_000);
     await setupWorkspace(page, { clearLocalStorage: false });
     await launch_new_project(page);
