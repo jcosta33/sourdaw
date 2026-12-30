@@ -62,7 +62,7 @@ function fixture() {
         },
     };
     const native = shellPort(shell, root);
-    let now = 1_000;
+    const now = 1_000;
     const port: CleanupPort = {
         primaryRoot: root,
         now: () => now,
