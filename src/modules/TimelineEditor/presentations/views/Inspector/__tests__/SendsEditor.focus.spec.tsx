@@ -163,7 +163,7 @@ describe('SendsEditor focus and presses', () => {
         await chooseReverb();
         await waitFor(() => expect(addKey()).toHaveFocus());
 
-        act(() => writeProject([silentSend]));
+        await act(async () => writeProject([silentSend]));
 
         expect(sendSlider()).toBeInTheDocument();
         expect(addKey()).toHaveFocus();
@@ -183,7 +183,7 @@ describe('SendsEditor focus and presses', () => {
         act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus());
         act(() => addKey().focus());
 
-        act(() => writeProject([silentSend]));
+        await act(async () => writeProject([silentSend]));
 
         expect(sendSlider()).toBeInTheDocument();
         expect(addKey()).toHaveFocus();

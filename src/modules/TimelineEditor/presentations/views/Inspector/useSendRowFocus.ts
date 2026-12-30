@@ -15,8 +15,13 @@ export const useSendRowFocus = (rowKeys: readonly string[]) => {
         const rows = rowsRef.current?.querySelectorAll<HTMLElement>('[data-send-row]') ?? [];
         for (const row of rows) {
             if (row.dataset.sendRow === awaitedRowRef.current) {
+                const slider = row.querySelector<HTMLElement>('[role="slider"]');
+                slider?.focus();
+                // A slider that is still hidden takes no focus, so its row stays awaited.
+                if (document.activeElement !== slider) {
+                    return false;
+                }
                 awaitedRowRef.current = null;
-                row.querySelector<HTMLElement>('[role="slider"]')?.focus();
                 return true;
             }
         }
@@ -33,8 +38,13 @@ export const useSendRowFocus = (rowKeys: readonly string[]) => {
             }
         }
         // The closed menu has handed focus back to the add key and the row arrived after it.
-        if (document.activeElement === addKeyRef.current) {
-            focusAwaitedRow();
+        // A new slider stays hidden until the commit that mounts it ends, so focus waits for that.
+        if (awaitedRowRef.current !== null) {
+            queueMicrotask(() => {
+                if (document.activeElement === addKeyRef.current) {
+                    focusAwaitedRow();
+                }
+            });
         }
     });
 
