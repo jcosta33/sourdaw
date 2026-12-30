@@ -48,8 +48,10 @@ export function useNotificationQueue({ held = false }: { held?: boolean } = {}):
         holdShownNotification(currentId);
     }, [currentId]);
 
-    // The 8s do not restart when a later notice arrives, and do not run while the shown one stays or is held.
+    // The 8s restart when the shown notice is told again, but not when a later one arrives. They do not run
+    // while the shown one stays or is held.
     const expiringId = current && !held && !isStayingNotification(current) ? current.id : undefined;
+    const expiringTold = current?.told;
     useEffect(() => {
         if (expiringId === undefined) {
             return undefined;
@@ -58,7 +60,7 @@ export function useNotificationQueue({ held = false }: { held?: boolean } = {}):
             expireNotification(expiringId);
         }, EXPIRY_MS);
         return () => clearTimeout(timer);
-    }, [expiringId]);
+    }, [expiringId, expiringTold]);
 
     return {
         items,

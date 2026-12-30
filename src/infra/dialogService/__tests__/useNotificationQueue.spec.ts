@@ -310,6 +310,36 @@ describe('useNotificationQueue — which notices stay', () => {
         expect(result.current.items).toHaveLength(remaining);
     });
 
+    it('gives a notice told again on screen its 8 seconds from the retelling', () => {
+        const { result } = renderHook(() => useNotificationQueue());
+        act(() => {
+            emit!({ message: 'failure', level: 'error' });
+            emit!({ message: 'Project saved', level: 'success' });
+        });
+        act(() => {
+            vi.advanceTimersByTime(20_000);
+        });
+        act(() => {
+            result.current.dismissCurrent();
+        });
+        act(() => {
+            vi.advanceTimersByTime(7999);
+        });
+
+        act(() => {
+            emit!({ message: 'Project saved', level: 'success' });
+        });
+        act(() => {
+            vi.advanceTimersByTime(7999);
+        });
+        expect(result.current.current).toMatchObject({ message: 'Project saved', told: 2 });
+        act(() => {
+            vi.advanceTimersByTime(1);
+        });
+
+        expect(result.current.items).toHaveLength(0);
+    });
+
     it('does not run the 8 seconds while the toast is held, and starts them again afterwards', () => {
         const { result, rerender } = renderHook((held: boolean) => useNotificationQueue({ held }), {
             initialProps: true,
