@@ -113,13 +113,21 @@ describe('typed tempo entry', () => {
         const input = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
         expect(input).toBeInstanceOf(HTMLInputElement);
         if (!(input instanceof HTMLInputElement)) {
-            throw new Error('Expected a tempo entry input');
+            throw new TypeError('Expected a tempo entry input');
         }
+        expect(input).toHaveFocus();
+        expect(input).toHaveValue(1);
         return input;
     }
 
     it('commits a typed decimal once and restores it through public undo and redo', async () => {
         const input = beginEntry();
+        fireEvent.change(input, { target: { value: '12' } });
+        expect(input).toHaveValue(12);
+        fireEvent.change(input, { target: { value: '128' } });
+        expect(input).toHaveValue(128);
+        fireEvent.change(input, { target: { value: '128.5' } });
+        expect(input).toHaveValue(128.5);
         fireEvent.change(input, { target: { value: '128.55' } });
         fireEvent.keyDown(input, { key: 'Enter' });
         fireEvent.blur(input);
