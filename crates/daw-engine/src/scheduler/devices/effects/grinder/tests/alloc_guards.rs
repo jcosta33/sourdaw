@@ -19,7 +19,7 @@ use crate::timeline::TimelineTrack;
 ///
 /// The body is built outside the guard, where its cabinet convolution
 /// rings, its neural-capture buffers and its pedal state are
-/// legitimately allocated (ADR 0020), and it is registered and
+/// legitimately allocated, and it is registered and
 /// spliced the way the mapper registers an insert — detached with no
 /// note store, then placed on the chain — so what runs inside the
 /// guard is the whole callback path a strip carrying the device

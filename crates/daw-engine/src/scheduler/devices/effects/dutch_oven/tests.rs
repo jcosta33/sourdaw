@@ -16,7 +16,7 @@ use crate::timeline::BuiltinParamName;
 const DUTCH_OVEN_RATE: f32 = 48_000.0;
 
 /// `ProofChamberInstance::set_param`'s `algorithm` wire value for the FDN-8
-/// tank (`crates/proof-chamber/src/lib.rs`) — an engine whose damping curve
+/// tank — an engine whose damping curve
 /// `fdn_damping_version` really moves, unlike the default plate.
 const DUTCH_OVEN_FDN8: f32 = 1.0;
 
@@ -88,7 +88,7 @@ fn dutch_oven_render(
 /// of at most `run_frames`, the way the instance itself takes a block.
 ///
 /// The reference side of
-/// [`a_dutch_oven_body_renders_what_the_instance_renders_run_by_run`]: the
+/// the run-by-run body render spec: the
 /// instance is driven directly here, so what that spec compares is the
 /// body's splitting and copying against the instance's own output rather
 /// than one body against another.
@@ -389,9 +389,9 @@ fn a_dutch_oven_body_returns_finite_samples_from_a_poisoned_block() {
 /// The body renders and switches engines without allocating.
 ///
 /// The guard is the oracle, and it covers the two paths the callback takes:
-/// the render, and the writes. `algorithm` is the write that used to
-/// construct the engine it selected (#3307) and now selects one of the five
-/// the constructor already built; `freeze` and `shimmer` engage stages that
+/// the render, and the writes. `algorithm` selects one of the five engines
+/// the constructor already built;
+/// `freeze` and `shimmer` engage stages that
 /// keep state of their own; and every forwarded name is also recorded into
 /// the instance's parameter cache, whose backing store is taken at
 /// construction and which evicts rather than growing.
@@ -400,9 +400,9 @@ fn a_dutch_oven_body_returns_finite_samples_from_a_poisoned_block() {
 /// `freeze` and `fdn_damping_version` — are written and rendered once to
 /// warm *outside* the guard, the same discipline the reverb's own guards
 /// use before opening theirs (`guarded_run_after`,
-/// `crates/proof-chamber/tests/reverb_process_rt.rs`, eight blocks before
-/// the guarded loop): the constructor legitimately allocates every engine
-/// (ADR 0020), and building the writes' `Vec` allocates too, so both stay
+/// eight blocks before
+/// the guarded loop): the constructor legitimately allocates every engine,
+/// and building the writes' `Vec` allocates too, so both stay
 /// outside. This populates the parameter cache before the guard opens,
 /// which is what makes the switches inside it exercise
 /// `replay_cached_parameters` over a real cache rather than an empty one.

@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 /// Note-voices one hosted Fermenter can sound at once.
 ///
-/// The figure the web runtime builds its own instance with
-/// (`fermenterProcessor.ts`), so a strip that moves between the two runtimes
-/// steals voices at the same point rather than sounding different under load.
+/// The figure the web runtime builds its own instance with, so a strip that
+/// moves between the two runtimes steals voices at the same point rather than
+/// sounding different under load.
 pub(in crate::scheduler::devices) const FERMENTER_MAX_VOICES: u32 = 32;
 /// The Fermenter synthesizer, hosted as a built-in instrument body.
 ///
@@ -44,8 +44,7 @@ pub struct FermenterBody {
 
 impl FermenterBody {
     /// Build the instrument on the control thread — it allocates its voice
-    /// pool and its channel buffers, neither of which the audio thread may do
-    /// (ADR 0020).
+    /// pool and its channel buffers, neither of which the audio thread may do.
     pub(in crate::scheduler::devices) fn new(sample_rate: f32) -> Self {
         Self {
             instance: FermenterInstance::new(sample_rate, FERMENTER_MAX_VOICES),
@@ -352,10 +351,9 @@ impl Default for FermenterReading {
 /// the panel displays. One writer — a [`FermenterBody`] on the audio thread,
 /// after each complete 128-frame window it renders and when the command drain
 /// puts it into bypass — and any number of readers on the command thread
-/// ([`GraphRegistry::fermenter_readings`] in
-/// `crates/sourdaw-native/src/commands/graph.rs`). Atomics only: no lock a
+/// ([`GraphRegistry::fermenter_readings`]). Atomics only: no lock a
 /// callback could be made to wait on, and no allocation, because a publish
-/// happens inside the render callback (ADR 0020).
+/// happens inside the render callback.
 ///
 /// A read may tear across fields — a voice count beside a peak from the
 /// previous window. That is accepted rather than fenced, for the reason

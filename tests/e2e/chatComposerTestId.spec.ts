@@ -27,8 +27,8 @@ test.describe('Chat composer', () => {
     // itself stays enabled either way: it is disabled only while generating, so
     // deterministic commands run without a model. The general matrix has no
     // adapter and therefore proves the unavailable branch; the available branch
-    // is proven by browserAiAdmittedPresentation.spec.ts on the hardware leg,
-    // and runs here as well on a developer machine with a GPU.
+    // is proven on the hardware leg, and runs here as well on a developer
+    // machine with a GPU.
     test('reports local AI admission state and closes on toggle', async ({ page }, testInfo) => {
         const input = page.getByRole('textbox', { name: 'Chat message input', exact: true });
         await expect(input).toBeVisible();

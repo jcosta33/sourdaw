@@ -15,7 +15,7 @@ const LOOPBACK_REPLY = 'Loopback provider reply for the agent workspace proof.';
 /** Multi-action apply prompt planned through the admitted loopback provider to raise a confirmation proposal. */
 const PROMPT = 'create 3 audio tracks';
 
-/** `AgentApprovalSection.tsx` labels the card's commit control; the chat panel's own Confirm reads plain "Confirm". */
+/** The workspace card's commit control; the chat panel's own Confirm reads plain "Confirm". */
 const WORKSPACE_CONFIRM_NAME = 'Confirm agent actions';
 
 /** Bounded so a workspace that never hands focus on fails instead of walking the whole document forever. */
@@ -89,12 +89,11 @@ async function confirmFromWorkspace(page: Page, workspace: Locator, baseline: nu
     await expect(trackArmButtons(page)).toHaveCount(baseline + 3, { timeout: 20_000 });
 }
 
-// Both reference hosts the campaign names have to prove the agent workspace on
-// product surfaces alone. This is the standalone-browser half: the loopback
-// OpenAI-compatible provider is admitted through `configureCloudProvider`, the
-// proposal is raised from the chat composer, and every approval, comparison
-// and revert below is driven from the workspace's own controls. The packaged
-// Electron half lives in `scripts/proveDesktopAgentWorkspace.ts`.
+// Both reference hosts have to prove the agent workspace on product surfaces
+// alone. This is the standalone-browser half: the loopback OpenAI-compatible
+// provider is admitted through `configureCloudProvider`, the proposal is
+// raised from the chat composer, and every approval, comparison and revert
+// below is driven from the workspace's own controls.
 test.describe('Agent workspace over an admitted loopback provider', () => {
     let provider: LoopbackOpenAiProvider;
 
