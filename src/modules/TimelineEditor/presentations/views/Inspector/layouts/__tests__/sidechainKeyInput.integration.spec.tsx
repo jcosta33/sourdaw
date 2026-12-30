@@ -158,7 +158,7 @@ async function holdRootSnapshot(replaceRoot: boolean, removedTrackId?: string) {
                 },
                 snapshotTransaction,
             });
-            projectCrdtToStores();
+            trackStore.hydrate({ keepLocalRuntimeState: true });
         }
         if (replaceRoot) {
             const root = getCrdtDoc('root');
@@ -471,7 +471,8 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(projectedRoutes()).toEqual([routeB]);
         expect(select).toHaveValue('perc');
         expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Percussion (post-fader)');
-        const entries = undoStore.value?.past ?? [];
+        expect(undoStore.value?.past).toHaveLength(2);
+        const entries = actionHistoryStore.value?.entries ?? [];
         expect(entries).toHaveLength(2);
         const groupId = entries[0]?.groupId;
         expect(groupId).toEqual(expect.any(String));
