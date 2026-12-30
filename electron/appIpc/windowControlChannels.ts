@@ -1,5 +1,3 @@
-import type { Point } from 'electron';
-
 import {
     WINDOW_CLOSE_CHANNEL,
     WINDOW_IS_FULL_SCREEN_CHANNEL,
@@ -14,6 +12,7 @@ import { getWindowButtonPosition } from '../windowChrome.js';
 import { windowIsHidden, type WindowVisibilityTarget } from '../windowVisibility.js';
 
 import type { TrustGuard } from './inputs.js';
+import type { Point } from 'electron';
 
 /**
  * The slice of a `BrowserWindow` the window chrome drives, narrowed the same
