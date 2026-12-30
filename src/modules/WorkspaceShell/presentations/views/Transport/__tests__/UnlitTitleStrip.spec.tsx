@@ -39,7 +39,11 @@ describe('UnlitTitleStrip', () => {
         mocks.windowControlsOverlay = true;
         render(<UnlitTitleStrip />);
 
-        fireEvent.doubleClick(screen.getByTestId('unlit-title-strip'));
+        const strip = screen.getByTestId('unlit-title-strip');
+        expect(strip).toHaveClass('desktop-titlebar-region--overlay');
+        expect(strip).not.toHaveClass('desktop-titlebar-region--frameless');
+
+        fireEvent.doubleClick(strip);
 
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
         expect(mocks.toggleMaximize).not.toHaveBeenCalled();
@@ -51,9 +55,21 @@ describe('UnlitTitleStrip', () => {
 
         expect(await screen.findByRole('button', { name: 'Maximize window' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Close window' })).toBeInTheDocument();
+        const strip = screen.getByTestId('unlit-title-strip');
+        expect(strip).toHaveClass('desktop-titlebar-region--frameless');
+        expect(strip).not.toHaveClass('desktop-titlebar-region--overlay');
 
-        fireEvent.doubleClick(screen.getByTestId('unlit-title-strip'));
+        fireEvent.doubleClick(strip);
 
         expect(mocks.toggleMaximize).toHaveBeenCalledOnce();
+    });
+
+    it('does not maximize when a window button is double clicked', () => {
+        mocks.frameless = true;
+        render(<UnlitTitleStrip />);
+
+        fireEvent.doubleClick(screen.getByRole('button', { name: 'Close window' }));
+
+        expect(mocks.toggleMaximize).not.toHaveBeenCalled();
     });
 });

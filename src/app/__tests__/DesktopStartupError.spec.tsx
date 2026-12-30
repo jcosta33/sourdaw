@@ -33,4 +33,12 @@ describe('DesktopStartupError', () => {
 
         expect(container.querySelectorAll('[data-title-strip]')).toHaveLength(strips);
     });
+
+    it('marks its strip as a part the window can be dragged by', () => {
+        vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (X11; Linux) Electron/45.0.0');
+
+        const { container } = render(<DesktopStartupError onReload={vi.fn()} />);
+
+        expect(container.querySelector('[data-title-strip]')).toHaveClass('desktop-titlebar-region--frameless');
+    });
 });

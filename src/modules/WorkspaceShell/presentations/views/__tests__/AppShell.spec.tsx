@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createPortal } from 'react-dom';
@@ -54,6 +54,7 @@ const sidebarPanelActions = vi.hoisted(() => ({
     current: null as { revealDevice: (deviceId: string) => void } | null,
 }));
 const arrangementMinimumHeightMock = vi.hoisted(() => ({ value: 0 }));
+const branchManagerCrash = vi.hoisted(() => ({ enabled: false }));
 
 // Mock external dependencies
 vi.mock('#/infra/store/useStore', () => ({
@@ -220,7 +221,17 @@ vi.mock('#/modules/Collaboration/presentations/views', async (importOriginal) =>
 }));
 
 vi.mock('#/modules/CrdtDocument/presentations/views', () => ({
-    BranchManagerDialog: () => <div data-testid="branch-manager">Branch Manager</div>,
+    BranchManagerDialog: () => {
+        if (branchManagerCrash.enabled) {
+            throw new Error('Branch manager failed to draw');
+        }
+
+        return <div data-testid="branch-manager">Branch Manager</div>;
+    },
+}));
+
+vi.mock('../Transport/UnlitTitleStrip', () => ({
+    UnlitTitleStrip: () => <div data-testid="title-strip" />,
 }));
 
 vi.mock('#/modules/Fermenter/presentations/views', async (importOriginal) => ({
@@ -299,7 +310,12 @@ vi.mock('../LaunchScreen', () => ({
 }));
 
 vi.mock('../../components/ProjectLoadingOverlay', () => ({
-    ProjectLoadingOverlay: () => <div data-testid="project-loading-overlay">Project Loading</div>,
+    ProjectLoadingOverlay: ({ titleStrip }: { titleStrip?: ReactNode }) => (
+        <div data-testid="project-loading-overlay">
+            {titleStrip}
+            Project Loading
+        </div>
+    ),
 }));
 
 // The real ones render null when idle, which cannot answer "where in the tree
@@ -464,6 +480,7 @@ describe('AppShell', () => {
         elasticEditorPanelMock.mockImplementation(() => <div data-testid="elastic-panel">Elastic</div>);
         projectState = createProjectState();
         projectLoadFailureState = null;
+        branchManagerCrash.enabled = false;
         alphaNoticeDismissed = true;
         onboardingState = defaultOnboardingState;
         trackStoreState = { tracks: [], selectedTrackId: null, ghostClips: [] };
@@ -1868,6 +1885,37 @@ describe('AppShell', () => {
             // pending confirm can never be answered.
             expect(screen.getByTestId('app-shell')).not.toContainElement(screen.getByTestId('notification-toast'));
             expect(screen.getByTestId('app-shell')).not.toContainElement(screen.getByTestId('confirm-dialog-host'));
+        });
+
+        it('gives the loading overlay the strip that moves the window', () => {
+            projectState = createProjectState({ initialized: false, loading: true });
+
+            render(<AppShell>Content</AppShell>);
+
+            const overlay = screen.getByTestId('project-loading-overlay');
+            expect(overlay).toContainElement(screen.getByTestId('title-strip'));
+        });
+
+        it('gives the failure surface the strip that moves the window', () => {
+            projectState = createProjectState({ initialized: true, loading: false });
+            projectLoadFailureState = { message: 'gone', projectName: 'Half Finished Song' };
+
+            render(<AppShell>Content</AppShell>);
+
+            expect(screen.getByRole('alertdialog')).toContainElement(screen.getByTestId('title-strip'));
+        });
+
+        it('gives a crashed branch manager screen the strip that moves the window', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            onTestFinished(() => consoleError.mockRestore());
+            branchManagerCrash.enabled = true;
+            workspaceState = createWorkspaceState({ branchManagerOpen: true });
+            vi.mocked(useWorkspaceState).mockImplementation(() => workspaceState);
+
+            render(<AppShell>Content</AppShell>);
+
+            expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument();
+            expect(screen.getByTestId('title-strip')).toBeInTheDocument();
         });
 
         it('shows no failure surface on an ordinary load', () => {

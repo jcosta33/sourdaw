@@ -19,6 +19,13 @@ describe('ProjectLoadingOverlay', () => {
         expect(container.querySelector('p')).toHaveAttribute('aria-hidden', 'true');
     });
 
+    it('carries the strip that moves the window inside the status it announces', () => {
+        render(<ProjectLoadingOverlay titleStrip={<div data-testid="title-strip" />} />);
+
+        const status = screen.getByRole('status', { name: 'Loading project' });
+        expect(status).toContainElement(screen.getByTestId('title-strip'));
+    });
+
     it('moves focus off a previously focused control onto the overlay on mount', () => {
         const trigger = document.createElement('button');
         trigger.textContent = 'Previous focus';
