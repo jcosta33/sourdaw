@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -75,30 +75,22 @@ function getDevice(deviceId: string) {
     return device;
 }
 
-function openPresetMenu(): HTMLElement {
-    const trigger = within(screen.getByRole('group', { name: 'Preset selector' })).getByRole('button', {
-        expanded: false,
-    });
-    fireEvent.click(trigger);
-    expect(screen.getByRole('listbox', { name: 'Crust presets' })).toBeVisible();
-    return trigger;
-}
-
-function openTargetMenu(): HTMLElement {
-    const trigger = within(screen.getByRole('group', { name: 'Target selector' })).getByRole('button', {
-        expanded: false,
-    });
-    fireEvent.click(trigger);
-    expect(screen.getByRole('listbox', { name: 'Streaming loudness targets' })).toBeVisible();
-    return trigger;
-}
-
-function presetTrigger(): HTMLElement {
-    return within(screen.getByRole('group', { name: 'Preset selector' })).getByRole('button');
+function shownPreset(): HTMLElement {
+    return screen.getByRole('group', { name: 'Preset' });
 }
 
 function targetTrigger(): HTMLElement {
-    return within(screen.getByRole('group', { name: 'Target selector' })).getByRole('button');
+    return screen.getByRole('button', { name: /^Loudness target:/ });
+}
+
+function openPresetMenu(): void {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Presets' }), { key: 'Enter' });
+    expect(screen.getByRole('menu', { name: 'Presets' })).toBeVisible();
+}
+
+function openTargetMenu(): void {
+    fireEvent.keyDown(targetTrigger(), { key: 'Enter' });
+    expect(screen.getByRole('menu', { name: /^Loudness target:/ })).toBeVisible();
 }
 
 function simulateReload(deviceId = 'a'): void {
@@ -204,10 +196,10 @@ describe('Crust preset name and loudness target persistence across reload', () =
     it('restores Loud Club preset name and parameters after save/reload and remount', async () => {
         render(<CrustPanel deviceId="a" />);
         openPresetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Loud Club/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Loud Club/ }));
 
         await waitFor(() => {
-            expect(presetTrigger()).toHaveTextContent('Loud Club');
+            expect(shownPreset()).toHaveTextContent('Loud Club');
         });
         expect(getDevice('a').deviceState).toMatchObject({
             version: 1,
@@ -221,7 +213,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
 
         simulateReload('a');
 
-        expect(presetTrigger()).toHaveTextContent('Loud Club');
+        expect(shownPreset()).toHaveTextContent('Loud Club');
         expect(getCrustState('a').patch).toMatchObject({
             name: 'Loud Club',
             algorithm: 'aggressive',
@@ -235,19 +227,19 @@ describe('Crust preset name and loudness target persistence across reload', () =
     it('restores Broadcast EBU R128 preset name and loudness target after save/reload and remount', async () => {
         render(<CrustPanel deviceId="a" />);
         openPresetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Broadcast EBU R128/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Broadcast EBU R128/ }));
 
         await waitFor(() => {
-            expect(presetTrigger()).toHaveTextContent('Broadcast EBU R128');
+            expect(shownPreset()).toHaveTextContent('Broadcast EBU R128');
             expect(targetTrigger()).toHaveTextContent('EBU R128');
-            expect(targetTrigger()).toHaveTextContent('-23 LUFS');
+            expect(targetTrigger()).toHaveAccessibleName('Loudness target: EBU R128, -23 LUFS');
         });
 
         simulateReload('a');
 
-        expect(presetTrigger()).toHaveTextContent('Broadcast EBU R128');
+        expect(shownPreset()).toHaveTextContent('Broadcast EBU R128');
         expect(targetTrigger()).toHaveTextContent('EBU R128');
-        expect(targetTrigger()).toHaveTextContent('-23 LUFS');
+        expect(targetTrigger()).toHaveAccessibleName('Loudness target: EBU R128, -23 LUFS');
         expect(getCrustState('a').patch).toMatchObject({
             name: 'Broadcast EBU R128',
             streamingPreset: 'ebu_r128',
@@ -261,7 +253,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
     it('persists manual Amazon Music and Custom target selections across reload', async () => {
         render(<CrustPanel deviceId="a" />);
         openTargetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
 
         await waitFor(() => {
             expect(getDevice('a').deviceState?.data.streamingPreset).toBe('amazon');
@@ -272,14 +264,14 @@ describe('Crust preset name and loudness target persistence across reload', () =
         simulateReload('a');
 
         expect(targetTrigger()).toHaveTextContent('Amazon Music');
-        expect(targetTrigger()).toHaveTextContent('-14 LUFS');
+        expect(targetTrigger()).toHaveAccessibleName('Loudness target: Amazon Music, -14 LUFS');
         expect(getCrustState('a').patch).toMatchObject({
             streamingPreset: 'amazon',
             ceiling: -2,
         });
 
         openTargetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Custom/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Custom/ }));
 
         await waitFor(() => {
             expect(getDevice('a').deviceState?.data.streamingPreset).toBe('custom');
@@ -298,7 +290,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
     it('undoes and redoes factory preset metadata while preserving later disclosure edits and sparse footprint', async () => {
         render(<CrustPanel deviceId="a" />);
         openTargetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
 
         await waitFor(() => {
             expect(getDevice('a').deviceState?.data.streamingPreset).toBe('amazon');
@@ -307,9 +299,9 @@ describe('Crust preset name and loudness target persistence across reload', () =
         expect(Object.hasOwn(getDevice('a').parameterValues, 'attackAuto')).toBe(false);
 
         openPresetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Broadcast EBU R128/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Broadcast EBU R128/ }));
         await waitFor(() => {
-            expect(presetTrigger()).toHaveTextContent('Broadcast EBU R128');
+            expect(shownPreset()).toHaveTextContent('Broadcast EBU R128');
             expect(getDevice('a').deviceState?.data.streamingPreset).toBe('ebu_r128');
         });
 
@@ -373,9 +365,9 @@ describe('Crust preset name and loudness target persistence across reload', () =
         expect(getDevice('a').deviceState).toBeUndefined();
 
         openPresetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Loud Club/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Loud Club/ }));
         await waitFor(() => {
-            expect(presetTrigger()).toHaveTextContent('Loud Club');
+            expect(shownPreset()).toHaveTextContent('Loud Club');
             expect(getDevice('a').deviceState).toEqual({
                 version: 1,
                 data: { presetName: 'Loud Club', streamingPreset: 'spotify' },
@@ -384,7 +376,8 @@ describe('Crust preset name and loudness target persistence across reload', () =
 
         await act(() => undo());
         expect(Object.hasOwn(getDevice('a'), 'deviceState')).toBe(false);
-        expect(presetTrigger()).toHaveTextContent('Init');
+        expect(shownPreset()).toHaveTextContent('Custom');
+        expect(getCrustState('a').patch.name).toBe('Init');
         expect(targetTrigger()).toHaveTextContent('Spotify / Apple Music');
     });
 
@@ -413,10 +406,11 @@ describe('Crust preset name and loudness target persistence across reload', () =
         ]);
         render(<CrustPanel deviceId="a" />);
         expect(targetTrigger()).toHaveTextContent('YouTube');
-        expect(presetTrigger()).toHaveTextContent('Init');
+        expect(shownPreset()).toHaveTextContent('Custom');
+        expect(getCrustState('a').patch.name).toBe('Init');
 
         openPresetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Broadcast EBU R128/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Broadcast EBU R128/ }));
         await waitFor(() => {
             expect(undoHistoryStore.value?.past).toHaveLength(1);
             expect(getDevice('a').deviceState).toEqual({
@@ -435,7 +429,8 @@ describe('Crust preset name and loudness target persistence across reload', () =
             data: { disclosureTier: 'shape', streamingPreset: 'youtube' },
         });
         expect(targetTrigger()).toHaveTextContent('YouTube');
-        expect(presetTrigger()).toHaveTextContent('Init');
+        expect(shownPreset()).toHaveTextContent('Custom');
+        expect(getCrustState('a').patch.name).toBe('Init');
 
         await act(() => redo());
         expect(getDevice('a').deviceState).toEqual({
@@ -447,7 +442,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
             },
         });
         expect(targetTrigger()).toHaveTextContent('EBU R128');
-        expect(presetTrigger()).toHaveTextContent('Broadcast EBU R128');
+        expect(shownPreset()).toHaveTextContent('Broadcast EBU R128');
     });
 
     it('falls back safely and refuses edits when deviceState version is unsupported (99)', async () => {
@@ -474,11 +469,12 @@ describe('Crust preset name and loudness target persistence across reload', () =
         ]);
         render(<CrustPanel deviceId="a" />);
 
-        expect(presetTrigger()).toHaveTextContent('Init');
+        expect(shownPreset()).toHaveTextContent('Custom');
+        expect(getCrustState('a').patch.name).toBe('Init');
         expect(targetTrigger()).toHaveTextContent('Spotify / Apple Music');
 
         openTargetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
         await waitFor(() => {
             expect(notifications).toEqual(
                 expect.arrayContaining([
@@ -528,7 +524,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
         ]);
         render(<CrustPanel deviceId="a" />);
 
-        expect(presetTrigger()).toHaveTextContent('Init');
+        expect(shownPreset()).toHaveTextContent('Custom');
         expect(targetTrigger()).toHaveTextContent('Spotify / Apple Music');
         expect(getCrustState('a').patch).toMatchObject({
             name: 'Init',
@@ -540,7 +536,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
     it('keeps two Crust instances isolated across preset/target edits and reload', async () => {
         const viewA = render(<CrustPanel deviceId="a" />);
         openPresetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Loud Club/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Loud Club/ }));
         await waitFor(() => {
             expect(getDevice('a').deviceState?.data.presetName).toBe('Loud Club');
         });
@@ -548,19 +544,20 @@ describe('Crust preset name and loudness target persistence across reload', () =
 
         const viewB = render(<CrustPanel deviceId="b" />);
         openTargetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
         await waitFor(() => {
             expect(getDevice('b').deviceState?.data.streamingPreset).toBe('amazon');
         });
         viewB.unmount();
 
         simulateReload('a');
-        expect(presetTrigger()).toHaveTextContent('Loud Club');
+        expect(shownPreset()).toHaveTextContent('Loud Club');
         expect(targetTrigger()).toHaveTextContent('Spotify / Apple Music');
         cleanup();
 
         simulateReload('b');
-        expect(presetTrigger()).toHaveTextContent('Init');
+        expect(shownPreset()).toHaveTextContent('Custom');
+        expect(getCrustState('b').patch.name).toBe('Init');
         expect(targetTrigger()).toHaveTextContent('Amazon Music');
     });
 
@@ -587,7 +584,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
         render(<CrustPanel deviceId="a" />);
 
         openTargetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
 
         await waitFor(() => {
             expect(notifications).toEqual(
@@ -615,9 +612,9 @@ describe('Crust preset name and loudness target persistence across reload', () =
         await entered.promise;
 
         openTargetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
         openTargetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /YouTube/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /YouTube/ }));
 
         release.resolve();
         await blocker;
@@ -642,7 +639,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
         await entered.promise;
 
         openTargetMenu();
-        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
 
         view.rerender(<CrustPanel deviceId="b" />);
 

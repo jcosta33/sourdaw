@@ -9,9 +9,9 @@ async function add_track(page: import('@playwright/test').Page, kind: string): P
     await page.getByRole('option', { name: `Add ${kind} Track` }).click();
 }
 
-// Crust preset selector: the preset dropdown loads a factory preset patch.
-// Selecting a different preset changes the patch name (observable as the
-// preset button's label text). No E2E covers this.
+// Crust preset selector: the Presets key's list loads a factory preset patch.
+// Selecting a different preset changes the patch name, observable as the name
+// in the window row's preset slot.
 test.describe('Crust preset selection — patch name changes', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -31,43 +31,22 @@ test.describe('Crust preset selection — patch name changes', () => {
     test('selecting a different preset changes the patch name readout', async ({ page }) => {
         // The preset button is the one with aria-haspopup="listbox" that also
         // contains the preset name (NOT the streaming-target one).
-        // The preset dropdown trigger shows the current patch name.
-        const presetTrigger = page
-            .locator('button[aria-haspopup="listbox"]')
-            .filter({ hasText: /Crust presets/i })
-            .first();
-        // If the trigger isn't found by that filter, try the first listbox button.
-        const trigger =
-            (await presetTrigger.count()) > 0 ? presetTrigger : page.locator('button[aria-haspopup="listbox"]').first();
-        await expect(trigger).toBeVisible({ timeout: 5000 });
-        const nameBefore = (await trigger.innerText()).trim();
+        const preset = page.getByRole('dialog', { name: 'Crust' }).getByRole('group', { name: 'Preset', exact: true });
+        await expect(preset).toBeVisible({ timeout: 5000 });
+        const nameBefore = (await preset.innerText()).trim();
 
-        // Open the preset listbox.
-        await trigger.click();
-        await page.waitForTimeout(300);
+        await page.getByRole('button', { name: 'Presets', exact: true }).click();
+        const menu = page.getByRole('menu', { name: 'Presets' });
+        await expect(menu).toBeVisible({ timeout: 5000 });
+        await expect(menu.getByRole('menuitemradio')).toHaveCount(8);
 
-        const listbox = page.getByRole('listbox', { name: 'Crust presets' });
-        await expect(listbox).toBeVisible({ timeout: 5000 });
+        // A preset other than the one the window already names.
+        const choice = menu.getByRole('menuitemradio', { checked: false }).first();
+        const chosenName = (await choice.innerText()).trim();
+        expect(chosenName).not.toBe(nameBefore);
+        await choice.click();
 
-        // Select the first option whose title differs from the current name.
-        const options = listbox.getByRole('option');
-        const optCount = await options.count();
-        expect(optCount).toBeGreaterThanOrEqual(2);
-
-        let selected = false;
-        for (let i = 0; i < optCount && !selected; i += 1) {
-            const opt = options.nth(i);
-            const isActive = await opt.getAttribute('aria-selected');
-            if (isActive !== 'true') {
-                await opt.click();
-                await page.waitForTimeout(400);
-                selected = true;
-            }
-        }
-        expect(selected).toBe(true);
-
-        // The trigger's text changed — a real preset swap.
-        const nameAfter = (await trigger.innerText()).trim();
-        expect(nameAfter).not.toBe(nameBefore);
+        // The slot's name changed to the chosen preset: a real preset swap.
+        await expect(preset).toHaveText(chosenName);
     });
 });

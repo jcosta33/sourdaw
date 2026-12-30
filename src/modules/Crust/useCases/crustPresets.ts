@@ -78,6 +78,12 @@ export const CRUST_PRESETS: CrustPreset[] = [
     }),
 ];
 
+/** The presets under their categories, which is the order they are listed and stepped through in. */
+export const CRUST_PRESET_GROUPS = [...new Set(CRUST_PRESETS.map((entry) => entry.category))].map((category) => ({
+    category,
+    presets: CRUST_PRESETS.filter((entry) => entry.category === category),
+}));
+
 export function getCrustFactoryPreset(presetId: string): CrustPreset | undefined {
     return CRUST_PRESETS.find((preset) => preset.id === presetId);
 }

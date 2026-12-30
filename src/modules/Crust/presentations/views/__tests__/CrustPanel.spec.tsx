@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { CRUST_OVERSAMPLE_FACTORS, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
@@ -19,6 +19,11 @@ const useCaseMocks = vi.hoisted(() => ({
     setCrustParamWithAudio: vi.fn(),
     hydrateCrustPatchFromProject: vi.fn(),
     useCrustMeters: vi.fn(),
+    setCrustStreamingPreset: vi.fn(),
+}));
+
+vi.mock('../../../useCases/setCrustStreamingPreset', () => ({
+    setCrustStreamingPreset: useCaseMocks.setCrustStreamingPreset,
 }));
 
 vi.mock('../../../useCases/crustParamBridge/setCrustParamWithAudio', () => ({
@@ -91,44 +96,88 @@ describe('CrustPanel', () => {
         crustMeterStore.set({});
     });
 
-    it.each([
-        ['Preset', 'Crust presets'],
-        ['Target', 'Streaming loudness targets'],
-    ])('closes %s on the first Escape and returns focus before the host handles another', (label, menu) => {
-        const outerEscape = vi.fn();
-        render(
-            <div onKeyDown={(event) => event.key === 'Escape' && outerEscape()}>
-                <CrustPanel deviceId="crust-1" />
-            </div>
-        );
-        const trigger = screen.getByRole('button', { name: new RegExp(label) });
-        fireEvent.click(trigger);
-        const option = screen.getByRole('listbox', { name: menu }).querySelector<HTMLElement>('[role="option"]');
-        expect(option).not.toBeNull();
-        act(() => option!.focus());
-        expect(option).toHaveFocus();
-        fireEvent.keyDown(option!, { key: 'Escape' });
-        expect(screen.queryByRole('listbox', { name: menu })).not.toBeInTheDocument();
-        expect(trigger).toHaveFocus();
-        expect(outerEscape).not.toHaveBeenCalled();
-        fireEvent.keyDown(trigger, { key: 'Escape' });
-        expect(outerEscape).toHaveBeenCalledTimes(1);
+    it.each(['Presets', 'Loudness target: Spotify / Apple Music, -14 LUFS'])(
+        'closes the %s menu on the first Escape and returns focus before the host handles another',
+        async (name) => {
+            const outerEscape = vi.fn();
+            render(
+                <div onKeyDown={(event) => event.key === 'Escape' && outerEscape()}>
+                    <CrustPanel deviceId="crust-1" />
+                </div>
+            );
+            const trigger = screen.getByRole('button', { name });
+            act(() => trigger.focus());
+            fireEvent.keyDown(trigger, { key: 'Enter' });
+            const [option] = within(screen.getByRole('menu', { name })).getAllByRole('menuitemradio');
+            act(() => option?.focus());
+            expect(option).toHaveFocus();
+
+            fireEvent.keyDown(screen.getByRole('menu', { name }), { key: 'Escape' });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            await waitFor(() => expect(trigger).toHaveFocus());
+            expect(outerEscape).not.toHaveBeenCalled();
+            fireEvent.keyDown(trigger, { key: 'Escape' });
+            expect(outerEscape).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    it.each(['Presets', 'Loudness target: Spotify / Apple Music, -14 LUFS'])(
+        'keeps the focus inside the open %s menu',
+        (name) => {
+            render(<CrustPanel deviceId="crust-1" />);
+            const reset = screen.getByRole('button', { name: 'Reset' });
+            fireEvent.keyDown(screen.getByRole('button', { name }), { key: 'Enter' });
+            const menu = screen.getByRole('menu', { name });
+
+            act(() => reset.focus());
+
+            expect(menu.contains(document.activeElement)).toBe(true);
+        }
+    );
+
+    it('writes the chosen target’s true peak to the ceiling once, after the target is accepted', async () => {
+        const start = vi.fn(() => 1);
+        const change = vi.fn(() => Promise.resolve());
+        vi.spyOn(gestureUseCase, 'createCrustParameterGesture').mockReturnValueOnce({
+            start,
+            change,
+            isCurrent: () => true,
+            settle: () => Promise.resolve(),
+            cancel: () => undefined,
+            dispose: () => undefined,
+        });
+        useCaseMocks.setCrustStreamingPreset.mockResolvedValue(true);
+        render(<CrustPanel deviceId="crust-1" />);
+
+        fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Amazon Music/ }));
+
+        await waitFor(() => expect(change).toHaveBeenCalledExactlyOnceWith('ceiling', -2, false, true));
+        expect(start).toHaveBeenCalledExactlyOnceWith('ceiling');
+        expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'amazon');
     });
 
-    it.each([
-        ['Preset', 'Crust presets'],
-        ['Target', 'Streaming loudness targets'],
-    ])('closes %s when focus leaves its selector', (label, menu) => {
+    it('leaves the ceiling alone for the Custom target', async () => {
+        const change = vi.fn(() => Promise.resolve());
+        vi.spyOn(gestureUseCase, 'createCrustParameterGesture').mockReturnValueOnce({
+            start: () => 1,
+            change,
+            isCurrent: () => true,
+            settle: () => Promise.resolve(),
+            cancel: () => undefined,
+            dispose: () => undefined,
+        });
+        useCaseMocks.setCrustStreamingPreset.mockResolvedValue(true);
         render(<CrustPanel deviceId="crust-1" />);
-        const trigger = screen.getByRole('button', { name: new RegExp(label) });
-        act(() => trigger.focus());
-        fireEvent.click(trigger);
-        const option = screen.getByRole('listbox', { name: menu }).querySelector<HTMLElement>('[role="option"]');
-        expect(option).not.toBeNull();
-        act(() => option!.focus());
-        expect(screen.getByRole('listbox', { name: menu })).toBeInTheDocument();
-        act(() => screen.getByRole('button', { name: 'Reset' }).focus());
-        expect(screen.queryByRole('listbox', { name: menu })).not.toBeInTheDocument();
+
+        fireEvent.keyDown(screen.getByRole('button', { name: /^Loudness target:/ }), { key: 'Enter' });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitemradio', { name: /Custom/ }));
+        });
+
+        expect(useCaseMocks.setCrustStreamingPreset).toHaveBeenCalledExactlyOnceWith('crust-1', 'custom');
+        expect(change).not.toHaveBeenCalled();
     });
 
     it('forwards the store meter floor (-100) for input/output verbatim', () => {
@@ -240,25 +289,40 @@ describe('CrustPanel', () => {
     it('opens in Limiter and keeps the selected section through patch and meter updates', () => {
         crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 5 }) };
         const panel = render(<CrustPanel deviceId="crust-1" />);
+        expect(screen.getByRole('tab', { name: 'Limiter' })).toHaveAttribute('aria-selected', 'true');
         const selector = screen.getByRole('combobox', { name: 'Crust section' });
         expect(selector).toHaveValue('Limiter');
         expect(screen.getByRole('switch', { name: 'Attack auto' })).toBeVisible();
 
-        fireEvent.change(selector, { target: { value: 'Routing' } });
-        expect(screen.getByRole('button', { name: '3band' })).toBeVisible();
+        fireEvent.change(selector, { target: { value: 'Saturation' } });
+        expect(screen.getByRole('switch', { name: 'Saturation' })).toBeVisible();
         expect(screen.queryByRole('switch', { name: 'Attack auto' })).toBeNull();
 
         crustInstancesForTest = { 'crust-1': instanceWith({ uiLevel: 1, name: 'Punchy Bus' }) };
         useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -7 });
         panel.rerender(<CrustPanel deviceId="crust-1" />);
-        expect(selector).toHaveValue('Routing');
-        expect(screen.getByRole('button', { name: '3band' })).toBeVisible();
-        expect(screen.getByRole('button', { name: 'Style LOUD' })).toBeVisible();
-        expect(screen.getByRole('group', { name: 'Limiter style' })).toBeVisible();
+        expect(selector).toHaveValue('Saturation');
+        expect(screen.getByRole('switch', { name: 'Saturation' })).toBeVisible();
         expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Input gain' })).toBeVisible();
         expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toBeVisible();
         expect(screen.getByRole('button', { name: 'True peak' })).toBeVisible();
+        expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
+    });
+
+    it('keeps the Routing view through patch and meter updates', () => {
+        const panel = render(<CrustPanel deviceId="crust-1" />);
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
+        crustInstancesForTest = { 'crust-1': instanceWith({ style: 'loud' }) };
+        useCaseMocks.useCrustMeters.mockReturnValue({ ...INITIAL_METERS, lufsShortTerm: -9 });
+        panel.rerender(<CrustPanel deviceId="crust-1" />);
+
+        expect(screen.getByRole('tab', { name: 'Routing' })).toHaveAttribute('aria-selected', 'true');
+        const view = within(screen.getByRole('tabpanel', { name: 'Routing' }));
+        expect(view.getByRole('button', { name: 'Loud' })).toHaveAttribute('aria-pressed', 'true');
+        expect(view.getByRole('group', { name: 'Bands' })).toBeVisible();
+        expect(screen.queryByRole('slider', { name: 'Input gain' })).toBeNull();
         expect(useCaseMocks.setCrustParamWithAudio).not.toHaveBeenCalled();
     });
 

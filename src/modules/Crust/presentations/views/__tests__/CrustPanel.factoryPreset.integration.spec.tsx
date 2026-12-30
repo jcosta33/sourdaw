@@ -1,5 +1,5 @@
 import { getObjectId } from '@automerge/automerge';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -39,7 +39,7 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
-import { crustMeterStore, crustStore } from '../../../stores/crustStore';
+import { crustMeterStore, crustStore, getCrustState } from '../../../stores/crustStore';
 import { selectCrustFactoryPreset } from '../../../useCases/selectCrustFactoryPreset';
 import { CrustPanel } from '../CrustPanel';
 
@@ -106,12 +106,13 @@ function expectEngine(values: Record<string, number>): void {
     updateDeviceParameters.mockClear();
 }
 function openPreset(): HTMLElement {
-    const trigger = within(screen.getByRole('group', { name: 'Preset selector' })).getByRole('button', {
-        expanded: false,
-    });
-    fireEvent.click(trigger);
-    expect(screen.getByRole('listbox', { name: 'Crust presets' })).toBeVisible();
+    const trigger = screen.getByRole('button', { name: 'Presets' });
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(screen.getByRole('menu', { name: 'Presets' })).toBeVisible();
     return trigger;
+}
+function shownPreset(): HTMLElement {
+    return screen.getByRole('group', { name: 'Preset' });
 }
 async function queueSelection(change: (transaction: object) => void): Promise<void> {
     const entered = Promise.withResolvers<object>();
@@ -215,26 +216,28 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(before.devices[0]!.parameterValues).not.toHaveProperty('attackAuto');
         const section = screen.getByRole('combobox', { name: 'Crust section' });
         expect(section).toHaveValue('Limiter');
-        fireEvent.change(section, { target: { value: 'Routing' } });
-        expect(section).toHaveValue('Routing');
+        fireEvent.change(section, { target: { value: 'Saturation' } });
+        expect(section).toHaveValue('Saturation');
         const ceiling = screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' });
         expect(ceiling).toHaveValue(-1.5);
+        // The saved name is still Init, but these settings are no longer what Init stands for.
+        expect(shownPreset()).toHaveTextContent('Custom');
+        expect(getCrustState('a').patch.name).toBe('Init');
         const trigger = openPreset();
-        expect(trigger).toHaveTextContent('Init');
-        const option = screen.getByRole('option', { name: /Punchy Bus/ });
-        option.focus();
+        const option = screen.getByRole('menuitemradio', { name: /Punchy Bus/ });
+        act(() => option.focus());
         fireEvent.keyDown(option, { key: 'Escape' });
-        expect(trigger).toHaveFocus();
-        expect(screen.queryByRole('listbox', { name: 'Crust presets' })).not.toBeInTheDocument();
+        await waitFor(() => expect(trigger).toHaveFocus());
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         openPreset();
-        fireEvent.click(screen.getByRole('option', { name: /Punchy Bus/ }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: /Punchy Bus/ }));
         await waitFor(() => {
             expect(undoHistoryStore.value?.past).toHaveLength(2);
             expect(trigger).toHaveFocus();
         });
         const after = structuredClone(rawTrack());
         expect(ceiling).toHaveValue(-0.3);
-        expect(trigger).toHaveTextContent('Punchy Bus');
+        expect(shownPreset()).toHaveTextContent('Punchy Bus');
         expect(after.devices[0]!.parameterValues).toEqual(PUNCHY);
         expect(after.devices[0]!.deviceState).toEqual({
             version: 1,
@@ -247,7 +250,7 @@ describe('Crust factory preset history on the mounted panel', () => {
         });
         expect(after.devices[1]).toEqual(before.devices[1]);
         expect(trackStore.value?.tracks[0]).toEqual(after);
-        expect(section).toHaveValue('Routing');
+        expect(section).toHaveValue('Saturation');
         expect(undoHistoryStore.value?.past).toMatchObject([
             { action: { type: 'renameTrack' } },
             {
@@ -260,7 +263,9 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(rawTrack()).toEqual(before);
         expect(trackStore.value?.tracks[0]).toEqual(before);
         expect(ceiling).toHaveValue(-1.5);
-        expect(trigger).toHaveTextContent('Init');
+        expect(shownPreset()).toHaveTextContent('Custom');
+        expect(getCrustState('a').patch.name).toBe('Init');
+        expect(trigger).toHaveFocus();
         expect(Object.hasOwn(rawTrack().devices[0]!.parameterValues, 'attackAuto')).toBe(false);
         expect(Object.hasOwn(trackStore.value!.tracks[0]!.devices[0]!.parameterValues, 'attackAuto')).toBe(false);
         expectEngine(BEFORE_RUNTIME);
@@ -268,12 +273,33 @@ describe('Crust factory preset history on the mounted panel', () => {
         expect(rawTrack()).toEqual(after);
         expect(trackStore.value?.tracks[0]).toEqual(after);
         expect(ceiling).toHaveValue(-0.3);
-        expect(trigger).toHaveTextContent('Punchy Bus');
-        expect(section).toHaveValue('Routing');
+        expect(shownPreset()).toHaveTextContent('Punchy Bus');
+        expect(section).toHaveValue('Saturation');
         expectEngine(PUNCHY);
         await act(() => undo());
         await act(() => undo());
         expect(rawTrack().name).toBe('Master');
+    });
+    it('steps from the title row to the next listed preset as one undoable edit', async () => {
+        render(<CrustPanel deviceId="a" />);
+        const before = structuredClone(rawTrack());
+        const next = screen.getByRole('button', { name: 'Next preset' });
+        act(() => next.focus());
+
+        fireEvent.click(next);
+
+        await waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        // The saved name is unlisted, so a step forward enters at the top of the list.
+        expect(shownPreset()).toHaveTextContent('Transparent Master');
+        expect(undoHistoryStore.value?.past).toMatchObject([
+            { action: { type: 'setCrustFactoryPreset', payload: { presetId: 'transparent-master' } } },
+        ]);
+
+        await act(() => undo());
+
+        expect(rawTrack()).toEqual(before);
+        expect(shownPreset()).toHaveTextContent('Custom');
+        expect(next).toHaveFocus();
     });
     it('reasserts an already selected preset without another project write or history entry', async () => {
         await selectCrustFactoryPreset('a', 'punchy-bus');

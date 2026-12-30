@@ -1,7 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { DawPluginChoiceRow } from '../DawPluginChoiceRow';
 import { DawUtilityListRow } from '../DawUtilityListRow';
 
 describe('DawUtilityListRow — title and subtitle', () => {
@@ -49,50 +48,5 @@ describe('DawUtilityListRow — onPress (interactive vs non-interactive)', () =>
         render(<DawUtilityListRow title="X" onPress={onPress} />);
         fireEvent.click(screen.getByRole('button'));
         expect(onPress).toHaveBeenCalledTimes(1);
-    });
-});
-
-describe('DawPluginChoiceRow — title and detail', () => {
-    it('renders title text', () => {
-        render(<DawPluginChoiceRow title="Reverb" />);
-        expect(screen.getByText('Reverb')).toBeInTheDocument();
-    });
-
-    it('renders detail with an opaque semantic foreground', () => {
-        render(<DawPluginChoiceRow title="Reverb" detail="Hall" />);
-        const detail = screen.getByText('Hall');
-        expect(detail).toBeInTheDocument();
-        expect(detail).toHaveClass('text-muted-foreground');
-        expect(detail.className).not.toMatch(/text-muted-foreground\//u);
-    });
-
-    it('renders subtitle when provided', () => {
-        render(<DawPluginChoiceRow title="Reverb" subtitle="Long decay" />);
-        expect(screen.getByText('Long decay')).toBeInTheDocument();
-    });
-});
-
-describe('DawPluginChoiceRow — active state and onPress', () => {
-    it('active=true adds active class', () => {
-        const { container } = render(<DawPluginChoiceRow title="X" active />);
-        expect(container.firstChild).toHaveProperty('className');
-        expect((container.firstChild as HTMLElement).className).toContain('bg-white');
-    });
-
-    it('renders a button when onPress is provided', () => {
-        render(<DawPluginChoiceRow title="X" onPress={vi.fn()} />);
-        expect(screen.getByRole('button')).toBeInTheDocument();
-    });
-
-    it('fires onPress when clicked', () => {
-        const onPress = vi.fn();
-        render(<DawPluginChoiceRow title="X" onPress={onPress} />);
-        fireEvent.click(screen.getByRole('button'));
-        expect(onPress).toHaveBeenCalledTimes(1);
-    });
-
-    it('passes through aria-label', () => {
-        render(<DawPluginChoiceRow title="X" aria-label="Choose reverb" onPress={vi.fn()} />);
-        expect(screen.getByRole('button')).toHaveAttribute('aria-label', 'Choose reverb');
     });
 });

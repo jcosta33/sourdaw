@@ -115,6 +115,16 @@ function selectSection(name: string): void {
     expect(selector).toHaveValue(name);
 }
 
+function selectView(name: 'Limiter' | 'Routing'): void {
+    const tab = screen.getByRole('tab', { name });
+    fireEvent.click(tab);
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+}
+
+function choice(group: string, name: string): HTMLElement {
+    return within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+}
+
 async function expectCrustParameter(deviceId: string, parameter: string, value: number): Promise<void> {
     await waitFor(() => expect(projectParameter(deviceId, parameter)).toBe(value));
 }
@@ -240,7 +250,7 @@ describe('Crust rendered project controls', () => {
         expect(screen.getByRole('switch', { name: 'Attack auto' })).toBeVisible();
     });
 
-    it('opens every named section without editing the project, engine, or history', () => {
+    it('opens every named section and view without editing the project, engine, or history', () => {
         render(<CrustPanel deviceId="crust-a" />);
         const devicesBefore = structuredClone([rawDevice('crust-a'), rawDevice('crust-b')]);
         const historyBefore = captureUndoHistory();
@@ -250,16 +260,21 @@ describe('Crust rendered project controls', () => {
 
         const sections = [
             ['Saturation', () => screen.getByRole('switch', { name: 'Saturation' })],
-            ['Routing', () => screen.getByRole('button', { name: '3band' })],
-            ['Dither', () => screen.getByRole('combobox', { name: 'Dither mode' })],
             ['Loudness', () => screen.getByRole('group', { name: 'Loudness statistics' })],
             ['Limiter', limiterWitness],
         ] as const;
         for (const [name, findWitness] of sections) {
             selectSection(name);
             expect(findWitness()).toBeVisible();
-            expect(screen.getByRole('button', { name: 'Style TRANSPARENT' })).toBeVisible();
+            expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();
         }
+
+        selectView('Routing');
+        expect(choice('Limiter style', 'Transparent')).toBeVisible();
+        expect(choice('Bands', '3 bands')).toBeVisible();
+        expect(screen.getByRole('combobox', { name: 'Dither mode' })).toBeVisible();
+        selectView('Limiter');
+        expect(limiterWitness()).toBeVisible();
 
         expect([rawDevice('crust-a'), rawDevice('crust-b')]).toEqual(devicesBefore);
         expect([projectDevice('crust-a'), projectDevice('crust-b')]).toEqual(devicesBefore);
@@ -555,9 +570,8 @@ describe('Crust rendered project controls', () => {
         expect(getCrustState('crust-b').patch.oversampling).toBe(4);
     });
 
-    it('round-trips the Routing A=B and Delta buttons', async () => {
+    it('round-trips the title row A=B and Delta keys', async () => {
         render(<CrustPanel deviceId="crust-a" />);
-        selectSection('Routing');
         const unity = screen.getByRole('button', { name: 'A=B' });
         const delta = screen.getByRole('button', { name: 'Delta' });
         expect(unity).not.toHaveAttribute('aria-pressed', 'true');
@@ -605,27 +619,24 @@ describe('Crust rendered project controls', () => {
         // Selects a named streaming target. Preset identity is store-only;
         // ceiling remains the distinct engine/project parameter.
         render(<CrustPanel deviceId="crust-a" />);
-        const target = screen.getByRole('button', { name: /Target Spotify \/ Apple Music/ });
+        const target = screen.getByRole('button', { name: 'Loudness target: Spotify / Apple Music, -14 LUFS' });
         expect(getCrustState('crust-a').patch.streamingPreset).toBe('spotify');
         expect(getCrustState('crust-a').patch.ceiling).toBe(-0.3);
 
-        fireEvent.click(target);
-        const listbox = screen.getByRole('listbox', { name: 'Streaming loudness targets' });
-        const youtube = within(listbox).getByRole('option', { name: /YouTube/ });
-        fireEvent.click(youtube);
+        fireEvent.keyDown(target, { key: 'Enter' });
+        fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: /YouTube/ }));
 
         await waitFor(() => {
             expect(getCrustState('crust-a').patch.streamingPreset).toBe('youtube');
             expect(getCrustState('crust-a').patch.ceiling).toBe(-1);
             expect(target).toHaveTextContent('YouTube');
-            expect(target).toHaveTextContent('-14 LUFS');
+            expect(target).toHaveAccessibleName('Loudness target: YouTube, -14 LUFS');
         });
-        fireEvent.click(target);
-        expect(
-            within(screen.getByRole('listbox', { name: 'Streaming loudness targets' })).getByRole('option', {
-                name: /YouTube/,
-            })
-        ).toHaveAttribute('aria-selected', 'true');
+        fireEvent.keyDown(target, { key: 'Enter' });
+        expect(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: /YouTube/ })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
         await expectCrustParameter('crust-a', 'ceiling', -1);
         await waitFor(() =>
             expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith(
@@ -639,11 +650,12 @@ describe('Crust rendered project controls', () => {
         expect(projectParameter('crust-b', 'ceiling')).toBeUndefined();
     });
 
-    it('projects the PUNCHY style coupling and the Dynamic description', async () => {
-        // Covers the PUNCHY style tile and Dynamic algorithm projections.
+    it('projects the Punchy style coupling and the Dynamic description', async () => {
+        // Covers the Punchy style key and Dynamic algorithm projections.
         render(<CrustPanel deviceId="crust-a" />);
-        const punchy = screen.getByRole('button', { name: 'Style PUNCHY' });
-        expect(screen.getByRole('button', { name: 'Style TRANSPARENT' })).toHaveAttribute('aria-pressed', 'true');
+        selectView('Routing');
+        const punchy = choice('Limiter style', 'Punchy');
+        expect(choice('Limiter style', 'Transparent')).toHaveAttribute('aria-pressed', 'true');
         audioEngine.updateDeviceParam.mockClear();
 
         fireEvent.click(punchy);
@@ -657,7 +669,9 @@ describe('Crust rendered project controls', () => {
             expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'style', 1)
         );
 
+        selectView('Limiter');
         expect(screen.getByRole('combobox', { name: 'Crust section' })).toHaveValue('Limiter');
+        expect(choice('Limiter algorithm', 'Punchy')).toHaveAttribute('aria-pressed', 'true');
         const dynamic = screen.getByRole('button', { name: 'Dynamic' });
         fireEvent.click(dynamic);
         await waitFor(() => {
@@ -768,10 +782,10 @@ describe('Crust rendered project controls', () => {
     it('projects Routing multiband, stereo, sidechain HPF, dither, and output depth actions', async () => {
         // Covers each Routing and Dither control's selected value and parameter mapping.
         render(<CrustPanel deviceId="crust-a" />);
-        selectSection('Routing');
+        selectView('Routing');
 
-        const wide = screen.getByRole('button', { name: 'Wide' });
-        const threeBand = screen.getByRole('button', { name: '3band' });
+        const wide = choice('Bands', 'Wideband');
+        const threeBand = choice('Bands', '3 bands');
         fireEvent.click(threeBand);
         await waitFor(() => {
             expect(threeBand).toHaveAttribute('aria-pressed', 'true');
@@ -783,8 +797,8 @@ describe('Crust rendered project controls', () => {
             expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'multiBand', 1)
         );
 
-        const stereo = screen.getByRole('button', { name: 'STEREO' });
-        const midSide = screen.getByRole('button', { name: 'MS' });
+        const stereo = choice('Stereo mode', 'Stereo');
+        const midSide = choice('Stereo mode', 'Mid/Side');
         fireEvent.click(midSide);
         await waitFor(() => {
             expect(midSide).toHaveAttribute('aria-pressed', 'true');
@@ -796,6 +810,7 @@ describe('Crust rendered project controls', () => {
             expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'stereoMode', 1)
         );
 
+        selectView('Limiter');
         const sidechainLabel = screen.getByText('SC HPF', { exact: true });
         const sidechainGroup = sidechainLabel.parentElement;
         const sidechainSwitch = document.getElementById('crust-sc-hpf');
@@ -826,7 +841,7 @@ describe('Crust rendered project controls', () => {
             )
         );
 
-        selectSection('Dither');
+        selectView('Routing');
         const dither = screen.getByRole('combobox', { name: 'Dither mode' });
         expect(dither).toHaveValue('off');
         fireEvent.change(dither, { target: { value: 'powr2' } });

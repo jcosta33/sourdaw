@@ -25,14 +25,10 @@ test.describe('Crust metering layout', () => {
         const controls = page.getByRole('region', { name: 'Crust controls' });
         await expect(controls.getByRole('meter', { name: 'Processed peak' })).toBeVisible();
         await expect(controls.getByRole('meter')).toHaveCount(1);
-        const targetButton = page
-            .locator('button[aria-haspopup="listbox"]')
-            .filter({ hasText: /Target/i })
-            .first();
+        const targetButton = page.getByRole('button', { name: /^Loudness target:/ });
         await expect(targetButton).toBeVisible();
         await targetButton.click();
-        const listbox = page.getByRole('listbox', { name: 'Streaming loudness targets' });
-        await listbox.getByRole('option').first().click();
+        await page.getByRole('menu').getByRole('menuitemradio').first().click();
 
         const integrated = page.locator('[aria-label^="Integrated LUFS:"]');
         await expect(integrated).toBeVisible();
