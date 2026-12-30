@@ -32,6 +32,10 @@ export async function runDeliverCli(args: string[], dependencies?: DeliverCliDep
     if (parsed.number === undefined) {
         fail('usage: pnpm deliver <pr-number>');
     }
-    await coordinateDelivery(parsed.number, isDeliveryCoordinatorDependencies(dependencies) ? dependencies : undefined);
+    await coordinateDelivery(
+        parsed.number,
+        isDeliveryCoordinatorDependencies(dependencies) ? dependencies : undefined,
+        parsed.manualTestReport
+    );
     return 0;
 }

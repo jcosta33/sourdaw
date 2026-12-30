@@ -3,6 +3,9 @@ import {
     sameDeliveryReceiptKey,
     sameDeliveryReceiptMode,
     sameExactDeliveryReceipt,
+    sameManualTestReport,
+    sameReceiptModeAndReport,
+    sameReportBearingReceipt,
     type DeliveryReceiptPayload,
 } from '../deliveryReceipt.ts';
 import { isAuthorBotNodeId } from '../githubAppIdentity.ts';
@@ -72,7 +75,7 @@ export function frozenCurrentDeliveryReceiptPayload(
     expected: DeliveryReceiptPayload
 ): DeliveryReceiptPayload {
     const payload = parseDeliveryReceipt(receiptBody);
-    if (payload === undefined || payload.schemaVersion === 1 || !sameDeliveryReceiptMode(payload, expected)) {
+    if (payload === undefined || payload.schemaVersion === 1 || !sameReceiptModeAndReport(payload, expected)) {
         fail(`PR #${number} delivery receipt changed during delivery`);
     }
     return payload;
@@ -111,6 +114,9 @@ function assertExpectedDeliveryReceiptAuthority(
     }
     for (const comment of lineage) {
         const payload = assertDeliveryReceiptForHead(comment, pullRequest);
+        if (payload.manualTestReport !== undefined && !sameManualTestReport(payload, expected)) {
+            fail('manual test report differs from the prior delivery receipt for this head');
+        }
         if (!sameDeliveryReceiptKey(payload, expected) || payload.schemaVersion === 1) {
             continue;
         }
@@ -136,7 +142,7 @@ export function authoritativeEquivalentDeliveryReceipt(
         return undefined;
     }
     const newestPayload = assertDeliveryReceiptForHead(newest, pullRequest);
-    if (sameExactDeliveryReceipt(newestPayload, expected)) {
+    if (sameExactDeliveryReceipt(newestPayload, expected) || sameReportBearingReceipt(newestPayload, expected)) {
         return newest;
     }
     return undefined;

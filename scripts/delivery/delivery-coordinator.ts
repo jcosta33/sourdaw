@@ -5,6 +5,7 @@ import {
     sweepLedgerMeasurementRefsAfterDelivery,
 } from '../deliverLedgerMeasurement.ts';
 import { ledgerMeasurementRefShellPort } from '../deliverLedgerMeasurementShell.ts';
+import { type ManualTestReport } from '../deliveryReceipt.ts';
 import { refreshCommitGraph, trustedDeliveryGitEnv } from '../deliveryGit.ts';
 import {
     classifiedDeliveryPort,
@@ -129,7 +130,8 @@ function markTrackerMutationAttempts(
 
 export async function coordinateDelivery(
     number: number,
-    dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd())
+    dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd()),
+    manualTestReport?: ManualTestReport
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
     const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
@@ -178,7 +180,8 @@ export async function coordinateDelivery(
                                     trackerPort
                                 ),
                         },
-                        boundary.markRemoteMutationKnownAbsent
+                        boundary.markRemoteMutationKnownAbsent,
+                        manualTestReport
                     );
                 } catch (error) {
                     if (!(error instanceof LedgerMeasurementDispatchRequired)) {
