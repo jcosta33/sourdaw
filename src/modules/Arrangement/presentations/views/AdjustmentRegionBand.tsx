@@ -7,7 +7,7 @@ import type {
     Ref,
 } from 'react';
 
-import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/components/daw/signalTintStyle';
+import { SIGNAL_SECTION_TINT_CLASS, SIGNAL_SHEER_BASE_CLASS } from '#/components/daw/signalTintStyle';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
@@ -79,7 +79,7 @@ export const AdjustmentRegionBand = ({
         <div
             role="gridcell"
             data-region-id={region.id}
-            className={cn('group/region absolute top-px bottom-px rounded-sm', SIGNAL_SHEER_TINT_CLASS)}
+            className="group/region absolute top-px bottom-px"
             style={style}
         >
             {/* The band body, edges and fades each open the region's menu and inspector. The cell is handler-free
@@ -93,10 +93,11 @@ export const AdjustmentRegionBand = ({
                 aria-keyshortcuts="Enter ArrowLeft ArrowRight Delete ContextMenu Shift+F10"
                 // The row clips at its ends, so the ring and the forced-colours outline are drawn inside.
                 className={cn(
-                    'absolute inset-0 cursor-grab rounded-sm active:cursor-grabbing focus-visible:ring-inset',
+                    'absolute inset-0 cursor-grab active:cursor-grabbing focus-visible:ring-inset',
                     FILLED_SHAPE_EDGE_CLASS_NAME,
                     'forced-colors:-outline-offset-1 focus-visible:-outline-offset-2',
-                    SIGNAL_TOP_LINE_CLASS
+                    SIGNAL_SECTION_TINT_CLASS,
+                    SIGNAL_SHEER_BASE_CLASS
                 )}
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
