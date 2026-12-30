@@ -32,7 +32,7 @@ const SDAW_DECODE_LIMITS: SdawDecodeLimits = SdawDecodeLimits {
 /// Why `decode_sdaw` refused a byte buffer.
 ///
 /// `Display` is the message the renderer receives through the collaboration
-/// bundle commands, so rewording a variant changes what TypeScript sees.
+/// bundle commands, so rewording a variant changes the error the user sees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SdawDecodeError {
     /// The container is larger than the container byte budget.
@@ -219,7 +219,7 @@ impl std::error::Error for SdawDecodeError {}
 /// Why saving or loading an .sdaw file failed.
 ///
 /// `Display` is the message the renderer receives through the collaboration
-/// bundle commands, so rewording a variant changes what TypeScript sees.
+/// bundle commands, so rewording a variant changes the error the user sees.
 #[derive(Debug)]
 pub enum SdawFileError {
     /// The destination path has no UTF-8 file name to derive a temp name from.
@@ -471,24 +471,27 @@ fn decode_sdaw_with_limits(
 ///
 /// The replacement is atomic: the bundle is CRDT project history — user data
 /// with no reconstructible source — so a truncated or partial file is data
-/// loss, not a retryable error. See `replace_file_atomically` for how that is
-/// guaranteed.
+/// loss, not a retryable error.
 pub fn save_sdaw_bundle(
     bundle: &HashMap<DocId, Vec<u8>>,
     path: &Path,
 ) -> Result<(), SdawFileError> {
     let encoded = encode_sdaw(bundle);
-    replace_file_atomically(path, |file| {
+    replace_sdaw_file_atomically(path, |file| {
         file.write_all(&encoded).map_err(SdawFileError::Write)
     })
 }
 
 /// Replace the .sdaw file at `path` with whatever `write` produces, atomically.
 ///
-/// Duplicated from the native filesystem command helper rather than shared:
-/// the native crate depends on this one, so importing it here would be a
-/// cycle, and the crate both depend on is domain schema with no filesystem
-/// role. Keep the two in step when the contract changes.
+/// `sourdaw-native`'s `replace_file_atomically` and
+/// `sync_parent_directory_best_effort` implement the same protocol for exported
+/// files. This crate duplicates that protocol instead of sharing it:
+/// `sourdaw-native` depends on `daw-collab`, so calling those helpers from here
+/// would be a dependency cycle, and the shared workspace crate `daw-core` owns
+/// core audio domain primitives rather than filesystem work. No compiler or test
+/// compares the two copies, so a change to the protocol must be made on both
+/// sides.
 ///
 /// Writing straight to `path` truncates it before the replacement bytes are
 /// durable, so a disk-full failure or a crash mid-write leaves the only copy of
@@ -510,7 +513,7 @@ pub fn save_sdaw_bundle(
 /// * On Unix the parent directory is synced after the rename, best effort, so
 ///   the rename itself — not just the file's data — survives a crash.
 /// * Any failure removes the temp file and leaves `path` exactly as it was.
-fn replace_file_atomically(
+fn replace_sdaw_file_atomically(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> Result<(), SdawFileError>,
 ) -> Result<(), SdawFileError> {
@@ -538,7 +541,7 @@ fn replace_file_atomically(
                 let _ = std::fs::remove_file(&temp_path);
                 SdawFileError::MoveIntoPlace(e)
             })?;
-            sync_parent_directory_best_effort(path);
+            sync_sdaw_parent_directory_best_effort(path);
             Ok(())
         }
         Err(error) => {
@@ -558,7 +561,7 @@ fn replace_file_atomically(
 /// weakens crash-durability back to the level of every unsynced rename, never
 /// the file's contents.
 #[cfg(unix)]
-fn sync_parent_directory_best_effort(path: &Path) {
+fn sync_sdaw_parent_directory_best_effort(path: &Path) {
     if let Some(parent) = path.parent() {
         if let Ok(directory) = std::fs::File::open(parent) {
             let _ = directory.sync_all();
@@ -567,7 +570,7 @@ fn sync_parent_directory_best_effort(path: &Path) {
 }
 
 #[cfg(not(unix))]
-fn sync_parent_directory_best_effort(_path: &Path) {}
+fn sync_sdaw_parent_directory_best_effort(_path: &Path) {}
 
 /// Load a document bundle from an .sdaw file on disk.
 pub fn load_sdaw_bundle(path: &Path) -> Result<HashMap<DocId, Vec<u8>>, SdawFileError> {
@@ -874,7 +877,7 @@ mod tests {
         let previous = encoded_bundle(&[("root", &[1, 2, 3, 4])]);
         std::fs::write(&destination, &previous).expect("pre-existing bundle should be written");
 
-        let error = replace_file_atomically(&destination, |file| {
+        let error = replace_sdaw_file_atomically(&destination, |file| {
             // Real bytes reach the temp file before the injected failure,
             // mirroring an I/O fault partway through a save.
             file.write_all(b"partial bytes")
@@ -908,7 +911,7 @@ mod tests {
         let dir = TempBundleDir::create("failure-missing");
         let destination = dir.path("project.sdaw");
 
-        let error = replace_file_atomically(&destination, |file| {
+        let error = replace_sdaw_file_atomically(&destination, |file| {
             file.write_all(b"partial").map_err(SdawFileError::Write)?;
             Err(SdawFileError::Write(std::io::Error::other(
                 "injected write failure",
@@ -1203,19 +1206,54 @@ mod tests {
     }
 }
 
-/// Golden-fixture conformance between the two independent `.sdaw` codecs: the
-/// one here and the TypeScript encoder/decoder. Each language decodes bytes the
-/// *other* language produced, so neither side can drift without the other going
-/// red.
-///
-/// The canonical bundles below are mirrored exactly by the TypeScript
-/// conformance cases. Change one and you must change both.
+/// Golden-fixture conformance between the two independent `.sdaw` codecs:
+/// `encode_sdaw` / `decode_sdaw` here and `encodeSdawFile` / `decodeSdawFile` in
+/// TypeScript. Each codec decodes bytes the *other* produced, so neither can
+/// drift without the other going red. The canonical bundles and which codec
+/// writes each fixture live in the shared fixture manifest.
 #[cfg(test)]
 mod conformance_tests {
     use super::*;
     use automerge::transaction::{CommitOptions, Transactable};
     use automerge::{ActorId, AutoCommit, ObjType, ReadDoc, ScalarValue, Value};
+    use serde::Deserialize;
     use std::path::PathBuf;
+
+    const FIXTURE_MANIFEST: &str = "manifest.json";
+
+    #[derive(Deserialize)]
+    struct FixtureManifest {
+        bundles: Vec<CanonicalBundle>,
+        fixtures: Vec<FixtureEntry>,
+    }
+
+    #[derive(Deserialize)]
+    struct CanonicalBundle {
+        name: String,
+        documents: Vec<CanonicalDocument>,
+    }
+
+    #[derive(Deserialize)]
+    struct CanonicalDocument {
+        id: String,
+        #[serde(default)]
+        bytes: Vec<u8>,
+        automerge: Option<CanonicalAutomerge>,
+    }
+
+    #[derive(Deserialize)]
+    struct CanonicalAutomerge {
+        actor: String,
+        fields: Vec<(String, String)>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct FixtureEntry {
+        name: String,
+        bundle: String,
+        written_by: String,
+    }
 
     fn fixture_path(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1228,32 +1266,57 @@ mod conformance_tests {
         std::fs::read(&path).unwrap_or_else(|e| panic!("missing fixture {}: {e}", path.display()))
     }
 
+    fn fixture_manifest() -> FixtureManifest {
+        let path = fixture_path(FIXTURE_MANIFEST);
+        let contents = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("missing fixture manifest {}: {e}", path.display()));
+        serde_json::from_str(&contents)
+            .unwrap_or_else(|e| panic!("invalid fixture manifest {}: {e}", path.display()))
+    }
+
+    fn canonical_bundle(name: &str) -> HashMap<DocId, Vec<u8>> {
+        let manifest = fixture_manifest();
+        let bundle = manifest
+            .bundles
+            .iter()
+            .find(|bundle| bundle.name == name)
+            .unwrap_or_else(|| panic!("fixture manifest has no bundle {name}"));
+
+        bundle
+            .documents
+            .iter()
+            .map(|document| {
+                let bytes = match &document.automerge {
+                    Some(automerge) => automerge_doc(&automerge.actor, &automerge.fields),
+                    None => document.bytes.clone(),
+                };
+                (document.id.clone(), bytes)
+            })
+            .collect()
+    }
+
     fn canonical_empty() -> HashMap<DocId, Vec<u8>> {
-        HashMap::new()
+        canonical_bundle("empty")
     }
 
     fn canonical_single() -> HashMap<DocId, Vec<u8>> {
-        HashMap::from([("root".to_string(), vec![1u8, 2, 3, 4])])
+        canonical_bundle("single")
     }
 
-    /// Four documents whose ids are deliberately *not* in alphabetical order when
-    /// inserted on the TypeScript side, and whose framed record sizes are all
-    /// distinct (16, 20, 22 and 19 bytes). Both properties matter: the first keeps
-    /// the two multi-document fixtures genuinely different, and the second
-    /// means a total-length comparison cannot be fooled by a duplicated record
-    /// standing in for a dropped one.
+    /// Four documents in the manifest's deliberately non-alphabetical order,
+    /// which `encodeSdawFile` inserts on the wire in that order, and whose framed
+    /// record sizes are all distinct (16, 20, 22 and 19 bytes). Both properties
+    /// matter: the first keeps the two multi-document fixtures genuinely
+    /// different, and the second means a total-length comparison cannot be
+    /// fooled by a duplicated record standing in for a dropped one.
     fn canonical_multi() -> HashMap<DocId, Vec<u8>> {
-        HashMap::from([
-            ("root".to_string(), vec![1u8, 2, 3, 4]),
-            ("track_kick".to_string(), vec![5u8, 6]),
-            ("track_snare".to_string(), vec![7u8, 8, 9]),
-            ("track_bass".to_string(), vec![10u8]),
-        ])
+        canonical_bundle("multi")
     }
 
     /// A hand-built bundle whose single DocId is not valid UTF-8 (`0xFF 0xFE`).
-    /// Neither encoder can produce this — `DocId` is a `String` on both sides — so
-    /// it stands in for a corrupted or hostile file that the decoders must reject.
+    /// Neither `encode_sdaw` nor `encodeSdawFile` can produce this — `DocId` is a
+    /// `String` in both codecs — so it stands in for a corrupted or hostile file
+    /// that the decoders must reject.
     const CORRUPT_INVALID_UTF8_DOCID: &[u8] = &[
         b'S', b'D', b'A', b'W', // magic
         0x01, 0x00, // version 1
@@ -1292,7 +1355,7 @@ mod conformance_tests {
     /// them by their raw bytes. Every byte in the result was produced by
     /// `encode_sdaw`; nothing is hand-written, and crucially nothing is re-encoded
     /// per record, so a defect that only manifests for multi-document bundles still
-    /// reaches the fixture and still reaches the TypeScript side.
+    /// reaches the fixture and still reaches `decodeSdawFile`.
     ///
     /// This canonicalises the fixture only. `encode_sdaw` is untouched, and whether
     /// it should sort remains an open decision.
@@ -1300,8 +1363,8 @@ mod conformance_tests {
         let encoded = encode_sdaw(bundle);
         // Canonicalising order is a fixture convenience, not a validity check. If the
         // encoder emits something that cannot be walked as records, write it verbatim
-        // rather than refusing — a broken encoder has to reach the other language's
-        // decoder, which is the whole point of the fixture.
+        // rather than refusing — a broken encoder has to reach `decodeSdawFile`, which
+        // is the whole point of the fixture.
         let Some((mut out, mut records)) = split_records(&encoded) else {
             return encoded;
         };
@@ -1319,31 +1382,19 @@ mod conformance_tests {
     /// fixture differ and leaves a reviewer unable to verify a checked-in
     /// artifact by regenerating it.
     #[allow(deprecated)] // Pinned actor bytes keep canonical test fixtures reproducible.
-    fn automerge_doc(actor: &str, fields: &[(&str, &str)]) -> Vec<u8> {
+    fn automerge_doc(actor: &str, fields: &[(String, String)]) -> Vec<u8> {
         let mut doc = AutoCommit::new()
             .with_actor(ActorId::try_from(actor).expect("actor id"))
             .expect("select actor");
         for (key, value) in fields {
-            doc.put(automerge::ROOT, *key, *value).expect("put field");
+            doc.put(automerge::ROOT, key.as_str(), value.as_str()).expect("put field");
         }
         doc.commit_with(CommitOptions::default().with_time(0));
         doc.save()
     }
 
     fn canonical_automerge() -> HashMap<DocId, Vec<u8>> {
-        HashMap::from([
-            (
-                "root".to_string(),
-                automerge_doc(
-                    "00000000000000000000000000000001",
-                    &[("name", "conformance"), ("kind", "root")],
-                ),
-            ),
-            (
-                "track_a".to_string(),
-                automerge_doc("00000000000000000000000000000002", &[("label", "alpha")]),
-            ),
-        ])
+        canonical_bundle("automerge")
     }
 
     /// Read a root-level string.
@@ -1405,10 +1456,10 @@ mod conformance_tests {
     #[test]
     fn encodes_the_canonical_multi_document_bundle_to_the_same_records_typescript_wrote() {
         // The multi-document check is deliberately asymmetric, and this is the
-        // weaker half: byte-for-byte multi-document equality is asserted only from
-        // the TypeScript side. `encode_sdaw` cannot mirror it, because it iterates a
-        // `HashMap` and so emits records in a per-process random order that will not
-        // match the TypeScript side's order.
+        // weaker half: byte-for-byte multi-document equality is asserted only by
+        // the `encodeSdawFile` conformance tests. `encode_sdaw` cannot match
+        // `encodeSdawFile`'s record order, because it iterates a `HashMap` and so
+        // emits records in a per-process random order.
         //
         // What *is* assertable order-independently, and still at the byte level, is
         // the multiset of raw record bytes. Comparing only the total length would be
@@ -1430,7 +1481,7 @@ mod conformance_tests {
     fn re_encodes_the_typescript_written_multi_document_bundle_to_an_equivalent_bundle() {
         // Byte equality is not assertable here: `encode_sdaw` iterates a `HashMap` and
         // therefore emits records in a per-process random order, so it cannot reproduce
-        // the TypeScript side's record order. Equivalence of the decoded bundle is what
+        // `encodeSdawFile`'s record order. Equivalence of the decoded bundle is what
         // the format actually guarantees.
         let decoded = decode_sdaw(&read_fixture("ts-written-multi.sdaw")).expect("decode");
         let round_tripped = decode_sdaw(&encode_sdaw(&decoded)).expect("re-decode");
@@ -1454,10 +1505,31 @@ mod conformance_tests {
         assert_eq!(error, SdawDecodeError::InvalidDocIdUtf8 { index: 0 });
     }
 
+    #[test]
+    fn every_canonical_bundle_is_written_by_both_codecs() {
+        let manifest = fixture_manifest();
+        for bundle in &manifest.bundles {
+            for written_by in ["rust", "typescript"] {
+                let written = manifest.fixtures.iter().any(|fixture| {
+                    fixture.bundle == bundle.name && fixture.written_by == written_by
+                });
+                assert!(written, "manifest bundle {} has no {written_by} fixture", bundle.name);
+            }
+        }
+        for fixture in &manifest.fixtures {
+            let defined = manifest.bundles.iter().any(|bundle| fixture.bundle == bundle.name);
+            assert!(
+                defined,
+                "fixture {} names a bundle the manifest does not define",
+                fixture.name
+            );
+        }
+    }
+
     /// Regenerates the Rust-authored fixtures, plus the shared corrupt fixture.
     /// Ignored by default; run it after deliberately changing this encoder, then
-    /// re-run the TypeScript conformance checks — that is what proves the change is
-    /// still readable from the other side:
+    /// re-run the `encodeSdawFile`/`decodeSdawFile` conformance suite — that is
+    /// what proves the change is still readable by the other codec:
     ///
     ///   cargo test -p daw-collab -- --ignored write_rust_authored_fixtures
     ///
@@ -1468,13 +1540,15 @@ mod conformance_tests {
     #[test]
     #[ignore = "fixture generator; see the doc comment for the regeneration command"]
     fn write_rust_authored_fixtures() {
-        for (name, bundle) in [
-            ("rust-written-empty.sdaw", canonical_empty()),
-            ("rust-written-single.sdaw", canonical_single()),
-            ("rust-written-multi.sdaw", canonical_multi()),
-            ("rust-written-automerge.sdaw", canonical_automerge()),
-        ] {
-            std::fs::write(fixture_path(name), encode_sdaw_sorted(&bundle)).expect("write fixture");
+        for fixture in fixture_manifest().fixtures {
+            if fixture.written_by != "rust" {
+                continue;
+            }
+            std::fs::write(
+                fixture_path(&fixture.name),
+                encode_sdaw_sorted(&canonical_bundle(&fixture.bundle)),
+            )
+            .expect("write fixture");
         }
         std::fs::write(
             fixture_path("corrupt-invalid-utf8-docid.sdaw"),

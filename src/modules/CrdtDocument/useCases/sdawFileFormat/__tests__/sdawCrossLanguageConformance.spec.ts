@@ -12,11 +12,11 @@ import type { DocumentBundle } from '../../../models/CrdtDocumentTypes';
 /**
  * Golden-fixture conformance between the two independent `.sdaw` codecs:
  * `encodeSdawFile` / `decodeSdawFile` here, and the Rust `encode_sdaw` /
- * `decode_sdaw`. Each language decodes bytes the *other* language produced, so
- * neither side can drift without the other going red.
+ * `decode_sdaw`. Each codec decodes bytes the *other* produced, so neither can
+ * drift without the other going red.
  *
- * The canonical bundles below are mirrored in the Rust conformance tests. Change
- * one and you must change both.
+ * The shared fixture manifest owns the canonical bundles and which codec writes
+ * each fixture.
  */
 
 /**
@@ -40,12 +40,77 @@ function readFixture(name: string): Uint8Array {
     return new Uint8Array(readFileSync(fixturePath(name)));
 }
 
+type CanonicalAutomerge = {
+    actor: string;
+    fields: [string, string][];
+};
+
+type CanonicalDocument = {
+    id: string;
+    bytes?: number[];
+    automerge?: CanonicalAutomerge;
+};
+
+type CanonicalBundle = {
+    name: string;
+    documents: CanonicalDocument[];
+};
+
+type FixtureEntry = {
+    name: string;
+    bundle: string;
+    writtenBy: string;
+};
+
+type FixtureManifest = {
+    bundles: CanonicalBundle[];
+    fixtures: FixtureEntry[];
+};
+
+function readFixtureManifest(): FixtureManifest {
+    return JSON.parse(readFileSync(fixturePath('manifest.json'), 'utf8')) as FixtureManifest;
+}
+
+/**
+ * Build an Automerge document reproducibly.
+ *
+ * The actor id and the commit timestamp are both pinned. Left to their defaults
+ * they are a random actor and `Date.now()`, which makes every regenerated fixture a
+ * different file and leaves a reviewer unable to verify a checked-in artifact by
+ * regenerating it.
+ */
+function automergeDoc(actor: string, fields: readonly (readonly [string, string])[]): Uint8Array {
+    const doc = change(init<Record<string, string>>(actor), { time: 0 }, (draft) => {
+        for (const [key, value] of fields) {
+            draft[key] = value;
+        }
+    });
+    return save(doc);
+}
+
+function canonicalBundle(name: string): DocumentBundle {
+    const bundle = readFixtureManifest().bundles.find((candidate) => candidate.name === name);
+    if (bundle === undefined) {
+        throw new Error(`fixture manifest has no canonical bundle "${name}"`);
+    }
+
+    const documents: DocumentBundle = new Map();
+    for (const document of bundle.documents) {
+        if (document.automerge) {
+            documents.set(document.id, automergeDoc(document.automerge.actor, document.automerge.fields));
+        } else {
+            documents.set(document.id, Uint8Array.from(document.bytes ?? []));
+        }
+    }
+    return documents;
+}
+
 function canonicalEmpty(): DocumentBundle {
-    return new Map();
+    return canonicalBundle('empty');
 }
 
 function canonicalSingle(): DocumentBundle {
-    return new Map([['root', Uint8Array.from([1, 2, 3, 4])]]);
+    return canonicalBundle('single');
 }
 
 /**
@@ -60,36 +125,11 @@ function canonicalSingle(): DocumentBundle {
  * cannot be fooled by a duplicated record standing in for a dropped one.
  */
 function canonicalMulti(): DocumentBundle {
-    return new Map([
-        ['root', Uint8Array.from([1, 2, 3, 4])],
-        ['track_kick', Uint8Array.from([5, 6])],
-        ['track_snare', Uint8Array.from([7, 8, 9])],
-        ['track_bass', Uint8Array.from([10])],
-    ]);
-}
-
-/**
- * Build an Automerge document reproducibly.
- *
- * The actor id and the commit timestamp are both pinned. Left to their defaults
- * they are a random actor and `Date.now()`, which makes every regenerated fixture a
- * different file and leaves a reviewer unable to verify a checked-in artifact by
- * regenerating it.
- */
-function automergeDoc(actor: string, fields: Record<string, string>): Uint8Array {
-    const doc = change(init<Record<string, string>>(actor), { time: 0 }, (draft) => {
-        for (const [key, value] of Object.entries(fields)) {
-            draft[key] = value;
-        }
-    });
-    return save(doc);
+    return canonicalBundle('multi');
 }
 
 function canonicalAutomerge(): DocumentBundle {
-    return new Map([
-        ['root', automergeDoc('00000000000000000000000000000011', { name: 'conformance', kind: 'root' })],
-        ['track_a', automergeDoc('00000000000000000000000000000012', { label: 'alpha' })],
-    ]);
+    return canonicalBundle('automerge');
 }
 
 /**
@@ -227,10 +267,12 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
  */
 describe('.sdaw conformance: TypeScript-authored fixture generation', () => {
     it.runIf(process.env.SDAW_WRITE_FIXTURES === '1')('writes the TypeScript-authored fixtures', () => {
-        writeFileSync(fixturePath('ts-written-empty.sdaw'), encodeSdawFile(canonicalEmpty()));
-        writeFileSync(fixturePath('ts-written-single.sdaw'), encodeSdawFile(canonicalSingle()));
-        writeFileSync(fixturePath('ts-written-multi.sdaw'), encodeSdawFile(canonicalMulti()));
-        writeFileSync(fixturePath('ts-written-automerge.sdaw'), encodeSdawFile(canonicalAutomerge()));
+        for (const fixture of readFixtureManifest().fixtures) {
+            if (fixture.writtenBy !== 'typescript') {
+                continue;
+            }
+            writeFileSync(fixturePath(fixture.name), encodeSdawFile(canonicalBundle(fixture.bundle)));
+        }
 
         expect(decodeSdawFile(readFixture('ts-written-multi.sdaw')).size).toBe(4);
     });

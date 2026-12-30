@@ -2,11 +2,12 @@
 //!
 //! This file owns the **root** document's field names only — the keys
 //! `DocumentStore` writes when it creates a project. Track, clip, and
-//! automation field names are **not** owned here: the TypeScript serializer is
-//! their sole authority, and its hydrator is the inverse. Adding a Rust mirror
-//! of those names creates a second definition that nothing ties to the first: a
-//! rename on one side keeps compiling and only surfaces when a user opens a
-//! shared project and finds fields missing.
+//! automation field names are defined by the TypeScript
+//! `serializeArrangementTracks` writer and read back by its
+//! `hydrateArrangementTracks` inverse; Rust mirrors none of them. A Rust copy
+//! would be a second definition that nothing ties to the TypeScript pair, so a
+//! rename on either side would keep compiling and surface only when a user
+//! opens a shared project and finds fields missing.
 //!
 //! A constant belongs here when native Rust code writes or reads that key. Add
 //! nothing on speculation.
@@ -45,6 +46,6 @@ pub const KEY_TEMPO_MAP: &str = "tempoMap";
 /// Time signature map entries
 pub const KEY_TIME_SIGNATURE_MAP: &str = "timeSignatureMap";
 
-/// The root document's complete id — not a namespace prefix. Child document
-/// ids (`track_…`, `clip_…`, `auto_…`) are minted by the TypeScript side.
+/// The root document's complete id — not a namespace prefix. Child document ids
+/// (`track_…`, `clip_…`, `auto_…`) are independent identifiers.
 pub const DOC_PREFIX_ROOT: &str = "root";
