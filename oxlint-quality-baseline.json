@@ -4521,11 +4521,6 @@
             "count": 3
         }
     },
-    "src/modules/Arrangement/services/applySoloLogic.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/services/collectTrackClipIds.ts": {
         "eslint/complexity": {
             "count": 1
