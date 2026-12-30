@@ -87,6 +87,10 @@ export const AddSendMenu = ({
                     onPointerUp={() => {
                         releasedPointerRef.current = true;
                     }}
+                    // A right or middle button is released with no click following, and the menu stays open.
+                    onKeyDown={() => {
+                        releasedPointerRef.current = false;
+                    }}
                     onClick={(event) => onCreateBus(event.detail === 0 && !releasedPointerRef.current)}
                 >
                     Create Bus

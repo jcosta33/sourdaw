@@ -187,6 +187,27 @@ describe('InspectorPanel focus after Create Bus', () => {
         expect(document.body).toHaveFocus();
     });
 
+    it('moves focus for a key press that follows a right button released on Create Bus', async () => {
+        writeProject([source, reverb]);
+        mockExecuteUserAppAction.mockImplementationOnce((action) => {
+            makeBus(readBusId(action));
+            return Promise.resolve();
+        });
+        render(<InspectorPanel />);
+        openAddMenu();
+        const item = screen.getByRole('menuitem', { name: 'Create Bus' });
+        fireEvent.pointerDown(item, { button: 2 });
+        fireEvent.pointerUp(item, { button: 2 });
+
+        await act(async () => {
+            fireEvent.keyDown(item, { key: 'Enter' });
+        });
+        await settle();
+
+        expect(trackStore.value?.selectedTrackId).not.toBe(source.id);
+        expect(addKey()).toHaveFocus();
+    });
+
     it('leaves a field the user has moved to alone', async () => {
         writeProject([source, reverb]);
         const land = holdTheBus();
