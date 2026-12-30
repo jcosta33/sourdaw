@@ -264,35 +264,37 @@ export type BacteriaBandKnobKey = keyof typeof BAND_KNOB_ROWS;
 
 export const BACTERIA_BAND_KNOBS: Readonly<Record<BacteriaBandKnobKey, BacteriaBandKnobSpec>> = BAND_KNOB_ROWS;
 
+type CrushKnobKey = 'bitDepth' | 'sampleRateReduce';
+
+type BandRule = (band: BacteriaBand) => string | null;
+
+const readCombReason: BandRule = (band) => (band.filterMode === 'comb' ? 'Not used by Comb' : null);
+
+const readBodyReason: BandRule = (band) => (band.convolutionIr === '' ? 'Needs a body' : null);
+
+/** The knobs whose reason depends on the band alone. */
+const BAND_RULES: Partial<Record<Exclude<BacteriaBandKnobKey, CrushKnobKey>, BandRule>> = {
+    foldbackThreshold: (band) => (band.distortionMode === 'foldback' ? null : 'Used by Foldback'),
+    tubeBias: (band) => (band.distortionMode === 'tube' ? null : 'Used by Tube'),
+    filterEnvAmount: readCombReason,
+    filterEnvAttack: readCombReason,
+    filterEnvRelease: readCombReason,
+    spectralBlur: (band) => (band.spectralFreeze ? 'Needs Freeze off' : null),
+    convolutionMix: readBodyReason,
+    convolutionSeparation: readBodyReason,
+};
+
 /** Why a knob has no effect on this band right now, or null while it has one. */
 export function getBacteriaBandKnobReason(
     moduleId: string,
     key: BacteriaBandKnobKey,
     band: BacteriaBand
 ): string | null {
-    switch (key) {
-        case 'bitDepth':
-        case 'sampleRateReduce':
-            return getCrushKnobReason(moduleId, key, band);
-        case 'foldbackThreshold':
-            return band.distortionMode === 'foldback' ? null : 'Used by Foldback';
-        case 'tubeBias':
-            return band.distortionMode === 'tube' ? null : 'Used by Tube';
-        case 'filterEnvAmount':
-        case 'filterEnvAttack':
-        case 'filterEnvRelease':
-            return band.filterMode === 'comb' ? 'Not used by Comb' : null;
-        case 'spectralBlur':
-            return band.spectralFreeze ? 'Needs Freeze off' : null;
-        case 'convolutionMix':
-        case 'convolutionSeparation':
-            return band.convolutionIr === '' ? 'Needs a body' : null;
-        default:
-            return null;
+    if (key === 'bitDepth' || key === 'sampleRateReduce') {
+        return getCrushKnobReason(moduleId, key, band);
     }
+    return BAND_RULES[key]?.(band) ?? null;
 }
-
-type CrushKnobKey = 'bitDepth' | 'sampleRateReduce';
 
 /** Bits and Rate divide are one value each, played by Drive's Bitcrush and by Lo-Fi. */
 function getCrushKnobReason(moduleId: string, key: CrushKnobKey, band: BacteriaBand): string | null {
