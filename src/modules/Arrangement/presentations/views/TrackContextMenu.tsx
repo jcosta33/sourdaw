@@ -34,11 +34,7 @@ import {
     getVariationLanesItems,
     type MenuItem,
 } from './TrackContextMenu/trackSwitchItems';
-import {
-    focusTrackRow,
-    restoreTrackListFocusAfterRemoval,
-    useTrackRowMenuFocus,
-} from './TrackHeader/openTrackMenu';
+import { focusTrackRow, restoreTrackListFocusAfterRemoval, useTrackRowMenuFocus } from './TrackHeader/openTrackMenu';
 
 const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
     { value: 'auto', label: 'Auto' },
