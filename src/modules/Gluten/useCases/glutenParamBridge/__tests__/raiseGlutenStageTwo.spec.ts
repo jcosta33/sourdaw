@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { undoNavigationStore } from '#/modules/Command/stores';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getGlutenState, glutenStore, setGlutenParam } from '../../../stores/glutenStore';
 import { bridgeDeps, paramBatcher } from '../helpers';
+import { glutenPreviewLedger } from '../glutenParamPreviewLedger';
 import { raiseGlutenStageTwo } from '../raiseGlutenStageTwo';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
@@ -96,5 +98,23 @@ describe('raiseGlutenStageTwo', () => {
 
         expect(updateDeviceParam).not.toHaveBeenCalled();
         expect(stage()).toEqual({ blendTopology: 'diode', blendAmount: 1 });
+    });
+
+    it('keeps another parameter’s live preview, frame and settlement while raising a stage', async () => {
+        executeBatch.mockResolvedValue({ status: 'no-op', actions: [] });
+        vi.spyOn(undoNavigationStore, 'value', 'get').mockReturnValue({ active: 1, revision: 0 });
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -30, true);
+        const moves = glutenPreviewLedger.movesForCommit(DEVICE_ID, 'threshold', []);
+        glutenPreviewLedger.holdCommitMoves(DEVICE_ID, 'threshold', moves);
+        glutenPreviewLedger.settleCommit(DEVICE_ID, 'threshold', moves);
+
+        await raiseGlutenStageTwo(DEVICE_ID, 'diode');
+
+        expect(glutenPreviewLedger.isGlutenParamPreviewLive(DEVICE_ID, 'threshold')).toBe(true);
+        expect(glutenPreviewLedger.hasCommitHolder(DEVICE_ID, 'threshold')).toBe(true);
+        expect(glutenPreviewLedger.pendingSettlementCount()).toBe(1);
+        expect(paramBatcher.pendingSize).toBe(1);
+        expect(stage()).toEqual({ blendTopology: 'diode', blendAmount: 1 });
+        glutenPreviewLedger.clearDevice(DEVICE_ID);
     });
 });

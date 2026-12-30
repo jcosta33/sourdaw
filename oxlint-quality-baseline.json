@@ -10947,11 +10947,6 @@
             "count": 1
         }
     },
-    "src/modules/Gluten/presentations/views/GlutenPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Gluten/presentations/views/__tests__/glutenDiodeRecoveryHint.spec.tsx": {
         "sourdaw-craft/no-long-array-chain": {
             "count": 1

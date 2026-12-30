@@ -18,7 +18,7 @@ export async function raiseGlutenStageTwo(deviceId: string, topology: GlutenTopo
     if (target.status !== 'eligible') {
         return;
     }
-    glutenPreviewLedger.clearDevice(deviceId);
+    glutenPreviewLedger.clearParameters(deviceId, [GLUTEN_PARAM_IDS.blendTopology, GLUTEN_PARAM_IDS.blendAmount]);
 
     const { blendTopology, blendAmount } = getGlutenState(deviceId).patch;
     function restore(): void {
