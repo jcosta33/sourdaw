@@ -14,13 +14,14 @@ export function initMissingMediaTracking(): () => void {
         if (!projectStore.value || projectStore.value.loading) {
             return;
         }
-        if (!missingMediaStore.value?.items.length) {
-            return;
-        }
         publishMissingMediaScan();
     };
 
-    const stopTracks = trackStore.subscribe(refresh);
+    const stopTracks = trackStore.subscribe(() => {
+        if (missingMediaStore.value?.items.length) {
+            refresh();
+        }
+    });
     const stopLoopSlots = committedLoopStationStore.subscribe(refresh);
     return () => {
         stopTracks();
