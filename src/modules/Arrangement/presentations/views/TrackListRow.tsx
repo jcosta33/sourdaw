@@ -1,6 +1,7 @@
-import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
+import { type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { isKeyboardEditableTarget } from '#/modules/CommandInterface/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import {
@@ -62,6 +63,17 @@ function handleMenuKey(event: KeyboardEvent<HTMLDivElement>): void {
     }
 }
 
+/**
+ * Left to the browser, a dropped file opens in place of the app. Anything else dragged over a text
+ * field is the field's to take.
+ */
+function handleOutsideDrag(event: DragEvent<HTMLDivElement>): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (event.dataTransfer.types.includes('Files') || !isKeyboardEditableTarget(target)) {
+        event.preventDefault();
+    }
+}
+
 /** Name of one lane under a track, on the row's own sheet and lined up with the track's name. */
 const SUB_ROW_CLASS =
     'box-border flex items-center overflow-hidden border-b border-recess-cut bg-surface-panel pl-[14px] pr-[9px] text-[11px] text-text-tertiary';
@@ -118,19 +130,20 @@ export function TrackListRow({
                         onDragStart();
                     }}
                     onDragOver={(event) => {
-                        // Left to the browser, a dropped file opens in place of the app.
-                        event.preventDefault();
                         if (isFromOutsideElement(event)) {
+                            handleOutsideDrag(event);
                             return;
                         }
+                        event.preventDefault();
                         event.dataTransfer.dropEffect = 'move';
                         onDragOver();
                     }}
                     onDrop={(event) => {
-                        event.preventDefault();
                         if (isFromOutsideElement(event)) {
+                            handleOutsideDrag(event);
                             return;
                         }
+                        event.preventDefault();
                         onDrop();
                     }}
                     onDragEnd={(event) => {

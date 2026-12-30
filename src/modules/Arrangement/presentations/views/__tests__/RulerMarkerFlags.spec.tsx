@@ -1413,6 +1413,15 @@ describe('the colours of the flag menu', () => {
         ]);
     });
 
+    it('paints its colour chips in the section tone', () => {
+        openColours(MARKER_COLOR_PRESETS[2]);
+
+        const chip = swatch('Set color amber');
+
+        expect(chip).not.toHaveClass('track-color-chip');
+        expect(chip.style.getPropertyValue('--signal')).not.toBe('');
+    });
+
     it.each([
         { color: MARKER_COLOR_PRESETS[2], name: 'Set color amber' },
         { color: MARKER_COLOR_PRESETS[0], name: 'Default' },

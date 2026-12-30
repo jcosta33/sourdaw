@@ -916,13 +916,38 @@ describe('TrackListView pointer use of what a row opens outside the list', () =>
     ])('prevents the default of what is %s the Bounce dialog, moving no track', async (_case, createDragEvent) => {
         const inDialog = await openBounceDialog();
         fireEvent.dragStart(getRow('a'), { dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
-        const event = createDragEvent(inDialog, { dataTransfer: { dropEffect: '' } });
+        const event = createDragEvent(inDialog, { dataTransfer: { types: ['text/plain'], dropEffect: '' } });
 
         fireEvent(inDialog, event);
 
         expect(event.defaultPrevented).toBe(true);
         expect(getRow('b')).not.toHaveAttribute('data-drop-target');
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['dragged over', createEvent.dragOver],
+        ['dropped on', createEvent.drop],
+    ])('leaves text %s the rename field in the row menu to the browser', (_case, createDragEvent) => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        chooseFromMenu('b', 'Rename…');
+        const field = screen.getByRole('textbox', { name: 'Rename Track' });
+        const event = createDragEvent(field, { dataTransfer: { types: ['text/plain'], dropEffect: '' } });
+
+        fireEvent(field, event);
+
+        expect(event.defaultPrevented).toBe(false);
+    });
+
+    it('prevents the default of a file dropped on the rename field in the row menu', () => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        chooseFromMenu('b', 'Rename…');
+        const field = screen.getByRole('textbox', { name: 'Rename Track' });
+        const event = createEvent.drop(field, { dataTransfer: { types: ['Files'], dropEffect: '' } });
+
+        fireEvent(field, event);
+
+        expect(event.defaultPrevented).toBe(true);
     });
 
     it('keeps the drop target when a drag ends in the Bounce dialog', async () => {
