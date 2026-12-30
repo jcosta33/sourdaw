@@ -107,6 +107,20 @@ describe('NotificationToast beside the open history', () => {
         expect(trigger()).toHaveAccessibleName('Notices');
     });
 
+    it('counts as new, while the list is open, only the notices the filter leaves out of it', () => {
+        render(<ToastAndHistory />);
+        notify('Saved', 'info');
+        openHistory();
+
+        notify('Export failed', 'error');
+        expect(trigger()).toHaveAccessibleName('Notices');
+        chooseFilter('info');
+        notify('Import failed', 'error');
+        notify('Project saved', 'info');
+
+        expect(trigger()).toHaveAccessibleName('1 new notice');
+    });
+
     it('keeps the card of a notice the filter hides, counting no listed notice as waiting', () => {
         render(<ToastAndHistory />);
         notify('First failure', 'error');

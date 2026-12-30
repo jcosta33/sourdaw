@@ -171,6 +171,8 @@ export const NotificationHistory = ({ renderTrigger }: NotificationHistoryProps)
         return null;
     }
     const visibleEntries = history.filter((entry) => passesFilter(entry, filter));
+    // What the open window lists is being looked at, so only the rest can be new.
+    const unseenEntries = open ? history.filter((entry) => !passesFilter(entry, filter)) : history;
     const emptyText =
         filter === 'all' ? 'No notifications in this session.' : `No ${filter} notifications in this session.`;
 
@@ -184,7 +186,7 @@ export const NotificationHistory = ({ renderTrigger }: NotificationHistoryProps)
     return (
         <Popover open={open} onOpenChange={changeOpen}>
             <PopoverAnchor virtualRef={NOTICE_CORNER} />
-            <PopoverTrigger asChild>{renderTrigger(describeUnread(countUnread(history)))}</PopoverTrigger>
+            <PopoverTrigger asChild>{renderTrigger(describeUnread(countUnread(unseenEntries)))}</PopoverTrigger>
             <PopoverContent
                 side="top"
                 align="end"
