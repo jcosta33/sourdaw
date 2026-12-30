@@ -114,7 +114,7 @@ export const isRampHandleHeld = (value: number, laneHeight: number): boolean => 
 };
 
 /** Lane-local y → a whole 0–127 property value. */
-export const valueFromLaneY =(y: number, height: number): number => Math.round(laneScaleAtY(y, height));
+export const valueFromLaneY = (y: number, height: number): number => Math.round(laneScaleAtY(y, height));
 
 /**
  * Opened clips the selection reaches into. Only those join the lane's scope
