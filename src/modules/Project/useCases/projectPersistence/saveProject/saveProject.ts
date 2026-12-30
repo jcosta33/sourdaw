@@ -602,7 +602,15 @@ async function persistProjectSnapshot(
             );
             return false;
         }
-        assertRecentKeyOwnedByProject(recentKey, project.projectId);
+        try {
+            assertRecentKeyOwnedByProject(recentKey, project.projectId);
+        } catch (ownershipError) {
+            observeAbandonedIdentityMigration(
+                identityMigrationOutcome,
+                '[saveProject] Identity migration failed after the named snapshot key ownership check refused the save:'
+            );
+            throw ownershipError;
+        }
 
         const migrationOutcome = await identityMigrationOutcome;
         if (migrationOutcome.status === 'rejected') {
