@@ -148,6 +148,16 @@ stable between reads. `deliver` remains main-only and refuses any other base; re
 parent through `lane:sync-parent`, republish the child against main, and obtain fresh review before
 delivery. Do not merge any other way.
 
+`main` moving during delivery does not stop it. Delivery fetches only `main` and the pull request's
+head ref, proves the lint-ledger crossing against the `main` it observes, and observes `main` again;
+a different answer is proved afresh. The merge is refused without landing when the check just before
+the request finds the same head and only `main` different, or when GitHub answers HTTP 405
+`Base branch was modified`. Either starts a new round that reads and validates the whole pull request
+again, reproves the crossing and reuses the posted receipt. A changed head, body, title, base,
+approval, thread, authorization or dependent refuses as it would in the first round. Six moves are
+absorbed in one invocation, counting those seen while proving and at the merge; the next one stops
+with a message that nothing conflicts and to run `pnpm deliver` again when `main` is quieter.
+
 After a merge, once the delivery lock is released, `deliver` refreshes the commit-graph of the
 primary's shared object store with `git commit-graph write --reachable --split`, bounded to 120 s.
 The default `--split` merges small layers by git's size ratio and removes the commit-graph layer
@@ -182,7 +192,11 @@ rules from the launcher's pinned `origin/main` workflow copy; lanes cannot selec
 ## Refusals and retries
 
 GitHub structural mergeability independently gates base compatibility: delivery retries one
-transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`.
+transient `UNKNOWN`, refusing conflicts or a second `UNKNOWN`. GitHub recomputes mergeability only
+once asked after `main` moves, so the retry waits about three seconds first.
+
+Of the merge answers, HTTP 422 proves nothing landed, HTTP 405 `Base branch was modified` is
+retried as above, and every other 403, 404, 405 or 409 stays ambiguous.
 
 A lint-ledger crossing is a file that `main` and the pull request both touched since their merge
 base and that a lint ledger (`LINT_LEDGER_FILES` in `scripts/lintLedgerCrossing.ts`) binds. The
@@ -256,8 +270,9 @@ keeps every pair branch. Lane cleanup never touches remote branches.
 Delivery judges the crossing after the review checks, because a dispatch runs the approved head's
 code. The initial check refuses before any remote write except the dispatch. The final in-lock check
 repeats the admission against the final `origin/main`; a refusal there comes after the delivery
-receipt is posted and leaves the delivery lock held, so recover it with
-`pnpm deliver --recover-lock <pr> --owner <oid>`.
+receipt is posted. It releases the delivery lock when GitHub acknowledged every write, and the next
+invocation reuses the receipt. A write whose answer never arrived leaves the lock held even if the
+receipt is then found, so recover it with `pnpm deliver --recover-lock <pr> --owner <oid>`.
 
 For a crashed delivery, repair, confirmation, closure, or review publication, follow the
 operation-specific [lock recovery](repair-and-lock-recovery.md); recovery itself does not

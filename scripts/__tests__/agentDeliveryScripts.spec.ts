@@ -63,7 +63,10 @@ import {
     runPublishReviewCli,
     type PublishReviewCoordinatorDependencies,
 } from '../publishReview.ts';
-import { withPullRequestReviewPublicationMutationLock } from '../pullRequestMutationLock.ts';
+import {
+    withPullRequestReviewPublicationMutationLock,
+    type PullRequestRemoteMutationBoundary,
+} from '../pullRequestMutationLock.ts';
 import { githubTrackerIssuePort } from '../reconcileTrackerIssue.ts';
 import { runRecoverPublishReviewLockCli } from '../recoverPublishReviewLock.ts';
 import { runRepairReviewFindingCli } from '../repairReviewFinding.ts';
@@ -168,6 +171,7 @@ const deliverPullRequestModuleFiles = [
     'scripts/delivery/gate-provenance.ts',
     'scripts/delivery/gate-required-checks.ts',
     'scripts/delivery/gate-validation.ts',
+    'scripts/delivery/main-proof.ts',
     'scripts/delivery/pull-request-inspection.ts',
     'scripts/delivery/shell-port.ts',
 ];
@@ -557,7 +561,8 @@ function deliveryReceiptComment(body: string, id = 'comment-1'): DeliveryReceipt
 async function coordinateMovedDeliveryHead(
     headKind: 'ordinary' | 'workflow',
     alreadyMerged: boolean,
-    mainAdvance?: 'same-scope' | 'changed-scope' | 'before-proof'
+    mainAdvance?: 'same-scope' | 'changed-scope' | 'before-proof',
+    receiptResponse: 'unacknowledged' | 'acknowledged' = 'unacknowledged'
 ) {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-transaction-'));
     initializeDeliveryLockRepository(root);
@@ -632,9 +637,16 @@ async function coordinateMovedDeliveryHead(
         },
         authenticateTracker: async () => authentication({ issues: 'write' }),
         repositoryName: () => 'jcosta33/sourdaw',
-        deliveryPort: (_repository, auth, _root, markRemoteMutationAttempt): DeliveryPort => ({
+        deliveryPort: (
+            _repository,
+            auth,
+            _root,
+            markRemoteMutationAttempt,
+            markRemoteMutationSettled
+        ): DeliveryPort => ({
             liveDeliveryTarget: () => ({ head: selectedHead, main: liveMain }),
             fetch: () => undefined,
+            waitForMergeability: () => undefined,
             lintLedgerCrossing: (pair) => {
                 proofPairs.push(pair);
                 return { main: pair.main, mergeBase: base, paths: [] };
@@ -691,6 +703,9 @@ async function coordinateMovedDeliveryHead(
                 if (mainAdvance !== undefined) {
                     liveMain = advancedMain;
                 }
+                if (receiptResponse === 'acknowledged') {
+                    markRemoteMutationSettled();
+                }
                 return receipt;
             },
             readDeliveryReceiptAuthority: () => authority,
@@ -737,7 +752,7 @@ async function coordinateMovedDeliveryHead(
             throw outcome.error;
         }
         const lockHeld = deliveryLockExists(root, 2495);
-        expect(lockHeld).toBe(outcome.status === 'rejected');
+        expect(lockHeld).toBe(outcome.status === 'rejected' && receiptResponse === 'unacknowledged');
         const lockOwnerOid = lockHeld ? readDeliveryLockOid(root, 2495) : undefined;
         return {
             preliminaryHead,
@@ -2020,6 +2035,7 @@ describe('package scripts and gitignore', () => {
                 return pair;
             },
             fetch: () => undefined,
+            waitForMergeability: () => undefined,
             lintLedgerCrossing: () => ({ main: 'a'.repeat(40), mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
@@ -2144,7 +2160,22 @@ describe('package scripts and gitignore', () => {
         expect(result.mintedPermissions.every((permissions) => permissions.workflows === undefined)).toBe(true);
     }, 30_000);
 
-    it('retains the native owner when main changes workflow authority after a receipt write', async () => {
+    it('retries and releases the owner when main changes workflow authority after an acknowledged receipt', async () => {
+        const result = await coordinateMovedDeliveryHead('workflow', false, 'changed-scope', 'acknowledged');
+
+        expect(result.outcome).toEqual({
+            status: 'rejected',
+            error: expect.objectContaining({
+                message:
+                    'PR #2495 delivery target moved again; wait for a stable current state before rerunning pnpm deliver',
+            }),
+        });
+        expect(result.receiptPermissions).toEqual([DELIVER_AUTHOR_WORKFLOW_MINT_PERMISSIONS]);
+        expect(result.merges).toEqual([]);
+        expect(result.lockHeld).toBe(false);
+    }, 30_000);
+
+    it('retains the native owner when main changes workflow authority after an unacknowledged receipt write', async () => {
         const result = await coordinateMovedDeliveryHead('workflow', false, 'changed-scope');
 
         expect(result.outcome).toEqual({
@@ -4827,6 +4858,7 @@ describe('package scripts and gitignore', () => {
                 const unusedPort: DeliveryPort = {
                     liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
                     fetch: () => undefined,
+                    waitForMergeability: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
                     lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
@@ -4887,6 +4919,60 @@ describe('package scripts and gitignore', () => {
         }
     );
 
+    it.each<[string, 'releases' | 'keeps', (boundary: PullRequestRemoteMutationBoundary) => void]>([
+        [
+            'the attempted write was answered',
+            'releases',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+            },
+        ],
+        [
+            'another write follows the answered one',
+            'keeps',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+                boundary.markRemoteMutationAttempt();
+            },
+        ],
+        [
+            'another write follows one known absent',
+            'keeps',
+            (boundary) => {
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationKnownAbsent?.();
+                boundary.markRemoteMutationAttempt();
+            },
+        ],
+        [
+            'a successful-completion cleanup is registered',
+            'keeps',
+            (boundary) => {
+                boundary.registerSuccessfulCompletion(() => undefined);
+                boundary.markRemoteMutationAttempt();
+                boundary.markRemoteMutationSettled?.();
+            },
+        ],
+    ])('after a failure where %s, the delivery lock %s its owner', { timeout: 30_000 }, async (_case, lock, write) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
+        try {
+            await expect(
+                withPullRequestDeliveryLock(root, 2495, async (boundary) => {
+                    write(boundary);
+                    throw new Error('later failure');
+                })
+            ).rejects.toThrow('later failure');
+            expect(deliveryLockExists(root, 2495)).toBe(lock === 'keeps');
+        } finally {
+            restorePs();
+            removeTemporaryDirectory(root);
+        }
+    });
+
     it('forwards the known-absent marker so a definitive merge rejection releases the exact owner', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
         initializeDeliveryLockRepository(root);
@@ -4904,6 +4990,7 @@ describe('package scripts and gitignore', () => {
         const unusedPort: DeliveryPort = {
             liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
+            waitForMergeability: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
             lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
@@ -5565,6 +5652,7 @@ try {
         const deliveryPort: DeliveryPort = {
             liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
             fetch: () => undefined,
+            waitForMergeability: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),

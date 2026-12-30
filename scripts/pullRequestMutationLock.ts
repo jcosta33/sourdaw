@@ -82,6 +82,8 @@ export type PullRequestRemoteMutationBoundary = {
     markRemoteMutationAttempt: () => void;
     /** Records that a synchronous, definitive refusal proves this mutation did not land. */
     markRemoteMutationKnownAbsent?: () => void;
+    /** Records that the last attempted write was answered, so none is in doubt until the next one. */
+    markRemoteMutationSettled?: () => void;
     ownerOid: string;
     registerSuccessfulCompletion: (cleanup: () => void) => void;
 };
@@ -1043,6 +1045,7 @@ async function withPullRequestMutationLockImplementation<Value>(
     const lock = acquireMutationLock(primaryRoot, number, options);
     let ownerOid = lock.oid;
     let remoteMutationAttempted = false;
+    let remoteMutationInDoubt = false;
     let remoteMutationKnownAbsent = false;
     let succeeded = false;
     let successfulCompletion: (() => void) | undefined;
@@ -1074,6 +1077,14 @@ async function withPullRequestMutationLockImplementation<Value>(
                     });
                 }
                 remoteMutationAttempted = true;
+                remoteMutationInDoubt = true;
+                remoteMutationKnownAbsent = false;
+            },
+            markRemoteMutationSettled: () => {
+                if (!remoteMutationAttempted) {
+                    fail(`PR #${number} delivery lock cannot settle a mutation before an attempt`);
+                }
+                remoteMutationInDoubt = false;
             },
             journalReviewPublication: ({ expectedHead, payloadDigest, reviewerActorNodeId, afterApprovalId }) => {
                 if (readPullRequestMutationLockOid(primaryRoot, lock.ref, number) !== ownerOid) {
@@ -1112,7 +1123,7 @@ async function withPullRequestMutationLockImplementation<Value>(
         } else if (
             succeeded ||
             remoteMutationKnownAbsent ||
-            (!remoteMutationAttempted && successfulCompletion === undefined)
+            (!remoteMutationInDoubt && successfulCompletion === undefined)
         ) {
             releaseMutationLock(primaryRoot, lock.ref, ownerOid, number);
         }

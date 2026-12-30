@@ -25,6 +25,7 @@ export const REVIEW_TOOLING = new Set([
     'delivery/gate-provenance',
     'delivery/gate-required-checks',
     'delivery/gate-validation',
+    'delivery/main-proof',
     'delivery/pull-request-inspection',
     'delivery/shell-port',
     'fileTrackerIssue',

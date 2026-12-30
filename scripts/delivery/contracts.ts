@@ -74,7 +74,10 @@ export type { GateProvenanceFacts } from '../healthGateProvenance.ts';
 
 export type DeliveryPort = CheckEvidencePort &
     LedgerMeasurementReadPort & {
-        fetch: () => void;
+        /** Fetches the base branch and this pull request's head, and nothing else. */
+        fetch: (number: number) => void;
+        /** Blocks long enough for GitHub to recompute a mergeability it reported as unknown. */
+        waitForMergeability: () => void;
         /** Read the lint ledger crossing from the immutable pair's objects. */
         lintLedgerCrossing: (pair: DeliveryPair) => LintLedgerCrossing;
         liveDeliveryTarget: (number: number) => DeliveryPair;
@@ -165,7 +168,8 @@ export type ShellRunner = {
     run: (command: string, args: string[]) => void;
 };
 
-type DeliveryMergeRejectionCertainty = 'ambiguous' | 'definitive-no-merge';
+/** `main-moved` proves nothing was merged and that only the base moved, so delivery may prove again. */
+type DeliveryMergeRejectionCertainty = 'ambiguous' | 'definitive-no-merge' | 'main-moved';
 
 export type DeliveryReceiptAuthorityPhase = 'released' | 'prepared' | 'merge-authorized' | 'terminal';
 
@@ -184,10 +188,17 @@ export function classifyGithubMergeRejection(number: number, error: unknown): De
     if (!/\bHTTP (403|404|405|409|422)\b/u.test(detail)) {
         return undefined;
     }
-    return new DeliveryMergeRejectedError(
-        `PR #${number} was not merged: ${detail}`,
-        /\bHTTP 422\b/u.test(detail) ? 'definitive-no-merge' : 'ambiguous'
-    );
+    return new DeliveryMergeRejectedError(`PR #${number} was not merged: ${detail}`, githubRejectionCertainty(detail));
+}
+
+function githubRejectionCertainty(detail: string): DeliveryMergeRejectionCertainty {
+    if (/\bHTTP 422\b/u.test(detail)) {
+        return 'definitive-no-merge';
+    }
+    if (/\bHTTP 405\b/u.test(detail) && detail.includes('Base branch was modified')) {
+        return 'main-moved';
+    }
+    return 'ambiguous';
 }
 
 export type PersistedPreparedPostMergeValidation = {
@@ -269,7 +280,8 @@ export type DeliveryCoordinatorDependencies = {
         repository: string,
         authentication: DeliveryAuthentication,
         primaryRoot: string,
-        markRemoteMutationAttempt: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt']
+        markRemoteMutationAttempt: PullRequestRemoteMutationBoundary['markRemoteMutationAttempt'],
+        markRemoteMutationSettled: NonNullable<PullRequestRemoteMutationBoundary['markRemoteMutationSettled']>
     ) => DeliveryPort;
     /**
      * The measurement-branch port over one authentication. Absent, a crossing that needs a fresh

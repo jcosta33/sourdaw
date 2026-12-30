@@ -1,15 +1,14 @@
-import { validateLintLedgerCrossing } from '../deliverLedgerMeasurement.ts';
 import {
     assertManualTestReportForHead,
     type DeliveryReceiptPayload,
     type ManualTestReport,
 } from '../deliveryReceipt.ts';
-import { observeDeliveryPair, type DeliveryPair } from '../deliveryRemoteInspection.ts';
 import { fail, PR_STATE } from '../prContract.ts';
 
 import {
     type CurrentPersistedPreparedDeliveryReceiptAuthority,
     DeliveryMergeRejectedError,
+    type DeliveryPair,
     type DeliveryPort,
     type DeliveryReceiptComment,
     type PersistedDeliveryReceiptAuthority,
@@ -62,15 +61,16 @@ import {
     validatePullRequest,
     validateStablePullRequest,
 } from './gate-validation.ts';
+import { createMainProof, type MainProof } from './main-proof.ts';
 
 type OpenDeliveryPreparation = {
     authorityBeforeFinalFetchArming: PersistedDeliveryReceiptAuthority | undefined;
     dependents: StackedPullRequest[];
     finalFetchArmedAuthority: CurrentPersistedPreparedDeliveryReceiptAuthority;
+    followsRefusedMerge: boolean;
     initialTrackerTarget: number | undefined;
     manualTestReport: ManualTestReport | undefined;
     preparedPostMergeValidation: PersistedPreparedPostMergeValidation;
-    pair: DeliveryPair;
     receipt: DeliveryReceiptComment;
     receiptPayload: DeliveryReceiptPayload;
 };
@@ -81,6 +81,7 @@ type StableFinalDelivery = {
     finalReceipt: DeliveryReceiptComment;
     finalReceiptPayload: DeliveryReceiptPayload;
     finalTrackerTarget: number | undefined;
+    hasDependents: boolean;
     pair: DeliveryPair;
     preMergeArmedAuthority: CurrentPersistedPreparedDeliveryReceiptAuthority;
 };
@@ -277,27 +278,12 @@ function deliverAlreadyMergedPullRequest(
     return initial.headRefOid;
 }
 
-function proveDeliveryPair(number: number, pair: DeliveryPair, port: DeliveryPort): void {
-    validateLintLedgerCrossing(
-        { number, headRefOid: pair.head },
-        {
-            ...port,
-            lintLedgerCrossing: () => {
-                const crossing = port.lintLedgerCrossing(pair);
-                if (crossing.main !== pair.main) {
-                    fail(`PR #${number} lint ledger proof has a different main`);
-                }
-                return crossing;
-            },
-        }
-    );
-}
-
 function prepareOpenDelivery(
     number: number,
     initial: PullRequestSnapshot,
     port: DeliveryPort,
     ciAdmissionMode: CiAdmissionMode,
+    mainProof: MainProof,
     manualTestReport?: ManualTestReport
 ): OpenDeliveryPreparation {
     validateBaseBranch(initial);
@@ -309,18 +295,7 @@ function prepareOpenDelivery(
     assertManualTestReportForHead(manualTestReport, initial.headRefOid);
     releaseStaleFrozenDeliveryReceiptAuthorityBeforeOpenRetry(initial, port);
     // After the review checks: a dispatch runs the approved head's code in main's scope.
-    let pair = observeDeliveryPair(number, initial.headRefOid, port);
-    port.fetch();
-    proveDeliveryPair(number, pair, port);
-    const beforeReceipt = observeDeliveryPair(number, initial.headRefOid, port);
-    if (beforeReceipt.main !== pair.main) {
-        port.fetch();
-        proveDeliveryPair(number, beforeReceipt, port);
-        pair = beforeReceipt;
-        if (observeDeliveryPair(number, initial.headRefOid, port).main !== pair.main) {
-            fail(`PR #${number} main continued advancing during proof`);
-        }
-    }
+    mainProof.proveLiveMain();
 
     const dependents = port.dependents(initial.headRefName).filter((candidate) => candidate.number !== number);
     if (dependents.length > 0 && port.repositoryDeletesMergedBranches()) {
@@ -338,9 +313,9 @@ function prepareOpenDelivery(
         authorityBeforeFinalFetchArming,
         dependents,
         finalFetchArmedAuthority,
+        followsRefusedMerge: false,
         initialTrackerTarget,
         manualTestReport,
-        pair,
         preparedPostMergeValidation,
         receipt,
         receiptPayload,
@@ -392,20 +367,24 @@ function deliverMergedDuringDelivery(
     return finalSnapshot.headRefOid;
 }
 
-function prepareFinalDeliveryAfterFetch(
+function prepareFinalDelivery(
     number: number,
     initial: PullRequestSnapshot,
     finalSnapshot: PullRequestSnapshot,
     prepared: OpenDeliveryPreparation,
     port: DeliveryPort,
-    ciAdmissionMode: CiAdmissionMode
+    ciAdmissionMode: CiAdmissionMode,
+    mainProof: MainProof
 ): StableFinalDelivery {
-    restorePreArmedDeliveryReceiptAuthority(
-        number,
-        prepared.authorityBeforeFinalFetchArming,
-        prepared.finalFetchArmedAuthority,
-        port
-    );
+    // After a refused merge the armed record stays, so the receipt it names is reused, not posted again.
+    if (!prepared.followsRefusedMerge) {
+        restorePreArmedDeliveryReceiptAuthority(
+            number,
+            prepared.authorityBeforeFinalFetchArming,
+            prepared.finalFetchArmedAuthority,
+            port
+        );
+    }
     const finalTrackerTarget = trackerCompletionTarget(finalSnapshot);
     validateStableTrackerTarget(number, prepared.initialTrackerTarget, finalTrackerTarget);
     validateStablePullRequest(initial, finalSnapshot);
@@ -414,11 +393,6 @@ function prepareFinalDeliveryAfterFetch(
     const finalReview = port.reviewState(number, finalSnapshot.headRefOid);
     validateReview(number, finalReview);
     validateDeliveryAuthorization(finalSnapshot, finalReview, port);
-    const finalPair = observeDeliveryPair(number, finalSnapshot.headRefOid, port);
-    if (finalPair.main !== prepared.pair.main) {
-        port.fetch();
-    }
-    proveDeliveryPair(number, finalPair, port);
     const finalDependents = port
         .dependents(finalSnapshot.headRefName)
         .filter((candidate) => candidate.number !== number);
@@ -435,13 +409,25 @@ function prepareFinalDeliveryAfterFetch(
         persistedPreparedPostMergeValidation(finalSnapshot, finalTrackerTarget)
     );
     persistPreparedDeliveryReceiptAuthority(number, finalReceipt, port, preMergeArmedAuthority.postMergeValidation);
+
+    const lateDependents = port
+        .dependents(finalSnapshot.headRefName)
+        .filter((candidate) => candidate.number !== number);
+    const hasDependents = finalDependents.length > 0 || lateDependents.length > 0;
+    if (hasDependents && port.repositoryDeletesMergedBranches()) {
+        fail('automatic merged-branch deletion must be disabled before delivering a stacked PR');
+    }
+
+    // Last, so that as little as possible separates the proven main from the merge.
+    const pair = mainProof.proveLiveMain();
     return {
         authorityBeforeFinalFetchArming: prepared.authorityBeforeFinalFetchArming,
         finalDependents,
         finalReceipt,
         finalReceiptPayload,
         finalTrackerTarget,
-        pair: finalPair,
+        hasDependents,
+        pair,
         preMergeArmedAuthority,
     };
 }
@@ -452,7 +438,8 @@ function prepareStableFinalDelivery(
     finalSnapshot: PullRequestSnapshot,
     prepared: OpenDeliveryPreparation,
     port: DeliveryPort,
-    ciAdmissionMode: CiAdmissionMode
+    ciAdmissionMode: CiAdmissionMode,
+    mainProof: MainProof
 ): StableFinalDelivery {
     return withRestorablePreArmedDeliveryReceiptAuthority(
         number,
@@ -460,47 +447,61 @@ function prepareStableFinalDelivery(
         prepared.finalFetchArmedAuthority,
         port,
         () => shouldRestorePreArmedDeliveryReceiptAuthorityAfterFinalObservation(finalSnapshot),
-        () => prepareFinalDeliveryAfterFetch(number, initial, finalSnapshot, prepared, port, ciAdmissionMode)
+        () => prepareFinalDelivery(number, initial, finalSnapshot, prepared, port, ciAdmissionMode, mainProof)
     );
 }
 
-function finishOpenDelivery(
+type MergeAttempt = 'merged' | 'main-moved';
+
+/** Returns `main-moved` only when nothing was merged and another round is still allowed. */
+function attemptMerge(
     number: number,
     finalSnapshot: PullRequestSnapshot,
     finalDelivery: StableFinalDelivery,
     port: DeliveryPort,
-    tracker: TrackerCompletionPort,
+    mainProof: MainProof,
     markRemoteMutationKnownAbsent?: () => void
-): string {
-    const preMergeDependents = port
-        .dependents(finalSnapshot.headRefName)
-        .filter((candidate) => candidate.number !== number);
-    const hasDependents = finalDelivery.finalDependents.length > 0 || preMergeDependents.length > 0;
-    if (hasDependents && port.repositoryDeletesMergedBranches()) {
-        fail('automatic merged-branch deletion must be disabled before delivering a stacked PR');
-    }
+): MergeAttempt {
     try {
         port.merge(
             number,
             finalDelivery.pair,
-            hasDependents,
+            finalDelivery.hasDependents,
             squashCommitTitle(finalSnapshot),
             finalSnapshot.body ?? ''
         );
+        return 'merged';
     } catch (error) {
-        if (error instanceof DeliveryMergeRejectedError) {
-            if (error.certainty === 'definitive-no-merge') {
-                markRemoteMutationKnownAbsent?.();
-            }
-            tryRestorePreArmedDeliveryReceiptAuthorityAfterMergeFailure(
-                number,
-                finalDelivery.authorityBeforeFinalFetchArming,
-                finalDelivery.preMergeArmedAuthority,
-                port
-            );
+        if (!(error instanceof DeliveryMergeRejectedError)) {
+            throw error;
+        }
+        const mainMoved = error.certainty === 'main-moved';
+        if (mainMoved && mainProof.recordRefusedMerge()) {
+            return 'main-moved';
+        }
+        if (error.certainty === 'definitive-no-merge') {
+            markRemoteMutationKnownAbsent?.();
+        }
+        tryRestorePreArmedDeliveryReceiptAuthorityAfterMergeFailure(
+            number,
+            finalDelivery.authorityBeforeFinalFetchArming,
+            finalDelivery.preMergeArmedAuthority,
+            port
+        );
+        if (mainMoved) {
+            throw new Error(mainProof.limitRefusal(), { cause: error });
         }
         throw error;
     }
+}
+
+function completeMergedDelivery(
+    number: number,
+    finalSnapshot: PullRequestSnapshot,
+    finalDelivery: StableFinalDelivery,
+    port: DeliveryPort,
+    tracker: TrackerCompletionPort
+): string {
     const mergedSnapshot = port.pullRequest(number);
     validateFreshMerger(mergedSnapshot);
     validatePostMergeSnapshot(
@@ -541,18 +542,48 @@ function deliverOpenPullRequest(
     markRemoteMutationKnownAbsent?: () => void,
     manualTestReport?: ManualTestReport
 ): string {
-    const prepared = prepareOpenDelivery(number, initial, port, ciAdmissionMode, manualTestReport);
-    const finalSnapshot = resolveFinalSnapshotWithRestorablePreparedAuthority(
-        number,
-        prepared.authorityBeforeFinalFetchArming,
-        prepared.finalFetchArmedAuthority,
-        port
-    );
-    if (finalSnapshot.state === PR_STATE.MERGED) {
-        return deliverMergedDuringDelivery(number, finalSnapshot, prepared, port, tracker);
+    const mainProof = createMainProof(number, initial.headRefOid, port);
+    let prepared = prepareOpenDelivery(number, initial, port, ciAdmissionMode, mainProof, manualTestReport);
+
+    // Each further round follows a counted merge refusal, so the main proof's limit ends the loop.
+    for (;;) {
+        const finalSnapshot = resolveFinalSnapshotWithRestorablePreparedAuthority(
+            number,
+            prepared.authorityBeforeFinalFetchArming,
+            prepared.finalFetchArmedAuthority,
+            port
+        );
+        if (finalSnapshot.state === PR_STATE.MERGED) {
+            return deliverMergedDuringDelivery(number, finalSnapshot, prepared, port, tracker);
+        }
+        const finalDelivery = prepareStableFinalDelivery(
+            number,
+            initial,
+            finalSnapshot,
+            prepared,
+            port,
+            ciAdmissionMode,
+            mainProof
+        );
+        const attempt = attemptMerge(
+            number,
+            finalSnapshot,
+            finalDelivery,
+            port,
+            mainProof,
+            markRemoteMutationKnownAbsent
+        );
+        if (attempt === 'merged') {
+            return completeMergedDelivery(number, finalSnapshot, finalDelivery, port, tracker);
+        }
+        prepared = {
+            ...prepared,
+            finalFetchArmedAuthority: finalDelivery.preMergeArmedAuthority,
+            followsRefusedMerge: true,
+            receipt: finalDelivery.finalReceipt,
+            receiptPayload: finalDelivery.finalReceiptPayload,
+        };
     }
-    const finalDelivery = prepareStableFinalDelivery(number, initial, finalSnapshot, prepared, port, ciAdmissionMode);
-    return finishOpenDelivery(number, finalSnapshot, finalDelivery, port, tracker, markRemoteMutationKnownAbsent);
 }
 
 function deliverPullRequestWithCiAdmission(
@@ -563,7 +594,7 @@ function deliverPullRequestWithCiAdmission(
     markRemoteMutationKnownAbsent?: () => void,
     manualTestReport?: ManualTestReport
 ): string {
-    port.fetch();
+    port.fetch(number);
     const rawInitial = port.pullRequest(number);
     if (rawInitial.state === PR_STATE.CLOSED) {
         restoreDeliveryReceiptAuthorityBeforeClosedRetry(number, port);

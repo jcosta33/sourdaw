@@ -33,25 +33,33 @@ class DeliveryClassificationDrift extends Error {
 }
 
 export async function retryDeliveryClassification<Value>(
-    operation: (markAttempt: () => void, observedPair?: DeliveryPair) => Promise<Value>,
+    operation: (
+        markAttempt: () => void,
+        observedPair: DeliveryPair | undefined,
+        markSettled: () => void
+    ) => Promise<Value>,
     boundary: PullRequestRemoteMutationBoundary,
     number: number
 ): Promise<Value> {
-    const state = { attempted: false };
+    const state = { inDoubt: false };
     const markAttempt = () => {
-        state.attempted = true;
+        state.inDoubt = true;
         boundary.markRemoteMutationAttempt();
+    };
+    const markSettled = () => {
+        state.inDoubt = false;
+        boundary.markRemoteMutationSettled?.();
     };
     let observedPair: DeliveryPair | undefined;
     let lastDrift: DeliveryClassificationDrift | undefined;
     for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-            return await operation(markAttempt, observedPair);
+            return await operation(markAttempt, observedPair, markSettled);
         } catch (error) {
             if (!(error instanceof DeliveryClassificationDrift)) {
                 throw error;
             }
-            if (state.attempted) {
+            if (state.inDoubt) {
                 throw new Error(
                     `${error.message}; inspect pnpm deliver --recover-lock ${number} --owner ${boundary.ownerOid}`,
                     { cause: error }

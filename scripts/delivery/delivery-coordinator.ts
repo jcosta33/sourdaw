@@ -74,7 +74,13 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
                 env: session.env,
                 cwd: primaryRoot,
             }),
-        deliveryPort: (repository, authentication, primaryRoot, markRemoteMutationAttempt) => {
+        deliveryPort: (
+            repository,
+            authentication,
+            primaryRoot,
+            markRemoteMutationAttempt,
+            markRemoteMutationSettled
+        ) => {
             const shell: ShellRunner = {
                 capture: (command, args, options) =>
                     spawnCapture(
@@ -95,6 +101,7 @@ function defaultDeliveryCoordinatorDependencies(cwd: string): DeliveryCoordinato
                 helperDir: authentication.session.configDir,
                 primaryRoot,
                 markRemoteMutationAttempt,
+                markRemoteMutationSettled,
             });
         },
         ledgerMeasurementRefPort: (repository, authentication, primaryRoot) => {
@@ -135,14 +142,24 @@ export async function coordinateDelivery(
 ): Promise<void> {
     const primaryRoot = dependencies.primaryRoot();
     const deliveredHead = await dependencies.serializeDelivery(primaryRoot, number, (boundary) => {
-        async function deliverAttempt(markAttempt: () => void, observedPair?: DeliveryPair): Promise<string> {
+        async function deliverAttempt(
+            markAttempt: () => void,
+            observedPair: DeliveryPair | undefined,
+            markSettled: () => void
+        ): Promise<string> {
             let authorAuth = await dependencies.authenticateAuthor(primaryRoot, AUTHOR_MINT_PERMISSIONS);
             let trackerAuth: DeliveryAuthentication | undefined;
             try {
                 const repository = dependencies.repositoryName(authorAuth.session, primaryRoot);
                 assertRequiredRepository(repository);
-                const classificationPort = dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt);
-                classificationPort.fetch();
+                const classificationPort = dependencies.deliveryPort(
+                    repository,
+                    authorAuth,
+                    primaryRoot,
+                    markAttempt,
+                    markSettled
+                );
+                classificationPort.fetch(number);
                 const mergeSnapshot = classificationPort.pullRequest(number);
                 const classification = classifyDeliveryTarget(primaryRoot, mergeSnapshot, observedPair);
                 if (classification.workflow) {
@@ -170,7 +187,7 @@ export async function coordinateDelivery(
                             number,
                             primaryRoot,
                             classification,
-                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt)
+                            dependencies.deliveryPort(repository, authorAuth, primaryRoot, markAttempt, markSettled)
                         ),
                         {
                             complete: (issueNumber) =>

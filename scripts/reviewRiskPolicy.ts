@@ -176,6 +176,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/delivery/gate-provenance.ts',
     'scripts/delivery/gate-required-checks.ts',
     'scripts/delivery/gate-validation.ts',
+    'scripts/delivery/main-proof.ts',
     'scripts/delivery/pull-request-inspection.ts',
     'scripts/delivery/shell-port.ts',
     'scripts/deliveryReviewAuthorization.ts',

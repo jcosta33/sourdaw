@@ -87,6 +87,11 @@ or already-merged recovery and tracker completion. Validate and refuse existing
 owners without waiting or automatic takeover, regardless of liveness. Crashes
 leave the ref; only `deliver --recover-lock` clears it.
 
+A failing `deliver` releases its own lock only when no remote write is in doubt: none was attempted,
+the last one was definitively refused, or GitHub answered it. Only a posted receipt and a merge
+refused because `main` moved count as answered. A lost or ambiguous answer keeps the lock, and so
+does any failure after a successful merge, a retarget or a tracker write.
+
 `pr:supersede` and `pr:retire` use this same per-PR owner for every live PR read, replay, comment,
 delete, close and compensation. A pre-close refusal releases only after verified
 rollback restores the original OPEN comment-ID set and removes every comment the
