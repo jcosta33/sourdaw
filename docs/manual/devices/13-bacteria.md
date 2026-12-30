@@ -37,7 +37,7 @@ Modules start off.
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
 | **Signal** | Band chips, gain staging, module controls, Fast movers, crossover, band cards, signal petri, routing, meters            |
 | **Motion** | Morph field, snapshots, current broth, performance cluster, crosshair offsets, motion core, bench controls, source dock |
-| **Shapes** | Shaper bench, Bezier drift, Sequencer, Spectral gate                                                                    |
+| **Shapes** | Drive curve, Drawn LFO, Step pattern, Spectral gate                                                                     |
 
 The band chips select which band the module controls edit. Selection stays with the session.
 The LED beside the chips names the active module.
@@ -347,17 +347,17 @@ Heading **Lane overrides**, marked **Stored only**. One row per configured band:
 
 ## Shapes
 
-### Shaper bench, Bezier drift, Sequencer, Spectral gate
+### Drive curve, Drawn LFO, Step pattern, Spectral gate
 
-Headings **Shaper bench**, **Bezier drift**, **Sequencer** (badge **N steps**), **Spectral gate**.
+Headings **Drive curve**, **Drawn LFO**, **Step pattern** (with **N steps** at its right), **Spectral gate**.
 
 > [!WARNING]
 > **Not yet active.** The four editors draw, but the strokes do not save and do not reach the
-> sound. **Sequencer**'s badge follows **Steps**; the grid itself does not.
+> sound. **Step pattern**'s step count follows **Steps**; the drawn values do not.
 > [#2390](https://github.com/jcosta33/sourdaw/issues/2390)
 
 A fresh instance has zero-valued **Step Seq** steps. Adding an assignment alone will not create
-a modulation pattern. The current **Sequencer** grid cannot write step values.
+a modulation pattern. The current **Step pattern** grid cannot write step values.
 
 ## Meters and readouts
 

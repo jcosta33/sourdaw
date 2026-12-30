@@ -2,9 +2,20 @@
  * BezierLfoEditor — ShaperBox-style custom LFO curve editor.
  *
  * Users draw arbitrary LFO shapes using cubic Bezier curves with
- * grid snapping and tempo sync. Supports rhythmic ducking patterns.
+ * grid snapping. Supports rhythmic ducking patterns.
  */
-import { type ReactElement, useRef, useEffect, useState } from 'react';
+import { type PointerEvent, type ReactElement, useRef, useState } from 'react';
+
+import { readScreenPointer } from '../helpers/readScreenPointer';
+import {
+    ANCHOR_CLASS_NAME,
+    GRID_CLASS_NAME,
+    LINE_CLASS_NAME,
+    MARK_CLASS_NAME,
+    REFERENCE_CLASS_NAME,
+} from '../helpers/shapePaint';
+
+import { ShapeEditorFrame } from './ShapeEditorFrame';
 
 type Point = { x: number; y: number };
 
@@ -15,15 +26,12 @@ type LfoPoint = {
 };
 
 type BezierLfoEditorProps = {
-    width: number;
-    height: number;
     points: LfoPoint[];
     onPointsChange: (points: LfoPoint[]) => void;
     gridDivisions?: number;
-    tempoSync?: boolean;
 };
 
-// Control-handle x positions stay inside [0,1]: fromCanvas() clamps any dragged
+// Control-handle x positions stay inside [0,1]: fromScreen() clamps any dragged
 // handle to that range, so a default outside it (e.g. x:-0.05 / x:1.05) can never
 // be restored once the user grabs it — keep defaults reachable.
 export const DEFAULT_POINTS: LfoPoint[] = [
@@ -34,210 +42,202 @@ export const DEFAULT_POINTS: LfoPoint[] = [
     { pos: { x: 1, y: 0.5 }, cp1: { x: 0.9, y: 0.1 }, cp2: { x: 1, y: 0.5 } },
 ];
 
-export const BezierLfoEditor = ({
-    width,
-    height,
-    points: initialPoints,
-    onPointsChange,
-    gridDivisions = 8,
-    tempoSync = false,
-}: BezierLfoEditorProps): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [points, setPoints] = useState<LfoPoint[]>(initialPoints.length > 0 ? initialPoints : DEFAULT_POINTS);
-    const dragRef = useRef<{ pointIdx: number; part: 'pos' | 'cp1' | 'cp2' } | null>(null);
+const GRAB_DISTANCE_PX = 8;
 
-    const toCanvas = (p: Point): Point => ({
-        x: p.x * width,
-        y: (1 - p.y) * height,
-    });
+/** A point's place on the screen, in percent from its top left. */
+function toScreen(point: Point): Point {
+    return { x: point.x * 100, y: (1 - point.y) * 100 };
+}
 
-    const fromCanvas = (cx: number, cy: number): Point => ({
-        x: Math.max(0, Math.min(1, cx / width)),
-        y: Math.max(0, Math.min(1, 1 - cy / height)),
-    });
-
-    const draw = (): void => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
-        }
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            return;
-        }
-
-        ctx.clearRect(0, 0, width, height);
-
-        // Background
-        ctx.fillStyle = '#0a0a0a';
-        ctx.fillRect(0, 0, width, height);
-
-        // Grid
-        ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-        ctx.lineWidth = 1;
-        for (let i = 0; i <= gridDivisions; i++) {
-            const x = (i / gridDivisions) * width;
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, height);
-            ctx.stroke();
-        }
-        for (let i = 0; i <= 4; i++) {
-            const y = (i / 4) * height;
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(width, y);
-            ctx.stroke();
-        }
-
-        // Center line
-        ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(0, height / 2);
-        ctx.lineTo(width, height / 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Draw curve
-        if (points.length >= 2) {
-            ctx.strokeStyle = 'rgb(244, 63, 94)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-
-            const first = toCanvas(points[0]!.pos);
-            ctx.moveTo(first.x, first.y);
-
-            for (let i = 0; i < points.length - 1; i++) {
-                const cp2 = toCanvas(points[i]!.cp2);
-                const cp1Next = toCanvas(points[i + 1]!.cp1);
-                const pNext = toCanvas(points[i + 1]!.pos);
-                ctx.bezierCurveTo(cp2.x, cp2.y, cp1Next.x, cp1Next.y, pNext.x, pNext.y);
-            }
-            ctx.stroke();
-
-            // Fill under curve
-            ctx.lineTo(width, height);
-            ctx.lineTo(0, height);
-            ctx.closePath();
-            ctx.fillStyle = 'rgba(244, 63, 94, 0.08)';
-            ctx.fill();
-        }
-
-        // Draw points and handles
-        for (let i = 0; i < points.length; i++) {
-            const p = points[i]!;
-            const cp = toCanvas(p.pos);
-
-            // Control lines
-            ctx.strokeStyle = 'rgba(244, 63, 94, 0.25)';
-            ctx.lineWidth = 1;
-            const c1 = toCanvas(p.cp1);
-            const c2 = toCanvas(p.cp2);
-            ctx.beginPath();
-            ctx.moveTo(c1.x, c1.y);
-            ctx.lineTo(cp.x, cp.y);
-            ctx.lineTo(c2.x, c2.y);
-            ctx.stroke();
-
-            // Control point dots
-            for (const c of [c1, c2]) {
-                ctx.fillStyle = 'rgba(244, 63, 94, 0.6)';
-                ctx.beginPath();
-                ctx.arc(c.x, c.y, 3, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-            // Main point
-            ctx.fillStyle = 'white';
-            ctx.beginPath();
-            ctx.arc(cp.x, cp.y, 4, 0, Math.PI * 2);
-            ctx.fill();
-        }
+function fromScreen(fractionX: number, fractionY: number): Point {
+    return {
+        x: Math.max(0, Math.min(1, fractionX)),
+        y: Math.max(0, Math.min(1, 1 - fractionY)),
     };
+}
 
-    // §150.2 — Only redraw when the inputs that influence the canvas change;
-    // previously this effect had no dependency array so it ran after every
-    // parent re-render even when nothing visible changed.
-    useEffect(() => {
-        draw();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [points, width, height, tempoSync]);
+function snap(dragged: Point, gridDivisions: number): Point {
+    const snapX = Math.round(dragged.x * gridDivisions) / gridDivisions;
+    const snapY = Math.round(dragged.y * 4) / 4;
+    const snapped = { x: dragged.x, y: dragged.y };
+    if (Math.abs(dragged.x - snapX) < 0.02) {
+        snapped.x = snapX;
+    }
+    if (Math.abs(dragged.y - snapY) < 0.03) {
+        snapped.y = snapY;
+    }
+    return snapped;
+}
 
-    const handlePointerDown = (e: React.PointerEvent): void => {
-        const rect = canvasRef.current?.getBoundingClientRect();
-        if (!rect) {
+function screenText(point: Point): string {
+    const { x, y } = toScreen(point);
+    return `${x} ${y}`;
+}
+
+/** Empty when there is no span to draw. */
+function curvePath(points: LfoPoint[]): string {
+    const [first, ...rest] = points;
+    if (!first || rest.length === 0) {
+        return '';
+    }
+    let previous = first;
+    let path = `M${screenText(first.pos)}`;
+    for (const point of rest) {
+        path += `C${screenText(previous.cp2)} ${screenText(point.cp1)} ${screenText(point.pos)}`;
+        previous = point;
+    }
+    return path;
+}
+
+function gridPath(gridDivisions: number): string {
+    const columns = Array.from({ length: gridDivisions - 1 }, (_, index) => {
+        const x = ((index + 1) * 100) / gridDivisions;
+        return `M${x} 0V100`;
+    });
+    return `${columns.join('')}M0 25H100M0 75H100`;
+}
+
+function usePointDrag({ points: initialPoints, onPointsChange, gridDivisions = 8 }: BezierLfoEditorProps) {
+    const [points, setPoints] = useState<LfoPoint[]>(initialPoints.length > 0 ? initialPoints : DEFAULT_POINTS);
+    const dragRef = useRef<{ pointIdx: number; part: keyof LfoPoint } | null>(null);
+
+    const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
+        const pointer = readScreenPointer(event);
+        if (!pointer) {
             return;
         }
-        const cx = e.clientX - rect.left;
-        const cy = e.clientY - rect.top;
 
-        for (let i = 0; i < points.length; i++) {
-            const p = points[i]!;
+        for (const [pointIdx, point] of points.entries()) {
             for (const part of ['pos', 'cp1', 'cp2'] as const) {
-                const cp = toCanvas(p[part]);
-                if (Math.sqrt((cx - cp.x) ** 2 + (cy - cp.y) ** 2) < 8) {
-                    dragRef.current = { pointIdx: i, part };
-                    e.currentTarget.setPointerCapture(e.pointerId);
+                const { x, y } = toScreen(point[part]);
+                const distance = Math.hypot(
+                    pointer.x - (x / 100) * pointer.width,
+                    pointer.y - (y / 100) * pointer.height
+                );
+                if (distance < GRAB_DISTANCE_PX) {
+                    dragRef.current = { pointIdx, part };
+                    event.currentTarget.setPointerCapture(event.pointerId);
                     return;
                 }
             }
         }
     };
 
-    const handlePointerMove = (e: React.PointerEvent): void => {
-        if (!dragRef.current) {
+    const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
+        const drag = dragRef.current;
+        if (!drag) {
             return;
         }
-        const rect = canvasRef.current?.getBoundingClientRect();
-        if (!rect) {
+        const pointer = readScreenPointer(event);
+        if (!pointer) {
             return;
         }
-        const newPoint = fromCanvas(e.clientX - rect.left, e.clientY - rect.top);
-
         // Snap to grid if close
-        const snapX = Math.round(newPoint.x * gridDivisions) / gridDivisions;
-        if (Math.abs(newPoint.x - snapX) < 0.02) {
-            newPoint.x = snapX;
-        }
-        const snapY = Math.round(newPoint.y * 4) / 4;
-        if (Math.abs(newPoint.y - snapY) < 0.03) {
-            newPoint.y = snapY;
-        }
+        const dragged = snap(fromScreen(pointer.x / pointer.width, pointer.y / pointer.height), gridDivisions);
 
-        const newPoints = [...points];
-        const pt = { ...newPoints[dragRef.current.pointIdx]! };
-        pt[dragRef.current.part] = newPoint;
-        newPoints[dragRef.current.pointIdx] = pt;
-        setPoints(newPoints);
+        setPoints(
+            points.map((point, index) => {
+                if (index !== drag.pointIdx) {
+                    return point;
+                }
+                return { ...point, [drag.part]: dragged };
+            })
+        );
     };
 
-    const handlePointerUp = (): void => {
+    const onPointerUp = (): void => {
         if (dragRef.current) {
             onPointsChange(points);
             dragRef.current = null;
         }
     };
 
-    const handlePointerCancel = (): void => {
+    const onPointerCancel = (): void => {
         dragRef.current = null;
     };
 
+    return { points, pointer: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel } };
+}
+
+/** A point with its two handles. Each stays its CSS-pixel size on a screen of any shape. */
+const LfoHandles = ({ point }: { point: LfoPoint }): ReactElement => {
+    const anchor = toScreen(point.pos);
+    const handles = [
+        { name: 'cp1', at: toScreen(point.cp1) },
+        { name: 'cp2', at: toScreen(point.cp2) },
+    ];
+
     return (
-        <div className="relative">
-            <canvas
-                ref={canvasRef}
-                width={width}
-                height={height}
-                className="rounded-lg border border-border/30 cursor-crosshair"
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerCancel}
+        <g>
+            {handles.map(({ name, at }) => (
+                <line
+                    key={name}
+                    x1={`${at.x}%`}
+                    y1={`${at.y}%`}
+                    x2={`${anchor.x}%`}
+                    y2={`${anchor.y}%`}
+                    strokeOpacity={0.75}
+                    className={LINE_CLASS_NAME}
+                />
+            ))}
+            {handles.map(({ name, at }) => (
+                <circle key={name} cx={`${at.x}%`} cy={`${at.y}%`} r={3} className={MARK_CLASS_NAME} />
+            ))}
+            <circle cx={`${anchor.x}%`} cy={`${anchor.y}%`} r={4} className={ANCHOR_CLASS_NAME} />
+        </g>
+    );
+};
+
+const LfoCurve = ({ points, gridDivisions }: { points: LfoPoint[]; gridDivisions: number }): ReactElement => {
+    const line = curvePath(points);
+
+    return (
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%">
+            <path
+                d={gridPath(gridDivisions)}
+                fill="none"
+                vectorEffect="non-scaling-stroke"
+                className={GRID_CLASS_NAME}
             />
-            <span className="absolute top-1 left-1 text-nano text-muted-foreground font-mono">
-                {tempoSync ? 'LFO (Tempo Sync)' : 'LFO Shape'}
-            </span>
-        </div>
+            <path
+                d="M0 50H100"
+                fill="none"
+                vectorEffect="non-scaling-stroke"
+                strokeDasharray="2 5"
+                className={REFERENCE_CLASS_NAME}
+            />
+            {line === '' ? null : (
+                <>
+                    <path
+                        d={`${line}L100 100L0 100Z`}
+                        fillOpacity={0.1}
+                        className="fill-device-bacteria forced-colors:fill-none"
+                    />
+                    <path
+                        data-slot="shape-curve"
+                        d={line}
+                        fill="none"
+                        vectorEffect="non-scaling-stroke"
+                        strokeWidth={2.2}
+                        strokeLinejoin="round"
+                        className={LINE_CLASS_NAME}
+                    />
+                </>
+            )}
+        </svg>
+    );
+};
+
+export const BezierLfoEditor = (props: BezierLfoEditorProps): ReactElement => {
+    const { gridDivisions = 8 } = props;
+    const { points, pointer } = usePointDrag(props);
+
+    return (
+        <ShapeEditorFrame title="Drawn LFO" pointer={pointer}>
+            <svg role="img" aria-label="Drawn LFO shape" className="absolute inset-0 size-full">
+                <LfoCurve points={points} gridDivisions={gridDivisions} />
+                {Array.from(points.entries(), ([slot, point]) => <LfoHandles key={slot} point={point} />)}
+            </svg>
+        </ShapeEditorFrame>
     );
 };

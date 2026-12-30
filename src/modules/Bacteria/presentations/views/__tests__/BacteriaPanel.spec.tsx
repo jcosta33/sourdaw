@@ -64,11 +64,31 @@ describe('BacteriaPanel', () => {
         expect(tab('Shapes')).toHaveFocus();
         fireEvent.click(tab('Shapes'));
 
-        expect(within(panel).getByText('Shaper bench')).toBeInTheDocument();
-        expect(within(panel).getByText('Spectral gate')).toBeInTheDocument();
+        expect(within(panel).getByRole('heading', { name: 'Drive curve' })).toBeInTheDocument();
+        expect(within(panel).getByRole('heading', { name: 'Spectral gate' })).toBeInTheDocument();
 
         fireEvent.keyDown(tab('Shapes'), { key: 'Home' });
         expect(tab('Signal')).toHaveFocus();
+    });
+
+    it('names the four Shapes editors by a heading and their screens', () => {
+        render(<BacteriaPanel deviceId="dev-1" />);
+
+        fireEvent.click(tab('Shapes'));
+
+        const editors = [
+            ['Drive curve', 'Drive transfer curve'],
+            ['Drawn LFO', 'Drawn LFO shape'],
+            ['Step pattern', 'Step values'],
+            ['Spectral gate', 'Spectral gate bins'],
+        ] as const;
+        const headings = within(screen.getByRole('tabpanel', { name: 'Shapes' })).getAllByRole('heading');
+        expect(headings.map((heading) => heading.textContent)).toEqual(editors.map(([heading]) => heading));
+        for (const [heading, drawing] of editors) {
+            const group = screen.getByRole('group', { name: heading });
+            expect(within(group).getByRole('img', { name: drawing })).toBeInTheDocument();
+        }
+        expect(screen.getByRole('group', { name: 'Step pattern' })).toHaveTextContent('16 steps');
     });
 
     it('opens a newly chosen tab at its top and leaves the chosen one where it was', () => {

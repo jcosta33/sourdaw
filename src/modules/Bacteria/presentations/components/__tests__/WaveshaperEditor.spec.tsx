@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { WaveshaperEditor } from '../WaveshaperEditor';
@@ -12,108 +12,87 @@ const defaultSegments = [
     },
 ];
 
-function mockRect(canvas: HTMLElement): void {
-    canvas.getBoundingClientRect = () => ({
-        left: 0,
-        top: 0,
-        width: 100,
-        height: 100,
-        right: 100,
-        bottom: 100,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-    });
+/** The screen that takes the pointer, given a size. */
+function mockScreen(width: number, height: number): HTMLElement {
+    const element = screen.getByRole('img', { name: 'Drive transfer curve' }).parentElement;
+    if (!element) {
+        throw new TypeError('expected the drawing to stand on a screen');
+    }
+    element.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
+    return element;
 }
 
 describe('WaveshaperEditor', () => {
-    it('should render', () => {
-        const { container } = render(
-            <WaveshaperEditor width={120} height={80} segments={[]} onSegmentsChange={vi.fn()} />
+    it('draws its curve under a heading', () => {
+        render(<WaveshaperEditor segments={[]} onSegmentsChange={vi.fn()} />);
+
+        expect(screen.getByRole('group', { name: 'Drive curve' })).toContainElement(
+            screen.getByRole('img', { name: 'Drive transfer curve' })
         );
-        expect(container.querySelector('canvas')).toBeTruthy();
-    });
-
-    it('redraws on a dep change but not on an unchanged re-render', () => {
-        const ctx = document.createElement('canvas').getContext('2d')!;
-        const clearSpy = vi.spyOn(ctx, 'clearRect');
-
-        const { rerender } = render(
-            <WaveshaperEditor width={120} height={80} segments={[]} onSegmentsChange={vi.fn()} />
-        );
-        const afterMount = clearSpy.mock.calls.length;
-        expect(afterMount).toBeGreaterThan(0);
-
-        rerender(<WaveshaperEditor width={200} height={80} segments={[]} onSegmentsChange={vi.fn()} />);
-        const afterWidthChange = clearSpy.mock.calls.length;
-        expect(afterWidthChange).toBe(afterMount + 1);
-
-        rerender(<WaveshaperEditor width={200} height={80} segments={[]} onSegmentsChange={vi.fn()} />);
-        expect(clearSpy.mock.calls.length).toBe(afterWidthChange);
-
-        clearSpy.mockRestore();
     });
 
     it('clears the active drag on pointercancel', () => {
         const onSegmentsChange = vi.fn();
-        const { container } = render(
-            <WaveshaperEditor width={100} height={100} segments={defaultSegments} onSegmentsChange={onSegmentsChange} />
-        );
-        const canvas = container.querySelector('canvas')!;
-        mockRect(canvas);
+        render(<WaveshaperEditor segments={defaultSegments} onSegmentsChange={onSegmentsChange} />);
+        const surface = mockScreen(100, 100);
 
-        fireEvent.pointerDown(canvas, { clientX: 25, clientY: 75, pointerId: 1 });
-        fireEvent.pointerCancel(canvas, { pointerId: 1 });
-        fireEvent.pointerMove(canvas, { clientX: 50, clientY: 50, pointerId: 1 });
-        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        fireEvent.pointerDown(surface, { clientX: 25, clientY: 75, pointerId: 1 });
+        fireEvent.pointerCancel(surface, { pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 50, clientY: 50, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
 
         expect(onSegmentsChange).not.toHaveBeenCalled();
-    });
-});
-
-describe('WaveshaperEditor — canvas attributes', () => {
-    it('sizes the canvas to the provided width and height', () => {
-        const { container } = render(
-            <WaveshaperEditor width={150} height={100} segments={[]} onSegmentsChange={vi.fn()} />
-        );
-        const canvas = container.querySelector('canvas');
-        expect(canvas?.width).toBe(150);
-        expect(canvas?.height).toBe(100);
     });
 });
 
 describe('WaveshaperEditor — drag interaction', () => {
     it('commits segments via onSegmentsChange when a drag completes', () => {
         const onSegmentsChange = vi.fn();
-        const { container } = render(
-            <WaveshaperEditor width={100} height={100} segments={defaultSegments} onSegmentsChange={onSegmentsChange} />
-        );
-        const canvas = container.querySelector('canvas')!;
-        mockRect(canvas);
+        render(<WaveshaperEditor segments={defaultSegments} onSegmentsChange={onSegmentsChange} />);
+        const surface = mockScreen(100, 100);
 
-        // p1 at (-0.5, -0.5) → canvas (25, 75). Drag it to center (50, 50).
-        fireEvent.pointerDown(canvas, { clientX: 25, clientY: 75, pointerId: 1 });
-        fireEvent.pointerMove(canvas, { clientX: 50, clientY: 50, pointerId: 1 });
-        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        // p1 at (-0.5, -0.5) → screen (25, 75). Drag it to the center (50, 50).
+        fireEvent.pointerDown(surface, { clientX: 25, clientY: 75, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 50, clientY: 50, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
 
         expect(onSegmentsChange).toHaveBeenCalledTimes(1);
-        const committed = onSegmentsChange.mock.calls[0]?.[0];
-        // The dragged control point p1 should have moved
-        expect(committed[0].p1).not.toEqual({ x: -0.5, y: -0.5 });
-        // fromCanvas(50, 50, 100, 100) = { x: 0, y: 0 }
-        expect(committed[0].p1).toEqual({ x: 0, y: 0 });
+        expect(onSegmentsChange.mock.calls[0]?.[0][0].p1).toEqual({ x: 0, y: 0 });
+    });
+
+    it('commits the same values from a screen of another size', () => {
+        const onSegmentsChange = vi.fn();
+        render(<WaveshaperEditor segments={defaultSegments} onSegmentsChange={onSegmentsChange} />);
+        const surface = mockScreen(600, 250);
+
+        // p1 sits at a quarter of the width and three quarters of the height; 9px away still grabs it.
+        fireEvent.pointerDown(surface, { clientX: 159, clientY: 187.5, pointerId: 1 });
+        fireEvent.pointerMove(surface, { clientX: 300, clientY: 125, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+
+        expect(onSegmentsChange.mock.calls[0]?.[0][0].p1).toEqual({ x: 0, y: 0 });
+    });
+
+    it('commits no NaN from a screen that covers no area', () => {
+        const onSegmentsChange = vi.fn();
+        render(<WaveshaperEditor segments={defaultSegments} onSegmentsChange={onSegmentsChange} />);
+        const surface = mockScreen(100, 100);
+        fireEvent.pointerDown(surface, { clientX: 25, clientY: 75, pointerId: 1 });
+
+        mockScreen(0, 0);
+        fireEvent.pointerMove(surface, { clientX: 0, clientY: 0, pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+
+        expect(onSegmentsChange).toHaveBeenCalledWith(defaultSegments);
     });
 
     it('does not commit when pointer up without a preceding drag', () => {
         const onSegmentsChange = vi.fn();
-        const { container } = render(
-            <WaveshaperEditor width={100} height={100} segments={defaultSegments} onSegmentsChange={onSegmentsChange} />
-        );
-        const canvas = container.querySelector('canvas')!;
-        mockRect(canvas);
+        render(<WaveshaperEditor segments={defaultSegments} onSegmentsChange={onSegmentsChange} />);
+        const surface = mockScreen(100, 100);
 
-        // pointerUp without pointerDown on a control point
-        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 1 });
+
         expect(onSegmentsChange).not.toHaveBeenCalled();
     });
 });

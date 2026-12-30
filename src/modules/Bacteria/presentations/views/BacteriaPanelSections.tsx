@@ -18,7 +18,6 @@ import { MorphDeck, MorphHero } from './BacteriaPanelMorphSections';
 import { BChip, BandMeters, K, MetricCell, formatValue } from './BacteriaPanelParts';
 import {
     ModDeck,
-    ModHero,
     ModulationDockSection,
     RouteDeck,
     RouteHero,
@@ -192,10 +191,4 @@ export const BacteriaMotionSection = ({ panel }: BacteriaPanelSectionProps): Rea
         </Card>
         <ModulationDockSection panel={panel} />
     </>
-);
-
-export const BacteriaShapesSection = ({ panel }: BacteriaPanelSectionProps): ReactElement => (
-    <Card>
-        <ModHero panel={panel} />
-    </Card>
 );
