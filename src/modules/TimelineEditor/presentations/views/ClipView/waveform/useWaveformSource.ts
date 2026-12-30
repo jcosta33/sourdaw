@@ -36,6 +36,9 @@ const readWaveformBuffer = (bufferId: string, _bufferVersion: number): AudioBuff
     getCachedAudioBuffer({ bufferId });
 
 export const useWaveformSource = ({ clipId, bufferId, bufferVersion }: UseWaveformSourceOptions): WaveformSource => {
+    // The buffer cache is filled without any notice, so every render has to read it again.
+    'use no memo';
+
     const trackState = useStore(trackStore, defaultTrackState);
     const envelopes = useStore(gainEnvelopeStore, defaultGainEnvelopeStoreState).envelopes;
     const tempo = useStore(transportStore, defaultTransportState).tempo;

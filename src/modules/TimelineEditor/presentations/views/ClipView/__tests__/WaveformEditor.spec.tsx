@@ -1869,6 +1869,66 @@ describe('WaveformEditor', () => {
             expect(screen.getByText('Drop an audio file here')).toBeInTheDocument();
         });
 
+        it('places the view on a recording that arrives after the editor opened', () => {
+            const context = stubCanvasContext();
+            sizeElements(400, 219);
+            showClipsInStore([audioClip({ startBeat: 64, endBeat: 68 })]);
+            vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) => {
+                if (bufferId === 'audio-uuid') {
+                    return audioBufferOfSeconds(2);
+                }
+                return null;
+            });
+            const { rerender } = render(<WaveformEditor clipId="clip-1" audioBufferId="pending" />);
+
+            rerender(<WaveformEditor clipId="clip-1" audioBufferId="audio-uuid" />);
+
+            // The content starts four beats before the clip, so its four beats are painted from x = 160.
+            expect(context.fillRect).toHaveBeenCalledWith(160, 0, 160, 219);
+        });
+
+        it('keeps the view inside the content after zooming out near its end', () => {
+            const context = stubCanvasContext();
+            sizeElements(400, 219);
+            showClipsInStore([audioClip({ endBeat: 64 })]);
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(32));
+            render(<WaveformEditor {...defaultProps} />);
+            scrollWaveformTo(2320);
+            context.fillRect.mockClear();
+
+            fireEvent.change(screen.getByLabelText('Waveform zoom'), { target: { value: '50' } });
+
+            // Twenty beats now fit and the content ends at beat 68, so the left edge is beat 48.
+            expect(context.fillRect).toHaveBeenCalledWith(-960, 0, 1280, 219);
+        });
+
+        it('leaves the view still when a marker is released at the left end', () => {
+            const context = stubCanvasContext();
+            const clipGroundXs: number[] = [];
+            context.fillRect.mockImplementation((x: number, _y: number, width: number, height: number) => {
+                if (width === 160 && height === 219) {
+                    clipGroundXs.push(x);
+                }
+            });
+            sizeElements(400, 219);
+            showClipsInStore([audioClip({ startBeat: 16, endBeat: 20 })]);
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(audioBufferOfSeconds(2));
+            warpedWith([{ id: 'm1', originalBeat: 0, warpedBeat: 0 }]);
+            // The commit stays pending, so the moved marker stays drawn after the release.
+            vi.mocked(commitWarpMarkerBeatDrag).mockReturnValueOnce(new Promise(() => {}));
+            render(<WaveformEditor {...defaultProps} />);
+            const canvas = screen.getByLabelText('Waveform editor');
+            canvas.setPointerCapture = vi.fn();
+            fireEvent.pointerDown(canvas, { clientX: 160, clientY: 60, pointerId: 7 });
+            fireEvent.pointerMove(canvas, { clientX: 240, clientY: 60, pointerId: 7 });
+            expect(clipGroundXs.at(-1)).toBe(240);
+            clipGroundXs.length = 0;
+
+            fireEvent.pointerUp(canvas, { pointerId: 7 });
+
+            expect(clipGroundXs.at(-1)).toBe(240);
+        });
+
         it('reads a press in a scrolled view from the canvas left edge', () => {
             warpedWith([{ id: 'm1', originalBeat: 2, warpedBeat: 3 }]);
             render(<WaveformEditor {...defaultProps} />);

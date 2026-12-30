@@ -60,7 +60,7 @@ export const WaveformLevelRail = ({ height, clipGain }: WaveformLevelRailProps):
                 ))}
             </div>
             {layout.gainTop !== null && clipGain !== null ? (
-                <div className="flex h-[47px] shrink-0 flex-col items-end justify-center gap-1 pr-[5px]">
+                <div className="flex h-[47px] shrink-0 flex-col items-start justify-between border-t border-[var(--color-piano-roll-gap)] pb-[5px] pl-[5px] pt-1 leading-[13px]">
                     <span>Gain</span>
                     <span>{formatClipGain(clipGain)}</span>
                 </div>

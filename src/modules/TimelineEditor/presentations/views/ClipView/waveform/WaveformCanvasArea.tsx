@@ -36,7 +36,7 @@ export const WaveformCanvasArea = ({
                     isDraggingFile && 'bg-[var(--color-choice-fill)]'
                 )}
             >
-                <span className="text-sm text-foreground">Drop an audio file here</span>
+                <span className="text-xs text-foreground">Drop an audio file here</span>
             </Row>
         ) : null}
     </div>
