@@ -80,7 +80,7 @@ const NotificationHistoryHeader = ({
     onClose,
 }: NotificationHistoryHeaderProps): ReactElement => (
     <div className="flex h-12 shrink-0 items-center gap-0.5 pr-[9px] pl-4">
-        <h2 className="flex-1 text-[16px] leading-5 font-normal text-foreground">Notices</h2>
+        <h2 className="flex-1 text-base leading-5 text-foreground">Notices</h2>
         <DawCompactSelect
             ref={filterRef}
             aria-label="Filter notifications by severity"
@@ -94,7 +94,9 @@ const NotificationHistoryHeader = ({
             }}
         >
             {SEVERITY_FILTERS.map((option) => (
-                <option key={option} value={option}>{SEVERITY_LABELS[option]}</option>
+                <option key={option} value={option}>
+                    {SEVERITY_LABELS[option]}
+                </option>
             ))}
         </DawCompactSelect>
         <Button

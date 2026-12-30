@@ -83,7 +83,7 @@ const NoticeToast = ({
             data-notice-toast=""
             className={cn(
                 'daw-floating-surface pointer-events-auto fixed right-3 bottom-[38px] max-h-[calc(100dvh-50px)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[6px]',
-                'animate-in duration-120 fade-in-0 motion-reduce:animate-none',
+                'transition-opacity duration-120 motion-reduce:transition-none starting:opacity-0',
                 'min-[680px]:[body:has([data-bottom-right-window])_&]:right-[338px]',
                 DIALOG_SERVICE_LAYER
             )}
@@ -107,7 +107,9 @@ const NoticeToast = ({
                 }
             >
                 {/* The live regions speak the message. */}
-                <p aria-hidden="true" className="break-words text-foreground">{notice.message}</p>
+                <p aria-hidden="true" className="break-words text-foreground">
+                    {notice.message}
+                </p>
             </NoticeRow>
         </section>
     );
