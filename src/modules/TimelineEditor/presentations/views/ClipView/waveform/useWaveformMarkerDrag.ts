@@ -12,6 +12,7 @@ import {
 import { addManualWarpMarker, removeWarpMarker } from '#/modules/Arrangement/useCases';
 
 import { watchDragEscape } from '../../../helpers/watchDragEscape';
+import { MARKER_REACH } from '../../../helpers/waveformGrips';
 import { type PassId, type PlacedMarker, type WaveformTimeline } from '../../../helpers/waveformTimeline';
 import { type useWarpMarkerDragPreview } from '../../../hooks/useWarpMarkerDragPreview';
 import { isInWaveBand, resolveWaveformLayout } from '../../../renderers/waveform/waveformLayout';
@@ -19,7 +20,6 @@ import { beatAtX, readDevicePixelRatio } from '../../../renderers/waveform/wavef
 
 import { type WaveformWarpState } from './waveformModel';
 
-const HIT_REACH = 8;
 const DRAG_THRESHOLD = 4;
 
 /** The origin of the pass a marker was picked up in, held for the whole drag. */
@@ -78,7 +78,7 @@ const hitTestWaveformMarker = (
     x: number
 ): PlacedMarker<WaveformWarpState['markers'][number]> | null => {
     const beat = songBeatAt(context, x);
-    const reach = HIT_REACH / context.beatWidth;
+    const reach = MARKER_REACH / context.beatWidth;
     const near = context.timeline.placeMarkers(context.warpState.markers, beat - reach, beat + reach);
     return near.find((placed) => Math.abs(placed.beat - beat) < reach) ?? null;
 };

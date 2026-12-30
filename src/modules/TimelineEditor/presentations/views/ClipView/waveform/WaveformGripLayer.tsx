@@ -7,16 +7,19 @@ import {
     fadeLabels,
     formatBeats,
     GRIP_KINDS,
-    GRIP_REACH,
     type GripKind,
+    gripPressReach,
+    gripRange,
     gripRect,
     gripValue,
+    type GripWarp,
     isFadeGrip,
     spokenPosition,
 } from '../../../helpers/waveformGrips';
 import { resolveWaveformLayout, type WaveformLayout } from '../../../renderers/waveform/waveformLayout';
 
-import { type GripDrag, readGripRange, type WaveformGripDrag } from './useWaveformGripDrag';
+import { type GripDrag, type WaveformGripDrag } from './useWaveformGripDrag';
+import { type useWaveformSource } from './useWaveformSource';
 
 const GRIP_NAMES: Record<GripKind, string> = {
     start: 'Clip start',
@@ -34,6 +37,8 @@ type WaveformGripLayerProps = {
     beatWidth: number;
     height: number;
     formatPosition: (beat: number) => string;
+    endLimit: number | null;
+    warp: GripWarp;
     onContextMenu: (event: MouseEvent<HTMLElement>) => void;
 };
 
@@ -61,10 +66,11 @@ const describeValue = (kind: GripKind, value: number, formatPosition: (beat: num
 type GripProps = WaveformGripLayerProps & { kind: GripKind; layout: WaveformLayout };
 
 const Grip = (props: GripProps): ReactElement => {
-    const { kind, clip, grips, beatWidth, layout, formatPosition, onContextMenu } = props;
+    const { kind, clip, grips, beatWidth, layout, formatPosition, endLimit, warp, onContextMenu } = props;
     const shown = placedClip(kind, clip, grips.drag);
     const rect = gripRect(kind, { clip: shown, beatWidth, layout });
-    const range = readGripRange(kind, clip);
+    const reach = gripPressReach(rect, warp, beatWidth);
+    const range = gripRange(kind, clip, endLimit);
     const value = gripValue(kind, shown);
 
     return (
@@ -80,17 +86,17 @@ const Grip = (props: GripProps): ReactElement => {
             aria-valuetext={describeValue(kind, value, formatPosition)}
             className="group pointer-events-auto absolute cursor-ew-resize touch-none outline-none"
             style={{
-                left: rect.left - GRIP_REACH,
-                top: rect.top - GRIP_REACH,
-                width: rect.width + GRIP_REACH * 2,
-                height: rect.height + GRIP_REACH * 2,
+                left: rect.left - reach,
+                top: rect.top - reach,
+                width: rect.width + reach * 2,
+                height: rect.height + reach * 2,
             }}
             onPointerDown={(event) => grips.handlePointerDown(event, layout)}
             onPointerMove={grips.handlePointerMove}
             onPointerUp={grips.handlePointerUp}
-            onPointerCancel={grips.cancel}
-            onLostPointerCapture={grips.cancel}
-            onBlur={grips.cancel}
+            onPointerCancel={grips.cancelPointer}
+            onLostPointerCapture={grips.cancelPointer}
+            onBlur={() => grips.handleBlur(kind)}
             onKeyDown={(event) => grips.handleKeyDown(kind, event)}
             onContextMenu={onContextMenu}
         >
@@ -102,7 +108,7 @@ const Grip = (props: GripProps): ReactElement => {
                     'forced-colors:bg-[CanvasText] forced-colors:outline-none',
                     'forced-colors:group-focus-visible:outline-solid'
                 )}
-                style={{ left: GRIP_REACH, top: GRIP_REACH, width: rect.width, height: rect.height }}
+                style={{ left: reach, top: reach, width: rect.width, height: rect.height }}
             />
         </div>
     );
@@ -152,17 +158,22 @@ const DragReadout = (props: DragReadoutProps): ReactElement | null => {
     );
 };
 
-type WaveformGripLayerInput = Omit<WaveformGripLayerProps, 'clip'> & {
-    /** Null for a missing clip and for one without audio. */
-    clip: Clip | null;
+type WaveformGripLayerInput = Pick<
+    WaveformGripLayerProps,
+    'grips' | 'beatWidth' | 'height' | 'warp' | 'onContextMenu'
+> & {
+    source: ReturnType<typeof useWaveformSource>;
 };
 
 export const WaveformGripLayer = (input: WaveformGripLayerInput): ReactElement | null => {
-    const { clip, beatWidth, height } = input;
-    if (!clip || !(height > 0)) {
+    const { source, grips, beatWidth, height } = input;
+    const clip = grips.shownClip;
+    // No grips for a missing clip or for one without audio.
+    if (!clip || !source.buffer || !(height > 0)) {
         return null;
     }
-    const props: WaveformGripLayerProps = { ...input, clip };
+    const { formatPosition, endLimit } = source;
+    const props: WaveformGripLayerProps = { ...input, clip, formatPosition, endLimit };
     const layout = resolveWaveformLayout(height);
     const labels = fadeLabels({ clip, beatWidth, layout });
     const squareTop = gripRect('fadeIn', { clip, beatWidth, layout }).top;

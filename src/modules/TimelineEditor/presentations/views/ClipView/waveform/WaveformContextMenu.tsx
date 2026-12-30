@@ -72,10 +72,11 @@ export const useWaveformContextMenu = (): {
                 setMenu(null);
             }
         };
-        document.addEventListener('mousedown', dismiss);
+        // Not mousedown: a press that keeps the focus where it is sends none.
+        document.addEventListener('pointerdown', dismiss);
         document.addEventListener('keydown', esc);
         return () => {
-            document.removeEventListener('mousedown', dismiss);
+            document.removeEventListener('pointerdown', dismiss);
             document.removeEventListener('keydown', esc);
         };
     }, [menu]);

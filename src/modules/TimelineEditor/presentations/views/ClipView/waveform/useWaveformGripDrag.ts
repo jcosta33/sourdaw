@@ -43,7 +43,6 @@ type UseWaveformGripDragOptions = {
 
 type GripDragContext = UseWaveformGripDragOptions & {
     dragRef: RefObject<GripDrag | null>;
-    stopEscapeRef: RefObject<(() => void) | null>;
     setDrag: (drag: GripDrag | null) => void;
 };
 
@@ -52,13 +51,9 @@ const readPoint = (context: GripDragContext, event: PointerEvent<HTMLElement>): 
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
 };
 
-/** The range a grip has now, read at the time of asking. */
-export const readGripRange = (kind: GripKind, clip: Clip): GripRange => gripRange(kind, clip, getClipEndLimit(clip.id));
+const readGripRange = (kind: GripKind, clip: Clip): GripRange => gripRange(kind, clip, getClipEndLimit(clip.id));
 
 const showDrag = (context: GripDragContext, drag: GripDrag | null): void => {
-    if (drag === null) {
-        context.stopEscapeRef.current?.();
-    }
     context.dragRef.current = drag;
     context.setDrag(drag);
 };
@@ -67,11 +62,16 @@ const showDrag = (context: GripDragContext, drag: GripDrag | null): void => {
 const isLive = (drag: GripDrag, clip: Clip | null): clip is Clip =>
     clip !== null && drag.clipId === clip.id && gripValue(drag.kind, clip) === drag.from;
 
-const commit = (kind: GripKind, clip: Clip, value: number): void => {
+const commit = (kind: GripKind, clip: Clip, value: number): boolean => {
     if (value === gripValue(kind, clip)) {
-        return;
+        return false;
     }
     void executeUserAppAction(gripAction(kind, clip, value));
+    return true;
+};
+
+const focusGrip = (context: GripDragContext, kind: GripKind): void => {
+    context.trackRef.current?.querySelector<HTMLElement>(`[data-grip="${kind}"]`)?.focus({ preventScroll: true });
 };
 
 const handlePointerDown = (
@@ -80,15 +80,18 @@ const handlePointerDown = (
     layout: WaveformLayout
 ): void => {
     const { clip, beatWidth, trackRef } = context;
-    const track = trackRef.current;
-    if (!clip || !track || event.button !== 0) {
+    if (!clip || !trackRef.current || event.button !== 0) {
         return;
     }
+    // Before the second pointer is turned away, so that it takes no focus from the dragged grip.
     event.preventDefault();
+    if (context.dragRef.current) {
+        return;
+    }
     const point = readPoint(context, event);
     const kind = nearestGrip(point, { clip, beatWidth, layout });
 
-    track.querySelector<HTMLElement>(`[data-grip="${kind}"]`)?.focus({ preventScroll: true });
+    focusGrip(context, kind);
     event.currentTarget.setPointerCapture(event.pointerId);
     const from = gripValue(kind, clip);
     showDrag(context, {
@@ -101,23 +104,46 @@ const handlePointerDown = (
         startPointerBeat: point.x / beatWidth,
         moved: false,
     });
-    context.stopEscapeRef.current?.();
-    context.stopEscapeRef.current = watchDragEscape(() => cancelDrag(context));
+};
+
+/** Where both fades' squares stand on one spot, the first movement says which was meant. */
+const meantDrag = (context: GripDragContext, drag: GripDrag, clip: Clip, travel: number): GripDrag => {
+    const apartBeats = clip.endBeat - clip.fadeOutBeats - (clip.startBeat + clip.fadeInBeats);
+    if (drag.moved || !isFadeGrip(drag.kind) || Math.abs(apartBeats) * context.beatWidth >= 1) {
+        return drag;
+    }
+    let kind: GripKind = 'fadeOut';
+    if (travel < 0) {
+        kind = 'fadeIn';
+    }
+    const from = gripValue(kind, clip);
+    const meant = { ...drag, kind, from, value: from };
+    // Before the focus moves: the other grip's blur must find the drag no longer its own.
+    context.dragRef.current = meant;
+    focusGrip(context, kind);
+    return meant;
 };
 
 const handlePointerMove = (context: GripDragContext, event: PointerEvent<HTMLElement>): void => {
-    const drag = context.dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !isLive(drag, context.clip)) {
+    const pressed = context.dragRef.current;
+    const { clip } = context;
+    if (!pressed || pressed.pointerId !== event.pointerId || !isLive(pressed, clip)) {
         return;
     }
-    if (!drag.moved && Math.abs(event.clientX - drag.startClientX) < DRAG_THRESHOLD) {
+    const travel = event.clientX - pressed.startClientX;
+    if (!pressed.moved && Math.abs(travel) < DRAG_THRESHOLD) {
         return;
     }
-    const travelled = readPoint(context, event).x / context.beatWidth - drag.startPointerBeat;
+    const drag = meantDrag(context, pressed, clip, travel);
+    let travelled = readPoint(context, event).x / context.beatWidth - drag.startPointerBeat;
+    // The fade out grows as its square is drawn back from the end.
+    if (drag.kind === 'fadeOut') {
+        travelled = -travelled;
+    }
     let value = drag.from;
     // Back at the press, a value off the grid stays itself.
     if (Math.abs(travelled) >= GRIP_STEP_BEATS / 2) {
-        value = snapGripValue(drag.from + travelled, readGripRange(drag.kind, context.clip));
+        value = snapGripValue(drag.from + travelled, readGripRange(drag.kind, clip));
     }
     showDrag(context, { ...drag, value, moved: true });
 };
@@ -129,29 +155,38 @@ const handlePointerUp = (context: GripDragContext, event: PointerEvent<HTMLEleme
     }
     showDrag(context, null);
     if (drag.moved && isLive(drag, context.clip)) {
-        commit(drag.kind, context.clip, drag.value);
+        // The range may have closed in since the last movement.
+        const { min, max } = readGripRange(drag.kind, context.clip);
+        commit(drag.kind, context.clip, Math.max(min, Math.min(max, drag.value)));
     }
 };
 
-const cancelDrag = (context: GripDragContext): void => {
-    if (context.dragRef.current) {
+const cancelPointer = (context: GripDragContext, event: PointerEvent<HTMLElement>): void => {
+    if (context.dragRef.current?.pointerId === event.pointerId) {
         showDrag(context, null);
     }
 };
 
-const handleKeyDown = (context: GripDragContext, kind: GripKind, event: KeyboardEvent<HTMLElement>): void => {
+const handleBlur = (context: GripDragContext, kind: GripKind): void => {
+    if (context.dragRef.current?.kind === kind) {
+        showDrag(context, null);
+    }
+};
+
+/** True when the key sent an edit. */
+const handleKeyDown = (context: GripDragContext, kind: GripKind, event: KeyboardEvent<HTMLElement>): boolean => {
     const { clip } = context;
     if (!clip || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
+        return false;
     }
     const value = keyedGripValue(event.key, event.shiftKey, readGripRange(kind, clip));
     if (value === null) {
-        return;
+        return false;
     }
     event.preventDefault();
     event.stopPropagation();
-    cancelDrag(context);
-    commit(kind, clip, value);
+    showDrag(context, null);
+    return commit(kind, clip, value);
 };
 
 export type WaveformGripDrag = {
@@ -162,25 +197,15 @@ export type WaveformGripDrag = {
     handlePointerDown: (event: PointerEvent<HTMLElement>, layout: WaveformLayout) => void;
     handlePointerMove: (event: PointerEvent<HTMLElement>) => void;
     handlePointerUp: (event: PointerEvent<HTMLElement>) => void;
-    cancel: () => void;
-    handleKeyDown: (kind: GripKind, event: KeyboardEvent<HTMLElement>) => void;
+    cancelPointer: (event: PointerEvent<HTMLElement>) => void;
+    handleBlur: (kind: GripKind) => void;
+    handleKeyDown: (kind: GripKind, event: KeyboardEvent<HTMLElement>) => boolean;
 };
 
 export const useWaveformGripDrag = (options: UseWaveformGripDragOptions): WaveformGripDrag => {
     const { clip } = options;
     const dragRef = useRef<GripDrag | null>(null);
-    const stopEscapeRef = useRef<(() => void) | null>(null);
     const [drag, setDrag] = useState<GripDrag | null>(null);
-
-    // A clip change abandons the drag.
-    const clipId = clip?.id;
-    if (drag !== null && drag.clipId !== clipId) {
-        setDrag(null);
-    }
-    useEffect(() => {
-        dragRef.current = null;
-        return () => stopEscapeRef.current?.();
-    }, [clipId]);
 
     let shownDrag: GripDrag | null = null;
     let shownClip = clip;
@@ -191,14 +216,32 @@ export const useWaveformGripDrag = (options: UseWaveformGripDragOptions): Wavefo
         }
     }
 
-    const context: GripDragContext = { ...options, dragRef, stopEscapeRef, setDrag };
+    // Escape is held exactly while a drag is live, and a drag that stops being live is over for good.
+    const isDragging = shownDrag !== null;
+    useEffect(() => {
+        if (!isDragging) {
+            return undefined;
+        }
+        const end = (): void => {
+            dragRef.current = null;
+            setDrag(null);
+        };
+        const stopWatching = watchDragEscape(end);
+        return () => {
+            stopWatching();
+            end();
+        };
+    }, [isDragging]);
+
+    const context: GripDragContext = { ...options, dragRef, setDrag };
     return {
         drag: shownDrag,
         shownClip,
         handlePointerDown: (event, layout) => handlePointerDown(context, event, layout),
         handlePointerMove: (event) => handlePointerMove(context, event),
         handlePointerUp: (event) => handlePointerUp(context, event),
-        cancel: () => cancelDrag(context),
+        cancelPointer: (event) => cancelPointer(context, event),
+        handleBlur: (kind) => handleBlur(context, kind),
         handleKeyDown: (kind, event) => handleKeyDown(context, kind, event),
     };
 };

@@ -108,11 +108,11 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
                 layerRef={layerRef}
             >
                 <WaveformGripLayer
-                    clip={source.buffer ? grips.shownClip : null}
+                    source={source}
                     grips={grips}
                     beatWidth={beatWidth}
                     height={viewport.size.height}
-                    formatPosition={source.formatPosition}
+                    warp={{ ...warpState, timeline }}
                     onContextMenu={onContextMenu}
                 />
             </WaveformCanvasArea>

@@ -5,6 +5,8 @@ import { canvasFont } from '#/utils/UI/canvasFont';
 
 import { type WaveformLayout } from '../renderers/waveform/waveformLayout';
 
+import { type WaveformTimeline } from './waveformTimeline';
+
 export type GripKind = 'start' | 'fadeIn' | 'fadeOut' | 'end';
 
 /** Also the order the grips are tabbed through. */
@@ -18,6 +20,8 @@ const FADE_GRIP_SIZE = 7;
 const EDGE_GRIP_WIDTH = 4;
 const EDGE_GRIP_HEIGHT = 22;
 export const GRIP_REACH = 8;
+/** How near, in pixels, a press lands on a warp marker. */
+export const MARKER_REACH = 8;
 const LABEL_GAP = 4;
 const LABEL_PADDING = 2;
 
@@ -124,6 +128,31 @@ export function previewFade(kind: GripKind, clip: Clip, value: number): Clip {
 }
 
 type GripPlace = { clip: Clip; beatWidth: number; layout: WaveformLayout };
+
+export type GripWarp = {
+    enabled: boolean;
+    markers: Parameters<WaveformTimeline['placeMarkers']>[0];
+    timeline: WaveformTimeline;
+};
+
+/**
+ * How far past its drawn box a grip takes a press. Not at all where that margin would cover any of a
+ * warp marker's own reach, so the press and the double-click there are the marker's.
+ */
+export function gripPressReach(rect: GripRect, warp: GripWarp, beatWidth: number): number {
+    if (!warp.enabled) {
+        return GRIP_REACH;
+    }
+    const from = rect.left - GRIP_REACH - MARKER_REACH;
+    const to = rect.left + rect.width + GRIP_REACH + MARKER_REACH;
+    const near = warp.timeline
+        .placeMarkers(warp.markers, from / beatWidth, to / beatWidth)
+        .some(({ beat }) => beat * beatWidth > from && beat * beatWidth < to);
+    if (near) {
+        return 0;
+    }
+    return GRIP_REACH;
+}
 
 /** The drawn box of a grip, in pixels of beat space. */
 export function gripRect(kind: GripKind, { clip, beatWidth, layout }: GripPlace): GripRect {

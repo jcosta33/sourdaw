@@ -13,6 +13,7 @@ import {
 import { commitWarpMarkerBeatDrag, getClipEndLimit } from '#/modules/Arrangement/useCases';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { WaveformEditor } from '../WaveformEditor';
 
@@ -43,6 +44,8 @@ const original_get_context = Object.getOwnPropertyDescriptor(HTMLCanvasElement.p
 const original_client_width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
 const original_client_height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
 
+const original_pixel_ratio = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+
 const restore = (target: object, key: string, descriptor: PropertyDescriptor | undefined): void => {
     if (descriptor) {
         Object.defineProperty(target, key, descriptor);
@@ -52,6 +55,7 @@ const restore = (target: object, key: string, descriptor: PropertyDescriptor | u
 };
 
 const fillRect = vi.fn();
+const lineTo = vi.fn();
 
 const stubCanvas = (): void => {
     const context = new Proxy(
@@ -60,6 +64,9 @@ const stubCanvas = (): void => {
             get: (_target, property) => {
                 if (property === 'fillRect') {
                     return fillRect;
+                }
+                if (property === 'lineTo') {
+                    return lineTo;
                 }
                 if (property === 'measureText') {
                     return (text: string) => ({ width: text.length * 6 });
@@ -115,6 +122,27 @@ const release = (element: HTMLElement): void => {
     fireEvent.pointerUp(element, { pointerId: POINTER });
 };
 
+const warpAt = (enabled: boolean, warpedBeats: number[]): void => {
+    setWarpState('clip-a', {
+        enabled,
+        markers: warpedBeats.map((warpedBeat, index) => ({
+            id: `m${index + 1}`,
+            originalBeat: warpedBeat,
+            warpedBeat,
+        })),
+        stretchMode: 'repitch',
+        originalTempo: null,
+    });
+};
+
+/** The box a grip takes presses in: left, top, width, height. */
+const pressBox = (name: string): string[] => {
+    const { left, top, width, height } = grip(name).style;
+    return [left, top, width, height];
+};
+
+const sentPayloads = (): unknown[] => vi.mocked(executeUserAppAction).mock.calls.map(([action]) => action.payload);
+
 describe('WaveformEditor grips', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -139,8 +167,10 @@ describe('WaveformEditor grips', () => {
         restore(HTMLCanvasElement.prototype, 'getContext', original_get_context);
         restore(HTMLElement.prototype, 'clientWidth', original_client_width);
         restore(HTMLElement.prototype, 'clientHeight', original_client_height);
+        restore(window, 'devicePixelRatio', original_pixel_ratio);
         Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        transportStore.set(defaultTransportState);
         __resetWarpStatesForTest();
     });
 
@@ -358,6 +388,242 @@ describe('WaveformEditor grips', () => {
         fireEvent.pointerUp(canvas, { pointerId: POINTER });
 
         expect(commitWarpMarkerBeatDrag).toHaveBeenCalledWith({ clipId: 'clip-a', markerId: 'm1', warpedBeat: 1 });
+    });
+
+    it('takes a press in a margin around each drawn grip', () => {
+        renderClip();
+
+        expect(pressBox('Clip start')).toEqual(['152px', '76px', '20px', '38px']);
+        expect(pressBox('Fade in length')).toEqual(['188.5px', '21.5px', '23px', '23px']);
+        const drawn = grip('Clip start').firstElementChild as HTMLElement;
+        expect(drawn).toHaveStyle({ left: '8px', top: '8px', width: '4px', height: '22px' });
+    });
+
+    it('gives the margin up to a warp marker at either edge or beside a fade square', () => {
+        warpAt(true, [0, 1.25, 8]);
+        renderClip();
+
+        expect(pressBox('Clip start')).toEqual(['160px', '84px', '4px', '22px']);
+        expect(pressBox('Clip end')).toEqual(['476px', '84px', '4px', '22px']);
+        expect(pressBox('Fade in length')).toEqual(['196.5px', '29.5px', '7px', '7px']);
+
+        act(() => warpAt(true, [0]));
+        expect(pressBox('Clip end')).toEqual(['468px', '76px', '20px', '38px']);
+        act(() => warpAt(false, [0, 1.25, 8]));
+
+        expect(pressBox('Clip start')).toEqual(['152px', '76px', '20px', '38px']);
+        expect(pressBox('Fade in length')).toEqual(['188.5px', '21.5px', '23px', '23px']);
+    });
+
+    it('holds a released edge inside a range that closed in during the drag', () => {
+        const clip = renderClip();
+
+        const element = dragTo('Clip end', 12 * BEAT, 6 * BEAT, EDGE_Y);
+        storeClip({ ...clip, startBeat: 8 });
+        release(element);
+
+        expect(sentPayloads()).toEqual([{ clipId: 'clip-a', newEndBeat: 9 }]);
+    });
+
+    it('holds a released fade to half of a clip shortened during the drag', () => {
+        const clip = renderClip();
+
+        const element = dragTo('Fade in length', 5 * BEAT, 8 * BEAT, FADE_Y);
+        storeClip({ ...clip, endBeat: 8 });
+        release(element);
+
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 2 })]);
+    });
+
+    it('leaves a drag alone when another pointer presses, cancels or loses capture', () => {
+        renderClip();
+
+        const element = dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+        fireEvent.pointerCancel(element, { pointerId: 8 });
+        fireEvent.lostPointerCapture(element, { pointerId: 8 });
+        const other = grip('Clip end');
+        fireEvent.pointerDown(other, { clientX: 12 * BEAT, clientY: EDGE_Y, pointerId: 8 });
+        fireEvent.pointerUp(other, { pointerId: 8 });
+        release(element);
+
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 2 })]);
+    });
+
+    it('lengthens the fade out as its square is drawn back from the end', () => {
+        renderClip();
+
+        release(dragTo('Fade out length', 12 * BEAT, 10 * BEAT, FADE_Y));
+
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 1, fadeOutBeats: 2 })]);
+    });
+
+    it.each([
+        { toX: 7 * BEAT, taken: 'Fade in length', sent: { fadeInBeats: 3, fadeOutBeats: 4 } },
+        { toX: 9 * BEAT, taken: 'Fade out length', sent: { fadeInBeats: 4, fadeOutBeats: 3 } },
+    ])('takes $taken from squares on one spot by the way the pointer first goes', ({ toX, taken, sent }) => {
+        renderClip({ fadeInBeats: 4, fadeOutBeats: 4 });
+
+        const element = dragTo('Fade out length', 8 * BEAT, toX, FADE_Y);
+        expect(grip(taken)).toHaveFocus();
+        release(element);
+
+        expect(sentPayloads()).toEqual([expect.objectContaining(sent)]);
+    });
+
+    it('ends a drag for good once its value changed elsewhere, even when the value comes back', () => {
+        const clip = renderClip();
+
+        const element = dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+        storeClip({ ...clip, fadeInBeats: 3 });
+        expect(document.documentElement).not.toHaveAttribute('data-drag-gesture-active');
+        storeClip(clip);
+        release(element);
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(grip('Fade in length')).toHaveAttribute('aria-valuenow', '1');
+    });
+
+    it('lets go of Escape when the dragged clip goes', () => {
+        renderClip();
+        dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+        expect(document.documentElement).toHaveAttribute('data-drag-gesture-active');
+
+        act(() => trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] }));
+
+        expect(document.documentElement).not.toHaveAttribute('data-drag-gesture-active');
+    });
+
+    it('asks for the clip end limit again when the tempo changes', () => {
+        vi.mocked(getClipEndLimit).mockReturnValue(20);
+        renderClip();
+        expect(grip('Clip end')).toHaveAttribute('aria-valuemax', '20');
+        vi.mocked(getClipEndLimit).mockReturnValue(14);
+
+        act(() => transportStore.set({ ...defaultTransportState, tempo: 90 }));
+
+        expect(grip('Clip end')).toHaveAttribute('aria-valuemax', '14');
+    });
+
+    it('closes the right-click menu on a press on a grip', () => {
+        renderClip();
+        fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+
+        release(dragTo('Clip start', 4 * BEAT, 4 * BEAT, EDGE_Y));
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('starts no drag until the pointer has moved 4px', () => {
+        renderClip();
+
+        const element = dragTo('Clip start', 4 * BEAT, 4 * BEAT + 3, EDGE_Y);
+        expect(screen.queryByTestId('waveform-edge-line')).not.toBeInTheDocument();
+        fireEvent.pointerMove(element, { clientX: 4 * BEAT + 4, clientY: EDGE_Y, pointerId: POINTER });
+
+        expect(screen.getByTestId('waveform-edge-line')).toBeInTheDocument();
+    });
+
+    it.each([
+        ['lost capture', (element: HTMLElement) => fireEvent.lostPointerCapture(element, { pointerId: POINTER })],
+        ['blur', (element: HTMLElement) => act(() => element.blur())],
+    ])('gives a drag up on %s', (_name, giveUp) => {
+        renderClip();
+        const element = dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+
+        giveUp(element);
+        release(element);
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('gives a drag up when the editor turns to another clip, also after turning back', () => {
+        const track = normalizeTrack({
+            id: 'track-a',
+            name: 'Track',
+            kind: 'audio',
+            clips: [audioClip(), audioClip({ id: 'clip-b', startBeat: 20, endBeat: 28 })],
+        });
+        act(() => trackStore.set({ tracks: [track], selectedTrackId: null, ghostClips: [] }));
+        const { rerender } = render(<WaveformEditor clipId="clip-a" audioBufferId="buf-a" />);
+        dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+
+        rerender(<WaveformEditor clipId="clip-b" audioBufferId="buf-a" />);
+        rerender(<WaveformEditor clipId="clip-a" audioBufferId="buf-a" />);
+        release(grip('Fade in length'));
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('takes no drag from the right button', () => {
+        renderClip();
+        const element = grip('Clip start');
+
+        fireEvent.pointerDown(element, { clientX: 4 * BEAT, clientY: EDGE_Y, pointerId: POINTER, button: 2 });
+        fireEvent.pointerMove(element, { clientX: 6 * BEAT, clientY: EDGE_Y, pointerId: POINTER });
+        release(element);
+
+        expect(screen.queryByTestId('waveform-edge-line')).not.toBeInTheDocument();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('takes the grip nearest the press where two overlap', () => {
+        renderClip({ endBeat: 6, fadeInBeats: 0.25, fadeOutBeats: 1.5 });
+
+        const element = dragTo('Fade out length', 4.25 * BEAT, 4.75 * BEAT, FADE_Y);
+        expect(grip('Fade in length')).toHaveFocus();
+        release(element);
+
+        expect(sentPayloads()).toEqual([expect.objectContaining({ fadeInBeats: 0.75, fadeOutBeats: 1.5 })]);
+    });
+
+    it('draws the wave with the dragged fade before the release', () => {
+        renderClip();
+        expect(lineTo).toHaveBeenCalledWith(5 * BEAT, expect.any(Number));
+        lineTo.mockClear();
+
+        dragTo('Fade in length', 5 * BEAT, 6 * BEAT, FADE_Y);
+
+        expect(lineTo).toHaveBeenCalledWith(6 * BEAT, expect.any(Number));
+    });
+
+    it('moves the grips with the view while a marker drag shifts it', () => {
+        setWarpState('clip-a', {
+            enabled: true,
+            markers: [{ id: 'm1', originalBeat: 0, warpedBeat: 0 }],
+            stretchMode: 'phase-vocoder',
+            originalTempo: 120,
+        });
+        renderClip({ startBeat: 16, endBeat: 20 });
+        const layer = grip('Clip start').parentElement as HTMLElement;
+        const canvas = screen.getByLabelText('Waveform editor');
+        expect(layer.style.transform).toBe('translateX(-480px)');
+
+        fireEvent.pointerDown(canvas, { clientX: 4 * BEAT, clientY: 60, pointerId: POINTER });
+        fireEvent.pointerMove(canvas, { clientX: 6 * BEAT, clientY: 60, pointerId: POINTER });
+
+        expect(layer.style.transform).toBe('translateX(-400px)');
+    });
+
+    it('keeps a grip within half a device pixel of its canvas line at pixel ratio 2', () => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+        renderClip({ startBeat: 5.31, endBeat: 13.31 });
+        const element = grip('Clip start');
+        const layer = element.parentElement as HTMLElement;
+
+        const shift = Number(/translateX\((.+)px\)/.exec(layer.style.transform)?.[1]);
+        const gripX = Number.parseFloat(element.style.left) + 8 + shift;
+        const lines = fillRect.mock.calls.filter(([, y, , height]) => y === 18 && height === 201);
+
+        // 1.31 beats of 40px is 52.4px, held to the half pixel.
+        expect(shift).toBe(-52.5);
+        expect(lines.some(([x]) => Math.abs((x as number) - gripX) <= 0.25)).toBe(true);
+    });
+
+    it('offers no grips for a clip that is not there', () => {
+        render(<WaveformEditor clipId="gone" audioBufferId="buf-a" />);
+
+        expect(screen.queryByRole('slider', { name: 'Clip start' })).not.toBeInTheDocument();
     });
 
     it('offers no grips for a clip without audio', () => {

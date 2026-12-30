@@ -880,7 +880,7 @@ describe('WaveformEditor', () => {
             expect(trigger).toHaveFocus();
         });
 
-        it('closes on an outside mousedown once the menu sits outside its editor', () => {
+        it('closes on an outside press once the menu sits outside its editor', () => {
             render(
                 <>
                     <button type="button">Clip trigger</button>
@@ -889,7 +889,7 @@ describe('WaveformEditor', () => {
             );
             fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
 
-            fireEvent.mouseDown(screen.getByRole('button', { name: 'Clip trigger' }));
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Clip trigger' }));
 
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         });
@@ -1648,7 +1648,7 @@ describe('WaveformEditor', () => {
         fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
         expect(screen.getByRole('menu')).toBeInTheDocument();
 
-        fireEvent.mouseDown(document.body);
+        fireEvent.pointerDown(document.body);
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
