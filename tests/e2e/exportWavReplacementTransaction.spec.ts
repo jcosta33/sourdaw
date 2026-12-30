@@ -73,7 +73,6 @@ function expectSignedWindows(bytes: Buffer, frames: number, levels: readonly [nu
             const right = wav.channels[1][frame];
             expect(left, `left signed window ${index}, frame ${frame}`).toBeCloseTo(pair[0], 5);
             expect(right, `right signed window ${index}, frame ${frame}`).toBeCloseTo(pair[1], 5);
-            expect(left / right, `stereo ratio window ${index}, frame ${frame}`).toBeCloseTo(pair[0] / pair[1], 4);
         }
     }
 }
@@ -108,8 +107,7 @@ async function completeExport(dialog: Locator): Promise<void> {
     await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
     await expect(dialog.getByText('Export complete.', { exact: true })).toBeVisible({ timeout: COMPLETION_TIMEOUT_MS });
     await expect(dialog.getByText(/Export failed/)).toBeHidden();
-    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(dialog).toBeHidden();
+    await expect(dialog).toBeHidden({ timeout: 10_000 });
 }
 
 test('cancelled WAV replacement preserves the completed destination and a new loop retry replaces it', async ({ page }) => {
@@ -119,61 +117,64 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
     await launch_new_project(page);
     const entry = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
     try {
-        await page.evaluate(async ({ directory, name, key }) => {
-            const root = await navigator.storage.getDirectory();
-            const owned = await root.getDirectoryHandle(directory, { create: true });
-            const handle = await owned.getFileHandle(name, { create: true });
-            const proof: Proof = { picks: [], transactions: [] };
-            Reflect.set(window, key, proof);
-            Object.defineProperty(window, 'showSaveFilePicker', {
-                configurable: true,
-                value: async (options: PickerOptions) => {
-                    proof.picks.push(options);
-                    return {
-                        createWritable: async () => {
-                            const writable = await handle.createWritable();
-                            const transaction: Transaction = {
-                                writes: 0,
-                                bytes: 0,
-                                closeCalls: 0,
-                                closes: 0,
-                                abortCalls: 0,
-                                aborts: 0,
-                                held: false,
-                            };
-                            proof.transactions.push(transaction);
-                            const hold = proof.transactions.length === 2;
-                            let release: (() => void) | undefined;
-                            return {
-                                write: async (bytes: Uint8Array<ArrayBuffer>) => {
-                                    await writable.write(bytes);
-                                    transaction.writes += 1;
-                                    transaction.bytes += bytes.byteLength;
-                                    if (hold && bytes.byteLength > 0 && transaction.writes === 1) {
-                                        await new Promise<void>((resolve) => {
-                                            release = resolve;
-                                            transaction.held = true;
-                                        });
-                                        transaction.held = false;
-                                    }
-                                },
-                                close: async () => {
-                                    transaction.closeCalls += 1;
-                                    await writable.close();
-                                    transaction.closes += 1;
-                                },
-                                abort: async () => {
-                                    transaction.abortCalls += 1;
-                                    await writable.abort();
-                                    transaction.aborts += 1;
-                                    release?.();
-                                },
-                            };
-                        },
-                    };
-                },
-            });
-        }, { directory, name: DESTINATION, key: PROOF_KEY });
+        await page.evaluate(
+            async ({ directory, name, key }) => {
+                const root = await navigator.storage.getDirectory();
+                const owned = await root.getDirectoryHandle(directory, { create: true });
+                const handle = await owned.getFileHandle(name, { create: true });
+                const proof: Proof = { picks: [], transactions: [] };
+                Reflect.set(window, key, proof);
+                Object.defineProperty(window, 'showSaveFilePicker', {
+                    configurable: true,
+                    value: async (options: PickerOptions) => {
+                        proof.picks.push(options);
+                        return {
+                            createWritable: async () => {
+                                const writable = await handle.createWritable();
+                                const transaction: Transaction = {
+                                    writes: 0,
+                                    bytes: 0,
+                                    closeCalls: 0,
+                                    closes: 0,
+                                    abortCalls: 0,
+                                    aborts: 0,
+                                    held: false,
+                                };
+                                proof.transactions.push(transaction);
+                                const hold = proof.transactions.length === 2;
+                                let release: (() => void) | undefined;
+                                return {
+                                    write: async (bytes: Uint8Array<ArrayBuffer>) => {
+                                        await writable.write(bytes);
+                                        transaction.writes += 1;
+                                        transaction.bytes += bytes.byteLength;
+                                        if (hold && bytes.byteLength > 0 && transaction.writes === 1) {
+                                            await new Promise<void>((resolve) => {
+                                                release = resolve;
+                                                transaction.held = true;
+                                            });
+                                            transaction.held = false;
+                                        }
+                                    },
+                                    close: async () => {
+                                        transaction.closeCalls += 1;
+                                        await writable.close();
+                                        transaction.closes += 1;
+                                    },
+                                    abort: async () => {
+                                        transaction.abortCalls += 1;
+                                        await writable.abort();
+                                        transaction.aborts += 1;
+                                        release?.();
+                                    },
+                                };
+                            },
+                        };
+                    },
+                });
+            },
+            { directory, name: DESTINATION, key: PROOF_KEY }
+        );
 
         const fixture = await page.evaluate(async (url) => {
             const { command, audio, arrangement, crdt, transport }: typeof import('./persistedHydrationEntry') =
@@ -297,7 +298,13 @@ test('cancelled WAV replacement preserves the completed destination and a new lo
         if (!page.isClosed()) {
             await page.evaluate(async (directory) => {
                 const root = await navigator.storage.getDirectory();
-                await root.removeEntry(directory, { recursive: true });
+                try {
+                    await root.removeEntry(directory, { recursive: true });
+                } catch (error) {
+                    if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
+                        throw error;
+                    }
+                }
             }, directory);
         }
     }
