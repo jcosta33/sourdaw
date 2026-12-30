@@ -237,7 +237,6 @@ describe('Gain Write recording across point removal and staged raw authority', (
         expect(captureProjectRootIdentity()).toBe(rootIdentity);
         expect(replacementObjectId).toEqual(expect.any(String));
         expect(replacementObjectId).not.toBe(laneObjectId);
-        expect(isAppActionConflictError(failure)).toBe(true);
         expect(onCommitted).not.toHaveBeenCalled();
         expect(beforeStop).toEqual(before);
         expect(rawBeforeStop).toEqual(before);
@@ -258,5 +257,18 @@ describe('Gain Write recording across point removal and staged raw authority', (
         expect(rawGainLane()).toEqual(before);
         expect(getCrdtDoc('root')).toEqual(replacement);
         expect(undoHistoryStore.value?.past).toEqual([]);
+        if (!isAppActionConflictError(failure)) {
+            console.info('Gain staged refusal diagnostic', {
+                failure,
+                beforeStop,
+                rawBeforeStop,
+                stopped: structuredClone(gainLane()),
+                rawStopped: structuredClone(rawGainLane()),
+                historyBeforeStop: historyBeforeStop.map((entry) => entry.kind),
+                historyAfterStop: undoHistoryStore.value?.past.map((entry) => entry.kind),
+                notices: vi.mocked(notifyUser).mock.calls.slice(),
+            });
+        }
+        expect(isAppActionConflictError(failure)).toBe(true);
     });
 });
