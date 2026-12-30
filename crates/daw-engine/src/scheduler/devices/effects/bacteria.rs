@@ -54,8 +54,8 @@ pub(in crate::scheduler::devices) const BACTERIA_PATCH_PRECEDENCE: &[&str] = &[]
 /// A live single-key write of it takes two different routes, neither of which
 /// is "held on the Web Audio fallback" as a whole. An automation write is kept
 /// off the native door entirely: `addressesParameter` refuses the name, and
-/// `readLiveAutomationWrites` gates on that answer before it ever builds a
-/// native `SetParam`. A panel write is not gated the same way —
+/// `readLiveAutomationWrites` gates on that answer before any native
+/// `SetParam` is built. A panel write is not gated the same way —
 /// `updateDeviceParam` sends every live write natively through
 /// `nativeBuiltinWriteTarget` without consulting `addressesParameter` at all —
 /// so it does reach this door, and [`BacteriaBody::set_param`] is what drops it
@@ -177,8 +177,8 @@ pub(in crate::scheduler::devices) fn bare_bacteria_param_name(name: &str) -> &st
 /// term in the report.
 ///
 /// A carried strip's Web Audio chain is gated shut rather than torn down, so
-/// its `BacteriaNode` goes on posting `latency-changed` and
-/// `bacteriaDescriptor` goes on reporting through `reportLatency` into
+/// its `BacteriaNode` goes on receiving `latency-changed` from the worklet
+/// and `bacteriaDescriptor` goes on reporting through `reportLatency` into
 /// `externalLatencyRegistry` for the same device id. `getCompensationDelay`
 /// therefore takes the set of
 /// engine-hosted strips and skips a device whose type is
