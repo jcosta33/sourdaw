@@ -647,6 +647,145 @@ describe('Yeast processor edit admission and replay', () => {
         expect(pastLength()).toBe(0);
     });
 
+    it.each(['bypass', 'pattern'] as const)('round-trips a plain add followed by %s', async (kind) => {
+        await seed();
+        const before = snapshotRack();
+        const add: AppAction = {
+            type: 'addYeastProcessor',
+            payload: { deviceId: DEVICE_ID, processorId: 'new-arp', type: 'arpeggiator', name: 'New Arp' },
+        };
+        const edit: AppAction =
+            kind === 'bypass'
+                ? {
+                      type: 'setYeastProcessorBypass',
+                      payload: { deviceId: DEVICE_ID, processorId: 'new-arp', bypassed: true, expectedBypassed: false },
+                  }
+                : {
+                      type: 'setYeastArpPattern',
+                      payload: {
+                          deviceId: DEVICE_ID,
+                          processorId: 'new-arp',
+                          steps: patternWithVelocity(40),
+                          expectedSteps: decodeArpPatternParams(PROCESSOR_PARAM_DEFAULTS.arpeggiator),
+                      },
+                  };
+        const result = await executeAppActionBatch([add, edit], PLAIN_OPTIONS);
+        expect(result.status).toBe('committed');
+        const after = snapshotRack();
+        const created = processor('new-arp');
+        if (kind === 'bypass') {
+            expect(created.bypassed).toBe(true);
+        } else {
+            expect(decodeArpPatternParams(created.params)).toEqual(patternWithVelocity(40));
+        }
+        await undoAll(2);
+        expect(snapshotRack()).toEqual(before);
+        await redoAll(2);
+        expect(snapshotRack()).toEqual(after);
+    });
+
+    it.each(['bypass', 'pattern'] as const)('plans repeated %s edits after a plain add', async (kind) => {
+        await seed();
+        const before = snapshotRack();
+        const address = { deviceId: DEVICE_ID, processorId: 'new-arp' };
+        const initialSteps = decodeArpPatternParams(PROCESSOR_PARAM_DEFAULTS.arpeggiator);
+        const edits: AppAction[] =
+            kind === 'bypass'
+                ? [
+                      { type: 'setYeastProcessorBypass', payload: { ...address, bypassed: true, expectedBypassed: false } },
+                      { type: 'setYeastProcessorBypass', payload: { ...address, bypassed: false, expectedBypassed: true } },
+                  ]
+                : [
+                      {
+                          type: 'setYeastArpPattern',
+                          payload: { ...address, steps: patternWithVelocity(40), expectedSteps: initialSteps },
+                      },
+                      {
+                          type: 'setYeastArpPattern',
+                          payload: { ...address, steps: patternWithVelocity(60), expectedSteps: patternWithVelocity(40) },
+                      },
+                  ];
+        const result = await executeAppActionBatch(
+            [
+                { type: 'addYeastProcessor', payload: { ...address, type: 'arpeggiator', name: 'New Arp' } },
+                ...edits,
+            ],
+            PLAIN_OPTIONS
+        );
+        expect(result.status).toBe('committed');
+        const after = snapshotRack();
+        if (kind === 'pattern') {
+            expect(decodeArpPatternParams(processor('new-arp').params)).toEqual(patternWithVelocity(60));
+        } else {
+            expect(processor('new-arp').bypassed).toBe(false);
+        }
+        await undoAll(3);
+        expect(snapshotRack()).toEqual(before);
+        await redoAll(3);
+        expect(snapshotRack()).toEqual(after);
+    });
+
+    it.each(['wrong rack', 'wrong type', 'missing', 'guard'] as const)(
+        'refuses a plain add and pattern edit with %s',
+        async (failure) => {
+            await seed();
+            const before = snapshotRack();
+            const add: AppAction = {
+                type: 'addYeastProcessor',
+                payload: {
+                    deviceId: DEVICE_ID,
+                    processorId: 'new-processor',
+                    type: failure === 'wrong type' ? 'chord' : 'arpeggiator',
+                    name: 'New processor',
+                },
+            };
+            const edit: AppAction = {
+                type: 'setYeastArpPattern',
+                payload: {
+                    deviceId: failure === 'wrong rack' ? 'absent-device' : DEVICE_ID,
+                    processorId: failure === 'missing' ? 'missing' : 'new-processor',
+                    steps: patternWithVelocity(40),
+                    expectedSteps: decodeArpPatternParams(
+                        failure === 'guard'
+                            ? { ...PROCESSOR_PARAM_DEFAULTS.arpeggiator, pattern_len: 1 }
+                            : PROCESSOR_PARAM_DEFAULTS.arpeggiator
+                    ),
+                },
+            };
+            expect((await executeAppActionBatch([add, edit], PLAIN_OPTIONS)).status).toBe('conflicted');
+            expect(snapshotRack()).toEqual(before);
+            expect(pastLength()).toBe(0);
+        }
+    );
+
+    it.each(['bypass', 'pattern'] as const)('refuses an atomic add followed by %s', async (kind) => {
+        await seed();
+        const before = snapshotRack();
+        const edit: AppAction =
+            kind === 'bypass'
+                ? {
+                      type: 'setYeastProcessorBypass',
+                      payload: { deviceId: DEVICE_ID, processorId: 'new-arp', bypassed: true, expectedBypassed: false },
+                  }
+                : {
+                      type: 'setYeastArpPattern',
+                      payload: { deviceId: DEVICE_ID, processorId: 'new-arp', steps: patternWithVelocity(40) },
+                  };
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'addYeastProcessor',
+                    payload: { deviceId: DEVICE_ID, processorId: 'new-arp', type: 'arpeggiator', name: 'New Arp' },
+                },
+                edit,
+            ],
+            ATOMIC_OPTIONS
+        );
+        expect(result.status).toBe('rejected');
+        expect(snapshotRack()).toEqual(before);
+        expect(pastLength()).toBe(0);
+    });
+
     it('refuses an atomic add followed by a parameter edit of the new processor', async () => {
         await seed();
         const before = snapshotRack();
