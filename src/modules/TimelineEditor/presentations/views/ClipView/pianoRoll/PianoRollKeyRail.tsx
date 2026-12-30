@@ -2,7 +2,8 @@ import { type ReactElement, useSyncExternalStore } from 'react';
 
 import { DawGridHeaderCell } from '#/components/daw/DawGridHeaderCell';
 import { DawSideRail } from '#/components/daw/DawSideRail';
-import { getScalePattern, KEY_NAMES } from '#/utils/Music/MusicalScale';
+import { getScalePattern } from '#/utils/Music/MusicalScale';
+import { formatMidiNoteName } from '#/utils/noteNames';
 import { cn } from '#/utils/Styles/cn';
 
 import { PITCH_RAIL_WIDTH, RULER_HEIGHT, getPianoRollRowTop } from '../../../helpers/pianoRollConstants';
@@ -16,7 +17,7 @@ type KeyNameProps = { pitch: number; rowHeight: number };
 
 /** A key's name, centred 1px above the middle of its row and free to overflow a low one. */
 function KeyName({ pitch, rowHeight }: KeyNameProps): ReactElement {
-    const name = `${KEY_NAMES[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
+    const name = formatMidiNoteName(pitch);
 
     if (isBlackKeyPitch(pitch)) {
         // As high as the key above its bottom line, so it reads as the key's light part reaching left.

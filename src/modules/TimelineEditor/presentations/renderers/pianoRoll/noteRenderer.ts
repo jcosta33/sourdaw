@@ -1,14 +1,10 @@
 import { clampMidiData7 } from '#/utils/midiData';
+import { formatMidiNoteName } from '#/utils/noteNames';
 import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { type MidiNote } from '../../../models/MidiNoteViewTypes';
-import {
-    NOTE_NAMES,
-    getPaintedNoteHeight,
-    getPaintedNoteLeft,
-    getPaintedNoteWidth,
-} from '../../helpers/pianoRollConstants';
+import { getPaintedNoteHeight, getPaintedNoteLeft, getPaintedNoteWidth } from '../../helpers/pianoRollConstants';
 
 import { DEFAULT_CLIP_COLOR, type NotePalette, getNotePalette } from './notePalette';
 import {
@@ -192,8 +188,7 @@ function paintPointedEnds(ctx: CanvasRenderingContext2D, rect: NoteRect): void {
 }
 
 function paintNoteName(ctx: CanvasRenderingContext2D, rect: NoteRect, pitch: number): void {
-    const noteName = NOTE_NAMES[pitch % 12] ?? '';
-    ctx.fillText(`${noteName}${Math.floor(pitch / 12) - 1}`, rect.left + 5, rect.top + rect.height / 2 + 4);
+    ctx.fillText(formatMidiNoteName(pitch) ?? '', rect.left + 5, rect.top + rect.height / 2 + 4);
 }
 
 /** A strip in the row's own colour would show on the veil and cut the line at the window's edge. */

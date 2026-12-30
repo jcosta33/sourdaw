@@ -2,8 +2,6 @@ import { SCALE_PATTERNS, KEY_NAMES, getScalePattern } from '#/utils/Music/Musica
 
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 
-export { NOTE_NAMES } from '#/utils/noteNames';
-
 /**
  * Stable empty array for clips with no notes yet. `useStoreSelector`'s
  * default equality is `Object.is`, so a fresh `[]` literal returned from a
