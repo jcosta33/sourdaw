@@ -16,7 +16,7 @@ export function ApplicationFirstPaint({ onReload }: { onReload?: () => void } = 
     }
     return (
         <div
-            className="h-screen w-screen overflow-hidden bg-surface-app"
+            className="h-screen w-screen overflow-hidden bg-[var(--entry-startup-background,var(--color-surface-app))]"
             data-testid="app-shell"
             style={{ width: '100vw', height: '100vh', overflow: 'hidden' }}
         />
