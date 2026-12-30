@@ -13,6 +13,7 @@ import {
     type OfflineMidiProbabilitySelector,
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflineYeastMidiProcessor } from '../../repositories/offlineScheduler/offlineYeastMidiProcessorState';
+import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRangeSemitones';
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
 
@@ -145,8 +146,12 @@ function projectChannelBendMoves({
     if (!projector) {
         return [];
     }
-    const clipsForBend = clips.flatMap<OfflineChannelBendClip>(({ clip }) => {
-        if (clip.type !== 'midi' || clip.muted) {
+    const clipsForBend = clips.flatMap<OfflineChannelBendClip>(({ clip, sourceTrack }) => {
+        if (
+            clip.type !== 'midi' ||
+            clip.muted ||
+            sourceTrack.devices.some((device) => isMidiTransformDevice(device.type))
+        ) {
             return [];
         }
         const source = clip.midiTakeSource;

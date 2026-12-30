@@ -72,10 +72,12 @@
 
 import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } from '#/modules/Arrangement/stores';
 import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 
 import { isKneadDevice } from '../../engine/KneadNode';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
+import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
@@ -333,18 +335,89 @@ function audioClipGateReason(
 function clipGateReason(input: {
     track: Track;
     clip: Track['clips'][number];
+    renderableTracks: readonly Track[];
     hostedRuntime: NativeOfflineHostedRuntime;
     gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
     regionStartBeat: number | undefined;
 }): string | null {
-    const { track, clip, hostedRuntime, gainEnvelopes, regionStartBeat } = input;
+    const { track, clip, renderableTracks, hostedRuntime, gainEnvelopes, regionStartBeat } = input;
     if (clip.type === 'midi') {
-        return nativeOfflineInstrumentSink(track, hostedRuntime) === null
-            ? `track "${track.name}" plays MIDI programme`
-            : null;
+        const destinationTrack = resolveMidiOutputDestinationTrack(renderableTracks, track);
+        if (!destinationTrack) {
+            return null;
+        }
+        if (
+            track.devices.some((device) => isMidiTransformDevice(device.type)) ||
+            nativeOfflineInstrumentSink(destinationTrack, hostedRuntime) === null
+        ) {
+            return `track "${track.name}" plays MIDI programme`;
+        }
+        return null;
     }
     if (clip.type === 'audio') {
         return audioClipGateReason(track, clip, gainEnvelopes, regionStartBeat);
+    }
+    return null;
+}
+
+/** The first unmuted clip gate on `track`, or `null` when every clip can render natively. */
+function trackClipGateReason(input: {
+    track: Track;
+    midiOnly?: boolean;
+    renderableTracks: readonly Track[];
+    hostedRuntime: NativeOfflineHostedRuntime;
+    gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
+    regionStartBeat: number | undefined;
+}): string | null {
+    const { track, midiOnly = false, renderableTracks, hostedRuntime, gainEnvelopes, regionStartBeat } = input;
+    for (const clip of track.clips) {
+        if (clip.muted || (midiOnly && clip.type !== 'midi')) {
+            continue;
+        }
+        const reason = clipGateReason({
+            track,
+            clip,
+            renderableTracks,
+            hostedRuntime,
+            gainEnvelopes,
+            regionStartBeat,
+        });
+        if (reason !== null) {
+            return reason;
+        }
+    }
+    return null;
+}
+
+/** Unmuted routed-MIDI gate on non-scheduled tracks feeding a scheduled destination track. */
+function routedUnscheduledClipGateReason(input: {
+    renderableTracks: readonly Track[];
+    scheduledTracks: readonly Track[];
+    hostedRuntime: NativeOfflineHostedRuntime;
+    gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
+    regionStartBeat: number | undefined;
+}): string | null {
+    const { renderableTracks, scheduledTracks, hostedRuntime, gainEnvelopes, regionStartBeat } = input;
+    const scheduledTrackIds = new Set(scheduledTracks.map((track) => track.id));
+    for (const track of renderableTracks) {
+        if (scheduledTrackIds.has(track.id) || track.muted || track.freezeState.status === 'frozen') {
+            continue;
+        }
+        const destinationTrack = resolveMidiOutputDestinationTrack(renderableTracks, track);
+        if (!destinationTrack || !scheduledTrackIds.has(destinationTrack.id)) {
+            continue;
+        }
+        const reason = trackClipGateReason({
+            track,
+            midiOnly: true,
+            renderableTracks,
+            hostedRuntime,
+            gainEnvelopes,
+            regionStartBeat,
+        });
+        if (reason !== null) {
+            return reason;
+        }
     }
     return null;
 }
@@ -389,23 +462,28 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
         if (kneadGate !== null) {
             return kneadGate;
         }
-        for (const clip of track.clips) {
-            if (clip.muted) {
-                continue;
-            }
-            const reason = clipGateReason({
-                track,
-                clip,
-                hostedRuntime,
-                gainEnvelopes: input.gainEnvelopes,
-                regionStartBeat: input.regionStartBeat,
-            });
-            if (reason !== null) {
-                return reason;
-            }
+        const reason = trackClipGateReason({
+            track,
+            renderableTracks,
+            hostedRuntime,
+            gainEnvelopes: input.gainEnvelopes,
+            regionStartBeat: input.regionStartBeat,
+        });
+        if (reason !== null) {
+            return reason;
         }
     }
-    return busTrackOutputGateReason(renderableTracks, input.projectTracks ?? []) ?? modulationAndLayerGateReason(input);
+    return (
+        routedUnscheduledClipGateReason({
+            renderableTracks,
+            scheduledTracks,
+            hostedRuntime,
+            gainEnvelopes: input.gainEnvelopes,
+            regionStartBeat: input.regionStartBeat,
+        }) ??
+        busTrackOutputGateReason(renderableTracks, input.projectTracks ?? []) ??
+        modulationAndLayerGateReason(input)
+    );
 }
 
 /**

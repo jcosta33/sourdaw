@@ -72,6 +72,7 @@ function projectTargetCommand({
  */
 export function projectNativeOfflineMidiCommands(input: {
     track: Track;
+    stripTracks?: readonly Track[];
     hostedRuntime: NativeOfflineHostedRuntime;
     source: NativeOfflineMidiSource;
     /** Musical region end before tail; omitted for freeze/bounce subgraph renders. */
@@ -80,11 +81,18 @@ export function projectNativeOfflineMidiCommands(input: {
     durationSeconds?: number;
     compensationDelaySeconds: number;
 }): readonly AudioGraphScheduleMidiCommand[] {
-    const { track, hostedRuntime, source, compensationDelaySeconds } = input;
+    const { track, stripTracks, hostedRuntime, source, compensationDelaySeconds } = input;
+    const resolvedStripTracks: Track[] = [];
+    if (stripTracks) {
+        resolvedStripTracks.push(...stripTracks);
+    }
+    if (!resolvedStripTracks.some((candidate) => candidate.id === track.id)) {
+        resolvedStripTracks.unshift(track);
+    }
     const programmeEndSeconds = input.regionEndSeconds ?? input.durationSeconds ?? Number.POSITIVE_INFINITY;
     const programmeInput = {
         ...source,
-        stripTracks: [track],
+        stripTracks: resolvedStripTracks,
         attachedInstanceIds: hostedRuntime.loadedInstanceIds,
         bakedStripIds: new Set<string>(),
         carriedStripIds: new Set([track.id]),

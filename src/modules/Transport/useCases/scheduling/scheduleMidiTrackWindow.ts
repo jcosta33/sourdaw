@@ -29,6 +29,7 @@ import {
     type StoredControllerTarget,
 } from './resolveMidiTrackPlayback';
 import { resolveMidiWindowClips } from './resolveMidiWindowClips';
+import { resolveScheduledMidiInstrument } from './resolveScheduledMidiInstrument';
 import { createSameFramePostQueue, type SameFramePostQueue } from './sameFramePostQueue';
 import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 import { type SchedulerCancellation } from './schedulerCancellation';
@@ -106,12 +107,12 @@ async function prepareTrackYeast(
     context: MidiTrackWindowContext,
     track: SchedulerTrack,
     clips: MidiWindowClip[],
-    hasYeastTransform: boolean
+    yeastDevice: SchedulerTrack['devices'][number] | undefined
 ): Promise<PreparedYeastTrackNotes | null | undefined> {
     if (context.preparedInitialWindow) {
         return context.preparedInitialWindow.yeastByTrack.get(track.id);
     }
-    if (!hasYeastTransform) {
+    if (!yeastDevice) {
         return undefined;
     }
     return prepareYeastTrackNotes(
@@ -122,13 +123,16 @@ async function prepareTrackYeast(
         context.toBeat,
         context.changes,
         context.transport,
-        context.cancellation
+        context.cancellation,
+        undefined,
+        yeastDevice
     );
 }
 
 type TrackWindowPlannerInput = {
     context: MidiTrackWindowContext;
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     route: MidiNoteRoute;
     hasYeastTransform: boolean;
     liveYeastNotesByRoute: ReadonlyMap<string, LiveYeastNote[]>;
@@ -138,6 +142,7 @@ type TrackWindowPlannerInput = {
 function createTrackWindowPlanner({
     context,
     track,
+    instrumentTrack,
     route,
     hasYeastTransform,
     liveYeastNotesByRoute,
@@ -145,9 +150,10 @@ function createTrackWindowPlanner({
 }: TrackWindowPlannerInput): MidiWindowTrackPlanner {
     // The whole timeline, read when the first note that can bend starts: the
     // bend in force at its start is the last move of any earlier clip.
-    const readChannelBend = context.expressions.createChannelBendReader(track);
+    const readChannelBend = context.expressions.createChannelBendReader(track, instrumentTrack.id);
     return createMidiWindowTrackPlanner({
         track,
+        instrumentTrack,
         midiState: context.midiState,
         changes: context.changes,
         transport: context.transport,
@@ -203,20 +209,22 @@ function scheduleFrozenTrackIfNeeded(
 function settleGapTrack(
     context: MidiTrackWindowContext,
     track: SchedulerTrack,
+    instrumentTrack: SchedulerTrack,
     playback: MidiTrackPlayback,
     resumesAfterMute: boolean
 ): void {
     let target: StoredControllerTarget | null = null;
     if ((context.opensAtRelocation || resumesAfterMute) && !playback.hasYeastTransform) {
-        const strip = ensureTrackStrip(track.id);
+        const strip = ensureTrackStrip(instrumentTrack.id);
         target = playback.resolveStoredControllerTarget(strip);
     }
-    context.storedControllers.settleGapWindow({ track, target, resumesAfterMute });
+    context.storedControllers.settleGapWindow({ track, instrumentTrack, target, resumesAfterMute });
 }
 
 function runCandidateProjections({
     context,
     track,
+    instrumentTrack,
     candidate,
     posts,
     strip,
@@ -225,6 +233,7 @@ function runCandidateProjections({
 }: {
     context: MidiTrackWindowContext;
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     candidate: PlannedMidiCandidate;
     posts: SameFramePostQueue;
     strip: ReturnType<typeof ensureTrackStrip>;
@@ -249,6 +258,7 @@ function runCandidateProjections({
             voice: context.voice,
             synthAutomation: context.synthAutomation,
             track,
+            instrumentTrack,
             expression: context.expressions,
             strip,
         });
@@ -260,6 +270,7 @@ function runCandidateProjections({
 function runTrackClips({
     context,
     track,
+    instrumentTrack,
     route,
     planner,
     clips,
@@ -270,6 +281,7 @@ function runTrackClips({
 }: {
     context: MidiTrackWindowContext;
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     route: MidiNoteRoute;
     planner: MidiWindowTrackPlanner;
     clips: readonly MidiWindowClip[];
@@ -283,7 +295,7 @@ function runTrackClips({
         // Every clip of this track posts through one queue, so the order a
         // frame's events reach the instrument does not depend on the clip order.
         context.storedControllers.scheduleClipControllers({
-            trackId: track.id,
+            trackId: instrumentTrack.id,
             target: route.storedControllerTarget,
             clip,
             queue: posts,
@@ -296,6 +308,7 @@ function runTrackClips({
             const reached = runIterationNotes({
                 context,
                 track,
+                instrumentTrack,
                 iterationPlan,
                 posts,
                 strip,
@@ -313,6 +326,7 @@ function runTrackClips({
 function runIterationNotes({
     context,
     track,
+    instrumentTrack,
     iterationPlan,
     posts,
     strip,
@@ -321,6 +335,7 @@ function runIterationNotes({
 }: {
     context: MidiTrackWindowContext;
     track: SchedulerTrack;
+    instrumentTrack: SchedulerTrack;
     iterationPlan: PlannedMidiIteration;
     posts: SameFramePostQueue;
     strip: ReturnType<typeof ensureTrackStrip>;
@@ -338,6 +353,7 @@ function runIterationNotes({
         const reached = runCandidateProjections({
             context,
             track,
+            instrumentTrack,
             candidate,
             posts,
             strip,
@@ -362,8 +378,16 @@ export async function scheduleMidiTrackWindow(
     context: MidiTrackWindowContext,
     track: SchedulerTrack
 ): Promise<boolean> {
+    const instrumentRoute = resolveScheduledMidiInstrument(context.tracks, track);
+    if (!instrumentRoute) {
+        context.expressions.keepHeldNoteExpressionOnReceiver(track.id, undefined);
+        completeTrack(context, track);
+        return true;
+    }
+    const { instrumentTrack, routed, frozenBufferId } = instrumentRoute;
     const playback = createMidiTrackPlayback({
         track,
+        instrumentTrack,
         tracks: context.tracks,
         voice: context.voice,
         automationLanes: context.automationLanes,
@@ -374,12 +398,15 @@ export async function scheduleMidiTrackWindow(
     // instrument starts on that pitch.
     context.expressions.keepHeldNoteExpressionOnReceiver(track.id, playback.playbackReceiverId);
 
-    if (context.storedControllers.withholdTrack(track)) {
+    const withheld = routed
+        ? context.storedControllers.withholdRoutedTrack(track, instrumentTrack)
+        : context.storedControllers.withholdTrack(track);
+    if (withheld) {
         completeTrack(context, track);
         return true;
     }
-    if (playback.frozenBufferId) {
-        scheduleFrozenTrackIfNeeded(context, track, playback.frozenBufferId);
+    if (frozenBufferId) {
+        scheduleFrozenTrackIfNeeded(context, track, frozenBufferId);
         completeTrack(context, track);
         return true;
     }
@@ -387,12 +414,12 @@ export async function scheduleMidiTrackWindow(
     const resumesAfterMute = context.storedControllers.takeResumeAfterMute(track);
     const activeMidiClips = resolveMidiWindowClips(track, context.fromBeat, context.toBeat);
     if (activeMidiClips.length === 0) {
-        settleGapTrack(context, track, playback, resumesAfterMute);
+        settleGapTrack(context, track, instrumentTrack, playback, resumesAfterMute);
         completeTrack(context, track);
         return true;
     }
 
-    const yeastNotes = await prepareTrackYeast(context, track, activeMidiClips, playback.hasYeastTransform);
+    const yeastNotes = await prepareTrackYeast(context, track, activeMidiClips, playback.yeastDevice);
     if (playback.hasYeastTransform && !yeastNotes) {
         return false;
     }
@@ -401,11 +428,12 @@ export async function scheduleMidiTrackWindow(
     const voicedPreparedYeastNoteIds = new Set<string>();
 
     const posts = createSameFramePostQueue();
-    const strip = ensureTrackStrip(track.id);
+    const strip = ensureTrackStrip(instrumentTrack.id);
     const route = playback.resolveRoute(strip);
     const planner = createTrackWindowPlanner({
         context,
         track,
+        instrumentTrack,
         route,
         hasYeastTransform: playback.hasYeastTransform,
         liveYeastNotesByRoute,
@@ -414,6 +442,7 @@ export async function scheduleMidiTrackWindow(
     const reached = runTrackClips({
         context,
         track,
+        instrumentTrack,
         route,
         planner,
         clips: activeMidiClips,
@@ -425,9 +454,10 @@ export async function scheduleMidiTrackWindow(
     if (!reached) {
         return false;
     }
-    context.expressions.postHeldNoteExpression(track, posts, resumesAfterMute);
+    context.expressions.postHeldNoteExpression(track, instrumentTrack.id, posts, resumesAfterMute);
     context.storedControllers.restoreAfterTrack({
         track,
+        instrumentTrack,
         target: route.storedControllerTarget,
         resumesAfterMute,
         queue: posts,

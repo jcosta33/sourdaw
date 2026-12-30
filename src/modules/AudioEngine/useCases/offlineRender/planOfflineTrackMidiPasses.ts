@@ -76,7 +76,8 @@ function projectClipNote(
     input: PlanOfflineTrackMidiPassesInput,
     clip: ResolvedClip,
     note: SchedulerProjectedNote,
-    toasterPadIndex: number
+    toasterPadIndex: number,
+    sourceTrack: Track
 ): ScheduledMidiNote {
     const endpoints = input.clock.projectNoteEndpoints(
         note.startBeat,
@@ -94,6 +95,7 @@ function projectClipNote(
             pitch: note.pitch,
             referenceBeat: clip.startBeat,
             targetBeat: note.startBeat,
+            followChordTrack: sourceTrack.followChordTrack,
         }),
         velocity: note.velocity,
         startSamples: endpoints.startSamples,
@@ -169,7 +171,7 @@ function projectScheduledClipNotes(
         loopOriginBeat: state.clip.loopOriginBeat,
         phase: 'complete',
     });
-    return notes.map((note) => projectClipNote(input, state.clip, note, state.toasterPadIndex));
+    return notes.map((note) => projectClipNote(input, state.clip, note, state.toasterPadIndex, state.sourceTrack));
 }
 
 function resolveOfflineTrackClipLoopState(state: OfflineTrackMidiPassState): OfflineTrackClipLoopState {
@@ -274,7 +276,8 @@ export function planOfflineTrackMidiPasses(input: PlanOfflineTrackMidiPassesInpu
             clip.midiTakeRecordingPassIndex
         );
     }
-    const hasYeast = sourceTrack.devices.some((device) => isMidiTransformDevice(device.type));
+    const hasYeast =
+        target.hasYeastTransform || sourceTrack.devices.some((device) => isMidiTransformDevice(device.type));
     let skipped = target.isToasterChild;
     if (hasYeast && input.processYeastMidi) {
         skipped = true;

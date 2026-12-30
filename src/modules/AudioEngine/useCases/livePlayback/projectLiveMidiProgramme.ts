@@ -60,6 +60,7 @@ import {
 import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { CC_RESET_ALL_CONTROLLERS } from '#/utils/midiControllerNumbers';
+import { resolveMidiOutputDestinationTrack } from '#/utils/midiOutputRouting';
 import { CC_SOSTENUTO_PEDAL, CC_SUSTAIN_PEDAL, CC_UNA_CORDA_PEDAL } from '#/utils/pianoPedalController';
 import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
@@ -77,6 +78,7 @@ import {
     type OfflineMidiProbabilitySelector,
 } from '../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { type OfflinePpqEndpointProjector } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
 import { getSourceOccurrenceOffset } from '../offlineRender/getSourceOccurrenceOffset';
 import { resolveTrackClipsWithComping, type ResolvedClip } from '../offlineRender/resolveTrackClipsWithComping';
 
@@ -743,6 +745,73 @@ function scheduledTarget(
     };
 }
 
+function isRoutedDestinationSourceTrack(
+    candidate: Track,
+    destinationTrack: Track,
+    stripTracks: readonly Track[],
+    bakedStripIds: ReadonlySet<string>
+): boolean {
+    if (
+        candidate.id === destinationTrack.id ||
+        candidate.kind !== 'midi' ||
+        candidate.disabled ||
+        candidate.muted ||
+        bakedStripIds.has(candidate.id)
+    ) {
+        return false;
+    }
+    if (!candidate.midiOutputTrackId) {
+        return false;
+    }
+    if (candidate.devices.some((device) => isMidiTransformDevice(device.type))) {
+        return false;
+    }
+    return resolveMidiOutputDestinationTrack(stripTracks, candidate)?.id === destinationTrack.id;
+}
+
+function collectDestinationSourceTracks(
+    destinationTrack: Track,
+    stripTracks: readonly Track[],
+    bakedStripIds: ReadonlySet<string>
+): Track[] {
+    const sourceTracks: Track[] = [];
+    if (!destinationTrack.midiOutputTrackId) {
+        sourceTracks.push(destinationTrack);
+    }
+    for (const candidate of stripTracks) {
+        if (isRoutedDestinationSourceTrack(candidate, destinationTrack, stripTracks, bakedStripIds)) {
+            sourceTracks.push(candidate);
+        }
+    }
+    return sourceTracks;
+}
+
+function projectDestinationClipNotes(
+    sourceTracks: readonly Track[],
+    deviceType: string,
+    input: LiveMidiProgrammeInput,
+    projectBeatToSeconds: (beat: number) => number
+): { clips: ResolvedClip[]; notes: ProjectedNote[] } {
+    const clips: ResolvedClip[] = [];
+    const notes: ProjectedNote[] = [];
+    for (const sourceTrack of sourceTracks) {
+        const sourceClips = resolveTrackClipsWithComping(
+            sourceTrack.id,
+            sourceTrack.clips,
+            input.takeLanes,
+            input.tempoTimeline
+        )
+            // Muted clips render nothing, exactly as `scheduleMidiNotes` skips
+            // them on the Web Audio path.
+            .filter((clip) => clip.type === 'midi' && !clip.muted);
+        for (const clip of sourceClips) {
+            clips.push(clip);
+            notes.push(...projectClipNotes({ clip, track: sourceTrack, deviceType, input, projectBeatToSeconds }));
+        }
+    }
+    return { clips, notes };
+}
+
 export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMidiProgramme {
     const { stripTracks, attachedInstanceIds, bakedStripIds, carriedStripIds, sampleRate, span } = input;
 
@@ -780,12 +849,12 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
         }
         nativeVoicedStripIds.add(track.id);
 
-        const clips = resolveTrackClipsWithComping(track.id, track.clips, input.takeLanes, input.tempoTimeline)
-            // Muted clips render nothing, exactly as `scheduleMidiNotes` skips
-            // them on the Web Audio path.
-            .filter((clip) => clip.type === 'midi' && !clip.muted);
-        const notes = clips.flatMap((clip) =>
-            projectClipNotes({ clip, track, deviceType: sink.device.type, input, projectBeatToSeconds })
+        const sourceTracks = collectDestinationSourceTracks(track, stripTracks, bakedStripIds);
+        const { clips, notes } = projectDestinationClipNotes(
+            sourceTracks,
+            sink.device.type,
+            input,
+            projectBeatToSeconds
         );
 
         // A hosted instrument reports no body here and always takes its
