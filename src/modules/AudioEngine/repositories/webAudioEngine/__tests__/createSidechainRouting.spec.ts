@@ -4,7 +4,11 @@ import { createSidechainRouting, type SidechainRoutingPorts } from '../createSid
 
 import type { TrackChannelStrip } from '../../../models/AudioEngineState';
 
-type FakeNode = { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> };
+type FakeNode = {
+    numberOfInputs: number;
+    connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
+};
 
 type FakeDelay = FakeNode & {
     maxDelay: number;
@@ -16,8 +20,8 @@ type FakeDelay = FakeNode & {
     };
 };
 
-function createFakeNode(): FakeNode {
-    return { connect: vi.fn(), disconnect: vi.fn() };
+function createFakeNode(numberOfInputs = 1): FakeNode {
+    return { numberOfInputs, connect: vi.fn(), disconnect: vi.fn() };
 }
 
 function createStrip(deviceNodes: unknown[] = []) {
@@ -50,7 +54,7 @@ function createFixture() {
             return delay;
         }),
     };
-    const detectorInput = createFakeNode();
+    const detectorInput = createFakeNode(2);
     const source = createStrip();
     const target = createStrip([
         { deviceId: 'eq', type: 'builtin-eq', inputNode: createFakeNode() },
@@ -118,7 +122,7 @@ describe('createSidechainRouting', () => {
     it('holds a route requested on the fallback graph and replays it on the next wire', () => {
         const { routing, gains, strips, published, setFallback } = createFixture();
         const later = createStrip([
-            { deviceId: 'sc2', type: 'builtin-sidechain-compressor', inputNode: createFakeNode() },
+            { deviceId: 'sc2', type: 'builtin-sidechain-compressor', inputNode: createFakeNode(2) },
         ]);
         setFallback(true);
 
@@ -140,6 +144,96 @@ describe('createSidechainRouting', () => {
         expect(routing.connectionCount()).toBe(2);
         expect(published).toEqual([true]);
     });
+
+    it('holds a stock route until graph reconciliation offers its two-input endpoint', () => {
+        const { routing, gains, delays, detectorInput, sourceTap, strips } = createFixture();
+        detectorInput.numberOfInputs = 1;
+
+        routing.wireRoute('src', 'dst', 'sc');
+
+        expect(gains).toHaveLength(0);
+        expect(sourceTap.connect).not.toHaveBeenCalled();
+        expect(routing.pendingRoutes.get('src→sc')).toEqual({
+            sourceTrackId: 'src',
+            targetTrackId: 'dst',
+            targetDeviceId: 'sc',
+        });
+
+        const readyInput = createFakeNode(2);
+        const readyTarget = createStrip([
+            { deviceId: 'sc', type: 'builtin-sidechain-compressor', inputNode: readyInput },
+        ]);
+        strips.set('dst', readyTarget.strip);
+        routing.reconnectTrack('dst', readyTarget.strip);
+
+        expect(routing.pendingRoutes.size).toBe(0);
+        expect(routing.connectionCount()).toBe(1);
+        expect(sourceTap.connect).toHaveBeenCalledExactlyOnceWith(delays[0]);
+        expect(delays[0]?.connect).toHaveBeenCalledExactlyOnceWith(gains[0]);
+        expect(gains[0]?.connect).toHaveBeenCalledExactlyOnceWith(readyInput, 0, 1);
+        expect(detectorInput.connect).not.toHaveBeenCalled();
+    });
+
+    it('retains a fallback route whose target is still absent when another route replays the queue', () => {
+        const { routing, gains, strips, setFallback } = createFixture();
+        setFallback(true);
+        routing.wireRoute('src', 'later', 'sc2');
+        setFallback(false);
+
+        routing.wireRoute('src', 'dst', 'sc');
+
+        expect(routing.pendingRoutes.get('src→sc2')).toEqual({
+            sourceTrackId: 'src',
+            targetTrackId: 'later',
+            targetDeviceId: 'sc2',
+        });
+        expect(routing.connectionCount()).toBe(1);
+
+        const readyInput = createFakeNode(2);
+        const later = createStrip([
+            { deviceId: 'sc2', type: 'builtin-sidechain-compressor', inputNode: readyInput },
+        ]);
+        strips.set('later', later.strip);
+        routing.reconnectTrack('later', later.strip);
+
+        expect(routing.pendingRoutes.size).toBe(0);
+        expect(routing.connectionCount()).toBe(2);
+        expect(gains[1]?.connect).toHaveBeenCalledExactlyOnceWith(readyInput, 0, 1);
+    });
+
+    it.each(['unwire', 'remove target', 'reset'] as const)(
+        'keeps a delayed endpoint detached after %s cancels its route',
+        (cancellation) => {
+            const { routing, gains, detectorInput, sourceTap, strips } = createFixture();
+            detectorInput.numberOfInputs = 1;
+            routing.wireRoute('src', 'dst', 'sc');
+            expect(routing.pendingRoutes.has('src→sc')).toBe(true);
+
+            if (cancellation === 'unwire') {
+                routing.unwireRoute('src', 'sc');
+            } else if (cancellation === 'remove target') {
+                routing.forgetPendingRoutesOf('dst', new Set(['sc']));
+                routing.removeConnectionsOf('dst', new Set(['sc']));
+            } else {
+                for (const effect of routing.resetEffects()) {
+                    effect();
+                }
+                routing.clear();
+            }
+
+            const readyInput = createFakeNode(2);
+            const readyTarget = createStrip([
+                { deviceId: 'sc', type: 'builtin-sidechain-compressor', inputNode: readyInput },
+            ]);
+            strips.set('dst', readyTarget.strip);
+            routing.reconnectTrack('dst', readyTarget.strip);
+
+            expect(routing.pendingRoutes.size).toBe(0);
+            expect(routing.connectionCount()).toBe(0);
+            expect(gains).toHaveLength(0);
+            expect(sourceTap.connect).not.toHaveBeenCalled();
+        }
+    );
 
     it('unwiring disconnects every edge of the live route and cancels a queued one', () => {
         const { routing, gains, delays, sourceTap, published, setFallback } = createFixture();
