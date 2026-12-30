@@ -1,13 +1,16 @@
 //! Root-document key names for the native Automerge project bundle.
 //!
 //! This file owns the **root** document's field names only — the keys
-//! `DocumentStore` writes when it creates a project. Track, clip, and
-//! automation field names are defined by the TypeScript
+//! `DocumentStore` writes when it creates a project. Track and clip field
+//! names, including the track's `automationMode`, are defined by TypeScript's
 //! `serializeArrangementTracks` writer and read back by its
-//! `hydrateArrangementTracks` inverse; Rust mirrors none of them. A Rust copy
-//! would be a second definition that nothing ties to the TypeScript pair, so a
-//! rename on either side would keep compiling and surface only when a user
-//! opens a shared project and finds fields missing.
+//! `hydrateArrangementTracks` inverse. Project automation lanes belong to the
+//! TypeScript `ProjectAutomation` shape, written and read by
+//! `captureProjectSnapshot` / `hydrateArrangementStoreFromProjectData`. Rust
+//! mirrors none of these names: a Rust copy would be a second definition that
+//! nothing ties to the TypeScript owners, so a rename on either side would keep
+//! compiling and surface only when a user opens a shared project and finds
+//! fields missing.
 //!
 //! A constant belongs here when native Rust code writes or reads that key. Add
 //! nothing on speculation.
@@ -46,6 +49,6 @@ pub const KEY_TEMPO_MAP: &str = "tempoMap";
 /// Time signature map entries
 pub const KEY_TIME_SIGNATURE_MAP: &str = "timeSignatureMap";
 
-/// The root document's complete id — not a namespace prefix. Child document ids
-/// (`track_…`, `clip_…`, `auto_…`) are independent identifiers.
+/// The root document's complete id — not a namespace prefix. Other document ids
+/// are independent identifiers, so only this exact value names the root.
 pub const DOC_PREFIX_ROOT: &str = "root";

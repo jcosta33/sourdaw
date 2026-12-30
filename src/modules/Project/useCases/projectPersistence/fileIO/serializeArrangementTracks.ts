@@ -9,8 +9,10 @@ import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } fro
 import { serializeProjectMidiNote } from './serializeProjectMidiNote';
 
 /**
- * This module is the authority for track, clip, and automation field names on
- * the wire. Its hydration inverse must move with it.
+ * This module is the authority for track and clip field names on the wire,
+ * including the track's `automationMode`. Its hydration inverse must move with
+ * it. Project automation lanes belong to the separate `ProjectAutomation`
+ * project-data shape.
  *
  * `daw-collab`'s `DocumentStore` deliberately does not mirror these names: its
  * `schema` module owns the root document's keys only. Adding a Rust copy of

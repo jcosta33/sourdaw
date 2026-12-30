@@ -1611,7 +1611,7 @@ mod conformance_tests {
     ///
     ///   cargo test -p daw-collab -- --ignored write_rust_authored_fixtures
     ///
-    /// Output is fully reproducible: records go out in DocId order via
+    /// Output is fully reproducible: records go out sorted by their raw bytes via
     /// `encode_sdaw_sorted`, and the Automerge documents pin their actor id and commit
     /// time. Regenerating against an unchanged encoder is a no-op diff, so a reviewer
     /// can verify the checked-in artifacts by re-running this.

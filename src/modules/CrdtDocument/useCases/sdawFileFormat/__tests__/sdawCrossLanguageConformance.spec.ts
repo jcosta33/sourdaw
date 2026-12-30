@@ -189,7 +189,7 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
 
     it('orders the Rust-written multi-document fixture differently from the TypeScript one', () => {
         // Guards the non-circularity of this whole suite. The Rust generator sorts
-        // by DocId; this encoder emits Map insertion order. If these two ever
+        // raw record bytes; this encoder emits Map insertion order. If these two ever
         // became the same bytes, every assertion above could be satisfied by a
         // fixture this language produced itself.
         const rustBytes = readFixture('rust-written-multi.sdaw');
