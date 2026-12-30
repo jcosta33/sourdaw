@@ -221,7 +221,6 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
         trimClipEnd: vi.fn(),
         setClipFade: vi.fn(),
         setClipGain: vi.fn(),
-        setClipColor: vi.fn(),
         setClipFollowAction: vi.fn(),
     };
 });

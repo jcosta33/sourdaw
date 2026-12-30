@@ -9,7 +9,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
-import { getClipEndLimit, setClipColor, setClipFollowAction } from '#/modules/Arrangement/useCases';
+import { getClipEndLimit, setClipFollowAction } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { formatMusicalLength, formatMusicalPosition } from '#/modules/Transport/useCases';
 import { dbToGain, formatGainDb, gainToDb, SEND_MIN_DB } from '#/utils/audioLevelLaw';
@@ -459,7 +459,12 @@ export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: 
                                 outline: context === clip.color ? '2px solid white' : 'none',
                                 outlineOffset: '1px',
                             }}
-                            onClick={() => setClipColor(clip.id, context)}
+                            onClick={() => {
+                                void executeUserAppAction({
+                                    type: 'setClipColor',
+                                    payload: { clipId: clip.id, color: context },
+                                });
+                            }}
                             aria-label={context || 'Default color'}
                         />
                     ))}

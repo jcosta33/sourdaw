@@ -26,6 +26,9 @@ import { ClipInspector } from '../ClipInspector';
 
 vi.mock('../ClipMidiAiSection', () => ({ ClipMidiAiSection: () => null }));
 
+/** One of the clip swatches, which are named by their colour. */
+const SWATCH_COLOR = 'oklch(0.42 0.07 250)';
+
 beforeEach(() => {
     fillAudioEngineToken();
     fillCommandRegisteredPorts();
@@ -98,6 +101,10 @@ function clipName(): string | undefined {
     return trackStore.value?.tracks[0]?.clips[0]?.name;
 }
 
+function clipColor(): string | undefined {
+    return trackStore.value?.tracks[0]?.clips[0]?.color;
+}
+
 function typeNewName(value: string): HTMLElement {
     fireEvent.doubleClick(screen.getByText('Verse'));
     const field = screen.getByRole('textbox', { name: 'Rename clip Verse' });
@@ -105,7 +112,7 @@ function typeNewName(value: string): HTMLElement {
     return field;
 }
 
-describe('ClipInspector clip rename through the real action and history', () => {
+describe('ClipInspector clip name and colour through the real actions and history', () => {
     beforeEach(async () => {
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('Inspector clip rename');
@@ -177,5 +184,38 @@ describe('ClipInspector clip rename through the real action and history', () => 
         expect(dispatch).not.toHaveBeenCalled();
         expect(clipName()).toBe('Verse');
         expect(undoStore.value?.past).toEqual([]);
+    });
+
+    it('records one named undo step for a new colour, which Undo and Redo reverse', async () => {
+        render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: SWATCH_COLOR }));
+
+        await waitFor(() => expect(undoStore.value?.past).toHaveLength(1));
+        expect(undoStore.value?.past[0]?.label).toBe('Set clip color');
+        expect(clipColor()).toBe(SWATCH_COLOR);
+
+        await act(() => command.undo());
+        expect(clipColor()).toBe('#ff0000');
+        expect(undoStore.value?.past).toHaveLength(0);
+
+        await act(() => command.redo());
+        expect(clipColor()).toBe(SWATCH_COLOR);
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('records no second undo step when the clip already has the colour', async () => {
+        const dispatch = vi.spyOn(command, 'executeUserAppAction');
+        render(<Inspector />);
+        const swatch = screen.getByRole('button', { name: SWATCH_COLOR });
+        fireEvent.click(swatch);
+        await waitFor(() => expect(undoStore.value?.past).toHaveLength(1));
+
+        fireEvent.click(swatch);
+        await act(async () => {
+            await dispatch.mock.results[1]?.value;
+        });
+
+        expect(dispatch).toHaveBeenCalledTimes(2);
+        expect(undoStore.value?.past).toHaveLength(1);
     });
 });
