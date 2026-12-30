@@ -378,17 +378,18 @@ describe('Toaster sections keep the real performance connected', () => {
         const cell = screen.getByTestId('toaster-step-0-1');
         fireEvent.keyDown(cell, { key: 'Enter' });
         expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.active).toBe(true);
+        expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.velocity).toBe(1);
         fireEvent.pointerDown(cell, { clientY: 50, pointerId: 1, altKey: true });
         const row = cell.parentElement;
         expect(row).not.toBeNull();
         if (!row) {
             throw new Error('Step row is missing');
         }
-        fireEvent.pointerMove(row, { clientY: 30, pointerId: 1 });
-        await waitFor(() => expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.velocity).toBeCloseTo(0.7));
+        fireEvent.pointerMove(row, { clientY: 70, pointerId: 1 });
+        await waitFor(() => expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.velocity).toBeCloseTo(0.8));
         expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[0]).toEqual(before?.tracks[0]?.steps[0]);
         expect(selectedState().kit.patterns[0]?.tracks[1]).toEqual(before?.tracks[1]);
-        expect(cell).toHaveAccessibleName(/velocity 70%/);
+        expect(cell).toHaveAccessibleName(/velocity 80%/);
     });
     it('keeps the pad grid mounted when navigating sections', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
