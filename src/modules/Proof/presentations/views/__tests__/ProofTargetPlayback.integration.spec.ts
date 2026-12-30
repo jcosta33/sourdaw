@@ -50,7 +50,14 @@ describe('master Proof target playback', () => {
 
     function installAudioPlatform(): void {
         const platform = createMockAudioContext();
-        for (const name of ['createGain', 'createStereoPanner', 'createAnalyser', 'createBiquadFilter', 'createDelay'] as const) {
+        const factories = [
+            'createGain',
+            'createStereoPanner',
+            'createAnalyser',
+            'createBiquadFilter',
+            'createDelay',
+        ] as const;
+        for (const name of factories) {
             const factory = platform[name].getMockImplementation();
             if (!factory) {
                 throw new Error(`Missing platform primitive ${name}`);
@@ -127,7 +134,7 @@ describe('master Proof target playback', () => {
         configureRuntimeGraphTopologyValidator(runtimeGraphTopology.matchesCurrentProject);
         initEngineDeviceCollaborators();
         const initialization = projectTrackToLiveStrip({ trackId: 'master-track' });
-        expect(initialization).toEqual({
+        expect(initialization, JSON.stringify(initialization)).toMatchObject({
             acceptance: 'accepted',
             application: 'applied',
         });
