@@ -287,14 +287,9 @@ function hasValidErrorRemediation(remediation: UnknownRecord | null): boolean {
         return false;
     }
     if (
-        !([
-            'none',
-            'review-scope',
-            'resolve-conflict',
-            'retry-later',
-            'manual-repair',
-            'reconfigure',
-        ] as const).includes(remediation.userAction)
+        !(
+            ['none', 'review-scope', 'resolve-conflict', 'retry-later', 'manual-repair', 'reconfigure'] as const
+        ).includes(remediation.userAction)
     ) {
         return false;
     }
