@@ -226,6 +226,7 @@ impl TimelineGraph {
                     let solo_engaged = strip_is_solo_gated(
                         tracks[index].solo_safe,
                         tracks[index].solo_gated,
+                        tracks[index].solo_gate_authoritative,
                         tracks[index].soloed,
                         tracks[index].vca_id,
                         tracks[index].output,
@@ -357,6 +358,7 @@ impl TimelineGraph {
                     let solo_engaged = strip_is_solo_gated(
                         buses[index].solo_safe,
                         buses[index].solo_gated,
+                        buses[index].solo_gate_authoritative,
                         buses[index].soloed,
                         buses[index].vca_id,
                         buses[index].output,

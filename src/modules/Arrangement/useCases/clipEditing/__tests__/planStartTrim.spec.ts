@@ -4,11 +4,12 @@ import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { getNotesForClip, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
-import { createTrack } from '../../../models/Track';
+import { handleTrimClipStart } from '../../../handlers/clip/handleTrimClipStart';
+import { type Clip, createTrack } from '../../../models/Track';
 import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { clipHasNotesBeforeOffset } from '../clipHasNotesBeforeOffset';
 import { planStartTrim } from '../planStartTrim';
 import { trimClipStart } from '../trimClipStart';
-import { trimmedLoopOriginBeat } from '../trimmedLoopOriginBeat';
 
 function midiClip(overrides: Parameters<typeof ClipDummy.create>[0] = {}) {
     return ClipDummy.create({ type: 'midi', startBeat: 0, endBeat: 8, midiOffsetBeats: 0, ...overrides });
@@ -85,7 +86,7 @@ describe('planStartTrim', () => {
             clip: { startBeat: 9, midiOffsetBeats: 1, loopOriginBeat: 8 },
             rowShiftBeats: -3,
         });
-        // Pure projectClipFields omits hasNotesBeforeOffset because it does not read midiStore.
+        // A caller that omits hasNotesBeforeOffset keeps the default loop window.
         expect(planStartTrim(noLength, 9)).toMatchObject({
             clip: { startBeat: 9, midiOffsetBeats: 1, loopOriginBeat: 8 },
             rowShiftBeats: -3,
@@ -204,7 +205,7 @@ describe('planStartTrim', () => {
                 { id: 'n-3', startBeat: 15 },
             ],
         },
-    ])('trimClipStart and trimmedLoopOriginBeat agree: $label', (testCase) => {
+    ])('trimClipStart and planStartTrim agree: $label', (testCase) => {
         const clip = midiClip({
             id: 'c-unanchored',
             trackId: 't-keys',
@@ -232,8 +233,13 @@ describe('planStartTrim', () => {
             },
         });
 
-        const describedOrigin = trimmedLoopOriginBeat(clip, { clipId: clip.id, newStartBeat: 9 });
-        expect(describedOrigin).toBeCloseTo(testCase.expectedOrigin, 11);
+        const plan = planStartTrim(clip, 9, {
+            hasNotesBeforeOffset: clipHasNotesBeforeOffset(clip, 9),
+        });
+        if (plan === null || plan === 'refused') {
+            throw new Error('Expected a start trim plan');
+        }
+        expect(plan.clip.loopOriginBeat).toBeCloseTo(testCase.expectedOrigin, 11);
         expect(trimClipStart(clip.id, 9)).toBe(true);
         const trimmed = trackStore.value!.tracks[0]!.clips[0]!;
         expect(trimmed.loopOriginBeat).toBeCloseTo(testCase.expectedOrigin, 11);
@@ -245,5 +251,173 @@ describe('planStartTrim', () => {
             .notes.map((n) => ({ id: n.id, startBeat: Math.round(n.startBeat * 1e9) / 1e9 }))
             .sort((a, b) => a.startBeat - b.startBeat);
         expect(played).toEqual(testCase.expectedPlayed);
+    });
+
+    it('anchors a zero-offset looped MIDI clip at the old head when its start is revealed left', () => {
+        const plan = planStartTrim(
+            midiClip({ startBeat: 8, endBeat: 20, loopEnabled: true, loopLength: 4, midiOffsetBeats: 0 }),
+            4
+        );
+
+        expect(plan).toMatchObject({
+            clip: { startBeat: 4, midiOffsetBeats: 0, loopOriginBeat: 8 },
+            rowShiftBeats: 4,
+        });
+    });
+
+    it('anchors a negative-offset looped MIDI clip at the old head less its offset when its start is revealed left', () => {
+        const plan = planStartTrim(
+            midiClip({ startBeat: 8, endBeat: 20, loopEnabled: true, loopLength: 4, midiOffsetBeats: -1 }),
+            4
+        );
+
+        expect(plan).toMatchObject({
+            clip: { startBeat: 4, midiOffsetBeats: 3, loopOriginBeat: 9 },
+            rowShiftBeats: 8,
+        });
+    });
+
+    it.each([
+        {
+            label: 'rows the unanchored trim drops do not widen the retained span',
+            startBeat: 8,
+            endBeat: 20,
+            loopLength: 4,
+            midiOffsetBeats: 1,
+            newStartBeat: 4,
+            noteBeats: [-0.5, 0.5, 4.0],
+            expectedOrigin: 6.5,
+        },
+        {
+            label: 'a default anchor covers all retained rows',
+            startBeat: 8,
+            endBeat: 20,
+            loopLength: 4,
+            midiOffsetBeats: 1,
+            newStartBeat: 6,
+            noteBeats: [1, 2],
+            expectedOrigin: 7,
+        },
+        {
+            label: 'a positive offset lowers the floor to the earliest retained row',
+            startBeat: 8,
+            endBeat: 20,
+            loopLength: 4,
+            midiOffsetBeats: 2,
+            newStartBeat: 4,
+            noteBeats: [-1.5, 1.5, 3.0],
+            expectedOrigin: 4.5,
+        },
+        {
+            label: 'a negative offset prioritizes the earliest retained row',
+            startBeat: 8,
+            endBeat: 20,
+            loopLength: 4,
+            midiOffsetBeats: -1,
+            newStartBeat: 4,
+            noteBeats: [-4.5, -1.5, 0],
+            expectedOrigin: 4.5,
+        },
+    ])('keeps every row the unanchored reveal retains audible: $label', (testCase) => {
+        const clip = midiClip({
+            id: 'c-reveal',
+            trackId: 't-keys',
+            startBeat: testCase.startBeat,
+            endBeat: testCase.endBeat,
+            midiOffsetBeats: testCase.midiOffsetBeats,
+            loopEnabled: true,
+            loopLength: testCase.loopLength,
+        });
+        const notes = testCase.noteBeats.map((startBeat, index) => ({
+            id: `n-${index}`,
+            pitch: 60 + index,
+            startBeat,
+            duration: 0.25,
+            velocity: 100,
+        }));
+        midiStore.set({ ...defaultMidiStoreState, notesByClipId: { [clip.id]: notes } });
+
+        const plan = planStartTrim(clip, testCase.newStartBeat);
+        if (plan === null || plan === 'refused') {
+            throw new Error(`Expected a valid reveal plan for ${testCase.label}`);
+        }
+
+        expect(plan.clip.loopOriginBeat).toBeCloseTo(testCase.expectedOrigin, 11);
+        const shiftedNotes = notes.map((note) => ({
+            ...note,
+            startBeat: note.startBeat + (plan.rowShiftBeats ?? 0),
+        }));
+        const unanchoredClip: Clip = structuredClone(plan.clip);
+        delete unanchoredClip.loopOriginBeat;
+        const playedNoteIds = (playbackClip: Clip): Set<string> => {
+            const projected = projectMidiClipPlayback({
+                notes: shiftedNotes,
+                controlChanges: [],
+                clip: playbackClip,
+            });
+            return new Set(projected.notes.map((note) => note.id));
+        };
+        const unanchoredIds = playedNoteIds(unanchoredClip);
+        const anchoredIds = playedNoteIds(plan.clip);
+
+        expect(Array.from(unanchoredIds).filter((id) => !anchoredIds.has(id))).toEqual([]);
+        expect(anchoredIds.size).toBeGreaterThan(0);
+    });
+
+    it('uses the effective loop length when the fresh reveal selects its anchor', () => {
+        const clip = midiClip({
+            id: 'c-clamped',
+            trackId: 't-keys',
+            startBeat: 8,
+            endBeat: 4104,
+            loopLength: 0.3,
+            loopEnabled: true,
+            midiOffsetBeats: 1.5,
+        });
+        midiStore.set({
+            ...defaultMidiStoreState,
+            notesByClipId: {
+                'c-clamped': [{ id: 'n-0', pitch: 60, startBeat: -0.1, duration: 0.25, velocity: 100 }],
+            },
+        });
+
+        const plan = planStartTrim(clip, 6);
+        if (plan === null || plan === 'refused') {
+            throw new Error('Expected a valid reveal plan for a clamped loop length');
+        }
+
+        expect(plan.clip.loopOriginBeat).toBeCloseTo(6.4, 11);
+    });
+
+    it('describes and executes the retained-row anchor of a fresh leftward reveal', () => {
+        const clip = midiClip({
+            id: 'c-reveal',
+            trackId: 't-keys',
+            startBeat: 8,
+            endBeat: 20,
+            loopLength: 4,
+            loopEnabled: true,
+            midiOffsetBeats: 1,
+        });
+        const notes = [-0.5, 0.5, 4.0].map((startBeat, index) => ({
+            id: `n-${index}`,
+            pitch: 60 + index,
+            startBeat,
+            duration: 0.25,
+            velocity: 100,
+        }));
+        midiStore.set({ ...defaultMidiStoreState, notesByClipId: { 'c-reveal': notes } });
+        const track = createTrack({ id: 't-keys', name: 'Keys', kind: 'midi', withoutDefaultDevice: true });
+        trackStore.set({ ...defaultTrackState, tracks: [{ ...track, clips: [clip] }] });
+        const action = { type: 'trimClipStart', payload: { clipId: 'c-reveal', newStartBeat: 4 } } as const;
+        const description = handleTrimClipStart.describe(action);
+        if (description.inverseAction?.type !== 'trimClipStart' || description.redoAction?.type !== 'trimClipStart') {
+            throw new Error('Expected trim inverse and redo actions');
+        }
+
+        expect(description.inverseAction.payload.expectedLoopOriginBeat).toBe(6.5);
+        expect(description.redoAction.payload.appliedLoopOriginBeat).toBe(6.5);
+        expect(handleTrimClipStart.execute(action)).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.clips[0]?.loopOriginBeat).toBe(6.5);
     });
 });
