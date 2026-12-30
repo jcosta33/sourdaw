@@ -320,12 +320,21 @@ describe('IOSection', () => {
         render(<IOSection track={bus} />);
         fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
 
-        expect(screen.getByRole('menuitem', { name: 'Stop playback to change the Bus input.' })).toHaveAttribute(
-            'aria-disabled',
-            'true'
-        );
+        const stoppedOnly = screen.getByRole('menuitem', { name: 'Stop playback to change the Bus input.' });
+        expect(stoppedOnly).toHaveAttribute('aria-disabled', 'true');
+        expect(stoppedOnly).toHaveClass('text-text-secondary!');
         expect(listClapAuxOutputs).not.toHaveBeenCalled();
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('keeps the progress entry readable while the loaded outputs are read', () => {
+        const { bus } = seedAuxReturnTracks();
+        vi.mocked(listClapAuxOutputs).mockReturnValueOnce(new Promise<never>(() => undefined));
+
+        render(<IOSection track={bus} />);
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Bus input routing' }), { key: 'Enter' });
+
+        expect(screen.getByRole('menuitem', { name: 'Reading loaded outputs…' })).toHaveClass('text-text-secondary!');
     });
 
     it.each([

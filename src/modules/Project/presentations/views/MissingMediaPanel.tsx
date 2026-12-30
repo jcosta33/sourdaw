@@ -6,6 +6,7 @@ import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { readRelinkAudioSourceEligibility, revealClip } from '#/modules/Arrangement/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import {
     defaultMissingMediaStoreState,
@@ -78,7 +79,11 @@ const MissingMediaRowControls = ({
                     void onLocate(item);
                 }}
             >
-                {locatingBufferId === item.bufferId ? 'Locating…' : 'Locate…'}
+                {locatingBufferId === item.bufferId ? (
+                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Locating…</span>
+                ) : (
+                    'Locate…'
+                )}
             </Button>
         );
     }

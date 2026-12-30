@@ -128,6 +128,16 @@ describe('AiSection', () => {
         expect(screen.queryByRole('option', { name: /native/i })).not.toBeInTheDocument();
     });
 
+    it('keeps the progress word readable while the provider is connecting', () => {
+        mocks.configureCloudProvider.mockReturnValueOnce(new Promise<never>(() => undefined));
+        render(<AiSection />);
+
+        fireEvent.change(screen.getByLabelText('Hosted AI API key'), { target: { value: 'sk-test-key' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+
+        expect(screen.getByText('Connecting…')).toHaveClass('text-text-secondary!');
+    });
+
     it('preserves an API-key draft when connecting fails', async () => {
         mocks.configureCloudProvider.mockRejectedValueOnce(new Error('Credential was rejected'));
         render(<AiSection />);

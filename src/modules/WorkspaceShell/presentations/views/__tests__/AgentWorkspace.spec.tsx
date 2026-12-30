@@ -1998,6 +1998,7 @@ describe('AgentWorkspace', () => {
         const comparisonRegion = within(screen.getByRole('region', { name: 'Agent comparison' }));
         expect(screen.getByRole('button', { name: 'Switch comparison side' })).toBeDisabled();
         expect(comparisonRegion.getByRole('status')).toHaveTextContent('Switching sides');
+        expect(comparisonRegion.getByText('Switching…')).toHaveClass('text-text-secondary!');
     });
 
     it.each(['A', 'B'] as const)('keeps side %s readable as a value while the sides switch', (side) => {

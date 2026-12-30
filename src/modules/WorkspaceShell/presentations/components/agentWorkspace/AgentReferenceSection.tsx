@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 type AgentReferenceSectionProps = {
     /** The loaded reference as the user reads it, or `null` while none is loaded. */
@@ -38,7 +39,11 @@ export const AgentReferenceSection = ({
                 className="motion-reduce:transition-none"
                 onClick={onLoad}
             >
-                {loading ? 'Measuring…' : 'Load reference…'}
+                {loading ? (
+                    <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Measuring…</span>
+                ) : (
+                    'Load reference…'
+                )}
             </Button>
             {reference === null ? null : (
                 <Button

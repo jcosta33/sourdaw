@@ -126,6 +126,7 @@ describe('the reference controls of the agent workspace', () => {
         await waitFor(() => {
             expect(mocks.decodeAudioFileBuffer).toHaveBeenCalledTimes(1);
         });
+        expect(screen.getByText('Measuring…')).toHaveClass('text-text-secondary!');
 
         act(() => {
             clearAgentReference();

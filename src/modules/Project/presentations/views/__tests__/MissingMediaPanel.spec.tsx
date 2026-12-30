@@ -161,6 +161,7 @@ describe('MissingMediaPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: /1 file missing/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Locate…' }));
         expect(screen.getByRole('button', { name: 'Locating…' })).toBeDisabled();
+        expect(screen.getByText('Locating…')).toHaveClass('text-text-secondary!');
         await act(async () => locating.reject(new Error('Source publication failed')));
 
         await waitFor(() =>

@@ -21,6 +21,7 @@ import {
 } from '#/modules/AiGeneration/useCases';
 import { selectClip } from '#/modules/Arrangement/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { AiTaskResultCard } from '../components/AiTaskResultCard';
 import { GenreGrid, MoodGrid, InstrumentGrid } from '../components/GenerativeParamGrids';
@@ -224,7 +225,8 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                             {midiIsProcessing ? (
                                 <Row align="stretch" gap={2}>
                                     <Button variant="default" grow disabled>
-                                        <Loader2 className="size-3.5 mr-2 animate-spin" /> Generating…
+                                        <Loader2 className="size-3.5 mr-2 animate-spin" />
+                                        <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Generating…</span>
                                     </Button>
                                     <Button
                                         variant="ghost"

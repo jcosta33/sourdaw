@@ -2,6 +2,7 @@ import { type ReactElement, type Ref } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 type AgentComparisonSide = 'A' | 'B';
 
@@ -128,7 +129,12 @@ export const AgentComparisonSection = ({
                     onClick={onToggleSide}
                 >
                     {active.side === 'A' ? 'A · before' : 'B · after'}
-                    {active.transitioning ? <span aria-hidden> Switching…</span> : null}
+                    {active.transitioning ? (
+                        <span aria-hidden className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>
+                            {' '}
+                            Switching…
+                        </span>
+                    ) : null}
                 </Button>
             </Row>
             <p className="text-foreground">{`A: ${formatLoudness(active.loudness.a)}`}</p>

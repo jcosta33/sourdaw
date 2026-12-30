@@ -23,6 +23,7 @@ import {
 } from '#/modules/AiRuntime/useCases';
 import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
+import { READABLE_WHEN_UNAVAILABLE_CLASS_NAME } from '#/utils/Styles/readableText';
 
 import { hostedBackendQuestionIdentity } from '../../../models/Preferences';
 import { admitHostedBackendQuestion } from '../../../useCases/admitHostedBackendQuestion';
@@ -509,7 +510,11 @@ export const AiSection = (): ReactElement => {
                                 void saveHostedProvider();
                             }}
                         >
-                            {configurationPending ? 'Connecting…' : 'Connect'}
+                            {configurationPending ? (
+                                <span className={READABLE_WHEN_UNAVAILABLE_CLASS_NAME}>Connecting…</span>
+                            ) : (
+                                'Connect'
+                            )}
                         </Button>
                     </Row>
                     {configurationError ? (
