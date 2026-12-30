@@ -116,25 +116,6 @@ function canonicalSingle(): DocumentBundle {
 }
 
 /**
- * Four documents inserted in arrangement order, which is deliberately *not*
- * alphabetical order, and whose framed record sizes are all distinct (16, 20, 22
- * and 19 bytes).
- *
- * Both properties matter. The Rust generator emits records sorted by DocId, so the
- * non-alphabetical insertion order here keeps the TypeScript- and Rust-written
- * fixtures genuinely different files — each side reads bytes it could not have
- * produced itself. The distinct record sizes mean a total-length comparison
- * cannot be fooled by a duplicated record standing in for a dropped one.
- */
-function canonicalMulti(): DocumentBundle {
-    return canonicalBundle('multi', 'typescript');
-}
-
-function canonicalAutomerge(): DocumentBundle {
-    return canonicalBundle('automerge', 'typescript');
-}
-
-/**
  * Read a root-level string out of a loaded document, narrowing on shape rather
  * than coercing.
  *
@@ -257,6 +238,19 @@ describe('.sdaw conformance: fixtures written by the Rust codec, decoded by Type
         expect(() => decodeSdawFile(readFixture('corrupt-invalid-utf8-docid.sdaw'))).toThrow(
             'Invalid UTF-8 in document 0 DocId'
         );
+    });
+});
+
+describe('.sdaw conformance: TypeScript-authored fixtures', () => {
+    it('encodes every TypeScript-authored fixture to its manifest bytes', () => {
+        for (const fixture of readFixtureManifest().fixtures) {
+            if (fixture.writtenBy !== 'typescript') {
+                continue;
+            }
+            expect(encodeSdawFile(canonicalBundle(fixture.bundle, fixture.writtenBy))).toEqual(
+                readFixture(fixture.name)
+            );
+        }
     });
 });
 

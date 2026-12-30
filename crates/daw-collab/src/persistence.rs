@@ -1426,10 +1426,6 @@ mod conformance_tests {
         doc.save()
     }
 
-    fn canonical_automerge() -> HashMap<DocId, Vec<u8>> {
-        canonical_bundle("automerge", FixtureCodec::Rust)
-    }
-
     /// Read a root-level string.
     ///
     /// The JS binding stores map strings as a collaborative `Text` object while this
@@ -1557,6 +1553,26 @@ mod conformance_tests {
                 fixture.name
             );
             FixtureCodec::from_written_by(&fixture.written_by);
+        }
+    }
+
+    #[test]
+    fn rust_authored_fixtures_encode_their_manifest_bundles() {
+        for fixture in fixture_manifest().fixtures {
+            if fixture.written_by != "rust" {
+                continue;
+            }
+            let encoded = encode_sdaw_sorted(&canonical_bundle(
+                &fixture.bundle,
+                FixtureCodec::from_written_by(&fixture.written_by),
+            ));
+            assert_eq!(
+                encoded,
+                read_fixture(&fixture.name),
+                "fixture {} does not match its manifest bundle {}",
+                fixture.name,
+                fixture.bundle
+            );
         }
     }
 
