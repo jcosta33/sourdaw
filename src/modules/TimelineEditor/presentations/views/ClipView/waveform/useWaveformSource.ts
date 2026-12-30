@@ -46,11 +46,9 @@ const subscribeToNothing = (): (() => void) => () => undefined;
 const useCachedBuffer = (bufferId: string): AudioBuffer | null =>
     useSyncExternalStore(subscribeToNothing, () => getCachedAudioBuffer({ bufferId }));
 
-const useClipEndLimit = (clipId: string): number | null => {
-    // The limit reads the tempo map and the buffer cache, which the id does not stand for.
-    'use no memo';
-    return getClipEndLimit(clipId);
-};
+// The limit comes from that cache and the tempo map, neither of which the clip's id stands for.
+const useClipEndLimit = (clipId: string): number | null =>
+    useSyncExternalStore(subscribeToNothing, () => getClipEndLimit(clipId));
 
 export const useWaveformSource = ({ clipId, bufferId }: UseWaveformSourceOptions): WaveformSource => {
     const trackState = useStore(trackStore, defaultTrackState);

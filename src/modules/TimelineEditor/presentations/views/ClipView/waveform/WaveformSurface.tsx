@@ -40,6 +40,11 @@ const describeSourceAudio = (
     };
 };
 
+/** Fills the surface while a file is held over it. */
+const DropFill = (): ReactElement => (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[var(--color-choice-fill)]" />
+);
+
 export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
     const { clipId, bufferId, zoom, warpState, preview, drop, onContextMenu } = props;
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -116,12 +121,7 @@ export const WaveformSurface = (props: WaveformSurfaceProps): ReactElement => {
                     onContextMenu={onContextMenu}
                 />
             </WaveformCanvasArea>
-            {drop.isDragging ? (
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-[var(--color-choice-fill)]"
-                />
-            ) : null}
+            {drop.isDragging ? <DropFill /> : null}
         </div>
     );
 };

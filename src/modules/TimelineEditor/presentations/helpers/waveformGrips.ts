@@ -46,6 +46,17 @@ export function gripValue(kind: GripKind, clip: Clip): number {
     }
 }
 
+/** The song beat a grip stands on while it holds `value`. */
+export function gripBeat(kind: GripKind, clip: Clip, value: number): number {
+    if (kind === 'fadeIn') {
+        return clip.startBeat + value;
+    }
+    if (kind === 'fadeOut') {
+        return clip.endBeat - value;
+    }
+    return value;
+}
+
 /**
  * The values a grip may take. A clip already past a limit keeps its own value in range, so no step
  * moves it further than asked.

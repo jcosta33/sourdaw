@@ -8,6 +8,7 @@ import { watchDragEscape } from '../../../helpers/watchDragEscape';
 import {
     GRIP_STEP_BEATS,
     gripAction,
+    gripBeat,
     type GripKind,
     gripRange,
     type GripRange,
@@ -53,10 +54,16 @@ const readPoint = (context: GripDragContext, event: PointerEvent<HTMLElement>): 
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
 };
 
-const tipSideAt = (context: GripDragContext, clientX: number): GripDrag['tipSide'] => {
+/** The side of a grip standing on `beat` that has the more room in view. */
+const tipSideAt = (context: GripDragContext, beat: number): GripDrag['tipSide'] => {
+    const track = context.trackRef.current;
     // The layer's parent is the box the view is clipped to.
-    const view = context.trackRef.current?.parentElement?.getBoundingClientRect();
-    if (view && clientX < view.left + view.width / 2) {
+    const view = track?.parentElement?.getBoundingClientRect();
+    if (!track || !view) {
+        return 'right';
+    }
+    const gripX = track.getBoundingClientRect().left + beat * context.beatWidth;
+    if (gripX < view.left + view.width / 2) {
         return 'right';
     }
     return 'left';
@@ -114,7 +121,7 @@ const handlePointerDown = (
         startClientX: event.clientX,
         startPointerBeat: point.x / beatWidth,
         moved: false,
-        tipSide: tipSideAt(context, event.clientX),
+        tipSide: tipSideAt(context, gripBeat(kind, clip, from)),
     });
 };
 
@@ -157,7 +164,8 @@ const handlePointerMove = (context: GripDragContext, event: PointerEvent<HTMLEle
     if (Math.abs(travelled) >= GRIP_STEP_BEATS / 2) {
         value = snapGripValue(drag.from + travelled, readGripRange(drag.kind, clip));
     }
-    showDrag(context, { ...drag, value, moved: true, tipSide: tipSideAt(context, event.clientX) });
+    const tipSide = tipSideAt(context, gripBeat(drag.kind, clip, value));
+    showDrag(context, { ...drag, value, moved: true, tipSide });
 };
 
 const handlePointerUp = (context: GripDragContext, event: PointerEvent<HTMLElement>): void => {

@@ -663,10 +663,19 @@ describe('WaveformEditor grips', () => {
     });
 
     it.each([
-        { name: 'Clip start', fromX: 4 * BEAT, toX: 4.5 * BEAT, left: '188px', besideLeft: false },
-        { name: 'Clip end', fromX: 12 * BEAT, toX: 11 * BEAT, left: '432px', besideLeft: true },
+        { name: 'Clip start', clip: {}, fromX: 4 * BEAT, toX: 4.5 * BEAT, left: '188px', besideLeft: false },
+        { name: 'Clip end', clip: {}, fromX: 12 * BEAT, toX: 11 * BEAT, left: '432px', besideLeft: true },
+        // Held at its limit in the left half of the view, with the pointer far into the right half.
+        {
+            name: 'Clip start',
+            clip: { startBeat: 2, endBeat: 4 },
+            fromX: 2 * BEAT,
+            toX: 10 * BEAT,
+            left: '128px',
+            besideLeft: false,
+        },
     ])('stands the $name tip beside the grip, towards the middle of the view', (drag) => {
-        renderClip();
+        renderClip(drag.clip);
         const view = grip(drag.name).parentElement?.parentElement as HTMLElement;
         vi.spyOn(view, 'getBoundingClientRect').mockReturnValue({
             x: 0,

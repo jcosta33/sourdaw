@@ -231,9 +231,7 @@ export const WaveformGripLayer = (input: WaveformGripLayerInput): ReactElement |
                     {label.text}
                 </span>
             ))}
-            {GRIP_KINDS.map((kind) => (
-                <Grip key={kind} {...props} kind={kind} layout={layout} />
-            ))}
+            {GRIP_KINDS.map((kind) => <Grip key={kind} {...props} kind={kind} layout={layout} />)}
             <DragReadout {...props} layout={layout} labelled={labels.map((label) => label.kind)} />
         </>
     );
