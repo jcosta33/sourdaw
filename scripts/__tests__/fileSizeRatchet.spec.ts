@@ -197,27 +197,6 @@ describe('file growth advisory CLI', () => {
             'wasm-artifacts.ts',
             'wasmToolchainPins.ts',
             'workspaceManifestFingerprint.ts',
-            'github-app/authorization.ts',
-            'github-app/child-env.ts',
-            'github-app/child-processes.ts',
-            'github-app/credentials-jwt.ts',
-            'github-app/identity-permissions.ts',
-            'github-app/request-retry-mint.ts',
-            'github-app/trusted-source.ts',
-            'githubAppIdentity.ts',
-            'lintComplexityGrowth.ts',
-            'lintNativeExceptionGrowth.ts',
-            'pr-contract/adoption-operation.ts',
-            'pr-contract/adoption-ownership.ts',
-            'pr-contract/adoption-record.ts',
-            'pr-contract/lane-contract.ts',
-            'pr-contract/publish-body.ts',
-            'pr-contract/pull-request-body.ts',
-            'pr-contract/review-publication.ts',
-            'pr-contract/shared.ts',
-            'pr-contract/supersession.ts',
-            'tokenBearingChildPlacement.ts',
-            'uniqueKeyJson.ts',
         ];
         const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 10_000 });
         const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
@@ -319,9 +298,7 @@ describe('file growth advisory CLI', () => {
             const excludePaths = [...scriptNames.map((name) => `/scripts/${name}`), '/node_modules'];
             write('.git/info/exclude', `${excludePaths.join('\n')}\n`);
             for (const name of scriptNames) {
-                const destination = join(dir, 'scripts', name);
-                mkdirSync(dirname(destination), { recursive: true });
-                copyFileSync(resolve(import.meta.dirname, '..', name), destination);
+                copyFileSync(resolve(import.meta.dirname, '..', name), join(dir, 'scripts', name));
             }
             symlinkSync(resolve(import.meta.dirname, '../../node_modules'), join(dir, 'node_modules'), 'junction');
             const candidateHead = git('rev-parse', 'HEAD').trim();
