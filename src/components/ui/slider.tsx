@@ -164,12 +164,7 @@ function Slider({
                 }
             }}
         >
-            <SliderRail
-                look={look}
-                off={off}
-                trackClassName={trackClassName}
-                rangeClassName={rangeClassName}
-            />
+            <SliderRail look={look} off={off} trackClassName={trackClassName} rangeClassName={rangeClassName} />
             {Array.from({ length: _values.length }, (_, thumbIndex) => (
                 <SliderThumbNode
                     key={thumbIndex}
