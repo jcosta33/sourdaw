@@ -54,7 +54,7 @@ export function SamplePlayerScreen({
             ) : (
                 <div className="h-12" />
             )}
-            <div className="flex justify-between gap-2 overflow-hidden px-[11px] pt-[7px] whitespace-nowrap">
+            <div className="group/figures flex justify-between gap-2 overflow-hidden px-[11px] pt-[7px] whitespace-nowrap">
                 <SourceBpmField
                     key={sample.id}
                     value={sourceBpm}
@@ -62,7 +62,8 @@ export function SamplePlayerScreen({
                     onRejectedChange={onSourceBpmRejectedChange}
                     describedBy={sourceBpmDescribedBy}
                 />
-                <div>
+                {/* A narrow player cannot hold the open editor, the key and the time, so the key steps aside. */}
+                <div className="@max-[188px]:group-has-[input]/figures:sr-only">
                     <span aria-hidden="true" className={FIGURE_CLASS_NAME}>
                         {keyLabel?.symbol ?? '-'}
                     </span>

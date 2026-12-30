@@ -82,7 +82,7 @@ function SourceBpmInput({
             inputMode="decimal"
             aria-label="Source BPM"
             aria-describedby={describedBy}
-            className="h-6 w-16 rounded-sm bg-transparent font-display text-[19px] [font-weight:var(--weight-large)] leading-6 text-screen-lit tabular-nums outline-1 outline-ring outline-solid [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+            className="h-6 w-13 rounded-sm bg-transparent font-display text-[19px] [font-weight:var(--weight-large)] leading-6 text-screen-lit tabular-nums outline-1 outline-ring outline-solid [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
             value={draft}
             onChange={(event) => onDraftChange(event.currentTarget.value)}
             onKeyDown={onKeyDown}

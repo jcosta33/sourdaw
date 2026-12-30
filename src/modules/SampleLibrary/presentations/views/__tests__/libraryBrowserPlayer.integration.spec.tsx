@@ -260,6 +260,17 @@ describe('Library sample player', () => {
         expect(play).toHaveBeenLastCalledWith('sample1', buffer, schedule);
     });
 
+    it('narrows the open source BPM editor, and sets the key aside for it in a narrow player', () => {
+        renderLibrary(createPreview().preview);
+        const key = screen.getByText('Key').parentElement;
+
+        fireEvent.click(sourceBpmFigure());
+
+        expect(screen.getByRole('spinbutton', { name: 'Source BPM' })).toHaveClass('w-13');
+        expect(key).toHaveClass('@max-[188px]:group-has-[input]/figures:sr-only');
+        expect(key?.parentElement).toHaveClass('group/figures');
+    });
+
     it('keeps a typed source BPM on Enter or leaving, drops it on Escape, and returns focus to the figure', () => {
         renderLibrary(createPreview().preview);
         fireEvent.click(sourceBpmFigure());
