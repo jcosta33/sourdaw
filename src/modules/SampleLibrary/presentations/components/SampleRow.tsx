@@ -174,9 +174,9 @@ const SampleRowMetadata = ({
     const keyClassName = songFit.keyFits ? FIT_TEXT_CLASS_NAME : NO_FIT_TEXT_CLASS_NAME;
     return (
         <span className="flex w-[58px] shrink-0 flex-col items-end gap-[3px] text-[11px] leading-[14px] tabular-nums">
-            <span className="flex h-3.5 items-center gap-1 whitespace-nowrap group-hover:invisible group-has-[button:focus-visible]:invisible group-has-[[data-sample-row-action]:focus]:invisible">
+            <span className="flex h-3.5 items-center gap-[3px] whitespace-nowrap group-hover:invisible group-has-[button:focus-visible]:invisible group-has-[[data-sample-row-action]:focus]:invisible">
                 {fitsSong(songFit) ? (
-                    <span role="img" aria-label="Fits the song's tempo and key" className="flex text-text-secondary">
+                    <span role="img" aria-label="Fits the song's tempo and key" className="mr-px flex text-text-secondary">
                         <Check aria-hidden="true" className="size-[11px]" />
                     </span>
                 ) : null}
@@ -361,7 +361,7 @@ export const SampleRow = ({
                 onStop={onStop}
             />
 
-            <span className="min-w-16 flex-1 text-xs text-foreground truncate">{sample.displayName}</span>
+            <span className="min-w-0 flex-1 text-xs text-foreground truncate">{sample.displayName}</span>
 
             {showBrowserDecodeWarnings && isBrowserDecodeRisky(sample.ext) ? (
                 <SampleRowDecodeWarning ext={sample.ext} />
