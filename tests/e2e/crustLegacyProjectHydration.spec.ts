@@ -16,8 +16,9 @@ const UNRELATED = 'crust-historical-project-unrelated';
 async function captureProject(page: Page) {
     return page.evaluate(
         async ({ entry, trackId, unrelatedId }) => {
-            const { arrangement, command, crdt, project }: typeof import('./persistedHydrationEntry') =
-                await import(entry);
+            const { arrangement, command, crdt, project }: typeof import('./persistedHydrationEntry') = await import(
+                entry
+            );
             type Tracks = NonNullable<typeof arrangement.trackStore.value>;
             const projected = arrangement.trackStore.value;
             const root = crdt.getCrdtDoc<{ tracks: Tracks }>('root');
