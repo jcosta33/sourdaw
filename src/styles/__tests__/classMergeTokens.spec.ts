@@ -56,6 +56,7 @@ const tokensWithoutMerging = [
     '--timeline-clip-body-top-weight',
     '--timeline-clip-body-bottom-weight',
     '--timeline-clip-handle-alpha',
+    '--automation-fill-alpha',
     '--card-tint',
     '--card-tint-hover',
     '--card-kind-share',
@@ -84,7 +85,6 @@ const tokensWithoutMerging = [
     '--pad-step-chroma-rise',
     '--pad-step-ink-flip',
     '--pad-step-shadow-now',
-    '--automation-fill-alpha',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
