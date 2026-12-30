@@ -210,6 +210,8 @@ export type FakeInput = {
     existingByCall?: Array<number | undefined>;
     existingBody?: unknown;
     existingTitle?: unknown;
+    existingBaseRefName?: string;
+    existingHeadRefOid?: string;
     /** Live structural mergeability the post-push pull-request read answers; defaults to mergeable. */
     mergeability?: PullRequestMergeability;
     /** Conflicting paths the lane's trial merge answers; defaults to none. */
@@ -306,7 +308,13 @@ export function fakePort(input: FakeInput = {}) {
             if (body === undefined) {
                 body = composePublishBody(12, DEFAULT_SUBJECT, DEFAULT_SUMMARY, TEST_INSTRUCTIONS);
             }
-            return { number, title, body };
+            return {
+                number,
+                title,
+                body,
+                baseRefName: input.existingBaseRefName,
+                headRefOid: input.existingHeadRefOid,
+            };
         },
         createPullRequest: ({ title, body, branch }) => {
             bodies.push(body);

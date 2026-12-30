@@ -3,10 +3,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { type GhSession } from '../githubAppIdentity.ts';
-import { PRODUCT_SCOPE_PREFIXES, isProductScopeChange, publishLane, shellPort } from '../publishLane.ts';
+import {
+    AUTHOR_BOT_COMMIT_EMAIL,
+    AUTHOR_BOT_COMMIT_NAME,
+    AUTHOR_LOCK_REASON,
+    createGhSession,
+    githubAuthorizationGitEnv,
+    type GhSession,
+} from '../githubAppIdentity.ts';
+import { composePublishBody } from '../prContract.ts';
+import { PRODUCT_SCOPE_PREFIXES, isProductScopeChange, publishLane, shellPort, type PublishLanePort } from '../publishLane.ts';
 import { changedReviewPaths } from '../reviewDiffSummary.ts';
 
 import {
@@ -409,4 +417,121 @@ describe('lane publish', () => {
             rmSync(primary, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
         }
     });
+});
+
+describe('existing pull-request size advice', () => {
+    it.each(['growth', 'unchanged', 'smaller', 'unavailable', 'binary'] as const)(
+        'publishes with %s production evidence from real Git history',
+        (scenario) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-update-size-'));
+            const primary = join(root, 'primary');
+            const lane = join(root, 'lane');
+            const branch = 'feat/12/size';
+            const events: string[] = [];
+            const session = createGhSession('fixture-update-size-session', { PATH: process.env.PATH });
+            const output = vi.spyOn(console, 'log').mockImplementation((message: string) => events.push(message));
+            const git = (cwd: string, args: string[]) =>
+                execFileSync('git', args, {
+                    cwd,
+                    env: {
+                        ...githubAuthorizationGitEnv(),
+                        GIT_CONFIG_GLOBAL: '/dev/null',
+                        GIT_CONFIG_SYSTEM: '/dev/null',
+                    },
+                    encoding: 'utf8',
+                }).trim();
+            const source = (lines: number) =>
+                Array.from({ length: lines }, (_, index) => `// authored ${index}\n`).join('');
+            try {
+                mkdirSync(primary);
+                git(primary, ['init', '-b', 'main']);
+                git(primary, ['config', 'user.name', AUTHOR_BOT_COMMIT_NAME]);
+                git(primary, ['config', 'user.email', AUTHOR_BOT_COMMIT_EMAIL]);
+                writeFileSync(join(primary, 'base.txt'), 'base\n');
+                git(primary, ['add', 'base.txt']);
+                git(primary, ['commit', '--no-gpg-sign', '-m', 'chore: size fixture base']);
+                const main = git(primary, ['rev-parse', 'HEAD']);
+                git(primary, ['worktree', 'add', '-b', branch, lane]);
+                git(primary, ['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
+                git(primary, ['config', `branch.${branch}.sourdaw-author-model`, 'glm-5.3']);
+                writeFileSync(join(lane, 'large.ts'), source(1001));
+                git(lane, ['add', 'large.ts']);
+                git(lane, ['commit', '--no-gpg-sign', '-m', 'feat(size): existing change']);
+                const previous = git(lane, ['rev-parse', 'HEAD']);
+                if (scenario === 'growth' || scenario === 'smaller') {
+                    writeFileSync(join(lane, 'large.ts'), source(scenario === 'growth' ? 1200 : 1000));
+                } else if (scenario === 'binary') {
+                    writeFileSync(join(lane, 'asset.ts'), Buffer.from([0, 1, 2]));
+                } else {
+                    writeFileSync(join(lane, 'notes.md'), 'follow-up\n');
+                }
+                git(lane, ['add', '.']);
+                git(lane, ['commit', '--no-gpg-sign', '-m', 'feat(size): update change']);
+                const head = git(lane, ['rev-parse', 'HEAD']);
+                if (scenario === 'unavailable') {
+                    writeFileSync(join(primary, '.git/info/attributes'), '* private-measurement-sentinel\n');
+                }
+                const port: PublishLanePort = {
+                    ...shellPort(session, lane, primary, { git: 'git', gh: 'gh' }),
+                    baseSha: () => main,
+                    remoteBranchSha: () => ({ kind: 'present', sha: previous }),
+                    issueExists: () => true,
+                    existingOpenPullRequest: () => ({
+                        number: 88,
+                        title: 'feat(size): authored change',
+                        body: composePublishBody(
+                            12,
+                            'feat(size): authored change',
+                            'Explain the size advisory.',
+                            'Observe the publication report.'
+                        ),
+                        baseRefName: 'main',
+                        headRefOid: previous,
+                    }),
+                    push: (_lane, pushedBranch, pushedHead) => {
+                        expect(pushedBranch).toBe(branch);
+                        expect(pushedHead).toBe(head);
+                        events.push('push');
+                    },
+                    updatePullRequest: () => {
+                        events.push('update');
+                    },
+                    readPullRequestMergeability: () => 'mergeable',
+                    ensureModelLabel: () => undefined,
+                    readIssueTrackerMetadata: () => ({ labels: [] }),
+                    openMilestoneTitles: () => [],
+                    knownLabels: () => [],
+                    readPullRequestMetadata: () => ({ labels: ['glm-5.3'], fencedAuthorLabels: ['glm-5.3'] }),
+                    applyPullRequestMetadata: () => undefined,
+                };
+
+                expect(
+                    publishLane(12, port, undefined, 'Observe the publication report.', 'Explain the size advisory.')
+                ).toBe(88);
+                expect(events).toContain('push');
+                expect(events.indexOf('push')).toBeLessThan(events.indexOf('update'));
+                const warning = events.findIndex((event) => event.startsWith('PR size warning: existing PR grew'));
+                const unavailable = events.indexOf('PR size advisory unavailable. Publication will continue.');
+                if (scenario === 'growth' || scenario === 'binary') {
+                    expect(warning).toBeGreaterThanOrEqual(0);
+                    expect(warning).toBeLessThan(events.indexOf('push'));
+                    if (scenario === 'binary') {
+                        expect(events[warning]).toContain('line counts incomplete.');
+                    }
+                } else {
+                    expect(warning).toBe(-1);
+                }
+                if (scenario === 'unavailable') {
+                    expect(unavailable).toBeGreaterThanOrEqual(0);
+                    expect(unavailable).toBeLessThan(events.indexOf('push'));
+                }
+                expect(events.join('\n')).not.toContain('private-measurement-sentinel');
+            } finally {
+                output.mockRestore();
+                session.dispose();
+                rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+            }
+        },
+        30_000
+    );
 });

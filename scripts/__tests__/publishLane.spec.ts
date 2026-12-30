@@ -404,6 +404,78 @@ describe('lane publish', () => {
         expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
     });
 
+    it('reports existing main-target size growth before pushing the update', () => {
+        const previousHead = 'a'.repeat(40);
+        const proposedHead = 'b'.repeat(40);
+        const fixture = fakePort({
+            existing: 41,
+            existingBaseRefName: 'main',
+            existingHeadRefOid: previousHead,
+            headSha: proposedHead,
+            remoteRead: { kind: 'present', sha: previousHead },
+        });
+        fixture.port.reportUpdatingSize = (_lane, base, oldHead, newHead) => {
+            fixture.calls.push(`size:${base}:${oldHead}:${newHead}`);
+        };
+
+        publishLane(12, fixture.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY);
+
+        const size = fixture.calls.findIndex((call) => call.startsWith('size:'));
+        const push = fixture.calls.findIndex((call) => call.startsWith('push:'));
+        expect(size).toBeGreaterThanOrEqual(0);
+        expect(size).toBeLessThan(push);
+    });
+
+    it.each([
+        {
+            name: 'unchanged head',
+            remoteRead: { kind: 'present' as const, sha: 'a'.repeat(40) },
+            headSha: 'a'.repeat(40),
+        },
+        {
+            name: 'remote mismatch',
+            remoteRead: { kind: 'present' as const, sha: 'c'.repeat(40) },
+            headSha: 'b'.repeat(40),
+        },
+        { name: 'absent remote', remoteRead: { kind: 'absent' as const }, headSha: 'b'.repeat(40) },
+    ])('does not warn for existing size growth for $name', ({ remoteRead, headSha }) => {
+        const fixture = fakePort({
+            existing: 41,
+            existingBaseRefName: 'main',
+            existingHeadRefOid: 'a'.repeat(40),
+            headSha,
+            remoteRead,
+        });
+        fixture.port.reportUpdatingSize = () => fixture.calls.push('size');
+
+        if (remoteRead.kind === 'absent') {
+            expect(() => publishLane(12, fixture.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toThrow(
+                'remote heads listing did not carry the branch'
+            );
+            expect(fixture.calls.some((call) => call.startsWith('push:'))).toBe(false);
+            return;
+        }
+        publishLane(12, fixture.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY);
+
+        expect(fixture.calls).not.toContain('size');
+        expect(fixture.calls).toContain('push:agent/12/work');
+    });
+
+    it('excludes non-main existing targets from the size advisory', () => {
+        const fixture = fakePort({
+            existing: 41,
+            existingBaseRefName: 'release',
+            existingHeadRefOid: 'a'.repeat(40),
+            headSha: 'b'.repeat(40),
+            remoteRead: { kind: 'present', sha: 'a'.repeat(40) },
+        });
+        fixture.port.reportUpdatingSize = () => fixture.calls.push('size');
+
+        publishLane(12, fixture.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY);
+
+        expect(fixture.calls).not.toContain('size');
+    });
+
     it('names the resolved lane before it pushes or opens a pull request', () => {
         const { port, calls } = fakePort();
 

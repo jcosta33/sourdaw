@@ -24,7 +24,7 @@ import {
     readLaneAdoptionRecord,
     saveLaneAdoptionRecord,
 } from '../prContract.ts';
-import { measure } from '../prSizeMeasurement.ts';
+import { measure, SIZE_POLICY } from '../prSizeMeasurement.ts';
 import {
     branchPullRequestsArgs,
     markPullRequestReadyArgs,
@@ -215,7 +215,10 @@ function createGitReadPort(
 
 function createGitWritePort(
     shell: ShellPortContext
-): Pick<PublishLanePort, 'push' | 'reportDiff' | 'reportOpeningSize' | 'changedPaths' | 'conflictingPaths'> {
+): Pick<
+    PublishLanePort,
+    'push' | 'reportDiff' | 'reportOpeningSize' | 'reportUpdatingSize' | 'changedPaths' | 'conflictingPaths'
+> {
     return {
         push: (lane, branch, headSha) => {
             const disabledHooksPath = join(shell.session.configDir, 'disabled-hooks');
@@ -247,6 +250,30 @@ function createGitWritePort(
                 }
                 if (result.advisory.warn === true) {
                     console.log(`PR size warning: ${files} production files, +${added}/-${deleted} lines.`);
+                    console.log('Consider splitting independent changes.');
+                }
+            } catch {
+                console.log('PR size advisory unavailable. Publication will continue.');
+            }
+        },
+        reportUpdatingSize: (lane, base, previousHead, proposedHead) => {
+            try {
+                const previous = measure(base, previousHead, lane, shell.executables.git);
+                const proposed = measure(base, proposedHead, lane, shell.executables.git);
+                const previousLines = previous.productionLines;
+                const proposedLines = proposed.productionLines;
+                const lineGrowth =
+                    previousLines.complete && proposedLines.complete && proposedLines.known > previousLines.known;
+                const grew = proposed.categories.production.files > previous.categories.production.files || lineGrowth;
+                const reachedWarning =
+                    proposed.advisory.warn === true || proposed.categories.production.files >= SIZE_POLICY.warnFiles;
+                if (grew && reachedWarning) {
+                    const counts = proposed.productionLines.complete
+                        ? `+${proposed.categories.production.added}/-${proposed.categories.production.deleted} lines.`
+                        : 'line counts incomplete.';
+                    console.log(
+                        `PR size warning: existing PR grew to ${proposed.categories.production.files} production files, ${counts}`
+                    );
                     console.log('Consider splitting independent changes.');
                 }
             } catch {

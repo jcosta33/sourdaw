@@ -282,6 +282,37 @@ function reportNewPullRequestOpeningSize(
     port.log('PR size advisory unavailable for an open parent target. Publication will continue.');
 }
 
+function reportExistingPullRequestSize(
+    lane: ResolvedLane,
+    port: PublishLanePort,
+    write: PullRequestWrite | undefined,
+    stack: StackPublicationContext | undefined,
+    baseSha: string,
+    headSha: string,
+    remoteRead: RemoteBranchRead
+): void {
+    if (write?.existing === undefined || stack !== undefined || write.existing.baseRefName !== REQUIRED_BASE_BRANCH) {
+        return;
+    }
+    const previousHead = write.existing.headRefOid;
+    if (previousHead === undefined) {
+        port.log('PR size advisory unavailable. Publication will continue.');
+        return;
+    }
+    if (remoteRead.kind !== 'present' || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(remoteRead.sha)) {
+        port.log('PR size advisory unavailable. Publication will continue.');
+        return;
+    }
+    if (remoteRead.sha !== previousHead) {
+        port.log('PR size advisory unavailable. Publication will continue.');
+        return;
+    }
+    if (previousHead === headSha) {
+        return;
+    }
+    port.reportUpdatingSize?.(lane.path, baseSha, previousHead, headSha);
+}
+
 export function publishLane(
     issue: number | undefined,
     port: PublishLanePort,
@@ -331,6 +362,7 @@ export function publishLane(
     const remoteRead = publicationRemoteBranch(lane, write, headSha, port);
     assertPublicationGates(lane, port, remoteRead, comparisonHead, excludedBaseShas, headSha, testInstructions);
     reportNewPullRequestOpeningSize(lane, port, write, stack, baseSha, headSha);
+    reportExistingPullRequestSize(lane, port, write, stack, baseSha, headSha, remoteRead);
     assertPublicationBase(lane.branch, headSha, baseSha, port.baseSha(), 'before the branch push');
     assertStackContext(lane, port, stack, headSha, baseSha, write?.existing?.number);
     const mutationPort = adopted?.bind() ?? port;
