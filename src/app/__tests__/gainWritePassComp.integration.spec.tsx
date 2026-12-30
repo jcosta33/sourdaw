@@ -206,6 +206,11 @@ describe('Gain Write pass comp through production composition', () => {
         if (!comp) {
             throw new Error('Expected the longer recorded Gain pass.');
         }
+        const recordedPasses = comp.passes.filter((pass) => pass.kind === 'recorded');
+        expect(recordedPasses.map((pass) => [pass.startBeat, pass.endBeat])).toEqual([
+            [2, 8],
+            [2, 10],
+        ]);
         expect(getAutomationValueAtBeat(longer.id, 9)).toBeCloseTo(0.7, 8);
         expect(comp.passes.filter((pass) => earlierPasses.some((earlier) => earlier.id === pass.id))).toEqual(
             earlierPasses
