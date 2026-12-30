@@ -108,17 +108,20 @@ describe('DawValueReadout', () => {
             expect(container.querySelectorAll('[tabindex], input, button')).toHaveLength(1);
         });
 
-        it('takes a name of its own over the caption', () => {
+        it('takes a name of its own over the caption, for the control and its typing input', () => {
             readoutHarness({ ariaLabel: 'Track level' });
+            const control = screen.getByRole('spinbutton', { name: 'Track level' });
 
-            expect(screen.getByRole('spinbutton', { name: 'Track level' })).toBeInTheDocument();
+            fireEvent.doubleClick(control);
+
+            expect(screen.getByRole('textbox')).toHaveAccessibleName('Track level');
         });
 
         it('sets caption and value in their sizes, with tabular figures', () => {
             readoutHarness();
 
             expect(screen.getByText('Level')).toHaveClass('text-caption');
-            expect(screen.getByText('dB')).toHaveClass('text-caption');
+            expect(screen.getByText('dB')).toHaveClass('text-caption', 'leading-none');
             expect(screen.getByText('40').parentElement).toHaveClass('text-[19px]', 'leading-6', 'tabular-nums');
         });
 

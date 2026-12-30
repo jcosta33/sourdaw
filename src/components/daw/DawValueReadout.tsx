@@ -319,7 +319,8 @@ function ReadoutFace({
                 )}
             >
                 <span>{text}</span>
-                {unit ? <span className="text-caption text-text-tertiary">{unit}</span> : null}
+                {/* A taller line of its own would hang below the value's and grow the row. */}
+                {unit ? <span className="text-caption leading-none text-text-tertiary">{unit}</span> : null}
             </span>
         </>
     );
@@ -333,7 +334,7 @@ function selectOnMount(node: HTMLInputElement | null): void {
 }
 
 type ReadoutEntryProps = {
-    label: string;
+    accessibleName: string;
     align: 'left' | 'right';
     draft: string;
     onDraftChange: (text: string) => void;
@@ -343,7 +344,7 @@ type ReadoutEntryProps = {
 };
 
 function ReadoutEntry({
-    label,
+    accessibleName,
     align,
     draft,
     onDraftChange,
@@ -368,7 +369,7 @@ function ReadoutEntry({
     return (
         <input
             ref={selectOnMount}
-            aria-label={label}
+            aria-label={accessibleName}
             value={draft}
             onChange={(event) => onDraftChange(event.target.value)}
             onBlur={() => onAccept(draft)}
@@ -427,6 +428,7 @@ export function DawValueReadout({
     });
     const print = format(shownValue);
     const isTyping = entry.draft !== null;
+    const accessibleName = ariaLabel ?? label;
 
     return (
         <div className={cn('relative w-fit', align === 'right' ? 'ml-auto text-right' : 'text-left')}>
@@ -436,7 +438,7 @@ export function DawValueReadout({
                 ref={attachRoot}
                 role="spinbutton"
                 tabIndex={isTyping ? -1 : 0}
-                aria-label={ariaLabel ?? label}
+                aria-label={accessibleName}
                 aria-describedby={ariaDescribedBy ?? describedBy}
                 aria-valuenow={shownValue}
                 aria-valuemin={min}
@@ -452,7 +454,7 @@ export function DawValueReadout({
             </div>
             {entry.draft === null ? null : (
                 <ReadoutEntry
-                    label={label}
+                    accessibleName={accessibleName}
                     align={align}
                     draft={entry.draft}
                     onDraftChange={entry.setDraft}
