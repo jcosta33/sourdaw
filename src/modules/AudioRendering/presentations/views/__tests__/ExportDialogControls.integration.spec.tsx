@@ -227,6 +227,28 @@ describe('ExportDialog controls', () => {
         expect(tail).toHaveValue(5);
     });
 
+    it('keeps the last tail while the field is emptied to type another, and takes a typed zero', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+        const tail = screen.getByLabelText('Tail seconds');
+        const picture = screen.getByRole('img', { name: /^Song picture/ });
+        fireEvent.click(screen.getByLabelText('Auto-detect'));
+        fireEvent.change(tail, { target: { value: '5' } });
+
+        fireEvent.change(tail, { target: { value: '' } });
+
+        expect(tail).toHaveValue(null);
+        expect(picture).toHaveAccessibleName(/with a 5\.00s tail\./);
+
+        fireEvent.blur(tail);
+
+        expect(tail).toHaveValue(5);
+
+        fireEvent.change(tail, { target: { value: '0' } });
+
+        expect(tail).toHaveValue(0);
+        expect(picture).toHaveAccessibleName(/with a 0\.00s tail\./);
+    });
+
     it('closes the rendered dialog when Cancel is clicked', async () => {
         const ControlledDialog = () => {
             const [open, setOpen] = useState(true);

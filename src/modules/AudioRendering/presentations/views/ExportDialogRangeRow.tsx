@@ -1,4 +1,4 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
 import { RadioGroup } from 'radix-ui';
 
@@ -10,7 +10,7 @@ import { Button } from '#/components/ui/button';
 
 import { MAX_MANUAL_TAIL_SECONDS } from '../../models/ExportSettings';
 
-import { type ExportRange, resolveAutoTailSeconds } from './exportDialogDraft';
+import { clampManualTailSeconds, type ExportRange, resolveAutoTailSeconds } from './exportDialogDraft';
 import { ExportFieldUnit } from './ExportDialogSettingRow';
 import {
     formatRangeLength,
@@ -122,10 +122,25 @@ const TailControls = ({
     const describedBy = [helpId, noticeId].filter(Boolean).join(' ');
     const optionNameClassName = exporting ? 'text-label-unavailable' : undefined;
 
-    let shownTail: number | string = draft.tailSeconds;
+    // What the field holds while it is edited: an emptied field is not a tail of zero.
+    const [typed, setTyped] = useState<string | null>(null);
+
+    let shownTail: number | string = typed ?? draft.tailSeconds;
     if (detectedTail) {
         shownTail = resolveAutoTailSeconds(detectedTail).toFixed(2);
     }
+
+    const editTail = (text: string): void => {
+        const parsed = Number(text);
+        if (text === '' || !Number.isFinite(parsed)) {
+            setTyped(text);
+            return;
+        }
+        const next = clampManualTailSeconds(parsed);
+        draft.setTailSeconds(next);
+        // A value outside the bounds is shown as the one it became.
+        setTyped(next === parsed ? text : null);
+    };
 
     return (
         <Row gap={2.5} title={TAIL_HELP}>
@@ -141,12 +156,8 @@ const TailControls = ({
                     step={0.1}
                     value={shownTail}
                     disabled={exporting || draft.autoTail}
-                    onChange={(e) => {
-                        const next = Number(e.target.value);
-                        if (Number.isFinite(next)) {
-                            draft.setTailSeconds(Math.max(0, Math.min(MAX_MANUAL_TAIL_SECONDS, next)));
-                        }
-                    }}
+                    onChange={(e) => editTail(e.target.value)}
+                    onBlur={() => setTyped(null)}
                     aria-label="Tail seconds"
                     aria-describedby={describedBy}
                     className="pr-5"
