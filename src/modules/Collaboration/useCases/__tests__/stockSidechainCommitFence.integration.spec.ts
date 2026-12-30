@@ -376,6 +376,41 @@ describe('stock sidechain commit authority during peer device removal', () => {
         expect(owners()).toEqual(before);
     });
 
+    it('commits the final gain when a batch adds, clears and re-adds the same stock route identity', async () => {
+        const replacementRoute = { ...ROUTE, gain: 0.41 };
+        const observedRoutes: (typeof ROUTE)[][] = [];
+        let committed = false;
+        const stopObserving = sidechainStore.subscribe((state) => {
+            observedRoutes.push(structuredClone(state?.routes ?? []));
+        });
+
+        try {
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'addSidechainRoute', payload: routePayload() },
+                    { type: 'removeSidechainRoute', payload: routePayload() },
+                    { type: 'addSidechainRoute', payload: { ...routePayload(), gain: replacementRoute.gain } },
+                ],
+                {
+                    onCommitted: () => {
+                        committed = true;
+                    },
+                }
+            );
+            flushAutomergeStorageWrites();
+            const diagnostics = JSON.stringify({ result, observedRoutes, committed, authority: observeAuthority() });
+
+            expect(observedRoutes, diagnostics).toContainEqual([ROUTE]);
+            expect(observedRoutes, diagnostics).toContainEqual([]);
+            expect(observedRoutes, diagnostics).toContainEqual([replacementRoute]);
+            expect(result.status, diagnostics).toBe('committed');
+            expect(committed, diagnostics).toBe(true);
+            expectSettledRoutes([replacementRoute]);
+        } finally {
+            stopObserving();
+        }
+    });
+
     it('preserves exact raw and projected owners through legal stock Add, Clear and both Undo/Redo pairs', async () => {
         const empty = owners();
         await addRoute();
