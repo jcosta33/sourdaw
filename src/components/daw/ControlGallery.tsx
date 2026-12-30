@@ -10,6 +10,7 @@ import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DevicePanelGallery } from './ControlGalleryDevicePanel';
 import { LedGallery, SliderGallery } from './ControlGalleryLevels';
+import { MenuRowGallery } from './ControlGalleryMenuRow';
 import { GallerySection } from './ControlGallerySection';
 import { SidebarControlGallery } from './ControlGallerySidebar';
 import { SWATCHES } from './controlGallerySwatches';
@@ -564,6 +565,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <ButtonGallery />
                 <KeySlotGallery />
                 <RowGallery />
+                <MenuRowGallery />
                 <InlineInputGallery />
                 <SwatchGallery />
                 <SidebarControlGallery />
