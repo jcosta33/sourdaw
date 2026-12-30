@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { contrastRatio, mixInOklab, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { DawSwatchRow } from '../DawSwatchRow';
 
@@ -12,9 +13,8 @@ const COLORS = [
 
 const WITH_DEFAULT = [{ value: '', label: 'Default', paint: 'var(--color-muted)' }, ...COLORS] as const;
 
-const MENU_GROUNDS = ['--surface-plate-top', '--surface-base', '--surface-overlay'];
-
-const EDGE_SHADOW = 'shadow-[inset_0_0_0_1px_var(--color-choice-idle)]';
+const SECTION_FILL_CLASS =
+    'bg-[color:color-mix(in_oklab,var(--signal)_var(--timeline-section-line-mix),var(--color-timeline-section-line))]';
 
 const RING_SHADOW = 'shadow-[inset_0_0_0_1.5px_var(--color-text-primary),inset_0_0_0_4px_var(--surface-base)]';
 
@@ -27,14 +27,16 @@ const shadowsInForce = (chip: HTMLElement): string[] => {
         .map((name) => name.slice(holds.length));
 };
 
-/** The token of the 1px line a chip draws at its edge. */
-const edgeToken = (chip: HTMLElement): string => {
-    const token = /1px_var\((--[\w-]+)\)/u.exec(shadowsInForce(chip).join(' '))?.[1];
-    if (!token) {
-        throw new Error(`no edge line on ${chip.outerHTML}`);
-    }
-    return token;
-};
+/** The selector lists of the shipped rules that name `selector` and set `property`. */
+const rulesSetting = (selector: string, property: string): string[][] =>
+    stylesheetRules()
+        .map((rule) => ({ ...rule, selectors: rule.selector.split(',').map((part) => part.trim()) }))
+        .filter(
+            (rule) =>
+                rule.selectors.includes(selector) &&
+                rule.declarations.some((declaration) => declaration.property === property)
+        )
+        .map((rule) => rule.selectors);
 
 describe('DawSwatchRow', () => {
     it('presses only the chosen chip', () => {
@@ -92,9 +94,7 @@ describe('DawSwatchRow', () => {
 
         fireEvent.click(chip);
 
-        expect(chip.style.backgroundColor).toBe(
-            'color-mix(in oklab, var(--color-muted) 85%, var(--color-track-strip-mix))'
-        );
+        expect(chip.style.getPropertyValue('--track-color')).toBe('var(--color-muted)');
         expect(chip).toHaveAttribute('aria-pressed', 'true');
         expect(onChange).toHaveBeenCalledExactlyOnceWith('');
     });
@@ -118,42 +118,39 @@ describe('DawSwatchRow', () => {
         expect(row).not.toHaveClass('flex-wrap');
     });
 
-    it('draws the thin edge line on every unchosen chip, and the ring in its place on the chosen one', () => {
+    it('draws no line on an unchosen chip, and the ring on the chosen one', () => {
         const { rerender } = render(<DawSwatchRow colors={WITH_DEFAULT} value="#112233" onChange={vi.fn()} />);
         const chip = (name: string): HTMLElement => screen.getByRole('button', { name });
 
-        expect(shadowsInForce(chip('Default'))).toEqual([EDGE_SHADOW]);
-        expect(shadowsInForce(chip('Cream'))).toEqual([EDGE_SHADOW]);
+        expect(shadowsInForce(chip('Default'))).toEqual([]);
+        expect(shadowsInForce(chip('Cream'))).toEqual([]);
         expect(shadowsInForce(chip('Navy'))).toEqual([RING_SHADOW]);
 
         rerender(<DawSwatchRow colors={WITH_DEFAULT} value="" onChange={vi.fn()} />);
 
         expect(shadowsInForce(chip('Default'))).toEqual([RING_SHADOW]);
-        expect(shadowsInForce(chip('Navy'))).toEqual([EDGE_SHADOW]);
+        expect(shadowsInForce(chip('Navy'))).toEqual([]);
     });
 
-    it.each(THEMES)('keeps every unchosen chip’s line at 3:1 on the menu grounds in %s', (theme) => {
-        render(<DawSwatchRow colors={WITH_DEFAULT} value={undefined} onChange={vi.fn()} />);
+    it('fills a track chip by the rules of the arrangement row’s colour strip', () => {
+        render(<DawSwatchRow colors={COLORS} value={undefined} onChange={vi.fn()} />);
+        const chip = screen.getByRole('button', { name: 'Navy' });
 
-        const faint = screen.getAllByRole('button').flatMap((chip) => {
-            const line = readThemeToken(theme, edgeToken(chip));
-            return MENU_GROUNDS.filter((ground) => contrastRatio(line, readThemeToken(theme, ground)) < 3);
-        });
-
-        expect(faint).toEqual([]);
+        expect(chip).toHaveClass('track-color-chip');
+        expect(chip.style.getPropertyValue('--track-color')).toBe('#112233');
+        expect(rulesSetting('.track-row-strip', 'background')).toEqual([['.track-row-strip', '.track-color-chip']]);
+        expect(rulesSetting('.track-color-chip', '--track-color-shown')).toEqual([
+            ['.track-row-ground', '.track-color-chip'],
+        ]);
     });
 
-    it.each(THEMES)('keeps the line at 3:1 on the fill of the chip for no colour in %s', (theme) => {
-        render(<DawSwatchRow colors={WITH_DEFAULT} value={undefined} onChange={vi.fn()} />);
-        const chip = screen.getByRole('button', { name: 'Default' });
-        const fillPattern = /^color-mix\(in oklab, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\)$/u;
-        const [, paint, share, edge] = fillPattern.exec(chip.style.backgroundColor) ?? [];
-        if (!paint || !share || !edge) {
-            throw new Error(`cannot read the fill of ${chip.outerHTML}`);
-        }
-        const fill = mixInOklab(readThemeToken(theme, paint), readThemeToken(theme, edge), Number(share) / 100);
+    it('fills a section chip with the tone of a section’s top line', () => {
+        render(<DawSwatchRow colors={COLORS} value={undefined} onChange={vi.fn()} tone="section" />);
+        const chip = screen.getByRole('button', { name: 'Navy' });
 
-        expect(contrastRatio(readThemeToken(theme, edgeToken(chip)), fill)).toBeGreaterThanOrEqual(3);
+        expect(chip).toHaveClass(SECTION_FILL_CLASS);
+        expect(chip).not.toHaveClass('track-color-chip');
+        expect(chip.style.getPropertyValue('--signal')).toBe(liftSignalColor('#112233'));
     });
 
     it('does not accept styling', () => {

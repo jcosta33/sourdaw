@@ -50,10 +50,13 @@ const oklab = ([red, green, blue]: Rgba): { l: number; a: number; b: number } =>
 /** The `l` that `oklch(from …)` reads. */
 const oklabLightness = (color: Rgba): number => oklab(color).l;
 
+const selectorsOf = (list: string): string[] => list.split(',').map((selector) => selector.trim());
+
 const stylesheetBackground = (selector: string): string => {
     const background = stylesheetRules()
-        .find((rule) => rule.selector === selector)
-        ?.declarations.find(({ property }) => property === 'background')?.value;
+        .filter((rule) => selectorsOf(rule.selector).includes(selector))
+        .flatMap((rule) => rule.declarations)
+        .find(({ property }) => property === 'background')?.value;
     if (background === undefined) {
         throw new Error(`${selector} has no background`);
     }
@@ -68,8 +71,6 @@ const groundToken = (selector: string): string => {
     }
     return name;
 };
-
-const selectorsOf = (list: string): string[] => list.split(',').map((selector) => selector.trim());
 
 /** What the row's own rules set a property to. */
 const rowDeclaration = (name: string): string | undefined =>

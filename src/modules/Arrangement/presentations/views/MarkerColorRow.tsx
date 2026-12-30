@@ -40,6 +40,7 @@ export const MarkerColorRow = ({ markerColor, onPick, onClose }: MarkerColorRowP
             <DawSwatchRow
                 colors={MARKER_SWATCHES}
                 value={shownColor}
+                tone="section"
                 onChange={(color) => {
                     // Picking what the flag already shows writes nothing.
                     if (color !== shownColor) {

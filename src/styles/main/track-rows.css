@@ -1,9 +1,13 @@
 /* The sheet an arrangement track or folder row lies on, and the places its secondary controls take.
  * A selected row is washed with its `--track-color`, at the chroma the theme shows. */
 @layer components {
-    .track-row-ground {
+    .track-row-ground,
+    .track-color-chip {
         /* With no `--track-color` this is invalid too, so the wash and strip take their fallback. */
         --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
+    }
+
+    .track-row-ground {
         /* The shared focus colour is too dim on a selected row's wash; utilities and the outline read these. */
         --color-border-focus: var(--color-track-focus);
         --color-ring: var(--color-track-focus);
@@ -44,7 +48,8 @@
     }
 
     /* The bounds keep the strip at 3:1: the floor in dark, the ceiling on light paper. */
-    .track-row-strip {
+    .track-row-strip,
+    .track-color-chip {
         background: oklch(
             from
                 color-mix(
