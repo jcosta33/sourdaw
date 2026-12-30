@@ -230,14 +230,14 @@ describe('SampleRow — metadata display', () => {
         expect(screen.getByText('Am')).toBeTruthy();
     });
 
-    it('formats duration under 1 second as m:ss', () => {
+    it('formats duration under 1 second with its tenths', () => {
         render(<SampleRow sample={createSample({ format: { durationSec: 0.4 } })} isPlaying={false} {...baseProps} />);
-        expect(screen.getByText('0:00')).toBeTruthy();
+        expect(screen.getByText('0:00.4')).toBeTruthy();
     });
 
     it('formats duration under a minute as m:ss with zero-padded seconds', () => {
-        render(<SampleRow sample={createSample({ format: { durationSec: 7 } })} isPlaying={false} {...baseProps} />);
-        expect(screen.getByText('0:07')).toBeTruthy();
+        render(<SampleRow sample={createSample({ format: { durationSec: 17 } })} isPlaying={false} {...baseProps} />);
+        expect(screen.getByText('0:17')).toBeTruthy();
     });
 
     it('formats duration over 60 seconds as m:ss', () => {

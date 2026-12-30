@@ -13,6 +13,7 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type SampleRecord, isBrowserDecodeRisky } from '../../models/LibraryTypes';
 import { sampleKeyLabel } from '../../models/SampleKeyLabel';
+import { formatSampleLength } from '../../models/SamplePlayerText';
 import { fitsSong, type SampleSongFit } from '../../models/SampleSongFit';
 import { useFirstVisible, type VisibleRequest } from '../hooks/useFirstVisible';
 
@@ -58,16 +59,6 @@ type SampleRowProps = {
     /** Listbox keyboard handler (arrow navigation) forwarded from the parent. */
     onKeyDown?: (e: React.KeyboardEvent) => void;
 };
-
-function formatDuration(sec?: number): string {
-    if (!sec) {
-        return '';
-    }
-    const totalSeconds = Math.round(sec);
-    const m = Math.floor(totalSeconds / 60);
-    const s = totalSeconds % 60;
-    return `${m}:${s.toString().padStart(2, '0')}`;
-}
 
 function formatSize(bytes?: number): string {
     if (!bytes) {
@@ -202,7 +193,7 @@ const SampleRowMetadata = ({
                     actionTabIndex={actionTabIndex}
                     onToggleFavorite={onToggleFavorite}
                 />
-                {sample.format.durationSec ? <span>{formatDuration(sample.format.durationSec)}</span> : null}
+                {sample.format.durationSec ? <span>{formatSampleLength(sample.format.durationSec)}</span> : null}
             </span>
         </span>
     );
