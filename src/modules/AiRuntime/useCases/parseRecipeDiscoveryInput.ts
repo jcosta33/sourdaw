@@ -37,7 +37,7 @@ function isBoundedString(value: unknown, maxLength: number): value is string {
 }
 
 function isAllowedKey(key: string): key is (typeof ALLOWED_KEYS)[number] {
-    return ALLOWED_KEYS.some((candidate) => candidate === key);
+    return (ALLOWED_KEYS as readonly string[]).includes(key);
 }
 
 /** Null when the value is not an array of 1 to 4 bounded strings. */

@@ -63,12 +63,12 @@ function protectedEntries(rules: unknown): [string, unknown][] {
         const name = key.split('/').at(-1);
         if (
             NATIVE_BASELINE_RULES.some((rule) => rule.split('/').at(-1) === name) &&
-            !NATIVE_BASELINE_RULES.some((rule) => rule === key)
+            !(NATIVE_BASELINE_RULES as readonly string[]).includes(key)
         ) {
             throw new Error(`${CONFIG}: ambiguous protected rule name ${key}; use its canonical name.`);
         }
     }
-    return entries.filter(([key]) => NATIVE_BASELINE_RULES.some((rule) => rule === key));
+    return entries.filter(([key]) => (NATIVE_BASELINE_RULES as readonly string[]).includes(key));
 }
 
 function isOff(setting: unknown): boolean {

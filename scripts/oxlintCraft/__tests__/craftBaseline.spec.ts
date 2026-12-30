@@ -29,7 +29,7 @@ describe('quality lint configuration', () => {
         expect(ruleNames(config).toSorted()).toEqual(qualityRuleIds.toSorted());
         expect(
             Array.from(otherRules)
-                .filter((name) => qualityRuleIds.some((rule) => rule === name))
+                .filter((name) => (qualityRuleIds as readonly string[]).includes(name))
                 .sort()
         ).toEqual(['eslint/complexity', 'eslint/max-depth', 'eslint/max-lines-per-function']);
     });

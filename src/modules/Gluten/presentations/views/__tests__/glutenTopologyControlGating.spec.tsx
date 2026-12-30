@@ -314,7 +314,7 @@ function controlSection(param: string): string {
     if (param === 'thrust') {
         return 'Detector';
     }
-    if (DETECTOR_CONTROLS.some((control) => control === param)) {
+    if ((DETECTOR_CONTROLS as readonly string[]).includes(param)) {
         return 'Sidechain';
     }
     return 'Dynamics';
