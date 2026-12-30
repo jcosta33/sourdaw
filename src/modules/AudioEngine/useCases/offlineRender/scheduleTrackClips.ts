@@ -1,13 +1,12 @@
 // Not `#/modules/Arrangement/useCases`. This file is the single edge that decides whether the
 // 43-module knot (Arrangement, Transport, Collaboration, CrdtDocument, Yeast, MIDI, AudioEngine, …)
 // is a cycle: importing that barrel here reds `deps:validate` with ~200 no-circular rows.
-import { getGainEnvelopeSeries, type Track } from '#/modules/Arrangement/stores';
+import { type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { buildOfflineModulatorPlans, getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
-import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 import { scheduleTrackAutomation } from '../../repositories/offlineScheduler/automationScheduling';
@@ -40,11 +39,10 @@ import { createTrackWorkletPublisher } from './createTrackWorkletPublisher';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { hydrateOfflineKneadState } from './hydrateOfflineKneadState';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
-import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { resolveOfflineTrackNoteTargets } from './resolveOfflineTrackNoteTargets';
 import { resolveTrackClipsWithComping } from './resolveTrackClipsWithComping';
-import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
+import { scheduleOfflineAudioClipPass } from './scheduleOfflineAudioClipPass';
 import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
 import { scheduleOfflineYeastSourceTracks } from './scheduleOfflineYeastSourceTracks';
 import { type OfflineScheduleTally, type PendingWorkletEvent } from './types';
@@ -381,87 +379,6 @@ async function prepareOfflineTrackRender(input: ScheduleTrackClipsInput) {
     };
 }
 
-function lookupAudioClipPreparation(
-    input: ScheduleTrackClipsInput,
-    buffer: AudioBuffer,
-    playbackRate: number
-): Promise<AudioBuffer> | undefined {
-    if (!input.prepareUnityAudioClip) {
-        return undefined;
-    }
-    if (playbackRate !== 1) {
-        return undefined;
-    }
-    if (buffer.sampleRate === input.offlineCtx.sampleRate) {
-        return undefined;
-    }
-    return input.prepareUnityAudioClip(buffer);
-}
-
-async function scheduleOfflineAudioClipPass(
-    input: ScheduleTrackClipsInput,
-    clock: OfflineTrackClock,
-    clip: OfflineTrackClipPass['clip'],
-    abortSignal: AbortSignal | undefined
-): Promise<void> {
-    if (!clip.audioBufferId) {
-        return;
-    }
-    const buffers = input.captured?.buffers ?? audioBufferCache;
-    const buffer = buffers.get(clip.audioBufferId);
-    if (!buffer) {
-        input.onWarning?.(
-            `Audio clip "${clip.name}" is missing its audio buffer and will be silent in the export. ` +
-                `Try re-importing the file or reloading the project.`
-        );
-        return;
-    }
-
-    // The loop, trim, stretch and fade arithmetic — extracted so the native export path (#2225) maps the same
-    // projection into `schedule-clip` commands rather than a second copy of it. The envelope reader rides along here
-    // (#2865): this render applies the curve, the native one gates the clip out instead.
-    const playbacks = projectOfflineAudioClipPlaybacks({
-        clip,
-        bufferDurationSeconds: buffer.duration,
-        regionStartBeat: input.regionStartBeat ?? 0,
-        regionStartSec: clock.regionStartSeconds,
-        durationSeconds: input.durationSeconds,
-        regionEndSeconds: input.regionEndSeconds,
-        compensationDelay: clock.compensationDelaySeconds,
-        projectBeatToSeconds: clock.projectBeatToSeconds,
-        resolveTempoAtBeat: clock.resolveClipTempo,
-        readGainEnvelopeSeries: (clipId, start, end) =>
-            getGainEnvelopeSeries(clipId, start, end, input.captured?.gainEnvelopes),
-    });
-    for (const playback of playbacks) {
-        checkCallerAbort(abortSignal);
-        const preparation = lookupAudioClipPreparation(input, buffer, playback.playbackRate);
-        let scheduledBuffer = buffer;
-        if (preparation) {
-            scheduledBuffer = await preparation;
-            checkCallerAbort(abortSignal);
-        }
-        scheduleOfflineClipSource({
-            context: input.offlineCtx,
-            destinationNode: input.trackInputNode,
-            buffer: scheduledBuffer,
-            startSec: playback.startSec,
-            bufferOffsetSec: playback.bufferOffsetSec,
-            playDuration: playback.playDuration,
-            cutAfterSec: playback.cutAfterSec,
-            playbackRate: playback.playbackRate,
-            clipGainValue: playback.clipGainValue,
-            envelope: playback.envelope,
-            fadeIn: playback.fadeIn,
-            fadeOut: playback.fadeOut,
-            microFadeSeconds: MICRO_FADE_SECONDS,
-        });
-        if (playback.rawIterEndSec > (input.tallyStartSeconds ?? 0)) {
-            input.tally?.scheduledBuffers.push(buffer);
-        }
-    }
-}
-
 async function scheduleOfflineTrackClipLoop(
     input: ScheduleTrackClipsInput,
     clock: OfflineTrackClock,
@@ -493,7 +410,8 @@ async function scheduleOfflineTrackClipLoop(
             continue;
         }
         if (clip.type === 'audio' && clip.audioBufferId) {
-            await scheduleOfflineAudioClipPass(input, clock, clip, input.abortSignal);
+            const abortSignal = input.abortSignal;
+            await scheduleOfflineAudioClipPass(input, clock, clip, () => checkCallerAbort(abortSignal));
         }
     }
 }
