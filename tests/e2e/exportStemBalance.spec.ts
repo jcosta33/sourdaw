@@ -186,9 +186,13 @@ function assertBalance(archive: Uint8Array, reference: Wav, strongGain: number):
             sumError = Math.max(sumError, Math.abs(sum - reference.samples[index]! * commonGain));
         }
     }
-    expect(referenceError, 'float mixdown agrees with the independent stereo source and send model').toBeLessThan(TOLERANCE);
+    expect(referenceError, 'float mixdown agrees with the independent stereo source and send model').toBeLessThan(
+        TOLERANCE
+    );
     for (const [index, error] of maxErrors.entries()) {
-        expect(error, `${names[index]} follows the same set gain, including signed quiet windows`).toBeLessThan(TOLERANCE);
+        expect(error, `${names[index]} follows the same set gain, including signed quiet windows`).toBeLessThan(
+            TOLERANCE
+        );
     }
     expect(sumError, 'all integer stems recombine to the float mixdown times one common gain').toBeLessThan(TOLERANCE);
     expect(actualStrongPeak).toBeCloseTo(Math.min(1, peak), 5);
