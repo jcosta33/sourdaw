@@ -85,9 +85,9 @@ const AUDIBILITY_FRACTION: f32 = 1e-3;
 /// | 1.0  | 288 (6.0 ms)                    |
 ///
 /// and Spring starts immediately at every Size. Quoting the instrument matters:
-/// a first-non-zero measurement on an impulse puts the same onsets 156 samples
-/// out at the default Size, so an impulse-derived threshold would not describe
-/// this burst.
+/// a first-non-zero measurement on an impulse puts the same onsets 222 samples
+/// out at the default Size 0.75 (156 at room size 0.5), so an impulse-derived
+/// threshold would not describe this burst.
 ///
 /// 20 ms is a little over three times the largest of those and still
 /// twenty-five times smaller than the 503 ms silence a misread delay line

@@ -37,12 +37,12 @@ pub(super) struct GranularShifter {
     ///
     /// The order is set by the rejection needed at the fold frequencies, not by
     /// the passband. Measured across those fold cells, one second-order section
-    /// at this corner rejects 24 to 40 dB, which misses the requirement in every
-    /// cell; two reach 55 to 63 dB. A third section was measured too and buys
-    /// another 5 to 6 dB — real, but a diminishing return on a biquad running
-    /// per sample in each of two tank halves, and far inside the margin two
-    /// sections already hold. The order is therefore a measured choice, not a
-    /// preference for steeper filters.
+    /// at this corner rejects 24 to 40 dB, missing the 40 dB fold-rejection
+    /// requirement in every cell; two reach 55 to 63 dB. A third section was
+    /// measured too and buys another 5 to 6 dB — real, but a diminishing return
+    /// on a biquad running per sample in each of two tank halves, and far inside
+    /// the margin two sections already hold. The order is therefore a measured
+    /// choice, not a preference for steeper filters.
     feed: [Biquad; 2],
     write_pos: usize,
     phase1: f64,

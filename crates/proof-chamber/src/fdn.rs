@@ -712,7 +712,7 @@ impl FdnReverb {
     /// the buffer a line was given at construction; the buffer is allocated once
     /// for the longest delay `size` can ever ask for, so the whole window moves
     /// with the control. The render path must see both edges travel, not just
-    /// the lower quarter of the range.
+    /// the lower three quarters of the range.
     fn update_delay_lengths(&mut self) {
         fill_delay_lengths(&mut self.delay_lengths, self.size, self.sample_rate);
         self.update_absorptive_filters();

@@ -102,7 +102,7 @@ impl EarlyReflections {
             //
             // `.min(self.len - 1)` is load-bearing. Without it the subtraction
             // can underflow for an out-of-range delay, and before this clamp the
-            // line was safe only because both production writers of `taps` route
+            // line was safe only because all production writers of `taps` route
             // through `tap_delay`, which clamps. The clamp belongs where the read
             // is, not in every producer of a tap position: a future caller that
             // sets a tap directly would otherwise panic on the audio thread. The
