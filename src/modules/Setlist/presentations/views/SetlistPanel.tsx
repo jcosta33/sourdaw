@@ -297,6 +297,10 @@ export const SetlistPanel = (): ReactElement => {
                 </Row>
             </Row>
 
+            <p className="px-3 py-1 text-xs text-muted-foreground">
+                Setlist setup is session-only. It is not saved with the project and is lost when the browser reloads.
+            </p>
+
             <div className="flex-1 overflow-y-auto">
                 {hasItems ? (
                     <div role="grid" aria-label="Setlist items">
