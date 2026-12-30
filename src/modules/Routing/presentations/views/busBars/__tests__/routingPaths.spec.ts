@@ -178,6 +178,17 @@ describe('getBusPath', () => {
         expect(drawing.busPath('fed').startsWith(`M${drawing.x('second')} `)).toBe(true);
     });
 
+    it('starts at the feeding column when a bus on the left also feeds it', () => {
+        const drawing = draw([
+            track({ id: 'lead', kind: 'audio', outputId: 'fed' }),
+            track({ id: 'fed', kind: 'bus' }),
+            track({ id: 'feeder', kind: 'bus', outputId: 'fed' }),
+        ]);
+
+        expect(drawing.x('feeder')).toBeLessThan(drawing.x('fed'));
+        expect(drawing.busPath('fed').startsWith(`M${drawing.x('lead')} `)).toBe(true);
+    });
+
     it('turns up to the rail of a bus above that it outputs to', () => {
         const upper = track({ id: 'upper', kind: 'bus' });
         const drawing = draw([upper, track({ id: 'lower', kind: 'bus', outputId: 'upper' })]);
@@ -196,12 +207,16 @@ describe('getBusPath', () => {
         expect(drawing.busPath('sender').endsWith(stretch)).toBe(true);
     });
 
+    type Drawing = ReturnType<typeof draw>;
+    const whereBusLinesBegin = (drawing: Drawing): number => drawing.layout.end;
+    const atTheFeeder = (drawing: Drawing): number => drawing.x('feeder');
+
     it.each([
-        ['listed first, so to its right, by output', true, { outputId: 'fed' }],
-        ['listed second, so to its left, by output', false, { outputId: 'fed' }],
-        ['listed first, so to its right, by send', true, { sends: toBus }],
-        ['listed second, so to its left, by send', false, { sends: toBus }],
-    ])('runs its rail out to a bus %s', (_, isFeederFirst, feed) => {
+        ['listed first, so to its right, by output', true, { outputId: 'fed' }, whereBusLinesBegin],
+        ['listed second, so to its left, by output', false, { outputId: 'fed' }, atTheFeeder],
+        ['listed first, so to its right, by send', true, { sends: toBus }, whereBusLinesBegin],
+        ['listed second, so to its left, by send', false, { sends: toBus }, atTheFeeder],
+    ])('runs its rail out to a bus %s', (_, isFeederFirst, feed, getStart) => {
         const fed = track({ id: 'fed', kind: 'bus' });
         const feeder = track({ id: 'feeder', kind: 'bus', ...feed });
         const inOrder = [fed, feeder];
@@ -210,9 +225,9 @@ describe('getBusPath', () => {
         }
 
         const drawing = draw(inOrder);
-        const xs = pathXs(drawing.busPath('fed'));
+        const path = drawing.busPath('fed');
 
-        expect(Math.min(...xs)).toBeLessThanOrEqual(drawing.x('feeder'));
-        expect(Math.max(...xs)).toBe(Math.max(drawing.x('fed'), drawing.x('feeder')));
+        expect(path.startsWith(`M${getStart(drawing)} `)).toBe(true);
+        expect(Math.max(...pathXs(path))).toBe(Math.max(drawing.x('fed'), drawing.x('feeder')));
     });
 });

@@ -6,6 +6,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
+import { hasTrackColor } from './getLineColor';
 import { FOLDER_ROW_HEIGHT, getFolderRowTop, LABEL_WIDTH, MASTER_HEIGHT, type RoutingLayout } from './routingLayout';
 import { type RoutingLine, type RoutingModel } from './routingModel';
 
@@ -66,7 +67,7 @@ export const ColumnNames = ({
 );
 
 const RowContent = ({ name, color }: { name: string; color: string | null }): ReactElement => {
-    const isNeutral = color === null || color === '';
+    const isNeutral = !hasTrackColor(color);
     const strip = `color-mix(in oklab, ${color ?? ''} var(--track-strip-weight), var(--color-track-strip-mix))`;
 
     return (

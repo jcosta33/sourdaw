@@ -1,6 +1,6 @@
 import { type ReactElement, useId } from 'react';
 
-import { getLineColor } from './getLineColor';
+import { getLineColor, getTintColor } from './getLineColor';
 import { getBlockHeight, getEndY, LABEL_WIDTH, type RoutingLayout } from './routingLayout';
 import { type RoutingLine, type RoutingModel } from './routingModel';
 import { getBusPath, getColumnFootY, getFolderPath, type RoutingPath } from './routingPaths';
@@ -187,7 +187,7 @@ export const RoutingDrawing = ({
                 <ColumnTint
                     lineId={selected.track.id}
                     layout={layout}
-                    color={selected.track.color}
+                    color={getTintColor(selected.track.color)}
                     className="[fill:color-mix(in_oklab,currentColor_var(--routing-selected-weight),transparent)]"
                 />
             ) : null}

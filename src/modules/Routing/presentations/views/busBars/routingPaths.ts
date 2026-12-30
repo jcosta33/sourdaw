@@ -24,24 +24,32 @@ export function getColumnFootY(line: RoutingLine, layout: RoutingLayout): number
 }
 
 /**
- * A bus runs along its rail between the lines that reach it, turns at its own column and goes to its
- * output, with a second stretch for the rails it sends to.
+ * A bus's rail is coloured from the last column that feeds it, or from the furthest feeding bus on its left
+ * when no column does, and out to any feeder on its right. It turns at its own column and goes to its output,
+ * with a second stretch for the rails it sends to.
  */
 export function getBusPath(bus: RoutingLine, model: RoutingModel, layout: RoutingLayout): RoutingPath {
     const x = layout.lineX.get(bus.track.id) ?? layout.end;
     const base = (layout.railY.get(bus.track.id) ?? layout.top) + 0.5;
-    const reaching = [...model.columns, ...model.buses].filter((line) => takesFrom(line, bus.track.id));
-    const taps = reaching.map((line) => layout.lineX.get(line.track.id) ?? x);
-    const leftTaps = taps.filter((tapX) => tapX < x);
+
+    const getTaps = (lines: RoutingLine[]): number[] =>
+        lines.filter((line) => takesFrom(line, bus.track.id)).map((line) => layout.lineX.get(line.track.id) ?? x);
+    const columnTaps = getTaps(model.columns);
+    const busTaps = getTaps(model.buses);
+
+    const leftStarts = busTaps.filter((tapX) => tapX < x);
+    if (columnTaps.length > 0) {
+        leftStarts.push(Math.max(...columnTaps));
+    }
     let start = Math.min(layout.end, x - CORNER);
-    if (leftTaps.length > 0) {
-        start = Math.max(...leftTaps);
+    if (leftStarts.length > 0) {
+        start = Math.min(...leftStarts);
     }
 
     const endY = getEndY(bus.end, layout);
     const corner = endY > base ? CORNER : -CORNER;
     const sendYs = getSendYs(bus, layout);
-    const furthest = Math.max(x, ...taps);
+    const furthest = Math.max(x, ...columnTaps, ...busTaps);
 
     let d = `M${start} ${base}H${x - CORNER}Q${x} ${base} ${x} ${base + corner}V${endY}`;
     if (furthest > x) {

@@ -532,18 +532,21 @@ describe('RoutingMatrix', () => {
         expect(edge).toHaveClass('pointer-events-none', 'absolute', 'inset-0', 'z-30', 'shadow-(--shadow-recess)');
     });
 
-    it('draws a track, a bus and an open folder without a colour in the neutral colour', () => {
+    it.each([
+        ['an empty colour', ''],
+        ['a colour of only spaces', '   '],
+    ])('draws a track, a bus and an open folder with %s in the neutral colour', (_, color) => {
         mockTracks([
-            track({ id: 'group', name: 'Group', kind: 'folder', color: '' }),
+            track({ id: 'group', name: 'Group', kind: 'folder', color }),
             track({
                 id: 'src-1',
                 name: 'Kick',
                 kind: 'audio',
-                color: '',
+                color,
                 outputId: 'group',
                 sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
             }),
-            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus', color: '' }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus', color }),
         ]);
 
         render(<RoutingMatrix />);
@@ -565,6 +568,22 @@ describe('RoutingMatrix', () => {
             expect(strip).toHaveClass('bg-text-tertiary');
             expect(strip).not.toHaveAttribute('style');
         }
+    });
+
+    it.each([
+        ['neutrally for an empty colour', '', 'var(--color-text-tertiary)'],
+        ['neutrally for a colour of only spaces', '   ', 'var(--color-text-tertiary)'],
+        ['in the colour of the track', 'rgb(10, 20, 30)', 'rgb(10, 20, 30)'],
+    ])('tints the selected column %s', (_, color, tint) => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [track({ id: 'src-1', name: 'Kick', kind: 'audio', color })],
+            selectedTrackId: 'src-1',
+        });
+
+        render(<RoutingMatrix />);
+
+        const tinted = document.querySelector<SVGElement>('rect[class*="--routing-selected-weight"]');
+        expect(tinted?.style.color).toBe(tint);
     });
 
     it('runs a column and a bundle past their output to a lower rail they send to', () => {
