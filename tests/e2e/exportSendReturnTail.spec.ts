@@ -56,7 +56,10 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
     const clips = page.getByRole('listbox', { name: 'Timeline clips' });
     await expect(clips.getByRole('option')).toHaveCount(1);
     await expect(
-        clips.getByRole('option', { name: 'send-return-tail, Audio 1, audio clip, start beat 0, end beat 1', exact: true })
+        clips.getByRole('option', {
+            name: 'send-return-tail, Audio 1, audio clip, start beat 0, end beat 1',
+            exact: true,
+        })
     ).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(clips).toBeHidden();
@@ -103,11 +106,7 @@ async function prepareMixer(page: Page): Promise<{
     await setFader(page, trackGain, 'Track');
     const busGain = bus.getByRole('slider', { name: 'Bus 1 gain', exact: true });
     await setFader(page, busGain, 'Track');
-    await setFader(
-        page,
-        page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain' }),
-        'Master'
-    );
+    await setFader(page, page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain' }), 'Master');
 
     await page.getByRole('button', { name: 'Track options', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Select master track', exact: true }).click();
@@ -131,7 +130,7 @@ async function prepareMixer(page: Page): Promise<{
 async function exportWav(page: Page, path: string): Promise<void> {
     const capture = await installFilePickerCapture(page, path);
     try {
-        await page.getByRole('button', { name: 'Project menu', exact: true }).click();
+        await page.getByTestId('project-name').click();
         await page.getByRole('menuitem', { name: /^Export Audio/ }).click();
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
@@ -156,7 +155,9 @@ async function exportWav(page: Page, path: string): Promise<void> {
         const complete = dialog.getByText(/Export complete/);
         const failed = dialog.getByText(/Export failed/);
         await expect
-            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), { timeout: EXPORT_TIMEOUT_MS })
+            .poll(async () => (await complete.isVisible()) || (await failed.isVisible()), {
+                timeout: EXPORT_TIMEOUT_MS,
+            })
             .toBe(true);
         await expect(failed).toBeHidden();
         await expect(complete).toBeVisible();
@@ -196,7 +197,8 @@ async function openBusDelay(page: Page): Promise<Locator> {
 
 async function expectDelaySettings(inspector: Locator): Promise<void> {
     await expect(inspector.getByRole('slider', { name: 'Time', exact: true })).toHaveAttribute('aria-valuenow', '250');
-    await expect(inspector.getByRole('slider', { name: 'Feedback', exact: true })).toHaveAttribute('aria-valuenow', '0.4');
+    const feedback = inspector.getByRole('slider', { name: 'Feedback', exact: true });
+    await expect(feedback).toHaveAttribute('aria-valuenow', '0.4');
     await expect(inspector.getByRole('slider', { name: 'Dry/Wet', exact: true })).toHaveAttribute('aria-valuenow', '1');
 }
 
