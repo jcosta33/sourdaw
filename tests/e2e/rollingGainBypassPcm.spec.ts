@@ -74,11 +74,15 @@ async function importTrack(page: Page, index: number, name: string, tone: typeof
             page.evaluate(
                 async ({ entry, trackName, clipName, duration }) => {
                     const { arrangement, audio }: typeof import('./persistedHydrationEntry') = await import(entry);
-                    const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.name === trackName);
+                    const track = arrangement.trackStore.value?.tracks.find(
+                        (candidate) => candidate.name === trackName
+                    );
                     const clip = track?.clips.find((candidate) => candidate.name === clipName);
-                    const buffer = clip?.audioBufferId
-                        ? audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId })
-                        : undefined;
+                    if (!clip?.audioBufferId) {
+                        return { clips: track?.clips.length, startBeat: clip?.startBeat, ready: false };
+                    }
+
+                    const buffer = audio.getCachedAudioBuffer({ bufferId: clip.audioBufferId });
                     return {
                         clips: track?.clips.length,
                         startBeat: clip?.startBeat,
