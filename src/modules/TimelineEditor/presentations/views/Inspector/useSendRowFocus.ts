@@ -27,7 +27,10 @@ export const useSendRowFocus = (rowKeys: readonly string[]) => {
         const focused = focusedRowRef.current;
         if (focused !== null && !rowKeys.includes(focused)) {
             focusedRowRef.current = null;
-            addKeyRef.current?.focus();
+            // A field that closes sends no blur, so the noted row can be one focus has since left.
+            if (document.activeElement === document.body) {
+                addKeyRef.current?.focus();
+            }
         }
         // The closed menu has handed focus back to the add key and the row arrived after it.
         if (document.activeElement === addKeyRef.current) {

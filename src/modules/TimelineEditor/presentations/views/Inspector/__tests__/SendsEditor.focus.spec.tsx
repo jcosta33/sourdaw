@@ -198,7 +198,34 @@ describe('SendsEditor focus and presses', () => {
         expect(sendSlider()).toHaveFocus();
     });
 
-    it('does not move the level on a right press, and still does on a left press', () => {
+    it('leaves focus where it is when a send goes after its typed level has closed', async () => {
+        writeProject([silentSend]);
+        render(
+            <>
+                <input aria-label="Elsewhere" />
+                <InspectedSends />
+            </>
+        );
+        act(() => sendSlider().focus());
+        fireEvent.doubleClick(sendSlider());
+        const field = screen.getByDisplayValue('0');
+        expect(field).toHaveFocus();
+        fireEvent.change(field, { target: { value: '60' } });
+        await act(async () => {
+            fireEvent.keyDown(field, { key: 'Enter' });
+        });
+        expect(field).not.toBeInTheDocument();
+        const elsewhere = screen.getByRole('textbox', { name: 'Elsewhere' });
+        act(() => elsewhere.focus());
+
+        act(() => writeProject([]));
+
+        expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+        expect(elsewhere).toHaveFocus();
+    });
+
+    it('does not move the level on a Ctrl-click on a Mac, and still does on a plain press', () => {
+        const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
         writeProject([{ ...silentSend, level: 0.5 }]);
         render(<InspectedSends />);
         const root = sendSlider().closest('[data-slot="slider"]');
@@ -208,10 +235,11 @@ describe('SendsEditor focus and presses', () => {
         Object.assign(root, { setPointerCapture: () => undefined, hasPointerCapture: () => false });
         vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
 
-        fireEvent.pointerDown(root, { pointerId: 1, button: 2, clientX: 10 });
+        fireEvent.pointerDown(root, { pointerId: 1, button: 0, ctrlKey: true, clientX: 10 });
         expect(mockPreviewSend).not.toHaveBeenCalled();
 
         fireEvent.pointerDown(root, { pointerId: 2, button: 0, clientX: 10 });
         expect(mockPreviewSend).toHaveBeenCalledOnce();
+        platform.mockRestore();
     });
 });

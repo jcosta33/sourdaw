@@ -9,10 +9,12 @@ import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 type MenuPosition = { x: number; y: number };
 
-/** A press that asks for the row's menu must not move the level on its way. */
+/**
+ * A Mac's Ctrl-click asks for the row's menu with the primary button, so the
+ * slider would move the level on its way unless the press is prevented.
+ */
 export function keepLevelOnMenuPress(event: PointerEvent): void {
-    const isMacMenuClick = event.ctrlKey && isMacPlatform();
-    if (event.button === 2 || isMacMenuClick) {
+    if (event.ctrlKey && isMacPlatform()) {
         event.preventDefault();
     }
 }

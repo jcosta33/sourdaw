@@ -50,7 +50,7 @@ const useSendLevelGesture = (trackId: string, busId: string, send: SendState) =>
         setLocalLevel(committed);
         const pending = commitSendLevel(trackId, busId, committed);
         latestCommitRef.current = pending;
-        void pending.then(() => {
+        void pending.finally(() => {
             if (latestCommitRef.current === pending) {
                 setLocalLevel(null);
             }
