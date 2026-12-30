@@ -16,7 +16,7 @@ type MidiGenerationSourceGuard = {
     };
     trackId: string;
     notes: MidiNote[];
-    isCurrent: () => boolean;
+    isCurrent: (options?: { matchMidiOffset: boolean }) => boolean;
 };
 
 function areMidiNotesEqual(alpha: MidiNote, beta: MidiNote): boolean {
@@ -59,7 +59,7 @@ export function createMidiGenerationSourceGuard(clipId: string): MidiGenerationS
         clip: clipSnapshot,
         trackId: track.id,
         notes: noteSnapshot,
-        isCurrent: () => {
+        isCurrent: (options) => {
             const currentState = getTrackStoreState();
             const currentTrack = currentState?.tracks.find((candidate) => candidate.id === track.id);
             const currentClip = currentTrack?.clips.find((candidate) => candidate.id === clipId);
@@ -70,6 +70,10 @@ export function createMidiGenerationSourceGuard(clipId: string): MidiGenerationS
                 currentClip.endBeat !== clipSnapshot.endBeat ||
                 currentClip.type !== clipSnapshot.type
             ) {
+                return false;
+            }
+
+            if (options?.matchMidiOffset && (currentClip.midiOffsetBeats ?? 0) !== (clipSnapshot.midiOffsetBeats ?? 0)) {
                 return false;
             }
 
