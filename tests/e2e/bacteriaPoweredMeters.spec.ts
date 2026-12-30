@@ -28,7 +28,7 @@ async function readPlayingMeters(page: Page): Promise<PlayingMeters> {
         const controls = document.querySelector('[aria-label="Bacteria controls"]');
         const readMetric = (label: string): number => {
             const span = Array.from(controls?.querySelectorAll('span') ?? []).findLast(
-                (element) => element.textContent?.trim() === label
+                (element) => element.textContent.trim() === label
             );
             return Number.parseFloat(span?.parentElement?.lastElementChild?.textContent ?? '');
         };
