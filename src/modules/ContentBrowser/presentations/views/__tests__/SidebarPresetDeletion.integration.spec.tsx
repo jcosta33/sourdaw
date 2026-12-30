@@ -24,7 +24,7 @@ const arrangementMocks = vi.hoisted(() => ({
 }));
 
 const previewMocks = vi.hoisted(() => ({
-    playingId: null,
+    playingId: '',
     play: vi.fn(),
     playTone: vi.fn(),
     playFile: vi.fn(() => Promise.resolve()),
@@ -114,6 +114,7 @@ const chooseFromMenu = (presetName: string, entry: string): void => {
 describe('saved presets in the Instruments tab', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        previewMocks.playingId = '';
         for (const preset of getUserPresets()) {
             deleteUserPreset(preset.id);
         }
@@ -257,17 +258,48 @@ describe('saved presets in the Instruments tab', () => {
         }
     );
 
-    it('offers no menu or deletion on a factory row, whose Delete press stays with the timeline', () => {
+    it.each([
+        { playing: 'Warm Keys', stops: 1 },
+        { playing: 'Cold Keys', stops: 0 },
+    ])('stops the preview $stops time(s) when Warm Keys is deleted as $playing plays', async ({ playing, stops }) => {
+        savePreset('Warm Keys');
+        savePreset('Cold Keys');
+        previewMocks.playingId = getUserPresets().find((preset) => preset.name === playing)?.id ?? '';
+        renderBrowser();
+        openMyPresets();
+
+        chooseFromMenu('Warm Keys', 'Delete');
+        await answerDeleteQuestion('Warm Keys', 'Cancel');
+        expect(previewMocks.stop).not.toHaveBeenCalled();
+        chooseFromMenu('Warm Keys', 'Delete');
+        await answerDeleteQuestion('Warm Keys', 'Delete');
+
+        await waitFor(() => expect(savedNames()).toEqual(['Cold Keys']));
+        expect(previewMocks.stop).toHaveBeenCalledTimes(stops);
+    });
+
+    it('offers no menu or deletion on a factory row', () => {
         renderBrowser();
         fireEvent.click(screen.getByRole('button', { name: /^Keys/ }));
         const factoryRow = presetRow('Factory Piano');
 
         fireEvent.contextMenu(factoryRow);
         fireEvent.keyDown(factoryRow, { key: 'F10', shiftKey: true });
-        fireEvent.keyDown(factoryRow, { key: 'Delete' });
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it.each(['Delete', 'Backspace'])('%s on a factory row asks nothing and leaves the timeline alone', (key) => {
+        renderBrowser();
+        fireEvent.click(screen.getByRole('button', { name: /^Keys/ }));
+
+        fireEvent.keyDown(presetRow('Factory Piano'), { key });
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(arrangementMocks.deleteTimeRange).not.toHaveBeenCalled();
+        // The same press off a preset row does reach the timeline, so the silence above is the row's doing.
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Keys, back' }), { key });
         expect(arrangementMocks.deleteTimeRange).toHaveBeenCalledExactlyOnceWith(0, 4, ['track-1']);
     });
 });

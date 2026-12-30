@@ -10,6 +10,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type SoundPresetView as SoundPreset, type SoundPresetCategory } from '../../../../models/SoundPresetViewTypes';
 import { executePresetLoad } from '../../../../useCases/executePresetLoad';
+import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { type SidebarPanelActions } from '../SidebarTypes';
 
 import { type PremiumInstrumentId } from './catalog';
@@ -189,12 +190,14 @@ type UseInstrumentPresetActionsInput = {
     selectedTrackId: string | null;
     selectedTrack: SelectedInstrumentTrack | null;
     panelActions?: SidebarPanelActions;
+    preview: PreviewHandle;
 };
 
 export function useInstrumentPresetActions({
     selectedTrackId,
     selectedTrack,
     panelActions,
+    preview,
 }: UseInstrumentPresetActionsInput): InstrumentPresetActions {
     const [userPresetsVersion, setUserPresetsVersion] = useState(0);
     const bumpUserPresetsVersion = (): void => {
@@ -210,6 +213,10 @@ export function useInstrumentPresetActions({
         });
         if (!confirmed) {
             return;
+        }
+        // The row's Stop control goes with the row, so its sound has to end here.
+        if (preview.playingId === preset.id) {
+            preview.stop();
         }
         deleteUserPreset(preset.id);
         bumpUserPresetsVersion();

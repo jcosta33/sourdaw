@@ -96,17 +96,18 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
         focusPresetRow(preset.id);
         actions.requestPresetDeletion(preset, neighbour?.id ?? null);
     };
-    const handleSavedRowKey = (event: KeyboardEvent<HTMLElement>, preset: SoundPreset): void => {
+    const handleRowKey = (event: KeyboardEvent<HTMLElement>, preset: SoundPreset): void => {
         if (event.key === 'Delete' || event.key === 'Backspace') {
-            // Claimed even when held down, so the window's shortcut layer never deletes clips for this press.
+            // Claimed on every preset row, held down or not, so the window's shortcut layer never deletes clips.
             event.preventDefault();
             event.stopPropagation();
-            if (!event.repeat) {
+            if (!preset.isFactory && !event.repeat) {
                 askToDelete(preset);
             }
             return;
         }
-        if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        const asksForMenu = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+        if (asksForMenu && !preset.isFactory) {
             // Stops the browser raising its own `contextmenu` event for the same press.
             event.preventDefault();
             const row = event.currentTarget.getBoundingClientRect();
@@ -130,11 +131,7 @@ export function InstrumentPresetRows({ presets, view, hideCategory }: Instrument
                             openMenu(preset, event.clientX, event.clientY);
                         }
                     }}
-                    onKeyDown={(event) => {
-                        if (!preset.isFactory) {
-                            handleSavedRowKey(event, preset);
-                        }
-                    }}
+                    onKeyDown={(event) => handleRowKey(event, preset)}
                     preview={preview}
                     hideCategory={hideCategory}
                 />
