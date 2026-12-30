@@ -40,7 +40,7 @@ function declaredListenRun(): string {
     return manifest.scripts['listen:run'];
 }
 
-/** The `listen:run` command of package.json, split, with the runner script replaced by the fixture. */
+/** The declared listen command, split, with the runner replaced by the fixture. */
 function listenRunOverFixture(): { command: string; args: string[] } {
     const words = declaredListenRun().split(' ');
     expect(words.at(-1)).toBe('scripts/listenRun.ts');
@@ -61,8 +61,8 @@ function declaresListenRun(manifest: unknown): manifest is { scripts: { 'listen:
 }
 
 /**
- * Starts the fixture with the command package.json declares for `listen:run`, without pnpm around
- * it, as the leader of its own process group.
+ * Starts the fixture with the declared listen command, without pnpm around it, as the leader of
+ * its own process group.
  */
 function startDeclaredRunner(directory: string, onSpawned: (leader: number) => void): Promise<Runner> {
     const { command, args } = listenRunOverFixture();
