@@ -5,7 +5,7 @@ import { Slider } from '#/components/ui/slider';
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { setTrackGain, setTrackPan } from '#/modules/Arrangement/useCases';
-import { isRecordingAutomation, releaseTouchAutomation } from '#/modules/Automation/useCases';
+import { isRecordingIntoPlayingLane, releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { MidiLearnButton } from '#/modules/ControlSurface/presentations/views';
 import { PlayingMixerValue } from '#/modules/Transport/presentations/views';
@@ -46,8 +46,8 @@ const releaseTouch = (track: Track, parameterId: LevelParameter): void => {
 const restoreEngineFromProjectTruth = (track: Track, parameterId: LevelParameter): void => {
     releaseTouch(track, parameterId);
 
-    // A latch or write pass still holds the ridden value, so the engine stays with what that pass writes.
-    if (isRecordingAutomation(track.id, parameterId)) {
+    // The lane will play the ridden value once the pass commits, so the engine keeps it.
+    if (isRecordingIntoPlayingLane(track.id, parameterId)) {
         return;
     }
 

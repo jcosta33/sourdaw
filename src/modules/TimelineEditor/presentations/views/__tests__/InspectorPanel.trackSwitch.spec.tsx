@@ -61,7 +61,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 vi.mock('#/modules/Automation/useCases', () => ({
     buildOfflineModulatorPlans: vi.fn(),
     getAutomationLaneCeiling: vi.fn(),
-    isRecordingAutomation: vi.fn(() => false),
+    isRecordingIntoPlayingLane: vi.fn(() => false),
     releaseTouchAutomation: vi.fn(),
 }));
 vi.mock('#/modules/ControlSurface/presentations/views', () => ({ MidiLearnButton: () => null }));
