@@ -1,4 +1,4 @@
-import { type ReactElement, type Ref } from 'react';
+import { type ReactElement, type Ref, useRef } from 'react';
 
 import { Plus } from 'lucide-react';
 
@@ -24,7 +24,7 @@ type AddSendMenuProps = {
     onAddSend: (busId: string) => void;
     /** Focus left the key while its menu was closed. */
     onLeave: () => void;
-    onCreateBus: () => void;
+    onCreateBus: (byKeyboard: boolean) => void;
     onCloseAutoFocus: (event: Event) => void;
 };
 
@@ -36,50 +36,62 @@ export const AddSendMenu = ({
     onLeave,
     onCreateBus,
     onCloseAutoFocus,
-}: AddSendMenuProps): ReactElement => (
-    <DropdownMenu
-        onOpenChange={(open) => {
-            if (open) {
-                onOpen();
-            }
-        }}
-    >
-        <DropdownMenuTrigger asChild>
-            <Button
-                ref={ref}
-                size="icon-sm"
-                aria-label="Add send"
-                onBlur={(event) => {
-                    // Opening the menu takes focus into it, which is not leaving the key.
-                    if (event.currentTarget.getAttribute('aria-expanded') !== 'true') {
-                        onLeave();
-                    }
-                }}
-            >
-                <Plus className="size-4" />
-            </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-            align="end"
-            sideOffset={4}
-            aria-label="Add send"
-            className={cn('daw-floating-surface w-48 p-0', MENU_PANEL_CLASS_NAME)}
-            onCloseAutoFocus={onCloseAutoFocus}
+}: AddSendMenuProps): ReactElement => {
+    // A press dragged from the key and released on an item clicks it with no press counted, as a key does.
+    const releasedPointerRef = useRef(false);
+
+    return (
+        <DropdownMenu
+            onOpenChange={(open) => {
+                if (open) {
+                    releasedPointerRef.current = false;
+                    onOpen();
+                }
+            }}
         >
-            {buses.map((bus) => (
-                <DropdownMenuItem
-                    key={bus.id}
-                    className={cn(menuBtnClass, 'text-foreground')}
-                    title={bus.name}
-                    onSelect={() => onAddSend(bus.id)}
+            <DropdownMenuTrigger asChild>
+                <Button
+                    ref={ref}
+                    size="icon-sm"
+                    aria-label="Add send"
+                    onBlur={(event) => {
+                        // Opening the menu takes focus into it, which is not leaving the key.
+                        if (event.currentTarget.getAttribute('aria-expanded') !== 'true') {
+                            onLeave();
+                        }
+                    }}
                 >
-                    <span className="truncate">{bus.name}</span>
+                    <Plus className="size-4" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+                align="end"
+                sideOffset={4}
+                aria-label="Add send"
+                className={cn('daw-floating-surface w-48 p-0', MENU_PANEL_CLASS_NAME)}
+                onCloseAutoFocus={onCloseAutoFocus}
+            >
+                {buses.map((bus) => (
+                    <DropdownMenuItem
+                        key={bus.id}
+                        className={cn(menuBtnClass, 'text-foreground')}
+                        title={bus.name}
+                        onSelect={() => onAddSend(bus.id)}
+                    >
+                        <span className="truncate">{bus.name}</span>
+                    </DropdownMenuItem>
+                ))}
+                {buses.length > 0 ? <DawMenuSeparator /> : null}
+                <DropdownMenuItem
+                    className={cn(menuBtnClass, 'text-foreground')}
+                    onPointerUp={() => {
+                        releasedPointerRef.current = true;
+                    }}
+                    onClick={(event) => onCreateBus(event.detail === 0 && !releasedPointerRef.current)}
+                >
+                    Create Bus
                 </DropdownMenuItem>
-            ))}
-            {buses.length > 0 ? <DawMenuSeparator /> : null}
-            <DropdownMenuItem className={cn(menuBtnClass, 'text-foreground')} onSelect={onCreateBus}>
-                Create Bus
-            </DropdownMenuItem>
-        </DropdownMenuContent>
-    </DropdownMenu>
-);
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+};

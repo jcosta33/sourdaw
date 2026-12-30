@@ -103,9 +103,12 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
     // bus enters undo history (#4618) — the same gesture the empty-timeline
     // menu's Add Bus Track takes. The id is chosen here so the new bus's own
     // section can be told apart when it appears.
-    const createBus = (): void => {
+    const createBus = (byKeyboard: boolean): void => {
         const busId = `bus-${crypto.randomUUID()}`;
-        awaitCreatedBus(busId);
+        // A pointer must not leave focus on a key, where Space presses it instead of reaching transport.
+        if (byKeyboard) {
+            awaitCreatedBus(busId);
+        }
         void executeUserAppAction({
             type: 'createBus',
             payload: { busId, name: nextDefaultTrackName('bus', allTracks) },
@@ -165,7 +168,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                     plain
                     {...getEmptySendState(track.id, allTracks)}
                     action={
-                        <Button variant="default" size="xs" onClick={createBus}>
+                        <Button variant="default" size="xs" onClick={(event) => createBus(event.detail === 0)}>
                             <Plus className="size-3 mr-1" />
                             Create Bus
                         </Button>

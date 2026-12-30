@@ -94,18 +94,23 @@ const addKey = (): HTMLElement => screen.getByRole('button', { name: 'Add send' 
 /** Lets a closed menu hand focus back, which it does on a timer. */
 const settle = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
-const createFromMenu = async (): Promise<void> => {
+const openAddMenu = (): void => {
     fireEvent.pointerDown(addKey(), { button: 0, ctrlKey: false });
+};
+
+/** A click counts no presses when a key made it, which is what `fireEvent` sends unless told otherwise. */
+const createFromMenu = async (click?: MouseEventInit): Promise<void> => {
+    openAddMenu();
     await act(async () => {
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Create Bus' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Create Bus' }), click);
     });
 };
 
-const createFromEmptyState = async (): Promise<void> => {
+const createFromEmptyState = async (click?: MouseEventInit): Promise<void> => {
     const key = screen.getByRole('button', { name: 'Create Bus' });
     key.focus();
     await act(async () => {
-        fireEvent.click(key);
+        fireEvent.click(key, click);
     });
 };
 
@@ -147,6 +152,39 @@ describe('InspectorPanel focus after Create Bus', () => {
 
         expect(addKey()).not.toBe(oldKey);
         expect(addKey()).toHaveFocus();
+    });
+
+    it.each(places)('leaves no key focused after a mouse click in $place', async ({ tracks, create }) => {
+        writeProject(tracks);
+        mockExecuteUserAppAction.mockImplementationOnce((action) => {
+            makeBus(readBusId(action));
+            return Promise.resolve();
+        });
+        render(<InspectorPanel />);
+
+        await create({ detail: 1 });
+        await settle();
+
+        expect(trackStore.value?.selectedTrackId).not.toBe(source.id);
+        expect(document.body).toHaveFocus();
+    });
+
+    it('leaves no key focused when a press dragged from the add key is released on Create Bus', async () => {
+        writeProject([source, reverb]);
+        mockExecuteUserAppAction.mockImplementationOnce((action) => {
+            makeBus(readBusId(action));
+            return Promise.resolve();
+        });
+        render(<InspectorPanel />);
+        openAddMenu();
+
+        await act(async () => {
+            fireEvent.pointerUp(screen.getByRole('menuitem', { name: 'Create Bus' }));
+        });
+        await settle();
+
+        expect(trackStore.value?.selectedTrackId).not.toBe(source.id);
+        expect(document.body).toHaveFocus();
     });
 
     it('leaves a field the user has moved to alone', async () => {
