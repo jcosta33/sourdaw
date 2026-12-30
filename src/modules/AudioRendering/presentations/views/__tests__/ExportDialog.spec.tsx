@@ -4317,7 +4317,7 @@ describe('ExportDialog', () => {
             selectPodcastEpisode();
             fireEvent.click(screen.getByRole('radio', { name: '96k' }));
             fireEvent.click(screen.getByTestId('export-start'));
-            expect(await screen.findByText(/96.*stereo/i)).toBeInTheDocument();
+            await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/96.*stereo/i));
             expect(mocks.selectNativeAudioExportFile).not.toHaveBeenCalled();
             expect(mocks.selectNativeAudioExportDirectory).not.toHaveBeenCalled();
             expect(mocks.renderOffline).not.toHaveBeenCalled();
@@ -4482,6 +4482,29 @@ describe('ExportDialog', () => {
             fireEvent.click(reports());
             expect(reports()).not.toBeChecked();
             expect(reports()).toBeDisabled();
+        });
+
+        it('keeps focus on a box cleared while its formats cannot carry reports, and locks it on leaving', () => {
+            twoStems();
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('radio', { name: /stems/i }));
+            const reports = screen.getByRole('checkbox', { name: 'WAV loudness reports' });
+            fireEvent.click(reports);
+            fireEvent.click(screen.getByTestId('export-format-mp3'));
+
+            act(() => reports.focus());
+            fireEvent.click(reports);
+
+            expect(reports).not.toBeChecked();
+            expect(reports).toHaveFocus();
+            expect(reports).toHaveAttribute('aria-disabled', 'true');
+
+            // It stays reachable, but it cannot be ticked again.
+            fireEvent.click(reports);
+            expect(reports).not.toBeChecked();
+
+            act(() => reports.blur());
+            expect(reports).toBeDisabled();
         });
 
         it('says the export is incomplete when a reported export fails', async () => {

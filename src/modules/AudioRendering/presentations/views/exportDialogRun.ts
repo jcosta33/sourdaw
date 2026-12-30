@@ -22,6 +22,7 @@ import { renderToClip } from '../../useCases/renderToClip';
 
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
 import { type TailDetectionSnapshot, resolveEffectiveTailSeconds, resolveExportRange } from './exportDialogDraft';
+import { requiresExportArchive } from './exportDialogTargets';
 import { describeLoudnessReports, padDecimal, resolveExportMime, withMinusSign } from './exportDialogText';
 
 import type {
@@ -75,7 +76,10 @@ const primaryDeliveryTarget = (targetPlan: TargetPlan) => {
 };
 
 const requiresArchive = (run: ExportRunContext): boolean =>
-    run.input.draft.mode === 'stems' || run.targetPlan.reduce((count, target) => count + target.formats.length, 0) > 1;
+    requiresExportArchive({
+        mode: run.input.draft.mode,
+        fileCount: run.targetPlan.reduce((count, target) => count + target.formats.length, 0),
+    });
 
 const selectNativeDestination = async (run: ExportRunContext): Promise<boolean> => {
     if (requiresArchive(run)) {

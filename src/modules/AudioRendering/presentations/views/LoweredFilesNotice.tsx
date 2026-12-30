@@ -1,5 +1,7 @@
 import { type ReactElement, useEffect, useRef } from 'react';
 
+import { Info } from 'lucide-react';
+
 import { Row, Stack } from '#/components/layout';
 
 import { formatLoweredAmount } from './formatLoweredAmount';
@@ -48,20 +50,19 @@ export const LoweredFilesNotice = (props: LoweredFilesNoticeProps): ReactElement
     return (
         <Stack
             ref={noticeRef}
-            gap={1.5}
+            gap={1}
             shrink={false}
-            className={
-                files.length === 0
-                    ? 'sr-only'
-                    : 'rounded-lg border border-[var(--color-state-warning)]/40 bg-[var(--color-state-warning)]/10 px-3 py-2 text-xs'
-            }
+            className={files.length === 0 ? 'sr-only' : 'relative pl-[26px] text-xs leading-4 text-text-secondary'}
         >
+            {files.length > 0 ? (
+                <Info className="absolute top-0 left-0 size-4 text-accent-amber" aria-hidden="true" />
+            ) : null}
             <Stack
                 role="status"
                 aria-live="polite"
                 aria-atomic="true"
                 data-testid="export-lowered-summary"
-                className="font-medium text-[var(--color-state-warning)]"
+                className="text-foreground"
             >
                 {summarize(props)}
             </Stack>
@@ -81,7 +82,7 @@ export const LoweredFilesNotice = (props: LoweredFilesNoticeProps): ReactElement
                             ))}
                         </ul>
                     )}
-                    <p className="text-muted-foreground">
+                    <p>
                         To keep the original level, export a 32-bit WAV with loudness set to As mixed.
                     </p>
                 </>

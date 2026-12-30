@@ -1,6 +1,6 @@
 import { type ReactElement, useId } from 'react';
 
-import { ExportDialogStatusSection, ToasterPatternsNotice } from './ExportDialogChrome';
+import { ToasterPatternsNotice } from './ExportDialogChrome';
 import { DeliveryTargetsSection } from './ExportDialogDeliverySections';
 import { DEFAULT_EXPORT_TAIL_SECONDS } from './exportDialogDraft';
 import { IngredientsSection } from './ExportDialogIngredientsSection';
@@ -11,7 +11,6 @@ import { resolveTailNotice } from './exportDialogText';
 import { ExportTypeSection, TargetTrackSection } from './ExportDialogTypeSections';
 import { type ExportDialogViewData } from './exportDialogViewData';
 import { LoweredFilesNotice } from './LoweredFilesNotice';
-import { useDetectedTail } from './useDetectedTail';
 import { type ExportDialogDraftModel } from './useExportDialogDraft';
 
 export type ExportDialogSectionsProps = {
@@ -36,13 +35,7 @@ export const ExportDialogSections = ({
     loweredNotice,
 }: ExportDialogSectionsProps): ReactElement => {
     const tailNoticeId = useId();
-    const detectedTail = useDetectedTail({
-        enabled: draft.autoTail,
-        honorMuted: draft.mode !== 'stems',
-        tracks: view.tracks,
-        soloMode: view.soloMode,
-        automationLanes: view.automationLanes,
-    });
+    const detectedTail = draft.detectedTail;
     const tailNotice = resolveTailNotice(detectedTail, DEFAULT_EXPORT_TAIL_SECONDS);
 
     return (
@@ -61,7 +54,6 @@ export const ExportDialogSections = ({
             ) : (
                 <ExportDialogColumns draft={draft} exporting={session.exporting} />
             )}
-            <ExportDialogStatusSection session={session} view={view} />
             <LoweredFilesNotice {...loweredNotice} />
             {view.unbakedToasterPatterns.length > 0 ? (
                 <ToasterPatternsNotice entries={view.unbakedToasterPatterns} />

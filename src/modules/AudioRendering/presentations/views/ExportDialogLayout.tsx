@@ -22,6 +22,10 @@ const ExportDialogHeader = (): ReactElement => (
 
 type ExportDialogLayoutProps = ExportDialogFooterProps & {
     open: boolean;
+    /** What stands beside the keys in the foot. */
+    readout: ReactNode;
+    /** What is said above the foot, outside the scrolling body so that it is never out of view. */
+    messages: ReactNode;
     children: ReactNode;
 };
 
@@ -42,12 +46,16 @@ export const ExportDialogLayout = (props: ExportDialogLayoutProps): ReactElement
         >
             <ExportDialogHeader />
             <DawDialogBody scrollable className="@container gap-4 px-6 pt-0 pb-5 scroll-pb-5">
-                <BrowserExportUnavailableNotice unavailable={props.browserExportUnavailable} />
                 {props.children}
             </DawDialogBody>
-            <DawDialogFooter align="end" className="gap-3 px-6 py-4">
-                <ExportDialogFooter {...props} />
-            </DawDialogFooter>
+            <div>
+                <BrowserExportUnavailableNotice unavailable={props.browserExportUnavailable} />
+                {props.messages}
+                <DawDialogFooter align="end" className="flex-wrap gap-3 px-6 py-4">
+                    {props.readout}
+                    <ExportDialogFooter {...props} />
+                </DawDialogFooter>
+            </div>
             {!props.exporting && props.progress !== 100 ? (
                 <DialogClose asChild>
                     <Button variant="ghost" size="icon-sm" aria-label="Close" className="absolute top-[17px] right-4">

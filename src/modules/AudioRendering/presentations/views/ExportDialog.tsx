@@ -5,7 +5,9 @@ import { refreshExternalPluginTails } from '#/modules/PluginHost/useCases';
 
 import { loadExportSettings } from '../../useCases/loadExportSettings';
 
+import { ExportErrorMessage } from './ExportDialogChrome';
 import { ExportDialogLayout } from './ExportDialogLayout';
+import { ExportDialogReadout } from './ExportDialogReadout';
 import { ExportDialogSections } from './ExportDialogSections';
 import {
     cancelExportDialogSession,
@@ -84,6 +86,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             onCancel={handleCancel}
             onClose={handleClose}
             onExport={handleExport}
+            readout={<ExportDialogReadout draft={draft} session={session} />}
+            messages={<ExportErrorMessage session={session} />}
         >
             <ExportDialogSections draft={draft} session={session} view={view} loweredNotice={lowered.notice} />
         </ExportDialogLayout>

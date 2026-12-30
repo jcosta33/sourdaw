@@ -60,6 +60,8 @@ const buttonVariants = cva(
                 inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
+                /** A key in a dialog's foot, where the decision is taken. */
+                dialog: 'h-9 rounded-sm px-5 text-xs',
                 /** A named key of the transport and title bars: its lamp, then its word. */
                 bar: 'h-[26px] rounded-sm px-[9px] text-dense',
                 /** A device panel's key. */
@@ -106,6 +108,8 @@ const buttonVariants = cva(
                 size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon-panel', 'icon-panel-sm'],
                 class: ON_LINE,
             },
+            // The main key of a dialog's foot has a larger label than the keys beside it.
+            { variant: 'primary', size: 'dialog', class: 'text-sm font-normal' },
             // A row's content can take two lines, so its sizes set a floor rather than a height.
             { variant: 'row', size: 'default', className: 'h-auto min-h-7 py-1' },
             { variant: 'row', size: 'sm', className: 'h-auto min-h-6 py-0.5' },

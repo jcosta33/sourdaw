@@ -35,37 +35,6 @@ export const withMinusSignedNumbers = (prose: string): string => prose.replaceAl
 export const isBrowserExportUnavailable = (mode: ExportMode): boolean =>
     mode !== 'render-to-clip' && !isNativeProjectRuntimeAvailable() && !isBrowserExportAvailable();
 
-export const getExportStatusDetail = ({
-    exporting,
-    progress,
-    statusText,
-    errorShown,
-    browserExportUnavailable,
-}: {
-    exporting: boolean;
-    progress: number;
-    statusText: string;
-    errorShown: boolean;
-    browserExportUnavailable: boolean;
-}): string => {
-    if (errorShown) {
-        return 'Export failed';
-    }
-    if (exporting && statusText === 'Export cancelled.') {
-        return 'Cancelled';
-    }
-    if (exporting) {
-        return 'In progress';
-    }
-    if (progress === 100) {
-        return 'Complete';
-    }
-    if (browserExportUnavailable) {
-        return 'Save File picker unavailable';
-    }
-    return isNativeProjectRuntimeAvailable() ? 'Ready on desktop' : 'Ready in browser';
-};
-
 export const getBrowserExportDescriptionId = (browserExportUnavailable: boolean): string | undefined => {
     if (!browserExportUnavailable) {
         return undefined;
@@ -175,6 +144,3 @@ export const formatRangeLength = (seconds: number): string => {
 
     return `${minutes}:${String(wholeSeconds).padStart(2, '0')}.${tenths % 10}`;
 };
-
-export const getReadyExportLabel = (): string =>
-    isNativeProjectRuntimeAvailable() ? 'Ready to export on desktop' : 'Ready to export in browser';

@@ -41,6 +41,7 @@ import {
     withTargetLufs,
 } from './exportDialogDraft';
 import { createExportDialogViewData } from './exportDialogViewData';
+import { useDetectedTail } from './useDetectedTail';
 
 const deliveryPresets = getDeliveryPresets();
 
@@ -239,7 +240,14 @@ export const useExportDialogDraft = (defaults: ExportSettings) => {
         midi,
         mode: state.mode,
     });
-    return { ...model, updateDraft, ...settingsActions, ...deliveryActions, view };
+    const detectedTail = useDetectedTail({
+        enabled: state.autoTail,
+        honorMuted: state.mode !== 'stems',
+        tracks: view.tracks,
+        soloMode: view.soloMode,
+        automationLanes: view.automationLanes,
+    });
+    return { ...model, updateDraft, ...settingsActions, ...deliveryActions, view, detectedTail };
 };
 
 export type ExportDialogDraftModel = ReturnType<typeof useExportDialogDraft>;
