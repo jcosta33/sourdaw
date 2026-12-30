@@ -16,7 +16,7 @@ export type MasterSpectrumReading = 'bars' | 'blank' | 'over';
 
 export type MasterSpectrumRun = {
     take: (spectrum: MasterSpectrum, frameTime: DOMHighResTimeStamp, isSounding: boolean) => MasterSpectrumReading;
-    /** Measured level with no frequencies to show, as under the native engine: nothing is drawn. */
+    /** Measured level with no frequencies to show: nothing is drawn. */
     isBlank: () => boolean;
     /** The output sounds, so a fall starts over. */
     hearSound: () => void;
