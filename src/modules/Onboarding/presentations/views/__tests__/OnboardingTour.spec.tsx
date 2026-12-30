@@ -234,6 +234,19 @@ describe('OnboardingTour', () => {
             expect(getRing()).toHaveAttribute('x', '494.5');
         });
 
+        it('asks for no track that does not exist while the inspector is open', () => {
+            storeState.stepIndex = 2;
+            place('inspector', preferredPlace);
+            place('empty-arrange', otherPlace);
+
+            render(<OnboardingTour />);
+
+            expect(getRing()).toHaveAttribute('x', '94.5');
+            expect(screen.getByText(/^Once you have a track/)).toHaveTextContent(
+                'Once you have a track, click it to see it here. Tweak gain, pan, sends, devices, and automation modes from here.'
+            );
+        });
+
         it('asks for no track that does not exist while the inspector is closed', () => {
             storeState.stepIndex = 2;
             place('inspector-button', preferredPlace);

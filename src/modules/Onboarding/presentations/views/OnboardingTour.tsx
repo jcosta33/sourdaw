@@ -74,10 +74,16 @@ const TOUR_STEPS: OnboardingStep[] = [
     },
     {
         targets: [
+            {
+                anchor: 'inspector',
+                // The first-track card stands only while there is no track to click.
+                whileShown: 'empty-arrange',
+                description:
+                    'Once you have a track, click it to see it here. Tweak gain, pan, sends, devices, and automation modes from here.',
+            },
             { anchor: 'inspector' },
             {
                 anchor: 'inspector-button',
-                // The first-track card stands only while there is no track to click.
                 whileShown: 'empty-arrange',
                 description:
                     'Open the inspector, then click a track once you have one. Tweak gain, pan, sends, devices, and automation modes from there.',
