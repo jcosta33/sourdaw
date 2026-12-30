@@ -7,7 +7,7 @@ import { expect, test } from './e2eTest';
 import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
-const RULER_HEIGHT = 22;
+const RULER_HEIGHT = 18;
 const ROW_HEIGHT = 16;
 const BEAT_WIDTH = 40;
 const GRID_SNAP = 1;
@@ -311,7 +311,8 @@ function visibleCanvas(geometry: PianoRollGeometry): Rect {
 
 function visibleDrawPoint(geometry: PianoRollGeometry, rect: Rect): { x: number; y: number } {
     const usableTop = geometry.canvas.y + RULER_HEIGHT;
-    const firstVisibleRow = Math.ceil((rect.y - usableTop) / ROW_HEIGHT);
+    // The ruler stays at the top of the viewport and covers the rows scrolled under it.
+    const firstVisibleRow = Math.ceil((rect.y + RULER_HEIGHT - usableTop) / ROW_HEIGHT);
     const row = Math.max(1, firstVisibleRow + 1);
     const y = usableTop + (row + 0.5) * ROW_HEIGHT;
     const adjacentRowY = y - ROW_HEIGHT;

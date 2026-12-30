@@ -148,7 +148,9 @@ export { waitForDevices } from './engineAccess/waitForDevices';
 export { resetAudioGraph } from './engineAccess/resetAudioGraph';
 export { getMasterAnalyser } from './engineAccess/getMasterAnalyser';
 export { getMasterSpectrumAnalyser } from './engineAccess/getMasterSpectrumAnalyser';
+export { isMasterSpectrumWholeMix } from './engineAccess/isMasterSpectrumWholeMix';
 export { getMasterStereoAnalysers } from './engineAccess/getMasterStereoAnalysers';
+export { getMasterStereoPeak } from './engineAccess/getMasterStereoPeak';
 export { getMasterPeakLevel } from './engineAccess/getMasterPeakLevel';
 export { setMasterGainValue } from './engineAccess/setMasterGainValue';
 export { setMasterComparisonTrimDb } from './engineAccess/setMasterComparisonTrimDb';
@@ -194,7 +196,6 @@ export { hasLiveNativeGraphSession } from './livePlayback/hasLiveNativeGraphSess
 // Published because the project-leaving use cases own the commit point the pedal latch is scoped to.
 export { forgetProjectLatchedPedals } from './livePlayback/forgetProjectLatchedPedals';
 export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedByNativeSession';
-export { isNativeCarryingTracks } from './livePlayback/isNativeCarryingTracks';
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
 export { isNativeDeviceTelemetryOwned } from './livePlayback/isNativeDeviceTelemetryOwned';

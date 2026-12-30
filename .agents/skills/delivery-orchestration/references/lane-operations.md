@@ -54,6 +54,9 @@ An old queued identity never authorizes a replacement
 lane; discovery gives the replacement its own record and fresh proof after a delay.
 Cleanup also retires registered lanes whose folders are gone by binding them to their surviving
 administration directory identity, without ever treating a recreated folder as the same lane.
+The explicit `pnpm lane:cleanup --reconcile <record-key>` records terminal reconciliation only for
+an exact protected replaced identity whose path and registration are freshly absent; it preserves
+the record and all guard, branch, index, archive, and lock custody and performs no removal.
 
 Install or refresh the macOS user job with `pnpm lane:cleanup:install` from an approved current
 checkout. It runs at login and periodically, using a verified `origin/main` runtime under the primary

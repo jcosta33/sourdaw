@@ -17,7 +17,7 @@ test.describe('Bakery control geometry', () => {
         await openBakery(page);
 
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
-        const off = dialog.getByRole('button', { name: 'Off', exact: true });
+        const off = dialog.getByRole('radio', { name: 'Off', exact: true });
         await off.click();
         await expect
             .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('sourdaw:export-settings') ?? '{}').dither))
@@ -28,19 +28,20 @@ test.describe('Bakery control geometry', () => {
         await openBakery(page);
 
         const selectedBackground = await dialog
-            .getByRole('button', { name: 'Off', exact: true })
+            .getByRole('radio', { name: 'Off', exact: true })
             .evaluate((element) => getComputedStyle(element).backgroundColor);
         const unselectedBackground = await dialog
-            .getByRole('button', { name: 'Repeatable', exact: true })
+            .getByRole('radio', { name: 'Repeatable', exact: true })
             .evaluate((element) => getComputedStyle(element).backgroundColor);
         expect(selectedBackground).not.toBe(unselectedBackground);
     });
 
     test('all Fidelity controls remain reachable by scrolling the dialog', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 420 });
         await openBakery(page);
 
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
-        const repeatable = dialog.getByRole('button', { name: 'Repeatable', exact: true });
+        const repeatable = dialog.getByRole('radio', { name: 'Repeatable', exact: true });
         await expect(repeatable).toBeEnabled();
 
         const dialogBox = await dialog.boundingBox();

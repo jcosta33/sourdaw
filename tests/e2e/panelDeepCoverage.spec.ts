@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
+import {
+    launch_from_template,
+    launch_new_project,
+    open_browser_instrument,
+    open_browser_project_settings,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -169,7 +175,7 @@ test.describe('Browser tab switching', () => {
         await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
         await expect(browser.getByText(/Effects/i).first()).toBeVisible();
 
-        await browser.getByRole('tab', { name: 'Project', exact: true }).click();
+        await open_browser_project_settings(page);
         await expect(browser.getByText(/Project/i).first()).toBeVisible();
     });
 });
