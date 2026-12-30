@@ -339,34 +339,17 @@ describe('DawInfoTip', () => {
         expect(shown()).toHaveTextContent(FACT);
     });
 
-    it('keeps Enter and Space on the icon from a row that acts on them, and lets other keys through', () => {
-        const chooseRow = vi.fn();
-        const rowKeys = vi.fn();
-        renderTip(
-            <div
-                role="row"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                    rowKeys(event.key);
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        chooseRow();
-                    }
-                }}
-            >
-                {tip}
-            </div>
-        );
+    it('lets a Space keydown on a clicked icon reach a listener on window, unprevented', () => {
+        const onWindowKey = vi.fn();
+        window.addEventListener('keydown', onWindowKey);
+        renderTip();
+        press(icon());
 
-        fireEvent.keyDown(icon(), { key: 'Enter' });
-        fireEvent.keyDown(icon(), { key: ' ' });
-        expect(chooseRow).not.toHaveBeenCalled();
+        const notPrevented = fireEvent.keyDown(icon(), { key: ' ' });
+        window.removeEventListener('keydown', onWindowKey);
 
-        fireEvent.keyDown(icon(), { key: 'Escape' });
-        fireEvent.keyDown(icon(), { key: 's' });
-        expect(rowKeys.mock.calls).toEqual([['Escape'], ['s']]);
-
-        fireEvent.keyDown(screen.getByRole('row'), { key: 'Enter' });
-        expect(chooseRow).toHaveBeenCalledTimes(1);
+        expect(notPrevented).toBe(true);
+        expect(onWindowKey).toHaveBeenCalledTimes(1);
     });
 
     it('keeps a double press on the icon or on the tip text from reaching the row', () => {

@@ -1,5 +1,4 @@
 import {
-    type KeyboardEvent,
     type MouseEvent,
     type PointerEvent,
     type ReactElement,
@@ -101,13 +100,6 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
         setTip(tip === 'pinned' ? 'closed' : 'pinned');
     };
 
-    // A surrounding row must not act on the keys that press the icon.
-    const handleKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-            event.stopPropagation();
-        }
-    };
-
     return (
         <Tooltip open={open} onOpenChange={handleOpenChange}>
             <TooltipTrigger
@@ -116,7 +108,6 @@ export function DawInfoTip({ about, children }: { about: string; children: strin
                 onPointerLeave={handlePointerLeave}
                 onClick={handleClick}
                 onDoubleClick={stopAtTip}
-                onKeyDown={handleKeyDown}
                 onBlur={dismiss}
             >
                 <Button
