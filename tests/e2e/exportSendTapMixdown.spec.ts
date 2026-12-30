@@ -70,6 +70,7 @@ async function setFader(page: Page, slider: Locator, title: 'Track' | 'Master', 
 
 async function prepareMixer(page: Page): Promise<{
     trackGain: Locator;
+    busGain: Locator;
     send: Locator;
     latch: Locator;
     committedSend: Locator;
@@ -97,7 +98,8 @@ async function prepareMixer(page: Page): Promise<{
     await expect(bus.getByRole('button', { name: 'Master', exact: true })).toBeVisible();
     const trackGain = audio.getByRole('slider', { name: 'Audio 1 gain', exact: true });
     await setFader(page, trackGain, 'Track', '0 dB');
-    await setFader(page, bus.getByRole('slider', { name: 'Bus 1 gain', exact: true }), 'Track', '0 dB');
+    const busGain = bus.getByRole('slider', { name: 'Bus 1 gain', exact: true });
+    await setFader(page, busGain, 'Track', '0 dB');
     await setFader(
         page,
         page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain' }),
@@ -119,6 +121,7 @@ async function prepareMixer(page: Page): Promise<{
 
     return {
         trackGain,
+        busGain,
         committedSend,
         send: audio.getByRole('slider', { name: 'Send to Bus 1', exact: true }),
         latch: audio.getByRole('button', { name: /Toggle send to Bus 1 .*-fader/ }),
@@ -192,7 +195,7 @@ test('mixdown renders pre-fader sends independently of the source fader', async 
     await launch_new_project(page);
     const source = sourceChannels();
     await importSource(page, source);
-    const { trackGain, send, latch, committedSend } = await prepareMixer(page);
+    const { trackGain, busGain, send, latch, committedSend } = await prepareMixer(page);
 
     await expect(send).toHaveAttribute('aria-valuenow', '0');
     await send.focus();
@@ -205,6 +208,21 @@ test('mixdown renders pre-fader sends independently of the source fader', async 
     await exportWav(page, postUnity);
     await expectMix(postUnity, source, 2);
 
+    await setFader(page, busGain, 'Track', '-∞');
+    const mixer = page.getByRole('region', { name: 'Mixer panel' });
+    const audio = mixer.getByRole('row', { name: 'Audio 1 channel', exact: true });
+    const bus = mixer.getByRole('row', { name: 'Bus 1 channel', exact: true });
+    await expect(audio.getByRole('button', { name: 'Master', exact: true })).toBeVisible();
+    await expect(bus.getByRole('button', { name: 'Master', exact: true })).toBeVisible();
+    await expect(trackGain).toHaveAttribute('aria-valuenow', '1');
+    await expect(send).toHaveAttribute('aria-valuenow', '100');
+    await expect(committedSend).toHaveAttribute('aria-valuenow', '100');
+    await expect(latch).toHaveText('POST');
+    const postReturnClosed = testInfo.outputPath('post-return-closed.wav');
+    await exportWav(page, postReturnClosed);
+    await expectMix(postReturnClosed, source, 1);
+
+    await setFader(page, busGain, 'Track', '0 dB');
     await setFader(page, trackGain, 'Track', '-∞');
     await expect(send).toHaveAttribute('aria-valuenow', '100');
     await expect(latch).toHaveText('POST');
