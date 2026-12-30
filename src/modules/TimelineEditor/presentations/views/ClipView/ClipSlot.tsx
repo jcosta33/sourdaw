@@ -33,7 +33,9 @@ type ClipSlotProps = {
 const SLOT_CLASS_NAME = cn(
     'daw-recess relative flex h-[26px] min-w-24 max-w-45 shrink grow basis-32 justify-start gap-1.5',
     'rounded-sm pr-1.5 pl-[9px] text-text-primary',
-    FORCED_EDGE_CLASS_NAME
+    FORCED_EDGE_CLASS_NAME,
+    // The kit button sets no outline style on focus, which the focused edge's width would inherit.
+    'forced-colors:focus-visible:outline-solid'
 );
 
 const DETAIL_CLASS_NAME = 'text-caption text-text-tertiary';
