@@ -43,6 +43,14 @@ describe('SignalFlowSection', () => {
         expect(screen.getByRole('button', { name: 'Signal Flow' })).toHaveClass('justify-start');
     });
 
+    it('pulls its chevron out so the stroke starts on the panel edge in both states', () => {
+        render(<StatefulSignalFlow />);
+        const button = screen.getByRole('button', { name: 'Signal Flow' });
+        expect(button.querySelector('svg')).toHaveClass('-ml-[4.5px]');
+        fireEvent.click(button);
+        expect(button.querySelector('svg')).toHaveClass('-ml-[3px]', '-mr-[1.5px]');
+    });
+
     it('should render collapsed by default', () => {
         render(<StatefulSignalFlow />);
         expect(screen.queryByTestId('routing-graph')).not.toBeInTheDocument();

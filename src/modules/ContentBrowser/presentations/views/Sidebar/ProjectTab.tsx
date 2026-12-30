@@ -25,7 +25,7 @@ export const ProjectTab = (): ReactElement => {
         <Stack gap={4} className="p-3">
             <div>
                 <SectionHeader title="Project Meta" />
-                <Stack gap={1} className="px-1">
+                <Stack gap={1}>
                     <Row align="stretch" justify="between" className="text-[11px]">
                         <span className="text-muted-foreground">Name</span>
                         <span className="font-medium">{project.name}</span>

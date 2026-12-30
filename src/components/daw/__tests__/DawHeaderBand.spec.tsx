@@ -50,4 +50,14 @@ describe('DawHeaderBand', () => {
         render(<DawHeaderBand data-testid="band" compact title="Mixer" />);
         expect(screen.getByTestId('band')).toHaveClass('px-2');
     });
+
+    it('pulls the key of a heading inside a panel out by its inset', () => {
+        render(<DawHeaderBand placement="inPanel" title="Devices" actions={<button type="button">+</button>} />);
+        expect(screen.getByRole('button', { name: '+' }).parentElement).toHaveClass('-mr-[6.5px]');
+    });
+
+    it('leaves the key of a bar where the bar puts it', () => {
+        render(<DawHeaderBand data-testid="band" title="Mixer" actions={<button type="button">+</button>} />);
+        expect(screen.getByRole('button', { name: '+' }).parentElement).toBe(screen.getByTestId('band'));
+    });
 });

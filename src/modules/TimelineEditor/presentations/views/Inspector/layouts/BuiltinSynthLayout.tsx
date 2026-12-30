@@ -15,7 +15,12 @@ import { OscillatorWaveform } from '#/components/daw/visualizers/OscillatorWavef
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { setDeviceParameter } from '#/modules/Arrangement/useCases';
+import { cn } from '#/utils/Styles/cn';
 
+import {
+    CLOSED_CHEVRON_CLASS_NAME,
+    OPEN_CHEVRON_CLASS_NAME,
+} from '../../../components/Inspector/disclosureChevronClassNames';
 import { SurfaceCard } from '../../../components/Inspector/SurfaceCard';
 import { useDeviceParameterGesture } from '../../../hooks/useDeviceParameterGesture';
 import { type DeviceLayoutProps, filterParams, registerDeviceLayout } from '../deviceLayoutRegistry';
@@ -78,12 +83,16 @@ const Collapsible = ({
                     variant="bare"
                     size="bare"
                     type="button"
-                    className="flex w-full items-center justify-start gap-1"
+                    className="-ml-1 flex w-full items-center justify-start gap-1 pl-1"
                     onClick={() => setOpen(!open)}
                     aria-expanded={open}
                 >
                     <ChevronDown
-                        className={`size-3 text-muted-foreground transition-transform ${open ? '' : '-rotate-90'}`}
+                        className={cn(
+                            'size-3 text-muted-foreground transition-transform',
+                            open ? OPEN_CHEVRON_CLASS_NAME : CLOSED_CHEVRON_CLASS_NAME,
+                            !open && '-rotate-90'
+                        )}
                     />
                     <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
                         {title}

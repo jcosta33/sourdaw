@@ -7,7 +7,8 @@ type DawHeaderBandTone = 'muted' | 'strong';
 /**
  * `bar` reaches both edges of its panel and carries the dark bottom line.
  * `inPanel` is a heading inside a panel, above its card: no line, 8px of space below it and no side
- * padding, so its title starts on the card's edge and a key at its right ends there.
+ * padding, so its title starts on the card's edge. A key at its right is pulled out by the inset
+ * around its glyph or word, so that ends on the card's other edge.
  */
 type DawHeaderBandPlacement = 'bar' | 'inPanel';
 
@@ -38,6 +39,13 @@ const PADDING_CLASS_NAMES = {
     compact: 'px-2 py-1',
     default: 'px-3 py-1.5',
 } as const;
+
+const placeActions = (actions: ReactNode, placement: DawHeaderBandPlacement): ReactNode => {
+    if (placement === 'inPanel' && actions !== undefined) {
+        return <Row className="-mr-[6.5px]">{actions}</Row>;
+    }
+    return actions;
+};
 
 export const DawHeaderBand = ({
     title,
@@ -84,7 +92,7 @@ export const DawHeaderBand = ({
                 ) : null}
                 {children}
             </Row>
-            {actions}
+            {placeActions(actions, placement)}
         </Row>
     );
 };

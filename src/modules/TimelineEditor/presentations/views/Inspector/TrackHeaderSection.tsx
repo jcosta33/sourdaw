@@ -121,6 +121,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                     size="xs"
                     className={cn(
                         'h-6 gap-1.5 px-2',
+                        !track.frozen && !isStale && '-mr-2',
                         isStale && 'border-state-warning/40 text-state-warning hover:bg-state-warning/10'
                     )}
                     onClick={() => {

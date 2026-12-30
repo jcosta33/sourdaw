@@ -48,12 +48,12 @@ const TrackAlternativeCard = ({ track, alternative }: TrackAlternativeCardProps)
             <Row justify="between" className="w-full pointer-events-none">
                 <span className="truncate text-xs font-medium">{alternative.name}</span>
                 <Row gap={0.5} shrink={false}>
-                    <DawMicroBadge className="mr-1">{getAlternativeClips(track, alternative).length}c</DawMicroBadge>
+                    <DawMicroBadge>{getAlternativeClips(track, alternative).length}c</DawMicroBadge>
                     {track.alternatives.length > 1 ? (
                         <Button
                             variant="ghost"
                             size="icon-xs"
-                            className="relative z-10 h-6 w-6 pointer-events-auto"
+                            className="relative z-10 -mr-1.5 h-6 w-6 pointer-events-auto"
                             onClick={(event) => {
                                 event.stopPropagation();
                                 void executeUserAppAction({

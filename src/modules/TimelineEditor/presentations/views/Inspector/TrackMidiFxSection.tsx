@@ -378,7 +378,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
                                     <Settings2 className="size-3 text-accent-primary" />
                                     <span className="text-xs font-semibold">{fx.name}</span>
                                 </Row>
-                                <Row gap={0.5}>
+                                <Row gap={0.5} className="-mr-1.5">
                                     <Tooltip>
                                         <TooltipTrigger asChild>
                                             <Button

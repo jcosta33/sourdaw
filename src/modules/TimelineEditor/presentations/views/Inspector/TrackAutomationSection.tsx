@@ -304,7 +304,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                                         </p>
                                     ) : null}
                                 </div>
-                                <Row align="stretch" gap={0.5} shrink={false}>
+                                <Row align="stretch" gap={0.5} shrink={false} className="-mr-1.5">
                                     <Button
                                         variant="ghost"
                                         size="icon-xs"
