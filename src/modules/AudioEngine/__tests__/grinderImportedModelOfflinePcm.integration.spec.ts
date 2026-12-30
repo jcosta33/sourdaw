@@ -1,4 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
+
+import { configureDeviceRuntimeSink } from '#/app/configureDeviceRuntimeSink';
+import { createTrack } from '#/modules/Arrangement/useCases';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, grinderNeuralLibraryStore, grinderStore } from '#/modules/Grinder/stores';
@@ -6,15 +12,22 @@ import {
     GRINDER_PRESETS,
     importGrinderNeuralModels,
     loadGrinderPatchWithAudio,
-    prepareOfflineGrinder,
 } from '#/modules/Grinder/useCases';
 
-import { compileRuntimeGrinderNeuralPatch } from '../services/compileRuntimeGrinderNeuralPatch';
-import { shippedWasmModule } from '../testing/shippedWasmModules';
-import { GrinderInstance, initSync } from '../wasm/daw_dsp.js';
-import { applyNeuralPatch } from '../worklets/grinderPresetControl';
+import { importWorkletProcessor } from '../testing/importWorkletProcessor';
+import { createNullTestRenderHarness, type HarnessRenderContext } from '../useCases/offlineRender/__tests__/nullTestRenderHarness';
 
-const mocks = vi.hoisted(() => ({ pickFiles: vi.fn(), persist: vi.fn() }));
+const mocks = vi.hoisted(() => ({ pickFiles: vi.fn(), persist: vi.fn(), resolveContext: vi.fn(), scheduleClips: vi.fn() }));
+
+vi.mock('../useCases/offlineRender/resolveRenderContext', () => ({ resolveRenderContext: mocks.resolveContext }));
+vi.mock('../useCases/offlineRender/scheduleTrackClips', () => ({ scheduleTrackClips: mocks.scheduleClips }));
+
+// The harness does not forward AudioWorkletNode processorOptions to its processor constructor.
+vi.mock('../transformers/resolveProcessorWasmModule', () => ({ resolveProcessorWasmModule: () => wasmModule }));
+vi.mock('#/infra/audioWorklet/workletInitShared', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/infra/audioWorklet/workletInitShared')>()),
+    fetchWasmModule: async () => ({ module: wasmModule, commit() {}, release() {} }),
+}));
 
 vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
@@ -62,35 +75,57 @@ function captureFile(name: string, swap: boolean): File {
     return new File([JSON.stringify(document)], name, { type: 'application/json' });
 }
 
-function render(instance: GrinderInstance, memory: WebAssembly.Memory): number[] {
-    const samples: number[] = [];
-    for (let block = 0; block < WARMUP_BLOCKS + SIGNAL_BLOCKS; block++) {
-        const left = new Float32Array(memory.buffer, instance.get_input_left_ptr(), BLOCK);
-        const right = new Float32Array(memory.buffer, instance.get_input_right_ptr(), BLOCK);
-        for (let frame = 0; frame < BLOCK; frame++) {
-            const time = (block * BLOCK + frame) / RATE;
-            const sample = 0.04 * Math.sin(2 * Math.PI * 173 * time) + 0.02 * Math.sin(2 * Math.PI * 431 * time);
-            left[frame] = sample;
-            right[frame] = sample;
+const wasmModule = new WebAssembly.Module(readFileSync(resolve('public/wasm/daw-dsp/daw_dsp_bg.wasm')));
+const harness = createNullTestRenderHarness();
+
+async function render(parameters: Record<string, number>) {
+    const track = {
+        ...createTrack({ id: 'guitar', name: 'Guitar', kind: 'audio', withoutDefaultDevice: true }),
+        gain: 1,
+        devices: [{ id: 'amp', name: 'Grinder', type: 'grinder', bypassed: false, parameterValues: parameters }],
+    };
+    mocks.resolveContext.mockReturnValue({
+        tracks: { tracks: [track] },
+        midi: {},
+        transport: null,
+        defaultTempo: 120,
+        changes: [],
+        durationSeconds: (WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK / RATE,
+        projectMidiEvents: vi.fn(),
+        selectMidiEventProbability: vi.fn(() => true),
+        projectChordPitch: ({ pitch }: { pitch: number }) => pitch,
+        projectPpqEndpoints: vi.fn(),
+        resolveTempoAtBeat: ({ defaultTempo }: { defaultTempo: number }) => defaultTempo,
+        processYeastMidi: vi.fn(),
+    });
+    mocks.scheduleClips.mockImplementation(
+        (args: { offlineCtx: HarnessRenderContext; trackInputNode: unknown }) => {
+            const samples = Float32Array.from({ length: (WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK }, (_, frame) => {
+                const time = frame / RATE;
+                return 0.04 * Math.sin(2 * Math.PI * 173 * time) + 0.02 * Math.sin(2 * Math.PI * 431 * time);
+            });
+            args.offlineCtx.createSignalSource({ left: samples, right: samples }).connect(args.trackInputNode);
+            return Promise.resolve();
         }
-        const pointer = instance.process(BLOCK);
-        const output = new Float32Array(memory.buffer, pointer, BLOCK);
-        for (const sample of output) {
-            expect(Number.isFinite(sample)).toBe(true);
-            if (block >= WARMUP_BLOCKS) {
-                samples.push(sample);
-            }
-        }
-    }
-    return samples;
+    );
+    const { renderOffline } = await import('../useCases/renderOffline');
+    return renderOffline({
+        durationBeats: ((WARMUP_BLOCKS + SIGNAL_BLOCKS) * BLOCK / RATE) * 2,
+        sampleRate: RATE,
+        onWarning: (message) => { throw new Error(message); },
+    });
 }
 
 describe('Grinder imported capture offline PCM', () => {
     it('renders distinct full models even when their scalar profiles match', async () => {
         const previousLibrary = grinderNeuralLibraryStore.value;
         const previousStore = grinderStore.value;
-        const wasm = initSync({ module: shippedWasmModule('/wasm/daw-dsp/daw_dsp_bg.wasm') });
-        const instances: GrinderInstance[] = [];
+        harness.installWorkletGlobals({ sampleRate: RATE });
+        vi.stubGlobal('AudioWorkletNode', harness.AudioWorkletNode);
+        vi.stubGlobal('OfflineAudioContext', harness.OfflineAudioContext);
+        await importWorkletProcessor('metering-processor');
+        await importWorkletProcessor('grinder-processor');
+        configureDeviceRuntimeSink();
         try {
             grinderNeuralLibraryStore.set({ ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, hydrated: true, entries: [] });
             mocks.pickFiles.mockResolvedValueOnce([captureFile('a.nam', false), captureFile('b.nam', true)]);
@@ -107,19 +142,16 @@ describe('Grinder imported capture offline PCM', () => {
                 ...second.profile, model: null, modelDigest: null,
             });
 
-            const outputs: number[][] = [];
+            const outputs: Float32Array[] = [];
             for (const entry of [first, second]) {
                 const parameters: Record<string, number> = {};
-                let selectedPatch: unknown;
                 injectDependencies(loadGrinderPatchWithAudio, {
                     getAllTracks: () => [],
                     resolveEligibleDeviceWriteTarget: () => ({ status: 'eligible', trackId: 'guitar', deviceId: 'amp' }),
                     updateDeviceParam: (_track: string, _device: string, key: string, value: number) => {
                         parameters[key] = value;
                     },
-                    updateDevicePatch: (_track: string, _device: string, patch: Record<string, unknown>) => {
-                        selectedPatch = patch;
-                    },
+                    updateDevicePatch: () => {},
                     persistDeviceParam: () => {},
                 });
                 const preset = GRINDER_PRESETS[0];
@@ -133,45 +165,13 @@ describe('Grinder imported capture offline PCM', () => {
                     neuralModelSource: 'imported',
                     neuralModelProfile: entry.profile,
                 });
-                function compilePatch(patch: unknown) {
-                    const result = compileRuntimeGrinderNeuralPatch({
-                        schemaVersion: 1,
-                        command: 'apply-grinder-neural-patch',
-                        target: { trackId: 'guitar', deviceId: 'amp', deviceType: 'grinder' },
-                        patch,
-                        correlation: { workletGeneration: 1, controlSequence: 1 },
-                        scheduling: { targetFrame: null, deadlineFrame: null },
-                    });
-                    if (result.status !== 'compiled') {
-                        throw new Error(result.reason);
-                    }
-                    return result.patch.patch;
+                const buffer = await render(parameters);
+                const samples = buffer.getChannelData(0).slice(WARMUP_BLOCKS * BLOCK);
+                expect(samples.length).toBeGreaterThan(0);
+                for (const sample of samples) {
+                    expect(Number.isFinite(sample)).toBe(true);
                 }
-                const selected = compilePatch(selectedPatch);
-                if (selected.neuralModelMode !== 'imported' || !selected.modelJson) {
-                    throw new Error('Selected capture has no model');
-                }
-
-                const instance = new GrinderInstance(RATE);
-                instances.push(instance);
-                for (const [key, value] of Object.entries(parameters)) {
-                    instance.set_param(key, value);
-                }
-                await prepareOfflineGrinder({
-                    deviceId: 'amp',
-                    captured: { parameterValues: parameters },
-                    applyPatch: (patch) => {
-                        const compiled = compilePatch(patch);
-                        if (compiled.neuralModelMode !== 'imported') {
-                            throw new Error('Offline capture is not imported');
-                        }
-                        expect(compiled.modelJson).toBe(selected.modelJson);
-                        applyNeuralPatch(instance, compiled, { current: null });
-                    },
-                });
-                expect(instance.has_loaded_neural_model()).toBe(true);
-                outputs.push(render(instance, wasm.memory));
-                expect(instance.get_neural_warmup_progress()).toBe(1);
+                outputs.push(samples);
             }
             const [a, b] = outputs;
             if (!a || !b) {
@@ -182,9 +182,7 @@ describe('Grinder imported capture offline PCM', () => {
             expect(energy).toBeGreaterThan(0);
             expect(difference).toBeGreaterThan(1e-12);
         } finally {
-            for (const instance of instances) {
-                instance.free();
-            }
+            vi.unstubAllGlobals();
             grinderNeuralLibraryStore.set(previousLibrary);
             grinderStore.set(previousStore);
         }
