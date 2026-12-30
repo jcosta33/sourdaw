@@ -711,10 +711,7 @@ describe('Yeast processor edit admission and replay', () => {
             ];
         }
         const result = await executeAppActionBatch(
-            [
-                { type: 'addYeastProcessor', payload: { ...address, type: 'arpeggiator', name: 'New Arp' } },
-                ...edits,
-            ],
+            [{ type: 'addYeastProcessor', payload: { ...address, type: 'arpeggiator', name: 'New Arp' } }, ...edits],
             PLAIN_OPTIONS
         );
         expect(result.status).toBe('committed');
