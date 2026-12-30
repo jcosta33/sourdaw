@@ -34,7 +34,13 @@ import {
     setProjectIdentityTransitionDependencies,
 } from '#/modules/Project/useCases';
 
-import { readAudioEngine, renderOffline } from '../../useCases';
+import {
+    clearRuntimeCachedAudioBuffers,
+    getCachedAudioBuffer,
+    readAudioEngine,
+    renderOffline,
+    restoreCachedAudioBuffersFromIdb,
+} from '../../useCases';
 
 const RATE = 48_000;
 const FRAMES = 24_000;
@@ -190,15 +196,35 @@ describe('Bacteria saved crossover audio', () => {
         }
         const projectBytes = new TextEncoder().encode(JSON.stringify(built.data));
         const disk: unknown = JSON.parse(new TextDecoder().decode(projectBytes));
+        const originalTone = makeTone();
         expect(
             await applyImportedProjectData({
                 data: disk,
-                decodedAudioBuffers: { [BUFFER_ID]: makeTone() },
+                decodedAudioBuffers: { [BUFFER_ID]: originalTone },
                 outgoingProject: 'discard',
             })
         ).toBe(true);
         expect(projectStore.value?.projectId).toBe(built.data.meta.projectId);
         expect(projectStore.value?.identityPersistencePending).not.toBe(true);
+        await clearRuntimeCachedAudioBuffers();
+        expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBeNull();
+        expect(
+            await restoreCachedAudioBuffersFromIdb({
+                audioContext: createMockAudioContext(),
+                bufferIds: [BUFFER_ID],
+            })
+        ).toBe(1);
+        const restoredTone = getCachedAudioBuffer({ bufferId: BUFFER_ID });
+        if (!restoredTone) {
+            throw new Error('Stored synthetic audio did not reopen');
+        }
+        expect(restoredTone.numberOfChannels).toBe(originalTone.numberOfChannels);
+        expect(restoredTone.length).toBe(originalTone.length);
+        expect(restoredTone.sampleRate).toBe(originalTone.sampleRate);
+        for (let channel = 0; channel < originalTone.numberOfChannels; channel++) {
+            const expected = originalTone.getChannelData(channel);
+            expect(restoredTone.getChannelData(channel).every((sample, frame) => sample === expected[frame])).toBe(true);
+        }
         const tracks = trackStore.value?.tracks;
         if (!tracks) {
             throw new Error('Project did not reopen');
