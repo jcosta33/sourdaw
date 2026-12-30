@@ -1,8 +1,14 @@
+import { getSidechainTargetCapability } from '#/modules/AudioEngine/useCases';
+import { addSidechainRouteSnapshot } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerAfterCommit, type HandlerValidationContext } from '#/utils/handlerContract';
+import { runAllAsyncEffects } from '#/utils/runEffects';
 import { valuesEqual } from '#/utils/structuralEquality';
 
+import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { captureDeviceHistoryCommitValidation } from '../../useCases/device/captureDeviceHistoryCommitValidation';
+import { captureDeviceSidechainHistory } from '../../useCases/device/captureDeviceSidechainHistory';
+import { getDeviceSidechainRoutes } from '../../useCases/device/getDeviceSidechainRoutes';
 import { restoreDevice } from '../../useCases/device/restoreDevice';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
@@ -45,7 +51,12 @@ function restoreDeviceGuardMatches(action: RestoreDeviceAction, context?: Handle
 function captureRestoreValidation(action: RestoreDeviceAction, context?: HandlerValidationContext) {
     const rebind = context?.rebindDeviceHistory;
     const { removedOwner, trackId, deviceSnapshot } = action.payload;
-    if (!rebind || !removedOwner || context.executionMode === 'isolated-preview') {
+    if (
+        !rebind ||
+        !removedOwner ||
+        action.payload.sidechainRouteSnapshots !== undefined ||
+        context.executionMode === 'isolated-preview'
+    ) {
         return undefined;
     }
     const target = { trackId, deviceId: deviceSnapshot.id };
@@ -86,9 +97,42 @@ export const handleRestoreDevice = createHandler<'restoreDevice'>({
         if (!restoreDeviceGuardMatches(action)) {
             return { status: 'conflict' };
         }
-        const commitValidation = captureRestoreValidation(action, context);
+        let commitValidation = captureRestoreValidation(action, context);
         if (commitValidation === null) {
             return { status: 'conflict', reason: 'The recorded Grinder restoration owner changed.' };
+        }
+        const routes = action.payload.sidechainRouteSnapshots;
+        const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
+        if (routes !== undefined) {
+            if (
+                getSidechainTargetCapability(action.payload.deviceSnapshot.type) === null ||
+                getDeviceSidechainRoutes(action.payload.deviceSnapshot.id).length !== 0 ||
+                routes.some(
+                    (route) =>
+                        route.targetTrackId !== action.payload.trackId ||
+                        route.targetDeviceId !== action.payload.deviceSnapshot.id
+                ) ||
+                new Set(routes.map((route) => route.id)).size !== routes.length
+            ) {
+                return { status: 'conflict' };
+            }
+            const target = {
+                trackId: action.payload.trackId,
+                deviceId: action.payload.deviceSnapshot.id,
+            };
+            const { removedOwner } = action.payload;
+            const rebind = context?.rebindDeviceHistory;
+            const restoresMissingTrack =
+                context?.replaysRecordedHistory === true &&
+                context.actions
+                    .slice(0, context.actionIndex)
+                    .some((prior) => prior.type === 'restoreTrack' && prior.payload.trackId === target.trackId);
+            commitValidation = captureDeviceSidechainHistory(target)(
+                removedOwner && rebind ? { previous: removedOwner, rebind, restoresMissingTrack } : undefined
+            );
+            if (commitValidation === null) {
+                return { status: 'conflict' };
+            }
         }
         const missingEarlierSiblingCount = batchRestoreDevices.filter(
             (candidate) =>
@@ -112,6 +156,27 @@ export const handleRestoreDevice = createHandler<'restoreDevice'>({
         );
         if (outcome === 'conflict') {
             return { status: 'conflict' };
+        }
+        if (routes !== undefined) {
+            const sidechainEffects: HandlerAfterCommit[] = [];
+            for (const route of routes) {
+                const restoration = addSidechainRouteSnapshot(route);
+                if (restoration.status !== 'written') {
+                    return { status: 'conflict' };
+                }
+                if (restoration.afterCommit) {
+                    sidechainEffects.push(restoration.afterCommit);
+                }
+            }
+            const finalizeDevice = forgettingDiscardedPluginStates(context?.undoEntryId, outcome.afterCommit);
+            return {
+                status: outcome.outcome,
+                commitValidation,
+                afterCommit: () =>
+                    runAllAsyncEffects([finalizeDevice, ...sidechainEffects].map(runtimeAuthority.guard)),
+                afterAmbiguousCommit: () =>
+                    runAllAsyncEffects([outcome.afterAmbiguousCommit, ...sidechainEffects].map(runtimeAuthority.guard)),
+            };
         }
         return {
             status: outcome.outcome,

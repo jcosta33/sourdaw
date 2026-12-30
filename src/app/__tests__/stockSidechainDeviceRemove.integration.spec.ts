@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { executeRemoveDeviceAction } from '#/modules/Arrangement/useCases';
-import { executeAppAction, redo, undo } from '#/modules/Command/useCases';
-import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { undoStore } from '#/modules/Command/stores';
+import { executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
+import { getCrdtDoc, mutateCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
@@ -101,6 +102,45 @@ function observeDocument(document: Root) {
     };
 }
 
+async function seedStockRoutes() {
+    for (const id of [targetTrackId, ...routes.map((route) => route.sourceTrackId)]) {
+        await executeAppAction({
+            type: 'addTrack',
+            payload: { id, kind: 'audio', initialAlternativeId: `${id}-alternative` },
+        });
+    }
+    for (const deviceId of [removedDeviceId, retainedDeviceId]) {
+        await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId: targetTrackId, deviceId, deviceType: 'builtin-sidechain-compressor' },
+        });
+    }
+    for (const route of routes) {
+        const { id, ...payload } = route;
+        await executeAppAction({ type: 'addSidechainRoute', payload: { ...payload, routeId: id } });
+    }
+    flushAutomergeStorageWrites();
+    const originalDevices = structuredClone(targetDevices(root()));
+    expect(originalDevices.map((device) => device.id)).toEqual([removedDeviceId, retainedDeviceId]);
+    expectState(originalDevices, routes);
+    return originalDevices;
+}
+
+function expectTargetTrackRemoved() {
+    flushAutomergeStorageWrites();
+    expect(pendingWriteCount()).toBe(0);
+    const live = root();
+    const saved = Automerge.load<Root>(Automerge.save(live));
+    for (const document of [live, saved]) {
+        expect(document.tracks.tracks.some((track) => track.id === targetTrackId)).toBe(false);
+        expect(sidechainRows(document)).toEqual([]);
+        expectValidDocument(document);
+    }
+    reprojectFromDocument();
+    expect(trackStore.value?.tracks).toEqual(root().tracks.tracks);
+    expect(sidechainStore.value?.routes).toEqual([]);
+}
+
 describe('stock sidechain target device removal', () => {
     beforeEach(bootWalkProject);
     afterEach(() => {
@@ -109,26 +149,7 @@ describe('stock sidechain target device removal', () => {
     });
 
     it('removes only the target route and restores its exact device and route through Undo and Redo', async () => {
-        for (const id of [targetTrackId, ...routes.map((route) => route.sourceTrackId)]) {
-            await executeAppAction({
-                type: 'addTrack',
-                payload: { id, kind: 'audio', initialAlternativeId: `${id}-alternative` },
-            });
-        }
-        for (const deviceId of [removedDeviceId, retainedDeviceId]) {
-            await executeAppAction({
-                type: 'addDevice',
-                payload: { trackId: targetTrackId, deviceId, deviceType: 'builtin-sidechain-compressor' },
-            });
-        }
-        for (const route of routes) {
-            const { id, ...payload } = route;
-            await executeAppAction({ type: 'addSidechainRoute', payload: { ...payload, routeId: id } });
-        }
-        flushAutomergeStorageWrites();
-        const originalDevices = structuredClone(targetDevices(root()));
-        expect(originalDevices.map((device) => device.id)).toEqual([removedDeviceId, retainedDeviceId]);
-        expectState(originalDevices, routes);
+        const originalDevices = await seedStockRoutes();
 
         await executeRemoveDeviceAction(removedDeviceId);
         flushAutomergeStorageWrites();
@@ -145,5 +166,178 @@ describe('stock sidechain target device removal', () => {
 
         await redo();
         expectState(retainedDevices, retainedRoutes);
+    });
+
+    it('captures the cleared prefix in grouped device removal and replays the whole group', async () => {
+        const originalDevices = await seedStockRoutes();
+        const cleared = routes[0]!;
+        const { id, ...payload } = cleared;
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeSidechainRoute', payload: { ...payload, routeId: id } },
+                { type: 'removeDevice', payload: { deviceId: removedDeviceId } },
+            ],
+            { groupId: 'clear-then-remove-stock-device' }
+        );
+        expect(result.status).toBe('committed');
+        const entry = undoStore.value?.past.at(-1);
+        expect(entry?.kind === 'action' && entry.inverseAction).toMatchObject({
+            type: 'restoreDevice',
+            payload: { sidechainRouteSnapshots: [] },
+        });
+        const retainedDevices = originalDevices.filter((device) => device.id === retainedDeviceId);
+        const retainedRoutes = routes.filter((route) => route.targetDeviceId === retainedDeviceId);
+        expectState(retainedDevices, retainedRoutes);
+
+        await undo();
+        expectState(originalDevices, routes);
+
+        await redo();
+        expectState(retainedDevices, retainedRoutes);
+    });
+
+    it('captures device removal before grouped track removal and restores each route once', async () => {
+        const originalDevices = await seedStockRoutes();
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeDevice', payload: { deviceId: removedDeviceId } },
+                { type: 'removeTrack', payload: { trackId: targetTrackId } },
+            ],
+            { groupId: 'remove-stock-device-then-track' }
+        );
+        expect(result.status).toBe('committed');
+        const entry = undoStore.value?.past.at(-1);
+        expect(entry?.kind === 'action' && entry.inverseAction).toMatchObject({
+            type: 'restoreTrack',
+            payload: { sidechainRouteSnapshots: routes.filter((route) => route.targetDeviceId === retainedDeviceId) },
+        });
+        expectTargetTrackRemoved();
+
+        await undo();
+        expectState(originalDevices, routes);
+
+        await redo();
+        expectTargetTrackRemoved();
+    });
+
+    it('captures a newly added route before grouped removal without restoring it before the group', async () => {
+        const originalDevices = await seedStockRoutes();
+        const { id, ...payload } = routes[0]!;
+        await executeAppAction({ type: 'removeSidechainRoute', payload: { ...payload, routeId: id } });
+        const retainedRoutes = routes.filter((route) => route.targetDeviceId === retainedDeviceId);
+        expectState(originalDevices, retainedRoutes);
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'addSidechainRoute', payload: { ...payload, routeId: id } },
+                { type: 'removeDevice', payload: { deviceId: removedDeviceId } },
+            ],
+            { groupId: 'add-stock-route-then-remove-device' }
+        );
+        expect(result.status).toBe('committed');
+        const entry = undoStore.value?.past.at(-1);
+        expect(entry?.kind === 'action' && entry.inverseAction).toMatchObject({
+            type: 'restoreDevice',
+            payload: { sidechainRouteSnapshots: [routes[0]] },
+        });
+        const retainedDevices = originalDevices.filter((device) => device.id === retainedDeviceId);
+        expectState(retainedDevices, retainedRoutes);
+
+        await undo();
+        expectState(originalDevices, retainedRoutes);
+
+        await redo();
+        expectState(retainedDevices, retainedRoutes);
+    });
+
+    it.each([false, true])('preserves peer route edits when Redo captured an empty roster: %s', async (empty) => {
+        const originalDevices = await seedStockRoutes();
+        const removedRoute = routes[0]!;
+        if (empty) {
+            const { id, ...payload } = removedRoute;
+            await executeAppAction({ type: 'removeSidechainRoute', payload: { ...payload, routeId: id } });
+        }
+        await executeRemoveDeviceAction(removedDeviceId);
+        await undo();
+        const future = structuredClone(undoStore.value?.future);
+        mutateCrdtDoc<Root>({
+            id: 'root',
+            changeFn: (document) => {
+                const peerRoute = { ...removedRoute, gain: 0.62 };
+                const index = document.sidechainRoutes.routes.findIndex((route) => route.id === removedRoute.id);
+                if (empty) {
+                    expect(index).toBe(-1);
+                    document.sidechainRoutes.routes.push(peerRoute);
+                } else {
+                    expect(index).toBeGreaterThanOrEqual(0);
+                    document.sidechainRoutes.routes[index] = peerRoute;
+                }
+            },
+        });
+        reprojectFromDocument();
+        const peerRoutes = routes.map((route) => (route.id === removedRoute.id ? { ...route, gain: 0.62 } : route));
+        expectState(originalDevices, peerRoutes);
+
+        await redo({ stepOverConflicts: false });
+        expectState(originalDevices, peerRoutes);
+        expect(undoStore.value?.future).toEqual(future);
+    });
+
+    it('keeps an ordinary unkeyed device inverse compatible without sidechain snapshot data', async () => {
+        await seedStockRoutes();
+        const deviceId = 'ordinary-unkeyed-gain';
+        await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId: targetTrackId, deviceId, deviceType: 'builtin-gain' },
+        });
+        const originalDevices = structuredClone(targetDevices(root()));
+        expectState(originalDevices, routes);
+        await executeRemoveDeviceAction(deviceId);
+        const entry = undoStore.value?.past.at(-1);
+        expect(entry?.kind === 'action' && entry.inverseAction).toMatchObject({ type: 'restoreDevice' });
+        if (entry?.kind !== 'action' || entry.inverseAction?.type !== 'restoreDevice') {
+            throw new Error('Expected the ordinary device removal inverse');
+        }
+        expect(entry.inverseAction.payload).not.toHaveProperty('sidechainRouteSnapshots');
+        expectState(originalDevices.filter((device) => device.id !== deviceId), routes);
+
+        await undo();
+        expectState(originalDevices, routes);
+
+        await redo();
+        expectState(originalDevices.filter((device) => device.id !== deviceId), routes);
+    });
+
+    it('refuses Redo when a peer replaces the restored compressor under the same device id', async () => {
+        const originalDevices = await seedStockRoutes();
+        await executeRemoveDeviceAction(removedDeviceId);
+        await undo();
+        expectState(originalDevices, routes);
+        const future = structuredClone(undoStore.value?.future);
+        const peerDevices = originalDevices.map((device) => {
+            if (device.id !== removedDeviceId) {
+                return device;
+            }
+            return { ...device, parameterValues: { ...device.parameterValues, threshold: -33 } };
+        });
+        mutateCrdtDoc<Root>({
+            id: 'root',
+            changeFn: (document) => {
+                const target = document.tracks.tracks.find((track) => track.id === targetTrackId);
+                const replacement = peerDevices.find((device) => device.id === removedDeviceId);
+                if (!target || !replacement) {
+                    throw new Error('Expected the peer replacement target');
+                }
+                const index = target.devices.findIndex((device) => device.id === removedDeviceId);
+                expect(index).toBeGreaterThanOrEqual(0);
+                target.devices[index] = replacement;
+            },
+        });
+        reprojectFromDocument();
+        expectState(peerDevices, routes);
+
+        await redo({ stepOverConflicts: false });
+        expectState(peerDevices, routes);
+        expect(undoStore.value?.future).toEqual(future);
     });
 });
