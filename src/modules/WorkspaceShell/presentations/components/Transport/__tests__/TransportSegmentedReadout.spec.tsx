@@ -90,7 +90,7 @@ describe('TransportSegmentedReadout', () => {
     it('draws the digits at the light weight of large text, not the key weight', () => {
         const button = renderPosition();
 
-        expect(button).toHaveClass('[font-weight:var(--weight-large)]');
+        expect(button).toHaveClass('font-(weight:--weight-large)');
         expect(button).not.toHaveClass('font-medium');
     });
 
