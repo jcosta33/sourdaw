@@ -17,7 +17,7 @@ export const BLACK_KEY_W = 16;
 export const BLACK_KEY_H_RATIO = 0.62;
 
 /** Number of white keys per octave */
-export const WHITES_PER_OCT = 7;
+const WHITES_PER_OCT = 7;
 /**
  * Number of C octaves displayed (C-1 … C8).
  * C-1 = MIDI 0, C8 = MIDI 108.
@@ -129,6 +129,21 @@ export const KEYBOARD_BLACK_MAP: Record<string, number> = {
     KeyO: 13, // C#+1
     KeyP: 15, // D#+1
 };
+
+/** The character a mapped physical key carries on a US layout. */
+function computerKeyLetter(code: string): string {
+    if (code === 'Semicolon') {
+        return ';';
+    }
+    return code.replaceAll('Key', '');
+}
+
+/** The notes the computer keyboard reaches at an octave, each with the letter of the key that plays it. */
+export function computerKeyLetters(octave: number): ReadonlyMap<number, string> {
+    const rootMidi = (octave + 1) * 12;
+    const mapped = Object.entries({ ...KEYBOARD_WHITE_MAP, ...KEYBOARD_BLACK_MAP });
+    return new Map(mapped.map(([code, semitone]) => [rootMidi + semitone, computerKeyLetter(code)]));
+}
 
 /** Physical-key codes for octave down / up (Z / X). */
 export const OCTAVE_DOWN_CODE = 'KeyZ';

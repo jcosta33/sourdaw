@@ -140,7 +140,7 @@ const railOwner = (name: string, source: string, fill: string): RailOwner => ({
 const railOwners: RailOwner[] = [
     railOwner('shared slider', '', 'patina'),
     railOwner('Hammond drawbar', hammondSource, 'peach'),
-    railOwner('virtual keyboard velocity', keyboardSource, 'lavender'),
+    railOwner('virtual keyboard velocity', keyboardSource, 'patina'),
 ];
 
 const themedContrast = (theme: Theme, top: string, under: string): number => {
@@ -225,9 +225,9 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
     it.each([
         { ...railOwners[0]!, axis: 'horizontal', inset: 'mx-0.5' },
         { ...railOwners[1]!, axis: 'vertical', inset: 'my-1' },
-        { ...railOwners[2]!, axis: 'horizontal', inset: 'mx-0' },
+        { ...railOwners[2]!, axis: 'horizontal', inset: 'mx-0.5' },
     ])('should end the $name track where its cap stops', ({ track, axis, inset }) => {
-        // Half of what the thumb box is wider than the 12px cap: 16px, 20px and 12px boxes.
+        // Half of what the thumb box is wider than the 12px cap: 16px and 20px boxes.
         const insets = classTokens(track).filter((name) => name.startsWith(`data-[orientation=${axis}]:m`));
         expect(insets).toEqual([`data-[orientation=${axis}]:${inset}`]);
     });

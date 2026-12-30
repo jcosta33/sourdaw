@@ -134,6 +134,11 @@ function hexFromOklab(level: number, green: number, blue: number): string {
     return `#${channels.join('')}`;
 }
 
+/** The OKLab lightness of a colour, the `l` that `oklch(from …)` reads. */
+export function lightnessOf(hex: string): number {
+    return oklab(hex)[0];
+}
+
 /** The OKLCH hue of a colour, in degrees. */
 export function hueOf(hex: string): number {
     const [, a, b] = oklab(hex);
