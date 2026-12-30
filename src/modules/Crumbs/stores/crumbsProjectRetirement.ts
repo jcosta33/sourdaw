@@ -42,8 +42,14 @@ export function releaseCrumbsProjectRetirementPending(owner: symbol): void {
     notifyChangeWaiters();
 }
 
+/**
+ * Cancel a pending retirement whose owner will never project. Draining the set
+ * cancels waiting loads; another pending owner still owes the projection.
+ */
 export function cancelCrumbsProjectRetirementPending(owner: symbol): void {
-    pendingRetirementOwners.delete(owner);
+    if (!pendingRetirementOwners.delete(owner)) {
+        return;
+    }
     if (pendingRetirementOwners.size === 0) {
         retirementGeneration += 1;
     }
