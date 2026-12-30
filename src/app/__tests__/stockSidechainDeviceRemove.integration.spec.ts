@@ -7,7 +7,13 @@ import { executeRemoveDeviceAction } from '#/modules/Arrangement/useCases';
 import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
-import { captureProjectRootIdentity, getCrdtDoc, mutateCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectRootIdentity,
+    getCrdtDoc,
+    mutateCrdtDoc,
+    projectCrdtToStores,
+    replaceCrdtDocInLineage,
+} from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 
 import { captureAgentProjectInspectionState } from '../captureCommandBatchPreflightState';
@@ -430,6 +436,168 @@ describe('stock sidechain target device removal', () => {
             savedDeviceObjectId: peerObjectId,
             history,
         });
+    });
+
+    it('preserves peer source deletion between stock Restore staging and commit', async () => {
+        const originalDevices = await seedStockRoutes();
+        await expect(executeRemoveDeviceAction(removedDeviceId)).resolves.toEqual({ status: 'applied' });
+        const retainedDevices = originalDevices.filter((device) => device.id === retainedDeviceId);
+        const retainedRoutes = routes.filter((route) => route.targetDeviceId === retainedDeviceId);
+        expectState(retainedDevices, retainedRoutes);
+        const history = structuredClone(undoHistoryStore.value);
+        const rootIdentity = captureProjectRootIdentity();
+        const trace: string[] = [];
+
+        function evidence(document: Root) {
+            return {
+                ...observeDocument(document),
+                tracks: structuredClone(document.tracks.tracks),
+                sourcePresent: document.tracks.tracks.some((track) => track.id === 'stock-key-remove'),
+            };
+        }
+        type PeerOutcome =
+            | {
+                  status: 'applied';
+                  before: ReturnType<typeof evidence>;
+                  after: ReturnType<typeof evidence>;
+                  stagedDevices: ReturnType<typeof targetDevices> | undefined;
+                  stagedRoutes: typeof routes | undefined;
+                  localActor: string;
+                  peerActor: string;
+                  rootIdentity: ReturnType<typeof captureProjectRootIdentity>;
+              }
+            | { status: 'failed'; error: unknown };
+        const pendingPeer: { work?: Promise<PeerOutcome> } = {};
+        const offers: ReturnType<typeof evidence>[] = [];
+        const engine = readAudioEngine();
+        const wire = engine.wireSidechainRoute.bind(engine);
+        vi.spyOn(engine, 'wireSidechainRoute').mockImplementation((...args) => {
+            if (args[2] === removedDeviceId) {
+                trace.push('route-offered');
+                offers.push(evidence(root()));
+            }
+            wire(...args);
+        });
+        const stopWatching = sidechainStore.subscribe(() => {
+            if (pendingPeer.work) {
+                return;
+            }
+            const staged = sidechainStore.value?.routes.some((route) => route.id === 'stock-route-remove');
+            const before = evidence(root());
+            if (!staged || before.routes.some((route) => route.id === 'stock-route-remove')) {
+                return;
+            }
+            if (before.devices.some((device) => device.id === removedDeviceId)) {
+                return;
+            }
+            const stagedTrack = trackStore.value?.tracks.find((track) => track.id === targetTrackId);
+            const stagedDevices = structuredClone(stagedTrack?.devices);
+            const stagedRoutes = structuredClone(
+                sidechainStore.value?.routes.toSorted((left, right) => left.id.localeCompare(right.id))
+            );
+            trace.push('restore-staged');
+            pendingPeer.work = new Promise<PeerOutcome>((resolve) => {
+                queueMicrotask(() => {
+                    try {
+                        const document = root();
+                        const current = evidence(document);
+                        if (
+                            current.devices.some((device) => device.id === removedDeviceId) ||
+                            current.routes.some((route) => route.id === 'stock-route-remove')
+                        ) {
+                            throw new Error('Restore committed before the staged peer deletion');
+                        }
+                        const peer = Automerge.change(
+                            Automerge.clone(document, { actor: 'a1'.repeat(16) }),
+                            (draft) => {
+                                const index = draft.tracks.tracks.findIndex((track) => track.id === 'stock-key-remove');
+                                if (index < 0) {
+                                    throw new Error('Expected the unreferenced peer source track');
+                                }
+                                draft.tracks.tracks.splice(index, 1);
+                            }
+                        );
+                        const merged = Automerge.merge(Automerge.clone(document), peer);
+                        replaceCrdtDocInLineage({ id: 'root', doc: merged });
+                        projectCrdtToStores();
+                        trace.push('peer-applied');
+                        resolve({
+                            status: 'applied',
+                            before: current,
+                            after: evidence(root()),
+                            stagedDevices,
+                            stagedRoutes,
+                            localActor: Automerge.getActorId(document),
+                            peerActor: Automerge.getActorId(peer),
+                            rootIdentity: captureProjectRootIdentity(),
+                        });
+                    } catch (error) {
+                        trace.push('peer-failed');
+                        resolve({ status: 'failed', error });
+                    }
+                });
+            });
+        });
+
+        try {
+            const result = await undo({
+                stepOverConflicts: false,
+                onCommitted: () => trace.push('undo-committed'),
+            });
+            const work = pendingPeer.work;
+            if (!work) {
+                throw new Error(`Undo did not expose an uncommitted staged route: ${trace.join(', ')}`);
+            }
+            const peer = await work;
+            if (peer.status === 'failed') {
+                throw peer.error;
+            }
+            expect(trace.slice(0, 2)).toEqual(['restore-staged', 'peer-applied']);
+            expect(peer.peerActor).not.toBe(peer.localActor);
+            expect(peer.rootIdentity).toBe(rootIdentity);
+            expect(peer.stagedDevices).toEqual(originalDevices);
+            expect(peer.stagedRoutes).toEqual(routes);
+            expect(peer.before).toMatchObject({
+                devices: retainedDevices,
+                routes: retainedRoutes,
+                sourcePresent: true,
+                audioGraphValid: true,
+                projectInvariantsValid: true,
+            });
+            const expected = {
+                ...peer.before,
+                tracks: peer.before.tracks.filter((track) => track.id !== 'stock-key-remove'),
+                sourcePresent: false,
+            };
+            expect(peer.after).toEqual(expected);
+
+            flushAutomergeStorageWrites();
+            expect(pendingWriteCount()).toBe(0);
+            const saved = Automerge.load<Root>(Automerge.save(root()));
+            const afterUndo = {
+                live: evidence(root()),
+                saved: evidence(saved),
+                projectedTracks: structuredClone(trackStore.value?.tracks),
+                projectedRoutes: structuredClone(sidechainStore.value?.routes),
+                history: structuredClone(undoHistoryStore.value),
+                headConsumed: result.headConsumed,
+                offers,
+            };
+            expect(afterUndo).toEqual({
+                live: expected,
+                saved: expected,
+                projectedTracks: expected.tracks,
+                projectedRoutes: retainedRoutes,
+                history,
+                headConsumed: false,
+                offers: [],
+            });
+        } finally {
+            stopWatching();
+            if (pendingPeer.work) {
+                await pendingPeer.work;
+            }
+        }
     });
 
     it.each([false, true])('preserves peer route edits when Redo captured an empty roster: %s', async (empty) => {
