@@ -38,15 +38,15 @@ function extractRustTemplate(source: string, pattern: RegExp, description: strin
 }
 
 function renderRustFormat(template: string, values: Record<string, string | number>): string {
-    return template.replace(/\{(\w+)(?::#x|:x)?\}/g, (placeholder, name: string) => {
+    return template.replace(/\{(\w+)(:#x|:x)?\}/g, (placeholder, name: string, format: string | undefined) => {
         const value = values[name];
         if (value === undefined) {
             throw new Error(`missing value for ${placeholder}`);
         }
-        if (placeholder.endsWith(':#x')) {
+        if (format === ':#x') {
             return `0x${Number(value).toString(16)}`;
         }
-        if (placeholder.endsWith(':x')) {
+        if (format === ':x') {
             return Number(value).toString(16);
         }
         return String(value);
@@ -60,7 +60,7 @@ function renderReportedLine(template: string, values: Record<string, string | nu
 }
 
 describe('packaged harness plugin report contract', () => {
-    it('uses the editor size the Rust editor reports', () => {
+    it('matches the Rust editor size constants', () => {
         const width = captureMatch(guiSource, /const EDITOR_WIDTH:\s*u16\s*=\s*(\d+);/, 'EDITOR_WIDTH');
         const height = captureMatch(guiSource, /const EDITOR_HEIGHT:\s*u16\s*=\s*(\d+);/, 'EDITOR_HEIGHT');
 

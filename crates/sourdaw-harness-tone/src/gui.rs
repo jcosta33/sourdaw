@@ -482,3 +482,20 @@ pub(crate) static GUI: clap_plugin_gui = clap_plugin_gui {
     show: Some(show),
     hide: Some(hide),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_size_reports_the_editor_dimensions() {
+        let mut width = 0;
+        let mut height = 0;
+        // SAFETY: `width` and `height` are live writable out-parameters, and
+        // `get_size` ignores the plugin pointer.
+        let reported = unsafe { get_size(ptr::null(), &mut width, &mut height) };
+
+        assert!(reported);
+        assert_eq!((width, height), (u32::from(EDITOR_WIDTH), u32::from(EDITOR_HEIGHT)));
+    }
+}
