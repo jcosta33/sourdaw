@@ -210,7 +210,7 @@ async function readFloatExport(path: string): Promise<Float32Array[]> {
     expect(wav.channels).toHaveLength(2);
 
     let formatFound = false;
-    for (let offset = 12; offset + 8 <= bytes.length; ) {
+    for (let offset = 12; offset + 8 <= bytes.length;) {
         const size = bytes.readUInt32LE(offset + 4);
         if (bytes.toString('ascii', offset, offset + 4) === 'fmt ') {
             expect(bytes.readUInt16LE(offset + 8), 'IEEE float format').toBe(3);
