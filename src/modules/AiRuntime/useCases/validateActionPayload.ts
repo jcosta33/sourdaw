@@ -64,8 +64,10 @@ export type PayloadValidator<ActionType extends RuntimeActionType> = (
     payload: unknown
 ) => payload is PayloadOf<ActionType>;
 
-type ContributedActionType =
-    (keyof typeof transportTimelinePayloadValidators | keyof typeof trackPanPayloadValidators) & RuntimeActionType;
+type ContributedActionType = (
+    keyof typeof transportTimelinePayloadValidators | keyof typeof trackPanPayloadValidators
+) &
+    RuntimeActionType;
 
 // ── Primitive helpers ───────────────────────────────────────────────────
 
@@ -1277,8 +1279,7 @@ const remainingValidators = {
     // Node view
     toggleNodeView: 'unchecked',
 } as const satisfies {
-    [ActionType in Exclude<RuntimeActionType, ContributedActionType>]:
-        PayloadValidator<ActionType> | 'unchecked';
+    [ActionType in Exclude<RuntimeActionType, ContributedActionType>]: PayloadValidator<ActionType> | 'unchecked';
 };
 
 const transportContribution = transportTimelinePayloadValidators satisfies {
