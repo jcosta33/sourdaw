@@ -96,7 +96,7 @@ describe('Library row waveforms', () => {
 
         visibility.show(true);
 
-        await waitFor(() => expect(waveformOf(/^Sample Shot/)).toHaveClass('text-text-secondary'));
+        await waitFor(() => expect(waveformOf(/^Sample Shot/)).toHaveClass('text-text-tertiary'));
         await waitFor(() => expect(waveformOf(/^Sample Loop/)).toHaveClass('text-lit'));
     });
 });

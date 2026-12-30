@@ -79,7 +79,7 @@ describe('SampleRow — waveform under the name', () => {
     });
 
     it.each([
-        [false, 'text-text-secondary'],
+        [false, 'text-text-tertiary'],
         [true, 'text-lit'],
     ])('draws the peaks under the name, hidden from screen readers (playing: %s)', (isPlaying, ink) => {
         render(<SampleRow sample={createSample()} isPlaying={isPlaying} {...baseProps} peaks={[0.5, 1]} />);

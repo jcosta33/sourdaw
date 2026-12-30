@@ -70,7 +70,7 @@ function RowWaveform({ peaks, playing }: RowWaveformProps): ReactElement {
             aria-hidden="true"
             className={cn(
                 'mt-[3px] block h-3.5 w-full forced-colors:text-[CanvasText]',
-                playing ? 'text-lit' : 'text-text-secondary'
+                playing ? 'text-lit' : 'text-text-tertiary'
             )}
         >
             <path d={outlinePath(peaks, ROW_HEIGHT)} fill="currentColor" />
