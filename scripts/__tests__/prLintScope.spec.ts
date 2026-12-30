@@ -90,7 +90,7 @@ function sortByPath<T extends { path: string }>(records: readonly T[]): T[] {
 function integrationFixture(
     before: Record<string, string | Buffer>,
     after: Record<string, string | Buffer>,
-    { deleted = [] }: { deleted?: readonly string[] } = {}
+    { deleted = [], symlinks = {} }: { deleted?: readonly string[]; symlinks?: Readonly<Record<string, string>> } = {}
 ) {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-pr-lint-'));
     roots.push(root);
@@ -121,6 +121,10 @@ function integrationFixture(
     }
     for (const path of deleted) {
         rmSync(join(root, path));
+    }
+    for (const [path, target] of Object.entries(symlinks)) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        symlinkSync(target, join(root, path));
     }
     const head = commit('candidate');
     git('checkout', '-q', 'main');
@@ -1204,8 +1208,11 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
 
     it('falls back to full lint for a deletion record whose path is an existing symlink', () => {
         const symlinkPath = 'src/helpers/symlinked.ts';
-        const fixture = integrationFixture({ [OTHER]: BEFORE }, { [OTHER]: AFTER });
-        symlinkSync(join(fixture.root, OTHER), join(fixture.root, symlinkPath));
+        const fixture = integrationFixture(
+            { [OTHER]: BEFORE },
+            { [OTHER]: AFTER },
+            { symlinks: { [symlinkPath]: 'other.ts' } }
+        );
         const diff = `D\0${symlinkPath}\0M\0${OTHER}\0`;
         const integration = { ...fixture.integration(), diff };
 
@@ -1234,8 +1241,11 @@ describe('PR product lint scope', { timeout: GIT_PLANNER_CASE_TIMEOUT_MS }, () =
     it('falls back to full lint for a rename destination that is an existing symlink', () => {
         const oldPath = 'src/helpers/oldScore.ts';
         const newPath = 'src/helpers/newScore.ts';
-        const fixture = integrationFixture({ [OTHER]: BEFORE }, { [OTHER]: AFTER });
-        symlinkSync(join(fixture.root, 'missing-target.ts'), join(fixture.root, newPath));
+        const fixture = integrationFixture(
+            { [OTHER]: BEFORE },
+            { [OTHER]: AFTER },
+            { symlinks: { [newPath]: 'missing-target.ts' } }
+        );
         const diff = `R100\0${oldPath}\0${newPath}\0M\0${OTHER}\0`;
         const integration = { ...fixture.integration(), diff };
 
