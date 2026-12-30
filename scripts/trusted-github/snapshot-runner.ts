@@ -143,6 +143,14 @@ export async function executeTrustedSnapshot(
     }
 }
 
+/** A command that exited non-zero has already printed why, so the launcher adds nothing after it. */
+export class TrustedSnapshotExitError extends Error {
+    constructor(status: number) {
+        super(`trusted snapshot failed with exit ${status}`);
+        this.name = 'TrustedSnapshotExitError';
+    }
+}
+
 async function runSnapshotModule(
     entryPath: string,
     runner: string,
@@ -153,6 +161,7 @@ async function runSnapshotModule(
     const source = [
         "import { pathToFileURL } from 'node:url';",
         'const [entryPath, runner, ...args] = process.argv.slice(2);',
+        'try {',
         'const loaded = await import(pathToFileURL(entryPath).href);',
         'const command = Reflect.get(loaded, runner);',
         "if (typeof command !== 'function') throw new Error(`trusted snapshot does not export ${runner}`);",
@@ -161,6 +170,13 @@ async function runSnapshotModule(
         'const result = dependencies === undefined ? await command(args) : await command(args, dependencies);',
         "if (!Number.isSafeInteger(result)) throw new Error('trusted snapshot returned an invalid exit code');",
         'process.exitCode = result;',
+        '} catch (error) {',
+        'console.error(error);',
+        'const [reason] = String(error instanceof Error ? error.message : error).split("\\n");',
+        'process.exitCode = 1;',
+        // Exit once the reason is flushed, so an open handle cannot print after it.
+        `process.stderr.write(${JSON.stringify(`${command} stopped: `)} + reason + "\\n", () => process.exit(1));`,
+        '}',
     ].join('\n');
     const detached = trustedSnapshotRunsDetached(command);
     const child = spawn(
@@ -189,7 +205,7 @@ async function runSnapshotModule(
             throw new Error(`trusted snapshot terminated by ${result.signal ?? 'unknown signal'}`);
         }
         if (result.status !== 0) {
-            throw new Error(`trusted snapshot failed with exit ${result.status}`);
+            throw new TrustedSnapshotExitError(result.status);
         }
         return result.status;
     } finally {
