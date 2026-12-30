@@ -57,7 +57,7 @@ describe('CC lane history controller isolation', () => {
         stopProjectionBridge = setupProjectionBridge();
         projectCrdtToStores({ resetProjections: true });
         clearUndoHistory();
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 144));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 148));
     });
 
     afterEach(() => {

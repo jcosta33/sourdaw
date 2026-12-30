@@ -19,10 +19,19 @@ import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
 import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
 import { useLaneDragSession, type LanePointerPosition } from '../../hooks/useLaneDragSession';
 
-import { beatDraggedBy, laneYForValue, valueFromLaneY } from './notePropertyLane/notePropertyLaneModel';
+import {
+    POINT_LANE_BOTTOM_PAD,
+    beatDraggedBy,
+    laneYForValue,
+    valueFromLaneY,
+} from './notePropertyLane/notePropertyLaneModel';
 import { PointLaneCurve } from './pointLane/PointLaneCurve';
 import { PointLaneHandle } from './pointLane/PointLaneHandle';
 import { usePointLane } from './pointLane/usePointLane';
+
+const ccToY = (value: number, height: number): number => laneYForValue(value, height, POINT_LANE_BOTTOM_PAD);
+
+const ccFromY = (y: number, height: number): number => valueFromLaneY(y, height, POINT_LANE_BOTTOM_PAD);
 
 type CCLaneProps = {
     clipId: string | null;
@@ -108,7 +117,7 @@ function addCCPointWithUndo(clipId: string, controller: number, beat: number, va
 }
 
 export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps): ReactElement => {
-    const { canvasRef, containerRef, height, width, color } = usePointLane({
+    const { canvasRef, containerRef, height, color } = usePointLane({
         clipId,
         scrollRef,
         beatWidth,
@@ -130,7 +139,7 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
 
     const curve = points.map((point: MidiCC) => ({
         x: point.beat * beatWidth,
-        y: laneYForValue(point.value, height),
+        y: ccToY(point.value, height),
     }));
 
     const handleContainerClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -149,7 +158,7 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
         const y = event.clientY - rect.top;
 
         const beat = Math.max(0, x / beatWidth);
-        const value = valueFromLaneY(y, rect.height);
+        const value = ccFromY(y, rect.height);
         addCCPointWithUndo(clipId, controller, beat, value);
     };
 
@@ -189,8 +198,7 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
 
             let value = origValue;
             if (clientY !== pressY) {
-                const y = laneYForValue(origValue, rect.height) + clientY - pressY;
-                value = valueFromLaneY(y, rect.height);
+                value = ccFromY(ccToY(origValue, rect.height) + clientY - pressY, rect.height);
             }
 
             moveMidiCC(clipId, ccId, beat, value);
@@ -320,9 +328,7 @@ export const CCLane = ({ clipId, controller, beatWidth, scrollRef }: CCLaneProps
                     key={point.id}
                     kind="cc"
                     x={point.beat * beatWidth}
-                    y={laneYForValue(point.value, height)}
-                    laneWidth={width}
-                    laneHeight={height}
+                    y={ccToY(point.value, height)}
                     color={color}
                     isDragging={dragId === point.id}
                     title={`Beat ${point.beat.toFixed(2)}: ${point.value}`}

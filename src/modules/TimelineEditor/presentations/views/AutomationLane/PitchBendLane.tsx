@@ -14,7 +14,12 @@ import { readClipPlayheadBeat } from '../../helpers/clipPlayheadBeat';
 import { refuseNoteEditOnFrozenTrack } from '../../helpers/refuseNoteEditOnFrozenTrack';
 import { useLaneDragSession, type LanePointerPosition } from '../../hooks/useLaneDragSession';
 
-import { beatDraggedBy, laneScaleAtY, laneYForValue } from './notePropertyLane/notePropertyLaneModel';
+import {
+    POINT_LANE_BOTTOM_PAD,
+    beatDraggedBy,
+    laneScaleAtY,
+    laneYForValue,
+} from './notePropertyLane/notePropertyLaneModel';
 import { PointLaneCurve } from './pointLane/PointLaneCurve';
 import { PointLaneHandle } from './pointLane/PointLaneHandle';
 import { usePointLane } from './pointLane/usePointLane';
@@ -23,13 +28,15 @@ import { usePointLane } from './pointLane/usePointLane';
 const NO_BEND_VALUE = 63.5;
 
 const bendToY = (bend: number, height: number): number =>
-    laneYForValue((bend / PITCH_BEND_CENTER + 1) * NO_BEND_VALUE, height);
+    laneYForValue((bend / PITCH_BEND_CENTER + 1) * NO_BEND_VALUE, height, POINT_LANE_BOTTOM_PAD);
 
 // `|| 0` folds a rounded -0 into 0 so the store never holds a signed zero.
 const toStoredBend = (bend: number): number => clampPitchBend(Math.round(bend)) || 0;
 
-const bendFromY = (y: number, height: number): number =>
-    toStoredBend((laneScaleAtY(y, height) / NO_BEND_VALUE - 1) * PITCH_BEND_CENTER);
+const bendFromY = (y: number, height: number): number => {
+    const scale = laneScaleAtY(y, height, POINT_LANE_BOTTOM_PAD);
+    return toStoredBend((scale / NO_BEND_VALUE - 1) * PITCH_BEND_CENTER);
+};
 
 type PitchBendLaneProps = {
     clipId: string | null;
@@ -57,7 +64,7 @@ function addPitchBendPointWithUndo(clipId: string, beat: number, value: number):
 }
 
 export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLaneProps): ReactElement => {
-    const { canvasRef, containerRef, height, width, color } = usePointLane({
+    const { canvasRef, containerRef, height, color } = usePointLane({
         clipId,
         scrollRef,
         beatWidth,
@@ -243,8 +250,6 @@ export const PitchBendLane = ({ clipId, beatWidth, scrollRef }: PitchBendLanePro
                     kind="pb"
                     x={point.beat * beatWidth}
                     y={bendToY(point.value, height)}
-                    laneWidth={width}
-                    laneHeight={height}
                     color={color}
                     isDragging={dragId === point.id}
                     title={`Beat ${point.beat.toFixed(2)}: ${point.value} (center: 0)`}

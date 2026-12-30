@@ -35,28 +35,28 @@ vi.mock('#/modules/Command/useCases', () => ({
 // Mirrors the lanes' private coordinate math so click targets are derived, never
 // hand-computed magic numbers.
 const beatFromX = (x: number, beatWidth: number): number => Math.max(0, x / beatWidth);
-// Lanes from 60px leave 17px free on top of the value scale.
+// Lanes from 60px leave 17px free on top of the value scale, and point lanes 4px under it.
 const scaleFromY = (y: number, height: number): number =>
-    Math.max(0, Math.min(127, (1 - (y - 17) / (height - 17)) * 127));
+    Math.max(0, Math.min(127, (1 - (y - 17) / (height - 4 - 17)) * 127));
 const valueFromY = (y: number, height: number): number => Math.round(scaleFromY(y, height));
 
 // Click target: x 40 → beat 1. Drag target: x 80 → beat 2.
 const CLICK = { clientX: 40, clientY: 40 };
 const DRAGGED = { clientX: 80, clientY: 20 };
 const clickBeat = beatFromX(CLICK.clientX, 40);
-const clickValue = valueFromY(CLICK.clientY, 80);
+const clickValue = valueFromY(CLICK.clientY, 84);
 const draggedBeat = beatFromX(DRAGGED.clientX, 40);
-const draggedValue = valueFromY(DRAGGED.clientY, 80);
+const draggedValue = valueFromY(DRAGGED.clientY, 84);
 // Where a seeded point at beat 0 sits, so that a drag from it ends where the pointer does.
 const atScale = (value: number): { clientX: number; clientY: number } => ({
     clientX: 0,
-    clientY: 17 + (1 - value / 127) * (80 - 17),
+    clientY: 17 + (1 - value / 127) * (84 - 4 - 17),
 });
 // The pitch-bend lane writes the signed wire delta, 0 at the middle of the value scale.
 const pitchBendFromY = (y: number, height: number): number =>
     Math.max(-8192, Math.min(8191, Math.round((scaleFromY(y, height) / 63.5 - 1) * 8192)));
-const clickPitchBend = pitchBendFromY(CLICK.clientY, 80);
-const draggedPitchBend = pitchBendFromY(DRAGGED.clientY, 80);
+const clickPitchBend = pitchBendFromY(CLICK.clientY, 84);
+const draggedPitchBend = pitchBendFromY(DRAGGED.clientY, 84);
 
 const storedCCs = (): MidiCC[] => midiStore.value?.ccByClipId['clip-1'] ?? [];
 const storedPBs = (): MidiPitchBend[] => midiStore.value?.pitchBendByClipId['clip-1'] ?? [];
@@ -89,7 +89,7 @@ describe('lane undo round-trips (#4795)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 80));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 84));
     });
 
     afterEach(() => {

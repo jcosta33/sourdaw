@@ -153,12 +153,12 @@ vi.mock('#/infra/store/useStore', () => ({
 // Mirrors the lane's coordinate math so expected draw positions are derived,
 // never hand-computed magic numbers.
 const beatToX = (beat: number, beatWidth: number): number => beat * beatWidth;
-// Lanes from 60px leave 17px free on top of the value scale.
-const valueToY = (value: number, height: number): number => 17 + (1 - value / 127) * (height - 17);
+// Lanes from 60px leave 17px free on top of the value scale, and point lanes 4px under it.
+const valueToY = (value: number, height: number): number => 17 + (1 - value / 127) * (height - 4 - 17);
 const beatFromX = (x: number, beatWidth: number): number => Math.max(0, x / beatWidth);
 const valueFromY = (y: number, height: number): number =>
-    Math.round(Math.max(0, Math.min(127, (1 - (y - 17) / (height - 17)) * 127)));
-// In a 144px lane the scale is 127px, so a value sits on a whole pixel.
+    Math.round(Math.max(0, Math.min(127, (1 - (y - 17) / (height - 4 - 17)) * 127)));
+// In a 148px lane the scale is 127px, so a value sits on a whole pixel.
 const tallLaneY = (value: number): number => 144 - value;
 
 describe('CCLane', () => {
@@ -237,7 +237,7 @@ describe('CCLane', () => {
 
     describe('adding a point', () => {
         beforeEach(() => {
-            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 80));
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 84));
         });
 
         afterEach(() => {
@@ -252,13 +252,26 @@ describe('CCLane', () => {
 
             fireEvent.click(screen.getByRole('toolbar'), { clientX: noteX, clientY: 40 });
 
-            expect(addMidiCC).toHaveBeenCalledWith('clip-1', 1, valueFromY(40, 80), 4, 0);
+            expect(addMidiCC).toHaveBeenCalledWith('clip-1', 1, valueFromY(40, 84), 4, 0);
+        });
+
+        it.each([
+            { where: 'top of the value scale', clientY: 17, value: 127 },
+            { where: 'top edge', clientY: 0, value: 127 },
+            { where: 'bottom of the value scale', clientY: 80, value: 0 },
+            { where: 'bottom edge', clientY: 84, value: 0 },
+        ])('writes $value for a click at the $where', ({ clientY, value }) => {
+            render(<CCLane {...defaultProps} />);
+
+            fireEvent.click(screen.getByRole('toolbar'), { clientX: 40, clientY });
+
+            expect(addMidiCC).toHaveBeenCalledWith('clip-1', 1, value, 1, 0);
         });
 
         it('should add a CC point at the clicked beat/value on container click', () => {
             render(<CCLane {...defaultProps} />);
             const beat = beatFromX(48, defaultProps.beatWidth);
-            const value = valueFromY(76, 80);
+            const value = valueFromY(76, 84);
 
             fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY: 76 });
 
@@ -289,7 +302,7 @@ describe('CCLane', () => {
             expect(addMidiCC).toHaveBeenCalledWith(
                 'clip-1',
                 1,
-                valueFromY(76, 80),
+                valueFromY(76, 84),
                 beatFromX(48, defaultProps.beatWidth),
                 0,
                 addedCC?.id
@@ -304,7 +317,7 @@ describe('CCLane', () => {
                 { id: 'cc-original', controller: 1, value: 40, beat: 1, channel: 0 },
             ];
             render(<CCLane {...defaultProps} />);
-            const value = valueFromY(40, 80);
+            const value = valueFromY(40, 84);
 
             fireEvent.click(screen.getByRole('toolbar'), { clientX: 40, clientY: 40 });
 
@@ -373,7 +386,7 @@ describe('CCLane', () => {
             // Redo re-adds the clicked point through the deduping add path, so
             // the restored pair collapses back to the clicked point.
             expect(laneMocks.midiState.ccByClipId['clip-1']).toEqual([
-                { id: clickedId, controller: 1, value: valueFromY(40, 80), beat: 1, channel: 0 },
+                { id: clickedId, controller: 1, value: valueFromY(40, 84), beat: 1, channel: 0 },
             ]);
 
             // The cycle keeps holding: the second undo restores both points again.
@@ -476,7 +489,7 @@ describe('CCLane', () => {
                 {
                     id: addedCC?.id,
                     controller: 1,
-                    value: valueFromY(76, 80),
+                    value: valueFromY(76, 84),
                     beat: beatFromX(40, defaultProps.beatWidth),
                     channel: 0,
                 },
@@ -628,7 +641,7 @@ describe('CCLane', () => {
 
     describe('dragging a point', () => {
         beforeEach(() => {
-            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 80));
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 84));
         });
 
         afterEach(() => {
@@ -650,23 +663,52 @@ describe('CCLane', () => {
 
         // Drag target. Derived, never hand-written.
         const draggedBeat = beatFromX(88, 40);
-        const draggedValue = valueFromY(20, 80);
+        const draggedValue = valueFromY(20, 84);
         // The seeded point's own position, so that a drag from it ends where the pointer does.
-        const pressAtPoint = { clientX: 0, clientY: valueToY(20, 80) };
+        const pressAtPoint = { clientX: 0, clientY: valueToY(20, 84) };
 
-        it('holds the handle of a point at beat 0 and value 0 inside the lane, where a press changes nothing', () => {
+        it('centres every dot on its line, at both ends of the scale and of the clip', () => {
             laneMocks.midiState.ccByClipId['clip-1'] = [
                 { id: 'cc-a', controller: 1, value: 0, beat: 0, channel: 0 },
                 { id: 'cc-b', controller: 1, value: 127, beat: 2, channel: 0 },
+                { id: 'cc-c', controller: 1, value: 0, beat: 20, channel: 0 },
             ];
             const { container } = render(<CCLane {...defaultProps} />);
-            const point = getPoint(container);
-            expect([point.style.left, point.style.top]).toEqual(['5px', '75px']);
-            expect(container.querySelector('polyline')).toHaveAttribute('points', '0,80 80,17');
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 9, clientY: 71 });
-            fireEvent.pointerMove(point, { pointerId: 2, clientX: 9, clientY: 71 });
-            fireEvent.pointerUp(point, { pointerId: 2, clientX: 9, clientY: 71 });
+            const dots = Array.from(container.querySelectorAll<HTMLElement>('[data-cc-point="true"]'), (dot) => [
+                Number.parseFloat(dot.style.left),
+                Number.parseFloat(dot.style.top),
+            ]);
+            expect(dots).toEqual([
+                [0, 80],
+                [80, 17],
+                [800, 80],
+            ]);
+            expect(container.querySelector('polyline')).toHaveAttribute('points', '0,80 80,17 800,80');
+        });
+
+        it.each([
+            { to: 'bottom edge', clientY: 84, value: 0 },
+            { to: 'top edge', clientY: 0, value: 127 },
+        ])('reads $value when a point is dragged to the $to', ({ clientY, value }) => {
+            seedPoint();
+            const { container } = render(<CCLane {...defaultProps} />);
+            const point = getPoint(container);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 0, clientY });
+
+            expect(readPoint()).toMatchObject({ beat: 0, value });
+        });
+
+        it('changes nothing on a press off the centre of a point at beat 0 and value 0', () => {
+            laneMocks.midiState.ccByClipId['clip-1'] = [{ id: 'cc-a', controller: 1, value: 0, beat: 0, channel: 0 }];
+            const { container } = render(<CCLane {...defaultProps} />);
+            const point = getPoint(container);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 4, clientY: 76 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 4, clientY: 76 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 4, clientY: 76 });
 
             expect(moveMidiCC).toHaveBeenLastCalledWith('clip-1', 'cc-a', 0, 0);
             expect(pushUndoEntry).not.toHaveBeenCalled();
@@ -674,14 +716,14 @@ describe('CCLane', () => {
         });
 
         it.each([
-            { drag: 'straight up', clientX: 9, clientY: 40, beat: 0, value: valueFromY(49, 80) },
-            { drag: 'sideways', clientX: 49, clientY: 71, beat: 1, value: 0 },
+            { drag: 'straight up', clientX: 4, clientY: 45, beat: 0, value: valueFromY(49, 84) },
+            { drag: 'sideways', clientX: 44, clientY: 76, beat: 1, value: 0 },
         ])('moves a point pressed off its centre by the travel $drag', ({ clientX, clientY, beat, value }) => {
             laneMocks.midiState.ccByClipId['clip-1'] = [{ id: 'cc-a', controller: 1, value: 0, beat: 0, channel: 0 }];
             const { container } = render(<CCLane {...defaultProps} />);
             const point = getPoint(container);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 9, clientY: 71 });
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 4, clientY: 76 });
             fireEvent.pointerMove(point, { pointerId: 2, clientX, clientY });
 
             expect(readPoint()).toMatchObject({ beat, value });
@@ -692,10 +734,10 @@ describe('CCLane', () => {
             const { container } = render(<CCLane {...defaultProps} />);
             const point = getPoint(container);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 9, clientY: 71 });
-            fireEvent.pointerMove(point, { pointerId: 2, clientX: 49, clientY: 40 });
-            fireEvent.pointerMove(point, { pointerId: 2, clientX: 9, clientY: 71 });
-            fireEvent.pointerUp(point, { pointerId: 2, clientX: 9, clientY: 71 });
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 4, clientY: 76 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 44, clientY: 45 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 4, clientY: 76 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 4, clientY: 76 });
 
             expect(readPoint()).toMatchObject({ beat: 0, value: 0 });
             expect(pushUndoEntry).not.toHaveBeenCalled();
@@ -707,7 +749,7 @@ describe('CCLane', () => {
             ];
             const { container } = render(<CCLane {...defaultProps} />);
             const point = getPoint(container);
-            const pressY = valueToY(64.5, 80);
+            const pressY = valueToY(64.5, 84);
 
             fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 80, clientY: pressY });
             fireEvent.pointerMove(point, { pointerId: 2, clientX: 120, clientY: pressY });
@@ -719,7 +761,7 @@ describe('CCLane', () => {
             laneMocks.midiState.ccByClipId['clip-1'] = [{ id: 'cc-a', controller: 1, value: 64, beat: 2, channel: 0 }];
             const { container } = render(<CCLane {...defaultProps} />);
             const point = getPoint(container);
-            const pressY = valueToY(64, 80) - 3;
+            const pressY = valueToY(64, 84) - 3;
 
             fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 83, clientY: pressY });
             fireEvent.pointerMove(point, { pointerId: 2, clientX: 123, clientY: pressY });
@@ -1284,7 +1326,7 @@ describe('CCLane return-family history with real MIDI edits', () => {
         vi.mocked(removeMidiCC).mockImplementation(actualMidiUseCases.removeMidiCC);
         vi.mocked(restoreMidiCCPoints).mockImplementation(actualMidiUseCases.restoreMidiCCPoints);
         vi.mocked(revisitHandEditedCCReturns).mockImplementation(actualMidiUseCases.revisitHandEditedCCReturns);
-        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 144));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 148));
     });
 
     afterEach(() => {

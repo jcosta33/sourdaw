@@ -10,6 +10,7 @@ import { getNotePalette } from '../../../renderers/pianoRoll/notePalette';
 import {
     type NotePropertyTrackState,
     DEFAULT_NOTE_PROPERTY_TRACK_STATE,
+    POINT_LANE_BOTTOM_PAD,
     colorForClipInTracks,
     laneYForValue,
 } from '../notePropertyLane/notePropertyLaneModel';
@@ -25,7 +26,7 @@ type PointLaneOptions = {
     midValue: number;
 };
 
-type PointLane = LaneCanvasHandle & {
+type PointLane = Omit<LaneCanvasHandle, 'width'> & {
     /** The clip's note line colour, readable on the lane. */
     color: string;
 };
@@ -36,15 +37,16 @@ const readPointColor = (clipColor: string, _themeRevision: number): string => ge
 /** The ground, measured size and colour of a lane that draws a clip's points. */
 export const usePointLane = ({ clipId, scrollRef, beatWidth, midValue }: PointLaneOptions): PointLane => {
     const trackState = useStore<NotePropertyTrackState>(trackStore, DEFAULT_NOTE_PROPERTY_TRACK_STATE);
-    const { canvasRef, containerRef, height, width } = useLaneCanvas(scrollRef, (target) => {
+    const { canvasRef, containerRef, height } = useLaneCanvas(scrollRef, (target) => {
         const surface = prepareLaneCanvas(target);
         if (surface) {
-            drawLaneGround({ ...surface, beatWidth, midY: laneYForValue(midValue, surface.height) });
+            const midY = laneYForValue(midValue, surface.height, POINT_LANE_BOTTOM_PAD);
+            drawLaneGround({ ...surface, beatWidth, midY });
         }
     });
 
     const clipColor = colorForClipInTracks(trackState, clipId ?? '');
     const color = readPointColor(clipColor, useThemeRevision());
 
-    return { canvasRef, containerRef, height: height || UNMEASURED_LANE_HEIGHT, width, color };
+    return { canvasRef, containerRef, height: height || UNMEASURED_LANE_HEIGHT, color };
 };

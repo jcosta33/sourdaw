@@ -99,13 +99,13 @@ vi.mock('#/infra/store/useStore', () => ({
 // Mirrors PitchBendLane's private coordinate math so expected draw positions are derived,
 // never hand-computed magic numbers. The values are the signed 14-bit wire delta:
 // -8192 at the bottom, 0 at the middle of the value scale, 8191 at the top. Lanes from 60px leave
-// 17px free above that scale.
+// 17px free above that scale and 4px under it.
 const beatToX = (beat: number, beatWidth: number): number => beat * beatWidth;
 const valueToY = (value: number, height: number): number =>
-    17 + (1 - ((value / 8192 + 1) * 63.5) / 127) * (height - 17);
+    17 + (1 - ((value / 8192 + 1) * 63.5) / 127) * (height - 4 - 17);
 const beatFromX = (x: number, beatWidth: number): number => Math.max(0, x / beatWidth);
 const valueFromY = (y: number, height: number): number => {
-    const scale = Math.max(0, Math.min(127, (1 - (y - 17) / (height - 17)) * 127));
+    const scale = Math.max(0, Math.min(127, (1 - (y - 17) / (height - 4 - 17)) * 127));
 
     return Math.max(-8192, Math.min(8191, Math.round((scale / 63.5 - 1) * 8192)));
 };
@@ -212,14 +212,14 @@ describe('PitchBendLane', () => {
         });
 
         it('should always draw the center reference line on its ground where no bend sits', () => {
-            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 81));
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 85));
             const fillRect = vi.spyOn(document.createElement('canvas').getContext('2d')!, 'fillRect');
             const scroller = document.createElement('div');
             Object.defineProperty(scroller, 'clientWidth', { value: 800 });
 
             render(<PitchBendLane {...defaultProps} scrollRef={{ current: scroller }} />);
 
-            expect(fillRect).toHaveBeenCalledWith(0, valueToY(0, 81), 800, expect.any(Number));
+            expect(fillRect).toHaveBeenCalledWith(0, valueToY(0, 85), 800, expect.any(Number));
             vi.restoreAllMocks();
         });
 
@@ -244,8 +244,8 @@ describe('PitchBendLane', () => {
 
     describe('adding a point', () => {
         beforeEach(() => {
-            // 17px free on top of a 64px scale, so no bend sits on a whole pixel: y 49.
-            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 81));
+            // 17px free on top of a 64px scale and 4px under it, so no bend sits on a whole pixel: y 49.
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 85));
         });
 
         afterEach(() => {
@@ -255,7 +255,7 @@ describe('PitchBendLane', () => {
         it('should add a pitch bend point at the clicked beat/value on container click', () => {
             render(<PitchBendLane {...defaultProps} />);
             const beat = beatFromX(48, defaultProps.beatWidth);
-            const value = valueFromY(76, 81);
+            const value = valueFromY(76, 85);
 
             fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY: 76 });
 
@@ -270,7 +270,8 @@ describe('PitchBendLane', () => {
         it.each([
             { where: 'middle of the value scale', clientY: 49, expected: 0 },
             { where: 'top edge', clientY: 0, expected: 8191 },
-            { where: 'bottom edge', clientY: 81, expected: -8192 },
+            { where: 'bottom of the value scale', clientY: 81, expected: -8192 },
+            { where: 'bottom edge', clientY: 85, expected: -8192 },
         ])('should write the signed wire delta $expected for a click at the $where', ({ clientY, expected }) => {
             render(<PitchBendLane {...defaultProps} />);
 
@@ -281,7 +282,7 @@ describe('PitchBendLane', () => {
 
         it('should store an unsigned zero for a click that rounds to the centre from below', () => {
             // A hair under the centre line: the product rounds to -0, which the store must not hold.
-            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -0.001, 800, 81));
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -0.001, 800, 85));
             render(<PitchBendLane {...defaultProps} />);
 
             fireEvent.click(screen.getByRole('toolbar'), { clientX: 48, clientY: 49 });
@@ -312,7 +313,7 @@ describe('PitchBendLane', () => {
             redoFn!();
             expect(addPitchBend).toHaveBeenCalledWith(
                 'clip-1',
-                valueFromY(76, 81),
+                valueFromY(76, 85),
                 beatFromX(48, defaultProps.beatWidth),
                 0,
                 addedPB?.id
@@ -333,7 +334,7 @@ describe('PitchBendLane', () => {
 
     describe('dragging a point', () => {
         beforeEach(() => {
-            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 80));
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 84));
         });
 
         afterEach(() => {
@@ -355,23 +356,55 @@ describe('PitchBendLane', () => {
 
         // Drag target. Derived, never hand-written.
         const draggedBeat = beatFromX(88, 40);
-        const draggedValue = valueFromY(20, 80);
+        const draggedValue = valueFromY(20, 84);
         // The seeded point's own position, so that a drag from it ends where the pointer does.
-        const pressAtPoint = { clientX: 0, clientY: valueToY(20, 80) };
+        const pressAtPoint = { clientX: 0, clientY: valueToY(20, 84) };
 
-        it('holds the handle of the lowest bend at beat 0 inside the lane, where a press changes nothing', () => {
+        it('centres every dot on its line, at both ends of the scale and of the clip', () => {
             laneMocks.midiState.pitchBendByClipId['clip-1'] = [
                 { id: 'pb-a', value: -8192, beat: 0, channel: 0 },
                 { id: 'pb-b', value: 0, beat: 2, channel: 0 },
+                { id: 'pb-c', value: 8191, beat: 20, channel: 0 },
             ];
             const { container } = render(<PitchBendLane {...defaultProps} />);
-            const point = getPoint(container);
-            expect([point.style.left, point.style.top]).toEqual(['5px', '75px']);
-            expect(container.querySelector('polyline')).toHaveAttribute('points', `0,80 80,${valueToY(0, 80)}`);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 9, clientY: 71 });
-            fireEvent.pointerMove(point, { pointerId: 2, clientX: 9, clientY: 71 });
-            fireEvent.pointerUp(point, { pointerId: 2, clientX: 9, clientY: 71 });
+            const dots = Array.from(container.querySelectorAll<HTMLElement>('[data-pb-point="true"]'), (dot) => [
+                Number.parseFloat(dot.style.left),
+                Number.parseFloat(dot.style.top),
+            ]);
+            expect(dots).toEqual([
+                [0, 80],
+                [80, expect.closeTo(valueToY(0, 84), 3)],
+                [800, expect.closeTo(valueToY(8191, 84), 3)],
+            ]);
+            expect(container.querySelector('polyline')).toHaveAttribute(
+                'points',
+                `0,80 80,${valueToY(0, 84)} 800,${valueToY(8191, 84)}`
+            );
+        });
+
+        it.each([
+            { to: 'bottom edge', clientY: 84, value: -8192 },
+            { to: 'top edge', clientY: 0, value: 8191 },
+        ])('reads $value when a point is dragged to the $to', ({ clientY, value }) => {
+            seedPoint();
+            const { container } = render(<PitchBendLane {...defaultProps} />);
+            const point = getPoint(container);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, ...pressAtPoint });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 0, clientY });
+
+            expect(readPoint()).toMatchObject({ beat: 0, value });
+        });
+
+        it('changes nothing on a press off the centre of the lowest bend at beat 0', () => {
+            laneMocks.midiState.pitchBendByClipId['clip-1'] = [{ id: 'pb-a', value: -8192, beat: 0, channel: 0 }];
+            const { container } = render(<PitchBendLane {...defaultProps} />);
+            const point = getPoint(container);
+
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 4, clientY: 76 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 4, clientY: 76 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 4, clientY: 76 });
 
             expect(movePitchBend).toHaveBeenLastCalledWith('clip-1', 'pb-a', 0, -8192);
             expect(pushUndoEntry).not.toHaveBeenCalled();
@@ -379,14 +412,14 @@ describe('PitchBendLane', () => {
         });
 
         it.each([
-            { drag: 'straight up', clientX: 9, clientY: 40, beat: 0, value: valueFromY(49, 80) },
-            { drag: 'sideways', clientX: 49, clientY: 71, beat: 1, value: -8192 },
+            { drag: 'straight up', clientX: 4, clientY: 45, beat: 0, value: valueFromY(49, 84) },
+            { drag: 'sideways', clientX: 44, clientY: 76, beat: 1, value: -8192 },
         ])('moves a point pressed off its centre by the travel $drag', ({ clientX, clientY, beat, value }) => {
             laneMocks.midiState.pitchBendByClipId['clip-1'] = [{ id: 'pb-a', value: -8192, beat: 0, channel: 0 }];
             const { container } = render(<PitchBendLane {...defaultProps} />);
             const point = getPoint(container);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 9, clientY: 71 });
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 4, clientY: 76 });
             fireEvent.pointerMove(point, { pointerId: 2, clientX, clientY });
 
             expect(readPoint()).toMatchObject({ beat, value });
@@ -397,10 +430,10 @@ describe('PitchBendLane', () => {
             const { container } = render(<PitchBendLane {...defaultProps} />);
             const point = getPoint(container);
 
-            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 9, clientY: 71 });
-            fireEvent.pointerMove(point, { pointerId: 2, clientX: 49, clientY: 40 });
-            fireEvent.pointerMove(point, { pointerId: 2, clientX: 9, clientY: 71 });
-            fireEvent.pointerUp(point, { pointerId: 2, clientX: 9, clientY: 71 });
+            fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 4, clientY: 76 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 44, clientY: 45 });
+            fireEvent.pointerMove(point, { pointerId: 2, clientX: 4, clientY: 76 });
+            fireEvent.pointerUp(point, { pointerId: 2, clientX: 4, clientY: 76 });
 
             expect(readPoint()).toMatchObject({ beat: 0, value: -8192 });
             expect(pushUndoEntry).not.toHaveBeenCalled();
@@ -410,7 +443,7 @@ describe('PitchBendLane', () => {
             laneMocks.midiState.pitchBendByClipId['clip-1'] = [{ id: 'pb-a', value: 1234, beat: 2, channel: 0 }];
             const { container } = render(<PitchBendLane {...defaultProps} />);
             const point = getPoint(container);
-            const pressY = valueToY(1234, 80) - 3;
+            const pressY = valueToY(1234, 84) - 3;
 
             fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 83, clientY: pressY });
             fireEvent.pointerMove(point, { pointerId: 2, clientX: 123, clientY: pressY });

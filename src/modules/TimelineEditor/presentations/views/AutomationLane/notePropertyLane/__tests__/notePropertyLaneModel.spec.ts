@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { holdHandleInside, laneYForValue, valueFromLaneY } from '../notePropertyLaneModel';
+import { POINT_LANE_BOTTOM_PAD, holdHandleInside, laneYForValue, valueFromLaneY } from '../notePropertyLaneModel';
 
 const VALUES = Array.from({ length: 128 }, (_, value) => value);
 
@@ -32,5 +32,30 @@ describe.each([
         const drifted = VALUES.filter((value) => valueFromLaneY(laneYForValue(value, height), height) !== value);
 
         expect(drifted).toEqual([]);
+    });
+
+    it('keeps the bottom margin of a point lane under its lowest value', () => {
+        expect(laneYForValue(127, height, POINT_LANE_BOTTOM_PAD)).toBe(pad);
+        expect(laneYForValue(0, height, POINT_LANE_BOTTOM_PAD)).toBe(height - 4);
+        expect(valueFromLaneY(height, height, POINT_LANE_BOTTOM_PAD)).toBe(0);
+    });
+
+    it('reads every value back from the y a point lane paints it at', () => {
+        const drifted = VALUES.filter((value) => {
+            const y = laneYForValue(value, height, POINT_LANE_BOTTOM_PAD);
+            return valueFromLaneY(y, height, POINT_LANE_BOTTOM_PAD) !== value;
+        });
+
+        expect(drifted).toEqual([]);
+    });
+});
+
+describe('a point lane too low for both strips', () => {
+    it.each([0, 6, 8, 10])('has no scale rather than an inverted one at %i px', (height) => {
+        const lowest = laneYForValue(0, height, POINT_LANE_BOTTOM_PAD);
+        const highest = laneYForValue(127, height, POINT_LANE_BOTTOM_PAD);
+
+        expect([lowest, highest]).toEqual([6, 6]);
+        expect(valueFromLaneY(2, height, POINT_LANE_BOTTOM_PAD)).toBe(0);
     });
 });
