@@ -48,20 +48,21 @@ async function rootOptionIsActive(page: Page, index: number): Promise<boolean> {
 }
 
 /**
- * Collect the pitch-class names rendered in the folded keyboard sidebar. With
- * fold-to-scale ON these are exactly the in-scale degrees, so the set is a
- * function of (scaleType, root) and shifts when the root changes.
+ * The pitch classes of the keyboard's rows, in name order from C. Only C and the root are written on
+ * the keys, so the names come from each row's pitch.
  */
-async function visibleKeyNoteNames(page: Page): Promise<Set<string>> {
-    const keyLabels = page.getByText(/^[A-G]#?\d+$/);
-    await expect(keyLabels.first()).toBeVisible();
-    const labels = await keyLabels.allTextContents();
-    return new Set(
-        labels.map((label) => {
-            const match = label.match(/^([A-G]#?)/);
-            return match !== null ? match[1] : label;
-        })
-    );
+async function keyRowNoteNames(page: Page): Promise<string[]> {
+    const keys = page.locator('[data-pitch]');
+    await expect(keys.first()).toBeVisible();
+    const pitches = await keys.evaluateAll((rows) => rows.map((row) => Number(row.getAttribute('data-pitch'))));
+    const pitchClasses = new Set(pitches.map((pitch) => pitch % 12));
+    return KEY_NAMES.filter((_name, pitchClass) => pitchClasses.has(pitchClass));
+}
+
+/** The seven names of the major scale on `root`, in the same order. */
+function majorScaleNames(root: number): string[] {
+    const pitchClasses = new Set([0, 2, 4, 5, 7, 9, 11].map((interval) => (root + interval) % 12));
+    return KEY_NAMES.filter((_name, pitchClass) => pitchClasses.has(pitchClass));
 }
 
 test.describe('MIDI scale ROOT selector — depth', () => {
@@ -109,17 +110,13 @@ test.describe('MIDI scale ROOT selector — depth', () => {
         await expect(fold).toHaveAttribute('aria-pressed', 'true');
 
         const beforeIndex = Number(await rootSelect.inputValue());
-        const beforeNames = await visibleKeyNoteNames(page);
+        await expect.poll(() => keyRowNoteNames(page)).toEqual(majorScaleNames(beforeIndex));
 
         // Move the root by a fourth (+5 semitones): always a distinct scale-degree set.
         const targetIndex = (beforeIndex + 5) % 12;
         await rootSelect.selectOption({ index: targetIndex });
-        await page.waitForTimeout(300);
 
-        const afterNames = await visibleKeyNoteNames(page);
-
-        expect(Array.from(afterNames).sort()).not.toEqual(Array.from(beforeNames).sort());
-        // The new root is itself a scale degree, so it must appear in the folded rows.
-        expect(afterNames.has(KEY_NAMES[targetIndex])).toBe(true);
+        await expect.poll(() => keyRowNoteNames(page)).toEqual(majorScaleNames(targetIndex));
+        expect(majorScaleNames(targetIndex)).not.toEqual(majorScaleNames(beforeIndex));
     });
 });

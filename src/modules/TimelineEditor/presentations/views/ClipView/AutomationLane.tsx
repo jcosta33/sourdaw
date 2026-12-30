@@ -6,6 +6,7 @@ import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 
 import { isMpeLaneAvailableForDeviceTypes } from '../../helpers/mpeAvailability';
+import { PITCH_RAIL_WIDTH } from '../../helpers/pianoRollConstants';
 import { CCLane } from '../AutomationLane/CCLane';
 import { PitchBendLane } from '../AutomationLane/PitchBendLane';
 import { PressureLane } from '../AutomationLane/PressureLane';
@@ -46,9 +47,6 @@ const LANE_OPTIONS: { value: string; label: string; mode: LaneMode }[] = [
 function visibleLaneOptions(deviceTypes: readonly string[]): typeof LANE_OPTIONS {
     return LANE_OPTIONS.filter((option) => isMpeLaneAvailableForDeviceTypes(option.value, deviceTypes));
 }
-
-/** Width of the piano-key gutter in PianoRoll (w-10 = 2.5rem = 40px) */
-const PIANO_KEY_GUTTER = 40;
 
 type AutomationLaneProps = {
     clipId: string | null;
@@ -155,10 +153,10 @@ export const AutomationLane = ({
                 </DawCompactSelect>
             </Row>
             <Row align="stretch" grow className="min-h-0">
-                {/* Piano-key gutter spacer — matches PianoRoll's w-10 column */}
+                {/* Piano-key gutter spacer — as wide as the PianoRoll's key column */}
                 <div
                     className="shrink-0 border-r border-border/30 bg-surface-raised"
-                    style={{ width: PIANO_KEY_GUTTER }}
+                    style={{ width: PITCH_RAIL_WIDTH }}
                 />
                 {/* Scrollable lane area — synced to PianoRoll scroll */}
                 <div
