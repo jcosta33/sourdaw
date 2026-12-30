@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
-import { type Rgba } from '#/utils/UI/signalInk';
+import { clampRgba, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
 
 import {
     applyShippedTheme,
@@ -5000,56 +5000,102 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
         expect(alphas(above)).toEqual(new Set([0.35]));
     });
 
-    it.each([false, true])('backs an inline MIDI take name over notes, comp %s', async (comp) => {
-        const canvas = document.createElement('canvas');
-        canvas.width = 400;
-        canvas.height = 80;
-        const handles = install_webgpu_mocks(canvas);
-        const renderer = await createWebGpuRenderer(canvas);
-        if (!renderer) {
-            throw new Error('expected WebGPU renderer');
-        }
+    it.each([false, true])('backs an inline MIDI take name over notes in light mode, comp %s', async (comp) => {
+        applyShippedTheme('light');
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = 400;
+            canvas.height = 80;
+            const handles = install_webgpu_mocks(canvas);
+            const renderer = await createWebGpuRenderer(canvas);
+            if (!renderer) {
+                throw new Error('expected WebGPU renderer');
+            }
 
-        mocks.takeLanes = {
-            lanes: [{
-                id: 'lane', trackId: 'row-0', takes: [take(2, 6)],
-                activeCompRegions: comp ? [{ startBeat: 2, endBeat: 6, takeId: 'take' }] : [],
-            }],
-        };
-        const clip = full_width_clip('c', {
-            type: 'midi', audioBufferId: undefined, isInlineEditing: true,
-            midiNotes: [
-                { id: 'low', pitch: 61, startBeat: 0, duration: 16, velocity: 100 },
-                { id: 'high', pitch: 71, startBeat: 0, duration: 16, velocity: 100 },
-            ],
-        });
-        renderer.render({
-            ...create_test_model(), tracks: [one_clip_track(0, 40, clip)],
-            selectedClipId: 'c', selectedClipIds: ['c'],
-        });
+            const labelInks: string[] = [];
+            handles.labelFillText.mockImplementation(function (this: { fillStyle: string }, text: string) {
+                if (text === 'Take A') {
+                    labelInks.push(this.fillStyle);
+                }
+            });
+            const namedTake = take(2, 6);
+            mocks.takeLanes = {
+                lanes: [{
+                    id: 'lane',
+                    trackId: 'row-0',
+                    takes: [namedTake],
+                    activeCompRegions: comp ? [{ startBeat: 2, endBeat: 6, takeId: 'take' }] : [],
+                }],
+            };
+            const clip = full_width_clip('c', {
+                type: 'midi',
+                audioBufferId: undefined,
+                isInlineEditing: true,
+                midiNotes: [
+                    { id: 'low', pitch: 61, startBeat: 2, duration: 4, velocity: 100 },
+                    { id: 'high', pitch: 71, startBeat: 2, duration: 4, velocity: 100 },
+                ],
+            });
+            const model = {
+                ...create_test_model(),
+                tracks: [one_clip_track(0, 40, clip)],
+                selectedClipId: 'c',
+                selectedClipIds: ['c'],
+            };
+            renderer.render(model);
 
-        const labels = handles.labelFillText.mock.calls.filter(([text]) => text === 'Take A');
-        expect(labels).toHaveLength(1);
-        expect(mocks.acquired).toContain('Take A');
-        const rects = decode_rects(handles, canvas);
-        const palette = readTimelinePalette();
-        const notes = rects_in(rects, palette.clipInk('#336699', 'selected').content.rgba, 1);
-        // The named take starts at beat 2, with its baseline 12 px below the box top.
-        const x = 56;
-        const baseline = 34;
-        expect(notes.some((rect) =>
-            rect.x1 < x + 10 && rect.x2 > x && rect.y1 < baseline && rect.y2 > baseline - 10
-        )).toBe(true);
-        const backing = rects_in(rects, palette.lane.rgba, 1).findLast((rect) =>
-            rect.x1 <= x && rect.x2 >= x + 10 && rect.y1 <= baseline - 10 && rect.y2 >= baseline
-        );
-        expect(backing).toBeDefined();
-        const lastNote = Math.max(...notes.map((note) => rects.indexOf(note)));
-        expect(rects.indexOf(backing!)).toBeGreaterThan(lastNote);
-        if (comp) {
-            const tint = rects_in(rects, palette.comp.rgba, COMP_REGION_ALPHA).at(-1);
-            expect(tint).toBeDefined();
-            expect(rects.indexOf(backing!)).toBeGreaterThan(rects.indexOf(tint!));
+            expect(labelInks).toHaveLength(1);
+            expect(handles.submit).toHaveBeenCalledTimes(1);
+            expect(handles.passLog).toContainEqual(['pipeline', 'text']);
+            expect(handles.passLog).toContainEqual(['buffer', 1]);
+            expect(handles.passLog.some((step) => step[0] === 'draw' && step[1] === 6)).toBe(true);
+
+            const rects = decode_rects(handles, canvas);
+            const palette = readTimelinePalette();
+            const notes = rects_in(rects, palette.clipInk('#336699', 'selected').content.rgba, 1);
+            const labelQuad = handles.textQuadWrites.at(-1)!;
+            const x = ((labelQuad[0]! + 1) / 2) * canvas.width;
+            const top = ((1 - labelQuad[1]!) / 2) * canvas.height;
+            const right = ((labelQuad[6]! + 1) / 2) * canvas.width;
+            const bottom = ((1 - labelQuad[13]!) / 2) * canvas.height;
+            expect(notes.some((rect) => rect.x1 < right && rect.x2 > x && rect.y1 < bottom && rect.y2 > top)).toBe(true);
+
+            const backing = rects_in(rects, palette.lane.rgba, 1).findLast((rect) =>
+                rect.x1 <= x && rect.x2 >= right && rect.y1 <= top && rect.y2 >= bottom
+            );
+            expect(backing).toBeDefined();
+            const lastNote = Math.max(...notes.map((note) => rects.indexOf(note)));
+            expect(rects.indexOf(backing!)).toBeGreaterThan(lastNote);
+
+            const luminance = (ink: Rgba) => {
+                const [red, green, blue] = clampRgba(ink);
+                const linear = (value: number) =>
+                    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+            };
+            const labelInk = parseCssColor(labelInks[0]!);
+            if (!labelInk) {
+                throw new Error('expected a CSS label colour');
+            }
+            const ground: Rgba = [backing!.rgb[0]! / 255, backing!.rgb[1]! / 255, backing!.rgb[2]! / 255, backing!.alpha];
+            const [low, high] = [luminance(labelInk), luminance(ground)].sort((a, b) => a - b);
+            expect((high! + 0.05) / (low! + 0.05)).toBeGreaterThanOrEqual(4.5);
+
+            if (comp) {
+                const tint = rects_in(rects, palette.comp.rgba, COMP_REGION_ALPHA).at(-1);
+                expect(tint).toBeDefined();
+                expect(rects.indexOf(backing!)).toBeGreaterThan(rects.indexOf(tint!));
+            }
+
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane', trackId: 'row-0', takes: [{ ...namedTake, startBeat: 12, endBeat: 16 }], activeCompRegions: [] }],
+            };
+            renderer.render(model);
+            const disjoint = decode_rects(handles, canvas);
+            const fullNotes = rects_in(disjoint, palette.clipInk('#336699', 'selected').content.rgba, 1);
+            expect(fullNotes.some((rect) => rect.x1 < 60 && rect.x2 > 60)).toBe(true);
+        } finally {
+            removeShippedTheme();
         }
     });
 
