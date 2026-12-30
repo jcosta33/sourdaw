@@ -184,14 +184,12 @@ impl Gesture {
         if !params.is_some_and(|params| params.request_flush.is_some()) {
             return false;
         }
-        let (Some(register_fd), Some(unregister_fd), Some(register_timer), Some(_)) =
-            (
-                fds.register_fd,
-                fds.unregister_fd,
-                timers.register_timer,
-                timers.unregister_timer,
-            )
-        else {
+        let (Some(register_fd), Some(unregister_fd), Some(register_timer), Some(_)) = (
+            fds.register_fd,
+            fds.unregister_fd,
+            timers.register_timer,
+            timers.unregister_timer,
+        ) else {
             return false;
         };
         // SAFETY: `fd` belongs to the new live XCB connection; main thread only.
@@ -385,9 +383,8 @@ unsafe extern "C" fn on_timer(plugin: *const clap_plugin, timer: u32) {
     }
 }
 
-static FD_SUPPORT: clap_plugin_posix_fd_support = clap_plugin_posix_fd_support {
-    on_fd: Some(on_fd),
-};
+static FD_SUPPORT: clap_plugin_posix_fd_support =
+    clap_plugin_posix_fd_support { on_fd: Some(on_fd) };
 static TIMER_SUPPORT: clap_plugin_timer_support = clap_plugin_timer_support {
     on_timer: Some(on_timer),
 };

@@ -89,7 +89,9 @@ pub(crate) unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
     }
     #[cfg(target_os = "linux")]
     // SAFETY: destruction has exclusive access to this live instance.
-    unsafe { crate::gesture::close(plugin, true) };
+    unsafe {
+        crate::gesture::close(plugin, true)
+    };
     // SAFETY: the non-null plugin is live until this unique destruction completes.
     let data = unsafe { (*plugin).plugin_data };
     if !data.is_null() {

@@ -431,7 +431,10 @@ fn setup_rolls_back_and_detached_refusal_retries_without_timer_or_fd() {
     plugin.state.allow_fd.set(true);
     plugin.state.allow_timer.set(false);
     assert!(!gesture.attach(52));
-    assert_eq!(&plugin.state.calls.borrow()[1..], ["fd+52", "timer+", "fd-52"]);
+    assert_eq!(
+        &plugin.state.calls.borrow()[1..],
+        ["fd+52", "timer+", "fd-52"]
+    );
     plugin.state.allow_timer.set(true);
     assert!(gesture.attach(53));
     assert!(gesture.begin(0.625));
@@ -456,7 +459,11 @@ fn setup_rolls_back_and_detached_refusal_retries_without_timer_or_fd() {
 
     assert_eq!(
         sink.events,
-        [Observed::Begin, Observed::Value(0.625), Observed::Value(0.625)]
+        [
+            Observed::Begin,
+            Observed::Value(0.625),
+            Observed::Value(0.625)
+        ]
     );
     assert_eq!(plugin.state.callbacks.load(Ordering::Relaxed), 1);
     assert!(gesture.pending());
