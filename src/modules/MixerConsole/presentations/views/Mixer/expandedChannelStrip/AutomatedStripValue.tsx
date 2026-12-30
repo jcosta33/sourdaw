@@ -1,7 +1,6 @@
 import { type ComponentProps, type ReactElement, type ReactNode } from 'react';
 
-import { TrendingUp } from 'lucide-react';
-
+import { AutomationMark } from '#/components/daw/AutomationMark';
 import { PlayingMixerReading } from '#/modules/Transport/presentations/views';
 
 type ReadingSource = Omit<ComponentProps<typeof PlayingMixerReading>, 'children'>;
@@ -49,10 +48,10 @@ function DrivenStripValue({
             <span className="relative">
                 <span role={role} aria-label={label} title={title}>{number}</span>
                 {reading === null ? null : (
-                    <TrendingUp
-                        aria-hidden="true"
+                    <AutomationMark
                         data-testid="automation-sign"
                         className="pointer-events-none absolute top-1/2 left-full size-2 -translate-y-1/2 text-text-tertiary forced-colors:text-[CanvasText]"
+                        strokeWidth={2.4}
                     />
                 )}
             </span>
