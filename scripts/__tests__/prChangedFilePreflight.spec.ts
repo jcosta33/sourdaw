@@ -22,9 +22,9 @@ const ENTRY_PROCESSES = 10;
 const TWO_BATCH_ENTRY_PROCESSES = 17;
 // At most 20 processes: 6 fixture git, 1 git mv (rename case), 3 run git and the entry's tree of 10.
 const CASE_TIMEOUT_MS = 20 * SPAWN_CEILING_MS;
-// The hosted formatting failure adds one diagnostic formatter process.
-const HOSTED_FORMAT_ENTRY_PROCESSES = ENTRY_PROCESSES + 1;
-const HOSTED_FORMAT_CASE_TIMEOUT_MS = CASE_TIMEOUT_MS + SPAWN_CEILING_MS;
+// Hosted suggestions add one formatter and one Git diff per suggested file.
+const HOSTED_FORMAT_ENTRY_PROCESSES = ENTRY_PROCESSES + 2;
+const HOSTED_FORMAT_CASE_TIMEOUT_MS = CASE_TIMEOUT_MS + 2 * SPAWN_CEILING_MS;
 // 26 processes: 6 fixture git, 3 run git and the two-batch entry's tree of 17.
 const TWO_BATCH_CASE_TIMEOUT_MS = 26 * SPAWN_CEILING_MS;
 
@@ -189,6 +189,56 @@ it(
         expect(readFileSync(join(f.root, 'src/regions.ts'), 'utf8')).toBe(source);
     },
     HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
+    'limits hosted suggestions to three regions and four lines per side',
+    () => {
+        const f = fixture();
+        const source = [
+            ...Array.from({ length: 5 }, (_, index) => `export const first${index}=${index}`),
+            'export const stableOne = 1;',
+            'export const second=2',
+            'export const stableTwo = 2;',
+            'export const third=3',
+            'export const stableThree = 3;',
+            'export const fourth=4',
+            '',
+        ].join('\n');
+        f.write('src/regions.ts', source);
+        const result = f.run(HOSTED_FORMAT_ENTRY_PROCESSES, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('[additional lines truncated]');
+        expect(output).toContain('[additional regions truncated]');
+        expect(output).toContain('  + "export const third = 3;"');
+        expect(output).not.toContain('  + "export const fourth = 4;"');
+        expect(readFileSync(join(f.root, 'src/regions.ts'), 'utf8')).toBe(source);
+    },
+    HOSTED_FORMAT_CASE_TIMEOUT_MS
+);
+
+it(
+    'bounds escaped hosted suggestion output across files',
+    () => {
+        const f = fixture();
+        const text = String.fromCodePoint(0x200b).repeat(220);
+        const source = Array.from({ length: 5 }, (_, index) => `export const value${index}= '${text}'`).join('\n');
+        for (const name of ['a', 'b', 'c', 'd']) {
+            f.write(`src/${name}.ts`, source);
+        }
+        const result = f.run(ENTRY_PROCESSES + 6, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stderr);
+        const suggestions = output.split('\n').filter((line) => /^  (?:[-+]|@@|…)/u.test(line));
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('[suggestion output truncated]');
+        expect(suggestions.join('\n')).toContain('u{200b}');
+        expect(suggestions.join('\n')).not.toContain(String.fromCodePoint(0x200b));
+        expect(Buffer.byteLength(suggestions.join('\n'))).toBeLessThanOrEqual(16 * 1024);
+    },
+    CASE_TIMEOUT_MS + 6 * SPAWN_CEILING_MS
 );
 
 it(
