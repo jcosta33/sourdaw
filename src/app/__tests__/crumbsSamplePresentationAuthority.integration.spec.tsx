@@ -460,6 +460,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             );
 
         disposeProjection();
+        let projectionDeferred = true;
         try {
             await act(async () => {
                 replaceCrdtDoc({ id: 'root', doc: emptyProject });
@@ -475,6 +476,8 @@ describe('Crumbs waveform authority from the actual application producer', () =>
 
             await act(async () => {
                 projectCrdtToStores({ resetProjections: false });
+                disposeProjection = setupProjectionBridge();
+                projectionDeferred = false;
             });
             expect(successorLoads()).toHaveLength(0);
             expect(incarnations.get(deviceId)).toBe(outgoingIncarnation);
@@ -505,7 +508,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             if (!projected) {
                 throw new Error('Expected the successor Crumbs device');
             }
-            expect(captureOfflineDeviceSetup(projected)).toMatchObject({
+            expect(captureOfflineDeviceSetup(projected, { projectOnly: true, calibration: null })).toMatchObject({
                 kind: 'builtin-crumbs',
                 value: { filePath: '/successor.wav' },
             });
@@ -519,7 +522,10 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             await act(async () => {
                 destroyResponse.resolve();
                 loadResponse.resolve();
-                projectCrdtToStores({ resetProjections: false });
+                if (projectionDeferred) {
+                    projectCrdtToStores({ resetProjections: false });
+                    disposeProjection = setupProjectionBridge();
+                }
             });
         }
     });
