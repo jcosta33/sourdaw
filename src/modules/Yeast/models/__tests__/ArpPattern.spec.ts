@@ -149,9 +149,9 @@ describe('arp pattern param codec', () => {
         expected[9] = { ...expected[9]!, velocity: 40 };
 
         expect(decodeArpPatternParams({ pattern_9_velocity: 40 })).toEqual(expected);
-        expect(
-            decodeArpPatternParams({ [ARP_PATTERN_LENGTH_PARAM]: Number.NaN, pattern_9_velocity: 40 })
-        ).toEqual(expected);
+        expect(decodeArpPatternParams({ [ARP_PATTERN_LENGTH_PARAM]: Number.NaN, pattern_9_velocity: 40 })).toEqual(
+            expected
+        );
     });
 
     it('does not let unknown or malformed step keys extend the fallback length', () => {
