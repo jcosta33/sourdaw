@@ -21,6 +21,12 @@ describe('keepUnchangedSelection', () => {
         expect(keepUnchangedSelection([2, 8], next)).toBe(next);
     });
 
+    it('takes the new array when it swaps a repeat of one beat for another', () => {
+        const next = [2, 8];
+
+        expect(keepUnchangedSelection([2, 2], next)).toBe(next);
+    });
+
     it('keeps an empty selection that is cleared again', () => {
         const previous: number[] = [];
 

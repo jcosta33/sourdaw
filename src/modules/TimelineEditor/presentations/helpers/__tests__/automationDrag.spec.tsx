@@ -251,7 +251,7 @@ describe('automationDrag', () => {
             // beats 5..15, values low→high from the y extremes
             expect(mocks.selectPointsInRange).toHaveBeenCalledWith('lane-1', 5, 15, expect.closeTo(0.2), 0.6);
             const select = setSelectedPoints.mock.lastCall?.[0];
-            expect(select([])).toEqual([1, 2]);
+            expect(select([3])).toEqual([1, 2]);
             expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
             expect(setRubberBand).toHaveBeenLastCalledWith(null);
         });
