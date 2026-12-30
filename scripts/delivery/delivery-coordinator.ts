@@ -128,6 +128,22 @@ function markTrackerMutationAttempts(
     };
 }
 
+function cleanupFailureCategory(error: unknown): string {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    switch (code) {
+        case 'EACCES':
+        case 'EPERM':
+            return 'access denied';
+        case 'ENOSPC':
+        case 'EDQUOT':
+            return 'storage capacity unavailable';
+        case 'EIO':
+            return 'I/O failure';
+        default:
+            return 'unknown error';
+    }
+}
+
 export async function coordinateDelivery(
     number: number,
     dependencies: DeliveryCoordinatorDependencies = defaultDeliveryCoordinatorDependencies(process.cwd()),
@@ -209,9 +225,9 @@ export async function coordinateDelivery(
     if (dependencies.cleanupAfterDelivery !== undefined) {
         try {
             await dependencies.cleanupAfterDelivery(primaryRoot, deliveredHead);
-        } catch {
+        } catch (error) {
             dependencies.reportCleanupFailure?.(
-                'Delivery completed; lane cleanup is pending. Inspect pnpm lane:cleanup --status and worker-error.log.'
+                `Delivery completed; lane cleanup attempt failed (${cleanupFailureCategory(error)}); cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.`
             );
         }
     }

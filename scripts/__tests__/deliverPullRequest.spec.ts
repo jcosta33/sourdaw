@@ -11867,9 +11867,21 @@ describe('delivery author authentication', () => {
             'dispose',
         ]);
     }, 30_000);
-    it.each(['success', 'already merged', 'delivery failure', 'cleanup failure'])(
+    it.each([
+        ['success', undefined, true, undefined],
+        ['already merged', undefined, true, undefined],
+        ['delivery failure', undefined, false, undefined],
+        ['cleanup access denied before enrollment', 'EACCES', false, 'access denied'],
+        ['cleanup permission denied before enrollment', 'EPERM', false, 'access denied'],
+        ['cleanup disk full before enrollment', 'ENOSPC', false, 'storage capacity unavailable'],
+        ['cleanup quota reached before enrollment', 'EDQUOT', false, 'storage capacity unavailable'],
+        ['cleanup I/O failed before enrollment', 'EIO', false, 'I/O failure'],
+        ['cleanup generic failure before enrollment', undefined, false, 'unknown error'],
+        ['cleanup non-Error failure before enrollment', null, false, 'unknown error'],
+        ['cleanup reported queued before unknown failure', 'PRIVATE_CODE', true, 'unknown error'],
+    ] as const)(
         'post-delivery cleanup: %s preserves the delivery boundary',
-        async (scenario) => {
+        async (scenario, cleanupCode, reportedQueued, expectedCategory) => {
             const root = mkdtempSync(join(tmpdir(), 'sourdaw-deliver-cleanup-'));
             const events: string[] = [];
             try {
@@ -11931,20 +11943,32 @@ describe('delivery author authentication', () => {
                     expect(primary).toBe(root);
                     expect(head).toBe(headSha);
                     expect(events.at(-1)).toBe('released');
-                    events.push('cleanup queued');
-                    if (scenario === 'cleanup failure') {
-                        throw new Error('cleanup pending');
+                    if (reportedQueued) {
+                        events.push('cleanup reported queued');
+                    }
+                    if (expectedCategory !== undefined) {
+                        if (cleanupCode === undefined) {
+                            throw new Error('private diagnostic\nsecond line');
+                        }
+                        if (cleanupCode === null) {
+                            return Promise.reject('private diagnostic\nsecond line');
+                        }
+                        throw Object.assign(new Error('private diagnostic\nsecond line'), { code: cleanupCode });
                     }
                 };
                 dependencies.reportCleanupFailure = (message) => events.push(message);
                 if (scenario === 'delivery failure') {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).rejects.toThrow('delivery refused');
-                    expect(events).not.toContain('cleanup queued');
+                    expect(events).not.toContain('cleanup reported queued');
                 } else {
                     await expect(coordinateDelivery(PR_NUMBER, dependencies)).resolves.toBeUndefined();
-                    expect(events).toContain('cleanup queued');
-                    if (scenario === 'cleanup failure') {
-                        expect(events.at(-1)).toContain('Delivery completed; lane cleanup is pending');
+                    expect(events.includes('cleanup reported queued')).toBe(reportedQueued);
+                    if (expectedCategory !== undefined) {
+                        expect(events.at(-1)).toBe(
+                            `Delivery completed; lane cleanup attempt failed (${expectedCategory}); cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.`
+                        );
+                        expect(events.at(-1)).not.toContain('private diagnostic');
+                        expect(events.at(-1)).not.toContain('PRIVATE_CODE');
                     }
                 }
             } finally {
