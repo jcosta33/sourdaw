@@ -3,7 +3,7 @@ import { type ReactElement, useId } from 'react';
 import { getLineColor } from './getLineColor';
 import { getBlockHeight, getEndY, LABEL_WIDTH, type RoutingLayout } from './routingLayout';
 import { type RoutingLine, type RoutingModel } from './routingModel';
-import { getBusPath, getFolderPath, type RoutingPath } from './routingPaths';
+import { getBusPath, getColumnFootY, getFolderPath, type RoutingPath } from './routingPaths';
 
 const MIN_MIXED_HEIGHT = 7;
 
@@ -18,7 +18,8 @@ const OutputPath = ({ path, color }: { path: RoutingPath; color: string }): Reac
 
 const ColumnLine = ({ line, layout }: { line: RoutingLine; layout: RoutingLayout }): ReactElement => {
     const x = layout.lineX.get(line.track.id) ?? 0;
-    const foot = getEndY(line.end, layout);
+    const outputY = getEndY(line.end, layout);
+    const footY = getColumnFootY(line, layout);
     const lineWidth = line.kind === 'bundle' ? 3 : 1;
     const color = getLineColor(line.track.color);
 
@@ -30,7 +31,7 @@ const ColumnLine = ({ line, layout }: { line: RoutingLine; layout: RoutingLayout
                 x={x - lineWidth / 2}
                 y={layout.top - 2}
                 width={lineWidth}
-                height={foot - layout.top + 2}
+                height={footY - layout.top + 2}
                 style={{ fill: color }}
             />
             <circle
@@ -38,7 +39,7 @@ const ColumnLine = ({ line, layout }: { line: RoutingLine; layout: RoutingLayout
                 data-line={line.track.id}
                 data-row={line.end.kind === 'master' ? 'master' : line.end.id}
                 cx={x}
-                cy={foot}
+                cy={outputY}
                 r={2.6}
                 style={{ fill: color }}
             />

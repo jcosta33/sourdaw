@@ -529,7 +529,70 @@ describe('RoutingMatrix', () => {
         render(<RoutingMatrix />);
 
         const edge = screen.getByRole('region', { name: 'Routing matrix' }).querySelector('[data-recess-edge]');
-        expect(edge).toHaveClass('pointer-events-none', 'absolute', 'inset-0', 'shadow-(--shadow-recess)');
+        expect(edge).toHaveClass('pointer-events-none', 'absolute', 'inset-0', 'z-30', 'shadow-(--shadow-recess)');
+    });
+
+    it('draws a track, a bus and an open folder without a colour in the neutral colour', () => {
+        mockTracks([
+            track({ id: 'group', name: 'Group', kind: 'folder', color: '' }),
+            track({
+                id: 'src-1',
+                name: 'Kick',
+                kind: 'audio',
+                color: '',
+                outputId: 'group',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+            }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus', color: '' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const neutral = 'var(--color-text-tertiary)';
+        const styleOf = (selector: string): CSSStyleDeclaration | undefined =>
+            document.querySelector<SVGElement>(selector)?.style;
+
+        expect(styleOf('[data-mark="column"][data-line="src-1"]')?.fill).toBe(neutral);
+        expect(styleOf('[data-mark="output"][data-line="src-1"]')?.fill).toBe(neutral);
+        expect(styleOf('[data-mark="send"][data-line="src-1"]')?.fill).toBe(neutral);
+        for (const path of ['[data-mark="bus-path"]', '[data-mark="folder-path"]']) {
+            expect(styleOf(`${path} path`)?.stroke).toBe(neutral);
+            expect(styleOf(`${path} circle`)?.fill).toBe(neutral);
+        }
+        for (const name of ['Drum Bus row, select track', 'Group row, select track']) {
+            const strip = screen.getByRole('button', { name }).querySelector('span[aria-hidden="true"]');
+
+            expect(strip).toHaveClass('bg-text-tertiary');
+            expect(strip).not.toHaveAttribute('style');
+        }
+    });
+
+    it('runs a column and a bundle past their output to a lower rail they send to', () => {
+        const sends = [{ busId: 'bus-2', level: 0.5, preFader: false }];
+        mockTracks([
+            track({ id: 'kit', name: 'Kit', kind: 'folder', collapsed: true, outputId: 'bus-1' }),
+            track({ id: 'clap', name: 'Clap', kind: 'audio', parentId: 'kit', outputId: 'kit', sends }),
+            track({ id: 'src-1', name: 'Kick', kind: 'audio', outputId: 'bus-1', sends }),
+            track({ id: 'bus-1', name: 'Drum Bus', kind: 'bus' }),
+            track({ id: 'bus-2', name: 'Reverb Bus', kind: 'bus' }),
+        ]);
+
+        render(<RoutingMatrix />);
+
+        const numberOf = (mark: Element | undefined, attribute: string): number =>
+            Number(mark?.getAttribute(attribute) ?? Number.NaN);
+
+        for (const lineId of ['src-1', 'kit']) {
+            const [column] = findMarks('column', lineId);
+            const [block] = findMarks('send', lineId);
+            const [dot] = findMarks('output', lineId);
+            const columnFoot = numberOf(column, 'y') + numberOf(column, 'height');
+
+            // A block stands half a pixel below the middle of its rail.
+            expect(columnFoot).toBeCloseTo(numberOf(block, 'y') + numberOf(block, 'height') - 0.5);
+            expect(numberOf(dot, 'cy')).toBeLessThan(columnFoot);
+            expect(findOutputRow(lineId)).toBe('bus-1');
+        }
     });
 
     it('lets a drawing that fits take the width of its scroller, cut at that edge', () => {

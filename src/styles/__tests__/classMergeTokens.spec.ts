@@ -84,6 +84,7 @@ const tokensWithoutMerging = [
     '--pad-step-chroma-rise',
     '--pad-step-ink-flip',
     '--pad-step-shadow-now',
+    '--routing-selected-weight',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {

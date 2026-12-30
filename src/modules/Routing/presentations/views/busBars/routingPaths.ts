@@ -11,25 +11,42 @@ function takesFrom(line: RoutingLine, busId: string): boolean {
     return line.sends.has(busId) || (line.end.kind === 'bus' && line.end.id === busId);
 }
 
+/** The rails a line sends to, which it has to reach for its send blocks to stand on it. */
+function getSendYs(line: RoutingLine, layout: RoutingLayout): number[] {
+    const busIds = Array.from(line.sends.keys());
+    return busIds.flatMap((busId) => layout.railY.get(busId) ?? []).map((railY) => railY + 0.5);
+}
+
+/** How far down a column's line runs: to its output, or past it to the lowest rail it sends to. */
+export function getColumnFootY(line: RoutingLine, layout: RoutingLayout): number {
+    const endY = getEndY(line.end, layout);
+    return Math.max(endY, ...getSendYs(line, layout));
+}
+
 /**
- * A bus runs along its rail from the last line that reaches it, turns at its own column and goes to its
+ * A bus runs along its rail between the lines that reach it, turns at its own column and goes to its
  * output, with a second stretch for the rails it sends to.
  */
 export function getBusPath(bus: RoutingLine, model: RoutingModel, layout: RoutingLayout): RoutingPath {
     const x = layout.lineX.get(bus.track.id) ?? layout.end;
     const base = (layout.railY.get(bus.track.id) ?? layout.top) + 0.5;
     const reaching = [...model.columns, ...model.buses].filter((line) => takesFrom(line, bus.track.id));
-    const taps = reaching.map((line) => layout.lineX.get(line.track.id) ?? x).filter((tapX) => tapX < x);
+    const taps = reaching.map((line) => layout.lineX.get(line.track.id) ?? x);
+    const leftTaps = taps.filter((tapX) => tapX < x);
     let start = Math.min(layout.end, x - CORNER);
-    if (taps.length > 0) {
-        start = Math.max(...taps);
+    if (leftTaps.length > 0) {
+        start = Math.max(...leftTaps);
     }
 
     const endY = getEndY(bus.end, layout);
     const corner = endY > base ? CORNER : -CORNER;
-    const sendYs = Array.from(bus.sends.keys(), (busId) => (layout.railY.get(busId) ?? base) + 0.5);
+    const sendYs = getSendYs(bus, layout);
+    const furthest = Math.max(x, ...taps);
 
     let d = `M${start} ${base}H${x - CORNER}Q${x} ${base} ${x} ${base + corner}V${endY}`;
+    if (furthest > x) {
+        d += `M${x - CORNER} ${base}H${furthest}`;
+    }
     if (sendYs.length > 0) {
         d += `M${x} ${Math.min(base, ...sendYs)}V${Math.max(base, ...sendYs)}`;
     }

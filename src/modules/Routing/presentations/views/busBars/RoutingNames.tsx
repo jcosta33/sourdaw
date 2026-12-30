@@ -66,14 +66,15 @@ export const ColumnNames = ({
 );
 
 const RowContent = ({ name, color }: { name: string; color: string | null }): ReactElement => {
+    const isNeutral = color === null || color === '';
     const strip = `color-mix(in oklab, ${color ?? ''} var(--track-strip-weight), var(--color-track-strip-mix))`;
 
     return (
         <>
             <span
                 aria-hidden="true"
-                className={cn('h-3.5 w-0.5 shrink-0', color === null ? 'bg-text-tertiary' : null)}
-                style={color === null ? undefined : { backgroundColor: strip }}
+                className={cn('h-3.5 w-0.5 shrink-0', isNeutral ? 'bg-text-tertiary' : null)}
+                style={isNeutral ? undefined : { backgroundColor: strip }}
             />
             <span className="truncate leading-4">{name}</span>
         </>

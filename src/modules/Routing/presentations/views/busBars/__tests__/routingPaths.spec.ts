@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { type Track } from '../../../../models/TrackViewTypes';
 import { layoutRouting } from '../routingLayout';
 import { buildRoutingModel } from '../routingModel';
-import { getFolderPath } from '../routingPaths';
+import { getBusPath, getFolderPath } from '../routingPaths';
 
 const track = (over: Partial<Track> & Pick<Track, 'id' | 'kind'>): Track => ({
     name: over.id,
@@ -20,9 +20,12 @@ const draw = (tracks: Track[]) => {
     const model = buildRoutingModel(tracks);
     const layout = layoutRouting({ model, width: 930, height: 250, measure: (text) => text.length * 6 });
     const paths = new Map(model.folderRows.map((row) => [row.track.id, getFolderPath(row, model, layout)]));
+    const busPaths = new Map(model.buses.map((bus) => [bus.track.id, getBusPath(bus, model, layout).d]));
 
     return {
         layout,
+        busPath: (id: string): string => busPaths.get(id) ?? '',
+        railMiddle: (id: string): number => (layout.railY.get(id) ?? Number.NaN) + 0.5,
         x: (id: string): number => layout.lineX.get(id) ?? Number.NaN,
         riser: (id: string): number => paths.get(id)?.dot.x ?? Number.NaN,
         path: (id: string): string => paths.get(id)?.d ?? '',
@@ -149,5 +152,67 @@ describe('getFolderPath', () => {
         expect(new Set(risers).size).toBe(ids.length);
         const furthest = Math.max(...ids.flatMap((id) => pathXs(drawing.path(id))));
         expect(furthest).toBeLessThanOrEqual(drawing.layout.width);
+    });
+});
+
+describe('getBusPath', () => {
+    const toBus = [{ busId: 'fed', level: 0.5, preFader: false }];
+
+    it('starts where the bus lines begin and turns down to Master when nothing feeds the bus', () => {
+        const drawing = draw([track({ id: 'bus', kind: 'bus' })]);
+        const x = drawing.x('bus');
+        const rail = drawing.railMiddle('bus');
+
+        expect(drawing.busPath('bus')).toBe(
+            `M${drawing.layout.end} ${rail}H${x - 5}Q${x} ${rail} ${x} ${rail + 5}V${drawing.layout.masterY}`
+        );
+    });
+
+    it('starts at the nearest column that feeds it', () => {
+        const drawing = draw([
+            track({ id: 'first', kind: 'audio', sends: toBus }),
+            track({ id: 'second', kind: 'audio', outputId: 'fed' }),
+            track({ id: 'fed', kind: 'bus' }),
+        ]);
+
+        expect(drawing.busPath('fed').startsWith(`M${drawing.x('second')} `)).toBe(true);
+    });
+
+    it('turns up to the rail of a bus above that it outputs to', () => {
+        const upper = track({ id: 'upper', kind: 'bus' });
+        const drawing = draw([upper, track({ id: 'lower', kind: 'bus', outputId: 'upper' })]);
+        const x = drawing.x('lower');
+        const rail = drawing.railMiddle('lower');
+
+        const turn = `Q${x} ${rail} ${x} ${rail - 5}V${drawing.railMiddle('upper')}`;
+        expect(drawing.busPath('lower').endsWith(turn)).toBe(true);
+    });
+
+    it('adds a stretch from its rail to a rail it sends to', () => {
+        const drawing = draw([track({ id: 'fed', kind: 'bus' }), track({ id: 'sender', kind: 'bus', sends: toBus })]);
+        const x = drawing.x('sender');
+
+        const stretch = `M${x} ${drawing.railMiddle('fed')}V${drawing.railMiddle('sender')}`;
+        expect(drawing.busPath('sender').endsWith(stretch)).toBe(true);
+    });
+
+    it.each([
+        ['listed first, so to its right, by output', true, { outputId: 'fed' }],
+        ['listed second, so to its left, by output', false, { outputId: 'fed' }],
+        ['listed first, so to its right, by send', true, { sends: toBus }],
+        ['listed second, so to its left, by send', false, { sends: toBus }],
+    ])('runs its rail out to a bus %s', (_, isFeederFirst, feed) => {
+        const fed = track({ id: 'fed', kind: 'bus' });
+        const feeder = track({ id: 'feeder', kind: 'bus', ...feed });
+        const inOrder = [fed, feeder];
+        if (isFeederFirst) {
+            inOrder.reverse();
+        }
+
+        const drawing = draw(inOrder);
+        const xs = pathXs(drawing.busPath('fed'));
+
+        expect(Math.min(...xs)).toBeLessThanOrEqual(drawing.x('feeder'));
+        expect(Math.max(...xs)).toBe(Math.max(drawing.x('fed'), drawing.x('feeder')));
     });
 });
