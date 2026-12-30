@@ -290,6 +290,7 @@ impl StoredPedals {
             *engaged &= !bit;
         }
     }
+}
 
 /// The reading of a pedal message on one of the sixteen channels, or `None`
 /// for anything else.
