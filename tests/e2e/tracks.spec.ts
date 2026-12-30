@@ -7,6 +7,18 @@ test.describe('Track Management', () => {
         await launch_new_project(page);
     });
 
+    test('returns focus to the arrangement after deleting the last track with the keyboard', async ({ page }) => {
+        await page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' }).click();
+        const grid = page.getByRole('grid', { name: /Track list/i }).first();
+        const row = grid.getByRole('row').first();
+        await row.focus();
+        await row.press('Delete');
+        const dialog = page.getByRole('dialog', { name: /Delete/i });
+        await dialog.getByRole('button', { name: 'Delete' }).click();
+        await expect(grid).toHaveCount(0);
+        await expect(page.locator('main#main-content')).toBeFocused();
+    });
+
     test('Can create, rename, duplicate, and delete a track', async ({ page }) => {
         // 1. Create a track
         const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });

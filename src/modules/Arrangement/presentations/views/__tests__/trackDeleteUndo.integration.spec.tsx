@@ -1,9 +1,11 @@
 import { render, screen, fireEvent } from '@testing-library/react';
+import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { Container } from '#/infra/di/Container';
+import { ConfirmDialog } from '#/infra/dialogService/ConfirmDialog';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
@@ -18,6 +20,7 @@ import {
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
+    transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import {
@@ -395,6 +398,19 @@ function deletedTrackClipSpan(): Array<{ id: string; startBeat: number; endBeat:
     return (track?.clips ?? []).map((clip) => ({ id: clip.id, startBeat: clip.startBeat, endBeat: clip.endBeat }));
 }
 
+function TrackListWithEmptyState() {
+    const tracks = useSyncExternalStore(trackStore.subscribeReact, trackStore.getSnapshot)?.tracks ?? [];
+
+    return (
+        <>
+            <main id="main-content" data-focus-landmark="" tabIndex={-1}>
+                {tracks.length > 0 ? <TrackListView /> : <div>No tracks</div>}
+            </main>
+            <ConfirmDialog />
+        </>
+    );
+}
+
 describe('deleting a track from the UI', () => {
     let notifications: NotifyPayload[];
 
@@ -433,6 +449,102 @@ describe('deleting a track from the UI', () => {
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         Container.clear();
+    });
+
+    it.each(['Delete', 'Backspace'])('returns focus to main after %s removes the last track', async (key) => {
+        const actual = await vi.importActual<typeof import('#/utils/Notification/confirmUser')>(
+            '#/utils/Notification/confirmUser'
+        );
+        vi.mocked(confirmUser).mockImplementation(actual.confirmUser);
+        trackStore.set({ ...trackStore.value!, tracks: [trackStore.value!.tracks[0]!] });
+        render(
+            <TooltipProvider>
+                <TrackListWithEmptyState />
+            </TooltipProvider>
+        );
+
+        const row = screen.getByRole('row');
+        row.focus();
+        expect(row).toHaveFocus();
+
+        let releaseTransaction!: () => void;
+        let transactionStarted!: () => void;
+        const started = new Promise<void>((resolve) => {
+            transactionStarted = resolve;
+        });
+        const held = new Promise<void>((resolve) => {
+            releaseTransaction = resolve;
+        });
+        const transaction = transactSnapshot(async () => {
+            transactionStarted();
+            await held;
+        });
+        await started;
+
+        try {
+            fireEvent.keyDown(row, { key });
+            const dialog = await screen.findByRole('dialog', { name: /Delete "Lead Vocal"/ });
+            fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+            await vi.waitFor(() => {
+                expect(dialog).not.toBeInTheDocument();
+                expect(row).toHaveFocus();
+                expect(trackIds()).toEqual([TRACK_ID]);
+            });
+            releaseTransaction();
+            await transaction;
+            await vi.waitFor(() => {
+                expect(screen.queryByRole('grid', { name: 'Track list' })).not.toBeInTheDocument();
+                expect(screen.getByRole('main')).toHaveFocus();
+            });
+        } finally {
+            releaseTransaction();
+            await transaction;
+        }
+    });
+
+    it('keeps the row focused when the real confirmation is cancelled', async () => {
+        const actual = await vi.importActual<typeof import('#/utils/Notification/confirmUser')>(
+            '#/utils/Notification/confirmUser'
+        );
+        vi.mocked(confirmUser).mockImplementation(actual.confirmUser);
+        render(
+            <TooltipProvider>
+                <TrackListWithEmptyState />
+            </TooltipProvider>
+        );
+
+        const row = screen.getAllByRole('row')[0]!;
+        row.focus();
+        fireEvent.keyDown(row, { key: 'Delete' });
+        const dialog = await screen.findByRole('dialog', { name: /Delete "Lead Vocal"/ });
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await vi.waitFor(() => {
+            expect(dialog).not.toBeInTheDocument();
+            expect(row).toHaveFocus();
+        });
+        expect(trackIds()).toEqual([TRACK_ID, OTHER_TRACK_ID]);
+    });
+
+    it('focuses the surviving row after the real confirmation', async () => {
+        const actual = await vi.importActual<typeof import('#/utils/Notification/confirmUser')>(
+            '#/utils/Notification/confirmUser'
+        );
+        vi.mocked(confirmUser).mockImplementation(actual.confirmUser);
+        render(
+            <TooltipProvider>
+                <TrackListWithEmptyState />
+            </TooltipProvider>
+        );
+
+        const row = screen.getAllByRole('row')[0]!;
+        row.focus();
+        fireEvent.keyDown(row, { key: 'Delete' });
+        await screen.findByRole('dialog', { name: /Delete "Lead Vocal"/ });
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        await vi.waitFor(() => {
+            expect(trackIds()).toEqual([OTHER_TRACK_ID]);
+            expect(screen.getByRole('row')).toHaveFocus();
+        });
     });
 
     it('puts the track and its clip back when the context-menu delete is undone', async () => {
