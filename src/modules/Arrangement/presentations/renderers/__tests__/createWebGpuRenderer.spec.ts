@@ -616,6 +616,87 @@ describe('createWebGpuRenderer clip name labels', () => {
         expect(fonts).toEqual([expect.stringMatching(/^500 11px /)]);
     });
 
+    it('measures and rasterises names again when a font loads, and not after dispose', async () => {
+        const fonts = new EventTarget();
+        Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const model = create_test_model();
+        model.tracks[0]!.clips[0]!.name = 'Late Face';
+        renderer.render(model);
+        handles.labelFillText.mockClear();
+
+        // The loaded face is wider, so the name no longer fits its clip.
+        label_metrics.per_char_css_px = 20;
+        fonts.dispatchEvent(new Event('loadingdone'));
+        const redrawn = handles.labelFillText.mock.calls.map(([text]) => String(text));
+        const destroyed = [...handles.destroyedTextureIds];
+        renderer.dispose();
+        handles.labelFillText.mockClear();
+        fonts.dispatchEvent(new Event('loadingdone'));
+        label_metrics.per_char_css_px = 0;
+        Reflect.deleteProperty(document, 'fonts');
+
+        expect(redrawn).toEqual([expect.stringMatching(/…$/)]);
+        expect(destroyed).toEqual(['label-tex-1']);
+        expect(handles.labelFillText).not.toHaveBeenCalled();
+    });
+
+    it('measures names again in a renderer created after a face loaded unheard', async () => {
+        const model = create_test_model();
+        model.tracks[0]!.clips[0]!.name = 'Absent Face';
+        // Each renderer gets its own device, as after a device loss.
+        const draw = async (): Promise<string[]> => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 400;
+            canvas.height = 80;
+            const handles = install_webgpu_mocks(canvas);
+            const renderer = await createWebGpuRenderer(canvas);
+            if (!renderer) {
+                throw new Error('expected WebGPU renderer');
+            }
+            renderer.render(model);
+            renderer.dispose();
+            return handles.labelFillText.mock.calls.map(([text]) => String(text));
+        };
+        const before = await draw();
+
+        // The wider face arrives with no renderer subscribed, so no event reaches one.
+        label_metrics.per_char_css_px = 20;
+        const after = await draw();
+        label_metrics.per_char_css_px = 0;
+
+        expect(before).toEqual(['Absent Face']);
+        expect(after).toEqual([expect.stringMatching(/…$/)]);
+    });
+
+    it('rasterises the label of a generating clip in italic', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const fonts: string[] = [];
+        handles.labelFillText.mockImplementation(function (this: { font: string }) {
+            fonts.push(this.font);
+        });
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const model = create_test_model();
+        model.tracks[0]!.clips[0]!.generating = true;
+
+        renderer.render(model);
+
+        expect(fonts).toEqual([expect.stringMatching(/^italic 500 11px /)]);
+    });
+
     it('draws variation clips, light-backed inline automation, and following clips in separate rows', async () => {
         const canvas = document.createElement('canvas');
         canvas.width = 400;

@@ -1,3 +1,5 @@
+import { subscribeToFontLoads } from '#/utils/UI/canvasFont';
+
 import { type TimelineRenderer } from '../../models/RendererBackend';
 import { type TakeLane } from '../../models/TakeLane';
 import {
@@ -17,7 +19,7 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { clipColor } from './clipAppearance';
 import { drawClip } from './clipDrawing';
 import { type ClipRow } from './clipDrawingTypes';
-import { CLIP_LABEL_FONT, fitClipLabel, measureFittedLabel } from './clipLabel';
+import { clearFittedLabels, fitClipLabel, getClipLabelFont, measureFittedLabel } from './clipLabel';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
 import { paintPlayhead } from './playheadShape';
 import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
@@ -58,8 +60,10 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
     const ctx = canvas.getContext('2d')!;
     let width = canvas.width;
     let height = canvas.height;
+    let lastModel: TimelineRenderModel | null = null;
 
     function render(model: TimelineRenderModel): void {
+        lastModel = model;
         const dpr = window.devicePixelRatio || 1;
         ctx.clearRect(0, 0, width * dpr, height * dpr);
         ctx.save();
@@ -99,7 +103,16 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
         canvas.style.height = `${h}px`;
     }
 
-    const dispose = (): void => {};
+    // A face that loads late keeps the font shorthand, so nothing stored under it is stale by key.
+    // One may also have loaded while no renderer was listening.
+    clearFittedLabels();
+    const unsubscribeFontLoads = subscribeToFontLoads(() => {
+        clearFittedLabels();
+        if (lastModel) {
+            render(lastModel);
+        }
+    });
+    const dispose = (): void => unsubscribeFontLoads();
 
     return { backend: 'canvas2d', render, resize, dispose };
 }
@@ -124,7 +137,7 @@ function fillLaneText(
     color: string,
     { x, y, maxWidth }: { x: number; y: number; maxWidth: number }
 ): void {
-    ctx.font = CLIP_LABEL_FONT;
+    ctx.font = getClipLabelFont();
     const fitted = fitClipLabel(ctx, text, maxWidth);
     if (fitted) {
         ctx.fillStyle = color;
@@ -325,7 +338,7 @@ function layOutTakeName(
     if (!visible) {
         return null;
     }
-    ctx.font = CLIP_LABEL_FONT;
+    ctx.font = getClipLabelFont();
     const fitted = fitClipLabel(ctx, take.name, maxWidthCssPx);
     if (!fitted) {
         return null;
@@ -475,7 +488,7 @@ function drawTakeLane(frame: CanvasFrame, { lane, trackColor, trackY, trackHeigh
     }
 
     // After the tint, so no comp region covers a name.
-    ctx.font = CLIP_LABEL_FONT;
+    ctx.font = getClipLabelFont();
     ctx.fillStyle = palette[TAKE_NAME_INK].css;
     for (const { name } of takes) {
         if (name) {
