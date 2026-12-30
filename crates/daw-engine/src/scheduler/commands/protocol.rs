@@ -151,7 +151,7 @@ pub enum GraphCommand {
     /// A device with no store refuses [`GraphCommand::ScheduleMidiNotes`] and
     /// counts the refusal, which is the honest answer for a body that has
     /// nothing to sound a note with; building one on the audio thread instead
-    /// is the allocation the audio thread forbids.
+    /// is the allocation the audio thread may not perform.
     AddPlugin(usize, Box<dyn NativePlugin>, Option<Box<MidiNoteStore>>),
     /// Register a hosted plugin instance, homed detached rather than on the
     /// master insert chain.
@@ -671,7 +671,7 @@ pub struct RetiredGraphObjects {
     pub(in crate::scheduler) effect: Option<ActiveEffect>,
     pub(in crate::scheduler) midi_fx: Option<Box<dyn MidiFx>>,
     /// A track, bus, or clip the graph gave up. Each owns sample buffers, so
-    /// dropping one on the callback is exactly the free the audio thread forbids.
+    /// dropping one on the callback is exactly the free the audio thread may not perform.
     pub(in crate::scheduler) timeline_object: Option<RetiredTimelineObject>,
     /// The tempo and meter maps a newer pair replaced. They own segment
     /// vectors, so they leave on the same contract as everything else here.

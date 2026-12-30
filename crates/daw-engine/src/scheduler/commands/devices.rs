@@ -323,7 +323,7 @@ impl AudioScheduler {
     /// A device with no store refuses [`GraphCommand::ScheduleMidiNotes`] and
     /// counts the refusal, which is the honest answer for a body that has
     /// nothing to sound a note with; building one on the audio thread instead
-    /// is the allocation the audio thread forbids.
+    /// is the allocation the audio thread may not perform.
     pub(in crate::scheduler) fn handle_add_plugin(
         &mut self,
         id: usize,

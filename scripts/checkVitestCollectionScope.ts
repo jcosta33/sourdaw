@@ -29,8 +29,8 @@
  *     two sides are sourced differently — vitest's glob resolution versus a plain
  *     directory walk — so neither can launder the other. This side is what
  *     reds if an over-broad exclusion, or a `--dir` / `include` allowlist, silently
- *     drops specs that used to run: the tooling test suite holds four of them and
- *     lives outside the main source tree.
+ *     drops specs that used to run: the tooling test suite lives outside the main
+ *     source tree.
  *  3. **Registry, not list.** `collectableRoots` is the enumeration. A spec added
  *     anywhere inside a declared root is covered automatically; a new root is a
  *     deliberate edit here, and until it is made the equality fails loudly rather
