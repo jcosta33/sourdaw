@@ -256,8 +256,7 @@ async function measureFidelity(dialog: Locator): Promise<FidelityMeasurement> {
         }
         const scrollportRect = rectOf(scrollport);
         const scrollPaddingBottom = getComputedStyle(scrollport).scrollPaddingBottom;
-        const cancel = dialogElement.querySelector('[data-testid="export-cancel"]');
-        const footer = cancel?.parentElement ?? null;
+        const footer = dialogElement.querySelector('[data-testid="export-foot"]');
         if (footer === null) {
             throw new Error('Export dialog footer not found');
         }

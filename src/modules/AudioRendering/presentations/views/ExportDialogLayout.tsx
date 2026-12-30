@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
+import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
 
@@ -51,9 +52,12 @@ export const ExportDialogLayout = (props: ExportDialogLayoutProps): ReactElement
             <div>
                 <BrowserExportUnavailableNotice unavailable={props.browserExportUnavailable} />
                 {props.messages}
-                <DawDialogFooter align="end" className="flex-wrap gap-3 px-6 py-4">
+                <DawDialogFooter align="end" className="flex-wrap gap-3 px-6 py-4" data-testid="export-foot">
                     {props.readout}
-                    <ExportDialogFooter {...props} />
+                    {/* One box, so that the keys wrap under the readout together. */}
+                    <Row gap={3} shrink={false} className="ml-auto">
+                        <ExportDialogFooter {...props} />
+                    </Row>
                 </DawDialogFooter>
             </div>
             {!props.exporting && props.progress !== 100 ? (
