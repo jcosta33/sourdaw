@@ -1,38 +1,55 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
+import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Stack } from '#/components/layout';
 
 import { useBacteriaPanel } from '../hooks/useBacteriaPanel';
 
 import {
-    BacteriaBandMeters,
-    BacteriaBandTabs,
-    BacteriaGainRow,
+    type BacteriaSection,
     BacteriaHeader,
-    BacteriaMetrics,
-    BacteriaPresetRail,
-    BacteriaTaskGrid,
+    BacteriaMotionSection,
+    BacteriaShapesSection,
+    BacteriaSignalSection,
 } from './BacteriaPanelSections';
+
+const SECTION_CONTENT = {
+    Signal: BacteriaSignalSection,
+    Motion: BacteriaMotionSection,
+    Shapes: BacteriaShapesSection,
+};
 
 export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const panel = useBacteriaPanel(deviceId);
+    const [section, setSection] = useState<BacteriaSection>('Signal');
+    const tabsId = useId();
+    const panelId = useId();
+    const SectionContent = SECTION_CONTENT[section];
 
     return (
-        <div className="@container/bacteria bacteria-faceplate relative h-full min-h-0" style={{ overflow: 'hidden' }}>
+        <div className="flex h-full min-h-0 min-w-0 flex-col">
+            <BacteriaHeader
+                panel={panel}
+                section={section}
+                tabsId={tabsId}
+                panelId={panelId}
+                onSelectSection={setSection}
+            />
             <Stack
                 as="section"
                 aria-label="Bacteria controls"
                 tabIndex={0}
                 gap={2}
-                className="@container/bacteria-controls isolate h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0"
+                className="@container/bacteria-controls isolate min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-gutter:stable] [&>*]:shrink-0"
             >
-                <BacteriaHeader panel={panel} />
-                <BacteriaBandTabs panel={panel} />
-                <BacteriaGainRow panel={panel} />
-                {panel.pickerOpen ? <BacteriaPresetRail panel={panel} /> : null}
-                <BacteriaTaskGrid panel={panel} />
-                <BacteriaMetrics panel={panel} />
-                <BacteriaBandMeters panel={panel} />
+                <div
+                    id={panelId}
+                    role="tabpanel"
+                    aria-labelledby={getDawTabId(tabsId, section)}
+                    className="flex flex-col gap-2"
+                >
+                    <SectionContent panel={panel} />
+                </div>
             </Stack>
         </div>
     );

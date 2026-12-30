@@ -96,7 +96,6 @@ const forcedColourMarks = ['daw-forced-on'];
 const drawnOverAnalysisCard = [
     'daw-header-band',
     'daw-control-strip',
-    'bacteria-faceplate',
     'crust-faceplate',
     'crumbs-faceplate',
 ];
