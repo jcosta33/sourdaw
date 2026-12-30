@@ -1395,10 +1395,7 @@ describe('the chosen take outline after a clamped fade in the dark theme', () =>
         const grounds = outlineGrounds(palette, take, clipGrounds(palette, clipColor), true);
         const comp = (color: Rgba): Rgba => over(palette.comp.rgba, COMP_REGION_ALPHA, color);
         const line = emittedFill(take.line.rgba);
-        const ratios = grounds.flatMap((ground) => [
-            contrast(line, ground),
-            contrast(comp(line), comp(ground)),
-        ]);
+        const ratios = grounds.flatMap((ground) => [contrast(line, ground), contrast(comp(line), comp(ground))]);
 
         expect(line.every((channel) => channel >= 0 && channel <= 1)).toBe(true);
         expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
