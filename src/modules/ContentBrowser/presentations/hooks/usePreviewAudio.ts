@@ -45,6 +45,8 @@ type LibraryPreviewHandle = Pick<PreviewHandle, 'playingId' | 'stop'> & {
         playFile: PreviewHandle['playFile'];
         stop: () => void;
     } | null;
+    auditioned: { id: string; buffer: AudioBuffer } | null;
+    playheadSeconds: () => number | null;
 };
 
 type SidebarPreviewHandle = PreviewHandle & {
@@ -67,6 +69,7 @@ const DEFAULT_PREVIEW_GAIN = 0.7;
 type PreviewState = {
     requestRef: RefObject<PreviewRequest | 'unmounted' | null>;
     setPlayingId: (id: string | null) => void;
+    setAuditioned?: (auditioned: LibraryPreviewHandle['auditioned']) => void;
 };
 type PreviewFailure = (owner: Owner, error: unknown) => void;
 
@@ -246,8 +249,10 @@ function startPreviewBuffer(
         return null;
     }
     owner.stop = playback.stop;
+    owner.playheadSeconds = playback.playheadSeconds;
     if (libraryGainRef) {
         owner.setGain = playback.setGain;
+        state.setAuditioned?.({ id, buffer });
     }
     if (isCurrentPreview(state, owner)) {
         state.setPlayingId(id);
@@ -411,18 +416,55 @@ function unmountPreview(state: PreviewState): void {
     }
 }
 
+function readSoundingOwner(state: PreviewState): Owner | null {
+    const request = state.requestRef.current;
+    if (request && request !== 'unmounted' && request.owner && isCurrentPreview(state, request.owner)) {
+        return request.owner;
+    }
+    return null;
+}
+
+function beginLibraryPreview(
+    state: PreviewState,
+    libraryGainRef: RefObject<number>
+): ReturnType<LibraryPreviewHandle['begin']> {
+    const owner = admitPreview(state, true);
+    if (!owner) {
+        return null;
+    }
+    let route: 'cue' | undefined;
+    if (auditionOutputStore.value === 'cue') {
+        const original = owner.intent;
+        const audioEngine = readAudioEngine();
+        if (!audioEngine.admitCuePreview(original)) {
+            retireRequest(state, owner.request);
+            return null;
+        }
+        route = 'cue';
+        owner.intent = { ...original, isCurrent: () => audioEngine.isCuePreviewCurrent(original) };
+    }
+    return {
+        signal: owner.intent.signal,
+        isCurrent: () => isCurrentPreview(state, owner),
+        play: (id, source, schedule) => playPreview(state, id, source, { owner, schedule, libraryGainRef, route }),
+        playFile: (id, file, schedule) => playPreviewFile(state, id, file, { owner, schedule, libraryGainRef, route }),
+        stop: () => retireRequest(state, owner.request),
+    };
+}
+
 export const usePreviewAudio = (): SidebarPreviewHandle => {
     const requestRef = useRef<PreviewRequest | 'unmounted' | null>(null);
     const [playingId, setPlayingId] = useState<string | null>(null);
     const [gain, setGain] = useState(DEFAULT_PREVIEW_GAIN);
     const libraryGainRef = useRef(gain);
+    const [auditioned, setAuditioned] = useState<LibraryPreviewHandle['auditioned']>(null);
     useEffect(() => {
         if (requestRef.current === 'unmounted') {
             requestRef.current = null;
         }
         return () => unmountPreview({ requestRef, setPlayingId });
     }, []);
-    const state = { requestRef, setPlayingId };
+    const state = { requestRef, setPlayingId, setAuditioned };
     useEffect(() => {
         let previous = auditionOutputStore.value;
         return auditionOutputStore.subscribe((next) => {
@@ -436,31 +478,6 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
             }
         });
     }, []);
-    const beginLibrary = (): ReturnType<LibraryPreviewHandle['begin']> => {
-        const owner = admitPreview(state, true);
-        if (!owner) {
-            return null;
-        }
-        let route: 'cue' | undefined;
-        if (auditionOutputStore.value === 'cue') {
-            const original = owner.intent;
-            const audioEngine = readAudioEngine();
-            if (!audioEngine.admitCuePreview(original)) {
-                retireRequest(state, owner.request);
-                return null;
-            }
-            route = 'cue';
-            owner.intent = { ...original, isCurrent: () => audioEngine.isCuePreviewCurrent(original) };
-        }
-        return {
-            signal: owner.intent.signal,
-            isCurrent: () => isCurrentPreview(state, owner),
-            play: (id, source, schedule) => playPreview(state, id, source, { owner, schedule, libraryGainRef, route }),
-            playFile: (id, file, schedule) =>
-                playPreviewFile(state, id, file, { owner, schedule, libraryGainRef, route }),
-            stop: () => retireRequest(state, owner.request),
-        };
-    };
     const prepareSync: LibraryPreviewHandle['prepareSync'] = (sourceBpm) =>
         prepareTempoSyncedPreview(sourceBpm, (reason) => notifyUser(SYNC_UNAVAILABLE_MESSAGES[reason], 'warning'));
     return {
@@ -474,14 +491,13 @@ export const usePreviewAudio = (): SidebarPreviewHandle => {
                 }
                 libraryGainRef.current = value;
                 setGain(value);
-                const request = requestRef.current;
-                if (request && request !== 'unmounted' && request.owner && isCurrentPreview(state, request.owner)) {
-                    request.owner.setGain?.(value);
-                }
+                readSoundingOwner(state)?.setGain?.(value);
             },
             prepareSync,
-            begin: beginLibrary,
+            begin: () => beginLibraryPreview(state, libraryGainRef),
             stop: () => stopPreview(state),
+            auditioned,
+            playheadSeconds: () => readSoundingOwner(state)?.playheadSeconds?.() ?? null,
         },
         prepareSync,
         play: (id, source, schedule) => playPreview({ requestRef, setPlayingId }, id, source, { schedule }),

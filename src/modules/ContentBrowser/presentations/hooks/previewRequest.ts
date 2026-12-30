@@ -17,6 +17,7 @@ export type Owner = {
     intent: AudioPreviewIntent;
     stop: () => void;
     setGain?: (gain: number) => void;
+    playheadSeconds?: () => number | null;
 };
 
 export function createOwner(request: PreviewRequest, original: Owner['intent']): Owner {

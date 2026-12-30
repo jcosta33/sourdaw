@@ -328,6 +328,23 @@ describe('usePreviewAudio', () => {
         expect(mockContext.source.start).toHaveBeenCalledTimes(1);
     });
 
+    it('gives the Library the audio it decoded and the position now sounding, and no position once stopped', async () => {
+        const decoded = previewBuffer();
+        mockContext.ctx.decodeAudioData.mockResolvedValueOnce(decoded);
+        const { result } = renderHook(() => usePreviewAudio());
+        const file = { arrayBuffer: async () => new ArrayBuffer(4) } as File;
+        expect(result.current.library.auditioned).toBeNull();
+        await act(async () => {
+            await result.current.library.begin()?.playFile('library', file);
+        });
+        expect(result.current.library.auditioned).toEqual({ id: 'library', buffer: decoded });
+        mockContext.ctx.currentTime = 0.25;
+        expect(result.current.library.playheadSeconds()).toBeCloseTo(0.25);
+        act(() => result.current.library.stop());
+        expect(result.current.library.playheadSeconds()).toBeNull();
+        expect(result.current.library.auditioned).toEqual({ id: 'library', buffer: decoded });
+    });
+
     it('does not start a stopped pending Library decode', async () => {
         const held = Promise.withResolvers<AudioBuffer>();
         mockContext.ctx.decodeAudioData.mockReturnValueOnce(held.promise);
