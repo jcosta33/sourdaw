@@ -16,7 +16,11 @@ function mockScreen(width: number, height: number): HTMLElement {
 describe('SpectralBinEditor', () => {
     it('draws a bar for every bin and the frequency labels under a heading', () => {
         render(
-            <SpectralBinEditor numBins={8} binValues={Array.from({ length: 8 }, () => 0.5)} onBinValuesChange={vi.fn()} />
+            <SpectralBinEditor
+                numBins={8}
+                binValues={Array.from({ length: 8 }, () => 0.5)}
+                onBinValuesChange={vi.fn()}
+            />
         );
 
         const group = screen.getByRole('group', { name: 'Spectral gate' });

@@ -3,7 +3,7 @@ import { type PointerEventHandler, type ReactElement, type ReactNode, useId } fr
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-export type ShapePointerHandlers = {
+type ShapePointerHandlers = {
     onPointerDown: PointerEventHandler<HTMLDivElement>;
     onPointerMove: PointerEventHandler<HTMLDivElement>;
     onPointerUp: PointerEventHandler<HTMLDivElement>;
@@ -26,9 +26,7 @@ export const ShapeEditorFrame = ({ title, detail, pointer, children }: ShapeEdit
     return (
         <div role="group" aria-labelledby={headingId} className="flex h-full min-h-0 min-w-0 flex-col">
             <div className="flex h-7 shrink-0 items-center justify-between gap-2">
-                <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">
-                    {title}
-                </h3>
+                <h3 id={headingId} className="text-[13px] font-medium text-text-secondary">{title}</h3>
                 {detail === undefined ? null : (
                     <span className="text-[11px] tabular-nums text-text-secondary">{detail}</span>
                 )}

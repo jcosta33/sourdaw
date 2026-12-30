@@ -1,6 +1,6 @@
 import { type PointerEvent } from 'react';
 
-export type ScreenPointer = {
+type ScreenPointer = {
     x: number;
     y: number;
     width: number;

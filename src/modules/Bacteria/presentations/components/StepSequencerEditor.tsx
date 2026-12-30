@@ -7,12 +7,7 @@
 import { type PointerEvent, type ReactElement, useRef, useState } from 'react';
 
 import { readScreenPointer } from '../helpers/readScreenPointer';
-import {
-    GRID_CLASS_NAME,
-    MARK_CLASS_NAME,
-    REFERENCE_CLASS_NAME,
-    STRONG_GRID_CLASS_NAME,
-} from '../helpers/shapePaint';
+import { GRID_CLASS_NAME, MARK_CLASS_NAME, REFERENCE_CLASS_NAME, STRONG_GRID_CLASS_NAME } from '../helpers/shapePaint';
 
 import { ShapeEditorFrame } from './ShapeEditorFrame';
 
