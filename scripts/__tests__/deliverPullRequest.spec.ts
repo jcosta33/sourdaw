@@ -11968,17 +11968,19 @@ describe('delivery author authentication', () => {
                 dependencies.reportCleanupFailure = (message) => events.push(message);
                 const [outcome] = await Promise.allSettled([coordinateDelivery(PR_NUMBER, dependencies)]);
                 const deliveryFailure = scenario === 'delivery failure';
+                const expectedDeliveryError = new Error('delivery refused');
                 const expectedOutcome = deliveryFailure
-                    ? { status: 'rejected', reason: new Error('delivery refused') }
+                    ? { status: 'rejected', reason: expectedDeliveryError }
                     : { status: 'fulfilled', value: undefined };
+                const expectedCleanupObservation = deliveryFailure
+                    ? undefined
+                    : { locked: false, primary: root, head: headSha, lastEvent: 'released' };
                 const cleanupWarnings = events.filter((event) => event.startsWith('Delivery completed; lane cleanup'));
                 const warning =
                     'Delivery completed; lane cleanup attempt failed; cleanup queue enrollment is unverified. Inspect pnpm lane:cleanup --status and worker-error.log.';
 
                 expect(outcome).toEqual(expectedOutcome);
-                expect(cleanupObserved).toEqual(
-                    deliveryFailure ? undefined : { locked: false, primary: root, head: headSha, lastEvent: 'released' }
-                );
+                expect(cleanupObserved).toEqual(expectedCleanupObservation);
                 expect(mergedRecoveryObserved).toBe(scenario === 'already merged');
                 expect(events.includes('cleanup reported queued')).toBe(!deliveryFailure && reportedQueued);
                 expect(cleanupWarnings).toEqual(cleanupFails === true ? [warning] : []);
