@@ -59,13 +59,16 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
     InspectorDetailHeader: ({
         title,
         onBack,
+        parentName,
         actions,
     }: {
         title: React.ReactNode;
         onBack: () => void;
+        parentName?: string;
         actions?: React.ReactNode;
     }) => (
         <div data-testid="inspector-header">
+            <div data-testid="header-parent">{parentName}</div>
             <div data-testid="header-title">{title}</div>
             <button data-testid="back-btn" onClick={onBack}>
                 Back
@@ -73,6 +76,10 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
             {actions ? <div data-testid="header-actions">{actions}</div> : null}
         </div>
     ),
+}));
+
+vi.mock('../../../hooks/useTracks', () => ({
+    useTracks: () => ({ tracks: [{ id: 'track-1', name: 'Dub Chords' }], selectedTrackId: 'track-1' }),
 }));
 
 vi.mock('#/components/daw/MechanicalSwitch', () => ({
@@ -133,6 +140,11 @@ describe('DeviceInspector', () => {
     it('should display device name in header', () => {
         render(<DeviceInspector device={makeDevice()} trackId="track-1" onBack={mockOnBack} />);
         expect(screen.getByText('Test Device')).toBeInTheDocument();
+    });
+
+    it('heads the device with the name of the track it sits on', () => {
+        render(<DeviceInspector device={makeDevice()} trackId="track-1" onBack={mockOnBack} />);
+        expect(screen.getByTestId('header-parent')).toHaveTextContent('Dub Chords');
     });
 
     it('keeps device navigation and bypass visible above scrolling parameters', () => {

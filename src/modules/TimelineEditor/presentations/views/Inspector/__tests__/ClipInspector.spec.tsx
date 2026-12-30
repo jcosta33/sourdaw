@@ -172,16 +172,22 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
         title,
         onBack,
         backLabel,
+        parentName,
+        kind,
     }: {
         title: React.ReactNode;
         onBack: () => void;
         backLabel: string;
+        parentName?: string;
+        kind?: string;
     }) => (
         <div>
             <button type="button" onClick={onBack}>
                 {backLabel}
             </button>
             <div>{title}</div>
+            <span data-testid="header-parent">{parentName}</span>
+            <span data-testid="header-kind">{kind}</span>
         </div>
     ),
 }));
@@ -304,6 +310,15 @@ describe('ClipInspector', () => {
         render(<ClipInspector {...defaultProps} />);
         fireEvent.click(screen.getByText('Back to track'));
         expect(defaultProps.onBack).toHaveBeenCalled();
+    });
+
+    it.each([
+        ['audio', 'Audio clip'],
+        ['midi', 'MIDI clip'],
+    ] as const)('heads a %s clip with its track and the kind "%s"', (type, kind) => {
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type }} />);
+        expect(screen.getByTestId('header-parent')).toHaveTextContent('Lead Synth');
+        expect(screen.getByTestId('header-kind')).toHaveTextContent(kind);
     });
 
     it('opens the rename field from the title by keyboard, not by a single pointer click', () => {

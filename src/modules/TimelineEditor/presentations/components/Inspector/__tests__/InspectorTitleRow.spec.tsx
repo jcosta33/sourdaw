@@ -1,0 +1,29 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { InspectorTitleRow } from '../InspectorTitleRow';
+
+const colorStrip = (): Element | null => screen.getByRole('heading').previousElementSibling;
+
+describe('InspectorTitleRow', () => {
+    it('heads the view with the title and writes the kind beside it', () => {
+        render(<InspectorTitleRow title="Concrete Hall" kind="Bus" />);
+        expect(screen.getByRole('heading', { level: 2, name: 'Concrete Hall' })).toBeInTheDocument();
+        expect(screen.getByRole('heading').nextElementSibling).toHaveTextContent('Bus');
+    });
+
+    it('writes nothing beside a title with no kind', () => {
+        render(<InspectorTitleRow title="Lead Vocal" />);
+        expect(screen.getByRole('heading').nextElementSibling).toBeNull();
+    });
+
+    it('hands the track colour to the strip', () => {
+        render(<InspectorTitleRow title="Lead Vocal" color="oklch(0.56 0.17 350)" />);
+        expect(colorStrip()?.getAttribute('style')).toContain('oklch(from oklch(0.56 0.17 350)');
+    });
+
+    it('leaves the strip on its own fallback for a colour it cannot read', () => {
+        render(<InspectorTitleRow title="Lead Vocal" color="not-a-colour" />);
+        expect(colorStrip()?.getAttribute('style')).toBeNull();
+    });
+});
