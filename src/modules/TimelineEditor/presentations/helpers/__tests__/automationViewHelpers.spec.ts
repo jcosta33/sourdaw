@@ -36,7 +36,7 @@ type Vertex = [number, number];
 
 /** The end points of the `L x y` commands of a path. */
 function readVertices(path: string): Vertex[] {
-    return [...path.matchAll(/L (\S+) (\S+)/g)].map((match) => [Number(match[1]), Number(match[2])]);
+    return Array.from(path.matchAll(/L (\S+) (\S+)/g), (match) => [Number(match[1]), Number(match[2])]);
 }
 
 /** Even steps, plus ever finer ones at the start, where a strong exponential is steepest. */

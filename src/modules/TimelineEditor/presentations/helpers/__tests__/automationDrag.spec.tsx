@@ -4,12 +4,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { type AutomationLane, type AutomationPoint } from '../../../models/AutomationViewTypes';
-import {
-    onDrawMouseDown,
-    onRubberBandStart,
-    onTensionMouseDown,
-    onPointMouseDown,
-} from '../automationDrag';
+import { onDrawMouseDown, onRubberBandStart, onTensionMouseDown, onPointMouseDown } from '../automationDrag';
 
 const mocks = vi.hoisted(() => ({
     automationState: {

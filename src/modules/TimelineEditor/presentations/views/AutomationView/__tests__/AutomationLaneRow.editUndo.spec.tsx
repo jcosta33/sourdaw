@@ -59,7 +59,7 @@ const Harness = (): ReactElement | null => {
 };
 
 const curveSurface = (container: HTMLElement): SVGSVGElement => {
-    const svg = [...container.querySelectorAll('svg')].find(
+    const svg = Array.from(container.querySelectorAll('svg')).find(
         (element) => element.querySelector('rect[fill="transparent"]') !== null
     );
     if (!svg) {

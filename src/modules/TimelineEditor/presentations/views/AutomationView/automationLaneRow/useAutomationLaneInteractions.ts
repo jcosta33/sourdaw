@@ -250,7 +250,12 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
                 removeAutomationPoint(lane.id, pointBeat);
             }
         );
-        state.setSelectedPoints((prev) => keepUnchangedSelection(prev, prev.filter((b) => b !== pointBeat)));
+        state.setSelectedPoints((prev) =>
+            keepUnchangedSelection(
+                prev,
+                prev.filter((b) => b !== pointBeat)
+            )
+        );
     };
 
     const onTensionMouseDown = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
