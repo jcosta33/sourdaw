@@ -241,8 +241,7 @@ fn a_resize_request_carries_its_dimensions_to_the_control_path() {
     // editor repeatedly over one editor's life.
     // SAFETY: `host` is a live local descriptor whose `host_data` points at
     // a `state` that outlives the call.
-    let accepted_again =
-        unsafe { host_gui_request_resize(&host as *const clap_host, 800, 600) };
+    let accepted_again = unsafe { host_gui_request_resize(&host as *const clap_host, 800, 600) };
     assert!(accepted_again);
     assert!(
         take_pending_editor_resize_signal(),
