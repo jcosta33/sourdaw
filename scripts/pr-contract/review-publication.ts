@@ -38,9 +38,8 @@ function normalizedReviewCommentField(value: string): string {
 }
 
 /**
- * The JSON parsing boundary already validates each field as a string, so repeating that check here
- * would be dead code. `context` lets a caller parsing a larger document fold that document's
- * location into a failure without this function knowing anything about documents.
+ * `context` lets a caller parsing a larger document fold that document's location into a failure
+ * without this function knowing anything about documents.
  */
 export function composeReviewCommentBody(content: ReviewCommentContent, context = 'review comment'): string {
     for (const field of REVIEW_COMMENT_FIELDS) {

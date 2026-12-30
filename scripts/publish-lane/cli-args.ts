@@ -35,10 +35,6 @@ export const PRODUCT_SCOPE_PREFIXES = ['src/modules/', 'src/components/', 'elect
  */
 export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifies the change; for product-scope changes (${PRODUCT_SCOPE_PREFIXES.join(', ')}) write user/reviewer-observable steps and their expected result, with no command, spec, or CI check narration beside them.`;
 
-/**
- * This pattern is duplicated because the trusted publish snapshot's dependency graph is closed; both
- * copies must enforce the same authoring-model rule.
- */
 export const AUTHOR_MODEL_PATTERN = /^(?=.*\d|.*-(?:flash|mini|pro|air|codex|thinking)$)[a-z0-9][a-z0-9.+-]{0,39}$/;
 
 const AUTHOR_MODEL_RULE =

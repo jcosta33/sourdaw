@@ -25,8 +25,9 @@ const CREDENTIAL_PATHSPECS = [
 /**
  * The shared definition of ignored output safe to discard: regenerable build, test, dependency and
  * native output, plus local test and probe scratch and OS metadata. Removal refuses a lane carrying
- * any other ignored data; pruning deletes exactly what this admits. A credential-shaped path is never
- * admitted directly, even inside a build-product directory.
+ * any other ignored data; pruning deletes only what this admits, never a directory holding an entry
+ * it refuses. A credential-shaped path is never admitted directly, even inside a build-product
+ * directory.
  *
  * Git reports a wholly ignored directory as one entry, so `listIgnored` separately lists ignored
  * credential-shaped files that such an entry would otherwise hide. Dependency directories are
