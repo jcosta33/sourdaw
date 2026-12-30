@@ -70,7 +70,7 @@ type OpenDeliveryPreparation = {
     authorityBeforeFinalFetchArming: PersistedDeliveryReceiptAuthority | undefined;
     dependents: StackedPullRequest[];
     finalFetchArmedAuthority: CurrentPersistedPreparedDeliveryReceiptAuthority;
-    followsEarlierRound: boolean;
+    followsRefusedMerge: boolean;
     initialTrackerTarget: number | undefined;
     manualTestReport: ManualTestReport | undefined;
     preparedPostMergeValidation: PersistedPreparedPostMergeValidation;
@@ -84,15 +84,11 @@ type StableFinalDelivery = {
     finalReceipt: DeliveryReceiptComment;
     finalReceiptPayload: DeliveryReceiptPayload;
     finalTrackerTarget: number | undefined;
-    hasDependents: boolean;
     pair: DeliveryPair;
     preMergeArmedAuthority: CurrentPersistedPreparedDeliveryReceiptAuthority;
 };
 
-/** What a round leaves for the next one: the authority it left armed and the receipt that names. */
-type CarriedRound = Pick<OpenDeliveryPreparation, 'finalFetchArmedAuthority' | 'receipt' | 'receiptPayload'>;
-
-type FinalRound = { kind: 'ready'; delivery: StableFinalDelivery } | { kind: 'main-moved'; carried: CarriedRound };
+type FinalRound = { kind: 'ready'; delivery: StableFinalDelivery } | { kind: 'main-moved' };
 
 function validateDependent(current: PullRequestSnapshot, expected: StackedPullRequest): void {
     if (
@@ -160,7 +156,7 @@ function prepareOpenDelivery(
         authorityBeforeFinalFetchArming,
         dependents,
         finalFetchArmedAuthority,
-        followsEarlierRound: false,
+        followsRefusedMerge: false,
         initialTrackerTarget,
         manualTestReport,
         preparedPostMergeValidation,
@@ -223,15 +219,6 @@ function prepareFinalDelivery(
     ciAdmissionMode: CiAdmissionMode,
     mainProof: MainProof
 ): FinalRound {
-    // After an earlier round the armed record stays, so the receipt it names is reused, not posted again.
-    if (!prepared.followsEarlierRound) {
-        restorePreArmedDeliveryReceiptAuthority(
-            number,
-            prepared.authorityBeforeFinalFetchArming,
-            prepared.finalFetchArmedAuthority,
-            port
-        );
-    }
     const finalTrackerTarget = trackerCompletionTarget(finalSnapshot);
     validateStableTrackerTarget(number, prepared.initialTrackerTarget, finalTrackerTarget);
     validateStablePullRequest(initial, finalSnapshot);
@@ -240,6 +227,10 @@ function prepareFinalDelivery(
     const finalReview = port.reviewState(number, finalSnapshot.headRefOid);
     validateReview(number, finalReview);
     validateDeliveryAuthorization(finalSnapshot, finalReview, port);
+    const pass = mainProof.proveLiveMainOnce();
+    if (pass.kind === 'main-moved') {
+        return { kind: 'main-moved' };
+    }
     const finalDependents = port
         .dependents(finalSnapshot.headRefName)
         .filter((candidate) => candidate.number !== number);
@@ -248,6 +239,15 @@ function prepareFinalDelivery(
         validateDependent(port.pullRequest(dependent.number), dependent);
     }
 
+    // After a refused merge the armed record stays, so the receipt it names is reused, not posted again.
+    if (!prepared.followsRefusedMerge) {
+        restorePreArmedDeliveryReceiptAuthority(
+            number,
+            prepared.authorityBeforeFinalFetchArming,
+            prepared.finalFetchArmedAuthority,
+            port
+        );
+    }
     const report = prepared.manualTestReport;
     const finalReceipt = ensureDeliveryReceipt(finalSnapshot, finalTrackerTarget, port, ciAdmissionMode, report);
     const finalReceiptPayload = assertDeliveryReceiptForHead(finalReceipt, finalSnapshot);
@@ -256,45 +256,16 @@ function prepareFinalDelivery(
         persistedPreparedPostMergeValidation(finalSnapshot, finalTrackerTarget)
     );
     persistPreparedDeliveryReceiptAuthority(number, finalReceipt, port, preMergeArmedAuthority.postMergeValidation);
-
-    // A replaced receipt changes the armed record, so a refusal from here restores from the new one.
-    return withRestorablePreArmedDeliveryReceiptAuthority(
-        number,
-        prepared.authorityBeforeFinalFetchArming,
+    const delivery = {
+        authorityBeforeFinalFetchArming: prepared.authorityBeforeFinalFetchArming,
+        finalDependents,
+        finalReceipt,
+        finalReceiptPayload,
+        finalTrackerTarget,
+        pair: pass.pair,
         preMergeArmedAuthority,
-        port,
-        () => shouldRestorePreArmedDeliveryReceiptAuthorityAfterFinalObservation(finalSnapshot),
-        (): FinalRound => {
-            const pass = mainProof.proveLiveMainOnce();
-            if (pass.kind === 'main-moved') {
-                const carried = {
-                    finalFetchArmedAuthority: preMergeArmedAuthority,
-                    receipt: finalReceipt,
-                    receiptPayload: finalReceiptPayload,
-                };
-                return { kind: 'main-moved', carried };
-            }
-
-            const lateDependents = port
-                .dependents(finalSnapshot.headRefName)
-                .filter((candidate) => candidate.number !== number);
-            const hasDependents = finalDependents.length > 0 || lateDependents.length > 0;
-            if (hasDependents && port.repositoryDeletesMergedBranches()) {
-                fail('automatic merged-branch deletion must be disabled before delivering a stacked PR');
-            }
-            const delivery = {
-                authorityBeforeFinalFetchArming: prepared.authorityBeforeFinalFetchArming,
-                finalDependents,
-                finalReceipt,
-                finalReceiptPayload,
-                finalTrackerTarget,
-                hasDependents,
-                pair: pass.pair,
-                preMergeArmedAuthority,
-            };
-            return { kind: 'ready', delivery };
-        }
-    );
+    };
+    return { kind: 'ready', delivery };
 }
 
 function prepareStableFinalDelivery(
@@ -327,11 +298,18 @@ function attemptMerge(
     mainProof: MainProof,
     markRemoteMutationKnownAbsent?: () => void
 ): MergeAttempt {
+    const preMergeDependents = port
+        .dependents(finalSnapshot.headRefName)
+        .filter((candidate) => candidate.number !== number);
+    const hasDependents = finalDelivery.finalDependents.length > 0 || preMergeDependents.length > 0;
+    if (hasDependents && port.repositoryDeletesMergedBranches()) {
+        fail('automatic merged-branch deletion must be disabled before delivering a stacked PR');
+    }
     try {
         port.merge(
             number,
             finalDelivery.pair,
-            finalDelivery.hasDependents,
+            hasDependents,
             squashCommitTitle(finalSnapshot),
             finalSnapshot.body ?? ''
         );
@@ -431,7 +409,6 @@ function deliverOpenPullRequest(
             mainProof
         );
         if (round.kind === 'main-moved') {
-            prepared = { ...prepared, ...round.carried, followsEarlierRound: true };
             continue;
         }
         const finalDelivery = round.delivery;
@@ -449,7 +426,7 @@ function deliverOpenPullRequest(
         prepared = {
             ...prepared,
             finalFetchArmedAuthority: finalDelivery.preMergeArmedAuthority,
-            followsEarlierRound: true,
+            followsRefusedMerge: true,
             receipt: finalDelivery.finalReceipt,
             receiptPayload: finalDelivery.finalReceiptPayload,
         };

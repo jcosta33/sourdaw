@@ -16298,15 +16298,100 @@ describe('delivery while main moves', () => {
     it.each(changesBetweenRounds)(
         'refuses without merging when %s after main moved during the final proof',
         (_change, input, refusal) => {
-            const { port, calls, tracker } = changedDelivery(input);
+            const { port, calls, tracker, receipts, persistedReceiptAuthority } = changedDelivery(input);
             const main = movingMain(port);
             moveDuringFirstFinalProof(port, main.move);
 
             expect(() => deliverPullRequest(42, port, tracker)).toThrow(refusal);
             expect(callsStarting(calls, 'add-receipt:')).toHaveLength(1);
             expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+            expect(persistedReceiptAuthority()).toEqual({
+                phase: 'prepared',
+                receiptId: 'IC_delivery_42_1',
+                receiptBody: receipts[0]?.body,
+            });
         }
     );
+
+    /** Runs `change` during the first final proof, without moving main. */
+    function changeDuringFirstFinalProof(port: DeliveryPort, change: () => void): void {
+        port.liveDeliveryTarget = () => ({ head: 'head', main: MEASURED_MAIN });
+        moveDuringFirstFinalProof(port, change);
+    }
+
+    it('refuses a known dependent whose head changes during the final proof', () => {
+        const { port, calls, tracker } = steadyDelivery({ dependentSets: [[stacked()]] });
+        const readDependents = port.dependents;
+        let changed = false;
+        port.dependents = (baseBranch) =>
+            changed ? [stacked({ headRefOid: 'next-child-head' })] : readDependents(baseBranch);
+        changeDuringFirstFinalProof(port, () => {
+            changed = true;
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/stacked PR #43 changed during delivery/);
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+    });
+
+    it('refuses a dependent that appears during the final proof', () => {
+        const { port, calls, tracker } = steadyDelivery();
+        const readDependents = port.dependents;
+        let appeared = false;
+        port.dependents = (baseBranch) => (appeared ? [stacked()] : readDependents(baseBranch));
+        changeDuringFirstFinalProof(port, () => {
+            appeared = true;
+        });
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/stacked pull-request set changed during delivery/);
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+    });
+
+    const receiptChanges: Array<[string, (receipts: DeliveryReceiptComment[]) => void, RegExp]> = [
+        [
+            'edited',
+            (receipts) => {
+                receipts[0] = { ...receipts[0]!, updatedAt: '2030-01-01T00:00:00Z' };
+            },
+            /invalid delivery receipt/,
+        ],
+        [
+            'deleted',
+            (receipts) => {
+                receipts.splice(0);
+            },
+            /delivery receipt was not durably verified/,
+        ],
+    ];
+
+    it.each(receiptChanges)(
+        'refuses without merging when the receipt is %s during the final proof',
+        (_change, changeReceipts, refusal) => {
+            const { port, calls, tracker, receipts } = steadyDelivery();
+            changeDuringFirstFinalProof(port, () => {
+                changeReceipts(receipts);
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(refusal);
+            expect(callsStarting(calls, 'add-receipt:')).toHaveLength(1);
+            expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        }
+    );
+
+    it('completes through the merged-during-delivery path when merged after main moved during the final proof', () => {
+        const { port, calls, tracker, persistedReceiptAuthority } = fakePort({
+            primary: [pullRequest(), pullRequest()],
+            steadyPrimary: pullRequest({ state: 'MERGED' }),
+            dependentSets: [[]],
+        });
+        const main = movingMain(port);
+        moveDuringFirstFinalProof(port, main.move);
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(calls).toContain('PR #42 became merged during delivery; repaired 0 dependent(s)');
+        expect(callsStarting(calls, 'merge:')).toHaveLength(0);
+        expect(persistedReceiptAuthority()?.phase).toBe('terminal');
+    });
 
     it('reads every gate again and merges once after main moved during the final proof', () => {
         const { port, calls, tracker, receipts } = steadyDelivery();
@@ -16347,28 +16432,30 @@ describe('delivery while main moves', () => {
         });
     });
 
-    it('refuses a stacked pull request that appears during the final proof while branches are deleted', () => {
+    it('refuses a stacked pull request first seen just before the merge request after main moved', () => {
         const { port, calls, tracker, receipts, persistedReceiptAuthority } = steadyDelivery({
             deletesMergedBranches: true,
         });
-        let appeared = false;
+        const main = movingMain(port);
+        moveDuringFirstFinalProof(port, main.move);
         const readDependents = port.dependents;
-        port.dependents = (baseBranch) => (appeared ? [stacked()] : readDependents(baseBranch));
-        let proofs = 0;
-        port.lintLedgerCrossing = (pair) => {
-            proofs += 1;
-            appeared = proofs === 2;
-            return { main: pair.main, mergeBase: 'merge-base', paths: [] };
+        let dependentReads = 0;
+        port.dependents = (baseBranch) => {
+            dependentReads += 1;
+            // Reads one and two precede the receipt; the third is the one just before the merge request.
+            return dependentReads === 3 ? [stacked()] : readDependents(baseBranch);
         };
 
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(
             /automatic merged-branch deletion must be disabled/
         );
+        expect(dependentReads).toBe(3);
         expect(callsStarting(calls, 'merge:')).toHaveLength(0);
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'prepared',
             receiptId: 'IC_delivery_42_1',
             receiptBody: receipts[0]?.body,
+            postMergeValidation: expect.objectContaining({ headRefOid: 'head' }),
         });
     });
 
