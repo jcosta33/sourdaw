@@ -5020,12 +5020,14 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
             });
             const namedTake = take(2, 6);
             mocks.takeLanes = {
-                lanes: [{
-                    id: 'lane',
-                    trackId: 'row-0',
-                    takes: [namedTake],
-                    activeCompRegions: comp ? [{ startBeat: 2, endBeat: 6, takeId: 'take' }] : [],
-                }],
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'row-0',
+                        takes: [namedTake],
+                        activeCompRegions: comp ? [{ startBeat: 2, endBeat: 6, takeId: 'take' }] : [],
+                    },
+                ],
             };
             const clip = full_width_clip('c', {
                 type: 'midi',
@@ -5068,7 +5070,10 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
                 };
             };
             const { x, top, right, bottom } = labelBounds();
-            expect(notes.some((rect) => rect.x1 < right && rect.x2 > x && rect.y1 < bottom && rect.y2 > top)).toBe(true);
+            const overlappingNote = notes.some(
+                (rect) => rect.x1 < right && rect.x2 > x && rect.y1 < bottom && rect.y2 > top
+            );
+            expect(overlappingNote).toBe(true);
 
             const backing = rects_in(rects, palette.lane.rgba, 1).findLast((rect) =>
                 rect.x1 <= x && rect.x2 >= right && rect.y1 <= top && rect.y2 >= bottom
@@ -5087,18 +5092,28 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
             if (!labelInk) {
                 throw new Error('expected a CSS label colour');
             }
-            const ground: Rgba = [backing!.rgb[0]! / 255, backing!.rgb[1]! / 255, backing!.rgb[2]! / 255, backing!.alpha];
+            const ground: Rgba = [
+                backing!.rgb[0]! / 255,
+                backing!.rgb[1]! / 255,
+                backing!.rgb[2]! / 255,
+                backing!.alpha,
+            ];
             const [low, high] = [luminance(labelInk), luminance(ground)].sort((a, b) => a - b);
             expect((high! + 0.05) / (low! + 0.05)).toBeGreaterThanOrEqual(4.5);
 
-            if (comp) {
-                const tint = rects_in(rects, palette.comp.rgba, COMP_REGION_ALPHA).at(-1);
-                expect(tint).toBeDefined();
-                expect(rects.indexOf(backing!)).toBeGreaterThan(rects.indexOf(tint!));
-            }
+            const tint = rects_in(rects, palette.comp.rgba, COMP_REGION_ALPHA).at(-1);
+            expect(tint !== undefined).toBe(comp);
+            expect(rects.indexOf(backing!)).toBeGreaterThan(tint ? rects.indexOf(tint) : -1);
 
             mocks.takeLanes = {
-                lanes: [{ id: 'lane', trackId: 'row-0', takes: [{ ...namedTake, startBeat: 12, endBeat: 16 }], activeCompRegions: [] }],
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'row-0',
+                        takes: [{ ...namedTake, startBeat: 12, endBeat: 16 }],
+                        activeCompRegions: [],
+                    },
+                ],
             };
             renderer.render(model);
             const disjoint = decode_rects(handles, canvas);
@@ -5106,10 +5121,13 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
             expect(fullNotes.some((rect) => rect.x1 < 60 && rect.x2 > 60)).toBe(true);
             const disjointLabel = labelBounds();
             const lastDisjointNote = Math.max(...fullNotes.map((note) => disjoint.indexOf(note)));
-            const disjointBacking = rects_in(disjoint, palette.lane.rgba, 1).some((rect) =>
-                disjoint.indexOf(rect) > lastDisjointNote &&
-                rect.x1 <= disjointLabel.x && rect.x2 >= disjointLabel.right &&
-                rect.y1 <= disjointLabel.top && rect.y2 >= disjointLabel.bottom
+            const disjointBacking = rects_in(disjoint, palette.lane.rgba, 1).some(
+                (rect) =>
+                    disjoint.indexOf(rect) > lastDisjointNote &&
+                    rect.x1 <= disjointLabel.x &&
+                    rect.x2 >= disjointLabel.right &&
+                    rect.y1 <= disjointLabel.top &&
+                    rect.y2 >= disjointLabel.bottom
             );
             expect(disjointBacking).toBe(false);
         } finally {

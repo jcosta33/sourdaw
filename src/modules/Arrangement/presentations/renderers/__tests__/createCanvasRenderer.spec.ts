@@ -709,7 +709,10 @@ describe('createCanvasRenderer', () => {
             };
             ctx.fillRect = (x, y, w, h) => {
                 paints.push({
-                    x, y, w, h,
+                    x,
+                    y,
+                    w,
+                    h,
                     ink: typeof ctx.fillStyle === 'string' ? ctx.fillStyle : '',
                     alpha: ctx.globalAlpha,
                 });
@@ -722,11 +725,13 @@ describe('createCanvasRenderer', () => {
 
             const take = { id: 'take', name: 'Take A', startBeat: 2, endBeat: 6, selected: false };
             takeLaneMock.takeLanes = {
-                lanes: [{
-                    trackId: 't1',
-                    takes: [take],
-                    activeCompRegions: comp ? [{ startBeat: 2, endBeat: 6, takeId: 'take' }] : [],
-                }],
+                lanes: [
+                    {
+                        trackId: 't1',
+                        takes: [take],
+                        activeCompRegions: comp ? [{ startBeat: 2, endBeat: 6, takeId: 'take' }] : [],
+                    },
+                ],
             };
             const clip = createTestClip({
                 id: 'c',
@@ -751,16 +756,26 @@ describe('createCanvasRenderer', () => {
                 renderer.render(model);
                 const label = labels.find(({ text }) => text === 'Take A')!;
                 expect(label).toBeDefined();
-                expect(notes.some((note) =>
-                    note.alpha === 1 && note.x < label.x + 10 && note.x + note.w > label.x &&
-                    note.y < label.y && note.y + note.h > label.y - 10
-                )).toBe(true);
+                const overlappingNote = notes.some(
+                    (note) =>
+                        note.alpha === 1 &&
+                        note.x < label.x + 10 &&
+                        note.x + note.w > label.x &&
+                        note.y < label.y &&
+                        note.y + note.h > label.y - 10
+                );
+                expect(overlappingNote).toBe(true);
 
                 const lastNotePaint = Math.max(...notes.map((note) => note.paintCount));
-                const backing = paints.slice(0, label.paintCount).findLast((paint, index) =>
-                    index >= lastNotePaint && paint.ink === palette.lane.css && paint.alpha === 1 &&
-                    paint.x <= label.x && paint.x + paint.w >= label.x + 10 &&
-                    paint.y <= label.y - 10 && paint.y + paint.h >= label.y
+                const backing = paints.slice(0, label.paintCount).findLast(
+                    (paint, index) =>
+                        index >= lastNotePaint &&
+                        paint.ink === palette.lane.css &&
+                        paint.alpha === 1 &&
+                        paint.x <= label.x &&
+                        paint.x + paint.w >= label.x + 10 &&
+                        paint.y <= label.y - 10 &&
+                        paint.y + paint.h >= label.y
                 );
                 expect(backing).toBeDefined();
                 const luminance = (ink: string) => {
@@ -775,14 +790,16 @@ describe('createCanvasRenderer', () => {
                 };
                 const [low, high] = [luminance(label.ink), luminance(backing!.ink)].sort((a, b) => a - b);
                 expect((high! + 0.05) / (low! + 0.05)).toBeGreaterThanOrEqual(4.5);
-                if (comp) {
-                    const tint = paints.findLastIndex(({ ink, alpha }) => ink === palette.comp.css && alpha === COMP_REGION_ALPHA);
-                    expect(tint).toBeGreaterThanOrEqual(0);
-                    expect(paints.indexOf(backing!)).toBeGreaterThan(tint);
-                }
+                const tint = paints.findLastIndex(
+                    ({ ink, alpha }) => ink === palette.comp.css && alpha === COMP_REGION_ALPHA
+                );
+                expect(tint >= 0).toBe(comp);
+                expect(paints.indexOf(backing!)).toBeGreaterThan(tint);
 
                 takeLaneMock.takeLanes = {
-                    lanes: [{ trackId: 't1', takes: [{ ...take, startBeat: 8, endBeat: 12 }], activeCompRegions: [] }],
+                    lanes: [
+                        { trackId: 't1', takes: [{ ...take, startBeat: 8, endBeat: 12 }], activeCompRegions: [] },
+                    ],
                 };
                 notes.length = 0;
                 labels.length = 0;
@@ -791,10 +808,15 @@ describe('createCanvasRenderer', () => {
                 expect(disjoint).toBeDefined();
                 expect(notes.some((note) => note.alpha === 1 && note.x + note.w < disjoint.x)).toBe(true);
                 const lastDisjointNote = Math.max(...notes.map((note) => note.paintCount));
-                const disjointBacking = paints.slice(0, disjoint.paintCount).some((paint, index) =>
-                    index >= lastDisjointNote && paint.ink === palette.lane.css && paint.alpha === 1 &&
-                    paint.x <= disjoint.x && paint.x + paint.w >= disjoint.x + 10 &&
-                    paint.y <= disjoint.y - 10 && paint.y + paint.h >= disjoint.y
+                const disjointBacking = paints.slice(0, disjoint.paintCount).some(
+                    (paint, index) =>
+                        index >= lastDisjointNote &&
+                        paint.ink === palette.lane.css &&
+                        paint.alpha === 1 &&
+                        paint.x <= disjoint.x &&
+                        paint.x + paint.w >= disjoint.x + 10 &&
+                        paint.y <= disjoint.y - 10 &&
+                        paint.y + paint.h >= disjoint.y
                 );
                 expect(disjointBacking).toBe(false);
             } finally {
