@@ -129,9 +129,12 @@ fn rolling_hosted_bus_reroutes_only_the_selected_feeder() {
         let (mut engine, mut output) =
             daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
         let (state, hosted) = state_with_live_fx(&fx, format);
-        engine.add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+        engine
+            .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
             .expect("register hosted effect");
-        engine.set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES).expect("effect latency");
+        engine
+            .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+            .expect("effect latency");
         *state.engine.lock().expect("engine") = Some(engine);
         let crumbs = CrumbsState::default();
         let mut commands = vec![
@@ -144,14 +147,22 @@ fn rolling_hosted_bus_reroutes_only_the_selected_feeder() {
         let mut wet = vec![[0.0_f32; 2]; FRAMES];
         let mut direct = vec![[0.0_f32; 2]; FRAMES];
         for (track, samples, positions) in pulses {
-            state.timeline_samples.lock().expect("samples").insert(track.into(), TimelineSample {
-                left: vec![samples[0], 0.0].into(), right: vec![samples[1], 0.0].into(),
-                sample_rate: LIVE_RATE as f32,
-            });
+            state.timeline_samples.lock().expect("samples").insert(
+                track.into(),
+                TimelineSample {
+                    left: vec![samples[0], 0.0].into(),
+                    right: vec![samples[1], 0.0].into(),
+                    sample_rate: LIVE_RATE as f32,
+                },
+            );
             commands.push(strip(track, json!([])));
-            let target = if track == "dry" { json!({ "kind": "track", "trackId": "master" }) }
-                else { json!({ "kind": "bus", "busId": "bus" }) };
-            commands.push(json!({ "kind": "set-track-output", "trackId": track, "target": target }));
+            let target = if track == "dry" {
+                json!({ "kind": "track", "trackId": "master" })
+            } else {
+                json!({ "kind": "bus", "busId": "bus" })
+            };
+            commands
+                .push(json!({ "kind": "set-track-output", "trackId": track, "target": target }));
             for frame in positions {
                 commands.push(json!({ "kind": "schedule-clip", "playback": {
                     "trackId": track, "source": { "sourceId": track },
@@ -166,38 +177,65 @@ fn rolling_hosted_bus_reroutes_only_the_selected_feeder() {
             }
         }
         commands.push(json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }));
-        let setup = block_on_test(apply_graph_commands(batch(commands), &state, &crumbs)).expect("setup");
+        let setup =
+            block_on_test(apply_graph_commands(batch(commands), &state, &crumbs)).expect("setup");
         assert_eq!(setup["application"], "applied", "{setup}");
         let expected = [0, 1].map(|channel| {
             let input: Vec<_> = wet.iter().map(|frame| frame[channel]).collect();
             through_the_effect(&input, |_| LIVE_GAIN as f32)
         });
-        let snapshot = || state.engine.lock().unwrap().as_mut().unwrap().transport_position_snapshot();
+        let snapshot = || {
+            state
+                .engine
+                .lock()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .transport_position_snapshot()
+        };
         for block in 0..2 {
             let fence = if block == 1 {
                 let before = snapshot();
                 assert!(before.playing);
                 assert_eq!(before.playhead_frame, BLOCK as u64);
-                let edit = block_on_test(apply_graph_commands(batch(vec![json!({
-                    "kind": "set-track-output", "trackId": "b",
-                    "target": { "kind": "track", "trackId": "master" }
-                })]), &state, &crumbs)).expect("reroute B");
+                let edit = block_on_test(apply_graph_commands(
+                    batch(vec![json!({
+                        "kind": "set-track-output", "trackId": "b",
+                        "target": { "kind": "track", "trackId": "master" }
+                    })]),
+                    &state,
+                    &crumbs,
+                ))
+                .expect("reroute B");
                 assert_eq!(edit["application"], "applied", "{edit}");
                 let fence = edit["admittedBatch"].as_u64().expect("reroute fence");
                 assert!(fence > before.batches_applied);
                 assert_eq!(snapshot().batches_applied, before.batches_applied);
                 Some(fence)
-            } else { None };
+            } else {
+                None
+            };
             output.service_owner_commands();
-            let pcm = output.render_pcm(BLOCK).expect("native stereo callback PCM");
+            let pcm = output
+                .render_pcm(BLOCK)
+                .expect("native stereo callback PCM");
             assert_eq!(pcm.len(), 2 * BLOCK);
             for (offset, actual) in pcm.as_chunks::<2>().0.iter().enumerate() {
                 let frame = block * BLOCK + offset;
-                assert_eq!(*actual, [expected[0][frame] + direct[frame][0], expected[1][frame] + direct[frame][1]],
-                    "{format:?} frame {frame}");
+                assert_eq!(
+                    *actual,
+                    [
+                        expected[0][frame] + direct[frame][0],
+                        expected[1][frame] + direct[frame][1]
+                    ],
+                    "{format:?} frame {frame}"
+                );
             }
             if block == 0 {
-                assert_eq!(snapshot().batches_applied, setup["admittedBatch"].as_u64().unwrap());
+                assert_eq!(
+                    snapshot().batches_applied,
+                    setup["admittedBatch"].as_u64().unwrap()
+                );
             }
             if let Some(fence) = fence {
                 let after = snapshot();
