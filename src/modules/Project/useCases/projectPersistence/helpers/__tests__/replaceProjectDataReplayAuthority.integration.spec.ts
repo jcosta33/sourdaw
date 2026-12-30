@@ -39,6 +39,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { Container } from '#/infra/di/Container';
 import {
@@ -46,39 +47,49 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { markerStore } from '#/modules/Arrangement/stores';
+import { markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
     getActionReplayStatus,
+    reconcileSessionUndoForProject,
+    redo,
     resetActionReplayAuthority,
     revertAction,
     setActionHistoryMetadataPort,
+    stampSessionUndoWitness,
     syncActionReplayMetadata,
+    undo,
 } from '#/modules/Command/useCases';
 import { actionHistoryStore, agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
+    captureDurableDocumentWitness,
     clearActionHistory,
     compactProject,
     createCrdtDoc,
     getCrdtDoc,
     loadCrdtProject,
     markActionHistoryEntryReverted,
+    persistCrdtProject,
+    projectCrdtToStores,
     recordActionHistoryEntries,
     recordActionHistoryEntry,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     replaceCrdtDoc,
     resetCrdtProjectAuthority,
+    sessionUndoWitnessStampPort,
     subscribeToPublishedActionHistory,
 } from '#/modules/CrdtDocument/useCases';
+import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 
 import { deriveDeterministicProjectId, type ProjectData } from '../../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectStore } from '../../../../stores/projectStore';
+import { applyImportedProjectData } from '../../fileIO/applyImportedProjectData';
 import { buildProjectData } from '../../fileIO/buildProjectData';
 import { newProject } from '../../newProject';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
@@ -172,6 +183,7 @@ describe('replaceProjectData replay authority integration', () => {
 
     beforeAll(() => {
         installMultiDatabaseIndexedDb();
+        registerProjectSlotProjections();
     });
 
     beforeEach(() => {
@@ -239,6 +251,151 @@ describe('replaceProjectData replay authority integration', () => {
 
     afterAll(() => {
         vi.unstubAllGlobals();
+    });
+
+    it('duplicates an imported legacy linked clip through durable session Undo and Redo', async () => {
+        const sessionKey = 'sourdaw-undo-session';
+        const trackId = 'legacy-midi-track';
+        const copyId = 'legacy-copy';
+        sessionStorage.removeItem(sessionKey);
+        sessionUndoWitnessStampPort.setProvider(stampSessionUndoWitness);
+
+        try {
+            expect(await newProject('Legacy fixture')).toBe(true);
+            await executeAppAction({
+                type: 'addTrack',
+                payload: { id: trackId, name: 'MIDI', kind: 'midi', select: false },
+            });
+            const built = await buildProjectData();
+            const track = built?.data.arrangement.tracks.find((item) => item.id === trackId);
+            if (!built || !track) {
+                throw new Error('Expected the MIDI track in the project snapshot');
+            }
+
+            const clip = (id: string, startBeat: number): ProjectData['arrangement']['tracks'][number]['clips'][number] => ({
+                id,
+                trackId,
+                name: id,
+                type: 'midi',
+                startBeat,
+                endBeat: startBeat + 4,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                gain: 1,
+                color: '#123456',
+                locked: false,
+                muted: false,
+            });
+            const parent = clip('legacy-parent', 0);
+            const instance = {
+                ...clip('legacy-instance', 4),
+                parentClipId: parent.id,
+                overrides: { notes: true, gain: false },
+            };
+            const sibling = clip('legacy-sibling', 8);
+            const originals = [parent, instance, sibling];
+            const notesByClipId = Object.fromEntries(originals.map((item, index) => [
+                item.id,
+                [{ id: `legacy-note-${index}`, pitch: 60 + index, startBeat: 0, duration: 1, velocity: 90 }],
+            ]));
+            const legacy: ProjectData = {
+                ...built.data,
+                version: 1,
+                arrangements: undefined,
+                activeArrangementId: undefined,
+                arrangement: { tracks: [{ ...track, clips: originals }] },
+                midi: { notesByClipId, ccByClipId: {}, pitchBendByClipId: {} },
+            };
+            expect(await applyImportedProjectData({ data: legacy })).toBe(true);
+            clearUndoHistory();
+            const projectId = projectStore.value?.projectId;
+            reconcileSessionUndoForProject({ projectId, captureWitness: captureDurableDocumentWitness });
+
+            const importedClips = trackStore.value?.tracks.find((item) => item.id === trackId)?.clips;
+            const importedNotes = midiStore.value?.notesByClipId;
+            const importedInstance = importedClips?.find((item) => item.id === instance.id);
+            const importedSibling = importedClips?.find((item) => item.id === sibling.id);
+            if (!importedClips || !importedNotes || !importedInstance || !importedSibling) {
+                throw new Error('Expected the imported clips and notes');
+            }
+            expect(importedInstance).toMatchObject({ parentClipId: parent.id, overrides: { notes: true, gain: false } });
+            expect(Object.hasOwn(importedSibling, 'parentClipId')).toBe(false);
+            expect(Object.hasOwn(importedSibling, 'overrides')).toBe(false);
+            expect(originals.map((item) => importedNotes[item.id]?.map(({ id, pitch }) => ({ id, pitch })))).toEqual([
+                [{ id: 'legacy-note-0', pitch: 60 }],
+                [{ id: 'legacy-note-1', pitch: 61 }],
+                [{ id: 'legacy-note-2', pitch: 62 }],
+            ]);
+            const originalClips = structuredClone(importedClips);
+            const originalNotes = structuredClone(importedNotes);
+            const sourceNotes = importedNotes[instance.id];
+            const parentNotes = importedNotes[parent.id];
+            if (!sourceNotes || !parentNotes) {
+                throw new Error('Expected source and parent notes');
+            }
+            const withoutIds = (notes: typeof sourceNotes) => notes.map(({ id: _id, ...note }) => note);
+            expect(withoutIds(sourceNotes)).not.toEqual(withoutIds(parentNotes));
+
+            const expectState = (hasCopy: boolean): string | undefined => {
+                flushAutomergeStorageWrites();
+                const raw = getCrdtDoc<{ tracks: { tracks: Track[] }; midi: MidiStoreState }>('root');
+                const projectedClips = trackStore.value?.tracks.find((item) => item.id === trackId)?.clips;
+                const rawClips = raw?.tracks.tracks.find((item) => item.id === trackId)?.clips;
+                const projectedNotes = midiStore.value?.notesByClipId;
+                expect(projectedClips?.filter((item) => item.id !== copyId)).toEqual(originalClips);
+                expect(rawClips).toEqual(projectedClips);
+                expect(raw?.midi.notesByClipId).toEqual(projectedNotes);
+                for (const item of originals) {
+                    expect(projectedNotes?.[item.id]).toEqual(originalNotes[item.id]);
+                }
+                const copy = projectedClips?.find((item) => item.id === copyId);
+                const copyNotes = projectedNotes?.[copyId];
+                if (!hasCopy) {
+                    expect(copy).toBeUndefined();
+                    expect(copyNotes).toBeUndefined();
+                    return undefined;
+                }
+                if (!copy || !copyNotes) {
+                    throw new Error('Expected the independent duplicate and its notes');
+                }
+                expect(Object.hasOwn(copy, 'parentClipId')).toBe(false);
+                expect(Object.hasOwn(copy, 'overrides')).toBe(false);
+                expect(withoutIds(copyNotes)).toEqual(withoutIds(sourceNotes));
+                expect(withoutIds(copyNotes)).not.toEqual(withoutIds(parentNotes));
+                expect(copyNotes).toHaveLength(1);
+                const noteId = copyNotes[0]?.id;
+                expect(noteId).toBeTruthy();
+                expect(Object.values(originalNotes).flat().map((note) => note.id)).not.toContain(noteId);
+                return noteId;
+            };
+
+            await executeAppAction({ type: 'duplicateClip', payload: { clipId: instance.id, targetClipId: copyId } });
+            const firstNoteId = expectState(true);
+            await persistCrdtProject();
+            const witness = captureDurableDocumentWitness();
+            expect(sessionStorage.getItem(sessionKey)).not.toBeNull();
+            removeCrdtDoc('root');
+            createCrdtDoc('root');
+            await expect(loadCrdtProject()).resolves.toBe(true);
+            projectCrdtToStores({ resetProjections: true });
+            expect(captureDurableDocumentWitness()).toBe(witness);
+            reconcileSessionUndoForProject({ projectId, captureWitness: captureDurableDocumentWitness });
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+            expect(expectState(true)).toBe(firstNoteId);
+
+            await undo();
+            expectState(false);
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+            expect(undoHistoryStore.value?.future).toHaveLength(1);
+            await redo();
+            const redoNoteId = expectState(true);
+            expect(redoNoteId).not.toBe(firstNoteId);
+            expect(undoHistoryStore.value?.past).toHaveLength(1);
+            expect(undoHistoryStore.value?.future).toHaveLength(0);
+        } finally {
+            sessionUndoWitnessStampPort.setProvider(() => undefined);
+            sessionStorage.removeItem(sessionKey);
+        }
     });
 
     it('preserves replay authority when shouldProceed becomes false after prepare during collaboration leave', async () => {
