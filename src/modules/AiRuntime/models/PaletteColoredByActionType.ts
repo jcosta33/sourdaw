@@ -225,6 +225,7 @@ export const paletteColoredByActionType: { readonly [Type in AppActionType]: boo
     thinAutomation: false,
     quantizeAutomation: false,
     restoreAutomationLanePoints: false,
+    recordHostedParameterTouch: false,
     restoreAutomationPointPresence: false,
     loadPreset: false,
     restorePresetDeviceChain: false,

@@ -195,8 +195,8 @@ fn a_toaster_note_reaches_the_pad_its_bank_names() {
 ///
 /// `StereoDelay::set_param` consumes seconds and multiplies by the sample
 /// rate, while `ToasterKit` persists milliseconds and the worklet converts
-/// at its own door (`toEngineKitParamValue`, `toasterProcessor.ts`). A body
-/// that forwarded the figure verbatim would set a 250-*second* delay, which
+/// at its own door (`toEngineKitParamValue`). A body that forwarded the
+/// figure verbatim would set a 250-*second* delay, which
 /// the two-second line clamps to its own ceiling: the same saved kit would
 /// echo on the beat under the worklet and not at all under the engine.
 ///
@@ -299,8 +299,8 @@ fn a_toaster_body_reports_no_latency() {
 /// allocate whatever the body did around it.
 ///
 /// The construction, the warming render and the event slices stay outside
-/// the guard: the constructor legitimately allocates the whole machine
-/// (ADR 0020), and building a `Vec` of events allocates too.
+/// the guard: the constructor legitimately allocates the whole machine, and
+/// building a `Vec` of events allocates too.
 ///
 /// The two assertions beside the guard refuse a vacuous pass: a render that
 /// came out silent covered no per-sample path, and one carrying a non-finite

@@ -78,7 +78,7 @@ fn render_frames(harness: &mut Harness, frames: usize) {
     }
 }
 
-fn tempo_maps(segments: &[TempoSegment]) -> Box<TransportMaps> {
+pub(super) fn tempo_maps(segments: &[TempoSegment]) -> Box<TransportMaps> {
     Box::new(TransportMaps {
         tempo: TempoMap::new(segments, 48_000.0).expect("the test map is well formed"),
         time_signature: TimeSignatureMap::flat(4, 4).expect("4/4 is well formed"),

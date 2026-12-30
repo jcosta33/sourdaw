@@ -30,7 +30,8 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     };
 });
 
-vi.mock('../recordingSessionState', () => ({
+vi.mock('../recordingSessionState', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../recordingSessionState')>()),
     activeRecording,
     touchActive,
 }));

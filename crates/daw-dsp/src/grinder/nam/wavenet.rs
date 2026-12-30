@@ -1,12 +1,12 @@
-//! WaveNet runtime mirroring NAMCore's `NAM/wavenet`: stacked layer arrays of
+//! WaveNet runtime mirroring NAMCore's architecture: stacked layer arrays of
 //! dilated convolutions with input mixins, optional gating, optional per-layer
 //! and per-array 1x1s, head rechannel, optional post-stack head, and the
 //! trailing head scale.
 //!
 //! Weight consumption order — layer arrays first (per array: rechannel, then
 //! per layer: conv, input mixin, layer1x1, head1x1), then the post-stack head
-//! convolutions, then the single head-scale weight — matches
-//! `WaveNet::set_weights_` exactly.
+//! convolutions, then the single head-scale weight — follows the source
+//! network exactly.
 
 use serde_json::Value;
 
@@ -22,9 +22,9 @@ enum GatingMode {
     Blended,
 }
 
-// The shared admission plan (`admission_plan.rs`) runs before this parser and
-// refuses every structural shape and size this runtime cannot build, so the
-// readers here only extract what it has already bounded.
+// The shared admission plan runs before this parser and refuses every
+// structural shape and size this runtime cannot build, so the readers here
+// only extract what it has already bounded.
 
 fn read_usize(config: &Value, key: &str) -> Result<usize, NamModelError> {
     config

@@ -1,8 +1,8 @@
 /**
  * Renders the real `PressureLane` and `SlideLane` — with the real
- * `NotePropertyLane` beneath them, not the stub `PressureLane.spec.tsx` and
- * `SlideLane.spec.tsx` install — so the `getCurve` prop each lane wires is
- * observed actually reaching the canvas draw, not just passed to a mock.
+ * `NotePropertyLane` beneath them, not a stubbed lane — so the `getCurve` prop
+ * each lane wires is observed actually reaching the canvas draw, not just
+ * passed to a mock.
  */
 import { render } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';

@@ -152,7 +152,7 @@ The stock Vitest assertion-presence pilot applies to TS and TSX specs and tests 
 excluding `*.e2e.spec.*`. It uses Vitest's default `expect`, `expectTypeOf`, `assert`, and
 `assertType` names. Review still checks whether the assertion observes the case's claim.
 The stock Vitest conditional-expect, focused-test, and disabled-test rules run on
-Vitest specs and tests, excluding `*.e2e.spec.*`, `tests/e2e/`, `server/`, and `electron/out/`.
+Vitest specs and tests, excluding `*.e2e.spec.*`, `tests/e2e/`, and `electron/out/`.
 The admission rules reject `.only` and unconditional `.skip` on suites or cases.
 `.todo`, `.skipIf`, and `.runIf` remain available. The local assertion
 rule checks imported Vitest `expect`, including aliases, `soft`, and `poll`, and leaves

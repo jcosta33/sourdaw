@@ -1,10 +1,8 @@
 /**
- * Element vocabulary of the two XML documents inside a `.dawproject` archive
- * (`project.xml`, `metadata.xml`). The serializers (`serializeProjectXml.ts`,
- * `serializeMetadataXml.ts`) and the parsers (`parseProjectXml.ts`,
- * `parseMetadataXml.ts`) author the same tag names; a tag renamed on one side
- * is silently skipped by the other, so every name both sides share is spelled
- * once here.
+ * Element vocabulary of the project and metadata XML documents inside a
+ * `.dawproject` archive. The serializers and parsers author the same tag
+ * names; a tag renamed on one side is silently skipped by the other, so every
+ * name both sides share is spelled once here.
  *
  * Reader-only leniency alternates for foreign files — `<Warps>` wrapping an
  * `<Audio>`, and `<Automation>` as a sibling of `<Points>` — stay inline at

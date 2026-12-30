@@ -458,6 +458,13 @@ crate and audio jobs, guard storage census, release and installer proofs, and wh
 static proofs including full Prettier, release proof and agent delivery scripts. Pull-request
 validation no longer duplicates them. A scheduled checkout's `origin/main` equals `HEAD`, so an
 `origin/main` merge base would compare `HEAD` with itself.
+The native transport mutation sensitivity proof runs in the `native-macos` job. The
+scheduled train has no pull-request base, so the proof runs against the exact clean `GITHUB_SHA`
+checkout on every run rather than being scoped to changed source. It applies production mutations
+to the transport source, requires each mutation's owning cases to fail, restores that source after
+every mutation, requires the baseline and restored originals to pass, and uploads its evidence for
+the run. It also checks the already-warm graph and job-private target before mutating the source.
+
 Nightly static's `Resolve the Nightly size baseline base` step keeps the `origin/main` merge base
 whenever it is a real base, so a workflow dispatch of a branch compares the whole dispatch diff
 against `origin/main`; only when that merge base equals `HEAD` does it fall back to the

@@ -4,11 +4,19 @@ import { macroReplayRouteByActionType } from '../MacroReplayRoute';
 
 describe('macroReplayRouteByActionType', () => {
     it.each([
+        ['reverseClip', { kind: 'forward' }],
+        ['deleteTime', { kind: 'forward' }],
+        ['insertTime', { kind: 'forward' }],
+        ['duplicateTimeRange', { kind: 'forward' }],
         ['editTempoMap', { kind: 'tempo-map' }],
         ['restoreTempoMapEdit', { kind: 'tempo-map' }],
         [
             'insertAutomationLanePoints',
             { kind: 'refuse', reason: 'Automation lane insertions are local edits.', precedence: 0 },
+        ],
+        [
+            'recordHostedParameterTouch',
+            { kind: 'refuse', reason: 'Plugin Touch automation requires a live native gesture.', precedence: 0 },
         ],
         ['setLevainIdentity', { kind: 'refuse', reason: 'Levain identity changes are local edits.', precedence: 1 }],
         [
@@ -50,9 +58,14 @@ describe('macroReplayRouteByActionType', () => {
 
     it('routes every other action as recorded', () => {
         const special = new Set([
+            'reverseClip',
+            'deleteTime',
+            'insertTime',
+            'duplicateTimeRange',
             'editTempoMap',
             'restoreTempoMapEdit',
             'insertAutomationLanePoints',
+            'recordHostedParameterTouch',
             'setLevainIdentity',
             'setToasterMasterGain',
             'editMidiNotes',

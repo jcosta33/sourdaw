@@ -16,7 +16,7 @@
  * nothing. "Names a device the strip holds" is read the way the scheduler
  * resolves a lane (`resolveDeviceAutomationTargetIndex`): a canonical lane by
  * its owner's id, a legacy typed lane by its owner's type, and a bare legacy
- * lane by any device already holding that parameter key — the presence both
+ * lane by any device admitting that parameter — the presence both
  * renderers' laws require before they admit it.
  */
 
@@ -24,6 +24,7 @@ import { type Track } from '#/modules/Arrangement/stores';
 
 import { type AutomationLane } from '../../models/AutomationViewTypes';
 import { type OfflineDeviceAutomationLaw } from '../../repositories/offlineScheduler/automationScheduling';
+import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
 
 import { clipBoundsById } from './clipBoundsById';
 import { deviceParameterLanes } from './deviceParameterLanes';
@@ -33,7 +34,9 @@ import { type StripAutomationDeviceEntry } from './projectStripAutomationWrites'
 function namesDeviceOnStrip(lane: AutomationLane, track: Track): boolean {
     const separatorIndex = lane.parameterId.indexOf(':');
     if (separatorIndex < 0) {
-        return track.devices.some((device) => device.parameterValues[lane.parameterId] !== undefined);
+        return track.devices.some(
+            (device) => engineParameterAdmissionRegistry.resolveAutomation(device)?.[lane.parameterId] !== undefined
+        );
     }
     const ownerId = lane.parameterId.slice(0, separatorIndex);
     return track.devices.some((device) => device.id === ownerId || device.type === ownerId);

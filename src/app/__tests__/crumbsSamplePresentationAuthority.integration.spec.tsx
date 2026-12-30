@@ -667,7 +667,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
         const request = await beginHeldDrop(boundary);
         const saved = clone(root());
         // The required post-replacement rebuild builds an empty successor carrier;
-        // keep its saved sample empty so the stale outgoing a.wav publication remains observable.
+        // keep its saved sample empty so the stale outgoing sample publication remains observable.
         const emptySuccessor = () =>
             change(clone(saved), (document) => {
                 const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];

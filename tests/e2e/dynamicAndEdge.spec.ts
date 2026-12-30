@@ -110,6 +110,7 @@ test.describe('Edge cases', () => {
     test('Renaming the project to empty keeps the previous name', async ({ page }) => {
         const project_button = page.getByRole('button', { name: 'Untitled Project' });
         await project_button.click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         const input = page.locator('input:focus');
         await input.fill('');
         await input.press('Enter');
