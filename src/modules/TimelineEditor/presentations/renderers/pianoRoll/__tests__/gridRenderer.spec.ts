@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { readThemeToken, type Theme } from '#/styles/testing/themeTokens';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
-import { drawBeatRuler, drawNoteGrid } from '../gridRenderer';
+import { drawBeatRuler, drawNoteGrid, resolveSnapStepsPerBeat } from '../gridRenderer';
 
 const SANS_LIST = "'Made Up Sans', sans-serif";
 
@@ -18,6 +19,9 @@ afterEach(() => {
     vi.restoreAllMocks();
     document.documentElement.style.removeProperty('--font-sans');
     document.documentElement.style.removeProperty('--color-piano-roll-row-shaded');
+    document.documentElement.style.removeProperty('--color-piano-roll-line-snap');
+    document.documentElement.style.removeProperty('--color-piano-roll-line-row');
+    document.documentElement.style.removeProperty('--piano-roll-fine-line-width');
     resetResolvedTokenCache();
 });
 
@@ -80,6 +84,7 @@ describe('drawNoteGrid row shading', () => {
             scaleType,
             scaleRoot,
             rowHeight: 16,
+            dpr: 1,
         });
 
         return shadedTops.map((top) => 71 - top / 16);
@@ -92,5 +97,87 @@ describe('drawNoteGrid row shading', () => {
 
     it('shades the black keys rows when the scale has all twelve pitches', () => {
         expect(shadedPitches('chromatic', 2)).toEqual([70, 68, 66, 63, 61]);
+    });
+});
+
+describe('resolveSnapStepsPerBeat', () => {
+    it.each([
+        ['1/16', 40, 0.25, 2],
+        ['1/16', 48, 0.25, 4],
+        ['1/16', 96, 0.25, 4],
+        ['1/32', 40, 0.125, 2],
+        ['1/32', 48, 0.125, 4],
+        ['1/32', 96, 0.125, 8],
+        ['1/16T', 40, 1 / 6, 3],
+        ['1/16T', 48, 1 / 6, 3],
+        ['1/16T', 96, 1 / 6, 6],
+        ['1/8T', 30, 1 / 3, 1],
+        ['off', 96, 0, 1],
+    ])('keeps %s snap lines 12px apart at %ipx a beat', (_label, beatWidth, gridSnap, steps) => {
+        expect(resolveSnapStepsPerBeat({ beatWidth, gridSnap })).toBe(steps);
+    });
+});
+
+describe('drawNoteGrid fine lines', () => {
+    type Line = { left: number; top: number; width: number; height: number };
+
+    function fineLines(input: { theme: Theme; dpr: number; beatWidth: number }): { snap: Line[]; row: Line[] } {
+        const { theme, dpr, beatWidth } = input;
+        const root = document.documentElement.style;
+        root.setProperty('--piano-roll-fine-line-width', readThemeToken(theme, '--piano-roll-fine-line-width'));
+        root.setProperty('--color-piano-roll-line-snap', '#040506');
+        root.setProperty('--color-piano-roll-line-row', '#070809');
+        resetResolvedTokenCache();
+        const ctx = createContext();
+        const snap: Line[] = [];
+        const row: Line[] = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation((left, top, width, height) => {
+            if (ctx.fillStyle === '#040506') {
+                snap.push({ left, top, width, height });
+            }
+            if (ctx.fillStyle === '#070809') {
+                row.push({ left, top, width, height });
+            }
+        });
+
+        drawNoteGrid({
+            ctx,
+            visiblePitches: [61, 60],
+            startPx: 0,
+            widthPx: 40,
+            beatWidth,
+            gridSnap: 0.5,
+            scaleType: 'chromatic',
+            scaleRoot: 0,
+            rowHeight: 16,
+            dpr,
+        });
+
+        return { snap, row };
+    }
+
+    it.each([
+        ['dark', 1, 1],
+        ['dark', 2, 1],
+        ['light', 1, 1],
+        ['light', 2, 0.5],
+    ] as const)('draws %s row and snap lines at %ix as %fpx wide', (theme, dpr, lineWidth) => {
+        const { snap, row } = fineLines({ theme, dpr, beatWidth: 40 });
+
+        expect(snap[0]).toEqual({ left: 20, top: 0, width: lineWidth, height: 32 });
+        // Each row line ends on its row's bottom edge.
+        expect(row.map((line) => [line.top + line.height, line.height])).toEqual([
+            [16, lineWidth],
+            [32, lineWidth],
+        ]);
+    });
+
+    it.each([
+        [1, [21, 62]],
+        [2, [20.5, 62]],
+    ])('starts snap lines on a whole device pixel at %ix and 41.3px a beat', (dpr, lefts) => {
+        const { snap } = fineLines({ theme: 'light', dpr, beatWidth: 41.3 });
+
+        expect(snap.map((line) => line.left)).toEqual(lefts);
     });
 });

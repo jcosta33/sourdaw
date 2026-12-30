@@ -208,6 +208,7 @@
     --color-piano-roll-note-selected: #1d1208;
     --piano-roll-note-edge-share: 100%;
     --piano-roll-ghost-share: 50%;
+    --piano-roll-fine-line-width: 0.5px;
     --color-piano-roll-ink: #26221f;
     --color-piano-roll-silent: #a39d94;
 

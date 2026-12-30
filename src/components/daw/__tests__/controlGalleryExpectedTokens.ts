@@ -326,6 +326,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-piano-roll-note-pointed', darkValue: 'rgba(255, 255, 255, 0.3)', lightValue: null },
     { name: '--piano-roll-note-edge-share', darkValue: '80%', lightValue: '100%' },
     { name: '--piano-roll-ghost-share', darkValue: '42%', lightValue: '50%' },
+    { name: '--piano-roll-fine-line-width', darkValue: '1px', lightValue: '0.5px' },
     { name: '--color-piano-roll-ink', darkValue: '#f0ece7', lightValue: '#26221f' },
     { name: '--color-piano-roll-silent', darkValue: '#000000', lightValue: '#a39d94' },
     { name: '--color-control-rail-edge', darkValue: '#857e78', lightValue: '#6b625a' },

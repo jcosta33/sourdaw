@@ -424,6 +424,7 @@ function rebuildGridCache(state: PianoRollFrameState, snapshot: FrameSnapshot, d
         scaleType: snapshot.props.scaleType,
         scaleRoot: snapshot.props.scaleRoot,
         rowHeight: snapshot.props.rowHeight,
+        dpr: snapshot.dpr,
     });
     gCtx.restore();
     cache.gridCacheKeyRef.current = dirty.gridKey;

@@ -219,7 +219,8 @@ describe('usePianoRollRenderer', () => {
             }
         });
 
-        const deps = buildDeps({ beatWidth: 40, gridSnap: 0.25 });
+        // At 48px a beat the snap lines of a quarter beat are 12px apart, so all of them are drawn.
+        const deps = buildDeps({ beatWidth: 48, gridSnap: 0.25 });
         renderHook(() => usePianoRollRenderer(deps));
         runTick();
 
@@ -243,9 +244,9 @@ describe('usePianoRollRenderer', () => {
         );
         const drawn = captureDrawnGrid();
 
-        const snapStyle = drawn.lineAtX(10);
-        const beatStyle = drawn.lineAtX(40);
-        const barStyle = drawn.lineAtX(160);
+        const snapStyle = drawn.lineAtX(12);
+        const beatStyle = drawn.lineAtX(48);
+        const barStyle = drawn.lineAtX(192);
         const rowStyle = drawn.rowLineAt(16);
 
         const parseColor = (value: string | undefined): { rgb: [number, number, number]; alpha: number } => {
@@ -319,9 +320,9 @@ describe('usePianoRollRenderer', () => {
         const expectDarkInk = (actual: string | undefined, token: PianoRollTestTokenName): void => {
             expect(withoutWhitespace(actual)).toBe(withoutWhitespace(darkPianoRollTestTokens[token]));
         };
-        expectDarkInk(drawn.lineAtX(10), '--color-piano-roll-line-snap');
-        expectDarkInk(drawn.lineAtX(40), '--color-piano-roll-line-beat');
-        expectDarkInk(drawn.lineAtX(160), '--color-piano-roll-line-bar');
+        expectDarkInk(drawn.lineAtX(12), '--color-piano-roll-line-snap');
+        expectDarkInk(drawn.lineAtX(48), '--color-piano-roll-line-beat');
+        expectDarkInk(drawn.lineAtX(192), '--color-piano-roll-line-bar');
         expectDarkInk(drawn.rowLineAt(16), '--color-piano-roll-line-row');
         expectDarkInk(drawn.rowFillAt(16), '--color-piano-roll-row-shaded');
         expect(drawn.rowFillAt(32)).toBeUndefined();
