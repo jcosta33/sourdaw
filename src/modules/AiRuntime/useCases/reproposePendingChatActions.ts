@@ -5,10 +5,7 @@ import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { AgentRunAtomicPersistenceError } from '../stores/agentRunStore';
 import { appendChatMessage, removeChatMessage, updateChatMessage } from '../stores/chatStore';
-import {
-    type PendingAppActionConfirmation,
-    getPendingActionConfirmation,
-} from '../stores/pendingActionConfirmationStore';
+import { getPendingActionConfirmation } from '../stores/pendingActionConfirmationStore';
 
 import { admitBatchPreviewEvidence } from './agentRequestOrchestration/admitBatchPreviewEvidence';
 import { composeRePreviewedCard } from './agentRequestOrchestration/composeRePreviewedCard';
