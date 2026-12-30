@@ -8,7 +8,6 @@ import { getDefaultNoteVelocity } from '../../helpers/getDefaultNoteVelocity';
 import {
     PITCH_RAIL_WIDTH,
     type PianoRollLassoPath,
-    RULER_HEIGHT,
     getPianoRollContentHeight,
     getPianoRollRowTop,
     getScaleIntervals,
@@ -17,7 +16,7 @@ import {
 import { isShadedRow } from '../../helpers/pianoRollPitchKind';
 import { type PianoRollPointed, type PianoRollPointedSignal } from '../../helpers/pianoRollPointedSignal';
 
-import { drawBackground, drawBeatRuler, drawNoteGrid, resolveRowColors } from './gridRenderer';
+import { drawBackground, drawNoteGrid, resolveRowColors } from './gridRenderer';
 import { drawActiveNotes, drawGhostNotes, drawNotePreview, drawOpenedClipNotes } from './noteRenderer';
 import { drawRubberBand, drawSilentRegions, drawStepCursor } from './overlayRenderer';
 import {
@@ -27,6 +26,7 @@ import {
     buildPitchToRow,
     resolvePrimaryClipWindow,
 } from './pianoRollGeometry';
+import { paintRuler } from './rulerRenderer';
 
 /**
  * Extra grid cached either side of the viewport, as a fraction of the viewport
@@ -360,40 +360,6 @@ function rememberFrameState(
     sentinels.prevPointedRef.current = deps.pointed.get();
 }
 
-/** Repainted only for a new grid or a new horizontal offset: nothing else moves on the ruler. */
-function paintRuler(
-    state: PianoRollFrameState,
-    deps: PianoRollRendererDeps,
-    snapshot: FrameSnapshot,
-    gridDirty: boolean
-): void {
-    const ruler = deps.rulerRef.current;
-    const ctx = ruler?.getContext('2d');
-    if (!ruler || !ctx) {
-        return;
-    }
-    if (!gridDirty && snapshot.scrollDevicePx === state.sentinels.rulerScrollRef.current) {
-        return;
-    }
-    const targetH = Math.round(RULER_HEIGHT * snapshot.dpr);
-    if (ruler.width !== snapshot.targetW || ruler.height !== targetH) {
-        ruler.width = snapshot.targetW;
-        ruler.height = targetH;
-        ruler.style.width = `${snapshot.viewportWidth}px`;
-        // Shown at any other height the backing store is resampled, which blurs its last device row.
-        ruler.style.height = `${targetH / snapshot.dpr}px`;
-    }
-    ctx.setTransform(snapshot.dpr, 0, 0, snapshot.dpr, -snapshot.scrollDevicePx, 0);
-    drawBeatRuler({
-        ctx,
-        startPx: snapshot.scrollPx,
-        widthPx: snapshot.viewportWidth,
-        beatWidth: snapshot.props.beatWidth,
-        dpr: snapshot.dpr,
-    });
-    state.sentinels.rulerScrollRef.current = snapshot.scrollDevicePx;
-}
-
 function rebuildGridCache(state: PianoRollFrameState, snapshot: FrameSnapshot, dirty: FrameDirty): void {
     const cache = state.cache;
     const cached = cache.gridCacheRef.current;
@@ -594,7 +560,17 @@ export function renderPianoRollFrame(state: PianoRollFrameState, deps: PianoRoll
     if (dirty.gridDirty) {
         rebuildGridCache(state, snapshot, dirty);
     }
-    paintRuler(state, deps, snapshot, dirty.gridDirty);
+    paintRuler({
+        ruler: deps.rulerRef.current,
+        paintedScrollRef: state.sentinels.rulerScrollRef,
+        gridDirty: dirty.gridDirty,
+        dpr: snapshot.dpr,
+        targetWidth: snapshot.targetW,
+        viewportWidth: snapshot.viewportWidth,
+        scrollPx: snapshot.scrollPx,
+        scrollDevicePx: snapshot.scrollDevicePx,
+        beatWidth: snapshot.props.beatWidth,
+    });
     paintFrame({ ctx, snapshot, state, deps, dirty });
 }
 

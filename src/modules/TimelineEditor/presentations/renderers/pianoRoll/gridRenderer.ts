@@ -1,15 +1,9 @@
-import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-import { RULER_HEIGHT, getPianoRollRowTop, getScaleIntervals } from '../../helpers/pianoRollConstants';
+import { getPianoRollRowTop, getScaleIntervals } from '../../helpers/pianoRollConstants';
 import { isShadedRow } from '../../helpers/pianoRollPitchKind';
 
-const BEATS_PER_BAR = 4;
-const BEAT_TICK_HEIGHT = 5;
-const RULER_LABEL_INSET = 4;
-const RULER_LABEL_BASELINE = 13;
-/** Below this beat width the beat numbers would run into each other. */
-const BEAT_NUMBER_MIN_BEAT_WIDTH = 48;
+export const BEATS_PER_BAR = 4;
 /** Snap lines nearer to each other than this read as graph paper. */
 const MIN_SNAP_LINE_GAP = 12;
 
@@ -25,55 +19,6 @@ export function resolveRowColors(): PianoRollRowColors {
 export function drawBackground(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     ctx.fillStyle = resolveRowColors().plain;
     ctx.fillRect(0, 0, width, height);
-}
-
-export type DrawBeatRulerInput = {
-    ctx: CanvasRenderingContext2D;
-    startPx: number;
-    widthPx: number;
-    beatWidth: number;
-    /** Device pixels per CSS pixel. */
-    dpr: number;
-};
-
-/**
- * Draws the ruler across `[startPx, startPx + widthPx)` of content space. The
- * caller has already translated the context to content coordinates.
- */
-export function drawBeatRuler(input: DrawBeatRulerInput): void {
-    const { ctx, startPx, widthPx, beatWidth, dpr } = input;
-    // The canvas holds whole device pixels, so its height is not always the ruler's nominal one.
-    const height = toDevicePixel(RULER_HEIGHT, dpr);
-    const lineWidth = resolveTimeLineWidth(dpr);
-    ctx.fillStyle = resolveToken('--color-piano-roll-ruler', '#080707');
-    ctx.fillRect(startPx, 0, widthPx, height);
-
-    const lineInk = resolveToken('--color-piano-roll-line-bar', 'rgba(255, 240, 218, 0.24)');
-    const barNumberInk = resolveToken('--color-piano-roll-bar-number', '#f0ece7');
-    const beatNumberInk = resolveToken('--color-piano-roll-beat-number', '#88837d');
-    ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
-
-    // Starting at a bar line keeps a number that reaches into the slice from its left.
-    const firstBeat = Math.max(0, Math.floor(startPx / beatWidth / BEATS_PER_BAR) * BEATS_PER_BAR);
-    const lastBeat = Math.ceil((startPx + widthPx) / beatWidth);
-    for (let beat = firstBeat; beat <= lastBeat; beat++) {
-        const x = toDevicePixel(beat * beatWidth, dpr);
-        const barNumber = Math.floor(beat / BEATS_PER_BAR) + 1;
-        const beatInBar = beat % BEATS_PER_BAR;
-
-        ctx.fillStyle = lineInk;
-        if (beatInBar === 0) {
-            ctx.fillRect(x, 0, lineWidth, height);
-            ctx.fillStyle = barNumberInk;
-            ctx.fillText(String(barNumber), x + RULER_LABEL_INSET, RULER_LABEL_BASELINE);
-            continue;
-        }
-        ctx.fillRect(x, height - BEAT_TICK_HEIGHT, lineWidth, BEAT_TICK_HEIGHT);
-        if (beatWidth >= BEAT_NUMBER_MIN_BEAT_WIDTH) {
-            ctx.fillStyle = beatNumberInk;
-            ctx.fillText(`${barNumber}.${beatInBar + 1}`, x + RULER_LABEL_INSET, RULER_LABEL_BASELINE);
-        }
-    }
 }
 
 type SnapStepsInput = { beatWidth: number; gridSnap: number };
@@ -104,12 +49,12 @@ function resolveFineLineWidth(dpr: number): number {
 }
 
 /** A bar, beat or ruler line's width: a CSS pixel in whole device pixels. */
-function resolveTimeLineWidth(dpr: number): number {
+export function resolveTimeLineWidth(dpr: number): number {
     return Math.max(1, Math.round(dpr)) / dpr;
 }
 
 /** `value` moved onto a whole device pixel, measured from a canvas origin `origin` before it. */
-function toDevicePixel(value: number, dpr: number, origin = 0): number {
+export function toDevicePixel(value: number, dpr: number, origin = 0): number {
     return Math.round((value + origin) * dpr) / dpr - origin;
 }
 
