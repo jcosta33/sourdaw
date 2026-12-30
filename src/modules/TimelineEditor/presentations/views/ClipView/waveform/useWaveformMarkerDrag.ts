@@ -14,6 +14,7 @@ import { addManualWarpMarker, removeWarpMarker } from '#/modules/Arrangement/use
 import { type PassId, type PlacedMarker, type WaveformTimeline } from '../../../helpers/waveformTimeline';
 import { type useWarpMarkerDragPreview } from '../../../hooks/useWarpMarkerDragPreview';
 import { isInWaveBand, resolveWaveformLayout } from '../../../renderers/waveform/waveformLayout';
+import { beatAtX, readDevicePixelRatio } from '../../../renderers/waveform/waveformScene';
 
 import { type WaveformWarpState } from './waveformModel';
 
@@ -63,8 +64,12 @@ const readPointer = (
     return { x: event.clientX - rect.left, inWave: isInWaveBand(layout, event.clientY - rect.top) };
 };
 
+/** The song beat under a canvas x, read from the same left edge the canvas is painted from. */
+const beatUnder = (context: WaveformMarkerDragContext, leftBeat: number, x: number): number =>
+    beatAtX({ leftBeat, beatWidth: context.beatWidth, devicePixelRatio: readDevicePixelRatio() }, x);
+
 const songBeatAt = (context: WaveformMarkerDragContext, x: number): number =>
-    context.leftBeatRef.current - context.shiftBeats + x / context.beatWidth;
+    beatUnder(context, context.leftBeatRef.current - context.shiftBeats, x);
 
 const hitTestWaveformMarker = (
     context: WaveformMarkerDragContext,
@@ -106,7 +111,7 @@ const handleMarkerPointerMove = (context: WaveformMarkerDragContext, event: Poin
         context.didDragRef.current = true;
     }
     if (context.didDragRef.current) {
-        const pointedBeat = context.leftBeatRef.current + x / context.beatWidth - drag.held.originBeat;
+        const pointedBeat = beatUnder(context, context.leftBeatRef.current, x) - drag.held.originBeat;
         const newBeat = Math.max(0, Math.min(drag.held.lastFileBeat, pointedBeat));
         drag.warpedBeat = newBeat;
         context.markerDrag.move(drag.id, newBeat);

@@ -1,7 +1,7 @@
 import { envelopeDbAt, isEnvelopeShaping } from './waveformGain';
 import { GAIN_STRIP_HEIGHT, PIXELS_PER_DB, ZERO_DB_OFFSET } from './waveformLayout';
 import { type WaveformPalette } from './waveformPalette';
-import { type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
+import { lineXAtBeat, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
 
 const ENVELOPE_LINE_WIDTH = 1.5;
 const POINT_RADIUS = 3.5;
@@ -92,8 +92,8 @@ export function drawGainStrip(input: DrawGainStripInput): void {
     ctx.fillStyle = palette.rowShaded;
     ctx.fillRect(0, top, frame.width, GAIN_STRIP_HEIGHT);
     if (clipWindow) {
-        const startX = Math.round(xAtBeat(frame, clipWindow.startBeat));
-        const endX = Math.round(xAtBeat(frame, clipWindow.endBeat));
+        const startX = lineXAtBeat(frame, clipWindow.startBeat);
+        const endX = lineXAtBeat(frame, clipWindow.endBeat);
         ctx.fillStyle = palette.lane;
         ctx.fillRect(startX, top, endX - startX, GAIN_STRIP_HEIGHT);
     }

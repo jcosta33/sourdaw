@@ -357,6 +357,9 @@ describe('WaveformEditor', () => {
             fillStyle: '',
             setTransform: vi.fn(),
             clearRect: vi.fn(),
+            save: vi.fn(),
+            translate: vi.fn(),
+            restore: vi.fn(),
             fillRect: vi.fn(),
             beginPath: vi.fn(),
             moveTo: vi.fn(),
@@ -733,8 +736,20 @@ describe('WaveformEditor', () => {
 
         it('layers nothing over the waveform that takes the pointer', () => {
             render(<WaveformEditor {...defaultProps} />);
-            const surface = getWaveformSurface();
+            const canvas = screen.getByLabelText('Waveform editor');
+            // One level further out, where the drag fill is laid.
+            const surface = getWaveformSurface().parentElement as HTMLElement;
 
+            fireEvent.dragOver(surface);
+
+            // The drop sentence and the drag fill; the scroller that holds the canvas is not a cover.
+            const covers = Array.from(surface.querySelectorAll('.absolute.inset-0')).filter(
+                (element) => !element.contains(canvas)
+            );
+            expect(covers).toHaveLength(2);
+            for (const cover of covers) {
+                expect(cover).toHaveClass('pointer-events-none');
+            }
             expect(surface.querySelectorAll('canvas')).toHaveLength(1);
             expect(surface.querySelectorAll('.pointer-events-auto')).toHaveLength(0);
         });

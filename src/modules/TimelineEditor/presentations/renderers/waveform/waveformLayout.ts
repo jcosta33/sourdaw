@@ -1,4 +1,5 @@
-export const RULER_HEIGHT = 18;
+import { RULER_HEIGHT } from '../../helpers/pianoRollConstants';
+
 export const GAIN_STRIP_HEIGHT = 47;
 export const ZERO_DB_OFFSET = 14;
 export const PIXELS_PER_DB = 3.2;

@@ -13,7 +13,6 @@ export type WaveformTokens = {
     lane: string;
     noteInk: string;
     ink: string;
-    ruler: string;
     gap: string;
     restShare: string;
 };
@@ -24,7 +23,6 @@ export type WaveformPalette = {
     lineBar: string;
     lineBeat: string;
     lane: string;
-    ruler: string;
     gap: string;
     wave: string;
     dimInside: string;
@@ -46,7 +44,6 @@ export function readWaveformTokens(): WaveformTokens {
         lane: resolveToken('--color-piano-roll-lane', '#0a0908'),
         noteInk: resolveToken('--color-piano-roll-note-ink', '#fff0d6'),
         ink: resolveToken('--color-piano-roll-ink', '#f0ece7'),
-        ruler: resolveToken('--color-piano-roll-ruler', '#080707'),
         gap: resolveToken('--color-piano-roll-gap', '#000000'),
         restShare: resolveToken('--waveform-rest-share', '30%'),
     };
@@ -84,7 +81,6 @@ export function buildWaveformPalette(color: string, tokens: WaveformTokens): Wav
         lineBar: tokens.lineBar,
         lineBeat: tokens.lineBeat,
         lane: tokens.lane,
-        ruler: tokens.ruler,
         gap: tokens.gap,
         wave: toCss(wave),
         dimInside: over(wave, restShare, row),

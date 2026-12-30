@@ -1,8 +1,10 @@
 import { canvasFont } from '#/utils/UI/canvasFont';
 
+import { resolveTimeLineWidth } from '../pianoRoll/gridRenderer';
+
 import { type WaveformLayout } from './waveformLayout';
 import { type WaveformPalette } from './waveformPalette';
-import { beatAtX, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
+import { beatAtX, lineXAtBeat, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
 
 const FLAG_HALF_WIDTH = 4.5;
 const FLAG_HEIGHT = 6.5;
@@ -32,6 +34,7 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
     const waveBottom = layout.waveTop + layout.waveHeight;
     ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
     ctx.textAlign = 'left';
+    const lineWidth = resolveTimeLineWidth(frame.devicePixelRatio);
 
     const placed = timeline
         .placeMarkers(warpState.markers, beatAtX(frame, -LABEL_REACH), beatAtX(frame, frame.width + LABEL_REACH))
@@ -44,7 +47,7 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
         const x = xAtBeat(frame, beat);
 
         ctx.fillStyle = palette.markerLine;
-        ctx.fillRect(Math.round(x), layout.waveTop, 1, layout.waveHeight);
+        ctx.fillRect(lineXAtBeat(frame, beat), layout.waveTop, lineWidth, layout.waveHeight);
         ctx.fillStyle = palette.ink;
         ctx.beginPath();
         ctx.moveTo(x - FLAG_HALF_WIDTH, layout.waveTop);
@@ -63,24 +66,43 @@ export function drawWarpMarkers({ ctx, frame, layout, palette, scene }: DrawMark
             text = `was ${formatPosition(originalBeat)}`;
         }
         const textWidth = ctx.measureText(text).width;
-        const nextLine = nextLineBeat(beat, markers[index + 1]?.beat, scene);
-        if (labelX + textWidth + LABEL_GAP > xAtBeat(frame, nextLine)) {
+        const groundX = labelX - 1;
+        const nextLineX = findNextLineX(frame, markers[index + 1]?.beat, groundX, scene);
+        if (labelX + textWidth + LABEL_GAP > nextLineX) {
             continue;
         }
         const baseline = waveBottom - LABEL_BASELINE_GAP;
-        ctx.fillStyle = rowColorAt(beat, scene, palette);
-        ctx.fillRect(labelX - 1, baseline - LABEL_ASCENT, textWidth + 2, LABEL_HEIGHT);
+        // The ground takes the colour under the text, which may be across a clip edge from the marker.
+        ctx.fillStyle = rowColorAt(beatAtX(frame, labelX), scene, palette);
+        ctx.fillRect(groundX, baseline - LABEL_ASCENT, textWidth + 2, LABEL_HEIGHT);
         ctx.fillStyle = palette.label;
         ctx.fillText(text, labelX, baseline);
     }
 }
 
-/** The closest line to the right of a marker: the next marker or a clip edge. */
-function nextLineBeat(beat: number, nextMarkerBeat: number | undefined, scene: WaveformScene): number {
+/** The closest line a label must stop before: the next marker, or a clip edge its ground would cover. */
+function findNextLineX(
+    frame: WaveformFrame,
+    nextMarkerBeat: number | undefined,
+    groundX: number,
+    scene: WaveformScene
+): number {
+    let nearestX = Infinity;
+    if (nextMarkerBeat !== undefined) {
+        nearestX = xAtBeat(frame, nextMarkerBeat);
+    }
+
     const clipWindow = scene.timeline.clipWindow;
-    const lines = [nextMarkerBeat, clipWindow?.startBeat, clipWindow?.endBeat];
-    const ahead = lines.filter((line): line is number => line !== undefined && line > beat + SAME_BEAT);
-    return Math.min(Infinity, ...ahead);
+    if (!clipWindow) {
+        return nearestX;
+    }
+    for (const edgeBeat of [clipWindow.startBeat, clipWindow.endBeat]) {
+        const edgeX = xAtBeat(frame, edgeBeat);
+        if (edgeX >= groundX) {
+            nearestX = Math.min(nearestX, edgeX);
+        }
+    }
+    return nearestX;
 }
 
 function rowColorAt(beat: number, scene: WaveformScene, palette: WaveformPalette): string {

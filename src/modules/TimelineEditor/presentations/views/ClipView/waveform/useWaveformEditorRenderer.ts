@@ -1,7 +1,7 @@
 import { type RefObject } from 'react';
 
 import { drawWaveform } from '../../../renderers/waveform/waveformRenderer';
-import { type WaveformScene } from '../../../renderers/waveform/waveformScene';
+import { readDevicePixelRatio, type WaveformScene } from '../../../renderers/waveform/waveformScene';
 
 import { useWaveformViewport, type WaveformViewportFrame, type WaveformViewportSize } from './useWaveformViewport';
 
@@ -28,8 +28,12 @@ export const useWaveformEditorRenderer = (
         }
         drawWaveform({
             canvas,
-            devicePixelRatio: window.devicePixelRatio || 1,
-            frame: { ...frame, leftBeat: frame.leftBeat - shiftBeats, beatWidth },
+            frame: {
+                ...frame,
+                leftBeat: frame.leftBeat - shiftBeats,
+                beatWidth,
+                devicePixelRatio: readDevicePixelRatio(),
+            },
             scene,
         });
     };

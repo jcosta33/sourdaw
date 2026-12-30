@@ -1,16 +1,24 @@
+import { BEATS_PER_BAR, resolveTimeLineWidth } from '../pianoRoll/gridRenderer';
+import { drawBeatRuler } from '../pianoRoll/rulerRenderer';
+
 import { drawGainStrip } from './waveformGainStrip';
-import { resolveWaveformLayout, RULER_HEIGHT, type WaveformLayout } from './waveformLayout';
+import { resolveWaveformLayout, type WaveformLayout } from './waveformLayout';
 import { drawWarpMarkers } from './waveformMarkers';
 import { getWaveformPalette, type WaveformPalette } from './waveformPalette';
-import { beatAtX, type WaveformFrame, type WaveformScene, xAtBeat } from './waveformScene';
+import {
+    beatAtX,
+    leftOffset,
+    lineXAtBeat,
+    type WaveformFrame,
+    type WaveformScene,
+    xAtBeat,
+} from './waveformScene';
 import { drawWave } from './waveformWave';
 
-const BEATS_PER_BAR = 4;
 const FADE_LINE_WIDTH = 1.2;
 
 export type WaveformRendererInput = {
     canvas: HTMLCanvasElement;
-    devicePixelRatio: number;
     frame: WaveformFrame;
     scene: WaveformScene;
 };
@@ -31,17 +39,18 @@ function drawGround({ ctx, frame, palette, scene }: PaintInput): void {
     if (!clipWindow) {
         return;
     }
-    const startX = Math.round(xAtBeat(frame, clipWindow.startBeat));
-    const endX = Math.round(xAtBeat(frame, clipWindow.endBeat));
+    const startX = lineXAtBeat(frame, clipWindow.startBeat);
+    const endX = lineXAtBeat(frame, clipWindow.endBeat);
     ctx.fillStyle = palette.row;
     ctx.fillRect(startX, 0, endX - startX, frame.height);
 }
 
 function drawGrid({ ctx, frame, palette }: PaintInput, top: number, height: number): void {
+    const lineWidth = resolveTimeLineWidth(frame.devicePixelRatio);
     const lastBeat = Math.ceil(beatAtX(frame, frame.width));
     for (let beat = Math.floor(frame.leftBeat); beat <= lastBeat; beat++) {
         ctx.fillStyle = beat % BEATS_PER_BAR === 0 ? palette.lineBar : palette.lineBeat;
-        ctx.fillRect(Math.round(xAtBeat(frame, beat)), top, 1, height);
+        ctx.fillRect(lineXAtBeat(frame, beat), top, lineWidth, height);
     }
 }
 
@@ -91,21 +100,34 @@ function drawClipEdges({ ctx, frame, layout, palette, scene }: PaintInput): void
     }
     const height = layout.height - layout.waveTop;
     ctx.fillStyle = palette.edge;
-    ctx.fillRect(Math.round(xAtBeat(frame, clipWindow.startBeat)), layout.waveTop, 1, height);
-    ctx.fillRect(Math.round(xAtBeat(frame, clipWindow.endBeat)) - 1, layout.waveTop, 1, height);
+    const lineWidth = resolveTimeLineWidth(frame.devicePixelRatio);
+    ctx.fillRect(lineXAtBeat(frame, clipWindow.startBeat), layout.waveTop, lineWidth, height);
+    ctx.fillRect(lineXAtBeat(frame, clipWindow.endBeat) - lineWidth, layout.waveTop, lineWidth, height);
 }
 
-function drawRulerBand({ ctx, frame, palette }: PaintInput): void {
-    ctx.fillStyle = palette.ruler;
-    ctx.fillRect(0, 0, frame.width, RULER_HEIGHT);
+// The ruler draws in beat space, so the canvas is moved there for it.
+function drawRuler({ ctx, frame }: PaintInput): void {
+    const offset = leftOffset(frame);
+    ctx.save();
+    ctx.translate(-offset, 0);
+    ctx.textAlign = 'left';
+    drawBeatRuler({
+        ctx,
+        startPx: offset,
+        widthPx: frame.width,
+        beatWidth: frame.beatWidth,
+        dpr: frame.devicePixelRatio,
+    });
+    ctx.restore();
 }
 
 // Assigning either dimension reallocates the backing store, so a scroll repaint leaves them alone.
 function prepareCanvas(
     canvas: HTMLCanvasElement,
     ctx: CanvasRenderingContext2D,
-    { frame, devicePixelRatio }: WaveformRendererInput
+    { frame }: WaveformRendererInput
 ): void {
+    const { devicePixelRatio } = frame;
     const width = Math.round(frame.width * devicePixelRatio);
     const height = Math.round(frame.height * devicePixelRatio);
     if (canvas.width !== width || canvas.height !== height) {
@@ -145,5 +167,5 @@ export function drawWaveform(input: WaveformRendererInput): void {
         });
     }
     drawClipEdges(paint);
-    drawRulerBand(paint);
+    drawRuler(paint);
 }
