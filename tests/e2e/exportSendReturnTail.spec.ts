@@ -36,8 +36,9 @@ async function importSource(page: Page, channels: Float32Array[]): Promise<void>
     await page.keyboard.press(`${modifier}+k`);
     const palette = page.getByTestId('command-palette-input');
     await palette.fill('Add Audio Track');
-    await expect(page.getByRole('option', { name: 'Add Audio Track', exact: true })).toBeVisible();
-    await palette.press('Enter');
+    const addAudioTrack = page.getByRole('option').and(page.locator('#command-palette-option-add-audio-track'));
+    await expect(addAudioTrack).toBeVisible();
+    await addAudioTrack.click();
 
     const tracks = page.getByRole('grid', { name: /Track list/i }).first();
     await expect(tracks.getByRole('row')).toHaveCount(1);
@@ -141,6 +142,9 @@ async function exportWav(page: Page, path: string): Promise<void> {
         );
         await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
         await dialog.getByRole('radio', { name: 'Whole project', exact: true }).check();
+        const outputChannels = dialog.getByLabel('Output channels', { exact: true });
+        await outputChannels.selectOption('2');
+        await expect(outputChannels).toHaveValue('2');
         await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
         await dialog.getByRole('button', { name: '32-bit', exact: true }).click();
         await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
@@ -273,7 +277,7 @@ function expectEcho(samples: Float32Array, source: Float32Array, repeat: number,
 }
 
 test('mixdown preserves decaying send-return Delay echoes beyond the source clip', async ({ page }, testInfo) => {
-    test.setTimeout(2 * EXPORT_TIMEOUT_MS + 420_000);
+    test.setTimeout(2 * EXPORT_TIMEOUT_MS + 120_000);
     await setupWorkspace(page);
     await launch_new_project(page);
     const source = sourceChannels();
