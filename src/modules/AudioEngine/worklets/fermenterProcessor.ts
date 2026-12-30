@@ -43,8 +43,8 @@ import { WasmView } from './wasmView';
 
 /**
  * Port message discriminant restated for the isolated worklet realm: the
- * worklet cannot import app-side code, and parity tests pin it equal to the
- * main-thread value.
+ * worklet cannot import app-side code, so the literal here must stay equal to
+ * the main-thread value.
  */
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 

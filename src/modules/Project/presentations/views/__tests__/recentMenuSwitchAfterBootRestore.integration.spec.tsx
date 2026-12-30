@@ -19,7 +19,7 @@
  * one with no surfaced error. The E2E-only suspects that survive are any other
  * stubbed seam plus the CRDT worker boundary (real worker-backed persistence
  * and revision epochs racing the pre-switch save), which a Project-module test
- * cannot drive without deep-importing CrdtDocument's test harness — forbidden
+ * cannot drive without deep-importing CrdtDocument internals — forbidden
  * by the test boundary.
  *
  * Declaration order is load-bearing. The transition machinery keeps

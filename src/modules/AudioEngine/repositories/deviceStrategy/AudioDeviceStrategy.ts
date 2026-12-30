@@ -74,8 +74,8 @@ export type OfflineAutomationBinding =
  * parameter types are mutually assignable — same arity, every parameter
  * `number | undefined`, and parameter names carry no weight in assignability —
  * so binding a device to the wrong adapter still compiles and still reproduces
- * this defect. What holds that edge is a test that drives every note-voicing
- * entry of the factory table and asserts the slots.
+ * this defect. Only exercising every note-voicing entry of the factory table
+ * against its slots catches the mismatch.
  */
 export type DeviceNoteOnRequest = {
     /** MIDI pitch for melodic instruments; pad index for pad-addressed devices. */

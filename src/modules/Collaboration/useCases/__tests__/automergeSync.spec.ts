@@ -2307,8 +2307,7 @@ describe('AutomergeSync', () => {
          * regardless of what the peer holds. That is not the Bloom-filter
          * false positive `deliverOne` chases past; it is the protocol's
          * ordinary first hop, and callers that need the content hop already
-         * call `deliverResend` again for it (see the sanitation-retry
-         * tests, which pace one call per delivery attempt on purpose).
+         * call `deliverResend` again for it.
          */
         async function deliverResend(): Promise<void> {
             sync.receiveSync({ peerId: 'editor', docId: doc_id, syncMessageBase64: resendFromPeer() });
