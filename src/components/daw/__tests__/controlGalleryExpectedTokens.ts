@@ -323,6 +323,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         lightValue: 'rgba(48, 42, 36, 0.66)',
     },
     { name: '--color-piano-roll-ruler', darkValue: '#080707', lightValue: '#c5c0b8' },
+    { name: '--color-piano-roll-lane', darkValue: '#0a0908', lightValue: '#c9c4bd' },
     { name: '--color-piano-roll-bar-number', darkValue: '#f0ece7', lightValue: '#26221f' },
     { name: '--color-piano-roll-beat-number', darkValue: '#88837d', lightValue: '#4d4640' },
     { name: '--color-piano-roll-note-ground', darkValue: '#0b0908', lightValue: '#cbc6bf' },
