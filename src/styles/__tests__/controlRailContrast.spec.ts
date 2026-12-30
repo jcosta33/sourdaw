@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { createElement } from 'react';
+
+import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { Slider } from '#/components/ui/slider';
 import { cn } from '#/utils/Styles/cn';
 
 import { readStylesheet } from '../testing/readStylesheet';
@@ -14,7 +18,6 @@ const readSource = (path: string): string => readFileSync(resolve(process.cwd(),
 
 const tokensCss = readStylesheet('src/styles/tokens.css');
 const floatingSurfaceCss = readStylesheet('src/styles/main.css');
-const sliderSource = readSource('src/components/ui/slider.tsx');
 const hammondSource = readSource(
     'src/modules/TimelineEditor/presentations/views/Inspector/layouts/HammondB3Layout.tsx'
 );
@@ -104,26 +107,18 @@ const lightFills = ['peach', 'lavender'];
 
 const classTokens = (classList: string): string[] => classList.split(/\s+/).filter((name) => name !== '');
 
-const capture = (source: string, pattern: RegExp, label: string): string => {
-    const value = pattern.exec(source)?.[1];
-    if (value === undefined) {
-        throw new Error(`${label} not found`);
+/** The classes the shared slider draws one of its parts with, before whatever its caller adds. */
+const sharedClasses = (slot: string): string => {
+    const { container } = render(createElement(Slider, { 'aria-label': 'Level', defaultValue: [50] }));
+    const part = container.querySelector(`[data-slot="${slot}"]`);
+    if (part === null) {
+        throw new Error(`${slot} not found`);
     }
-    return value;
+    return part.className;
 };
 
-/** The class literals the shared slider gives one of its parts, before whatever its caller adds. */
-const sharedClasses = (slot: string, override: string): string => {
-    const body = capture(
-        sliderSource,
-        new RegExp(`data-slot="${slot}"\\s*className=\\{cn\\(([\\s\\S]*?)${override}\\s*\\)\\}`),
-        `${slot} classes`
-    );
-    return Array.from(body.matchAll(/'([^'\n]*)'/g), (literal) => literal[1] ?? '').join(' ');
-};
-
-const sharedTrack = sharedClasses('slider-track', 'trackClassName');
-const sharedRange = sharedClasses('slider-range', 'rangeClassName');
+const sharedTrack = sharedClasses('slider-track');
+const sharedRange = sharedClasses('slider-range');
 
 /** What a caller passes to the shared slider under `prop`, or nothing. */
 const passed = (source: string, prop: string): string => new RegExp(`${prop}="([^"]*)"`).exec(source)?.[1] ?? '';
