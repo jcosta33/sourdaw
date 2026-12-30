@@ -37,6 +37,11 @@ import {
 } from './delivery-validation.ts';
 import { type CiAdmissionMode } from './gate-validation.ts';
 
+function failWithCause(message: string, cause: unknown): never {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw new Error(`${message}: ${reason}`, { cause });
+}
+
 function readExactDeliveryReceipt(
     pullRequest: PullRequestSnapshot,
     port: DeliveryPort,
@@ -419,8 +424,8 @@ function readFrozenDeliveryReceiptCandidate(
     let receipt: DeliveryReceiptComment;
     try {
         receipt = readStableExactDeliveryReceipt(pullRequest, port, frozenAuthority.receiptId);
-    } catch {
-        fail(`PR #${pullRequest.number} delivery receipt changed during delivery`);
+    } catch (error) {
+        failWithCause(`PR #${pullRequest.number} delivery receipt changed during delivery`, error);
     }
     if (receipt.body !== frozenAuthority.receiptBody) {
         fail(`PR #${pullRequest.number} delivery receipt changed during delivery`);
@@ -476,8 +481,8 @@ function readCurrentAuthorityDeliveryReceiptCandidate(
             receipt: readExactDeliveryReceipt(pullRequest, port, current.receiptId),
             expectedReceipt: expected,
         };
-    } catch {
-        return fail(`PR #${pullRequest.number} delivery receipt was not durably verified`);
+    } catch (error) {
+        return failWithCause(`PR #${pullRequest.number} delivery receipt was not durably verified`, error);
     }
 }
 
@@ -519,8 +524,8 @@ function verifyPersistedDeliveryReceipt(
         } else {
             verified = readStableExactDeliveryReceipt(pullRequest, port, receipt.id);
         }
-    } catch {
-        fail(`PR #${pullRequest.number} delivery receipt was not durably verified`);
+    } catch (error) {
+        failWithCause(`PR #${pullRequest.number} delivery receipt was not durably verified`, error);
     }
     if (
         verified === undefined ||

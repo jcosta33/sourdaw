@@ -7125,6 +7125,26 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call.startsWith('complete:'))).toHaveLength(0);
     });
 
+    it('names why a delivery receipt was not durably verified and keeps the underlying error', () => {
+        const { port, tracker } = fakePort({
+            dependentSets: [[], []],
+            deliveryReceiptProof: { totalCount: 2, latestCommentId: 'IC_hidden_newer' },
+        });
+        let refusal: unknown;
+
+        try {
+            deliverPullRequest(42, port, tracker);
+        } catch (error) {
+            refusal = error;
+        }
+
+        expect(refusal).toMatchObject({
+            message:
+                'PR #42 delivery receipt was not durably verified: PR #42 delivery receipt authority cannot be proven',
+            cause: expect.objectContaining({ message: 'PR #42 delivery receipt authority cannot be proven' }),
+        });
+    });
+
     it('fails closed when a proof-failed bodyful prepared authority later sees the PR already merged', () => {
         const closes = relationshipBody('Closes #2372');
         const { port, calls, receipts, tracker, persistedReceiptAuthority } = fakePort({
