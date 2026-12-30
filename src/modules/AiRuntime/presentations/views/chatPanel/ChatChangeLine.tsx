@@ -4,23 +4,50 @@ import { Button } from '#/components/ui/button';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { revertAiActionGroup } from '../../../useCases/aiHistoryActions';
-import { type selectChatChangeLines } from '../../../useCases/selectChatChangeLines';
+import { MAX_LISTED_CHANGES, type selectChatChangeLines } from '../../../useCases/selectChatChangeLines';
 
 type ChangeLine = NonNullable<ReturnType<ReturnType<typeof selectChatChangeLines>['get']>>;
 type AppliedLine = Extract<ChangeLine, { state: 'applied' }>;
+type ChangeText = AppliedLine['summary'];
 
 const LINE_NAMES = {
     applied: 'Change applied',
     undone: 'Change undone',
+    reverted: 'Change reverted',
+    'partly-reverted': 'Change partly reverted',
     unlisted: 'Change no longer listed',
 } satisfies Record<ChangeLine['state'], string>;
 
-const MAX_LISTED_CHANGES = 6;
+/** What a change that no longer stands whole says in place of its Undo. */
+const SETTLED_WORDS = {
+    undone: 'Undone, your song is as it was',
+    reverted: 'Reverted in the action history.',
+    'partly-reverted': 'Partly reverted in the action history.',
+} satisfies Partial<Record<ChangeLine['state'], string>>;
 
 const LINE_FOCUS_CLASS_NAME =
     'outline-none focus-visible:ring-1 focus-visible:ring-ring forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid forced-colors:focus-visible:outline-[CanvasText]';
 
-function UndoKey({ group, summary }: { group: NonNullable<AppliedLine['group']>; summary: string }): ReactElement {
+function readFullText({ name, detail }: ChangeText): string {
+    return name === null ? detail : `${name}, ${detail}`;
+}
+
+/** Where the line is too narrow, a name is cut short and a value the change left never is. */
+function ChangeWords({ text }: { text: ChangeText }): ReactElement {
+    return (
+        <span title={readFullText(text)} className="flex min-w-0 flex-1">
+            {text.name === null ? null : (
+                <>
+                    <span className="truncate">{text.name}</span>
+                    <span className="shrink-0 whitespace-pre">, </span>
+                </>
+            )}
+            <span className={text.statesValue ? 'shrink-0' : 'truncate'}>{text.detail}</span>
+        </span>
+    );
+}
+
+function UndoKey({ group, change }: { group: NonNullable<AppliedLine['group']>; change: string }): ReactElement {
     const buttonRef = useRef<HTMLButtonElement>(null);
     const [isRunning, setIsRunning] = useState(false);
 
@@ -49,7 +76,7 @@ function UndoKey({ group, summary }: { group: NonNullable<AppliedLine['group']>;
             size="bare"
             type="button"
             onClick={handleClick}
-            aria-label={`Undo ${summary}`}
+            aria-label={`Undo ${change}`}
             aria-disabled={isRunning}
             className={`-mx-[3px] h-[26px] gap-[5px] rounded-sm px-[3px] text-xs leading-4 text-text-secondary hover:text-text-primary ${FORCED_EDGE_CLASS_NAME} forced-colors:focus-visible:outline-solid`}
         >
@@ -74,8 +101,8 @@ function ChangeList({ changes }: { changes: AppliedLine['changes'] }): ReactElem
     return (
         <ul className="pl-3.5 text-text-tertiary">
             {changes.slice(0, MAX_LISTED_CHANGES).map((change) => (
-                <li key={change.id} className="truncate">
-                    {change.text}
+                <li key={change.id} className="flex">
+                    <ChangeWords text={change.text} />
                 </li>
             ))}
             {unlistedCount > 0 ? <li>{`${unlistedCount} more`}</li> : null}
@@ -94,8 +121,10 @@ function AppliedChange({ line }: { line: AppliedLine }): ReactElement {
                     />
                     Applied
                 </span>
-                <span className="min-w-0 flex-1 truncate text-text-tertiary">{line.summary}</span>
-                {line.group === null ? null : <UndoKey group={line.group} summary={line.summary} />}
+                <span className="flex min-w-0 flex-1 text-text-tertiary">
+                    <ChangeWords text={line.summary} />
+                </span>
+                {line.group === null ? null : <UndoKey group={line.group} change={readFullText(line.summary)} />}
             </div>
             {line.changes.length > 1 ? <ChangeList changes={line.changes} /> : null}
         </>
@@ -106,18 +135,18 @@ function ChangeState({ line }: { line: ChangeLine }): ReactElement {
     if (line.state === 'applied') {
         return <AppliedChange line={line} />;
     }
-    if (line.state === 'undone') {
-        return (
-            <p className="mt-[3px] flex items-center gap-[7px] text-text-tertiary">
-                <span
-                    aria-hidden="true"
-                    className="size-[7px] shrink-0 rounded-full border border-(--color-choice-idle)"
-                />
-                Undone, your song is as it was
-            </p>
-        );
+    if (line.state === 'unlisted') {
+        return <p className="mt-[3px] text-text-tertiary">No longer in the undo history.</p>;
     }
-    return <p className="text-text-tertiary">No longer in the undo history.</p>;
+    return (
+        <p className="mt-[3px] flex items-center gap-[7px] text-text-tertiary">
+            <span
+                aria-hidden="true"
+                className="size-[7px] shrink-0 rounded-full border border-(--color-choice-idle)"
+            />
+            {SETTLED_WORDS[line.state]}
+        </p>
+    );
 }
 
 export function ChatChangeLine({ line }: { line: ChangeLine }): ReactElement {
@@ -127,7 +156,7 @@ export function ChatChangeLine({ line }: { line: ChangeLine }): ReactElement {
             aria-label={LINE_NAMES[line.state]}
             data-change-line=""
             tabIndex={-1}
-            className={`rounded-sm text-xs leading-4 font-medium ${LINE_FOCUS_CLASS_NAME}`}
+            className={`-mx-[3px] rounded-sm px-[3px] text-xs leading-4 font-medium ${LINE_FOCUS_CLASS_NAME}`}
         >
             <ChangeState line={line} />
         </div>

@@ -2,20 +2,34 @@ import { type UndoHistoryStoreState } from '#/modules/Command/stores';
 import { describeAction } from '#/modules/Command/useCases';
 import { formatGainDb } from '#/utils/audioLevelLaw';
 import { type AppAction } from '#/utils/handlerContract';
+import { isRecord } from '#/utils/structuralEquality';
+
+import { type ChangeText } from '../transformers/summarizeCommittedChanges';
 
 type HistoryEntry = UndoHistoryStoreState['past'][number];
 type ActionEntry = Extract<HistoryEntry, { kind: 'action' }>;
 type NamedTracks = ReadonlyArray<{ id: string; name: string }>;
 
-/** `paramId` names a parameter a musician reads; every other id key holds an internal identifier. */
 const ID_KEY = /^id$|Ids?$/u;
+/** These name a parameter a musician reads; every other id key holds an internal identifier. */
+const PARAMETER_ID_KEY = /^param(?:eter)?Ids?$/u;
 
-function readPayloadIds(action: AppAction): string[] {
-    return Object.entries({ ...action.payload }).flatMap(([key, value]) => {
-        if (key === 'paramId' || !ID_KEY.test(key)) {
+/** Every internal identifier the payload holds, at any depth. */
+function readIds(value: unknown, isUnderIdKey = false): string[] {
+    if (typeof value === 'string') {
+        return isUnderIdKey && value !== '' ? [value] : [];
+    }
+    if (Array.isArray(value)) {
+        return value.flatMap((item) => readIds(item, isUnderIdKey));
+    }
+    if (!isRecord(value)) {
+        return [];
+    }
+    return Object.entries(value).flatMap(([key, child]) => {
+        if (PARAMETER_ID_KEY.test(key)) {
             return [];
         }
-        return [value].flat().filter((id): id is string => typeof id === 'string' && id !== '');
+        return readIds(child, ID_KEY.test(key));
     });
 }
 
@@ -24,7 +38,7 @@ function readLabelWithoutIds(entry: HistoryEntry): string {
     if (entry.kind !== 'action') {
         return entry.label;
     }
-    const ids = readPayloadIds(entry.action);
+    const ids = readIds(entry.action.payload).filter((id) => entry.label.includes(id));
     let label = entry.label;
     for (const id of ids) {
         label = label.replaceAll(` (${id})`, '');
@@ -70,15 +84,26 @@ function readTrackName(action: AppAction, tracks: NamedTracks): string | null {
     return tracks.find((track) => track.id === trackId)?.name ?? null;
 }
 
+/** Whether the label names the track as words of its own, not as part of a longer word. */
+function namesTrack(label: string, trackName: string): boolean {
+    const literal = trackName.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+    return new RegExp(String.raw`(?<![\p{L}\p{N}])${literal}(?![\p{L}\p{N}])`, 'u').test(label);
+}
+
 /** One change of a request in the musician's words, naming its track when it has one and never an id. */
-export function describeCommittedChange(entry: HistoryEntry, tracks: NamedTracks): string {
+export function describeCommittedChange(entry: HistoryEntry, tracks: NamedTracks): ChangeText {
     const label = readLabelWithoutIds(entry);
+    const described = { name: null, detail: label, statesValue: false };
     if (entry.kind !== 'action') {
-        return label;
+        return described;
     }
-    const trackName = readTrackName(entry.action, tracks);
-    if (trackName === null) {
-        return label;
+    const name = readTrackName(entry.action, tracks);
+    if (name === null) {
+        return described;
     }
-    return `${trackName}, ${readMixerValue(entry) ?? label}`;
+    const value = readMixerValue(entry);
+    if (value !== null) {
+        return { name, detail: value, statesValue: true };
+    }
+    return namesTrack(label, name) ? described : { name, detail: label, statesValue: false };
 }

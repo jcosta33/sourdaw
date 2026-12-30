@@ -56,9 +56,12 @@ function ChatMessageContent({ msg }: { msg: ChatMessage }): ReactElement {
     return <span className="whitespace-pre-wrap break-words">{msg.content}</span>;
 }
 
-/** The line says all a plain apply report says, while the undo history still lists the change. */
+/** The line stands in for a plain apply report only while nothing the report says would be lost. */
 function isSaidByChangeLine(msg: ChatMessage, change: ChangeLine | undefined): boolean {
     if (change === undefined || change.state === 'unlisted') {
+        return false;
+    }
+    if (change.state === 'applied' && !change.saysReport) {
         return false;
     }
     return msg.content === msg.plainApplyReport;
@@ -94,6 +97,12 @@ export function ChatMessageItem({
     const { msg } = props;
     const textClassName = msg.role === 'user' ? REQUEST_CLASS_NAME : ANSWER_CLASS_NAME;
     const separationClassName = followsAnswer ? 'mt-2' : '';
+    const line = change === undefined ? null : <ChatChangeLine key="line" line={change} />;
+    const body = (
+        <div key="body" className={textClassName}>
+            <ChatMessageBody msg={msg} change={change} />
+        </div>
+    );
     return (
         <div data-change-state={change?.state} className={`relative flex w-full flex-col ${separationClassName}`}>
             <span className="sr-only">{getRoleLabel(msg)}</span>
@@ -101,10 +110,8 @@ export function ChatMessageItem({
             {msg.reasoning ? (
                 <ReasoningBlock reasoning={msg.reasoning} isStreaming={msg.isStreaming && !msg.content} />
             ) : null}
-            {change === undefined ? null : <ChatChangeLine line={change} />}
-            <div className={textClassName}>
-                <ChatMessageBody msg={msg} change={change} />
-            </div>
+            {/* A change the history no longer lists is a footnote to what the reply said. */}
+            {change?.state === 'unlisted' ? [body, line] : [line, body]}
             <div className="text-xs leading-relaxed text-foreground">
                 <ChatMessageActions {...props} />
             </div>
