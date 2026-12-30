@@ -435,6 +435,22 @@ describe('Library sample player', () => {
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
+    it('shows a source BPM problem while the Cue notice is up, and still speaks the notice', () => {
+        engine.setCueAvailability('available');
+        auditionOutputStore.set('cue');
+        renderLibrary(createPreview().preview);
+        enterSourceBpm('401', 'Enter');
+
+        act(() => engine.setCueAvailability('native'));
+
+        expect(within(fitLine()!).getByText(SHORT_PROMPT)).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.queryByText('Cue is unavailable')).toBeNull();
+        expect(screen.getByRole('status')).toContainElement(screen.getByText(NATIVE_REASON));
+
+        enterSourceBpm('120', 'Enter');
+        expect(screen.getByText('Cue is unavailable')).toHaveAttribute('aria-hidden', 'true');
+    });
+
     it('marks a chosen Cue that cannot be used on its button, and says why again when it refuses a play', () => {
         auditionOutputStore.set('cue');
         const { preview } = createPreview();
