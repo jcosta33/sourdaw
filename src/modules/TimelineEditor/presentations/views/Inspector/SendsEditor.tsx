@@ -94,7 +94,8 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
     const { addKeyRef, rowsRef, awaitRow, noteFocusedRow, handleMenuCloseAutoFocus } = useSendRowFocus(
         fed.map((row) => row.key)
     );
-    const feedsNoOtherBus = track.kind === 'bus' && destinations.length > 0 && fed.length === 0;
+    const outputsToBus = allTracks.some((candidate) => candidate.id === track.outputId && candidate.kind === 'bus');
+    const feedsNoOtherBus = track.kind === 'bus' && !outputsToBus && destinations.length > 0 && fed.length === 0;
 
     // The registered bus-creation action, not the bare addTrack use case, so the
     // bus enters undo history (#4618) — the same gesture the empty-timeline

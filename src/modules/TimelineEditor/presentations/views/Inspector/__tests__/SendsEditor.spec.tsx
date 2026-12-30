@@ -327,6 +327,7 @@ describe('SendsEditor', () => {
         it.each([
             { subject: 'a track with no send', track: mockTrack },
             { subject: 'a bus that feeds one', track: bus('bus-self', { sends: [sendTo('bus-1')] }) },
+            { subject: 'a bus whose output goes into another bus', track: bus('bus-self', { outputId: 'bus-1' }) },
         ])('does not say $subject feeds no other bus', ({ track }) => {
             mockUseTracks.mockReturnValue({ tracks: [track, bus('bus-1')] });
             render(<SendsEditor track={track} />);
