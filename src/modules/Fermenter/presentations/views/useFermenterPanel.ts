@@ -35,11 +35,15 @@ function usePresetBenchReveal(
     }, [presetsOpen, presetsRef, editorRef]);
 }
 
-function usePresetBenchControls(
-    presetsOpen: boolean,
-    setLeftView: (view: 'section' | 'presets') => void,
+function usePresetBench(
+    presetsRef: RefObject<HTMLElement | null>,
+    editorRef: RefObject<HTMLElement | null>,
     presetsKeyRef: RefObject<HTMLButtonElement | null>
 ) {
+    const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
+    const presetsOpen = leftView === 'presets';
+    usePresetBenchReveal(presetsOpen, presetsRef, editorRef);
+
     function closePresets(): void {
         setLeftView('section');
         presetsKeyRef.current?.focus();
@@ -67,7 +71,7 @@ function usePresetBenchControls(
         closePresets();
     }
 
-    return { closePresets, togglePresets, handlePresetsKeyDown };
+    return { presetsOpen, setLeftView, closePresets, togglePresets, handlePresetsKeyDown };
 }
 
 type FermenterPanelViewInput = {
@@ -93,15 +97,12 @@ function useFermenterPanelView(
     const sectionPanelId = `fermenter-${sectionId}-panel`;
     const flow = useSignalFlowJump(remountKey, setSection, sectionTabIdPrefix, sectionPanelId);
     const presetsId = useId();
-    const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
-    const presetsOpen = leftView === 'presets';
     const bands = useDeviceWindowBands();
     const macroGesture = useFermenterMacroGesture({ deviceId, patchOwner, patch });
 
-    usePresetBenchReveal(presetsOpen, presetsRef, editorRef);
-    const { closePresets, togglePresets, handlePresetsKeyDown } = usePresetBenchControls(
-        presetsOpen,
-        setLeftView,
+    const { presetsOpen, setLeftView, closePresets, togglePresets, handlePresetsKeyDown } = usePresetBench(
+        presetsRef,
+        editorRef,
         presetsKeyRef
     );
 
