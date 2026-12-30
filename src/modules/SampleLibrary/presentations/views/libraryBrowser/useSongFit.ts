@@ -2,6 +2,7 @@ import { useStore } from '#/infra/store/useStore';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import {
     defaultTransportState,
+    readConstantTempoInRange,
     readTempoAtBeat,
     tempoMapStore,
     type TempoMapStoreState,
@@ -12,6 +13,7 @@ import { type KeyParts } from '../../../models/LibraryTypes';
 import { readSampleSongFit, readSongKey, type SongFitReader } from '../../../models/SampleSongFit';
 
 const SONG_START_BEAT = 0;
+const WHOLE_SONG = { fromBeat: SONG_START_BEAT, toBeat: Number.MAX_SAFE_INTEGER };
 const EMPTY_TEMPO_MAP: TempoMapStoreState = { changes: [] };
 
 /** The project key and the tempo at the start of the song, kept current as either changes. */
@@ -27,6 +29,16 @@ export function useSongSetting(): { songTempo: number; songKey: KeyParts | undef
         clock: { changes: tempoMap.changes, tempo: transport.tempo },
     });
     return { songTempo, songKey };
+}
+
+/** Whether one tempo holds over the whole song, kept current as the tempo map or the transport changes. */
+export function useHasOneTempo(): boolean {
+    // Transport reads its own stores, so no value here would tell the compiler that the answer has changed.
+    'use no memo';
+    useStore(tempoMapStore, EMPTY_TEMPO_MAP);
+    useStore(transportStore, defaultTransportState);
+
+    return readConstantTempoInRange(WHOLE_SONG) !== null;
 }
 
 /** A reader that compares one sample's analysis with the song. */

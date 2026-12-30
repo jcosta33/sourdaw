@@ -197,6 +197,39 @@ describe('Library sample player', () => {
         expect(screen.getByText('136 BPM, +0.5 semitones')).toHaveAttribute('title', '136 BPM, +0.5 semitones');
     });
 
+    it.each([
+        ['a change to another tempo', 'instant'],
+        ['a ramp', 'linear'],
+    ] as const)('states no Sync figure once the song holds %s', (_what, curve) => {
+        renderLibrary(createPreview().preview);
+
+        act(() =>
+            tempoMapStore.set({
+                changes: [
+                    { id: 'start', beat: 0, tempo: 136, curve },
+                    { id: 'later', beat: 64, tempo: 100, curve: 'instant' },
+                ],
+            })
+        );
+
+        expect(screen.getByText('Follows the tempo map')).toBeInTheDocument();
+        expect(screen.queryByText(/semitones/)).toBeNull();
+        expect(fitLine()).toHaveTextContent('Relative key, 4 BPM slower');
+    });
+
+    it('keeps the Sync figure while every tempo change holds the same tempo', () => {
+        tempoMapStore.set({
+            changes: [
+                { id: 'start', beat: 0, tempo: 136, curve: 'linear' },
+                { id: 'later', beat: 64, tempo: 136, curve: 'instant' },
+            ],
+        });
+
+        renderLibrary(createPreview().preview);
+
+        expect(screen.getByText('136 BPM, +0.5 semitones')).toBeInTheDocument();
+    });
+
     it('gives the line under the screen room only when it has something to say', () => {
         renderLibrary(createPreview().preview);
         expect(fitLine()).not.toHaveClass('sr-only');
