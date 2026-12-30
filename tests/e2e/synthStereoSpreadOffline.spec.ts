@@ -232,7 +232,11 @@ test('built-in synth stereo spread survives project reopen and measures offline 
             return btoa(chunks.join(''));
         }
 
-        const observations = [];
+        const observations: Array<{
+            name: string;
+            inputs: ReturnType<typeof snapshot>;
+            windows: ReturnType<typeof metrics>;
+        }> = [];
         const pcm: Array<{ name: string; base64: string }> = [];
         const renders: Array<{ name: string; channels: Float32Array[] }> = [];
         async function observe(name: string) {
