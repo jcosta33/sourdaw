@@ -246,13 +246,15 @@ function prepareFinalDelivery(
     const report = prepared.manualTestReport;
     const finalReceipt = ensureDeliveryReceipt(finalSnapshot, finalTrackerTarget, port, ciAdmissionMode, report);
     const finalReceiptPayload = assertDeliveryReceiptForHead(finalReceipt, finalSnapshot);
+    // A later restore must name this receipt: an older one fails verification if its CI state returns.
+    const authorityBeforeFinalFetchArming = port.readDeliveryReceiptAuthority(number);
     const preMergeArmedAuthority = preparedDeliveryReceiptAuthority(
         finalReceipt,
         persistedPreparedPostMergeValidation(finalSnapshot, finalTrackerTarget)
     );
     persistPreparedDeliveryReceiptAuthority(number, finalReceipt, port, preMergeArmedAuthority.postMergeValidation);
     const delivery = {
-        authorityBeforeFinalFetchArming: prepared.authorityBeforeFinalFetchArming,
+        authorityBeforeFinalFetchArming,
         finalDependents,
         finalReceipt,
         finalReceiptPayload,
@@ -420,6 +422,7 @@ function deliverOpenPullRequest(
         }
         prepared = {
             ...prepared,
+            authorityBeforeFinalFetchArming: finalDelivery.authorityBeforeFinalFetchArming,
             finalFetchArmedAuthority: finalDelivery.preMergeArmedAuthority,
             receipt: finalDelivery.finalReceipt,
             receiptPayload: finalDelivery.finalReceiptPayload,

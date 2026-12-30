@@ -16218,6 +16218,73 @@ describe('delivery while main moves', () => {
         }
     );
 
+    /** Swaps the head's check runs, so the observed CI state differs while `changed` answers true. */
+    function changeObservedCiState(port: DeliveryPort, changed: () => boolean): void {
+        const readCheckRuns = port.headCheckRuns;
+        port.headCheckRuns = (number, head) => {
+            const runs = readCheckRuns(number, head);
+            return changed() ? supersededRunCheckRuns() : runs;
+        };
+    }
+
+    const returnedStateBodies = (['successful', 'unstable', 'successful'] as const).map((state) =>
+        visibleDeliveryReceiptBody(42, 'head', body, undefined, state)
+    );
+
+    it('merges on the state just read when the CI state changes and then changes back', () => {
+        const { port, calls, tracker, receipts, persistedReceiptAuthority } = steadyDelivery();
+        const main = movingMain(port);
+        let stateChanged = false;
+        changeObservedCiState(port, () => stateChanged);
+        refuseMerges(port, 2, () => {
+            stateChanged = !stateChanged;
+            main.move();
+        });
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(receipts.map((receipt) => receipt.body)).toEqual(returnedStateBodies);
+        expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
+        expect(calls.lastIndexOf('add-receipt:42')).toBeLessThan(calls.indexOf('merge:42:head'));
+        expect(persistedReceiptAuthority()).toMatchObject({
+            phase: 'terminal',
+            receiptId: 'IC_delivery_42_3',
+            receiptBody: receipts[2]?.body,
+        });
+    });
+
+    it('merges on a rerun whose CI state changed back after a refused run posted a second receipt', () => {
+        const { port, calls, tracker, receipts, persistedReceiptAuthority } = steadyDelivery();
+        let stateChanged = false;
+        changeObservedCiState(port, () => stateChanged);
+        changeDuringFirstFinalProof(port, () => {
+            stateChanged = true;
+        });
+        const merge = port.merge;
+        port.merge = () => {
+            throw new DeliveryMergeRejectedError('PR #42 was not merged: merge unavailable');
+        };
+
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/merge unavailable/);
+        expect(persistedReceiptAuthority()).toEqual({
+            phase: 'prepared',
+            receiptId: 'IC_delivery_42_2',
+            receiptBody: receipts[1]?.body,
+        });
+
+        stateChanged = false;
+        port.merge = merge;
+        deliverPullRequest(42, port, tracker);
+
+        expect(receipts.map((receipt) => receipt.body)).toEqual(returnedStateBodies);
+        expect(callsStarting(calls, 'merge:')).toEqual(['merge:42:head']);
+        expect(persistedReceiptAuthority()).toMatchObject({
+            phase: 'terminal',
+            receiptId: 'IC_delivery_42_3',
+            receiptBody: receipts[2]?.body,
+        });
+    });
+
     it('refuses before any receipt once main has moved past the limit', () => {
         const { port, calls, tracker } = steadyDelivery();
         const main = movingMain(port);
