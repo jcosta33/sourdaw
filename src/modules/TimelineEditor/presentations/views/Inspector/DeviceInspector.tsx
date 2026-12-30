@@ -4,6 +4,7 @@ import { MechanicalSwitch } from '#/components/daw/MechanicalSwitch';
 import { Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { bypassDevice, getBuiltinPlugins, isExternalPluginDeviceType } from '#/modules/Arrangement/useCases';
+import { getSidechainTargetCapability } from '#/modules/AudioEngine/useCases';
 import {
     defaultExternalPluginActivationState,
     defaultPluginScanState,
@@ -20,6 +21,7 @@ import { MetaText } from '../../components/Inspector/MetaText';
 import { resolveDeviceLayout } from './deviceLayoutRegistry';
 import { ExternalPluginParameterList } from './ExternalPluginParameterList';
 import { GenericDeviceLayout } from './GenericDeviceLayout';
+import { SidechainKeySection } from './layouts/SidechainKeySection';
 import { resolveDevicePlugin } from './resolveDevicePlugin';
 import {
     type ExternalPluginEditorAccess,
@@ -166,7 +168,9 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
                     }
                 />
             </div>
-            {/* ── Registry-based layout ── */}
+            {device.type === 'gluten' && getSidechainTargetCapability(device.type) !== null ? (
+                <SidechainKeySection trackId={trackId} deviceId={device.id} />
+            ) : null}
             {renderDeviceLayout()}
         </Stack>
     );
