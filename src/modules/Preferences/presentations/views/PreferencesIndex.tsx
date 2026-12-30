@@ -69,7 +69,7 @@ const SectionRows = ({ items, current, onSelect }: PreferencesIndexProps): React
 /** Stands in for the rows where the dialog is too narrow for them. */
 const SectionSelect = ({ items, current, onSelect }: PreferencesIndexProps): ReactElement => (
     <DawCompactSelect
-        size="sidebar"
+        size="slot"
         aria-label="Preferences section"
         className="hidden max-w-[200px] min-w-0 flex-1 @max-[640px]:block"
         value={current}
