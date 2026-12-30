@@ -2,7 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { FORMAT_DIAGNOSTIC_BYTE_LIMIT, formattingGrowthWarnings, isFormattingAdvisoryRow } from '../formattingSizeAdvisory.ts';
+import {
+    FORMAT_DIAGNOSTIC_BYTE_LIMIT,
+    formattingGrowthWarnings,
+    isFormattingAdvisoryRow,
+} from '../formattingSizeAdvisory.ts';
 import {
     AUTHOR_BOT_NODE_ID,
     GITHUB_HTTPS_REMOTE,

@@ -48,33 +48,25 @@ it('warns only for changed test blobs that cross the limit and grow', () => {
             sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 })
         )
     ).toBe(true);
-    expect(shouldWarnFormattingGrowth('before', 'after', sizes({ before: 1, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT }))).toBe(
-        false
-    );
+    expect(
+        shouldWarnFormattingGrowth('before', 'after', sizes({ before: 1, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT }))
+    ).toBe(false);
     expect(
         shouldWarnFormattingGrowth(
             'before',
             'after',
             sizes({ before: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 2, after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 })
         )
-    ).toBe(
-        false
-    );
+    ).toBe(false);
 });
 
 it('warns for new oversized blobs and suppresses unavailable or unchanged sizes', () => {
     expect(shouldWarnFormattingGrowth(undefined, 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(
         true
     );
-    expect(shouldWarnFormattingGrowth('same', 'same', sizes({ same: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(
-        false
-    );
-    expect(shouldWarnFormattingGrowth('before', 'after', sizes({ before: undefined, after: undefined }))).toBe(
-        false
-    );
-    expect(shouldWarnFormattingGrowth('missing', 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(
-        false
-    );
+    expect(shouldWarnFormattingGrowth('same', 'same', sizes({ same: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(false);
+    expect(shouldWarnFormattingGrowth('before', 'after', sizes({ before: undefined, after: undefined }))).toBe(false);
+    expect(shouldWarnFormattingGrowth('missing', 'after', sizes({ after: FORMAT_DIAGNOSTIC_BYTE_LIMIT + 1 }))).toBe(false);
 });
 
 it('uses byte counts for multibyte content and excludes production paths', () => {
