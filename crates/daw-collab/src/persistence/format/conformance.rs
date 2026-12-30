@@ -204,7 +204,8 @@ fn automerge_doc(actor: &str, fields: &[(String, String)]) -> Vec<u8> {
         .with_actor(ActorId::try_from(actor).expect("actor id"))
         .expect("select actor");
     for (key, value) in fields {
-        doc.put(automerge::ROOT, key.as_str(), value.as_str()).expect("put field");
+        doc.put(automerge::ROOT, key.as_str(), value.as_str())
+            .expect("put field");
     }
     doc.commit_with(CommitOptions::default().with_time(0));
     doc.save()
@@ -354,14 +355,11 @@ fn the_fixture_manifest_pins_the_bundle_inventory_and_fixture_mapping() {
             .fixtures
             .iter()
             .filter(|fixture| {
-                fixture.name == name
-                    && fixture.bundle == bundle
-                    && fixture.written_by == written_by
+                fixture.name == name && fixture.bundle == bundle && fixture.written_by == written_by
             })
             .count();
         assert_eq!(
-            matches,
-            1,
+            matches, 1,
             "expected exactly one fixture {name} for bundle {bundle} written by {written_by}"
         );
     }
