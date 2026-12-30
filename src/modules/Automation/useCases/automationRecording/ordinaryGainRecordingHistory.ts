@@ -21,6 +21,7 @@ type Segment = {
     comp: NonNullable<AutomationLane['writePassComp']> | null;
 };
 type CompoundSegment = NonNullable<ReturnType<typeof writePassCompBaselines.get>>;
+type HistoryEndpoint = { points: readonly AutomationPoint[]; comp: Segment['comp'] };
 
 export const ordinaryGainHistory = new Map<string, Segment>();
 export const pendingOrdinaryGainHistory = new Map<string, readonly Segment[]>();
@@ -88,12 +89,13 @@ export function queueOrdinaryGainHistory(trackId: string): void {
     laneBaselines.delete(lane.id);
 }
 
-function endsAtCompoundPrefix(prefix: readonly Segment[], compound: CompoundSegment): boolean {
+function endsAtHistoryEndpoint(prefix: readonly Segment[], endpoint: HistoryEndpoint): boolean {
     const last = prefix.at(-1);
     return (
         last !== undefined &&
-        valuesEqual(last.afterPoints, compound.beforePoints) &&
-        valuesEqual(last.comp, compound.beforeComp)
+        valuesEqual(captureGainWriteIdentity(last.trackId), last.pin) &&
+        valuesEqual(last.afterPoints, endpoint.points) &&
+        valuesEqual(last.comp, endpoint.comp)
     );
 }
 
@@ -109,17 +111,13 @@ function commitPrefix(laneId: string, prefix: readonly Segment[]): void {
     pendingOrdinaryGainHistory.delete(laneId);
 }
 
-export function captureOrdinaryGainHistoryPrefix(laneId: string, compound: CompoundSegment): () => void {
+export function captureOrdinaryGainHistoryPrefix(laneId: string, endpoint: HistoryEndpoint): (() => void) | undefined {
     const prefix = pendingOrdinaryGainHistory.get(laneId);
+    if (prefix === undefined || !endsAtHistoryEndpoint(prefix, endpoint)) {
+        return undefined;
+    }
     return () => {
-        const last = prefix?.at(-1);
-        if (
-            !prefix ||
-            !last ||
-            pendingOrdinaryGainHistory.get(laneId) !== prefix ||
-            !valuesEqual(captureGainWriteIdentity(last.trackId), last.pin) ||
-            !endsAtCompoundPrefix(prefix, compound)
-        ) {
+        if (pendingOrdinaryGainHistory.get(laneId) !== prefix || !endsAtHistoryEndpoint(prefix, endpoint)) {
             return;
         }
         commitPrefix(laneId, prefix);
@@ -149,7 +147,7 @@ export function commitOrdinaryGainHistoryPrefixes(compounds: ReadonlyMap<string,
         }
         const compound = compounds.get(laneId);
         let published = hasPublishedEndpoint(last, last.afterPoints, last.comp);
-        if (compound && endsAtCompoundPrefix(prefix, compound)) {
+        if (compound && endsAtHistoryEndpoint(prefix, { points: compound.beforePoints, comp: compound.beforeComp })) {
             published = hasPublishedEndpoint(last, compound.afterPoints, compound.afterComp);
         }
         const ordinary = ordinaryGainHistory.get(gainWriteIdentityKey(last.pin));
