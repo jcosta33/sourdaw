@@ -13,9 +13,9 @@ type GrandBouleReleaseBoundary = {
     digestLabel: string;
     /**
      * Content-pins the boundary's bytes as `tracked-set-sha256:<hex>:<label>`. Only the admitted
-     * Grand Boule DSP source and its admission record set it (ADR 0036). Every other boundary
-     * records `tracked-set:<label>` and is checked only for tracked, readable files, so edits to
-     * shared app files never move the inventory.
+     * Grand Boule DSP source and its admission record set it. Every other boundary records
+     * `tracked-set:<label>` and is checked only for tracked, readable files, so edits to shared app
+     * files never move the inventory.
      */
     pinsAdmittedBytes?: true;
 };
@@ -130,9 +130,8 @@ export const GRAND_BOULE_RELEASE_REGISTRY = {
         // whole because they are the registration and argument-versioning contracts
         // that decide how a stored Grand Boule command is resolved and dispatched: a
         // change to any of them can change what an already-released project does, and
-        // no per-declaration hashing exists to narrow them. Module specs and the module
-        // AGENTS.md are excluded because nothing in them reaches a distributed
-        // artifact — the line `isScannedSource` already draws for scanned source.
+        // no per-declaration hashing exists to narrow them. Tests and module guidance
+        // are excluded because nothing in them reaches a distributed artifact.
         {
             paths: [
                 'src/modules/GrandBoule/**',
