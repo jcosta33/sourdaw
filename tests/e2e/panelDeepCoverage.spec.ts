@@ -21,11 +21,12 @@ test.describe('Instrument panels via Browser', () => {
         await launch_new_project(page);
     });
 
-    test('Fermenter card creates a track and opens the panel with the Macro combobox', async ({ page }) => {
+    test('Fermenter card creates a track and opens the panel with a macro chosen', async ({ page }) => {
         await open_browser_instrument({ page, instrument: 'Fermenter' });
 
-        // The Macro rig combobox is always visible in the Fermenter panel.
-        await expect(page.getByRole('combobox', { name: 'Macro' })).toBeVisible();
+        // The macro rig is always visible in the Fermenter panel, with a macro chosen.
+        const rig = page.getByRole('complementary', { name: 'Macro rig', exact: true });
+        await expect(rig.getByRole('button', { name: 'Brightness', exact: true, pressed: true })).toBeVisible();
     });
 
     test('Toaster card opens the panel with the kit search input', async ({ page }) => {

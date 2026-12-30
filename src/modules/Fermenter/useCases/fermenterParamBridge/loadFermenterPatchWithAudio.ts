@@ -6,11 +6,12 @@ import { prepareFermenterPatchWrite } from '../prepareFermenterPatchWrite';
 import { fermenterPatchBatcher } from './fermenterParamBatcher';
 
 /** Optimistic panel feedback; the last edit in a frame commits through Command. */
-export function loadFermenterPatchWithAudio(deviceId: string, patch: FermenterPatch): void {
+export function loadFermenterPatchWithAudio(deviceId: string, patch: FermenterPatch): boolean {
     const write = prepareFermenterPatchWrite({ deviceId, patch, label: 'Change Fermenter patch', continuous: true });
     if (!write) {
-        return;
+        return false;
     }
     loadFermenterPatch(deviceId, cloneFermenterPatch(write.patch));
     fermenterPatchBatcher.schedule(deviceId, write);
+    return true;
 }

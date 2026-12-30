@@ -197,19 +197,16 @@ Only after publishing a validated blocker:
 
 ### l. Gate and deliver
 
-Before submitting the mandatory manual test report, compare it with the approved PR diff. For each
-changed behavior, record under `tested` what you tried and observed, or put the behavior under
-`untested` with the concrete reason testing was impossible: for example unavailable hardware or
-resources, or a change that cannot be exercised through an available entry point. Testing is not
-required where it is impossible, but the report is always required, including an all-untested
-report with each behavior and reason. A revised head requires its own report.
-
-Manual testing and checking available memory, disk, and CPU are optional context when the machine
-can support them. Record any actual observations and limits in the mandatory report, including when
-resource pressure prevented a manual test from running. Do not wait for an eligible delivery because
-optional human verification or resource awareness is unavailable or incomplete. This guidance is
-advisory and not a delivery gate; the required CI, review, mergeability, thread, receipt, and
-custody safeguards remain in force.
+Before submitting the mandatory manual test report, compare it with the approved PR diff. Write
+each entry so it reads on its own; the receipt adds no Tested or Untested labels. For each changed
+behavior you tested, record under `tested` what you tried and observed. For each behavior you did
+not test, record under `untested` the behavior and a reason of the form "Did not test because ..."
+that states the concrete obstacle: for example unavailable hardware or resources, or a change that
+cannot be exercised through an available entry point. Do not describe automated tests, CI jobs, or
+test-case results as that reason. For a test-only or other change with no manual entry point, say
+that; do not list the new test cases. Manual testing is not required where it is impossible, but
+the report is always required, including an all-untested report with each behavior and reason. A
+revised head requires its own report.
 
 #### Deliver the approved head
 

@@ -267,8 +267,13 @@
     /* The letter of a mute or solo key that is on. */
     --color-letter-mute: #f2a8a3;
     --color-letter-solo: #ebdf66;
-    /* The mute and solo line: how far above the foot it stands. */
-    --lamp-line-foot: 1px;
+    /* A lit lamp drawn as the line at a key's foot: each lamp colour, and a tone's lightness. */
+    --color-lamp-line: #f0b36a;
+    --color-lamp-line-record: #ff5b45;
+    --color-lamp-line-mute: #f2a8a3;
+    --color-lamp-line-solo: #ebdf66;
+    --color-lamp-line-play: #7cc497;
+    --lamp-line-lightness: l;
     /* What a lit lamp sits in, in light: a dark socket and its lip. */
     --color-lamp-seat: transparent;
     --color-lamp-seat-lip: transparent;

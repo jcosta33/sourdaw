@@ -1,136 +1,76 @@
 /**
- * GPU-accelerated spectrum analyzer using WebGPU when available,
- * falling back to Canvas 2D FFT visualization.
- * Part of the Spectrum task.
+ * The Spectrum tab's picture: the level of each frequency in the instrument's output, in dB relative to full
+ * scale.
  */
-import { type ReactElement, useRef, useEffect } from 'react';
+import { type ReactElement, useRef } from 'react';
 
-import { useFermenterBuffer } from '../hooks/useFermenterTelemetry';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
+import { spectrumAxis, spectrumAxisShare, SPECTRUM_FLOOR_DB } from '../../models/FermenterSpectrum';
+import { useElementVisible } from '../hooks/useElementVisible';
+import { useSpectrumPicture } from '../hooks/useSpectrumPicture';
+import { SPECTRUM_FREQUENCY_MARKS, SPECTRUM_LEVEL_MARKS, SPECTRUM_PLOT } from '../renderers/drawSpectrum';
 
 type SpectrumAnalyzerProps = {
-    deviceId: string;
-    width?: number;
-    height?: number;
+    /** The analyser on the instrument's output, or null while there is none. */
+    analyser: AnalyserNode | null;
+    engineAvailable: boolean;
+    /** The engine's sample rate, which the axis is laid out from. */
+    sampleRate: number;
 };
 
-/** Simple DFT for small buffers (no external FFT lib needed) */
-function computeMagnitudeSpectrum(samples: Float32Array, numBins: number): Float32Array {
-    const mags = new Float32Array(numBins);
-    const N = samples.length;
-    for (let k = 0; k < numBins; k++) {
-        let re = 0;
-        let im = 0;
-        const freq = (k / numBins) * Math.PI;
-        for (let n = 0; n < N; n++) {
-            const angle = freq * n;
-            re += samples[n]! * Math.cos(angle);
-            im -= samples[n]! * Math.sin(angle);
-        }
-        mags[k] = Math.sqrt(re * re + im * im) / N;
-    }
-    return mags;
-}
+const LABEL_CLASS_NAME = 'pointer-events-none absolute text-[11px] leading-[14px] whitespace-nowrap text-screen-label';
 
-export const SpectrumAnalyzer = ({ deviceId, width = 240, height = 80 }: SpectrumAnalyzerProps): ReactElement => {
+export const SpectrumAnalyzer = ({ analyser, engineAvailable, sampleRate }: SpectrumAnalyzerProps): ReactElement => {
+    const wellRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const visible = useElementVisible(wellRef);
+    const sounding = useSpectrumPicture({ canvasRef, analyser, sampleRate, visible });
+    const axis = spectrumAxis(sampleRate);
+    const shownFrequencies = SPECTRUM_FREQUENCY_MARKS.filter(
+        ([, frequency]) => frequency >= axis.lowestHz && frequency <= axis.highestHz
+    );
 
-    const buffer = useFermenterBuffer(deviceId);
-
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
-        }
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            return;
-        }
-
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = width * dpr;
-        canvas.height = height * dpr;
-        ctx.scale(dpr, dpr);
-
-        ctx.clearRect(0, 0, width, height);
-
-        // Background — deep gradient
-        const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-        bgGrad.addColorStop(0, 'rgba(12,10,18,0.85)');
-        bgGrad.addColorStop(1, 'rgba(6,5,10,0.85)');
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(0, 0, width, height);
-
-        // Subtle horizontal grid lines
-        ctx.strokeStyle = 'rgba(255,255,255,0.025)';
-        ctx.lineWidth = 0.5;
-        for (const frac of [0.25, 0.5, 0.75]) {
-            ctx.beginPath();
-            ctx.moveTo(0, height * frac);
-            ctx.lineTo(width, height * frac);
-            ctx.stroke();
-        }
-
-        if (!buffer || buffer.length === 0) {
-            ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(0, height);
-            ctx.lineTo(width, height);
-            ctx.stroke();
-            return;
-        }
-
-        const numBins = Math.min(64, Math.floor(width / 3));
-        const mags = computeMagnitudeSpectrum(buffer, numBins);
-
-        // Find max for normalization
-        let maxMag = 0;
-        for (let i = 0; i < numBins; i++) {
-            if (mags[i]! > maxMag) {
-                maxMag = mags[i]!;
-            }
-        }
-        if (maxMag < 0.0001) {
-            maxMag = 1;
-        }
-
-        const barW = width / numBins;
-
-        // Draw bars with glow
-        for (let i = 0; i < numBins; i++) {
-            const norm = mags[i]! / maxMag;
-            const barH = norm * (height - 4);
-
-            // Richer color gradient: saturated cyan to vivid lavender
-            const t = i / numBins;
-            const r = Math.round(70 + t * 110);
-            const g = Math.round(210 - t * 80);
-            const b = Math.round(240);
-
-            const barColor = `rgb(${r},${g},${b})`;
-
-            // Glow behind the bar
-            ctx.save();
-            ctx.shadowColor = barColor;
-            ctx.shadowBlur = 6;
-            ctx.fillStyle = `rgba(${r},${g},${b},0.8)`;
-            ctx.fillRect(i * barW + 1, height - barH, barW - 2, barH);
-            ctx.restore();
-
-            // Bar highlight (brighter top portion)
-            const highlightH = Math.min(barH, 3);
-            ctx.fillStyle = `rgba(${Math.min(255, r + 50)},${Math.min(255, g + 40)},${Math.min(255, b + 15)},0.6)`;
-            ctx.fillRect(i * barW + 1, height - barH, barW - 2, highlightH);
-        }
-    }, [buffer, width, height]);
+    let name = sounding ? 'Spectrum analyzer' : 'Spectrum, no sound';
+    if (!engineAvailable) {
+        name = 'Spectrum unavailable, no audio engine';
+    }
 
     return (
-        <canvas
-            ref={canvasRef}
-            role="img"
-            aria-label="Spectrum analyzer"
-            style={{ width, height }}
-            className="rounded-md"
-        />
+        <div
+            ref={wellRef}
+            data-spectrum-display
+            className={cn(
+                'daw-screen relative min-h-[200px] flex-1 shrink-0 overflow-clip rounded-[3px]',
+                FORCED_EDGE_CLASS_NAME
+            )}
+        >
+            <canvas ref={canvasRef} role="img" aria-label={name} className="absolute inset-0 size-full" />
+            {SPECTRUM_LEVEL_MARKS.map((level) => (
+                <span
+                    key={level}
+                    aria-hidden="true"
+                    className={cn(LABEL_CLASS_NAME, 'left-3 -translate-y-1/2')}
+                    style={{
+                        top: `calc(${SPECTRUM_PLOT.top}px + (100% - ${SPECTRUM_PLOT.top + SPECTRUM_PLOT.foot}px) * ${level / SPECTRUM_FLOOR_DB})`,
+                    }}
+                >
+                    {level} dB
+                </span>
+            ))}
+            {shownFrequencies.map(([label, frequency]) => (
+                <span
+                    key={label}
+                    aria-hidden="true"
+                    className={cn(LABEL_CLASS_NAME, 'bottom-[5px] -translate-x-1/2')}
+                    style={{
+                        left: `calc(${SPECTRUM_PLOT.left}px + (100% - ${SPECTRUM_PLOT.left}px) * ${spectrumAxisShare(frequency, axis)})`,
+                    }}
+                >
+                    {label}
+                </span>
+            ))}
+        </div>
     );
 };

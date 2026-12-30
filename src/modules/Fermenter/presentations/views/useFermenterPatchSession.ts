@@ -23,6 +23,7 @@ import { hydrateFermenterFromProject } from '../../useCases/hydrateFermenterFrom
 import { isLocalFermenterPatchWrite } from '../../useCases/isLocalFermenterPatchWrite';
 import { randomizeFermenterPatch } from '../../useCases/randomizeFermenterPatch';
 import { readFermenterPatchOwner } from '../../useCases/readFermenterPatchOwner';
+import { readFermenterRemountKey } from '../../useCases/readFermenterRemountKey';
 import { selectFermenterFilterChoice } from '../../useCases/selectFermenterFilterChoice';
 import { selectFermenterOscillatorEngine } from '../../useCases/selectFermenterOscillatorEngine';
 import { subscribeToFermenterPatchOwner } from '../../useCases/subscribeToFermenterPatchOwner';
@@ -58,6 +59,7 @@ function useFermenterPatchSource(deviceId: string) {
     const projectParameterValues = projectDevice?.parameterValues;
     const projectDeviceState = projectDevice?.deviceState;
     const patchOwner = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterPatchOwner(deviceId));
+    const remountKey = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterRemountKey(deviceId));
 
     useEffect(() => {
         hydrateFermenterFromProject(deviceId);
@@ -68,7 +70,7 @@ function useFermenterPatchSource(deviceId: string) {
         (state: Record<string, FermenterState> | null) => state?.[deviceId]?.patch ?? getFermenterState(deviceId).patch
     );
 
-    return { patch, projectDeviceState, patchOwner };
+    return { patch, projectDeviceState, patchOwner, remountKey };
 }
 
 type FermenterPatchSource = ReturnType<typeof useFermenterPatchSource>;
@@ -403,18 +405,40 @@ export function useFermenterPatchSession(deviceId: string, userPatches: Fermente
     const state = useFermenterSessionState(deviceId, source, userPatches);
     const context: FermenterSessionContext = { deviceId, state, userPatches };
     const patch = source.patch;
+    const ownsDevice = (): boolean => readFermenterPatchOwner(deviceId) === source.patchOwner;
 
     return {
         patch,
+        patchOwner: source.patchOwner,
+        remountKey: source.remountKey,
         referencePatch: state.referencePatch,
         modified: !fermenterPatchesEqual(patch, state.referencePatch),
         auditionSession: state.auditionSession,
         currentPresetId: state.currentPresetId,
-        onParam: (key: string, value: number): void => applyFermenterParam(context, key, value),
-        setMacro: (index: number, value: number): void => setFermenterMacro(deviceId, patch, index, value),
-        setMacroPad: (x: number, y: number): void => setFermenterMacroPad(context, x, y),
-        setMacroMappings: (index: number, macroMappings: FermenterPatch['macroMappings']): void =>
-            setFermenterMacroMappings(deviceId, patch, index, macroMappings),
+        onParam: (key: string, value: number): void => {
+            if (!ownsDevice()) {
+                return;
+            }
+            applyFermenterParam(context, key, value);
+        },
+        setMacro: (index: number, value: number): void => {
+            if (!ownsDevice()) {
+                return;
+            }
+            setFermenterMacro(deviceId, patch, index, value);
+        },
+        setMacroPad: (x: number, y: number): void => {
+            if (!ownsDevice()) {
+                return;
+            }
+            setFermenterMacroPad(context, x, y);
+        },
+        setMacroMappings: (index: number, macroMappings: FermenterPatch['macroMappings']): void => {
+            if (!ownsDevice()) {
+                return;
+            }
+            setFermenterMacroMappings(deviceId, patch, index, macroMappings);
+        },
         loadPreset: (presetId: string): void => loadFermenterAuditionPreset(context, presetId),
         showAuditionSlot: (active: 'a' | 'b'): void => showFermenterAuditionSlot(context, active),
         initPatch: (): void => initFermenterPatch(context),

@@ -70,7 +70,7 @@
     --color-choice-fill: rgb(60 40 20 / 0.08);
     --color-choice-fill-hover: rgb(60 40 20 / 0.04);
 
-    /* A light lamp is read through its dark socket, which the file draws round it. */
+    /* A light dot, bulb or LED is read through its dark socket, which the file draws round it. */
     --color-lamp-off: #9a9187;
     --color-lamp-muted: #9a9187;
     --color-lamp: #f09a2c;
@@ -82,7 +82,13 @@
     --color-lamp-play: #3fcf86;
     --color-letter-mute: #6b3a3c;
     --color-letter-solo: #5a4c0c;
-    --lamp-line-foot: 1.5px;
+    /* The line has no socket, so each is deep enough to read at 3:1 on the pressed floor itself. */
+    --color-lamp-line: #a46300;
+    --color-lamp-line-record: #e9010c;
+    --color-lamp-line-mute: #d6246e;
+    --color-lamp-line-solo: #8a7300;
+    --color-lamp-line-play: #00854e;
+    --lamp-line-lightness: 0.57;
     --color-lamp-seat: #2a231e;
     --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
     --lamp-lightness: 0.74;
