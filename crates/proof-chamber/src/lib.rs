@@ -635,17 +635,15 @@ impl ProofChamberInstance {
     ///
     /// Every write here is a `set_param` forward and nothing more, so this runs
     /// under the same allocation contract as a live automation write: an
-    /// `algorithm` change reaches it from the render thread, and the switch
-    /// allocation guard pins that the whole path is silent to the allocator.
+    /// `algorithm` change reaches it from the render thread.
     /// The replay must not allocate, even when the cache is full.
     ///
     /// The tank is allocated once for its longest reachable delay, and the
     /// selection ahead of this resets a preallocated engine rather than building
     /// one. This is why the replay may run on the render thread: no engine
     /// construction and no delay-table rebuild happens here, and the FDN `size`
-    /// write retunes inside its existing buffer. The allocation guard therefore
-    /// pins the whole switch path, not just this function; the path must stay
-    /// silent to the allocator.
+    /// write retunes inside its existing buffer. The whole switch path, not just
+    /// this function, must stay silent to the allocator.
     fn replay_cached_parameters(&mut self) {
         for index in 0..self.params.entries.len() {
             let entry = self.params.entries[index];

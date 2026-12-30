@@ -242,8 +242,7 @@ impl ProofChamber {
             //   is a ringing tank. 0.3 puts the corner at 10.6 kHz and the same
             //   measurement at -8.45 dB, where a plate should sit.
             //
-            // The product target is the EMT 140 TS response; the rendered
-            // figures are pinned by a render measurement. Peer defaults cannot
+            // The product target is the EMT 140 TS response. Peer defaults cannot
             // settle the question because libraries and applications disagree,
             // and they were measured under different damping conventions. The
             // paper's row is evidence for the coefficient's meaning, not for
