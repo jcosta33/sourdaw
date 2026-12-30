@@ -218,8 +218,8 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
         if (refuseLinkedAutomationLaneEdit(lane.id)) {
             return;
         }
-        const point = lane.points.find((param) => param.beat === pointBeat);
-        if (!point) {
+        const removed = lane.points.filter((param) => param.beat === pointBeat);
+        if (removed.length === 0) {
             return;
         }
         removeAutomationPoint(lane.id, pointBeat);
@@ -229,7 +229,9 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
                 if (refuseLinkedAutomationLaneEdit(lane.id)) {
                     return;
                 }
-                addAutomationPoint(lane.id, point);
+                for (const point of removed) {
+                    addAutomationPoint(lane.id, point);
+                }
             },
             () => {
                 if (refuseLinkedAutomationLaneEdit(lane.id)) {

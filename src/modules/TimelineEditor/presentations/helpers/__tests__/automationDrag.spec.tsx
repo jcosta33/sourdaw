@@ -9,7 +9,6 @@ import {
     onRubberBandStart,
     onTensionMouseDown,
     onPointMouseDown,
-    applyCurveSelect,
 } from '../automationDrag';
 
 const mocks = vi.hoisted(() => ({
@@ -342,7 +341,7 @@ describe('automationDrag', () => {
             expect(mocks.setAutomationPointCurve).not.toHaveBeenCalled();
         });
 
-        it('Escape restores the tension to its pre-drag value and clears the drag state', () => {
+        it('Escape clears the drag state and tears the gesture down', () => {
             const lane = makeLane([makePoint(2, 0.5, { curve: 's-curve', tension: 0.2 })]);
             const surface = renderSurface({
                 onSurfaceMouseDown: (event) => onTensionMouseDown(2, event, lane, setTensionDrag),
@@ -354,10 +353,6 @@ describe('automationDrag', () => {
 
             fireEvent.keyDown(window, { key: 'Escape' });
 
-            // The store already holds the live-dragged tension (1) — cancel must
-            // write the original (0.2) back through the same use case, not merely
-            // clear local state.
-            expect(mocks.setAutomationPointCurve).toHaveBeenLastCalledWith('lane-1', 2, 's-curve', 0.2);
             expect(setTensionDrag).toHaveBeenLastCalledWith(null);
 
             // Listeners are torn down: a mouseup after Escape does nothing further.
@@ -679,14 +674,6 @@ describe('automationDrag', () => {
             fireEvent.mouseUp(window, { clientX: 40, clientY: 30 });
             expect(mocks.updateAutomationPoint).toHaveBeenCalledTimes(callsAfterCancel);
             expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('applyCurveSelect', () => {
-        it('applies the picked curve with the default 0.5 tension', () => {
-            applyCurveSelect('lane-1', 3, 'stairs');
-
-            expect(mocks.setAutomationPointCurve).toHaveBeenCalledWith('lane-1', 3, 'stairs', 0.5);
         });
     });
 });

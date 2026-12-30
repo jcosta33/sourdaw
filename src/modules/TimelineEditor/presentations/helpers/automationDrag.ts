@@ -21,6 +21,7 @@ import { resolveAutomationCurveSplit } from '#/utils/resolveAutomationCurveSplit
 
 import { type AutomationLane, type AutomationCurveType } from '../../models/AutomationViewTypes';
 
+import { pointsSharingCurveEdit, pushPointShapeUndo, writePointShapes } from './automationPointShapeUndo';
 import { startMouseDrag } from './mouseDrag';
 import { refuseLinkedAutomationLaneEdit } from './refuseLinkedAutomationLaneEdit';
 
@@ -192,21 +193,28 @@ export const onTensionMouseDown = (
         return noopCancel;
     }
     const initialTension = point.tension ?? 0;
+    const pointsBefore = pointsSharingCurveEdit(lane.points, pointBeat);
+    let currentTension = initialTension;
     setTensionDrag({ beat: pointBeat, initialTension });
     const startY = event.clientY;
     return startMouseDrag(
         (me) => {
-            const newTension = Math.max(-1, Math.min(1, initialTension + (me.clientY - startY) / 100));
-            setAutomationPointCurve(lane.id, pointBeat, point.curve, newTension);
+            currentTension = Math.max(-1, Math.min(1, initialTension + (me.clientY - startY) / 100));
+            setAutomationPointCurve(lane.id, pointBeat, point.curve, currentTension);
         },
         () => {
             setTensionDrag(null);
+            if (currentTension === initialTension) {
+                writePointShapes(lane.id, pointsBefore);
+                return;
+            }
+            pushPointShapeUndo('Change automation tension', lane.id, pointsBefore);
         },
         () => {
             // `onMove` already wrote every intermediate tension straight to the
-            // store (there is no separate commit step), so cancel must put the
-            // point's tension back the way it was, not just drop local UI state.
-            setAutomationPointCurve(lane.id, pointBeat, point.curve, initialTension);
+            // store (there is no separate commit step), so cancel must put each
+            // point's shape back the way it was, not just drop local UI state.
+            writePointShapes(lane.id, pointsBefore);
             setTensionDrag(null);
         }
     );
@@ -220,9 +228,46 @@ type PointMoveUndoInput = {
     origValue: number;
     currentBeat: number;
     capturedId: string | undefined;
+    setSelectedPoints: SetStateFn<number[]>;
 };
 
-function pushPointMoveUndo({ laneId, origBeat, origValue, currentBeat, capturedId }: PointMoveUndoInput): void {
+type FollowSelectedPointInput = {
+    laneId: string;
+    fromBeat: number;
+    toBeat: number;
+    setSelectedPoints: SetStateFn<number[]>;
+};
+
+/** The selection holds beats, so a selected point that changes beat takes its selection with it. */
+function followSelectedPoint({ laneId, fromBeat, toBeat, setSelectedPoints }: FollowSelectedPointInput): void {
+    if (fromBeat === toBeat) {
+        return;
+    }
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+    const isFromStillOccupied = lane?.points.some((point) => point.beat === fromBeat) === true;
+    setSelectedPoints((selected) => {
+        if (!selected.includes(fromBeat)) {
+            return selected;
+        }
+        let kept = selected;
+        if (!isFromStillOccupied) {
+            kept = selected.filter((beat) => beat !== fromBeat);
+        }
+        if (kept.includes(toBeat)) {
+            return kept;
+        }
+        return [...kept, toBeat];
+    });
+}
+
+function pushPointMoveUndo({
+    laneId,
+    origBeat,
+    origValue,
+    currentBeat,
+    capturedId,
+    setSelectedPoints,
+}: PointMoveUndoInput): void {
     const finalLane = automationStore.value?.lanes.find((length) => length.id === laneId);
     // Identified gestures keep their original target across crossings and
     // same-beat neighbors. Legacy points have only a unique exact beat.
@@ -240,19 +285,24 @@ function pushPointMoveUndo({ laneId, origBeat, origValue, currentBeat, capturedI
 
     const finalBeat = finalPoint.beat;
     const finalValue = finalPoint.value;
+    followSelectedPoint({ laneId, fromBeat: origBeat, toBeat: finalBeat, setSelectedPoints });
     pushUndoEntry(
         'Move automation point',
         () => {
             if (refuseLinkedAutomationLaneEdit(laneId)) {
                 return;
             }
-            updateAutomationPoint(laneId, finalBeat, origValue, origBeat, capturedId);
+            if (updateAutomationPoint(laneId, finalBeat, origValue, origBeat, capturedId)) {
+                followSelectedPoint({ laneId, fromBeat: finalBeat, toBeat: origBeat, setSelectedPoints });
+            }
         },
         () => {
             if (refuseLinkedAutomationLaneEdit(laneId)) {
                 return;
             }
-            updateAutomationPoint(laneId, origBeat, finalValue, finalBeat, capturedId);
+            if (updateAutomationPoint(laneId, origBeat, finalValue, finalBeat, capturedId)) {
+                followSelectedPoint({ laneId, fromBeat: origBeat, toBeat: finalBeat, setSelectedPoints });
+            }
         }
     );
 }
@@ -322,7 +372,7 @@ export const onPointMouseDown = (
         },
         () => {
             setDragPointBeat(null);
-            pushPointMoveUndo({ laneId: lane.id, origBeat, origValue, currentBeat, capturedId });
+            pushPointMoveUndo({ laneId: lane.id, origBeat, origValue, currentBeat, capturedId, setSelectedPoints });
         },
         () => {
             // `onMove` already wrote every intermediate position straight to the
@@ -342,5 +392,9 @@ export const applyCurveSelect = (laneId: string, beat: number, curve: Automation
     if (refuseLinkedAutomationLaneEdit(laneId)) {
         return;
     }
-    setAutomationPointCurve(laneId, beat, curve, 0.5);
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+    const pointsBefore = pointsSharingCurveEdit(lane?.points ?? [], beat);
+    const shapes = pointsBefore.map((point) => ({ ...point, curve, tension: point.tension || 0.5 }));
+    writePointShapes(laneId, shapes);
+    pushPointShapeUndo('Change automation curve', laneId, pointsBefore);
 };
