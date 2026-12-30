@@ -4,6 +4,7 @@ import { Clock, Download, FilePlus2, LayoutTemplate, Sparkles, Upload } from 'lu
 
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { SAVED_PROJECT_NAVIGATION_LABELS } from '#/modules/Project/useCases';
 
 import { ActionCard, LogoBlock, RecentProjectCard } from './LaunchCards';
 import { type LaunchFlow } from './useLaunchFlow';
@@ -24,7 +25,7 @@ const RecentProjectsSection = ({ flow }: FlowProps): ReactElement => {
                     onClick={flow.handleOpenAllProjects}
                     className="cursor-pointer rounded-md border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-[11px] text-white/60 transition-colors hover:border-white/[0.18] hover:text-white/90"
                 >
-                    All projects…
+                    {SAVED_PROJECT_NAVIGATION_LABELS.allProjects}
                 </Button>
             </Row>
         );
@@ -35,7 +36,7 @@ const RecentProjectsSection = ({ flow }: FlowProps): ReactElement => {
                 <Row gap={1.5}>
                     <Clock className="size-3 text-white/35" aria-hidden="true" />
                     <span className="text-[10px] font-semibold text-white/45 uppercase tracking-wider">
-                        Recent Projects
+                        {SAVED_PROJECT_NAVIGATION_LABELS.launchRecent}
                     </span>
                 </Row>
                 <Button
@@ -46,7 +47,7 @@ const RecentProjectsSection = ({ flow }: FlowProps): ReactElement => {
                     onClick={flow.handleOpenAllProjects}
                     className="cursor-pointer text-[10px] font-medium text-white/50 transition-colors hover:text-white/85"
                 >
-                    All projects…
+                    {SAVED_PROJECT_NAVIGATION_LABELS.allProjects}
                 </Button>
             </Row>
             <Row

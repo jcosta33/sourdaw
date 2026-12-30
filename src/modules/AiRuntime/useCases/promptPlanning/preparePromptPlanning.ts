@@ -1,6 +1,7 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
 import { getPluginById } from '#/modules/Arrangement/useCases';
 import { SHORTCUT_PREFERENCES_LABELS } from '#/modules/Preferences/useCases';
+import { SAVED_PROJECT_NAVIGATION_LABELS } from '#/modules/Project/useCases';
 
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
@@ -40,6 +41,8 @@ import {
     type PromptPlanningAuthorities,
     type PromptPlanningInput,
 } from './promptPlanningTypes';
+
+const SAVED_PROJECT_NAVIGATION_POLICY = `To reopen a saved local project, open the project-name menu, choose ${SAVED_PROJECT_NAVIGATION_LABELS.recent} and select a listed project, or choose ${SAVED_PROJECT_NAVIGATION_LABELS.allProjects}. On the launch screen, choose its entry under ${SAVED_PROJECT_NAVIGATION_LABELS.launchRecent} when available, or choose ${SAVED_PROJECT_NAVIGATION_LABELS.allProjects}. If the project is missing from ${SAVED_PROJECT_NAVIGATION_LABELS.recent}, check ${SAVED_PROJECT_NAVIGATION_LABELS.allProjects} for a saved copy. Avoid claims of automatic recovery or recovery of unsaved edits.`;
 
 type ToolLoopInput = Parameters<typeof import('../applicationOwnedToolLoop').runApplicationOwnedToolLoop>[0];
 type ToolLoopMeasurement = NonNullable<ToolLoopInput['measurement']>;
@@ -141,7 +144,8 @@ function preparePromptCatalogs(input: PromptPlanningInput, readonly: boolean) {
 
 function createPlanningSystemPromptGetter(input: PromptPlanningInput, readonly: boolean): () => string {
     return () => {
-        const systemPrompt = buildPlanningSystemPrompt(input.profile);
+        const baseSystemPrompt = buildPlanningSystemPrompt(input.profile);
+        const systemPrompt = readonly ? `${baseSystemPrompt}\n${SAVED_PROJECT_NAVIGATION_POLICY}` : baseSystemPrompt;
         if (readonly) {
             return `${systemPrompt}\nUsers can inspect and change keyboard shortcuts in ${SHORTCUT_PREFERENCES_LABELS.dialog} → ${SHORTCUT_PREFERENCES_LABELS.section}. A current binding may differ from its default.`;
         }
