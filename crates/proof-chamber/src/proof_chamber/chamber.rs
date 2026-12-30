@@ -1,6 +1,6 @@
 //! ProofChamber state and its public parameter/constructor surface.
 
-use crate::decay_eq::DecayRateEq;
+use crate::decay_eq::{DecayRateEq, MAX_MULTIPLIER, MIN_MULTIPLIER};
 use crate::early_reflections::EarlyReflections;
 use crate::output_stage::OutputStage;
 use crate::predelay_transition::PredelayTransition;
@@ -8,13 +8,10 @@ use crate::predelay_transition::PredelayTransition;
 use super::primitives::{scale_delay, Allpass, DelayLine, OnePole};
 use super::shimmer::{GranularShifter, SHIMMER_LEFT_SEED, SHIMMER_RIGHT_SEED};
 
-//
 // Reference delays at 29761 Hz (Dattorro Table 1)
-//
 
 pub(super) const REF_RATE: f32 = 29761.0;
 
-//
 const INPUT_DIFF_DELAYS: [usize; 4] = [142, 107, 379, 277];
 
 // Left tank (nodes 23→39)
@@ -29,7 +26,6 @@ const RIGHT_DELAY_1: usize = 4217;
 const RIGHT_AP_DELAY: usize = 2656;
 const RIGHT_DELAY_2: usize = 3163;
 
-//
 const EXCURSION: f32 = 16.0; // peak excursion in samples at ref rate
 
 /// How far `gravity` may tilt the tank allpass coefficient away from the
@@ -68,14 +64,9 @@ const RIGHT_TAPS: [(usize, usize, f32); 7] = [
     (5, 121, -0.6),  // -delay_59_63[121]
 ];
 
-//
-//
-//
-
 pub struct ProofChamber {
     pub(super) sample_rate: f32,
 
-    //
     pub(super) mix: f32,
     pub(super) decay: f32,
     pub(super) damping: f32,
@@ -94,7 +85,6 @@ pub struct ProofChamber {
     /// like the same control on both engines.
     pub(super) early_late_balance: f32,
 
-    //
     pub(super) bandwidth_filter: OnePole,
     pub(super) input_diffusers: [Allpass; 4],
 
@@ -108,11 +98,9 @@ pub struct ProofChamber {
     /// untouched.
     pub(super) early_reflections: EarlyReflections,
 
-    //
     pub(super) predelay: DelayLine,
     pub(super) predelay_transition: PredelayTransition,
 
-    //
     pub(super) left_mod_ap: DelayLine,
     pub(super) left_mod_ap_gain: f32,
     pub(super) left_delay_1: DelayLine,
@@ -120,7 +108,6 @@ pub struct ProofChamber {
     pub(super) left_ap: Allpass,
     pub(super) left_delay_2: DelayLine,
 
-    //
     pub(super) right_mod_ap: DelayLine,
     pub(super) right_mod_ap_gain: f32,
     pub(super) right_delay_1: DelayLine,
@@ -154,11 +141,9 @@ pub struct ProofChamber {
     pub(super) decay_eq_base_gain: f32,
     pub(super) decay_eq_damping: f32,
 
-    //
     pub(super) left_tank_output: f32,
     pub(super) right_tank_output: f32,
 
-    //
     pub(super) lfo_phase_l: f32,
     pub(super) lfo_phase_r: f32,
     pub(super) excursion: f32,
@@ -181,7 +166,6 @@ pub struct ProofChamber {
     pub(super) smooth_decay: f32,
     pub(super) smooth_coeff: f32,
 
-    //
     pub(super) scaled_delays: [usize; 6], // [left_d1, left_ap, left_d2, right_d1, right_ap, right_d2]
     pub(super) scaled_taps_l: [(usize, usize, f32); 7],
     pub(super) scaled_taps_r: [(usize, usize, f32); 7],
@@ -212,7 +196,6 @@ impl ProofChamber {
             right_d2_len,
         ];
 
-        //
         let scale_taps = |taps: &[(usize, usize, f32); 7]| -> [(usize, usize, f32); 7] {
             let mut out = [(0usize, 0usize, 0.0f32); 7];
             for i in 0..7 {
@@ -489,9 +472,6 @@ impl ProofChamber {
         self.smooth_coeff = 1.0 - (-1.0 / (0.030 * sample_rate)).exp();
     }
 
-    // The parameter names this engine accepts are the shared wire vocabulary
-    // of the Dutch Oven; keep them in step with the other engines and with the
-    // host that writes them.
     pub fn set_param(&mut self, name: &str, value: f32) {
         // The shared wet-path stage owns the two tone ids, and reports whether
         // it took the write rather than swallowing everything.
@@ -573,7 +553,7 @@ impl ProofChamber {
             // shared by every engine.
             "decay_eq_0" | "decay_eq_1" | "decay_eq_2" | "decay_eq_3" | "decay_eq_4"
             | "decay_eq_5" => {
-                let clamped = value.clamp(0.25, 4.0);
+                let clamped = value.clamp(MIN_MULTIPLIER, MAX_MULTIPLIER);
                 if let Some(band) = crate::decay_eq::band_index_for_name(name) {
                     self.decay_eq_left.set_band_multiplier(band, clamped);
                     self.decay_eq_right.set_band_multiplier(band, clamped);

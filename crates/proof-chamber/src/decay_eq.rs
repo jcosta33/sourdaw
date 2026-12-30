@@ -42,10 +42,6 @@
 
 use std::f32::consts::TAU;
 
-//
-//
-//
-
 #[derive(Clone)]
 pub struct Biquad {
     b0: f32,
@@ -247,17 +243,13 @@ pub fn one_pole_magnitude(coeff: f32, freq: f32, sample_rate: f32) -> f32 {
     (1.0 - c) / (real * real + imag * imag).sqrt()
 }
 
-//
-//
-//
-
 pub const NUM_BANDS: usize = 6;
 
-/// The travel of one band: 0.25x to 4.0x. The panel knob and the descriptor
-/// use the same range, so the stage clamps exactly the range they advertise
-/// and a write outside either endpoint lands on it.
+/// Smallest decay-time multiplier a band can be set to.
 pub const MIN_MULTIPLIER: f32 = 0.25;
+/// Largest decay-time multiplier a band can be set to.
 pub const MAX_MULTIPLIER: f32 = 4.0;
+/// Neutral multiplier: the band decays at the base rate.
 pub const DEFAULT_MULTIPLIER: f32 = 1.0;
 
 /// The six wire names, in band order.
@@ -294,8 +286,7 @@ pub fn band_index_for_name(name: &str) -> Option<usize> {
 /// magnitude_at` is, because the low-frequency figure alone is exactly the
 /// error that made the control weakest where the damper bites hardest — and it
 /// is kept because it is the readable statement of the Jot relation the whole
-/// stage is derived from, and a guard pins the two against each other; that
-/// guard covers the conversion, not the stage's per-band design.
+/// stage is derived from.
 pub fn loop_gain_from_rt60(delay_samples: usize, sample_rate: f32, rt60_seconds: f32) -> f32 {
     if rt60_seconds <= 0.01 || sample_rate <= 0.0 {
         return MIN_LOOP_GAIN;
@@ -406,7 +397,7 @@ pub enum BandType {
     HighShelf,
 }
 
-/// The six band centres shared with the panel overlay, in ascending order; keep both in step.
+/// The six band centres in hertz, in ascending order.
 pub fn default_bands() -> [DecayEqBand; NUM_BANDS] {
     [
         DecayEqBand {
