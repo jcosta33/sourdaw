@@ -257,13 +257,34 @@ it(
         }
         const result = f.run(ENTRY_PROCESSES + 6, { GITHUB_ACTIONS: 'true' });
         const output = stripVTControlCharacters(result.stderr);
-        const suggestions = output.split('\n').filter((line) => /^  (?:[-+]|@@|…)/u.test(line));
+        const suggestions = output
+            .split('\n')
+            .filter((line) => /^Prettier suggestion for |^ {2}(?:[-+]|@@|…|\[)/u.test(line));
         expect(result.error).toBeUndefined();
         expect(result.status, output).toBe(1);
         expect(output).toContain('[suggestion output truncated]');
         expect(suggestions.join('\n')).toContain('u{200b}');
         expect(suggestions.join('\n')).not.toContain(String.fromCodePoint(0x200b));
         expect(Buffer.byteLength(suggestions.join('\n'))).toBeLessThanOrEqual(16 * 1024);
+    },
+    CASE_TIMEOUT_MS + 6 * SPAWN_CEILING_MS
+);
+
+it(
+    'suggests formatting for only three hosted files',
+    () => {
+        const f = fixture();
+        for (const name of ['a', 'b', 'c', 'd']) {
+            f.write(`src/${name}.ts`, 'export const value=1\n');
+        }
+        const result = f.run(ENTRY_PROCESSES + 6, { GITHUB_ACTIONS: 'true' });
+        const output = stripVTControlCharacters(result.stderr);
+        expect(result.error).toBeUndefined();
+        expect(result.status, output).toBe(1);
+        for (const name of ['a', 'b', 'c']) {
+            expect(output).toContain(`Prettier suggestion for "src/${name}.ts"`);
+        }
+        expect(output).not.toContain('Prettier suggestion for "src/d.ts"');
     },
     CASE_TIMEOUT_MS + 6 * SPAWN_CEILING_MS
 );
