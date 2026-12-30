@@ -431,11 +431,10 @@ describe('stock sidechain target device removal', () => {
             changeFn: (document) => {
                 const peerRoute = { ...removedRoute, gain: 0.62 };
                 const index = document.sidechainRoutes.routes.findIndex((route) => route.id === removedRoute.id);
+                expect(index === -1).toBe(empty);
                 if (empty) {
-                    expect(index).toBe(-1);
                     document.sidechainRoutes.routes.push(peerRoute);
                 } else {
-                    expect(index).toBeGreaterThanOrEqual(0);
                     document.sidechainRoutes.routes[index] = peerRoute;
                 }
             },
@@ -465,13 +464,19 @@ describe('stock sidechain target device removal', () => {
             throw new Error('Expected the ordinary device removal inverse');
         }
         expect(entry.inverseAction.payload).not.toHaveProperty('sidechainRouteSnapshots');
-        expectState(originalDevices.filter((device) => device.id !== deviceId), routes);
+        expectState(
+            originalDevices.filter((device) => device.id !== deviceId),
+            routes
+        );
 
         await undo();
         expectState(originalDevices, routes);
 
         await redo();
-        expectState(originalDevices.filter((device) => device.id !== deviceId), routes);
+        expectState(
+            originalDevices.filter((device) => device.id !== deviceId),
+            routes
+        );
     });
 
     it.each(['builtin-sidechain-compressor', 'builtin-gain'])(
@@ -482,7 +487,11 @@ describe('stock sidechain target device removal', () => {
             if (replacementType === 'builtin-gain') {
                 await executeAppAction({
                     type: 'addDevice',
-                    payload: { trackId: 'stock-key-retain', deviceId: 'peer-gain-template', deviceType: 'builtin-gain' },
+                    payload: {
+                        trackId: 'stock-key-retain',
+                        deviceId: 'peer-gain-template',
+                        deviceType: 'builtin-gain',
+                    },
                 });
                 const template = trackStore.value?.tracks
                     .find((track) => track.id === 'stock-key-retain')

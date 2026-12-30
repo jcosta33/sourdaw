@@ -78,6 +78,24 @@ function readStagedCandidate(target: Target) {
     };
 }
 
+function restorationMatchesBase(
+    root: Readonly<Record<string, unknown>>,
+    target: Target,
+    restoration: Restoration
+): boolean {
+    if (readStagedCandidate(target).devices.length > 0) {
+        return false;
+    }
+    const owner = readRawDevicePatchOwner(root, target);
+    if (owner?.deviceObjectId && !restoration.retiresOccupant) {
+        return false;
+    }
+    if (owner && owner.trackObjectId !== restoration.previous.trackObjectId) {
+        return false;
+    }
+    return owner !== null || restoration.restoresMissingTrack;
+}
+
 export function captureDeviceSidechainHistory(target: Target, isHistoryCurrent?: () => boolean) {
     const root = getCrdtDoc('root');
     const identity = captureProjectRootIdentity();
@@ -101,16 +119,8 @@ export function captureDeviceSidechainHistory(target: Target, isHistoryCurrent?:
         if (!source || !current || validateSource(current) !== null) {
             return null;
         }
-        if (restoration) {
-            const owner = readRawDevicePatchOwner(root, target);
-            if (
-                readStagedCandidate(target).devices.length !== 0 ||
-                (owner?.deviceObjectId && !restoration.retiresOccupant) ||
-                (owner && owner.trackObjectId !== restoration.previous.trackObjectId) ||
-                (!owner && !restoration.restoresMissingTrack)
-            ) {
-                return null;
-            }
+        if (restoration && !restorationMatchesBase(root, target, restoration)) {
+            return null;
         }
 
         let expected: ReturnType<typeof readStagedCandidate> | undefined;
