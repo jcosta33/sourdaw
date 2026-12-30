@@ -51,16 +51,24 @@ const gainSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustGainStrip.tsx'),
     'utf8'
 );
-const limiterModeSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustLimiterModeControls.tsx'),
-    'utf8'
-);
 const controlZoneSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustControlZone.tsx'),
     'utf8'
 );
 const crustPanelSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/views/CrustPanel.tsx'),
+    'utf8'
+);
+const crustLimiterModeSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustLimiterModeControls.tsx'),
+    'utf8'
+);
+const crustRoutingSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustRoutingView.tsx'),
+    'utf8'
+);
+const crustTargetMenuSource = readFileSync(
+    resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustTargetMenu.tsx'),
     'utf8'
 );
 const grinderPanelSource = [
@@ -734,13 +742,13 @@ describe('semantic light theme', () => {
             { role: 'Metric detail', className: spans[2]?.getAttribute('class') ?? '' },
         ];
         const captions = Array.from(
-            crustPanelSource.matchAll(/className="([^"]*)">\s*(\{label\}|Ceiling|dBTP)\s*<\/(?:div|span)>/gu),
+            crustPanelSource.matchAll(/className="([^"]*)">\s*(Ceiling|dBTP)\s*<\/(?:div|span)>/gu),
             (match) => ({
-                role: match[2] === '{label}' ? 'Picker caption' : (match[2] ?? ''),
+                role: match[2] ?? '',
                 className: match[1] ?? '',
             })
         );
-        expect(captions.map((caption) => caption.role)).toEqual(['Picker caption', 'Ceiling', 'dBTP']);
+        expect(captions.map((caption) => caption.role)).toEqual(['Ceiling', 'dBTP']);
 
         for (const { role, className } of [...rows, ...captions]) {
             const foregroundClass = className
@@ -821,17 +829,13 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps Crust desk, section, and choice-detail text opaque and readable on real window stops', () => {
-        expect(crustPanelSource).not.toMatch(/text-\[var\(--color-accent-copper\)\]\/\d+/u);
+    it('keeps the Crust desk and section headings opaque and readable on real window stops', () => {
+        for (const source of [crustPanelSource, controlZoneSource, crustLimiterModeSource]) {
+            expect(source).not.toMatch(/text-\[var\(--color-accent-copper\)\]\/\d+/u);
+            expect(source).not.toMatch(/\btext-(?:muted-foreground|foreground)\/\d+/u);
+        }
         expect(crustPanelSource).toContain('titleClassName="text-muted-foreground"');
-
-        const choiceRowSource = readFileSync(
-            resolve(process.cwd(), 'src/components/daw/DawPluginChoiceRow.tsx'),
-            'utf8'
-        );
-        const detailClass = /<span className="([^"]*tracking-\[0\.2em\][^"]*)">/u.exec(choiceRowSource)?.[1] ?? '';
-        expect(detailClass).toContain('text-muted-foreground');
-        expect(detailClass).not.toMatch(/text-muted-foreground\//u);
+        expect(controlZoneSource).toContain('titleClassName="text-[var(--color-accent-copper)]"');
 
         for (const token of ['--color-accent-copper', '--color-text-secondary']) {
             const foreground = readLightColor(token);
@@ -839,6 +843,44 @@ describe('semantic light theme', () => {
                 expect(contrast(foreground, background), `${token} on Crust ${stop}`).toBeGreaterThanOrEqual(4.5);
             }
         }
+    });
+
+    it.each(THEMES)('keeps the Crust Routing and Target text dim, opaque and readable in %s', (theme) => {
+        for (const source of [crustRoutingSource, crustTargetMenuSource]) {
+            expect(source).not.toMatch(
+                /\btext-(?:muted-foreground|foreground|text-[a-z]+|\[var\(--color-[a-z-]+\)\])\/\d+/u
+            );
+        }
+        // Every colour these two set on their own text is the one dim colour.
+        for (const source of [crustRoutingSource, crustTargetMenuSource]) {
+            const colours = source.match(/\btext-(?:muted-foreground|foreground|text-[a-z]+)\b/gu);
+            expect([...new Set(colours)]).toEqual(['text-text-tertiary']);
+        }
+
+        // The Routing view, Target and its list all lie on the window's own sheet, so the panel's root
+        // must paint no ground of its own.
+        const panelRoot = /<div className="([^"]*@container[^"]*)">/u.exec(crustPanelSource)?.[1] ?? '';
+        expect(panelRoot).toContain('@container');
+        expect(panelRoot).not.toMatch(/\bbg-|-faceplate\b|-window\b|\bdaw-/u);
+
+        const readColor = theme === 'light' ? readLightColor : readDarkColor;
+        const backgrounds = [...surfaceBackdrops(theme, 'daw-floating-surface'), readColor('--color-accent')];
+        for (const token of ['--color-text-tertiary', '--color-text-secondary']) {
+            const foreground = readColor(token);
+            for (const background of backgrounds) {
+                expect(contrast(foreground, background), `${token} on ${background}`).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+    });
+
+    it('keeps the shared choice row detail text opaque', () => {
+        const choiceRowSource = readFileSync(
+            resolve(process.cwd(), 'src/components/daw/DawPluginChoiceRow.tsx'),
+            'utf8'
+        );
+        const detailClass = /<span className="([^"]*tracking-\[0\.2em\][^"]*)">/u.exec(choiceRowSource)?.[1] ?? '';
+        expect(detailClass).toContain('text-muted-foreground');
+        expect(detailClass).not.toMatch(/text-muted-foreground\//u);
     });
 
     it.each(['ghost', 'default'] as const)('keeps active %s text readable on its lit key in Light', (variant) => {
@@ -1015,26 +1057,6 @@ describe('semantic light theme', () => {
             }
         }
     );
-
-    it('keeps both Crust Style tile text rows readable on their nested black wells', () => {
-        const styleTileSource =
-            /const StyleTile =[\s\S]*?\n\);\n\nexport const CrustLimiterModeControls/u.exec(limiterModeSource)?.[0] ??
-            '';
-        const inactiveClass = /:\s*'([^']*bg-black\/20[^']*)'/u.exec(styleTileSource)?.[1] ?? '';
-        const subtitleClass = /<span className="([^"]*text-micro[^"]*)">\{subtitle\}/u.exec(styleTileSource)?.[1] ?? '';
-        const wellAlphaSource = /bg-black\/(\d+)/u.exec(inactiveClass)?.[1];
-        expect(inactiveClass).toContain('text-foreground');
-        expect(inactiveClass).not.toContain('text-white');
-        expect(subtitleClass).toContain('text-foreground');
-        expect(subtitleClass).not.toMatch(/text-(?:muted-foreground|white)\//u);
-        expect(wellAlphaSource).toBeDefined();
-
-        const primary = readToken(lightBlock, '--color-text-primary');
-        for (const [stop, windowBackground] of Object.entries(crustWindowStops())) {
-            const background = composite('#000000', windowBackground, Number(wellAlphaSource) / 100);
-            expect(contrast(primary, background), `Style tile text on ${stop} black well`).toBeGreaterThanOrEqual(4.5);
-        }
-    });
 
     it.each([
         {
