@@ -985,17 +985,6 @@
             "count": 1
         }
     },
-    "src/components/daw/ValueField.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/components/daw/__tests__/Fader.spec.tsx": {
         "vitest/expect-expect": {
             "count": 1
@@ -1072,7 +1061,7 @@
     },
     "src/components/ui/slider.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         }
     },
     "src/helpers/__tests__/offlineWorkletRenderHarness.ts": {
@@ -10650,11 +10639,6 @@
             "count": 8
         }
     },
-    "src/modules/Fermenter/repositories/fermenterPresets.ts": {
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
     "src/modules/Fermenter/stores/__tests__/fermenterStore.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
@@ -11840,11 +11824,6 @@
             "count": 1
         }
     },
-    "src/modules/Metering/presentations/views/__tests__/LevelMeter.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 4
-        }
-    },
     "src/modules/Metering/presentations/views/__tests__/SpectrogramFrequencyAxis.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
@@ -12818,10 +12797,7 @@
     },
     "src/modules/Proof/presentations/views/ProofPanel.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/Proof/presentations/views/__tests__/ProofPanel.spec.tsx": {
@@ -13218,7 +13194,7 @@
     },
     "src/modules/TimelineEditor/presentations/helpers/pianoRollConstants.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 5
+            "count": 1
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/pianoRollOpeningScroll.ts": {
@@ -13376,23 +13352,6 @@
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackClipsSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Inspector/TrackDevicesSection.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
         }
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackHeaderSection.tsx": {
@@ -15320,7 +15279,7 @@
     },
     "tests/e2e/macrosPanelRecordingTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 2
         }
     },
     "tests/e2e/masterGainKeyboardTestId.spec.ts": {
@@ -15358,7 +15317,7 @@
     },
     "tests/e2e/midiScaleRootTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 5
+            "count": 4
         }
     },
     "tests/e2e/midiVelocityKeyboardTestId.spec.ts": {

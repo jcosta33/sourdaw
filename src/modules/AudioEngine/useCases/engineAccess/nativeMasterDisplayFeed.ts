@@ -26,6 +26,7 @@ function stopPump(): void {
         animationScheduler.unregister(NATIVE_MASTER_PCM_FEED_ID);
     }
     state.running = false;
+    state.lastPcmWriteAt = null;
     // Invalidate outstanding read/reset completions. `readInFlight` and
     // `resetInFlight` clear only in their own `.finally`, so a retired request
     // can never overlap a same-kind operation of a new run.
@@ -37,6 +38,7 @@ function disposeComposite(): void {
         state.composite.dispose();
     }
     state.composite = null;
+    state.lastPcmWriteAt = null;
 }
 
 function hasDiscontinuityChanged(): boolean {
@@ -57,6 +59,7 @@ function syncDiscontinuityIfNeeded(): void {
     state.epoch += 1;
     state.pendingRustReset = true;
     state.composite.ring.flush();
+    state.lastPcmWriteAt = null;
 }
 
 function reportResetFailure(error: unknown): void {
@@ -130,6 +133,7 @@ function startNormalReadIfReady(composite: MasterDisplayAnalysers): void {
                 isNativeMasterFeedActive()
             ) {
                 composite.ring.write(left, right, chunk.frames, chunk.sampleRate);
+                state.lastPcmWriteAt = performance.now();
             }
             return;
         })
@@ -185,6 +189,7 @@ function startPump(composite: MasterDisplayAnalysers): void {
     state.epoch += 1;
     state.running = true;
     composite.ring.flush();
+    state.lastPcmWriteAt = null;
     animationScheduler.register(NATIVE_MASTER_PCM_FEED_ID, pollMasterPcmOnce);
 }
 

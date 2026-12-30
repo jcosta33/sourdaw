@@ -125,11 +125,11 @@ async function exportMixdown(page: Page, path: string): Promise<Buffer> {
         await page.keyboard.press(`${MODIFIER}+Shift+E`);
         const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
-        await dialog.getByRole('button', { name: '48.0k', exact: true }).click();
-        await dialog.getByRole('button', { name: '24-bit', exact: true }).click();
-        await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
-        await dialog.getByRole('button', { name: 'Off', exact: true }).click();
+        await expect(dialog.getByTestId('export-format-wav')).toBeChecked();
+        await dialog.getByRole('radio', { name: '48.0k', exact: true }).click();
+        await dialog.getByRole('radio', { name: '24-bit', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'As mixed', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'Off', exact: true }).click();
         await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
         await dialog.getByLabel('Auto-detect').uncheck();
         await dialog.getByLabel('Tail seconds').fill('1');

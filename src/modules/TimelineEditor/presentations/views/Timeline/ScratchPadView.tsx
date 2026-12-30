@@ -317,7 +317,8 @@ export const ScratchPadView = ({
                                             <DawCompactInput
                                                 ref={inputRef}
                                                 size="micro"
-                                                className="w-full border-0 bg-transparent px-0 text-[11px] font-medium text-current shadow-none focus-visible:ring-0"
+                                                variant="inline"
+                                                className="w-full px-0 text-[11px] font-medium text-current"
                                                 value={editing.name}
                                                 onChange={(event) =>
                                                     setEditing({ ...editing, name: event.target.value })
