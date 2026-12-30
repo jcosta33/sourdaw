@@ -11,7 +11,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function expectExpressionPresence(notes: unknown, expected: readonly object[]): void {
     expect(notes).toMatchObject(expected);
     if (!Array.isArray(notes)) {
-        throw new Error('MIDI notes are missing');
+        throw new TypeError('MIDI notes are missing');
     }
     const absent = notes.find((note: unknown) => isRecord(note) && note.id === 'expression-absent');
     const zero = notes.find((note: unknown) => isRecord(note) && note.id === 'expression-zero');
@@ -53,8 +53,10 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
             type: 'addClip',
             payload: { id: clipId, trackId: track.id, name: 'Expression', type: 'midi', startBeat: 0, endBeat: 4 },
         });
-        const before = midiStore.value?.notesByClipId[clipId] ?? [];
-        if (before.length !== 0) {
+        const notesByClipId = midiStore.value?.notesByClipId ?? {};
+        const expectedNotesBucketPresent = Object.hasOwn(notesByClipId, clipId);
+        const before = notesByClipId[clipId] ?? [];
+        if (before.length > 0) {
             throw new Error('New MIDI clip already contains notes');
         }
         const notes = [
@@ -89,7 +91,7 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
         ];
         await executeAppAction({
             type: 'restoreMidiClipNotes',
-            payload: { clipId, notes, expectedNotes: before },
+            payload: { clipId, notes, expectedNotes: before, expectedNotesBucketPresent, notesBucketPresent: true },
         });
         return { projectId, clipId, notes };
     });
@@ -117,7 +119,10 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
     expect(before.raw).toEqual(before.projected);
     await page.keyboard.press(`${MODIFIER}+k`);
     await page.getByTestId('command-palette-input').fill('Save Project');
-    await page.getByRole('option').filter({ has: page.getByText('Save Project', { exact: true }) }).click();
+    await page
+        .getByRole('option')
+        .filter({ has: page.getByText('Save Project', { exact: true }) })
+        .click();
     await expect(page.getByTitle('Unsaved changes')).toHaveCount(0, { timeout: 30_000 });
 
     const saved = await page.evaluate(async (name) => {
@@ -148,7 +153,7 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
             };
         });
         if (typeof raw !== 'string') {
-            throw new Error('Named project JSON is missing');
+            throw new TypeError('Named project JSON is missing');
         }
         const data: unknown = JSON.parse(raw);
         return data;
@@ -164,18 +169,22 @@ test('Save Project and Open Recent preserve optional MIDI expression in original
     expectExpressionPresence(saved.midi.notesByClipId[fixture.clipId], fixture.notes);
     await page.getByTestId('project-name').click();
     await page.getByTestId('menu-new-project').click();
-    await expect.poll(async () => {
-        const current = await observe();
-        return current.ready && !!current.projectId && current.projectId !== fixture.projectId;
-    }).toBe(true);
+    await expect
+        .poll(async () => {
+            const current = await observe();
+            return current.ready && !!current.projectId && current.projectId !== fixture.projectId;
+        })
+        .toBe(true);
     await wait_for_workspace_ready(page);
     await page.getByTestId('project-name').click();
     await page.getByRole('menuitem', { name: 'Recent', exact: true }).hover();
     await page.getByRole('menuitem', { name: new RegExp(PROJECT) }).click();
-    await expect.poll(async () => {
-        const current = await observe();
-        return current.ready && current.projectId === fixture.projectId;
-    }).toBe(true);
+    await expect
+        .poll(async () => {
+            const current = await observe();
+            return current.ready && current.projectId === fixture.projectId;
+        })
+        .toBe(true);
     const reopened = await observe();
     expect(reopened.projected).toEqual(before.projected);
     expect(reopened.raw).toEqual(before.raw);
