@@ -186,6 +186,7 @@ export async function loadSampleFromPath(
         if (!isCurrentLoad() || hasRetirementAdvanced()) {
             return undefined;
         }
+        setLoading(instanceId, true);
         const result = await loadSample(instanceId, filePath);
         // Last-started-wins, the Levain bridge's load-sequence law: a decode
         // that finishes after a newer load for this device started must not

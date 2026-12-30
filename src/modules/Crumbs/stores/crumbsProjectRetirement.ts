@@ -42,6 +42,14 @@ export function releaseCrumbsProjectRetirementPending(owner: symbol): void {
     notifyChangeWaiters();
 }
 
+export function cancelCrumbsProjectRetirementPending(owner: symbol): void {
+    pendingRetirementOwners.delete(owner);
+    if (pendingRetirementOwners.size === 0) {
+        retirementGeneration += 1;
+    }
+    notifyChangeWaiters();
+}
+
 export function notifyCrumbsProjectRetirement(): void {
     for (const listener of listeners) {
         listener();
