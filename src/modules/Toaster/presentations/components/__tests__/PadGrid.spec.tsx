@@ -143,10 +143,14 @@ describe('PadGrid (Toaster)', () => {
         const isFlashing = (label: RegExp): boolean =>
             screen.getByRole('button', { name: label }).hasAttribute('data-struck');
         fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p1/i }), { button: 0 });
-        act(() => vi.advanceTimersByTime(30));
+        act(() => {
+            vi.advanceTimersByTime(30);
+        });
         fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p3/i }), { button: 0 });
         expect(isFlashing(/trigger p3/i)).toBe(true);
-        act(() => vi.advanceTimersByTime(30));
+        act(() => {
+            vi.advanceTimersByTime(30);
+        });
         fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p1/i }), { button: 0 });
         act(() => {
             rerender(
@@ -163,10 +167,14 @@ describe('PadGrid (Toaster)', () => {
         expect(isFlashing(/trigger p3/i)).toBe(true);
         expect(onTriggerPad.mock.calls).toEqual([[1], [3], [1], [3]]);
 
-        act(() => vi.advanceTimersByTime(60));
+        act(() => {
+            vi.advanceTimersByTime(60);
+        });
         expect(isFlashing(/trigger p1/i)).toBe(true);
         expect(isFlashing(/trigger p3/i)).toBe(true);
-        act(() => vi.advanceTimersByTime(60));
+        act(() => {
+            vi.advanceTimersByTime(60);
+        });
         expect(isFlashing(/trigger p1/i)).toBe(false);
         expect(isFlashing(/trigger p3/i)).toBe(false);
     });
