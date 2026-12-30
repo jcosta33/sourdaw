@@ -241,7 +241,8 @@ export const useExportDialogDraft = (defaults: ExportSettings, open: boolean) =>
         mode: state.mode,
     });
     const detectedTail = useDetectedTail({
-        enabled: open && state.autoTail,
+        enabled: state.autoTail,
+        live: open,
         honorMuted: state.mode !== 'stems',
         tracks: view.tracks,
         soloMode: view.soloMode,

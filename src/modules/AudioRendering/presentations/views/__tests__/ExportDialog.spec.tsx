@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { type ReactNode } from 'react';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,6 +24,7 @@ import * as normalizationUseCase from '../../../useCases/normalizeExportBuffer';
 import { renderToClip } from '../../../useCases/renderToClip';
 import { saveExportSettings } from '../../../useCases/saveExportSettings';
 import { ExportDialog } from '../ExportDialog';
+import { useDetectedTail } from '../useDetectedTail';
 
 type TrackStoreSubscribe = (typeof import('#/modules/Arrangement/stores'))['trackStore']['subscribe'];
 
@@ -3450,7 +3451,7 @@ describe('ExportDialog', () => {
         expect(summary.firstElementChild).toHaveClass('min-h-16');
     });
 
-    it('holds the foot readout to the same height during a retry flight after a failed export', async () => {
+    it('holds the foot readout to the same minimum height during a retry flight after a failed export', async () => {
         mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
         render(<ExportDialog open={true} onClose={vi.fn()} />);
 
@@ -3492,14 +3493,34 @@ describe('ExportDialog', () => {
         expect(shadows).toEqual([]);
     });
 
-    it('detects no tail while it is closed, and detects it once opened', () => {
+    it('detects no tail while it is closed, and detects it again each time it opens', () => {
         const view = render(<ExportDialog open={false} onClose={vi.fn()} />);
 
         expect(mocks.getAutoDetectedTailSeconds).not.toHaveBeenCalled();
 
         view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
-
         expect(mocks.getAutoDetectedTailSeconds).toHaveBeenCalled();
+
+        mocks.getAutoDetectedTailSeconds.mockClear();
+        view.rerender(<ExportDialog open={false} onClose={vi.fn()} />);
+        expect(mocks.getAutoDetectedTailSeconds).not.toHaveBeenCalled();
+
+        view.rerender(<ExportDialog open={true} onClose={vi.fn()} />);
+        expect(mocks.getAutoDetectedTailSeconds).toHaveBeenCalled();
+    });
+
+    it('holds the last detected tail while closed, and measures again on reopening', () => {
+        const input = { enabled: true, honorMuted: true, tracks: [], soloMode: 'sip' as const, automationLanes: [] };
+        const { result, rerender } = renderHook((live: boolean) => useDetectedTail({ ...input, live }), {
+            initialProps: true,
+        });
+        mocks.getAutoDetectedTailSeconds.mockReturnValue({ seconds: 5, uncappedSeconds: 5, clamped: false });
+
+        rerender(false);
+        expect(result.current?.seconds).toBe(2);
+
+        rerender(true);
+        expect(result.current?.seconds).toBe(5);
     });
 
     it('names the clip target in the foot, and says when the chosen track no longer exists', () => {
@@ -3516,6 +3537,7 @@ describe('ExportDialog', () => {
 
         expect(summary()).toHaveTextContent('Missing track');
         expect(summary()).not.toHaveTextContent('New audio track');
+        expect(screen.getByLabelText('Target track')).toHaveDisplayValue('Missing track');
     });
 
     it('surfaces a native destination error without rendering and allows retry', async () => {
