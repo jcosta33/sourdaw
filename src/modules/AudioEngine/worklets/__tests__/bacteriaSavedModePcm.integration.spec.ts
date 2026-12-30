@@ -14,7 +14,11 @@ import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { getAddedDeviceParameterValues, normalizeTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
-import { applyImportedProjectData, buildProjectData } from '#/modules/Project/useCases';
+import {
+    applyImportedProjectData,
+    buildProjectData,
+    setProjectIdentityTransitionDependencies,
+} from '#/modules/Project/useCases';
 
 import { readAudioEngine, renderOffline } from '../../useCases';
 
@@ -133,6 +137,7 @@ describe('Bacteria saved crossover audio', () => {
         vi.stubGlobal('AudioWorkletNode', LiveWorkletNode);
         registerDeviceEnginePorts();
         registerProjectLifecycle();
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         registerSupportingServicePorts();
         configureOfflineRenderProjections();
         fillAudioEngineToken();
