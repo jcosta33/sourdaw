@@ -6,16 +6,19 @@ import { type StripMenuAnchor } from '../expandedChannelStrip/menuKeyboard';
 import { MixerPopupOption, MixerPopupSeparator } from '../MixerPopupMenu';
 
 export type InsertRowAction = {
+    /** Stays put while the label changes, so the entry keeps its node and its focus. */
+    id: string;
     label: string;
-    onSelect: () => void;
+    onSelect: () => void | Promise<unknown>;
     disabled?: boolean;
-    /** Takes the row away, so the focus has to go somewhere else. */
+    /** Takes the row away: set apart and marked as a danger. */
     removesRow?: boolean;
-    /** Moves the row, which keeps the focus. */
+    /** Moves the row: the menu closes once the move is done. */
     movesRow?: boolean;
 };
 
 type InsertRowMenuProps = {
+    id: string;
     label: string;
     actions: readonly InsertRowAction[];
     position: StripMenuAnchor;
@@ -26,6 +29,7 @@ type InsertRowMenuProps = {
 
 /** A row's own menu. It opens in a portal, and its events must not reach the strip it came from. */
 export const InsertRowMenu = ({
+    id,
     label,
     actions,
     position,
@@ -34,6 +38,7 @@ export const InsertRowMenu = ({
     onClose,
 }: InsertRowMenuProps): ReactElement => (
     <DawContextMenuSurface
+        id={id}
         ref={menuRef}
         x={position.x}
         y={position.y}
@@ -49,7 +54,7 @@ export const InsertRowMenu = ({
         aria-label={`${label} actions`}
     >
         {actions.map((action) => (
-            <Fragment key={action.label}>
+            <Fragment key={action.id}>
                 {action.removesRow ? <MixerPopupSeparator /> : null}
                 <MixerPopupOption
                     role="menuitem"

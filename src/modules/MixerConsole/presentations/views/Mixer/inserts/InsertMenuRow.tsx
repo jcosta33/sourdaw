@@ -1,78 +1,63 @@
-import { type KeyboardEvent, type MouseEvent, type ReactElement, useEffect, useRef } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactElement, useId } from 'react';
 
 import { InsertRow, type InsertRowProps } from '../../../components/Mixer/InsertRow';
 import { useStripMenu } from '../expandedChannelStrip/useStripMenu';
 
 import { type InsertRowAction, InsertRowMenu } from './InsertRowMenu';
+import { useInsertFocusHandoff } from './useInsertFocusHandoff';
 
-type InsertMenuRowProps = Omit<InsertRowProps, 'onContextMenu' | 'onKeyDown'> & {
+type InsertMenuRowProps = Omit<InsertRowProps, 'onContextMenu' | 'onKeyDown' | 'title'> & {
+    title: string;
     actions: readonly InsertRowAction[];
-    /** The row's place among its own kind; a change means its node may have moved. */
-    order: number;
 };
 
-/** The row below a removed one takes the focus, else the row above, else the add button. */
-function findFocusAfterRemoval(row: HTMLElement): HTMLElement | null {
-    const section = row.closest('[data-inserts]');
-    if (!section) {
-        return null;
-    }
-    const rows = Array.from(section.querySelectorAll<HTMLElement>('[data-insert-row]'));
-    const index = rows.indexOf(row);
-    return rows[index + 1] ?? rows[index - 1] ?? section.querySelector<HTMLElement>('[data-insert-add]');
-}
-
 /** An insert row with its menu, opened by right-click, the context menu key or Shift+F10. */
-export const InsertMenuRow = ({ actions, order, ...rowProps }: InsertMenuRowProps): ReactElement => {
+export const InsertMenuRow = ({ title, actions, ...rowProps }: InsertMenuRowProps): ReactElement => {
     const menu = useStripMenu();
-    const rowRef = useRef<HTMLElement | null>(null);
-    const focusAfterMenuRef = useRef<HTMLElement | null>(null);
-    const movedRef = useRef(false);
+    const rowId = useId();
+    const menuId = useId();
     const isMenuOpen = menu.position !== null;
+    useInsertFocusHandoff(rowId, menu.menuRef);
 
-    // The closing menu hands the focus back to its row first, so this has the last word.
-    useEffect(
-        () => () => {
-            focusAfterMenuRef.current?.focus();
-            focusAfterMenuRef.current = null;
-        },
-        [isMenuOpen]
-    );
-
-    // Reordering can move the focused node, which drops its focus.
-    useEffect(() => {
-        if (movedRef.current && document.activeElement === document.body) {
-            rowRef.current?.focus();
-        }
-        movedRef.current = false;
-    }, [order]);
+    // While its menu is open the row names it. The shortcut layer reads that to know the focus
+    // coming back belongs to the pointer press that opened the menu, so Space plays again.
+    const expanded = isMenuOpen ? true : rowProps['aria-expanded'];
+    const controls = isMenuOpen ? menuId : rowProps['aria-controls'];
 
     const handleContextMenu = (event: MouseEvent<HTMLButtonElement>): void => {
-        rowRef.current = event.currentTarget;
         event.currentTarget.focus();
         menu.openAtPointer(event);
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
-        if (menu.openFromKey(event)) {
-            rowRef.current = event.currentTarget;
-        }
+        menu.openFromKey(event);
     };
 
     const choose = (action: InsertRowAction): void => {
-        if (action.removesRow && rowRef.current) {
-            focusAfterMenuRef.current = findFocusAfterRemoval(rowRef.current);
+        const done = action.onSelect();
+        if (action.movesRow) {
+            // A moved node drops the focus it holds, so the menu keeps it until the row is in place.
+            void Promise.resolve(done).finally(menu.close);
+        } else {
+            menu.close();
         }
-        movedRef.current = action.movesRow === true;
-        action.onSelect();
-        menu.close();
     };
 
     return (
         <>
-            <InsertRow {...rowProps} onContextMenu={handleContextMenu} onKeyDown={handleKeyDown} />
+            <InsertRow
+                {...rowProps}
+                data-insert-row={rowId}
+                title={`${title}, right-click for more actions`}
+                aria-keyshortcuts="Shift+F10"
+                aria-expanded={expanded}
+                aria-controls={controls}
+                onContextMenu={handleContextMenu}
+                onKeyDown={handleKeyDown}
+            />
             {menu.position ? (
                 <InsertRowMenu
+                    id={menuId}
                     label={rowProps.label}
                     actions={actions}
                     position={menu.position}

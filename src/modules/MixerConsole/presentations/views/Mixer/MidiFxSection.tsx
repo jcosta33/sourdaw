@@ -10,6 +10,7 @@ import { readTrackMidiFxCommittedValue } from '#/utils/trackMidiFx/trackMidiFxDe
 import { type MidiFx, type Track } from '../../../models/TrackViewTypes';
 import { MidiFxEditorContent } from '../../components/Mixer/MidiFxEditorContent';
 
+import { containContextMenuKey, containContextMenuRequest } from './expandedChannelStrip/menuKeyboard';
 import { dispatchUserMidiFxAction } from './inserts/dispatchUserMidiFxAction';
 import { InsertMenuRow } from './inserts/InsertMenuRow';
 
@@ -76,15 +77,16 @@ const MidiFxRow = ({
                 <InsertMenuRow
                     name={fx.name}
                     label={labelPrefix}
+                    kind="MIDI effect"
                     bypassed={fx.bypassed}
-                    order={index}
                     actions={[
-                        { label: 'Edit Parameters', onSelect: () => setIsEditing(true) },
+                        { id: 'edit', label: 'Edit Parameters', onSelect: () => setIsEditing(true) },
                         {
+                            id: 'bypass',
                             label: fx.bypassed ? 'Enable' : 'Bypass',
                             onSelect: () => onToggleBypass(fx.id, !fx.bypassed),
                         },
-                        { label: 'Remove', removesRow: true, onSelect: () => onRemove(fx.id) },
+                        { id: 'remove', label: 'Remove', removesRow: true, onSelect: () => onRemove(fx.id) },
                     ]}
                     onClick={(event) => event.stopPropagation()}
                     onDoubleClick={(event) => {
@@ -96,6 +98,8 @@ const MidiFxRow = ({
             </PopoverTrigger>
             <PopoverContent
                 onClick={(event) => event.stopPropagation()}
+                onContextMenu={containContextMenuRequest}
+                onKeyDown={containContextMenuKey}
                 aria-label={`${labelPrefix} parameters`}
                 className="w-auto"
             >

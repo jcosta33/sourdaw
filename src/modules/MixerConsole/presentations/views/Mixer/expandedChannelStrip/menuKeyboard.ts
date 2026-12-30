@@ -1,4 +1,4 @@
-import { type KeyboardEvent } from 'react';
+import { type KeyboardEvent, type SyntheticEvent } from 'react';
 
 export type StripMenuAnchor = { x: number; y: number; keyboardOpen: boolean };
 
@@ -7,6 +7,18 @@ export const MENU_ITEM_SELECTOR = '[role^="menuitem"]';
 
 export function isContextMenuKey(event: KeyboardEvent): boolean {
     return event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+}
+
+/** Keeps a request for a context menu from the strip around a control, which would open its own. */
+export function containContextMenuRequest(event: SyntheticEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+}
+
+export function containContextMenuKey(event: KeyboardEvent): void {
+    if (isContextMenuKey(event)) {
+        containContextMenuRequest(event);
+    }
 }
 
 /** Where the strip menu opens for a key pressed on the strip itself; `null` for any other key or target. */

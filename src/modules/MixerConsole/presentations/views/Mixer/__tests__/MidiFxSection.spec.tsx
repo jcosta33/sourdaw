@@ -347,7 +347,7 @@ describe('MidiFxSection', () => {
         );
 
         const row = screen.getByRole('button', { name: 'Arpeggiator' });
-        expect(row).not.toHaveAccessibleDescription('Bypassed');
+        expect(row).toHaveAccessibleDescription('MIDI effect');
 
         fireEvent.contextMenu(row);
         fireEvent.click(screen.getByRole('menuitem', { name: 'Bypass' }));
@@ -389,8 +389,10 @@ describe('MidiFxSection', () => {
             />
         );
 
-        expect(screen.getByRole('button', { name: 'Arpeggiator 1' })).not.toHaveAccessibleDescription('Bypassed');
-        expect(screen.getByRole('button', { name: 'Arpeggiator 2' })).toHaveAccessibleDescription('Bypassed');
+        expect(screen.getByRole('button', { name: 'Arpeggiator 1' })).toHaveAccessibleDescription('MIDI effect');
+        expect(screen.getByRole('button', { name: 'Arpeggiator 2' })).toHaveAccessibleDescription(
+            'MIDI effect Bypassed'
+        );
 
         fireEvent.contextMenu(screen.getByRole('button', { name: 'Arpeggiator 1' }));
         expect(screen.getByRole('menu', { name: 'Arpeggiator 1 actions' })).toBeInTheDocument();

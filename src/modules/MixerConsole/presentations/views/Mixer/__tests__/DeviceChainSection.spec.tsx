@@ -1,5 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 import { DeviceChainSection } from '../DeviceChainSection';
 
@@ -98,6 +98,24 @@ const threeDevices = (): Device[] => [
     makeDevice({ id: 'dev-3', name: 'EQ' }),
 ];
 
+const threeDevicesWithout = (...ids: string[]): Device[] => threeDevices().filter((device) => !ids.includes(device.id));
+
+const arpeggiator: Track['midiFx'][number] = {
+    id: 'fx1',
+    name: 'Arpeggiator',
+    type: 'arp',
+    bypassed: false,
+    parameterValues: {},
+};
+
+/** A MIDI track whose one device follows its MIDI effects in the list. */
+const midiTrack = (midiFx: Track['midiFx']): Track => ({
+    ...baseTrack,
+    kind: 'midi',
+    midiFx,
+    devices: [makeDevice()],
+});
+
 const row = (name: string): HTMLElement => screen.getByRole('button', { name });
 
 const openRowMenu = (name: string): void => {
@@ -120,6 +138,10 @@ describe('DeviceChainSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.getPlatformPlugins.mockReturnValue([]);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
     });
 
     it('selects the track and opens the inspector when a device is clicked', () => {
@@ -289,13 +311,16 @@ describe('DeviceChainSection', () => {
         });
     });
 
-    it('moves a device up and down from its menu through the reorder action that dragging uses', () => {
+    it('moves a device up and down from its menu through the reorder action that dragging uses', async () => {
         const action = { type: 'reorderDevices', payload: { trackId: 'track-1' } };
         mocks.compileReorderDevicesAction.mockReturnValue(action);
         render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
 
         chooseInRowMenu('Chorus', 'Move Up');
         expect(mocks.compileReorderDevicesAction).toHaveBeenLastCalledWith('track-1', 'dev-2', 'dev-1');
+        await vi.waitFor(() => {
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
         chooseInRowMenu('Chorus', 'Move Down');
         expect(mocks.compileReorderDevicesAction).toHaveBeenLastCalledWith('track-1', 'dev-2', 'dev-3');
         expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2);
@@ -316,22 +341,149 @@ describe('DeviceChainSection', () => {
     });
 
     it.each([
-        { removed: 'Chorus', focused: 'EQ' },
-        { removed: 'EQ', focused: 'Chorus' },
-    ])('moves focus to $focused after removing $removed', ({ removed, focused }) => {
-        render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+        { removed: 'Chorus', removedId: 'dev-2', focused: 'EQ' },
+        { removed: 'EQ', removedId: 'dev-3', focused: 'Chorus' },
+    ])('moves focus to $focused after removing $removed from its menu', ({ removed, removedId, focused }) => {
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
 
         chooseInRowMenu(removed, 'Remove');
+        rerender(<DeviceChainSection track={{ ...baseTrack, devices: threeDevicesWithout(removedId) }} />);
 
         expect(row(focused)).toHaveFocus();
     });
 
     it('moves focus to the plus button after removing the only insert', () => {
-        render(<DeviceChainSection track={{ ...baseTrack, devices: [makeDevice()] }} />);
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: [makeDevice()] }} />);
 
         chooseInRowMenu('Delay', 'Remove');
+        rerender(<DeviceChainSection track={baseTrack} />);
 
         expect(screen.getByRole('button', { name: 'Add effect to Track 1' })).toHaveFocus();
+    });
+
+    it.each([
+        { holder: 'the row', hold: () => row('Chorus').focus() },
+        { holder: 'its menu', hold: () => openRowMenu('Chorus') },
+    ])('hands the focus to the next row when a row leaves from outside while $holder holds it', ({ hold }) => {
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+
+        hold();
+        rerender(<DeviceChainSection track={{ ...baseTrack, devices: threeDevicesWithout('dev-2') }} />);
+
+        expect(row('EQ')).toHaveFocus();
+    });
+
+    it('hands the focus past the rows that leave together with the focused one', () => {
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+
+        row('Chorus').focus();
+        rerender(<DeviceChainSection track={{ ...baseTrack, devices: threeDevicesWithout('dev-2', 'dev-3') }} />);
+
+        expect(row('Delay')).toHaveFocus();
+    });
+
+    it('leaves the focus where it is when a row without it leaves', () => {
+        const section = (devices: Device[]) => (
+            <>
+                <input aria-label="Elsewhere" />
+                <DeviceChainSection track={{ ...baseTrack, devices }} />
+            </>
+        );
+        const { rerender } = render(section(threeDevices()));
+
+        screen.getByRole('textbox', { name: 'Elsewhere' }).focus();
+        rerender(section(threeDevicesWithout('dev-2')));
+        expect(screen.getByRole('textbox', { name: 'Elsewhere' })).toHaveFocus();
+
+        row('EQ').focus();
+        rerender(section(threeDevicesWithout('dev-1', 'dev-2')));
+        expect(row('EQ')).toHaveFocus();
+    });
+
+    it.each([
+        { holder: 'the row', hold: () => row('Arpeggiator').focus() },
+        { holder: 'its menu', hold: () => openRowMenu('Arpeggiator') },
+        {
+            holder: 'its parameter editor',
+            hold: () => {
+                fireEvent.click(row('Arpeggiator'));
+                screen.getByRole('slider', { name: /Arpeggiator 1 rate/i }).focus();
+            },
+        },
+    ])('hands the focus on when a MIDI effect leaves from outside while $holder holds it', ({ hold }) => {
+        vi.useFakeTimers();
+        const { rerender } = render(<DeviceChainSection track={midiTrack([arpeggiator])} />);
+
+        hold();
+        rerender(<DeviceChainSection track={midiTrack([])} />);
+        // The editor settles its own focus a timer later.
+        act(() => {
+            vi.runOnlyPendingTimers();
+        });
+
+        expect(row('Delay')).toHaveFocus();
+    });
+
+    it.each([
+        {
+            insert: 'a device',
+            name: 'Delay',
+            before: { ...baseTrack, devices: [makeDevice()] },
+            after: { ...baseTrack, devices: [makeDevice({ bypassed: true })] },
+        },
+        {
+            insert: 'a MIDI effect',
+            name: 'Arpeggiator',
+            before: midiTrack([arpeggiator]),
+            after: midiTrack([{ ...arpeggiator, bypassed: true }]),
+        },
+    ])('keeps the focus in the menu of $insert that is bypassed from outside', ({ name, before, after }) => {
+        const { rerender } = render(<DeviceChainSection track={before} />);
+
+        openRowMenu(name);
+        screen.getByRole('menuitem', { name: 'Bypass' }).focus();
+        rerender(<DeviceChainSection track={after} />);
+
+        expect(screen.getByRole('menuitem', { name: 'Enable' })).toHaveFocus();
+    });
+
+    it.each([
+        { control: 'the plus button', reach: () => screen.getByRole('button', { name: 'Add effect to Track 1' }) },
+        {
+            control: 'a parameter editor',
+            reach: () => {
+                fireEvent.click(row('Arpeggiator'));
+                return screen.getByRole('slider', { name: /Arpeggiator 1 rate/i });
+            },
+        },
+    ])('keeps a context menu asked for on $control from the strip around it', ({ reach }) => {
+        const onStripContextMenu = vi.fn();
+        const onStripKeyDown = vi.fn();
+        render(
+            <div onContextMenu={onStripContextMenu} onKeyDown={onStripKeyDown}>
+                <DeviceChainSection track={midiTrack([arpeggiator])} />
+            </div>
+        );
+        const control = reach();
+
+        expect(fireEvent.contextMenu(control)).toBe(false);
+        expect(fireEvent.keyDown(control, { key: 'ContextMenu' })).toBe(false);
+        expect(fireEvent.keyDown(control, { key: 'F10', shiftKey: true })).toBe(false);
+        expect(onStripContextMenu).not.toHaveBeenCalled();
+        expect(onStripKeyDown).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(control, { key: 'a' });
+        expect(onStripKeyDown).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells a row has more actions, by right-click and by Shift+F10', () => {
+        render(<DeviceChainSection track={{ ...baseTrack, devices: [makeDevice()] }} />);
+
+        expect(row('Delay')).toHaveAttribute('aria-keyshortcuts', 'Shift+F10');
+        expect(row('Delay')).toHaveAttribute(
+            'title',
+            'Delay — click to inspect, double-click to bypass, right-click for more actions'
+        );
     });
 
     it('keeps the events of a row, its menu and the add menu away from the strip around them', () => {

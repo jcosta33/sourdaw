@@ -182,7 +182,7 @@ describe('Mixer MIDI FX undo & session replay integration', () => {
         });
         expect(crdtMidiFx()[0]?.bypassed).toBe(true);
         expect(updateMidiFxBypassSpy).toHaveBeenCalledWith(TRACK_ID, added.id, true);
-        expect(midiFxRow()).toHaveAccessibleDescription('Bypassed');
+        expect(midiFxRow()).toHaveAccessibleDescription('MIDI effect Bypassed');
 
         // 4. Remove from the UI row menu
         chooseInRowMenu('Remove');

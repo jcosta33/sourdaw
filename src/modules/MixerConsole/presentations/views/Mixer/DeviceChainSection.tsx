@@ -21,15 +21,14 @@ type Device = Track['devices'][number];
 type DeviceRowProps = {
     trackId: string;
     device: Device;
-    index: number;
     previousId: string | undefined;
     nextId: string | undefined;
 };
 
-function reorderDevice(trackId: string, deviceId: string, targetDeviceId: string): void {
+async function reorderDevice(trackId: string, deviceId: string, targetDeviceId: string): Promise<void> {
     const action = compileReorderDevicesAction(trackId, deviceId, targetDeviceId);
     if (action) {
-        void executeUserAppAction(action);
+        await executeUserAppAction(action);
     }
 }
 
@@ -50,27 +49,32 @@ function deviceDragProps(
         },
         onDrop: (event) => {
             event.preventDefault();
-            reorderDevice(trackId, event.dataTransfer.getData('text/plain'), deviceId);
+            void reorderDevice(trackId, event.dataTransfer.getData('text/plain'), deviceId);
         },
     };
 }
 
 /** A step up or down, which the end of the chain has none of. */
-function moveAction(label: string, row: DeviceRowProps, targetId: string | undefined): InsertRowAction {
+function moveAction(
+    id: 'move-up' | 'move-down',
+    row: DeviceRowProps,
+    targetId: string | undefined
+): InsertRowAction {
     return {
-        label,
+        id,
+        label: id === 'move-up' ? 'Move Up' : 'Move Down',
         disabled: targetId === undefined,
         movesRow: true,
-        onSelect: () => {
+        onSelect: async () => {
             if (targetId !== undefined) {
-                reorderDevice(row.trackId, row.device.id, targetId);
+                await reorderDevice(row.trackId, row.device.id, targetId);
             }
         },
     };
 }
 
 const DeviceRow = (row: DeviceRowProps): ReactElement => {
-    const { trackId, device, index, previousId, nextId } = row;
+    const { trackId, device, previousId, nextId } = row;
 
     const inspect = (): void => {
         selectDevice(device.id);
@@ -92,11 +96,11 @@ const DeviceRow = (row: DeviceRowProps): ReactElement => {
     };
 
     const actions: InsertRowAction[] = [
-        { label: 'Open in Inspector', onSelect: inspect },
-        { label: device.bypassed ? 'Enable' : 'Bypass', onSelect: toggleBypass },
-        moveAction('Move Up', row, previousId),
-        moveAction('Move Down', row, nextId),
-        { label: 'Remove', removesRow: true, onSelect: remove },
+        { id: 'inspect', label: 'Open in Inspector', onSelect: inspect },
+        { id: 'bypass', label: device.bypassed ? 'Enable' : 'Bypass', onSelect: toggleBypass },
+        moveAction('move-up', row, previousId),
+        moveAction('move-down', row, nextId),
+        { id: 'remove', label: 'Remove', removesRow: true, onSelect: remove },
     ];
 
     return (
@@ -104,7 +108,6 @@ const DeviceRow = (row: DeviceRowProps): ReactElement => {
             name={device.name}
             label={device.name}
             bypassed={device.bypassed}
-            order={index}
             actions={actions}
             className="cursor-grab active:cursor-grabbing"
             title={`${device.name} — click to inspect, double-click to ${device.bypassed ? 'enable' : 'bypass'}`}
@@ -139,7 +142,6 @@ export const DeviceChainSection = ({ track }: DeviceChainSectionProps): ReactEle
                     key={device.id}
                     trackId={track.id}
                     device={device}
-                    index={index}
                     previousId={track.devices[index - 1]?.id}
                     nextId={track.devices[index + 1]?.id}
                 />

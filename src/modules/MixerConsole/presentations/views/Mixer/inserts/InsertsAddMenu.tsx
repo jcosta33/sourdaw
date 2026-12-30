@@ -16,6 +16,7 @@ import { executeAddDeviceAction, getPlatformPlugins } from '#/modules/Arrangemen
 import { MIDI_EFFECT_FACTORIES } from '#/modules/MIDI/useCases';
 
 import { type Track } from '../../../../models/TrackViewTypes';
+import { containContextMenuKey, containContextMenuRequest } from '../expandedChannelStrip/menuKeyboard';
 
 import { dispatchUserMidiFxAction } from './dispatchUserMidiFxAction';
 
@@ -90,10 +91,12 @@ export const InsertsAddMenu = ({ track }: { track: Track }): ReactElement => (
                 size="bare"
                 type="button"
                 data-insert-add=""
-                className="absolute top-0 right-0 z-10 size-6 items-start justify-end pt-[2.5px] text-text-tertiary hover:text-text-primary focus-visible:ring-0 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
+                className="absolute -top-1.5 right-0 z-10 size-6 items-start justify-end pt-[8.5px] text-text-tertiary hover:text-text-primary focus-visible:ring-0 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
                 aria-label={`Add effect to ${track.name}`}
                 title={`Add effect to ${track.name}`}
                 onClick={(event) => event.stopPropagation()}
+                onContextMenu={containContextMenuRequest}
+                onKeyDown={containContextMenuKey}
             >
                 <Plus className="size-[11px]" aria-hidden="true" />
             </Button>
@@ -102,10 +105,7 @@ export const InsertsAddMenu = ({ track }: { track: Track }): ReactElement => (
         <DropdownMenuContent
             align="end"
             onClick={(event) => event.stopPropagation()}
-            onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-            }}
+            onContextMenu={containContextMenuRequest}
         >
             <AddEffectChoices track={track} />
         </DropdownMenuContent>

@@ -1379,7 +1379,9 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             await vi.waitFor(() => {
                 expect(storedInsertNames()).toEqual(['Chorus']);
             });
-            expect(insertRow('Chorus')).toHaveFocus();
+            await vi.waitFor(() => {
+                expect(insertRow('Chorus')).toHaveFocus();
+            });
 
             await undo();
             expect(storedInsertNames()).toEqual(['Delay', 'Chorus']);
@@ -1402,6 +1404,11 @@ describe('mixer strip writes reach the project through the recorded path', () =>
                 expect(storedInsertNames()).toEqual(['Chorus', 'Delay']);
             });
             expect(undoLabels()).toHaveLength(1);
+            // The menu holds the focus until the row is in its new place, then gives it back.
+            await vi.waitFor(() => {
+                expect(insertRow(moved)).toHaveFocus();
+            });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
             await undo();
             expect(storedInsertNames()).toEqual(['Delay', 'Chorus']);
