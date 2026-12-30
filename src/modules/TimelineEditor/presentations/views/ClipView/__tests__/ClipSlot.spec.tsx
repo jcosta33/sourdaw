@@ -123,7 +123,8 @@ describe('ClipSlot', () => {
         openWithKeyboard();
 
         const rows = screen.getAllByRole('menuitemradio');
-        const figures = ['bar 9', '192 notes', 'bar 17.3.1', '1 note'].map((text) => screen.getByText(text));
+        const menu = within(screen.getByRole('menu'));
+        const figures = ['bar 9', '192 notes', 'bar 17.3.1', '1 note'].map((text) => menu.getByText(text));
 
         expect(screen.getByRole('group', { name: 'Rolling Bass' })).toHaveClass(
             'grid',
