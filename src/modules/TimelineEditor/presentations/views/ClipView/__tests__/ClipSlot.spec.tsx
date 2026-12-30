@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ClipSlot } from '../ClipSlot';
 
@@ -26,6 +26,10 @@ function openWithKeyboard(): HTMLElement {
 }
 
 describe('ClipSlot', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
     it('names the button by the clip shown, then its start, its notes, and the track’s clips', () => {
         renderSlot();
 
@@ -124,10 +128,60 @@ describe('ClipSlot', () => {
         );
     });
 
-    it('draws no slot without a clip, and still says the count', () => {
+    it('shows the track’s name in place of the slot without a clip, and still says the count', () => {
         render(<ClipSlot trackName="Keys" clips={[]} selectedClipId={null} onSelectClip={vi.fn()} />);
 
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
+        expect(screen.getByTitle('Keys')).toHaveTextContent('Keys');
+        expect(screen.getByTitle('Keys')).toHaveClass('truncate', 'max-w-45', 'text-[12.5px]', 'text-text-primary');
         expect(screen.getByTestId('selected-track-clip-count')).toHaveAttribute('aria-label', '0 clips on Keys');
+    });
+
+    it('moves the focus to the open clip’s row once the menu is laid out, and only that once', async () => {
+        const menuLayouts: (() => void)[] = [];
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                readonly callback: ResizeObserverCallback;
+
+                constructor(callback: ResizeObserverCallback) {
+                    this.callback = callback;
+                }
+
+                observe(target: Element): void {
+                    if (target.getAttribute('role') === 'menu') {
+                        menuLayouts.push(() => this.callback([], this));
+                    }
+                }
+
+                unobserve(): void {}
+
+                disconnect(): void {}
+            }
+        );
+        const clips = Array.from({ length: 3 }, (_, index) => ({
+            id: `clip-${index}`,
+            name: `Take ${index}`,
+            startPosition: `${index + 1}.1.1`,
+            noteCount: null,
+        }));
+        render(<ClipSlot trackName="Keys" clips={clips} selectedClipId="clip-1" onSelectClip={vi.fn()} />);
+        const slot = screen.getByRole('button', { name: /^Take 1 / });
+        slot.focus();
+        fireEvent.keyDown(slot, { key: 'Enter' });
+        const chosen = screen.getByRole('menuitemradio', { name: /^Take 1 / });
+        const next = screen.getByRole('menuitemradio', { name: /^Take 2 / });
+
+        expect(menuLayouts).toHaveLength(1);
+        act(() => {
+            for (const layOut of menuLayouts) {
+                layOut();
+            }
+        });
+        expect(chosen).toHaveFocus();
+
+        fireEvent.keyDown(chosen, { key: 'ArrowDown' });
+        await waitFor(() => expect(next).toHaveFocus());
+        expect(menuLayouts).toHaveLength(1);
     });
 });

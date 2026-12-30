@@ -1,9 +1,10 @@
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { clipSelectionStore } from '#/modules/Arrangement/stores';
 import { selectClip } from '#/modules/Arrangement/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
 import { readPianoRollSelection, projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 
@@ -633,6 +634,32 @@ describe('ClipView', () => {
         const automation = screen.getByTestId('toggle-automation-tray-button');
         expect(Array.from(row.children)).toEqual([slot, automation]);
         expect(automation).toHaveAttribute('data-size', 'sm');
+    });
+
+    it('counts a written note in the slot without rendering the editor again', async () => {
+        const clip = makeClip({ id: 'clip-midi', name: 'Midi Clip', type: 'midi' });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'midi', clips: [clip] })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+        // The view reads the tracks once in each of its renders.
+        const viewRenders = vi.mocked(useTracks).mock.calls.length;
+
+        act(() =>
+            midiStore.set({
+                notesByClipId: {
+                    'clip-midi': [{ id: 'note-a', pitch: 60, startBeat: 0, duration: 1, velocity: 80 }],
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            })
+        );
+
+        await waitFor(() => expect(screen.getByTestId('selected-clip-note-count')).toHaveTextContent('1 note'));
+        expect(vi.mocked(useTracks).mock.calls).toHaveLength(viewRenders);
+        act(() => midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} }));
     });
 
     it('should fall back to the first clip when no selection matches', () => {

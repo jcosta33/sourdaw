@@ -21,6 +21,8 @@ describe('ClipToolRow', () => {
 
         const row = screen.getByRole('toolbar', { name: 'Clip editor tools' });
         expect(row).toHaveClass('h-[38px]', 'shrink-0', 'px-1.5', 'gap-3', 'whitespace-nowrap');
-        expect(row).not.toHaveClass('flex-wrap', 'overflow-x-auto', 'daw-control-strip');
+        expect(row).not.toHaveClass('flex-wrap');
+        expect(row).not.toHaveClass('overflow-x-auto');
+        expect(row).not.toHaveClass('daw-control-strip');
     });
 });

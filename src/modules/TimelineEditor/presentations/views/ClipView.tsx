@@ -134,7 +134,7 @@ export const ClipView = (): ReactElement => {
             return null;
         }
         return (
-            <div className="shrink-0">
+            <div className="flex shrink-0">
                 <DawKeySlot outlined={false}>
                     <Button
                         variant="segment"

@@ -9,6 +9,8 @@ const CLIP_COUNT = 8;
 const LONG_TRACK_NAME = 'Rhodes electric piano, left hand comping under the second verse, take two';
 const LONG_CLIP_NAME = 'Verse two left hand voicings with the pushed anticipations kept in';
 const ROW_HEIGHT_PX = 38;
+const SLOT_HEIGHT_PX = 26;
+const MANY_CLIP_COUNT = 30;
 const SLOT_MIN_WIDTH_PX = 96;
 const SLOT_MAX_WIDTH_PX = 180;
 
@@ -87,9 +89,27 @@ async function expectLongNamesCut(page: Page): Promise<void> {
     await expect(name).toBeVisible();
     expect(await name.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
 
-    const slotWidth = (await boxOf(slot)).width;
-    expect(slotWidth).toBeGreaterThanOrEqual(SLOT_MIN_WIDTH_PX);
-    expect(slotWidth).toBeLessThanOrEqual(SLOT_MAX_WIDTH_PX);
+    const slotBox = await boxOf(slot);
+    expect(slotBox.height).toBe(SLOT_HEIGHT_PX);
+    expect(slotBox.width).toBeGreaterThanOrEqual(SLOT_MIN_WIDTH_PX);
+    expect(slotBox.width).toBeLessThanOrEqual(SLOT_MAX_WIDTH_PX);
+}
+
+/** The open clip's row has the focus and lies inside the menu, and the next arrow press reaches its neighbour. */
+async function expectMenuAtOpenClip(page: Page, openIndex: number): Promise<void> {
+    const menu = page.getByRole('menu');
+    const rows = menu.getByRole('menuitemradio');
+    const openRow = rows.nth(openIndex);
+    await expect(openRow).toHaveAttribute('aria-checked', 'true');
+    await expect(openRow).toBeFocused();
+    expect(await menu.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+    expectInside(await boxOf(openRow), await boxOf(menu));
+
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(openIndex + 1)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(clipSlot(page)).toBeFocused();
 }
 
 test.describe('Clip editor tool row beside long names', () => {
@@ -142,6 +162,8 @@ test.describe('Clip editor tool row beside long names', () => {
         const viewport = { x: 0, y: 0, ...NARROW_WINDOW };
         expectInside(await boxOf(menu), viewport);
 
+        // The renamed first clip is the open one, so the menu opens on its row.
+        await expect(rows.first()).toHaveAttribute('aria-checked', 'true');
         await expect(rows.first()).toBeFocused();
         for (let index = 1; index < CLIP_COUNT; index += 1) {
             await page.keyboard.press('ArrowDown');
@@ -153,6 +175,32 @@ test.describe('Clip editor tool row beside long names', () => {
         await page.keyboard.press('Enter');
         await expect(menu).toHaveCount(0);
         await expect(slot).toBeFocused();
+    });
+
+    test('opens a long clip menu at the open clip, by keyboard and by mouse', async ({ page }) => {
+        test.setTimeout(150_000);
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await openClipEditor(page);
+        for (let count = 2; count <= MANY_CLIP_COUNT; count += 1) {
+            await duplicateSelectedClip(page, count);
+        }
+
+        // Choose a clip far down the list, with a neighbour under it.
+        const openIndex = MANY_CLIP_COUNT - 3;
+        const slot = clipSlot(page);
+        await slot.press('Enter');
+        const rows = page.getByRole('menuitemradio');
+        await expect(rows).toHaveCount(MANY_CLIP_COUNT);
+        await rows.nth(openIndex).click();
+        await expect(rows).toHaveCount(0);
+        await expect(slot).toBeFocused();
+
+        await page.keyboard.press('Enter');
+        await expectMenuAtOpenClip(page, openIndex);
+
+        await slot.click();
+        await expectMenuAtOpenClip(page, openIndex);
     });
 
     test('keeps both audio mode keys whole beside long names at 1024 wide', async ({ page }) => {

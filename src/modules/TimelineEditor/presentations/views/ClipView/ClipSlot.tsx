@@ -51,6 +51,22 @@ function barLabel(startPosition: string): string {
     return `bar ${startPosition}`;
 }
 
+/**
+ * Puts the focus on the open clip's row, which scrolls the menu to it. It waits for the menu's first laid-out frame:
+ * until then the menu has no height to scroll in, and its own opening focus is still to come.
+ */
+function focusChosenRow(menu: HTMLDivElement | null): (() => void) | undefined {
+    if (menu === null) {
+        return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        menu.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]')?.focus();
+    });
+    observer.observe(menu);
+    return () => observer.disconnect();
+}
+
 const ClipCount = ({ count, trackName }: { count: number; trackName: string }): ReactElement => (
     <span className="sr-only" data-testid="selected-track-clip-count" aria-label={`${count} clips on ${trackName}`}>
         {count} clip{count === 1 ? '' : 's'}
@@ -74,9 +90,16 @@ const ClipRow = ({ clip }: { clip: ClipSlotClip }): ReactElement => (
 export const ClipSlot = ({ trackName, clips, selectedClipId, onSelectClip }: ClipSlotProps): ReactElement => {
     const chosen = clips.find((clip) => clip.id === selectedClipId);
 
-    // With no clip there is no slot to show, but the track's clip count is still said.
+    // With no clip there is nothing to choose: the track's name stands where the slot would.
     if (chosen === undefined) {
-        return <ClipCount count={clips.length} trackName={trackName} />;
+        return (
+            <>
+                <span className="min-w-0 max-w-45 truncate text-[12.5px] leading-4 text-text-primary" title={trackName}>
+                    {trackName}
+                </span>
+                <ClipCount count={clips.length} trackName={trackName} />
+            </>
+        );
     }
 
     return (
@@ -107,6 +130,7 @@ export const ClipSlot = ({ trackName, clips, selectedClipId, onSelectClip }: Cli
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
+                ref={focusChosenRow}
                 align="start"
                 className="w-72 max-w-[var(--radix-dropdown-menu-content-available-width)]"
             >
