@@ -896,12 +896,7 @@ describe('Crust rendered project controls', () => {
         });
         expect(getCrustState('crust-a').patch).toBe(patch);
         expect(getCrustMeters('crust-b')).toMatchObject({ outputDb: -6, lufsIntegrated: -15, truepeakMax: -2 });
-        expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith(
-            'master',
-            'crust-a',
-            'resetLoudness',
-            1
-        );
+        expect(audioEngine.updateDeviceParam).toHaveBeenCalledExactlyOnceWith('master', 'crust-a', 'resetLoudness', 1);
     });
 
     it('resets only the true-peak hold and pushes the reset to the eligible engine target', async () => {
