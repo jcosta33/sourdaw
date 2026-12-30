@@ -1390,6 +1390,21 @@ describe('mixer strip writes reach the project through the recorded path', () =>
             });
         });
 
+        it('leaves the focus on the inserts after a Remove from a menu the pointer opened', async () => {
+            render(<MixerStripRow />);
+
+            fireEvent.contextMenu(insertRow('Delay'));
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+            const inserts = within(strip()).getByRole('region', { name: 'Inserts' });
+
+            await vi.waitFor(() => {
+                expect(inserts).toHaveFocus();
+            });
+            expect(storedInsertNames()).toEqual(['Chorus']);
+            // The strip takes Space for itself only when the key is pressed on the strip.
+            expect(fireEvent.keyDown(inserts, { key: ' ' })).toBe(true);
+        });
+
         it.each([
             { moved: 'Chorus', entry: 'Move Up' },
             { moved: 'Delay', entry: 'Move Down' },

@@ -1,4 +1,4 @@
-import { type HTMLAttributes, type ReactElement } from 'react';
+import { type HTMLAttributes, type ReactElement, useId } from 'react';
 
 import {
     compileReorderDevicesAction,
@@ -91,9 +91,7 @@ const DeviceRow = (row: DeviceRowProps): ReactElement => {
         });
     };
 
-    const remove = (): void => {
-        void executeRemoveDeviceAction(device.id);
-    };
+    const remove = (): Promise<unknown> => executeRemoveDeviceAction(device.id);
 
     const actions: InsertRowAction[] = [
         { id: 'inspect', label: 'Open in Inspector', onSelect: inspect },
@@ -129,23 +127,35 @@ type DeviceChainSectionProps = {
 };
 
 /** A strip's inserts: its MIDI effects first, then its devices. */
-export const DeviceChainSection = ({ track }: DeviceChainSectionProps): ReactElement => (
-    <section data-inserts="" className="flex min-h-[38px] w-full shrink basis-[98px] flex-col">
-        <div className="relative mb-0.5 flex h-4 shrink-0 items-center">
-            <h3 className="text-[11px] leading-[14px] font-normal text-text-tertiary">Inserts</h3>
-            <InsertsAddMenu track={track} />
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
-            <MidiFxSection track={track} />
-            {track.devices.map((device, index) => (
-                <DeviceRow
-                    key={device.id}
-                    trackId={track.id}
-                    device={device}
-                    previousId={track.devices[index - 1]?.id}
-                    nextId={track.devices[index + 1]?.id}
-                />
-            ))}
-        </div>
-    </section>
-);
+export const DeviceChainSection = ({ track }: DeviceChainSectionProps): ReactElement => {
+    const headingId = useId();
+
+    return (
+        // Focusable from script and pointer only, so it needs no ring: Tab moves on from it and never back to it.
+        <section
+            data-inserts=""
+            tabIndex={-1}
+            aria-labelledby={headingId}
+            className="flex min-h-[38px] w-full shrink basis-[98px] flex-col outline-none"
+        >
+            <div className="relative mb-0.5 flex h-4 shrink-0 items-center">
+                <h3 id={headingId} className="text-[11px] leading-[14px] font-normal text-text-tertiary">
+                    Inserts
+                </h3>
+                <InsertsAddMenu track={track} />
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
+                <MidiFxSection track={track} />
+                {track.devices.map((device, index) => (
+                    <DeviceRow
+                        key={device.id}
+                        trackId={track.id}
+                        device={device}
+                        previousId={track.devices[index - 1]?.id}
+                        nextId={track.devices[index + 1]?.id}
+                    />
+                ))}
+            </div>
+        </section>
+    );
+};

@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** Whether the row, its menu or the popover it controls holds the focus. */
 function holdsFocus(row: HTMLElement, menu: HTMLElement | null): boolean {
@@ -7,12 +7,24 @@ function holdsFocus(row: HTMLElement, menu: HTMLElement | null): boolean {
     return [row, menu, popup].some((owner) => owner?.contains(document.activeElement) === true);
 }
 
-/** Who may take the focus of a leaving row: the rows after it, then those before it, then the add button. */
-function readFocusHeirs(rowId: string, menuRef: RefObject<HTMLDivElement | null>): HTMLElement[] {
+type LeavingRow = {
+    rowId: string;
+    menuRef: RefObject<HTMLDivElement | null>;
+    removedByPointer: boolean;
+};
+
+/**
+ * Who may take the focus of a leaving row. A removal asked for by pointer leaves it to the section,
+ * so Space plays. Otherwise the rows after it come first, then those before it, then the add button.
+ */
+function readFocusHeirs({ rowId, menuRef, removedByPointer }: LeavingRow): HTMLElement[] {
     const row = document.querySelector<HTMLElement>(`[data-insert-row="${rowId}"]`);
-    const section = row?.closest('[data-inserts]');
+    const section = row?.closest<HTMLElement>('[data-inserts]');
     if (!row || !section || !holdsFocus(row, menuRef.current)) {
         return [];
+    }
+    if (removedByPointer) {
+        return [section];
     }
     const rows = Array.from(section.querySelectorAll<HTMLElement>('[data-insert-row]'));
     const index = rows.indexOf(row);
@@ -24,17 +36,29 @@ function readFocusHeirs(rowId: string, menuRef: RefObject<HTMLDivElement | null>
     return heirs;
 }
 
+type InsertFocusHandoff = {
+    /** Call with a removal the pointer asked for. The choice stands until that removal settles. */
+    expectPointerRemoval: (removal: void | Promise<unknown>) => void;
+};
+
 /**
  * Hands the focus on when a row leaves while holding it, whoever removed it. A focus left on the page
- * itself would let the next Delete act on the arrangement's clips.
+ * itself would lose the musician's place in the strip.
  */
-export function useInsertFocusHandoff(rowId: string, menuRef: RefObject<HTMLDivElement | null>): void {
+export function useInsertFocusHandoff(rowId: string, menuRef: RefObject<HTMLDivElement | null>): InsertFocusHandoff {
     const heirsRef = useRef<HTMLElement[]>([]);
+    const removedByPointerRef = useRef(false);
+    const [settledRemovals, setSettledRemovals] = useState(0);
+
+    // A row still here once its removal has settled was not removed, so the choice lapses.
+    useEffect(() => {
+        removedByPointerRef.current = false;
+    }, [settledRemovals]);
 
     // A layout cleanup runs while the leaving row is still in the page and still holds the focus.
     useLayoutEffect(
         () => () => {
-            heirsRef.current = readFocusHeirs(rowId, menuRef);
+            heirsRef.current = readFocusHeirs({ rowId, menuRef, removedByPointer: removedByPointerRef.current });
         },
         [rowId, menuRef]
     );
@@ -46,4 +70,11 @@ export function useInsertFocusHandoff(rowId: string, menuRef: RefObject<HTMLDivE
         },
         []
     );
+
+    const expectPointerRemoval = (removal: void | Promise<unknown>): void => {
+        removedByPointerRef.current = true;
+        void Promise.resolve(removal).finally(() => setSettledRemovals((count) => count + 1));
+    };
+
+    return { expectPointerRemoval };
 }

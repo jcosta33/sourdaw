@@ -39,7 +39,7 @@ type MidiFxRowProps = {
     labelPrefix: string;
     draftValues: Readonly<Record<string, number>>;
     onToggleBypass: (fxId: string, bypassed: boolean) => void;
-    onRemove: (fxId: string) => void;
+    onRemove: (fxId: string) => Promise<void>;
     onParamChange: (fxId: string, paramId: string, value: number, isTransient?: boolean) => void;
     onParamCancel: (fxId: string, paramId: string) => void;
 };
@@ -341,7 +341,7 @@ type MidiFxRowListProps = {
     midiFx: readonly MidiFx[];
     draftValues: Readonly<Record<string, number>>;
     onToggleBypass: (fxId: string, bypassed: boolean) => void;
-    onRemove: (fxId: string) => void;
+    onRemove: (fxId: string) => Promise<void>;
     onParamChange: (fxId: string, paramId: string, value: number, isTransient?: boolean) => void;
     onParamCancel: (fxId: string, paramId: string) => void;
 };
@@ -443,12 +443,11 @@ export const MidiFxSection = ({ track }: MidiFxSectionProps): ReactElement | nul
         });
     };
 
-    const handleRemove = (fxId: string): void => {
-        void dispatchUserMidiFxAction({
+    const handleRemove = (fxId: string): Promise<void> =>
+        dispatchUserMidiFxAction({
             type: 'removeMidiFx',
             payload: { trackId: track.id, fxId },
         });
-    };
 
     return (
         <MidiFxRowList

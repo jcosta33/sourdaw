@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, type ReactElement, useId } from 'react';
 
 import { InsertRow, type InsertRowProps } from '../../../components/Mixer/InsertRow';
+import { type StripMenuAnchor } from '../expandedChannelStrip/menuKeyboard';
 import { useStripMenu } from '../expandedChannelStrip/useStripMenu';
 
 import { type InsertRowAction, InsertRowMenu } from './InsertRowMenu';
@@ -16,8 +17,9 @@ export const InsertMenuRow = ({ title, actions, ...rowProps }: InsertMenuRowProp
     const menu = useStripMenu();
     const rowId = useId();
     const menuId = useId();
-    const isMenuOpen = menu.position !== null;
-    useInsertFocusHandoff(rowId, menu.menuRef);
+    const { position } = menu;
+    const isMenuOpen = position !== null;
+    const { expectPointerRemoval } = useInsertFocusHandoff(rowId, menu.menuRef);
 
     // While its menu is open the row names it. The shortcut layer reads that to know the focus
     // coming back belongs to the pointer press that opened the menu, so Space plays again.
@@ -33,8 +35,11 @@ export const InsertMenuRow = ({ title, actions, ...rowProps }: InsertMenuRowProp
         menu.openFromKey(event);
     };
 
-    const choose = (action: InsertRowAction): void => {
+    const choose = (action: InsertRowAction, { keyboardOpen }: StripMenuAnchor): void => {
         const done = action.onSelect();
+        if (action.removesRow && !keyboardOpen) {
+            expectPointerRemoval(done);
+        }
         if (action.movesRow) {
             // A moved node drops the focus it holds, so the menu keeps it until the row is in place.
             void Promise.resolve(done).finally(menu.close);
@@ -55,14 +60,14 @@ export const InsertMenuRow = ({ title, actions, ...rowProps }: InsertMenuRowProp
                 onContextMenu={handleContextMenu}
                 onKeyDown={handleKeyDown}
             />
-            {menu.position ? (
+            {position ? (
                 <InsertRowMenu
                     id={menuId}
                     label={rowProps.label}
                     actions={actions}
-                    position={menu.position}
+                    position={position}
                     menuRef={menu.menuRef}
-                    onChoose={choose}
+                    onChoose={(action) => choose(action, position)}
                     onClose={menu.close}
                 />
             ) : null}

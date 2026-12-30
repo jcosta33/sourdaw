@@ -1,3 +1,5 @@
+import { type ReactElement } from 'react';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,17 +25,29 @@ const Host = (): null => {
     return null;
 };
 
+const chorus = { id: 'dev-2', name: 'Chorus', type: 'chorus', bypassed: false, parameterValues: {} };
+
 const track: Track = {
     ...createTrack({ id: 'synth', name: 'Synth Lead', kind: 'midi', withoutDefaultDevice: true }),
     midiFx: [{ id: 'fx1', name: 'Arpeggiator', type: 'arp', bypassed: false, parameterValues: {} }],
-    devices: [{ id: 'dev-1', name: 'Delay', type: 'delay', bypassed: false, parameterValues: {} }],
+    devices: [{ id: 'dev-1', name: 'Delay', type: 'delay', bypassed: false, parameterValues: {} }, chorus],
 };
+
+/** The strip's inserts under the app shortcuts. */
+const view = (shown: Track): ReactElement => (
+    <>
+        <Host />
+        <DeviceChainSection track={shown} />
+    </>
+);
 
 const row = (name: string): HTMLElement => screen.getByRole('button', { name });
 
 const entry = (name: string): HTMLElement => screen.getByRole('menuitem', { name });
 
 describe('an insert row menu under the app shortcuts', () => {
+    let rerender: (ui: ReactElement) => void;
+
     beforeEach(() => {
         vi.clearAllMocks();
         projectLoadFailureStore.set(null);
@@ -48,16 +62,49 @@ describe('an insert row menu under the app shortcuts', () => {
                 describe: () => ({ label: 'togglePlayback' }),
             },
         });
-        render(
-            <>
-                <Host />
-                <DeviceChainSection track={track} />
-            </>
-        );
+        ({ rerender } = render(view(track)));
     });
 
     afterEach(() => {
         clearHandlerRegistry();
+    });
+
+    describe.each([
+        { name: 'Delay', next: 'Chorus', without: { ...track, devices: [chorus] } },
+        { name: 'Arpeggiator', next: 'Delay', without: { ...track, midiFx: [] } },
+    ])('removing the $name row from its menu', ({ name, next, without }) => {
+        it('leaves the focus on the inserts when the pointer opened the menu, so Space plays', () => {
+            // The row leaves while the removal that took it is still running.
+            vi.mocked(executeUserAppAction).mockReturnValueOnce(new Promise(() => {}));
+
+            fireEvent.pointerDown(row(name), { button: 2, pointerId: 1 });
+            fireEvent.contextMenu(row(name));
+            fireEvent.pointerDown(entry('Remove'), { pointerId: 1 });
+            fireEvent.click(entry('Remove'));
+            rerender(view(without));
+
+            const inserts = screen.getByRole('region', { name: 'Inserts' });
+            expect(inserts).toHaveFocus();
+            expect(fireEvent.keyDown(inserts, { key: 'Tab' })).toBe(true);
+            expect(fireEvent.keyDown(inserts, { key: 'ArrowRight' })).toBe(true);
+            vi.mocked(executeUserAppAction).mockClear();
+
+            const sectionKeepsTheKey = fireEvent.keyDown(inserts, { key: ' ' });
+
+            expect(sectionKeepsTheKey).toBe(false);
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        });
+
+        it('moves the focus to the next row when the keyboard opened the menu', () => {
+            vi.mocked(executeUserAppAction).mockReturnValueOnce(new Promise(() => {}));
+
+            row(name).focus();
+            fireEvent.keyDown(row(name), { key: 'F10', shiftKey: true });
+            fireEvent.click(entry('Remove'));
+            rerender(view(without));
+
+            expect(row(next)).toHaveFocus();
+        });
     });
 
     describe.each(['Delay', 'Arpeggiator'])('on the %s row', (name) => {

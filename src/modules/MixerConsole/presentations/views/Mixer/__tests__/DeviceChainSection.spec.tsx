@@ -127,6 +127,12 @@ const chooseInRowMenu = (name: string, entry: string): void => {
     fireEvent.click(screen.getByRole('menuitem', { name: entry }));
 };
 
+const chooseInKeyboardRowMenu = (name: string, entry: string): void => {
+    row(name).focus();
+    fireEvent.keyDown(row(name), { key: 'F10', shiftKey: true });
+    fireEvent.click(screen.getByRole('menuitem', { name: entry }));
+};
+
 const openAddMenu = (trackName: string): void => {
     fireEvent.pointerDown(screen.getByRole('button', { name: `Add effect to ${trackName}` }), {
         button: 0,
@@ -343,22 +349,34 @@ describe('DeviceChainSection', () => {
     it.each([
         { removed: 'Chorus', removedId: 'dev-2', focused: 'EQ' },
         { removed: 'EQ', removedId: 'dev-3', focused: 'Chorus' },
-    ])('moves focus to $focused after removing $removed from its menu', ({ removed, removedId, focused }) => {
+    ])('moves focus to $focused after removing $removed from the keyboard', ({ removed, removedId, focused }) => {
         const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
 
-        chooseInRowMenu(removed, 'Remove');
+        chooseInKeyboardRowMenu(removed, 'Remove');
         rerender(<DeviceChainSection track={{ ...baseTrack, devices: threeDevicesWithout(removedId) }} />);
 
         expect(row(focused)).toHaveFocus();
     });
 
-    it('moves focus to the plus button after removing the only insert', () => {
+    it('moves focus to the plus button after removing the only insert from the keyboard', () => {
         const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: [makeDevice()] }} />);
 
-        chooseInRowMenu('Delay', 'Remove');
+        chooseInKeyboardRowMenu('Delay', 'Remove');
         rerender(<DeviceChainSection track={baseTrack} />);
 
         expect(screen.getByRole('button', { name: 'Add effect to Track 1' })).toHaveFocus();
+    });
+
+    it('forgets a pointer removal that was refused when the row later leaves from outside', async () => {
+        const { rerender } = render(<DeviceChainSection track={{ ...baseTrack, devices: threeDevices() }} />);
+
+        chooseInRowMenu('Chorus', 'Remove');
+        // The removal settles with the row still in place.
+        await act(() => Promise.resolve());
+        expect(row('Chorus')).toHaveFocus();
+        rerender(<DeviceChainSection track={{ ...baseTrack, devices: threeDevicesWithout('dev-2') }} />);
+
+        expect(row('EQ')).toHaveFocus();
     });
 
     it.each([
