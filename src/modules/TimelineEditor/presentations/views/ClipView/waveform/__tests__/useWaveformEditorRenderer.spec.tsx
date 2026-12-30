@@ -80,6 +80,8 @@ function WaveformHost(): ReactElement {
 describe('useWaveformEditorRenderer fonts', () => {
     afterEach(() => {
         document.documentElement.style.removeProperty('--font-sans');
+        document.documentElement.style.removeProperty('--color-piano-roll-row-shaded');
+        document.documentElement.classList.remove('light');
         resetResolvedTokenCache();
         Reflect.deleteProperty(document, 'fonts');
         restoreSize('clientWidth', originalClientWidth);
@@ -125,13 +127,22 @@ describe('useWaveformEditorRenderer fonts', () => {
             throw new Error('expected the 2d canvas stub');
         }
         const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
-        const paint = vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
+        vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
+        // With no clip, one rectangle over the whole canvas carries the shaded row colour.
+        const grounds: CanvasRenderingContext2D['fillStyle'][] = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation((x, y, width, height) => {
+            if (x === 0 && y === 0 && width === 400 && height === 200) {
+                grounds.push(ctx.fillStyle);
+            }
+        });
+        document.documentElement.style.setProperty('--color-piano-roll-row-shaded', '#060505');
         render(<WaveformHost />);
-        paint.mockClear();
+        expect(grounds.at(-1)).toBe('#060505');
 
+        // The stylesheet is not loaded here, so the theme's colour is set along with its class.
+        document.documentElement.style.setProperty('--color-piano-roll-row-shaded', '#bbb5ac');
         document.documentElement.classList.add('light');
 
-        await waitFor(() => expect(paint).toHaveBeenCalled());
-        document.documentElement.classList.remove('light');
+        await waitFor(() => expect(grounds.at(-1)).toBe('#bbb5ac'));
     });
 });
