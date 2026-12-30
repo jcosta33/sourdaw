@@ -1,4 +1,5 @@
 import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -20,6 +21,7 @@ import { onDialogOpenAllProjects } from '../../../useCases/dialogs/onDialogOpenA
 import { importDroppedLaunchFiles } from '../../../useCases/importDroppedLaunchFiles';
 
 import {
+    getRecentRowId,
     LOADING_QUIPS,
     PROJECT_ACTIVATION_FAILURE_MESSAGE,
     RECENT_PROJECTS_LIMIT,
@@ -98,6 +100,23 @@ type LoadLaunchProjectInput = {
     onSettled: () => void;
 };
 
+/** A failed open returns to the row it was chosen from, or to New Project when there is no such row. */
+const returnAfterFailedOpen = ({
+    key,
+    name,
+    setRecentProjects,
+    setView,
+}: Pick<LoadLaunchProjectInput, 'key' | 'name' | 'setRecentProjects' | 'setView'>): void => {
+    notifyUser(`Failed to open "${name}"`, 'error');
+    // The row has to be back on screen before it can take the focus.
+    flushSync(() => {
+        refreshRecentProjects(setRecentProjects);
+        setView('home');
+    });
+    const row = document.getElementById(getRecentRowId(key)) ?? document.getElementById('launch-new-project');
+    row?.focus();
+};
+
 async function runLaunchProjectLoad({
     key,
     name,
@@ -113,15 +132,11 @@ async function runLaunchProjectLoad({
             return;
         }
         if (outcome !== 'committed') {
-            notifyUser(`Failed to open "${name}"`, 'error');
-            refreshRecentProjects(setRecentProjects);
-            setView('home');
+            returnAfterFailedOpen({ key, name, setRecentProjects, setView });
         }
     } catch {
         if (isMounted()) {
-            notifyUser(`Failed to open "${name}"`, 'error');
-            refreshRecentProjects(setRecentProjects);
-            setView('home');
+            returnAfterFailedOpen({ key, name, setRecentProjects, setView });
         }
     } finally {
         onSettled();

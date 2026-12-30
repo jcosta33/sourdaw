@@ -720,6 +720,31 @@ describe('LaunchScreen', () => {
         });
     });
 
+    it('returns the focus to the recent row after it fails to open', async () => {
+        mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
+        mocks.loadRecentProject.mockResolvedValue('not-found');
+        render(<LaunchScreen exiting={false} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open recent project Recent Mix' }));
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: 'Open recent project Recent Mix' })).toHaveFocus();
+        });
+    });
+
+    it('gives the focus to New Project when the row that failed to open has gone', async () => {
+        mocks.getRecentProjects
+            .mockReturnValueOnce([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }])
+            .mockReturnValue([]);
+        mocks.loadRecentProject.mockRejectedValue(new Error('The project is gone.'));
+        render(<LaunchScreen exiting={false} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open recent project Recent Mix' }));
+
+        await waitFor(() => expect(screen.getByRole('button', { name: 'New Project' })).toHaveFocus());
+        expect(screen.queryByRole('button', { name: 'Open recent project Recent Mix' })).not.toBeInTheDocument();
+    });
+
     // ── Category filtering ────────────────────────────────────────────────────────
 
     it('switches the active category in the grid and filters the template list', () => {

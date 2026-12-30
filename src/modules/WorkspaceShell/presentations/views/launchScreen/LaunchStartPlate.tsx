@@ -8,7 +8,7 @@ import { cn } from '#/utils/Styles/cn';
 import { SourdawLogo } from '../../components/SourdawLogo';
 
 import { LaunchDropField } from './LaunchDropField';
-import { formatRelativeTime, launchTagline, type RecentProject } from './launchShared';
+import { formatRelativeTime, getRecentRowId, launchTagline, type RecentProject } from './launchShared';
 import { type LaunchFlow } from './useLaunchFlow';
 
 type FlowProps = {
@@ -78,6 +78,7 @@ const RecentRow = ({ entry, onOpen }: RecentRowProps): ReactElement => (
     <li>
         <button
             type="button"
+            id={getRecentRowId(entry.key)}
             aria-label={`Open recent project ${entry.name}`}
             className="flex h-8 w-full cursor-pointer items-center justify-between gap-4 rounded-[4px] px-2 text-left hover:bg-choice-fill-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
             onClick={() => onOpen(entry)}
