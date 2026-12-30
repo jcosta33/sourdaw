@@ -15,8 +15,8 @@ use daw_engine::timeline::DeviceKind;
 use daw_plugin_host::{
     take_pending_editor_resize_signal, take_pending_parameter_events_signal,
     take_pending_parameter_flush_signal, take_pending_process_refusal_signal,
-    take_pending_tail_change_signal, ClapWrapper, EditorVisibility, PairedParameterEvents,
-    PluginParameterEvent, PluginParameterEventQueue,
+    take_pending_tail_change_signal, AudioPlugin, ClapWrapper, EditorVisibility,
+    PairedParameterEvents, PluginParameterEvent, PluginParameterEventQueue,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
