@@ -290,9 +290,9 @@ describe('getFactoryPresets platform cache', () => {
         const factoryPresets = [...webPresets, ...nativeOnlyPresets];
 
         expect(factoryPresets.some((preset) => preset.id === 'sampler-default')).toBe(true);
-        expect(
-            factoryPresets.some((preset) => preset.devices.some((device) => device.type === 'fermenter'))
-        ).toBe(true);
+        expect(factoryPresets.some((preset) => preset.devices.some((device) => device.type === 'fermenter'))).toBe(
+            true
+        );
 
         const undeclaredParameterIds = findUndeclaredParameterIds(factoryPresets);
         expect(
