@@ -63,8 +63,9 @@ fn a_close_of_a_present_instance_does_not_wait_for_a_lease_another_holder_keeps(
         &state,
     ))
     .expect("the fixture editor should open");
-    let other_holder = super::super::super::plugins::try_lock_plugin_lifecycle("lease-held-present")
-        .expect("nothing else holds the instance");
+    let other_holder =
+        super::super::super::plugins::try_lock_plugin_lifecycle("lease-held-present")
+            .expect("nothing else holds the instance");
 
     crate::block_on_test(close_plugin_gui(
         "lease-held-present".to_string(),

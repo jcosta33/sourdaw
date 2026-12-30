@@ -59,8 +59,7 @@ fn an_instance_with_no_editor_window_appears_in_neither_close_list() {
     state.plugins.lock().expect("plugins lock").insert(
         "command-without-editor".into(),
         crate::state::PluginInstanceData::dormant_fixture(
-            ClapWrapper::new_engine_owned_command_fixture("Command Fixture", vec![], true)
-                .into(),
+            ClapWrapper::new_engine_owned_command_fixture("Command Fixture", vec![], true).into(),
         ),
     );
     state
@@ -99,8 +98,8 @@ fn exit_pass_within(
     let closing = Arc::clone(state);
     let (answer, answered) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = answer
-            .send(close_every_plugin_gui(None, &closing).map_err(|error| error.to_string()));
+        let _ =
+            answer.send(close_every_plugin_gui(None, &closing).map_err(|error| error.to_string()));
     });
     answered
         .recv_timeout(wait)
@@ -169,8 +168,7 @@ fn the_exit_pass_refuses_command_owned_instances_whose_store_is_held() {
     state.plugins.lock().expect("plugins lock").insert(
         "command-instance".into(),
         PluginInstanceData::dormant_fixture(
-            ClapWrapper::new_engine_owned_command_fixture("Command Fixture", vec![], true)
-                .into(),
+            ClapWrapper::new_engine_owned_command_fixture("Command Fixture", vec![], true).into(),
         ),
     );
     state
@@ -212,8 +210,7 @@ fn the_exit_pass_closes_other_dormant_editors_while_one_dormant_call_is_hung() {
         plugins.insert(
             "other".into(),
             PluginInstanceData::dormant_fixture(
-                ClapWrapper::new_engine_owned_command_fixture("Other Dormant", vec![], true)
-                    .into(),
+                ClapWrapper::new_engine_owned_command_fixture("Other Dormant", vec![], true).into(),
             ),
         );
     }

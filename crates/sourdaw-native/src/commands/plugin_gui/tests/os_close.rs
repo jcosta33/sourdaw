@@ -361,8 +361,7 @@ impl PluginWindowHost for ReportDuringCreateHost<'_> {
         label: &str,
         title: &str,
         instance_id: &str,
-    ) -> Result<Box<dyn PluginEditorWindow>, crate::host::plugin_window::PluginWindowError>
-    {
+    ) -> Result<Box<dyn PluginEditorWindow>, crate::host::plugin_window::PluginWindowError> {
         let window = self.inner.create_editor_window(label, title, instance_id)?;
         // The report lands here, mid-create: the record still names the
         // stale label, so this report wins the claim and tears the editor

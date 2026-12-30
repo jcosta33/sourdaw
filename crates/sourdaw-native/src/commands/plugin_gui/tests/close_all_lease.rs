@@ -13,8 +13,7 @@ use std::sync::Arc;
 #[test]
 fn close_all_waits_out_an_attach_in_transit_closes_its_gui_and_allows_reopen() {
     let state = AppState::default();
-    let wrapper =
-        ClapWrapper::new_engine_owned_command_fixture("In Transit Fixture", vec![], true);
+    let wrapper = ClapWrapper::new_engine_owned_command_fixture("In Transit Fixture", vec![], true);
     let gui_threads = wrapper
         .engine_owned_command_fixture_gui_threads()
         .expect("the command fixture records its editor lifecycle threads");
@@ -60,8 +59,7 @@ fn close_all_waits_out_an_attach_in_transit_closes_its_gui_and_allows_reopen() {
     let idle_holders = Arc::strong_count(&gate);
 
     let report = std::thread::scope(|scope| {
-        let closing =
-            scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
+        let closing = scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while Arc::strong_count(&gate) < idle_holders + 2 {
             assert!(
@@ -211,8 +209,7 @@ fn close_all_on_worker_keeps_window_and_names_instance_when_lease_held_past_tran
 
     let (waited, report) = std::thread::scope(|scope| {
         let started = std::time::Instant::now();
-        let closing =
-            scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
+        let closing = scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
         let report = closing
             .join()
             .expect("the close-all thread should not panic")

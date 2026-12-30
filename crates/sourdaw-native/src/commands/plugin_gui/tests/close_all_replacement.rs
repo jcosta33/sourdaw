@@ -9,8 +9,7 @@ use daw_plugin_host::AudioPlugin;
 use std::sync::Arc;
 
 #[test]
-fn close_all_spares_a_replacement_window_opened_while_waiting_for_another_instance_in_transit()
-{
+fn close_all_spares_a_replacement_window_opened_while_waiting_for_another_instance_in_transit() {
     let state = AppState::default();
     insert_engine_owned_fixture(&state, "reopened-during-wait", true);
     insert_engine_owned_fixture(&state, "in-transit-blocker", true);
@@ -41,8 +40,9 @@ fn close_all_spares_a_replacement_window_opened_while_waiting_for_another_instan
         )
     };
 
-    let attach_lease = super::super::super::plugins::try_lock_plugin_lifecycle("in-transit-blocker")
-        .expect("nothing else holds the lifecycle lease");
+    let attach_lease =
+        super::super::super::plugins::try_lock_plugin_lifecycle("in-transit-blocker")
+            .expect("nothing else holds the lifecycle lease");
     let in_transit = state
         .engine_plugins
         .lock()
@@ -53,8 +53,7 @@ fn close_all_spares_a_replacement_window_opened_while_waiting_for_another_instan
     let idle_holders = Arc::strong_count(&gate);
 
     let (label2, report) = std::thread::scope(|scope| {
-        let closing =
-            scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
+        let closing = scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while Arc::strong_count(&gate) < idle_holders + 2 {
             assert!(
@@ -145,8 +144,7 @@ fn close_all_spares_an_unreached_instance_whose_window_was_replaced_during_trans
     let idle_holders = Arc::strong_count(&gate);
 
     let (label2, report) = std::thread::scope(|scope| {
-        let closing =
-            scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
+        let closing = scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while Arc::strong_count(&gate) < idle_holders + 2 {
             assert!(
@@ -305,9 +303,8 @@ fn resolve_unreached_without_waiting_distinguishes_found_absent_and_held_lease()
 
     let held_lease = super::super::super::plugins::try_lock_plugin_lifecycle("in-flight-absent")
         .expect("nothing else holds the lifecycle lease");
-    let held =
-        resolve_unreached_without_waiting("in-flight-absent", &state, &NoWindowHost, false)
-            .expect("lookup should succeed while lease is held");
+    let held = resolve_unreached_without_waiting("in-flight-absent", &state, &NoWindowHost, false)
+        .expect("lookup should succeed while lease is held");
     assert!(matches!(
         held,
         UnreachedOutcome::Unreachable(PluginGuiError::LifecycleHeld)
