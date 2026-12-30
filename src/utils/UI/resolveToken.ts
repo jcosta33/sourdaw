@@ -76,10 +76,17 @@ export function resetResolvedTokenCache(): void {
  * they are cached and invalidated on exactly those signals.
  *
  * Falls back to the provided `fallback` when `document` is unavailable (SSR / test).
+ *
+ * With a `scope`, the value is the one in effect on that element, for a surface that re-scopes the
+ * tokens. Those reads are not cached.
  */
-export function resolveToken(property: string, fallback: string): string {
+export function resolveToken(property: string, fallback: string, scope?: Element): string {
     if (typeof document === 'undefined') {
         return fallback;
+    }
+
+    if (scope) {
+        return getComputedStyle(scope).getPropertyValue(property).trim() || fallback;
     }
 
     const cached = resolvedTokens.get(property);

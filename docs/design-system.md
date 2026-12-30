@@ -41,13 +41,15 @@ Warmth comes from brass, lamps, readouts, cap metal and text. No warmth is added
 These rules bind shared tokens and new work. Older shared styles do not all follow them yet, and being absent from the list below is no proof that a style follows them. The main groups that differ are:
 
 - Menus (`daw-floating-surface` with the shared menu shape in `src/utils/Styles/menuShape.ts`): the same plate gradient as a sheet, with a hairline border in `--color-edge-menu` (the sheet edge in dark, transparent in light) and a flat ring and offset shadow (`--shadow-sheet-menu`).
-- Popovers (`daw-floating-surface`) take the menu edge and shadow. Tooltips keep the sheet edge (`--sheet-edge: var(--color-edge-sheet)`) with `--shadow-sheet-tooltip`.
-- Dialogs: `daw-floating-surface` with `--shadow-sheet-dialog`, the sheet's own edge (`--sheet-edge: var(--color-edge-sheet)`) and shadow. The workspace size does not use `--surface-raised`.
+- Popovers (`daw-floating-surface`) take the menu edge and shadow. Tooltips keep the sheet edge (`--sheet-edge: var(--color-edge-sheet)`) with `--shadow-sheet-tooltip`. Both have the menus' 5px corners, and neither has an arrow: a tooltip stands 6px off its trigger unless a caller sets another gap.
+- Dialogs: `daw-floating-surface` with `--shadow-sheet-dialog`, the sheet's own edge (`--sheet-edge: var(--color-edge-sheet)`) and shadow. The workspace size does not use `--surface-raised`. The scrim behind a dialog is a flat colour with no blur.
 - Inlays: `daw-inset-surface` lays the inset tint (`--inset-tint-top`, `--inset-tint-bottom`) over the well tone. That tint is set in light only; `daw-control-strip` keeps its own faint tint. `daw-empty-state-surface` is filled a step lighter.
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 - Header bands: `DawHeaderBand` draws its own border and spacing with an optional sticky fill, and `TimelineChromeSurface` uses its own `border-b` and background tone classes. Neither uses `daw-header-band` or draws its gradient and light top edge.
 
 The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot.
+
+A level drawn in a list row is the exception: `Slider` with `look="bar"` is a flat 3px bar across the whole row, with no cap and, outside forced colours, no line in its slot. Its fill takes `--color-choice-idle` when the level is `off` or the bar is disabled, and keyboard focus draws a 1px `--color-ring` line round the row.
 
 Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. Some existing shadows still write literal colours in `tokens.css`: the sheet shadows (`--shadow-sheet-*`), the recess and seam (`--shadow-recess`, `--shadow-seam`), and the knob, slider and fader caps (`--shadow-knob-cap`, `--shadow-slider-cap`, `--shadow-fader-cap`). The light theme uses the same construction.
 
@@ -75,9 +77,17 @@ Use the existing control components and their real states:
 - `Fader` for vertical level controls.
 - `DawPluginToggle` for a pressed on/off action.
 - `Switch` for an on/off setting.
-- `LED` for discrete status such as idle, signal, or record.
+- `LED` for discrete status such as idle, signal, or record. Its `xs` size is the 4px lamp of a list row, with no border. Off it is flat colour with no recess, and a hollow ring under forced colours; lit it keeps the socket ring of every lit lamp, which only light shows.
 - `DawMeterBar` for a live level projection.
 - `DawDisplaySurface` for readouts and focused status.
+- `DawTabStrip` for tabs; `size="title"` stands them in a window's title row, and a tab's `lamp` marks it with a lamp whose label is read while it is on.
+- `DawPickButton` for a recessed field that shows a value and opens a menu or popover to pick another.
+- `DawValueReadout` for a value set by dragging or typing that reads large under its caption, with no knob, fader or card; `ValueField` is the compact field. Both take their drag and step keys from the same gesture.
+- `DawCompactInput` and `DawCompactSelect` with `size="sidebar"` for a 26px field or dropdown in a side panel.
+- `DawSegmentGroup` for one of a few choices side by side. It is a radio group: one tab stop, and the arrow keys choose.
+- `DawSwatchRow` for picking a colour from square chips; `spread` sets them across the full width.
+- `DawFoldRow` for a row that folds a section away, with an optional value at its end.
+- `DeviceKnob` with `size="card"` for a 36px knob with its name and value on a device card.
 
 Keep shared controls presentation-only. Pass values and callbacks through props; stores, use cases, and project writes stay with the owning module. For shadcn components, adapt the existing primitive in `src/components/ui/` with a CVA variant and token-based styles. Do not create a parallel component for a visual variation or accumulate long utility-class overrides at each call site.
 
