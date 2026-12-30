@@ -133,7 +133,7 @@ describe('PadGrid (Toaster)', () => {
         expect(onTriggerPad).not.toHaveBeenCalled();
     });
 
-    it('should clear a departed pad flash timer', () => {
+    it('clears a departed pad flash without disturbing a surviving pad retrigger', () => {
         vi.useFakeTimers();
         const onTriggerPad = vi.fn();
         const pads = Array.from({ length: 4 }, (_, index) => makePad(index));
@@ -142,10 +142,16 @@ describe('PadGrid (Toaster)', () => {
         );
         const isFlashing = (label: RegExp): boolean =>
             screen.getByRole('button', { name: label }).hasAttribute('data-struck');
+        fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p1/i }), { button: 0 });
         act(() => {
-            fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p3/i }), { button: 0 });
+            vi.advanceTimersByTime(30);
         });
+        fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p3/i }), { button: 0 });
         expect(isFlashing(/trigger p3/i)).toBe(true);
+        act(() => {
+            vi.advanceTimersByTime(30);
+        });
+        fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p1/i }), { button: 0 });
         act(() => {
             rerender(
                 <PadGrid pads={pads.slice(0, 3)} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={onTriggerPad} />
@@ -153,9 +159,24 @@ describe('PadGrid (Toaster)', () => {
         });
         act(() => {
             rerender(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={onTriggerPad} />);
-            vi.advanceTimersByTime(200);
         });
+        expect(isFlashing(/trigger p3/i)).toBe(false);
+        expect(isFlashing(/trigger p1/i)).toBe(true);
+
+        fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p3/i }), { button: 0 });
         expect(isFlashing(/trigger p3/i)).toBe(true);
+        expect(onTriggerPad.mock.calls).toEqual([[1], [3], [1], [3]]);
+
+        act(() => {
+            vi.advanceTimersByTime(60);
+        });
+        expect(isFlashing(/trigger p1/i)).toBe(true);
+        expect(isFlashing(/trigger p3/i)).toBe(true);
+        act(() => {
+            vi.advanceTimersByTime(60);
+        });
+        expect(isFlashing(/trigger p1/i)).toBe(false);
+        expect(isFlashing(/trigger p3/i)).toBe(false);
     });
 });
 
