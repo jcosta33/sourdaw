@@ -24,7 +24,10 @@ it('repaints the mounted canvas background when the theme token changes', async 
         getValue: () => 100,
         label: 'Velocity',
     };
-    const context = document.createElement('canvas').getContext('2d')!;
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) {
+        throw new Error('A 2d canvas context is required');
+    }
     const paintedColors: Array<string | CanvasGradient | CanvasPattern> = [];
     vi.spyOn(context, 'fillRect').mockImplementation(() => {
         paintedColors.push(context.fillStyle);
@@ -33,7 +36,11 @@ it('repaints the mounted canvas background when the theme token changes', async 
 
     function Lane() {
         const { canvasRef, containerRef } = useNotePropertyLaneRenderer(options);
-        return <div ref={containerRef}><canvas ref={canvasRef} /></div>;
+        return (
+            <div ref={containerRef}>
+                <canvas ref={canvasRef} />
+            </div>
+        );
     }
 
     document.documentElement.style.setProperty('--color-bg-overlay', '#fcfaf6');
