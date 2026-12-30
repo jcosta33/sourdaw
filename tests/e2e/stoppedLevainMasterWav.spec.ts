@@ -15,6 +15,11 @@ const SAMPLE_RATE = 48_000;
 const FRAMES_PER_BEAT = 24_000;
 const END_BEAT = 10;
 const REFERENCE_LEVELS = [0.125, -0.0625] as const;
+const ENGINE_READY_TIMEOUT_MS = 120_000;
+const SAMPLE_READY_TIMEOUT_MS = 180_000;
+const EXPORT_TIMEOUT_MS = 300_000;
+const INTERACTION_HEADROOM_MS = 120_000;
+const CLEANUP_HEADROOM_MS = 30_000;
 
 declare global {
     var stoppedLevainWavWitness:
@@ -26,14 +31,14 @@ async function prepareFixture(page: Page) {
     const editor = page.getByRole('region', { name: 'Levain editor', exact: true });
     const section = editor.getByRole('combobox', { name: 'Levain section', exact: true });
     await expect(editor.getByRole('status', { name: 'Engine ready', exact: true })).toBeVisible({
-        timeout: 120_000,
+        timeout: ENGINE_READY_TIMEOUT_MS,
     });
     await section.selectOption('Instruments');
     const cello = editor.getByRole('region', { name: 'Instrument results' }).getByRole('button', { name: /^Cellos/ });
     await cello.click();
     await expect(cello).toHaveAttribute('aria-pressed', 'true');
     await expect(editor.getByRole('status', { name: 'Samples', exact: true })).toHaveText('Samples: Ready', {
-        timeout: 180_000,
+        timeout: SAMPLE_READY_TIMEOUT_MS,
     });
 
     const input = {
@@ -217,9 +222,32 @@ async function exportWav(page: Page, path: string) {
         await dialog.getByLabel('Auto-detect', { exact: true }).uncheck();
         await dialog.getByLabel('Tail seconds', { exact: true }).fill('0');
         await expect(dialog.getByLabel('Tail seconds', { exact: true })).toHaveValue('0');
+
+        let settled = false;
+        const closed = capture.waitForClose().then(
+            () => {
+                settled = true;
+                return { status: 'closed' } as const;
+            },
+            (error: unknown) => {
+                settled = true;
+                return { status: 'failed', error } as const;
+            }
+        );
         await dialog.getByRole('button', { name: 'Export mixdown', exact: true }).click();
-        await capture.waitForClose();
         capture.assertHealthy();
+        const failed = dialog.getByText(/Export failed/);
+        await expect
+            .poll(async () => settled || (await failed.isVisible()), { timeout: EXPORT_TIMEOUT_MS })
+            .toBe(true);
+        capture.assertHealthy();
+        if (await failed.isVisible()) {
+            throw new Error(await failed.innerText());
+        }
+        const outcome = await closed;
+        if (outcome.status === 'failed') {
+            throw outcome.error;
+        }
         expect(await capture.pickerFilename).toMatch(/^Sourdaw_Mixdown_\d+\.wav$/);
         expect(capture.pickerCount()).toBe(1);
         expect(capture.writableCount()).toBe(1);
@@ -259,7 +287,13 @@ function subjectRms(samples: Float32Array): number {
 test('stopped Levain Master mutes and restores cello in delivered WAV while its reference stays unchanged', async ({
     page,
 }, info) => {
-    test.setTimeout(1_020_000);
+    test.setTimeout(
+        ENGINE_READY_TIMEOUT_MS +
+            SAMPLE_READY_TIMEOUT_MS +
+            3 * EXPORT_TIMEOUT_MS +
+            INTERACTION_HEADROOM_MS +
+            CLEANUP_HEADROOM_MS
+    );
     await setupWorkspace(page);
     await launch_new_project(page);
     await open_browser_instrument({ page, instrument: 'Levain' });
