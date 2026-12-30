@@ -650,4 +650,66 @@ describe('Fermenter scene morph drag', () => {
         expect(getFermenterState(DEVICE).patch.filterCutoff).toBe(300);
         expect(isDragGestureActive()).toBe(false);
     });
+
+    it('refuses a morph before any successful apply when its target is frozen', async () => {
+        openPad();
+        const heldPanel = cloneFermenterPatch(getFermenterState(DEVICE).patch);
+        const heldProject = cloneFermenterPatch(projectPatch());
+        const morph = beginFermenterMorphGesture(DEVICE);
+        const tracks = trackStore.value!;
+        trackStore.set({ ...tracks, tracks: tracks.tracks.map((track) => ({ ...track, frozen: true })) });
+        flushAutomergeStorageWrites();
+        sendToEngine.mockClear();
+
+        expect(morph.apply({ ...cloneFermenterPatch(heldPanel), name: 'Transform', filterCutoff: 4321 })).toBe(false);
+        await passFrames();
+
+        expect(getFermenterState(DEVICE).patch).toEqual(heldPanel);
+        expect(projectPatch()).toEqual(heldProject);
+        expect(sendToEngine).not.toHaveBeenCalled();
+    });
+
+    it('keeps an accepted morph and refuses a later apply when its target becomes frozen', async () => {
+        openPad();
+        const morph = beginFermenterMorphGesture(DEVICE);
+        const accepted = {
+            ...cloneFermenterPatch(getFermenterState(DEVICE).patch),
+            name: 'Transform',
+            filterCutoff: 4321,
+        };
+        expect(morph.apply(accepted)).toBe(true);
+        await waitFor(() => expect(projectPatch().filterCutoff).toBe(4321));
+        const appliedPanel = cloneFermenterPatch(getFermenterState(DEVICE).patch);
+        const appliedProject = cloneFermenterPatch(projectPatch());
+        const tracks = trackStore.value!;
+        trackStore.set({ ...tracks, tracks: tracks.tracks.map((track) => ({ ...track, frozen: true })) });
+        flushAutomergeStorageWrites();
+        sendToEngine.mockClear();
+
+        expect(morph.apply({ ...cloneFermenterPatch(appliedPanel), filterCutoff: 7654 })).toBe(false);
+        await passFrames();
+
+        expect(getFermenterState(DEVICE).patch).toEqual(appliedPanel);
+        expect(projectPatch()).toEqual(appliedProject);
+        expect(sendToEngine).not.toHaveBeenCalled();
+    });
+
+    it('does not move or claim its place when a frozen target refuses the write', () => {
+        const pad = openPad();
+        const heldPanel = cloneFermenterPatch(getFermenterState(DEVICE).patch);
+        const heldProject = cloneFermenterPatch(projectPatch());
+        const history = undoStore.value?.past.length ?? 0;
+        const tracks = trackStore.value!;
+        trackStore.set({ ...tracks, tracks: tracks.tracks.map((track) => ({ ...track, frozen: true })) });
+        flushAutomergeStorageWrites();
+        sendToEngine.mockClear();
+
+        fireEvent.pointerDown(pad, { clientX: 400, clientY: 20, pointerId: 1 });
+
+        expect(claim()).toEqual(NOT_APPLIED);
+        expect(getFermenterState(DEVICE).patch).toEqual(heldPanel);
+        expect(projectPatch()).toEqual(heldProject);
+        expect(undoStore.value?.past.length ?? 0).toBe(history);
+        expect(sendToEngine).not.toHaveBeenCalled();
+    });
 });

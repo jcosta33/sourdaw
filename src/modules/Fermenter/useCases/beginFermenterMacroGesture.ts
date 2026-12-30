@@ -68,6 +68,7 @@ export function beginFermenterMacroGesture(deviceId: string) {
     const pressedOn = readFermenterRemountKey(deviceId);
     let closed = false;
     let accepted = true;
+    let moved = false;
 
     function isCurrent(): boolean {
         return authority.isCurrent() && readFermenterPatchOwner(deviceId) === owner;
@@ -90,6 +91,11 @@ export function beginFermenterMacroGesture(deviceId: string) {
             if (closed || !isCurrent()) {
                 return false;
             }
+            // Grabbing the resting dot must not write its mapped targets until the pointer actually moves.
+            if (!moved && x === held.macros[0] && y === held.macros[1]) {
+                return accepted;
+            }
+            moved = true;
             const current = getFermenterState(deviceId).patch;
             const reference = written ?? held;
             for (const index of MACRO_AXES) {

@@ -552,6 +552,26 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         }
     });
 
+    it('writes nothing for a press and release on the pad dot at Init', async () => {
+        expect(await commit(DEFAULT_PATCH, 'Init')).toBe(true);
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(DEFAULT_PATCH));
+        const pad = macroPad();
+        const history = depth();
+        audio.updateDevicePatch.mockClear();
+        const press = at(50, 50, 1);
+
+        fireEvent.pointerDown(pad, press);
+        await act(async () => {
+            fireEvent.pointerUp(pad, press);
+        });
+
+        expect(getFermenterState(DEVICE_ID).patch).toEqual(DEFAULT_PATCH);
+        expect(committedPatch()).toEqual(DEFAULT_PATCH);
+        expect(depth()).toBe(history);
+        expect(audio.updateDevicePatch).not.toHaveBeenCalled();
+    });
+
     it('labels Motion top left and Bright bottom right, and names the knobs that set them', async () => {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));

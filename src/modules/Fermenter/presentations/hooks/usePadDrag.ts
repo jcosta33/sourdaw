@@ -83,8 +83,13 @@ export function usePadDrag({
     const grabRef = useRef<Grab | null>(null);
 
     function updateFromPointer(event: PointerEvent<HTMLDivElement>): void {
-        const pair = pointerPair(event, grabRef.current);
+        const grab = grabRef.current;
+        const pair = pointerPair(event, grab);
         if (!pair) {
+            return;
+        }
+        // A press on the dot takes hold where it stands; it has not moved until a sample leaves the press point.
+        if (lastPairRef.current === null && grab && pair.x === grab.x && pair.y === grab.y) {
             return;
         }
         if (lastPairRef.current?.x === pair.x && lastPairRef.current.y === pair.y) {

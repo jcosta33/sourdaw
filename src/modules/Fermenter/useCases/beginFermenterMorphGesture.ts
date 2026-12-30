@@ -45,7 +45,9 @@ export function beginFermenterMorphGesture(deviceId: string) {
             if (!isCurrent()) {
                 return false;
             }
-            applyMorphedPatch(deviceId, patch);
+            if (!applyMorphedPatch(deviceId, patch)) {
+                return false;
+            }
             written = cloneFermenterPatch(getFermenterState(deviceId).patch);
             return true;
         },

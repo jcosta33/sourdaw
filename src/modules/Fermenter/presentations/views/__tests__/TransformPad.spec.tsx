@@ -78,6 +78,7 @@ describe('TransformPad', () => {
         expect(transition.activate()).toBe(true);
         vi.clearAllMocks();
         bilinearPatchMock.mockReturnValue({ name: 'Morphed', cutoff: 800 });
+        applyMorphedPatchMock.mockReturnValue(true);
     });
 
     afterEach(() => {
@@ -148,6 +149,20 @@ describe('TransformPad', () => {
 
         expect(applyMorphedPatchMock).not.toHaveBeenCalled();
         expect(cornerTexts(pad)).toEqual(NAMES);
+    });
+
+    it('keeps its place not applied when the morph write is refused', () => {
+        applyMorphedPatchMock.mockReturnValue(false);
+        const pad = renderPad();
+
+        fireEvent.pointerDown(pad, { clientX: 150, clientY: 50, pointerId: 1 });
+
+        expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('slider', { name: 'Scene morph X' })).toHaveAttribute(
+            'aria-valuetext',
+            'Left to right 50%, not applied'
+        );
+        expect(part(pad, '[data-pad-puck]')).toHaveClass('border-2');
     });
 
     it('continues morphing while dragging and stops on pointerUp', () => {
