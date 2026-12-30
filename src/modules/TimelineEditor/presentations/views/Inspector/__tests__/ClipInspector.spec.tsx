@@ -186,8 +186,8 @@ vi.mock('../../../components/Inspector/InspectorDetailHeader', () => ({
                 {backLabel}
             </button>
             <div>{title}</div>
-            <span data-testid="header-parent">{parentName}</span>
-            <span data-testid="header-kind">{kind}</span>
+            {/* Attributes, so the track name and kind add no second text match to the view. */}
+            <span data-testid="header-line" data-parent={parentName} data-kind={kind} />
         </div>
     ),
 }));
@@ -317,8 +317,9 @@ describe('ClipInspector', () => {
         ['midi', 'MIDI clip'],
     ] as const)('heads a %s clip with its track and the kind "%s"', (type, kind) => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, type }} />);
-        expect(screen.getByTestId('header-parent')).toHaveTextContent('Lead Synth');
-        expect(screen.getByTestId('header-kind')).toHaveTextContent(kind);
+        const header = screen.getByTestId('header-line');
+        expect(header).toHaveAttribute('data-parent', 'Lead Synth');
+        expect(header).toHaveAttribute('data-kind', kind);
     });
 
     it('opens the rename field from the title by keyboard, not by a single pointer click', () => {
