@@ -2451,6 +2451,29 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             expect(clipNotes()).toEqual(humanized);
         });
 
+        it('replays seeded selected humanization across reloads without changing its neighbor', async () => {
+            seedClipNotes();
+            const action: Extract<AppAction, { type: 'humanizeNotes' }> = {
+                type: 'humanizeNotes',
+                payload: { clipId: 'clip-a', amount: 0.5, velocityAmount: 0.5, seed: 17, noteIds: ['n-soft'] },
+            };
+            expect(await runAsBatch([action])).toMatchObject({ status: 'committed' });
+            const humanized = clipNotes();
+            expect(humanized[0]).not.toEqual(SEEDED_NOTES[0]);
+            expect(humanized[1]).toEqual(SEEDED_NOTES[1]);
+
+            await vi.waitFor(() =>
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            );
+            reloadSavedProject();
+            expect((await undo()).headConsumed).toBe(true);
+            expect(clipNotes()).toEqual(SEEDED_NOTES);
+
+            reloadSavedProject();
+            await redo();
+            expect(clipNotes()).toEqual(humanized);
+        });
+
         it('refuses a velocity curve on a locked clip, writing nothing', async () => {
             seedClipNotes();
             trackStore.set({

@@ -3758,6 +3758,7 @@ const schemaDefinitions = [
         properties: {
             amount: 0,
             clipId: 1,
+            noteIds: 2,
             seed: 0,
             velocityAmount: 0,
         },
