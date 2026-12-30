@@ -22,6 +22,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { scratchPadStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -144,6 +145,22 @@ export const ScratchPadView = ({
         inputRef.current?.closest<HTMLElement>('[data-scratch-pad-section]')?.focus({ preventScroll: true });
     };
 
+    const requestClearScratchPad = async (): Promise<void> => {
+        const sectionCountBefore = scratchPadStore.value?.sections.length ?? 0;
+        clearRequestedRef.current = true;
+
+        try {
+            await executeUserAppAction({ type: 'clearScratchPad' });
+        } catch (error) {
+            logger.error(new Error('Failed to clear the scratch pad', { cause: error }));
+        } finally {
+            const sectionsCleared = sectionCountBefore > 0 && (scratchPadStore.value?.sections.length ?? 0) === 0;
+            if (!sectionsCleared) {
+                clearRequestedRef.current = false;
+            }
+        }
+    };
+
     const effectiveHeight = getScratchPadRenderedHeight(collapsed, height);
 
     return (
@@ -215,8 +232,7 @@ export const ScratchPadView = ({
                                     });
                                 }}
                                 onClick={() => {
-                                    clearRequestedRef.current = true;
-                                    void executeUserAppAction({ type: 'clearScratchPad' });
+                                    void requestClearScratchPad();
                                 }}
                             >
                                 <Trash2 />

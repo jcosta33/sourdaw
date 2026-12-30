@@ -3,6 +3,8 @@ import { type ReactElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { EmptyArrangeOverlay } from '../EmptyArrangeOverlay';
@@ -48,9 +50,20 @@ const firstTrackRow = (): HTMLElement => {
     return row;
 };
 
+const mockTrackAddition = (kind: 'audio' | 'midi'): void => {
+    executeUserAppAction.mockImplementationOnce(() => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: 'added-track', name: 'Added track', kind })],
+        });
+        return Promise.resolve();
+    });
+};
+
 describe('EmptyArrangeOverlay', () => {
     beforeEach(() => {
         executeUserAppAction.mockClear();
+        trackStore.set({ ...defaultTrackState, tracks: [] });
     });
 
     it.each([/^Audio/, /^MIDI/])('keeps an edge on the %s card under forced colours', (name) => {
@@ -61,43 +74,66 @@ describe('EmptyArrangeOverlay', () => {
         expect(card).not.toHaveClass('forced-colors:focus-visible:daw-forced-focus');
     });
 
-    it.each([
+    it.each<[RegExp, 'audio' | 'midi']>([
         [/^Audio/, 'audio'],
         [/^MIDI/, 'midi'],
-    ])('focuses the first track row after the %s card adds the first track', (name, kind) => {
+    ])('focuses the first track row after the %s card adds the first track', async (name, kind) => {
+        mockTrackAddition(kind);
         const { rerender } = render(<OverlayHarness showTrack={false} />);
         const card = screen.getByRole('button', { name });
         card.focus();
         fireEvent.click(card);
         expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'addTrack', payload: { kind } });
+        await executeUserAppAction.mock.results.at(-1)?.value;
 
         rerender(<OverlayHarness showTrack />);
 
         expect(firstTrackRow()).toHaveFocus();
     });
 
-    it('focuses the workspace landmark when the overlay leaves and no track row exists', () => {
+    it('focuses the workspace landmark when the overlay leaves and no track row exists', async () => {
+        mockTrackAddition('audio');
         const { rerender } = render(<OverlayHarness showTrack={false} />);
         const card = screen.getByRole('button', { name: /^Audio/ });
         card.focus();
         fireEvent.click(card);
+        await executeUserAppAction.mock.results.at(-1)?.value;
 
         rerender(<OverlayHarness showTrack showRow={false} />);
 
         expect(screen.getByText('Workspace')).toHaveFocus();
     });
 
-    it('leaves focus on another control when it moved there before the overlay left', () => {
+    it('leaves focus on another control when it moved there before the overlay left', async () => {
+        mockTrackAddition('audio');
         const { rerender } = render(<OverlayHarness showTrack={false} />);
         const card = screen.getByRole('button', { name: /^Audio/ });
         card.focus();
         fireEvent.click(card);
         const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
         elsewhere.focus();
+        await executeUserAppAction.mock.results.at(-1)?.value;
 
         rerender(<OverlayHarness showTrack />);
 
         expect(elsewhere).toHaveFocus();
+    });
+
+    it('does not focus a track row or the landmark after a refused add and an unrelated unmount', async () => {
+        executeUserAppAction.mockResolvedValueOnce(undefined);
+        const { rerender } = render(<OverlayHarness showTrack={false} />);
+        const card = screen.getByRole('button', { name: /^Audio/ });
+        card.focus();
+        fireEvent.click(card);
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'addTrack', payload: { kind: 'audio' } });
+        await executeUserAppAction.mock.results.at(-1)?.value;
+        expect(trackStore.value?.tracks).toHaveLength(0);
+
+        rerender(<OverlayHarness showTrack />);
+
+        expect(firstTrackRow()).not.toHaveFocus();
+        expect(screen.getByText('Workspace')).not.toHaveFocus();
+        expect(document.activeElement).toBe(document.body);
     });
 
     it('leaves focus alone when it unmounts without an add request', () => {

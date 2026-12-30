@@ -3,6 +3,7 @@ import { type ReactElement, useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { scratchPadStore } from '#/modules/Arrangement/stores';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { liftSignalColor } from '#/utils/UI/signalInk';
 
@@ -76,6 +77,7 @@ const sectionBlock = (id: string): HTMLElement => {
 describe('ScratchPadView', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        scratchPadStore.set({ sections: [] });
         mockScratchPadState = { sections: [] };
     });
 
@@ -371,8 +373,13 @@ describe('ScratchPadView', () => {
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('hands focus to Capture when Clear removes the focused control and the sections', () => {
+    it('hands focus to Capture when Clear removes the focused control and the sections', async () => {
         mockScratchPadState = { sections: [sectionA] };
+        scratchPadStore.set({ sections: [sectionA] });
+        executeUserAppAction.mockImplementationOnce(() => {
+            scratchPadStore.set({ sections: [] });
+            return Promise.resolve();
+        });
         const { rerender } = render(
             <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
         );
@@ -380,6 +387,7 @@ describe('ScratchPadView', () => {
         clear.focus();
         fireEvent.click(clear);
         expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'clearScratchPad' });
+        await executeUserAppAction.mock.results.at(-1)?.value;
 
         mockScratchPadState = { sections: [] };
         rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
@@ -387,19 +395,46 @@ describe('ScratchPadView', () => {
         expect(screen.getByRole('button', { name: 'Capture' })).toHaveFocus();
     });
 
-    it('leaves focus on Clear when a clear leaves the sections in place', () => {
+    it('leaves focus on Clear when a clear leaves the sections in place', async () => {
         mockScratchPadState = { sections: [sectionA] };
+        scratchPadStore.set({ sections: [sectionA] });
+        executeUserAppAction.mockResolvedValueOnce(undefined);
         const { rerender } = render(
             <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
         );
         const clear = screen.getByLabelText('Clear scratch pad');
         clear.focus();
         fireEvent.click(clear);
+        await executeUserAppAction.mock.results.at(-1)?.value;
 
         rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
 
         expect(clear).toHaveFocus();
         expect(screen.getByRole('button', { name: 'Capture' })).not.toHaveFocus();
+    });
+
+    it('does not focus Capture after a refused Clear when a later non-Clear action empties the sections', async () => {
+        mockScratchPadState = { sections: [sectionA] };
+        scratchPadStore.set({ sections: [sectionA] });
+        executeUserAppAction.mockResolvedValueOnce(undefined);
+        const { rerender } = render(
+            <ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />
+        );
+        const clear = screen.getByLabelText('Clear scratch pad');
+        clear.focus();
+        fireEvent.click(clear);
+        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'clearScratchPad' });
+        await executeUserAppAction.mock.results.at(-1)?.value;
+        expect(scratchPadStore.value?.sections).toHaveLength(1);
+        expect(clear).toHaveFocus();
+
+        mockScratchPadState = { sections: [] };
+        scratchPadStore.set({ sections: [] });
+        rerender(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(screen.queryByLabelText('Clear scratch pad')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Capture' })).not.toHaveFocus();
+        expect(document.activeElement).toBe(document.body);
     });
 
     it('does not focus Capture when sections empty while Clear was only focused', () => {

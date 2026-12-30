@@ -5,6 +5,8 @@ import { Headphones, Piano, Upload } from 'lucide-react';
 import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { Grid, Row } from '#/components/layout';
 import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
+import { logger } from '#/infra/logger/appLogger';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
 
@@ -34,6 +36,21 @@ export const EmptyArrangeOverlay = (): ReactElement => {
         };
     }, []);
 
+    const requestAddTrack = async (kind: 'audio' | 'midi'): Promise<void> => {
+        const trackCountBefore = trackStore.value?.tracks.length ?? 0;
+        addRequestedRef.current = true;
+
+        try {
+            await executeUserAppAction({ type: 'addTrack', payload: { kind } });
+        } catch (error) {
+            logger.error(new Error('Failed to add the first track from the empty arrangement', { cause: error }));
+        } finally {
+            if ((trackStore.value?.tracks.length ?? 0) <= trackCountBefore) {
+                addRequestedRef.current = false;
+            }
+        }
+    };
+
     return (
         <Row
             justify="center"
@@ -50,8 +67,7 @@ export const EmptyArrangeOverlay = (): ReactElement => {
                         title="Audio"
                         description="Record or import"
                         onClick={() => {
-                            addRequestedRef.current = true;
-                            void executeUserAppAction({ type: 'addTrack', payload: { kind: 'audio' } });
+                            void requestAddTrack('audio');
                         }}
                     />
                     <DawChooserCard
@@ -59,8 +75,7 @@ export const EmptyArrangeOverlay = (): ReactElement => {
                         title="MIDI"
                         description="Keys & synths"
                         onClick={() => {
-                            addRequestedRef.current = true;
-                            void executeUserAppAction({ type: 'addTrack', payload: { kind: 'midi' } });
+                            void requestAddTrack('midi');
                         }}
                     />
                 </Grid>
