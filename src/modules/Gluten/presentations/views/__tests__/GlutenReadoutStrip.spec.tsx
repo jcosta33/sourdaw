@@ -6,6 +6,7 @@ import { compile } from 'tailwindcss';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 
 import { type GlutenMeterValues, glutenMeterStore, glutenStore, updateGlutenMeters } from '../../../stores/glutenStore';
 import { GlutenPanel } from '../GlutenPanel';
@@ -126,7 +127,7 @@ const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 
 async function compiledCss(classNames: string[]): Promise<string> {
-    const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+    const compiler = await compile(readStylesheet('src/styles/main.css'), {
         base: stylesDirectory,
         loadStylesheet: (id, base) => {
             const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);

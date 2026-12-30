@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { readStylesheet } from './readStylesheet';
 import { mix, mixInOklab, readThemeToken, withLightnessAndChroma, type Theme } from './themeTokens';
 
 /** The strength of a pad's resting light, read from its source: a spec out here may not import a module's internals. */
@@ -109,7 +110,7 @@ export function padRowGround(theme: Theme, pad: string, row: PadRow, heat: numbe
     return seenOnPad(theme, pad, { face: mix(bottom, top, depth), reach, onLine: false, heat });
 }
 
-const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+const stylesheet = readStylesheet('src/styles/main.css');
 const padTint = /@utility pad-tint \{([^}]*)\}/u.exec(stylesheet)?.[1] ?? '';
 
 /** `--pad-edge` and `--pad-text` as `pad-tint` declares them. */

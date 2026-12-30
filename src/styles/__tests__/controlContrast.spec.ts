@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { createElement, type ReactElement } from 'react';
 
 import { cleanup, render, screen } from '@testing-library/react';
@@ -36,6 +33,7 @@ import {
     type Painted,
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
+import { readStylesheet } from '../testing/readStylesheet';
 import { readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { colorDistance, contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
@@ -281,7 +279,7 @@ describe.each(THEMES)('segment contrast in %s', (theme) => {
 
 describe.each(THEMES)('armed Record edge in %s', (theme) => {
     it('holds 3:1 against the key face at rest and under the pointer', () => {
-        const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+        const stylesheet = readStylesheet('src/styles/main.css');
         const rule = /\[data-armed\] \{\s*outline: 1px solid var\((--color-[\w-]+)\);/u.exec(stylesheet)?.[1];
         if (rule === undefined) {
             throw new Error('main.css draws no edge on an armed Record key');

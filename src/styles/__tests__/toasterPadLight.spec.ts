@@ -1,11 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
 import { stylesheetRules } from '../testing/mainStylesheetRules';
+import { readStylesheet } from '../testing/readStylesheet';
 import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 import {
     DECLARED_PAD_PAINT,
@@ -18,7 +16,7 @@ import {
     type PadRow,
 } from '../testing/toasterPadColours';
 
-const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8').replaceAll(/\s+/gu, ' ');
+const stylesheet = readStylesheet('src/styles/main.css').replaceAll(/\s+/gu, ' ');
 
 const WEAK_HIT = 0.3;
 

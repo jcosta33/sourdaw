@@ -652,5 +652,11 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-screen-heat', darkValue: '#cda75a', lightValue: '#654509' },
     { name: '--color-screen-lit', darkValue: '#f4c480', lightValue: '#5a2c12' },
     { name: '--color-screen-reference', darkValue: '#6b655e', lightValue: '#66605a' },
+    { name: '--color-screen-scale', darkValue: '#e0b174', lightValue: '#5a2c12' },
+    { name: '--color-screen-scale-high', darkValue: '#e0703f', lightValue: '#9a4318' },
+    { name: '--color-screen-glow', darkValue: 'rgba(240, 160, 80, 0.26)', lightValue: 'rgba(240, 160, 80, 0.12)' },
+    { name: '--color-screen-before', darkValue: '#3a3630', lightValue: '#a8a299' },
+    { name: '--color-screen-before-key', darkValue: '#8d867d', lightValue: '#66605a' },
+    { name: '--color-screen-reduction', darkValue: '#f0ae62', lightValue: '#7c4a12' },
     { name: '--screen-dim-alpha', darkValue: '0.75', lightValue: '0.85' },
 ];

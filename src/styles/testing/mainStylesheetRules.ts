@@ -13,12 +13,11 @@
  * describes something the browser never applies.
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readStylesheet } from './readStylesheet';
 
 // Read from disk rather than imported: the test runner stubs stylesheet
 // imports to an empty string, `?raw` included.
-const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+const mainStylesheet = readStylesheet('src/styles/main.css');
 
 type Declaration = {
     readonly property: string;

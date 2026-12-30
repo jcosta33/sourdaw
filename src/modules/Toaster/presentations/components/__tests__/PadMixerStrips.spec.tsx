@@ -1,10 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+import { readStylesheet } from '#/styles/testing/readStylesheet';
 
 import { type PadState } from '../../../models/ToasterKit';
 import { PadMixer } from '../PadMixer';
@@ -442,7 +440,7 @@ function forcedBorder(key: Element): Record<'top' | 'right' | 'bottom' | 'left',
         throw new Error('the key wears neither daw-key nor daw-key-on');
     }
 
-    const css = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    const css = readStylesheet('src/styles/main.css');
     const body = new RegExp(`@utility ${utility} \\{\\n([\\s\\S]*?)\\n\\}`, 'u').exec(css)?.[1];
     const forced = /@media \(forced-colors: active\) \{([^}]*)\}/u.exec(body ?? '')?.[1];
     const all = /(?:^|\s)border: (\d+)px /u.exec(forced ?? '')?.[1];
