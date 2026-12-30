@@ -9,6 +9,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../models/TrackViewTypes';
 
+import { claimRemoveKey } from './claimRemoveKey';
 import { keepLevelOnMenuPress, SendMenu, useSendMenu } from './SendMenu';
 
 type SendState = Track['sends'][number];
@@ -180,7 +181,11 @@ export const SendRow = ({ rowKey, trackId, bus, send, onFocusChange }: SendRowPr
             data-send-row={rowKey}
             className="group/send flex min-w-0 flex-col gap-[5px]"
             onContextMenu={menu.openAtPointer}
-            onKeyDown={menu.openFromKeyboard}
+            onKeyDown={(event) => {
+                // A send has no removal here, so the key does nothing.
+                claimRemoveKey(event);
+                menu.openFromKeyboard(event);
+            }}
             onFocus={() => onFocusChange(rowKey)}
             onBlur={() => onFocusChange(null)}
         >
