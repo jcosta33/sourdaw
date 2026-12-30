@@ -38,6 +38,11 @@ describe('SignalFlowSection', () => {
         expect(screen.getByTestId('header-band')).toBeInTheDocument();
     });
 
+    it('starts the header on the left edge rather than centring it', () => {
+        render(<StatefulSignalFlow />);
+        expect(screen.getByRole('button', { name: 'Signal Flow' })).toHaveClass('justify-start');
+    });
+
     it('should render collapsed by default', () => {
         render(<StatefulSignalFlow />);
         expect(screen.queryByTestId('routing-graph')).not.toBeInTheDocument();

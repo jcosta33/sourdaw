@@ -142,7 +142,7 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
         if (isExternalPluginDeviceType(device.type)) {
             return (
                 <Stack gap={2}>
-                    <div className="px-1">
+                    <div>
                         <MetaText>{EXTERNAL_PLUGIN_EDITOR_HINTS[editorAccess]}</MetaText>
                     </div>
                     {/* Keyed by instance so pending values, refusals, filter and page reset on a device switch. */}
@@ -157,7 +157,7 @@ export const DeviceInspector = ({ device, trackId, onBack }: DeviceInspectorProp
             return <GenericDeviceLayout device={device} trackId={trackId} parameters={parameters} />;
         }
         return (
-            <div className="px-1">
+            <div>
                 <MetaText>No parameters available for this device.</MetaText>
             </div>
         );

@@ -6,7 +6,8 @@ import { cn } from '#/utils/Styles/cn';
 type DawHeaderBandTone = 'muted' | 'strong';
 /**
  * `bar` reaches both edges of its panel and carries the dark bottom line.
- * `inPanel` is a heading inside a panel, above its card: no line, and 8px of space below it.
+ * `inPanel` is a heading inside a panel, above its card: no line, 8px of space below it and no side
+ * padding, so its title starts on the card's edge and a key at its right ends there.
  */
 type DawHeaderBandPlacement = 'bar' | 'inPanel';
 
@@ -24,7 +25,7 @@ type DawHeaderBandProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'> & {
 
 const PLACEMENT_CLASS_NAMES: Record<DawHeaderBandPlacement, string> = {
     bar: 'border-b border-shadow-edge',
-    inPanel: 'mb-2',
+    inPanel: 'mb-2 px-0',
 };
 const STICKY_CLASS_NAME = 'sticky top-0 z-10 bg-surface-panel';
 
@@ -59,7 +60,7 @@ export const DawHeaderBand = ({
         return (
             <div
                 data-slot="header-band"
-                className={cn(placementClassName, 'min-w-0 shrink-0', stickyClassName, paddingClassName, className)}
+                className={cn('min-w-0 shrink-0', stickyClassName, paddingClassName, placementClassName, className)}
                 {...props}
             >
                 {children}
@@ -73,7 +74,7 @@ export const DawHeaderBand = ({
             justify="between"
             gap={2}
             shrink={false}
-            className={cn(placementClassName, 'min-w-0', stickyClassName, paddingClassName, className)}
+            className={cn('min-w-0', stickyClassName, paddingClassName, placementClassName, className)}
             {...props}
         >
             <Row gap={2} className="min-w-0">

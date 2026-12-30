@@ -384,7 +384,7 @@ export const ExternalPluginParameterList = ({ device }: ExternalPluginParameterL
 
     if (status.kind !== 'list' || !instanceId || !snapshot) {
         return (
-            <div className="px-1" role="status">
+            <div role="status">
                 <MetaText className="break-words">{status.kind === 'list' ? '' : status.message}</MetaText>
             </div>
         );
@@ -407,7 +407,7 @@ export const ExternalPluginParameterList = ({ device }: ExternalPluginParameterL
     };
 
     return (
-        <Stack gap={2} className="px-1" data-testid="external-plugin-parameters">
+        <Stack gap={2} data-testid="external-plugin-parameters">
             <RestoreFailureNotice key={restoreFailure.version} instanceId={instanceId} />
             <DawSearchInput
                 value={query}

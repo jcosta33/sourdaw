@@ -72,12 +72,13 @@ const Collapsible = ({
     const [open, setOpen] = useState(defaultOpen);
     return (
         <div>
-            <DawHeaderBand compact placement="inPanel" className="rounded-sm hover:bg-surface-raised/50">
+            {/* The hover fill reaches 4px past the chevron and the title, which stay on the panel's edge. */}
+            <DawHeaderBand compact placement="inPanel" className="-mx-1 rounded-sm px-1 hover:bg-surface-raised/50">
                 <Button
                     variant="bare"
                     size="bare"
                     type="button"
-                    className="flex w-full items-center gap-1"
+                    className="flex w-full items-center justify-start gap-1"
                     onClick={() => setOpen(!open)}
                     aria-expanded={open}
                 >

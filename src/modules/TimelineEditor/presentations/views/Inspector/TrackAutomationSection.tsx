@@ -337,7 +337,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                     })}
                 </div>
             ) : (
-                <div className="mx-1">
+                <div>
                     <DawEmptyState
                         compact
                         title="No automation lanes yet"

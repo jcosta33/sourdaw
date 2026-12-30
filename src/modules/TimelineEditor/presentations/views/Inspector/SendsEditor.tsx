@@ -125,7 +125,7 @@ const SendCard = ({ track, bus, send }: SendCardProps): ReactElement => {
                     valueClassName="font-normal"
                     title={bus.name}
                 />
-                <Row justify="center" className="w-full px-1">
+                <Row justify="center" className="w-full">
                     <Slider
                         value={[Math.round(levelToSendPosition(level))]}
                         onValueChange={([value]) => {
@@ -194,7 +194,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                     ))}
                 </div>
             ) : (
-                <div className="mx-1">
+                <div>
                     <DawEmptyState
                         compact
                         title={emptyState.title}

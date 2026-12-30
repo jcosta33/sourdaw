@@ -68,7 +68,7 @@ export const DeviceParameterControl = ({ param, device, trackId }: DeviceParamet
                 targetId={laneInfo.targetId}
                 activeLane={laneInfo.activeLane}
             />
-            <div className={cn('flex items-center justify-center', isStacked ? 'w-full min-w-0 px-1' : 'shrink-0')}>
+            <div className={cn('flex items-center justify-center', isStacked ? 'w-full min-w-0' : 'shrink-0')}>
                 <DeviceParameterValueControl
                     param={param}
                     device={device}

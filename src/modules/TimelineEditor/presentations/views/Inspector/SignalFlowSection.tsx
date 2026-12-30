@@ -21,7 +21,7 @@ export const SignalFlowSection = ({ expanded, onExpandedChange }: SignalFlowSect
                     variant="bare"
                     size="bare"
                     type="button"
-                    className="flex w-full items-center gap-1"
+                    className="flex w-full items-center justify-start gap-1"
                     onClick={() => {
                         onExpandedChange(!expanded);
                     }}

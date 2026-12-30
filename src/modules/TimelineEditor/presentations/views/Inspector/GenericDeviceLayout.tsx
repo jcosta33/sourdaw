@@ -161,7 +161,8 @@ const CollapsibleSection = ({
 
     return (
         <div>
-            <DawHeaderBand compact placement="inPanel" className="rounded-sm hover:bg-surface-raised/50">
+            {/* The hover fill reaches 4px past the chevron and the title, which stay on the panel's edge. */}
+            <DawHeaderBand compact placement="inPanel" className="-mx-1 rounded-sm px-1 hover:bg-surface-raised/50">
                 <Row
                     as="button"
                     type="button"

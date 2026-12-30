@@ -561,7 +561,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                     ))}
                 </div>
             ) : (
-                <div className="mx-1">
+                <div>
                     <DawBlockedState
                         compact
                         eyebrow="Device Rack"

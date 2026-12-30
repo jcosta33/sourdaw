@@ -146,7 +146,7 @@ const FaustInstrumentLayout = ({ device, trackId, parameters }: DeviceLayoutProp
 
     if (parameters.length === 0) {
         return (
-            <div className="px-1">
+            <div>
                 <p className="text-[10px] text-muted-foreground">
                     This instrument is loading. Parameters will appear shortly.
                 </p>
