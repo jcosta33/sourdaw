@@ -37,6 +37,7 @@ import {
     createCrdtDoc,
     getCrdtDoc,
     markActionHistoryEntryReverted,
+    mutateCrdtDoc,
     recordActionHistoryEntry,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -54,6 +55,7 @@ import {
 
 import { crustStore, getCrustState } from '../../stores/crustStore';
 import { createCrustParameterGesture } from '../createCrustParameterGesture';
+import { paramBatcher } from '../crustParamBridge/helpers';
 import { setCrustParamWithAudio } from '../crustParamBridge/setCrustParamWithAudio';
 import { getCrustHandlers } from '../getCrustHandlers';
 import { selectCrustFactoryPreset } from '../selectCrustFactoryPreset';
@@ -212,6 +214,7 @@ describe('Crust numeric controller with real Command and CRDT', () => {
     });
 
     afterEach(() => {
+        paramBatcher.cancelAll();
         for (const current of controllers.splice(0)) {
             current.dispose();
         }
@@ -229,6 +232,47 @@ describe('Crust numeric controller with real Command and CRDT', () => {
             markReverted: () => ({ status: 'unavailable' }),
             clear: () => undefined,
         });
+    });
+
+    it('projects removed peer choices and switches while retaining a pending local style', async () => {
+        async function changePeerChoices(remove: boolean): Promise<void> {
+            await crdtApi.transactSnapshot((snapshotTransaction) => {
+                mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                    id: 'root',
+                    snapshotTransaction,
+                    changeFn: (doc) => {
+                        const values = doc.tracks.tracks.find((track) => track.id === TRACK)!.devices[0]!.parameterValues;
+                        if (remove) {
+                            delete values.style;
+                            delete values.algorithm;
+                            delete values.satAlgorithm;
+                            delete values.attackAuto;
+                        } else {
+                            Object.assign(values, { style: 2, algorithm: 7, satAlgorithm: 2, attackAuto: 0 });
+                        }
+                    },
+                });
+                return Promise.resolve();
+            });
+            trackStore.hydrate();
+        }
+
+        await changePeerChoices(false);
+        controller();
+        expect(getCrustState(DEVICE).patch).toMatchObject({
+            style: 'loud', algorithm: 'wall', satAlgorithm: 'tape', attackAuto: false,
+        });
+
+        await changePeerChoices(true);
+        expect(Object.hasOwn(rawDevice().parameterValues, 'style')).toBe(false);
+        expect(getCrustState(DEVICE).patch).toMatchObject({
+            style: 'transparent', algorithm: 'transparent', satAlgorithm: 'soft', attackAuto: true,
+        });
+
+        setCrustParamWithAudio(DEVICE, 'style', 'loud');
+        trackStore.hydrate();
+        expect(getCrustState(DEVICE).patch).toMatchObject({ style: 'loud', algorithm: 'wall' });
+        expect(Object.hasOwn(rawDevice().parameterValues, 'style')).toBe(false);
     });
 
     it('keeps samples runtime-only then records one clamped final action and replays it', async () => {
