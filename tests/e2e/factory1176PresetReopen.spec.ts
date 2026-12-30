@@ -6,12 +6,7 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { expect, test } from './e2eTest';
-import {
-    launch_new_project,
-    setupWorkspace,
-    wait_for_launch_first_paint,
-    wait_for_workspace_ready,
-} from './e2eUtils';
+import { launch_new_project, setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
 
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -21,8 +16,9 @@ const PRESET_PARAMETERS = { ratio: 20, threshold: -30, attack: 0.001, release: 0
 async function readPresetState(page: Page, trackId: string) {
     return page.evaluate(
         async ({ entryPath, trackId }) => {
-            const { arrangement, audio, crdt, project }: typeof import('./persistedHydrationEntry') =
-                await import(entryPath);
+            const { arrangement, audio, crdt, project }: typeof import('./persistedHydrationEntry') = await import(
+                entryPath
+            );
             type Track = NonNullable<typeof arrangement.trackStore.value>['tracks'][number];
             const document = crdt.getCrdtDoc<{ tracks?: { tracks: Track[] } }>('root');
             const track = arrangement.trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
@@ -106,101 +102,104 @@ async function prepareFolderReopen(page: Page, origin: string, projectId: string
     expect(response.ok()).toBe(true);
     expect(response.headers()['content-type']).toMatch(/^text\/plain(?:;|$)/);
 
-    return page.evaluate(async ({ projectId, projectName }) => {
-        const raw = localStorage.getItem('sourdaw-recent-projects');
-        const stored: unknown = raw === null ? null : JSON.parse(raw);
-        const entries: unknown =
-            typeof stored === 'object' && stored !== null && 'json' in stored ? stored.json : stored;
-        if (!Array.isArray(entries)) {
-            throw new TypeError('The Recent project index is unreadable');
-        }
-        const recent: unknown = entries.find(
-            (entry: unknown) =>
-                typeof entry === 'object' && entry !== null && 'name' in entry && entry.name === projectName
-        );
-        if (typeof recent !== 'object' || recent === null || !('key' in recent) || typeof recent.key !== 'string') {
-            throw new Error('The saved factory-preset project has no Recent entry');
-        }
-        const recentKey = `recent:${recent.key}`;
-        const database = await new Promise<IDBDatabase>((resolve, reject) => {
-            const request = indexedDB.open('sourdaw-project-directory-bindings');
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error ?? new Error('Folder bindings could not be opened'));
-            request.onblocked = () => reject(new Error('Folder binding open was blocked'));
-        });
-        let documentBytes: number;
-        try {
-            const binding = await new Promise<unknown>((resolve, reject) => {
-                const transaction = database.transaction('directories', 'readonly');
-                const request = transaction.objectStore('directories').get(recentKey);
-                transaction.oncomplete = () => resolve(request.result);
-                transaction.onabort = () => reject(transaction.error ?? new Error('Folder binding read failed'));
+    return page.evaluate(
+        async ({ projectId, projectName }) => {
+            const raw = localStorage.getItem('sourdaw-recent-projects');
+            const stored: unknown = raw === null ? null : JSON.parse(raw);
+            const entries: unknown =
+                typeof stored === 'object' && stored !== null && 'json' in stored ? stored.json : stored;
+            if (!Array.isArray(entries)) {
+                throw new TypeError('The Recent project index is unreadable');
+            }
+            const recent: unknown = entries.find(
+                (entry: unknown) =>
+                    typeof entry === 'object' && entry !== null && 'name' in entry && entry.name === projectName
+            );
+            if (typeof recent !== 'object' || recent === null || !('key' in recent) || typeof recent.key !== 'string') {
+                throw new Error('The saved factory-preset project has no Recent entry');
+            }
+            const recentKey = `recent:${recent.key}`;
+            const database = await new Promise<IDBDatabase>((resolve, reject) => {
+                const request = indexedDB.open('sourdaw-project-directory-bindings');
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error ?? new Error('Folder bindings could not be opened'));
+                request.onblocked = () => reject(new Error('Folder binding open was blocked'));
             });
-            if (
-                typeof binding !== 'object' ||
-                binding === null ||
-                !('projectId' in binding) ||
-                binding.projectId !== projectId ||
-                !('root' in binding) ||
-                !(binding.root instanceof FileSystemDirectoryHandle)
-            ) {
-                throw new Error('The saved project lost its real directory binding');
+            let documentBytes: number;
+            try {
+                const binding = await new Promise<unknown>((resolve, reject) => {
+                    const transaction = database.transaction('directories', 'readonly');
+                    const request = transaction.objectStore('directories').get(recentKey);
+                    transaction.oncomplete = () => resolve(request.result);
+                    transaction.onabort = () => reject(transaction.error ?? new Error('Folder binding read failed'));
+                });
+                if (
+                    typeof binding !== 'object' ||
+                    binding === null ||
+                    !('projectId' in binding) ||
+                    binding.projectId !== projectId ||
+                    !('root' in binding) ||
+                    !(binding.root instanceof FileSystemDirectoryHandle)
+                ) {
+                    throw new Error('The saved project lost its real directory binding');
+                }
+                if ((await binding.root.queryPermission({ mode: 'read' })) !== 'granted') {
+                    throw new Error('The saved directory is not readable');
+                }
+                const projects = await binding.root.getDirectoryHandle('projects');
+                const directory = await projects.getDirectoryHandle(projectId);
+                const manifestFile = await (await directory.getFileHandle('manifest.json')).getFile();
+                const manifest: unknown = JSON.parse(await manifestFile.text());
+                if (
+                    typeof manifest !== 'object' ||
+                    manifest === null ||
+                    !('projectId' in manifest) ||
+                    manifest.projectId !== projectId ||
+                    !('document' in manifest) ||
+                    typeof manifest.document !== 'object' ||
+                    manifest.document === null ||
+                    !('path' in manifest.document) ||
+                    typeof manifest.document.path !== 'string'
+                ) {
+                    throw new Error('The saved folder does not contain this project document');
+                }
+                documentBytes = (await (await directory.getFileHandle(manifest.document.path)).getFile()).size;
+                if (documentBytes === 0) {
+                    throw new Error('The saved project document is empty');
+                }
+                await new Promise<void>((resolve, reject) => {
+                    const transaction = database.transaction('directories', 'readwrite');
+                    const store = transaction.objectStore('directories');
+                    store.clear();
+                    store.put(binding, recentKey);
+                    transaction.oncomplete = () => resolve();
+                    transaction.onabort = () => reject(transaction.error ?? new Error('Binding preparation failed'));
+                });
+            } finally {
+                database.close();
             }
-            if ((await binding.root.queryPermission({ mode: 'read' })) !== 'granted') {
-                throw new Error('The saved directory is not readable');
-            }
-            const projects = await binding.root.getDirectoryHandle('projects');
-            const directory = await projects.getDirectoryHandle(projectId);
-            const manifestFile = await (await directory.getFileHandle('manifest.json')).getFile();
-            const manifest: unknown = JSON.parse(await manifestFile.text());
-            if (
-                typeof manifest !== 'object' ||
-                manifest === null ||
-                !('projectId' in manifest) ||
-                manifest.projectId !== projectId ||
-                !('document' in manifest) ||
-                typeof manifest.document !== 'object' ||
-                manifest.document === null ||
-                !('path' in manifest.document) ||
-                typeof manifest.document.path !== 'string'
-            ) {
-                throw new Error('The saved folder does not contain this project document');
-            }
-            documentBytes = (await (await directory.getFileHandle(manifest.document.path)).getFile()).size;
-            if (documentBytes === 0) {
-                throw new Error('The saved project document is empty');
-            }
-            await new Promise<void>((resolve, reject) => {
-                const transaction = database.transaction('directories', 'readwrite');
-                const store = transaction.objectStore('directories');
-                store.clear();
-                store.put(binding, recentKey);
-                transaction.oncomplete = () => resolve();
-                transaction.onabort = () => reject(transaction.error ?? new Error('Binding preparation failed'));
-            });
-        } finally {
-            database.close();
-        }
 
-        for (const name of ['sourdaw-crdt-docs', 'sourdaw-projects']) {
-            await new Promise<void>((resolve, reject) => {
-                const request = indexedDB.deleteDatabase(name);
-                request.onsuccess = () => resolve();
-                request.onerror = () => reject(request.error ?? new Error(`Could not remove cached ${name}`));
-                request.onblocked = () => reject(new Error(`Cached ${name} remains open`));
-            });
-        }
-        localStorage.removeItem('sourdaw-project');
-        const databases = await indexedDB.databases();
-        return {
-            projectId,
-            recentKey,
-            documentBytes,
-            cachedDatabases: databases
-                .map((entry) => entry.name)
-                .filter((name) => name === 'sourdaw-crdt-docs' || name === 'sourdaw-projects'),
-        };
-    }, { projectId, projectName: PROJECT_NAME });
+            for (const name of ['sourdaw-crdt-docs', 'sourdaw-projects']) {
+                await new Promise<void>((resolve, reject) => {
+                    const request = indexedDB.deleteDatabase(name);
+                    request.onsuccess = () => resolve();
+                    request.onerror = () => reject(request.error ?? new Error(`Could not remove cached ${name}`));
+                    request.onblocked = () => reject(new Error(`Cached ${name} remains open`));
+                });
+            }
+            localStorage.removeItem('sourdaw-project');
+            const databases = await indexedDB.databases();
+            return {
+                projectId,
+                recentKey,
+                documentBytes,
+                cachedDatabases: databases
+                    .map((entry) => entry.name)
+                    .filter((name) => name === 'sourdaw-crdt-docs' || name === 'sourdaw-projects'),
+            };
+        },
+        { projectId, projectName: PROJECT_NAME }
+    );
 }
 
 test('factory 1176 preset controls and worklet parameters survive a fresh-realm folder reopen', async ({ page }) => {
