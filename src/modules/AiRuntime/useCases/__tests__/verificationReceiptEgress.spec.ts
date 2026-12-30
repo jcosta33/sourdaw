@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillCommandPaletteLabelsPort } from '#/app/__tests__/fillCommandPaletteLabelsPort';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import {
     configureAutomergeStoragePort,
@@ -31,6 +32,7 @@ import {
 } from './aiWorkflowCommandPreflightFixture';
 
 registerDeviceEnginePorts();
+fillCommandPaletteLabelsPort();
 
 const backend = vi.hoisted(() => ({
     chain: { value: [] as ('cloud' | 'webllm')[] },
